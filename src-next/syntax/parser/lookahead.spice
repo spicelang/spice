@@ -236,6 +236,9 @@ public f<long> Lookahead.matchFctCallPath() {
     offset++;
     if this.state.tokenAt(offset) == TokenType::LESS {
         offset = this.matchAngleGroup(offset);
+        if offset < 0l {
+            return -1l;
+        }
     }
     return offset;
 }
@@ -252,6 +255,9 @@ public f<long> Lookahead.matchStructPath() {
     offset++;
     if this.state.tokenAt(offset) == TokenType::LESS {
         offset = this.matchAngleGroup(offset);
+        if offset < 0l {
+            return -1l;
+        }
     }
     return offset;
 }

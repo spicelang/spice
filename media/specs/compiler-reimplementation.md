@@ -1290,8 +1290,9 @@ The results are recorded in this document. An idiom that stage0 does not support
   item value is checked as a number before it is checked to be an `INT_LIT`; a struct or union body without `}` reports the error of the next field, an interface body
   `Unexpected token 'EOF'`; `inline f<int> main()` is dispatched as `main` and then fails at `inline`; an attribute that is not closed gives the offset -1 to the
   probe, which wraps around like the unsigned arithmetic of legacy; `type X<T> enum` and `type X<T> alias` fail at the `<`.
-- **Deviation (to be filed).** `parseQualifier` of legacy ends in `assert false` when a signature of an interface starts with a token that is neither `f` nor `p` nor a qualifier
-  (`type I interface { 5; }`). The new parser reports `Unexpected token '5'` at the token. Legacy crashes, so there is no output to keep, and the entry is in the deviations log. The case `ParserTests.parser_errorInterfaceSignatureStart` is `next-only`.
+- **Deviation (to be filed).** `parseQualifier` of legacy ends in `assert false` when `parseQualifierLst` is called on a token that is no qualifier. Three inputs reach it: a signature of an interface that starts with a token that is neither `f` nor `p`
+  nor a qualifier (`type I interface { 5; }`), and an enum or an alias definition with an attribute (`#[x] type E enum { A }`, `#[x] type A alias int;`), because those rules do not parse the attribute that the dispatch skipped.
+  The new parser reports `Unexpected token '<token>'` at the token. Legacy crashes, so there is no output to keep, and the entry is in the deviations log. The cases `ParserTests.parser_errorInterfaceSignatureStart`, `parser_errorEnumWithAttribute` and `parser_errorAliasWithAttribute` are `next-only`.
 - **Verification.** (a) The 24 ParserTests cases give the legacy message and location, in-process (`parser-test`) and compared with the legacy binary. (b) The 1,479 `.spice`
   files of the repository (std, compiler sources, test cases, docs examples): the dot output of 1,473 is identical to `--dump-ast` of legacy, or the error is. The 6 other files
   are the lexer cases that #1906 to #1908 changed in both lexers; the legacy binary of this container was built before that fix and cannot be rebuilt here (the LLVM headers are missing), so

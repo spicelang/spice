@@ -534,10 +534,23 @@ f<bool> testParserReservedNames() {
 }
 
 #[test]
+f<bool> testParserErrorMessageEndsAtANulByte() {
+    // The text of a token ends at a NUL byte of the source, like in legacy, where the message was passed on as a C string
+    String text = String("f<int> main() { x = 5 \"a");
+    text += cast<char>(0);
+    text += "b\"; }";
+    ParseRun run = ParseRun(text, true);
+    assert !run.ok() && run.error() == "[Error|Parser] ./source.spice:1:23: Parsing failed: Unexpected token 'a'";
+    return true;
+}
+
+#[test]
 f<bool> testParserLegacyCrashIsAnError() {
     // Legacy: an assertion fails in `parseQualifier`, when a token that starts neither a function nor a procedure is found
     // where a signature of an interface should start. The new parser reports the token (deviations log)
     assert parseError("type I interface {\n    5;\n}\nf<int> main() {}") == "[Error|Parser] ./source.spice:2:5: Parsing failed: Unexpected token '5'";
+    assert parseError("#[x] type E enum { A }") == "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token '#'";
+    assert parseError("#[x] type A alias int;") == "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token '#'";
     return true;
 }
 
@@ -571,8 +584,10 @@ p checkSuiteCase(const string name) {
 
 #[test]
 f<bool> testParserSuiteCases() {
+    checkSuiteCase("error-alias-with-attribute"); // next-only, see the deviations log
     checkSuiteCase("error-case-constant-invalid");
     checkSuiteCase("error-enum-item-value-missing-digits");
+    checkSuiteCase("error-enum-with-attribute"); // next-only, see the deviations log
     checkSuiteCase("error-escaped-line-break-string");
     checkSuiteCase("error-extraneous-input");
     checkSuiteCase("error-global-var-invalid-initializer");
@@ -613,7 +628,7 @@ f<bool> testParserParsesRealSources() {
     checkParsesRealSource("src-next/syntax/parser/expr-parser.spice", false);
     checkParsesRealSource("src-next/syntax/lexer/lexer.spice", false);
     checkParsesRealSource("src-next/syntax/ast/ast-store.spice", false);
-    checkParsesRealSource("src/parser/parser.spice", false);
+    checkParsesRealSource("src-next/syntax/parser/stmt-parser.spice", false);
     checkParsesRealSource("std/data/vector.spice", true);
     checkParsesRealSource("std/text/analysis.spice", true);
     return true;

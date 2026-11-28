@@ -24,6 +24,10 @@ import "@/syntax/lexer/token-stream";
  * Every parser error is fatal, as in legacy (`throwParserError` ended the process). Without exceptions, the first error is
  * reported to the sink and sets `failed`, and the cursor moves to the EOF token, so that every loop of the rules ends. All
  * later errors are swallowed, because legacy never got that far. The nodes of a failed parse are not meaningful.
+ *
+ * Rule for the parsers: after a rule has called a function that can fail, `failed` may be set and the returned node id may be
+ * no node. A rule that reads a node by that id (`store.getDataType(id)` and the like) has to check `!state.failed` first, and a
+ * loop has to check it in its condition.
  */
 // legacy: parser/parser.spice:43-64 (fields), :148-234 (cursor), :309-328 (getIdentifier)
 public type ParserState struct {
