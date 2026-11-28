@@ -288,6 +288,11 @@ f<bool> testParserKeepsTheLegacyTreeForNestedGenericsAndShifts() {
     assert shift.ok() && shift.nodesOf(AstNodeKind::FCT_CALL).getSize() == 1l && shift.nodesOf(AstNodeKind::RELATIONAL_EXPR).getSize() == 0l;
     ParseRun nested = ParseRun("f<int> main() {\n    y = foo<Box<int>>(c);\n}\n");
     assert nested.ok() && nested.nodesOf(AstNodeKind::FCT_CALL).getSize() == 1l;
+    // #1914: the span of the inner type covers the whole `>>` token, like the interval of legacy
+    ParseRun spans = ParseRun("f<int> main() {\n    Outer<Inner<int>> x;\n}\n");
+    assert spans.ok();
+    const Vector<NodeId> spanTypes = spans.nodesOf(AstNodeKind::DATA_TYPE);
+    assert spanTypes.getSize() == 3l && spans.textOf(spanTypes.get(0l)) == "Outer<Inner<int>>" && spans.textOf(spanTypes.get(1l)) == "Inner<int>>";
     return true;
 }
 
