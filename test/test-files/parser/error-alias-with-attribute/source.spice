@@ -1,0 +1,3 @@
+#[x] type A alias int;
+
+f<int> main() {}

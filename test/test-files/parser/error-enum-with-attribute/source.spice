@@ -1,0 +1,3 @@
+#[x] type E enum { A }
+
+f<int> main() {}
