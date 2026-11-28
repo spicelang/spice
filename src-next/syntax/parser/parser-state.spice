@@ -215,6 +215,10 @@ public f<unsigned int> ParserState.startOffset() {
 public f<Span> ParserState.finishSpan(unsigned int start) {
     const Token prev = this.stream.getPreviousRelevantToken();
     unsigned int stop = prev.span.stop;
+    // A `>>` or `<<` that the cursor split ends after its first char, as long as the second one is pending (#1914)
+    if this.pendingGreaters > 0u || this.pendingLess {
+        stop = prev.span.start + 1u;
+    }
     if stop < start {
         stop = start; // A node that consumed no token has an empty span (legacy: parser.spice:104 tolerates it)
     }

@@ -296,7 +296,9 @@ public f<NodeId> TypeParser.parseTypeLst() {
 
     Vector<NodeId> dataTypes;
     dataTypes.pushBack(this.parseDataType());
-    while this.state.consumeIf(TokenType::COMMA) && !this.state.failed {
+    // A comma behind a `>>` that closed two nested lists belongs to the enclosing list: while the second `>` is pending, this list
+    // is at its end (#1912)
+    while this.state.pendingGreaters == 0u && this.state.consumeIf(TokenType::COMMA) && !this.state.failed {
         dataTypes.pushBack(this.parseDataType());
     }
     node.dataTypes = this.state.store.addChildren(dataTypes);

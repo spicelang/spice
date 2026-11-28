@@ -1,0 +1,10 @@
+type T dyn;
+
+type Outer<T> struct {
+    T value
+}
+
+f<int> main() {
+    // The marked code ends after the '>' of the inner type, not behind the '>>'
+    Outer<Unknown<int>> x;
+}
