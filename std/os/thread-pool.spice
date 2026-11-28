@@ -177,10 +177,7 @@ p ThreadPool.joinWorkerThreads() {
         // Joining a started worker thread only fails, if it joins itself, i.e. if a job stops or joins its own pool. This is a
         // programming error, which would deadlock otherwise
         Result<bool> joined = workerThread.join();
-        if joined.isErr() {
-            const Error error = joined.getErr();
-            panic(error);
-        }
+        if joined.isErr() { panic(joined.getErr()); }
     }
     // The joined threads must not be joined again, so they are dropped. This way, the pool can be started again.
     this.workerThreads.clear();

@@ -315,10 +315,7 @@ p CompileProgress.stopHeartbeat() {
     this.mutex.release();
     foreach Thread& thread : this.heartbeatThreads {
         Result<bool> joined = thread.join();
-        if joined.isErr() {
-            const Error error = joined.getErr();
-            panic(error);
-        }
+        if joined.isErr() { panic(joined.getErr()); }
     }
     this.heartbeatThreads.clear();
 }
