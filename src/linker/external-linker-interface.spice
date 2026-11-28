@@ -536,10 +536,7 @@ public p ExternalLinkerInterface.startAdditionalSourceCompilation() {
 p ExternalLinkerInterface.joinAdditionalSourceCompilationThreads() {
     foreach Thread& thread : this.additionalSourceCompilationThreads {
         Result<bool> joined = thread.join();
-        if joined.isErr() {
-            const Error error = joined.getErr();
-            panic(error);
-        }
+        if joined.isErr() { panic(joined.getErr()); }
     }
     this.additionalSourceCompilationThreads.clear();
 }
