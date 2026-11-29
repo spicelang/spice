@@ -133,6 +133,17 @@ public f<Any> ImportCollector.visitImportDef(ASTImportDefNode* node) {
         return Any();
     }
 
+    // A source file must not import itself. Circular imports between several files are supported, but an import that resolves to the
+    // importing file is a typo at best. The files are compared by their canonical paths, if both could be resolved, so a link or a differently spelled path is caught,
+    // and by their lexically normalized paths
+    const FilePath ownCanonicalPath = ownFilePath.canonical();
+    const bool isSameFile = (!ownCanonicalPath.isEmpty() && canonicalImportPath == ownCanonicalPath) || importPath.lexicallyNormal() == ownFilePath.lexicallyNormal();
+    if isSameFile {
+        const String ownFileDisplayName = this.cliOptions.comparableOutput ? String(ownFilePath.getFileName()) : String(ownFilePath.toGenericString());
+        errorManager.addHardError(baseNode, SemanticErrorType::IMPORT_OF_OWN_FILE, "The source file '" + ownFileDisplayName + "' imports itself");
+        return Any();
+    }
+
     // Check if the import already exists
     if this.rootScope.lookupStrict(node.importName) != nil<SymbolTableEntry*> {
         errorManager.addHardError(baseNode, SemanticErrorType::DUPLICATE_IMPORT_NAME, "Duplicate import '" + node.importName + "'");

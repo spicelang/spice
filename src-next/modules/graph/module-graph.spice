@@ -149,8 +149,8 @@ f<ModuleId> ModuleGraph.addModuleInternal(const String& name, const String& path
 }
 
 /**
- * Add the edge from the importer to the imported module under the import name. Nothing rejects a cycle or a self-import: circular imports are
- * supported. An existing name is never overwritten, but the importer is added to the dependants either way, so a file that sits under two names
+ * Add the edge from the importer to the imported module under the import name. Nothing here rejects a cycle: circular imports are supported. The
+ * import resolver rejects an import of the own file (issue #1923), so the loader never adds a self-edge, but the graph does not check it. An existing name is never overwritten, but the importer is added to the dependants either way, so a file that sits under two names
  * has two dependants entries.
  */
 // legacy: source-file.spice:1000-1015 (addDependency)

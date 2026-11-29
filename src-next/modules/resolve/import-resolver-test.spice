@@ -154,6 +154,50 @@ f<bool> testResolveRejectsInvalidPaths() {
 }
 
 #[test]
+f<bool> testResolveRejectsImportOfTheOwnFile() {
+    FakeFileSystem fs;
+    fs.addFile("/proj/main.spice");
+    fs.addFile("/proj/a.spice");
+    fs.addFile("/proj/b.spice");
+    fs.addFile("/proj/sub/inner.spice");
+    fs.addFile("/proj/foo.spice");
+    fs.addFile("/proj/foo_linux.spice");
+    fs.addLink("/proj/alias.spice", "/proj/main.spice");
+
+    // The importing file by its own name, with the root of the main source file, and through a link
+    ImportResolution own = resolveIn(fs, "main", "/proj/main.spice");
+    assert !own.ok && own.error.code == SemanticErrorType::IMPORT_OF_OWN_FILE;
+    assert own.error.message == "The source file 'main.spice' imports itself";
+    ImportResolution mainRelative = resolveIn(fs, "@/main", "/proj/main.spice");
+    assert !mainRelative.ok && mainRelative.error.code == SemanticErrorType::IMPORT_OF_OWN_FILE;
+    ImportResolution fromSubDir = resolveIn(fs, "@/sub/inner", "/proj/sub/inner.spice");
+    assert !fromSubDir.ok && fromSubDir.error.message == "The source file 'inner.spice' imports itself";
+    ImportResolution linked = resolveIn(fs, "alias", "/proj/main.spice");
+    assert !linked.ok && linked.error.code == SemanticErrorType::IMPORT_OF_OWN_FILE;
+
+    // Without comparable output, the whole path is shown
+    IFileSystem* fileSystem = &fs;
+    ImportRoots roots = makeRoots(false);
+    roots.comparableOutput = false;
+    ImportResolution full = resolveImport(String("main"), FilePath("/proj/main.spice"), roots, fileSystem);
+    assert !full.ok && full.error.message == "The source file '/proj/main.spice' imports itself";
+
+    // An importer that the file system cannot resolve is no own file of every import: the empty canonical paths are not compared
+    ImportResolution unknownImporter = resolveIn(fs, "a", "/proj/missing.spice");
+    assert unknownImporter.ok && unknownImporter.resolved.path.toGenericString() == "/proj/a.spice";
+    // A spelling of the importer that only differs lexically is caught as well
+    ImportResolution dotted = resolveIn(fs, "main", "/proj/./sub/../main.spice");
+    assert !dotted.ok && dotted.error.code == SemanticErrorType::IMPORT_OF_OWN_FILE;
+
+    // Circular imports between two files stay supported
+    assert resolveIn(fs, "b", "/proj/a.spice").ok && resolveIn(fs, "a", "/proj/b.spice").ok;
+    // A platform variant of the importer is another file, and the importer is not picked as its own variant
+    ImportResolution variant = resolveIn(fs, "foo", "/proj/foo.spice");
+    assert variant.ok && variant.resolved.path.toGenericString() == "/proj/foo_linux.spice";
+    return true;
+}
+
+#[test]
 f<bool> testResolveNotExisting() {
     FakeFileSystem fs;
     fs.addFile("/proj/main.spice");

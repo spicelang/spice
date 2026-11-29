@@ -139,7 +139,7 @@ public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, co
  * @param fs File system
  * @return The file, or the error with the message of legacy
  */
-// legacy: importcollector/import-collector.spice:56-134
+// legacy: importcollector/import-collector.spice:56-142
 public f<ImportResolution> resolveImport(const String& importPath, const FilePath& importer, const ImportRoots& roots, IFileSystem* fs) {
     // Validate the import path before resolving it against any base directory. Import paths must be relative and
     // must not contain parent-directory ('..') components
@@ -204,6 +204,16 @@ public f<ImportResolution> resolveImport(const String& importPath, const FilePat
     const bool isContained = allowedRoot == canonicalImportPath || canonicalImportPathStr.startsWith(allowedRootPrefix.getRaw());
     if !isContained {
         return makeImportError(SemanticErrorType::INVALID_IMPORT_PATH, "Import path '" + importPath + "' escapes the permitted directory tree");
+    }
+
+    // A source file must not import itself. The files are compared by their canonical paths, if both could be resolved, so a link or a differently spelled path is caught,
+    // and by their lexically normalized paths.
+    // Circular imports between several files stay supported (the fix of the issue 'a source file can import itself without an error')
+    const FilePath importerCanonicalPath = fs.canonical(importer);
+    const bool isSameFile = (!importerCanonicalPath.isEmpty() && canonicalImportPath == importerCanonicalPath) || resolvedPath.lexicallyNormal() == importer.lexicallyNormal();
+    if isSameFile {
+        const String importerDisplayName = roots.comparableOutput ? String(importer.getFileName()) : String(importer.toGenericString());
+        return makeImportError(SemanticErrorType::IMPORT_OF_OWN_FILE, "The source file '" + importerDisplayName + "' imports itself");
     }
 
     ImportResolution resolution;

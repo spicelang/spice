@@ -72,6 +72,7 @@ PRINTF_ARG_COUNT_ERROR = Printf arg number not matching template string
 DUPLICATE_IMPORT_NAME = Duplicate import name
 IMPORTED_FILE_NOT_EXISTING = Imported source file not existing
 INVALID_IMPORT_PATH = Invalid import path
+IMPORT_OF_OWN_FILE = Import of the own file
 ACCESS_TO_NON_EXISTING_MEMBER = Access to non-existing member
 INVALID_MEMBER_ACCESS = Member access is only allowed on structs and Strings
 UNKNOWN_DATATYPE = Unknown datatype
