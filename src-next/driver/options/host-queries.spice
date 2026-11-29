@@ -1,0 +1,53 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+/**
+ * The queries of the option resolver, that depend on the host or on the build of the compiler. A test fakes them, so that the
+ * results do not depend on the machine. The triple predicates and the normalization come from the `llvm` package directly.
+ */
+public type ITargetQueries interface {
+    /**
+     * @return The default target triple of the host, not normalized
+     */
+    public f<llvm::Triple> getDefaultTriple();
+
+    /**
+     * @return Whether this build of the compiler contains the TPDE backend
+     */
+    public f<bool> isTpdeAvailable();
+}
+
+/**
+ * The queries of the option resolver on the host: the clock, the temp dir and the file system.
+ */
+public type IHostEnvironment interface {
+    /**
+     * @return Milliseconds since the epoch
+     */
+    public f<long> getCurrentMillis();
+
+    /**
+     * @return Directory for temporary files
+     */
+    public f<String> getTempDir();
+
+    /**
+     * @param path Path
+     * @return Whether the path is an existing directory
+     */
+    public f<bool> isDirectory(const String& path);
+
+    /**
+     * @param path Path of a file
+     * @return Path relative to the working directory, or an empty path if there is none
+     */
+    public f<FilePath> makeRelative(const FilePath& path);
+
+    /**
+     * @return Directory, where installed executables go
+     */
+    public f<FilePath> getSpiceBinDir();
+}

@@ -223,7 +223,13 @@ jobs:
         # The released compiler, pinned in .github/stage0-version, that builds the compiler from src-next/
         run: python fetch-stage0.py
 
-      # Setup LLVM is added with the first work package, that makes src-next/ depend on the llvm package
+      - name: Setup LLVM
+        # src-next/ depends on the llvm package since WP 3.1. The cache is shared with the Linux/x86_64 job of the legacy build
+        uses: ./.github/actions/setup-llvm
+        with:
+          cache-key-suffix: linux-x64
+          extra-cmake-args: -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DCMAKE_CXX_FLAGS_RELEASE=-O3
+
       - name: Build spice-next
         run: python build.py --sources src-next --output-name spice-next
 

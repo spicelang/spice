@@ -1324,6 +1324,31 @@ The results are recorded in this document. An idiom that stage0 does not support
 - Enum item values are decoded by sema from `ENUM_ITEM.valueSpan` with bit width 32, no minus sign, and the `u` flag. The order of legacy (decode before `expect(INT_LIT)`) is kept in the parser.
 - 10 builtin tests in `literal-test` (bases, limits for 16/32/64 bit, the quirks above, escapes, every message). No ratchet change: the decoders have no suite of their own, the parser cases join the ratchet at the exit gate of phase 2.
 
+**Results (WP 3.1a).**
+
+- `driver/options` has `options-types` (the enums with the parsers of their flag values, `DumpSettings`, `InstrumentationSettings`, `ResolvedOptions` = legacy `CliOptions`, and `RawOptions` = what the command line says),
+  `host-queries` (`ITargetQueries`: default triple, TPDE availability; `IHostEnvironment`: clock, temp dir, `isDirectory`, `makeRelative`, bin dir) and `option-resolver` (`OptionResolver`, `getOutputFileExtension`).
+  **The target triple is the `Triple` of the `llvm` package**, like in legacy (decision of the review of WP 3.1a: the compiler needs the package from phase 6 anyway, so the string predicates are not ported a second time). `src-next/spice.toml` and `spice.lock` depend on `llvm`,
+  and the `next-ratchet` job of `ci.yml` sets up LLVM like the Linux job (shared cache). Only the host triple and the TPDE availability are behind `ITargetQueries`, so that tests give the same result on every machine; the normalization is the real one.
+  The only host fact the resolver reads itself is the OS of the compiler, for the extension of a build without a target.
+- **The resolver is pure.** The first incompatible option stops it and sets `OptionFailure` (`CliErrorType` and the text, to be printed as `[Error|CLI] <prefix>: <message>`). The checks run in the order of legacy. What legacy does as a side effect is
+  recorded in the `ResolvePlan` and applied by the driver: the directories to create, the file to delete for `uninstall`, passing `llvmArgs` to LLVM, and the warning that TPDE ignores `-O`.
+- **Two phases, for the cli of 3.1b.** Legacy runs `finalizeOptions` at the end of `Driver.parse` (after the check that the main file exists), where it also creates the directories, and `enrich` later from `main`, after the dispatch of `format` and only if the command compiles.
+  So the cli calls `finalizeOptions`, applies the directories and the uninstall of the plan, handles `format`, and calls `enrich` only if `shouldCompile`. A directory is created even if `enrich` fails afterwards (checked with `spice build --code-model tiny -o newdir/x`).
+  `resolve` runs both phases for tests and does not apply the plan. It skips `enrich` for a command that does not compile.
+- The "set explicitly" booleans (`optLevelSetExplicitly`, `debugInfoLevelSetExplicitly`) are `Optional<T>` in `RawOptions`. If one is present, `enrich` copies it into the options, so the cli may set either or both. The value checks of the flags (`--build-mode`, ...) are the `parse*` functions, which the cli
+  of 3.1b calls in its callbacks, so the error texts and the abort at parse time stay as they are. `parseBackend` does not check `tpde::isAvailable()` like the legacy callback does: the cli has to (`ITargetQueries.isTpdeAvailable`). The `TARGET_UNKNOWN` fragments are set by the constructor of `ResolvedOptions`.
+- **Kept legacy behavior** (tested in `testResolveKeepsLegacyQuirks`, `testResolveChecksOrder` and `testResolveRelocAndCodeModels`): the reloc and code model checks look at the triple as given and not at the normalized one; the output extension is derived before the target is
+  resolved, so `--target-arch` with `--target-os` gets the host extension; `install` creates the bin directory (not in a dry run).
+- **Not in 3.1a:** the `disableVerifier` default (`!spice.is_debug` of the compiler build, set by the cli), `FormatOptions`, `ENV_VAR_DOCKERIZED` and `ensureNotDockerized`, the flags, `runBinary`, `getTerminationMessage`, `--version`. `triple` has no `isX86`, `isX86_64`, `isAArch64`, `isPPC`, `isWasm`
+  (`llvm.spice:1133-1156`): the linker and backend WPs add them. The fake of the tests fixes the host triple to `x86_64-unknown-linux-gnu`.
+- **Observed in legacy, not filed yet:** a two-part triple like `wasm32-wasi`, `x86_64-windows` or `x86_64-linux` panics with `Access index out of bounds` (`std/data/vector.spice:182`) in any linking `spice build --target ...` (`ExternalLinkerInterface.prepare()`), and in `Driver.enrich()` with
+  `--code-model`, `--freestanding` or `--relocation-model static` (the raw-triple predicates of `resolveRelocAndCodeModel` index fragment 2). `--output-container obj` builds without a panic. The resolver uses the triple of the package, so it panics in the same places until this is fixed in the package (a change in `spicelang/packages`, 8.8). It is filed as [spicelang/packages#21](https://github.com/spicelang/packages/issues/21) and has a `planned` row in the deviations log; the package should be fixed before 3.1b.
+- 13 builtin tests in `option-resolver-test`. They port the driver tests that need no parser, under new names: `testBuildAndRunSubcommands` (defaults, output paths) = `testResolveDefaults`, `testResolveOutputPaths`; `testDefaultOptLevel` = `testResolveDefaultOptLevel`; `testInstrumentation` (the resolver part) = `testResolveInstrumentation`;
+  `testBuildVarsAndTarget` = `testResolveBuildVars`, `testResolveTargetFromParts`; `testOutputFileExtensions` keeps its name; `testRelocAndCodeModels` = `testResolveRelocAndCodeModels`; `testFreestanding` = `testResolveFreestanding`. Tests of the parser (`testFormatSubcommand`, `testRejectedArguments`,
+  `testEqualsSyntaxOptionValues`, `testDumpStats`, the subcommands of `testTestLintInstallSubcommands`) and `testTerminationMessage` come with 3.1b. The messages come from the legacy code, the reviewer ran about 12 of them through the legacy binary; the tests themselves were not run against it.
+  The resolver is not in the ratchet: the `error-cli-*` cases need the command line.
+
 **Results (WP 1.1).** The spike programs are in `test/spikes/` (see its README). They ran against stage0 0.30.2, the
 timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 
@@ -1597,9 +1622,15 @@ and `BlockAllocator`.
 | 2.2  | Lexer (port `consumeToken` and the literal scanning). The lexer tests (5) pass. They only need the stages up to the failing one.                                                                 |
 | 2.3  | Parser, split into decl, stmt, expr, type, attr and lookahead parsers, with the precedence-table loop for binary levels. The parser tests (24) pass.                                                         |
 | 2.4  | `syntax/literal` (number, char and string decoding with the legacy range checks).                                                                                                                           |
-| 2.5  | `--dump-ast` on the new binary. The AST dot output is identical to legacy for the **whole corpus**. This is the parser check of the phase. The dump format may change later (D2). |
+| 2.5  | `--dump-ast` on the new binary, **after WP 3.1 and 3.3** (see the order below). The AST dot output is identical to legacy for the **whole corpus**. This is the parser check of the phase. The dump format may change later (D2). |
 | 2.6  | `tools/format` on `syntax`, and the `spice-next format` command. Formatter tests (9) pass. `format --check` over `src/`, `std/` and `test/` gives identical results to legacy. Port the 10 formatter builtin tests. |
 | 2.7  | Fix [#1835](https://github.com/spicelang/spice/issues/1835) (keywords used as variable names) after 2.3 (8.8). |
+
+**Order of the work packages (decision of WP 2.5).** The AST dump needs a command line, an option resolver, and a loader that finds and dedups the imports of a file, and the legacy
+dump runs once per loaded file. Building a throwaway dump-only driver would be reworked in phase 3, so **WP 3.1 (`driver/cli`, `driver/options`) and WP 3.3 (`modules`: import
+resolver, loader, `ModuleGraph`) are done before WP 2.5**, and 2.5 then only adds the dump command on top of them. The numbers stay, so the references in this document hold. WP 3.2
+(`CompileContext`, `Scheduler`) and WP 3.4 stay in phase 3. The sequence is 2.4, 3.1, 3.3, 2.5, 2.6, 2.7, 3.2, 3.4. WP 3.1 and 3.3 reach their exit-gate checks (help output, dependency graph,
+import error cases) only as far as the commands they need exist, and the gate of phase 3 is met after 3.4. The 24 ParserTests and the lexer cases that need a command join the ratchet with WP 2.5.
 
 **Exit gate.** LexerTests, ParserTests and FormatterTests are in the ratchet. The AST corpus diff is zero. Parse
 throughput is at least 1.3× legacy (measured with `--dump-stats` on the compiler sources).
@@ -1608,7 +1639,7 @@ throughput is at least 1.3× legacy (measured with `--dump-stats` on the compile
 
 | WP   | Content                                                                                                                                                                                                                                                                                         |
 |------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3.1  | `driver/cli` with **all** legacy subcommands and flags, so the help output is identical. `driver/options` (`OptionResolver`). Port the 13 driver tests.                                                                                                                                         |
+| 3.1  | **Split in two PRs (10.2).** **3.1a** `driver/options` (`OptionResolver`, the option types, `ITargetQueries`, `IHostEnvironment`, the triple predicates), done. 3.1b needs the legacy panic on two-part triples filed and in the deviations log first. **3.1b** `driver/cli` with **all** legacy subcommands and flags, so the help output is identical. Port the 13 driver tests (3.1a ports the ones that need no parser).                                                                                                                                         |
 | 3.2  | `CompileContext`, the `Scheduler` skeleton with checkpoints and observers (timers, `--dump-stats` format v1, progress bar). Port the `compile-progress`, `compile-stats` and `global-resource-manager` tests.                                                                                     |
 | 3.3  | `modules`: the import resolver (with a fake file system in tests), the loader, `ModuleGraph` with SCCs and legacy orders, module attributes, the runtime module catalog. Port the `import-collector` and `source-file` tests.                                                                    |
 | 3.4  | `tools/viz` dependency graph. Both `dependency-graph.dot` cases pass. The import error cases pass: the `symboltablebuilder` and `typechecker` cases whose `exception.out` comes from import resolution.                                                                                           |
