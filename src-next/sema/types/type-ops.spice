@@ -169,22 +169,29 @@ public f<bool> is(const TypeStore& store, const QualType& qt, TypeKind kind) {
 /**
  * @return Whether the base of the type is of the kind
  */
+// legacy: symboltablebuilder/qual-type.spice:301 (isBase)
 public f<bool> isBase(const TypeStore& store, const QualType& qt, TypeKind kind) {
     return store.get(getBaseType(store, qt.id)).kind == kind;
 }
 
+// legacy: symboltablebuilder/qual-type.spice:333 (isPtr)
 public f<bool> isPtr(const TypeStore& store, const QualType& qt) { return is(store, qt, TypeKind::PTR); }
+// legacy: symboltablebuilder/qual-type.spice:354 (isRef)
 public f<bool> isRef(const TypeStore& store, const QualType& qt) { return is(store, qt, TypeKind::REF); }
+// legacy: symboltablebuilder/qual-type.spice:372 (isArray)
 public f<bool> isArray(const TypeStore& store, const QualType& qt) { return is(store, qt, TypeKind::ARRAY); }
 
+// legacy: symboltablebuilder/qual-type.spice:363 (isRValueRef)
 public f<bool> isRValueRef(const TypeStore& store, const QualType& qt) {
     return isRef(store, qt) && store.get(qt.id).flag;
 }
 
+// legacy: symboltablebuilder/qual-type.spice:311 (isPrimitive)
 public f<bool> isPrimitive(const TypeStore& store, const QualType& qt) {
     return isPrimitiveKind(store.get(qt.id).kind);
 }
 
+// legacy: symboltablebuilder/qual-type.spice:324 (isExtendedPrimitive)
 public f<bool> isExtendedPrimitive(const TypeStore& store, const QualType& qt) {
     return isExtendedPrimitiveKind(store.get(qt.id).kind);
 }
@@ -210,6 +217,7 @@ public f<bool> isDecayedArray(const TypeStore& store, const QualType& qt) {
     return isArray(store, qt) && store.get(qt.id).arraySize != ARRAY_SIZE_UNKNOWN;
 }
 
+// legacy: symboltablebuilder/qual-type.spice:498 (hasAnyGenericParts)
 public f<bool> hasAnyGenericParts(const TypeStore& store, const QualType& qt) {
     return store.get(qt.id).hasGenericParts;
 }
@@ -227,10 +235,12 @@ public f<QualType> getContained(TypeStore& store, const QualType& qt) {
     return QualType(store.get(qt.id).inner, qt.quals);
 }
 
+// legacy: symboltablebuilder/qual-type.spice:343 (isPtrTo)
 public f<bool> isPtrTo(TypeStore& store, const QualType& qt, TypeKind kind) {
     return isPtr(store, qt) && is(store, getContained(store, qt), kind);
 }
 
+// legacy: symboltablebuilder/qual-type.spice:382 (isArrayOf)
 public f<bool> isArrayOf(TypeStore& store, const QualType& qt, TypeKind kind) {
     return isArray(store, qt) && is(store, getContained(store, qt), kind);
 }
@@ -351,6 +361,7 @@ public f<QualType> toConstRef(TypeStore& store, const QualType& qt, DerivationEr
     result.quals.set(QUAL_CONST, true);
 }
 
+// legacy: symboltablebuilder/qual-type.spice:1020 (toNonConst)
 public f<QualType> toNonConst(const QualType& qt) {
     result = qt;
     result.quals.set(QUAL_CONST, false);
