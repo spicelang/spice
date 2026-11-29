@@ -26,7 +26,10 @@ import "@/diag/render";
 import "@/driver/cli/cli-declaration";
 import "@/driver/cli/cli-test";
 import "@/driver/cli/command-line";
+import "@/driver/commands/front-end-command";
 import "@/driver/host/real-environment";
+import "@/driver/host/real-file-system";
+import "@/driver/host/real-file-system-test";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
@@ -34,8 +37,16 @@ import "@/driver/options/options-types";
 import "@/driver/options/test-environment";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/modules/graph/module-graph-test";
+import "@/modules/loader/module-loader";
+import "@/modules/loader/module-loader-test";
 import "@/modules/resolve/import-resolver";
 import "@/modules/resolve/import-resolver-test";
+import "@/modules/runtime/runtime-catalog";
+import "@/modules/runtime/runtime-module-manager";
+import "@/modules/runtime/runtime-module-manager-test";
 import "@/source/location";
 import "@/source/snippet";
 import "@/source/source-manager";
@@ -64,6 +75,15 @@ import "@/syntax/parser/parser-state";
 import "@/syntax/parser/parser-test";
 import "@/syntax/parser/stmt-parser";
 import "@/syntax/parser/type-parser";
+
+/**
+ * @param options Resolved options
+ * @return Whether the command asks for something that the stages behind the front end produce: the other dumps, or running the program
+ */
+f<bool> needsLaterStages(const ResolvedOptions& options) {
+    const DumpSettings& dump = options.dump;
+    return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.execute;
+}
 
 /**
  * Create the directories of the plan. A failure is fatal, like in legacy
@@ -123,6 +143,16 @@ f<int> main(int argc, string[] argv) {
     if !resolver.enrich(raw, options, plan) {
         printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(resolver.failure.code), resolver.failure.message.getRaw());
         return 1;
+    }
+    // The front end is there: load the main file and the files it imports, and dump the ASTs that were asked for
+    const int frontEndExitCode = runFrontEndCommand(options);
+    if frontEndExitCode != 0 {
+        return frontEndExitCode;
+    }
+    // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
+    // anything else would compile, so it ends with an error
+    if options.dump.dumpAST && !needsLaterStages(options) {
+        return 0;
     }
     printf("The compiler pipeline is not implemented yet in the re-implementation\n");
     return 2;

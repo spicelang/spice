@@ -163,6 +163,50 @@ class HarnessTests(unittest.TestCase):
 
 
 
+def ast_block(label: str) -> str:
+    return f"\nSerialized AST:\n\ndigraph {{\n label=\"{label}\";\n}}\n"
+
+
+class FrontEndComparisonTests(unittest.TestCase):
+    """The 'ast' stage compares the front end only: the legacy compiler may go on after it, the re-implementation stops there"""
+
+    def compare(self, legacy_output: str, legacy_code: int, next_output: str, next_code: int):
+        import diff_compilers as dc
+        return dc.compare_front_end(dc.StageRun(legacy_code, legacy_output, {}), dc.StageRun(next_code, next_output, {}))
+
+    def test_split(self):
+        import diff_compilers as dc
+        blocks, tail = dc.split_ast_output("x" + ast_block("a") + ast_block("b") + "tail\n")
+        self.assertEqual(blocks, [ast_block("a"), ast_block("b")])
+        self.assertEqual(tail, "tail\n")
+
+    def test_legacy_may_dump_more_asts_and_fail_later(self):
+        legacy = ast_block("a") + ast_block("rt") + "[Error|Semantic] later stage\n"
+        nxt = ast_block("a") + "The compiler pipeline is not implemented yet in the re-implementation\n"
+        self.assertEqual(self.compare(legacy, 1, nxt, 2), [])
+        self.assertEqual(self.compare(ast_block("a") + ast_block("rt"), 0, ast_block("a"), 0), [])
+
+    def test_different_ast(self):
+        diffs = self.compare(ast_block("a"), 0, ast_block("b"), 0)
+        self.assertEqual([d.kind for d in diffs], ["ast"])
+        self.assertTrue(diffs[0].gating)
+
+    def test_legacy_stopped_in_its_front_end_earlier(self):
+        legacy = ast_block("a") + "[Error|Semantic] ./source.spice:2:1:\nbad import\n"
+        nxt = ast_block("a") + ast_block("b")
+        self.assertEqual([d.kind for d in self.compare(legacy, 1, nxt, 0)], ["ast"])
+
+    def test_front_end_error_has_to_be_the_one_of_legacy(self):
+        error = ast_block("a") + "[Error|Semantic] ./source.spice:2:1:\nbad import\n"
+        self.assertEqual(self.compare(error, 1, error, 1), [])
+        self.assertEqual([d.kind for d in self.compare(error, 1, error.replace("bad", "worse"), 1)], ["front-end-error"])
+        # An error of the front end of the re-implementation that legacy only knows as a later error or not at all
+        self.assertEqual([d.kind for d in self.compare(ast_block("a"), 0, error, 1)], ["front-end-error"])
+
+    def test_crash_of_the_re_implementation(self):
+        self.assertEqual([d.kind for d in self.compare(ast_block("a"), 0, ast_block("a"), 134)], ["exit-code"])
+
+
 class DocsSourceTest(unittest.TestCase):
     def test_case_args_stay_positional(self):
         import diff_compilers as dc

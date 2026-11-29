@@ -42,12 +42,24 @@ public type LoaderOptions struct {
 }
 
 /**
- * Called where legacy runs the symbol table builder of a module: after its imports were collected, its dependencies went through their front ends
- * and the check for imports that need an OS. In a cycle of imports the module that was reached first is called inside the front end of its
- * dependency, before that one, as legacy does. Each module is called once. The hook runs in the middle of the load, so it must not keep a reference
- * into `ModuleLoader.syntax` beyond the call: the next modules grow that vector.
+ * What the front end tells its owner. `afterParse` stands where legacy runs the AST visualizer, and `afterFrontEnd` where it runs the symbol table
+ * builder of a module. The hooks run in the middle of the load, so they must not keep a reference into `ModuleLoader.syntax` beyond the call: the next
+ * modules grow that vector.
  */
 public type IFrontEndHooks interface {
+    /**
+     * Called after the file of a module was parsed, before its imports are collected (legacy: `runASTVisualizer`). The syntax of the module is in
+     * `ModuleLoader.syntax`.
+     *
+     * @return Whether the front end goes on. If not, it ends right away without an error, like legacy does after a dump with `--abort-after-dump`
+     */
+    public f<bool> afterParse(ModuleId module);
+
+    /**
+     * Called after the imports of a module were collected, its dependencies went through their front ends and the check for imports that need an OS
+     * (legacy: the symbol table builder). In a cycle of imports the module that was reached first is called inside the front end of its dependency,
+     * before that one, as legacy does. Each module is called once.
+     */
     public p afterFrontEnd(ModuleId module);
 }
 
@@ -76,6 +88,7 @@ public type ModuleLoader struct {
     IFrontEndHooks* hooks // May be nil
     LoaderOptions options
     bool errorReported // An error of the current stage was reported already. Like legacy, only the first one is kept
+    public bool aborted // A hook asked to end the front end (`afterParse` returned false)
 }
 
 public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDiagnosticSink* sink, IFileSystem* fs, IFrontEndHooks* hooks, const LoaderOptions& options) {
@@ -86,6 +99,7 @@ public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDi
     this.hooks = hooks;
     this.options = options;
     this.errorReported = false;
+    this.aborted = false;
 }
 
 /**
@@ -183,6 +197,13 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
             return false;
         }
         this.stages[id.index] = STAGE_PARSED;
+        if this.hooks != nil<IFrontEndHooks*> && !this.hooks.afterParse(id) {
+            this.aborted = true;
+        }
+        // Legacy checks the abort flag after the stage, so the front end of every module that is reached later still parses and ends here as well
+        if this.aborted {
+            return true;
+        }
     }
     if this.stages.get(id.index) < STAGE_IMPORTS {
         this.errorReported = false;

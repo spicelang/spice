@@ -11,6 +11,7 @@ Corpus (--scope, comma separated):
   all        everything above (default)
 
 Compared (a difference in a gating stage fails the run, the white-box dumps are only reported, decision D2):
+  ast            the front end: the ASTs that it dumps (--dump-ast) and the error that stops it. What legacy does behind the front end is ignored
   ir-O0, ir-O2   exit code, console output and the IR of EVERY module (--dump-ir --dump-to-files)
   asm-O0         the assembly at -O0
   exec           output and exit code of the compiled program, for cases with a cout.out or exit-code.out ref
@@ -251,6 +252,7 @@ def run_exec(compiler: Path, case: Case, source: Path, case_dir: Path, side: str
 STAGES = {
     **{f"ir-O{o}": ([f"-O{o}", "--dump-ir", "--dump-to-files"], "*-ir-code*.ll") for o in OPT_LEVELS},
     "asm-O0": (["-O0", "--dump-assembly", "--dump-to-files"], "*-assembly-code.s"),
+    "ast": (["-O0", "--dump-ast"], None),
     "whitebox-console": (["-O0", "--dump-ast", "--dump-dependency-graph"], None),
     "whitebox-files": (["-O0", "--dump-symtab", "--dump-types", "--dump-to-files"], "*-symbol-table.json"),
 }
@@ -260,7 +262,46 @@ def stage_group(stage: str) -> str:
     return "whitebox" if stage.startswith("whitebox") else stage
 
 
+AST_BLOCK = re.compile(r"\nSerialized AST:\n\n.*?\n\}\n", re.DOTALL)
+
+
+def split_ast_output(output: str) -> tuple[list[str], str]:
+    """Split the console output of a compile with --dump-ast into the dumped ASTs and the output behind the last one"""
+    blocks = [m.group(0) for m in AST_BLOCK.finditer(output)]
+    tail_start = max((m.end() for m in AST_BLOCK.finditer(output)), default=0)
+    return blocks, output[tail_start:]
+
+
+def compare_front_end(legacy: StageRun, nxt: StageRun) -> list[Difference]:
+    """
+    Compare what the front end does: the ASTs that it dumps, and the error that stops it. The re-implementation has no stages behind
+    the front end yet, so the legacy compiler may go on after the front end: it dumps the ASTs of the runtime modules, which the type
+    checker loads, and it may stop with an error of a later stage. All of that comes behind the ASTs of the front end.
+    - If the front end of the re-implementation stops with an error (exit code 1), the output has to be the one of legacy.
+    - Otherwise its ASTs have to be the first ASTs that legacy dumps. If legacy dumps fewer, its front end stopped earlier.
+    """
+    legacy_blocks, legacy_tail = split_ast_output(legacy.output)
+    next_blocks, next_tail = split_ast_output(nxt.output)
+    if nxt.exit_code == 1:
+        if (legacy.exit_code, legacy.output) != (nxt.exit_code, nxt.output):
+            return [Difference("ast", "front-end-error", [ir_normalize.STRUCTURAL], "console",
+                               [f"exit code: legacy {legacy.exit_code}, next {nxt.exit_code}",
+                                *ir_normalize.first_diff_lines(legacy.output, nxt.output)])]
+        return []
+    if legacy_blocks[:len(next_blocks)] != next_blocks:
+        return [Difference("ast", "ast", [ir_normalize.STRUCTURAL], "console",
+                           [f"ASTs: legacy {len(legacy_blocks)}, next {len(next_blocks)}",
+                            *ir_normalize.first_diff_lines("".join(legacy_blocks[:len(next_blocks)]), "".join(next_blocks))])]
+    # The front end of the re-implementation went through without an error, so legacy must not have stopped in its front end. It can only
+    # have stopped behind the front end if it dumped at least the ASTs that we dumped (checked above). A crash of the compiler is no error
+    if nxt.exit_code not in (0, 2):
+        return [Difference("ast", "exit-code", [ir_normalize.STRUCTURAL], "", [f"legacy: {legacy.exit_code}", f"next:   {nxt.exit_code}"])]
+    return []
+
+
 def compare_stage(stage: str, legacy: StageRun, nxt: StageRun) -> list[Difference]:
+    if stage == "ast":
+        return compare_front_end(legacy, nxt)
     group = stage_group(stage)
     diffs = []
     if legacy.exit_code != nxt.exit_code:

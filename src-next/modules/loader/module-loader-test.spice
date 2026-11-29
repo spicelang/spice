@@ -26,9 +26,16 @@ import "@/syntax/ast/ast-node";
  */
 type RecordingHooks struct : IFrontEndHooks {
     Vector<ModuleId> order
+    Vector<ModuleId> parsed // The modules in the order of afterParse
+    bool abortAfterParse
 }
 
 p RecordingHooks.ctor() {}
+
+f<bool> RecordingHooks.afterParse(ModuleId module) {
+    this.parsed.pushBack(module);
+    return !this.abortAfterParse;
+}
 
 p RecordingHooks.afterFrontEnd(ModuleId module) {
     this.order.pushBack(module);
@@ -378,5 +385,34 @@ f<bool> testFakeFileSystemContents() {
     assert fs.readFile(FilePath("/a/b.spice")).unwrap() == "text";
     assert fs.readFile(FilePath("/a/empty.spice")).unwrap() == "";
     assert !fs.readFile(FilePath("/a")).isOk() && !fs.readFile(FilePath("/a/missing.spice")).isOk();
+    return true;
+}
+
+#[test]
+f<bool> testAfterParseRunsInTheOrderOfTheParses() {
+    // A file is parsed when its importer recurses into it, after all imports of the importer were collected: source, source1, source3, source2
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\nimport \"source2\" as s2;\n");
+    run.fs.addFile("/proj/source1.spice", "import \"source3\" as s3;\n");
+    run.fs.addFile("/proj/source2.spice", "import \"source3\" as s3;\n");
+    run.fs.addFile("/proj/source3.spice", "");
+    run.start(false);
+    assert run.ok && run.hooks.parsed.getSize() == 4ul;
+    assert run.hooks.parsed.get(0ul) == makeModuleId(0u) && run.hooks.parsed.get(1ul) == makeModuleId(1u);
+    assert run.hooks.parsed.get(2ul) == makeModuleId(3u) && run.hooks.parsed.get(3ul) == makeModuleId(2u);
+    assert !run.loader.aborted;
+    return true;
+}
+
+#[test]
+f<bool> testFrontEndEndsWhereAfterParseAsks() {
+    // Like --abort-after-dump of legacy: the imports of the main file are not collected, no module is created, and the front end is no error
+    LoadRun run;
+    run.hooks.abortAfterParse = true;
+    run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\n");
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start(false);
+    assert run.ok && run.loader.aborted && run.loader.graph.size() == 1ul;
+    assert run.hooks.parsed.getSize() == 1ul && run.hooks.order.isEmpty();
     return true;
 }
