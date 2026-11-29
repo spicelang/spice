@@ -1,0 +1,213 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/file";
+import "std/io/filepath";
+import "std/text/json/json-serializer";
+import "std/text/json/json-value";
+
+// Own imports
+import "@/driver/options/options-types";
+import "@/driver/stats/stage-timers";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// The compile statistics of `--dump-stats` (legacy: global/compile-stats.spice), format version 1. The format is documented in
+// media/specs/benchmarks.md and read by benchmark/run-benchmarks.py.
+
+// Version of the compile statistics format. Adding fields does not require a version bump
+public const unsigned long COMPILE_STATS_FORMAT_VERSION = 1ul;
+
+/**
+ * The counters of a compilation. The scheduler fills them from the parts that own the numbers.
+ */
+public type CompileStatsCounters struct {
+    public unsigned long sourceFiles = 0ul
+    public unsigned long lines = 0ul
+    public unsigned long types = 0ul
+    public unsigned long typeCheckerRuns = 0ul
+    public unsigned long irFunctions = 0ul
+    public unsigned long irInstructions = 0ul
+}
+
+/**
+ * The wall times of a compilation in microseconds
+ */
+public type CompileWallTimes struct {
+    public unsigned long frontEnd = 0ul
+    public unsigned long middleEnd = 0ul
+    public unsigned long backEnd = 0ul
+    public unsigned long linker = 0ul
+    public unsigned long total = 0ul
+}
+
+/**
+ * Append a number field to a JSON object
+ */
+p addNumberField(JsonValue* object, string key, unsigned long value) {
+    object.addObjectField(String(key), __new<JsonValue>(value));
+}
+
+/**
+ * Append a string field to a JSON object
+ */
+p addStringField(JsonValue* object, string key, const String& value) {
+    object.addObjectField(String(key), __new<JsonValue>(value));
+}
+
+/**
+ * Append the total time of a stage to a JSON object
+ */
+p addStageField(JsonValue* object, string key, const StageTimers& timers, StageKind stage) {
+    addNumberField(object, key, timers.getTotalStageTime(stage));
+}
+
+/**
+ * @param optLevel Opt level
+ * @return Name of the opt level like it is passed on the command line (without the dash)
+ */
+// legacy: compile-stats.spice:50-59
+public f<string> getOptLevelName(OptLevel optLevel) {
+    switch optLevel {
+        case OptLevel::O0: { return "O0"; }
+        case OptLevel::O1: { return "O1"; }
+        case OptLevel::O2: { return "O2"; }
+        case OptLevel::O3: { return "O3"; }
+        case OptLevel::Os: { return "Os"; }
+        default: { return "Oz"; }
+    }
+}
+
+/**
+ * Build the compile statistics of the whole compilation as a JSON object. The stage times are summed over all modules.
+ *
+ * @param options Resolved options
+ * @param jobCount Number of compile jobs (see `getCompileJobCount`)
+ * @param wallTimes Wall times of the compilation
+ * @param timers Stage times of the modules
+ * @param counters Counters of the compilation
+ * @param peakMemoryBytes Peak memory usage of the compiler process
+ * @return Compile statistics as a JSON object (heap-allocated, release it with deleteJsonValue)
+ */
+// legacy: compile-stats.spice:69-147
+public f<JsonValue*> buildCompileStats(const ResolvedOptions& options, unsigned long jobCount, const CompileWallTimes& wallTimes,
+    const StageTimers& timers, const CompileStatsCounters& counters, unsigned long peakMemoryBytes) {
+    result = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+    addNumberField(result, "version", COMPILE_STATS_FORMAT_VERSION);
+
+    // Compiler
+    JsonValue* compiler = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+    addStringField(compiler, "version", String(__get_build_var<string>("SPICE_VERSION", "dev")));
+    addStringField(compiler, "gitHash", String(__get_build_var<string>("SPICE_GIT_HASH", "dev")));
+    addStringField(compiler, "llvmVersion", String(llvm::getVersionString()));
+    result.addObjectField(String("compiler"), compiler);
+
+    // Options that influence the measured values
+    JsonValue* optionsObject = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+    addStringField(optionsObject, "optLevel", String(getOptLevelName(options.optLevel)));
+    optionsObject.addObjectField(String("lto"), __new<JsonValue>(options.useLTO));
+    addStringField(optionsObject, "backend", String(options.backend == Backend::TPDE ? "tpde" : "llvm"));
+    addNumberField(optionsObject, "jobs", jobCount);
+    result.addObjectField(String("options"), optionsObject);
+
+    // Wall times of the compilation
+    JsonValue* wallTime = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+    addNumberField(wallTime, "frontEnd", wallTimes.frontEnd);
+    addNumberField(wallTime, "middleEnd", wallTimes.middleEnd);
+    addNumberField(wallTime, "backEnd", wallTimes.backEnd);
+    addNumberField(wallTime, "linker", wallTimes.linker);
+    addNumberField(wallTime, "total", wallTimes.total);
+    result.addObjectField(String("wallTime"), wallTime);
+
+    // Stage times, summed over all modules. The visualizers are not part of the format
+    JsonValue* stages = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+    addStageField(stages, "lexerAndParser", timers, StageKind::LEXER_AND_PARSER);
+    addStageField(stages, "importCollector", timers, StageKind::IMPORT_COLLECTOR);
+    addStageField(stages, "symbolTableBuilder", timers, StageKind::SYMBOL_TABLE_BUILDER);
+    addStageField(stages, "typeCheckerPre", timers, StageKind::TYPE_CHECKER_PRE);
+    addStageField(stages, "typeCheckerPost", timers, StageKind::TYPE_CHECKER_POST);
+    addStageField(stages, "irGenerator", timers, StageKind::IR_GENERATOR);
+    addStageField(stages, "irOptimizer", timers, StageKind::IR_OPTIMIZER);
+    addStageField(stages, "bitcodeLinker", timers, StageKind::BITCODE_LINKER);
+    addStageField(stages, "ltoOptimizer", timers, StageKind::LTO_OPTIMIZER);
+    addStageField(stages, "objectEmitter", timers, StageKind::OBJECT_EMITTER);
+    result.addObjectField(String("stages"), stages);
+
+    // Counters
+    JsonValue* countersObject = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+    addNumberField(countersObject, "sourceFiles", counters.sourceFiles);
+    addNumberField(countersObject, "lines", counters.lines);
+    addNumberField(countersObject, "types", counters.types);
+    addNumberField(countersObject, "typeCheckerRuns", counters.typeCheckerRuns);
+    addNumberField(countersObject, "irFunctions", counters.irFunctions);
+    addNumberField(countersObject, "irInstructions", counters.irInstructions);
+    result.addObjectField(String("counters"), countersObject);
+
+    // Peak memory usage of the compiler process. The linker runs in a process of its own and is not included
+    addNumberField(result, "peakMemoryBytes", peakMemoryBytes);
+}
+
+/**
+ * @param stats Compile statistics (see `buildCompileStats`)
+ * @return The content of the statistics file: pretty JSON with a trailing newline
+ */
+// legacy: compile-stats.spice:155-163
+public f<String> serializeCompileStats(JsonValue* stats) {
+    JsonSerializer serializer = JsonSerializer(/*pretty=*/true);
+    return serializer.serialize(*stats) + "\n";
+}
+
+/**
+ * Write the compile statistics to the file that was requested with --dump-stats
+ *
+ * @param statsFile File of --dump-stats, as the user spelled it
+ * @param stats Compile statistics (see `buildCompileStats`)
+ * @param error Message for the I/O error if the write fails: 'Failed to write compile statistics: <path>'
+ * @return Whether the file was written
+ */
+// legacy: compile-stats.spice:155-169
+public f<bool> writeCompileStats(const FilePath& statsFile, JsonValue* stats, String& error) {
+    const String content = serializeCompileStats(stats);
+    // writeFile reports a failed write as ok(false)
+    Result<bool> writeResult = writeFile(statsFile.toString(), content.getRaw());
+    if !writeResult.isOk() || !writeResult.unwrap() {
+        error = "Failed to write compile statistics: " + statsFile.toString();
+        return false;
+    }
+    return true;
+}
+
+/**
+ * @param options Resolved options
+ * @param coreCount Number of CPU cores of the machine, 0 or less if unknown
+ * @return Number of modules that may be compiled at the same time (always >= 1)
+ */
+// legacy: global-resource-manager.spice:295-304 (getCompileJobCount)
+public f<unsigned long> getCompileJobCount(const ResolvedOptions& options, long coreCount) {
+    // An explicit job count always wins
+    if options.compileJobCount > 0u {
+        return cast<unsigned long>(options.compileJobCount);
+    }
+    // Otherwise derive the job count from the machine. If it cannot be determined, fall back to a serial back end
+    return coreCount > 0l ? cast<unsigned long>(coreCount) : 1ul;
+}
+
+/**
+ * @param sourceManager Source manager that holds the texts of all files of the compilation
+ * @return The number of lines of all files: the newlines, plus one for a non-empty file without a trailing newline
+ */
+// legacy: global-resource-manager.spice:325-340 (getTotalLineCount). The texts come from the source manager instead of a second read from disk
+public f<unsigned long> getTotalLineCount(const SourceManager& sourceManager) {
+    result = 0ul;
+    const unsigned long fileCount = sourceManager.getFileCount();
+    for unsigned long i = 0ul; i < fileCount; i++ {
+        const String& text = sourceManager.getFile(makeFileId(cast<unsigned int>(i))).text;
+        const unsigned long size = text.getLength();
+        for unsigned long j = 0ul; j < size; j++ {
+            if text[j] == '\n' { result++; }
+        }
+        // A non-empty file without a trailing newline has an extra final line
+        if size > 0ul && text[size - 1ul] != '\n' { result++; }
+    }
+}

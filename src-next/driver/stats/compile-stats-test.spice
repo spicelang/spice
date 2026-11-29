@@ -1,0 +1,225 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+import "std/text/json/json-value";
+
+// Own imports
+import "@/base/test-util";
+import "@/driver/options/options-types";
+import "@/driver/stats/compile-stats";
+import "@/driver/stats/stage-timers";
+import "@/source/source-manager";
+
+// Tests of the stage timers and the compile statistics. They port the 2 tests of global/compile-stats.spice and `testGetTotalLineCount` of
+// global/global-resource-manager.spice. `testBuildCompileStats` of legacy runs the front end and the middle end on three files. The builder
+// takes the numbers as parameters here, so the test feeds it a fake clock and fixed counters, and the scheduler (3.2c) tests the integration.
+
+/**
+ * A clock that the test sets
+ */
+type FakeClock struct : IMicroClock {
+    long now = 0l
+}
+
+f<long> FakeClock.getMicros() {
+    return this.now;
+}
+
+f<unsigned long> getNumberField(JsonValue* object, string key) {
+    return object.getField(key).getUnsignedInteger();
+}
+
+#[test]
+f<bool> testGetOptLevelName() {
+    assert String(getOptLevelName(OptLevel::O0)) == "O0";
+    assert String(getOptLevelName(OptLevel::O1)) == "O1";
+    assert String(getOptLevelName(OptLevel::O2)) == "O2";
+    assert String(getOptLevelName(OptLevel::O3)) == "O3";
+    assert String(getOptLevelName(OptLevel::Os)) == "Os";
+    assert String(getOptLevelName(OptLevel::Oz)) == "Oz";
+    return true;
+}
+
+#[test]
+f<bool> testStageTimesAreExclusiveAndAccumulate() {
+    FakeClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    // The import collector of module 0 runs the front end of module 1 inside, like in the loader
+    clock.now = 100l;
+    timers.start(0ul, StageKind::IMPORT_COLLECTOR);
+    clock.now = 130l;
+    timers.start(1ul, StageKind::LEXER_AND_PARSER);
+    clock.now = 150l;
+    timers.stop(1ul, StageKind::LEXER_AND_PARSER);
+    clock.now = 190l;
+    timers.stop(0ul, StageKind::IMPORT_COLLECTOR);
+    assert !timers.isRunning();
+    assert timers.getStageTime(0ul, StageKind::IMPORT_COLLECTOR) == 70ul; // 30 before the nested stage, 40 after it
+    assert timers.getStageTime(1ul, StageKind::LEXER_AND_PARSER) == 20ul;
+    // The stages accumulate over repeated runs
+    clock.now = 200l;
+    timers.start(0ul, StageKind::IMPORT_COLLECTOR);
+    clock.now = 205l;
+    timers.stop(0ul, StageKind::IMPORT_COLLECTOR);
+    assert timers.getStageTime(0ul, StageKind::IMPORT_COLLECTOR) == 75ul;
+    // The sum over the modules, and a module that was never timed
+    timers.start(1ul, StageKind::IMPORT_COLLECTOR);
+    clock.now = 215l;
+    timers.stop(1ul, StageKind::IMPORT_COLLECTOR);
+    assert timers.getTotalStageTime(StageKind::IMPORT_COLLECTOR) == 85ul;
+    assert timers.getStageTime(7ul, StageKind::TYPE_CHECKER_POST) == 0ul;
+    // The time of the nested stages is not counted twice
+    assert timers.getTotalStageTime(StageKind::IMPORT_COLLECTOR) + timers.getTotalStageTime(StageKind::LEXER_AND_PARSER) == 105ul;
+    return true;
+}
+
+#[test]
+f<bool> testBackEndStageTimesAreSetPerModule() {
+    FakeClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.reserve(2ul);
+    timers.setStageTime(0ul, StageKind::IR_GENERATOR, 11ul);
+    timers.setStageTime(1ul, StageKind::IR_GENERATOR, 31ul);
+    timers.setStageTime(1ul, StageKind::IR_OPTIMIZER, 5ul);
+    timers.setStageTime(1ul, StageKind::IR_OPTIMIZER, 7ul); // The pre-link and the default optimizer write the same slot
+    assert timers.getTotalStageTime(StageKind::IR_GENERATOR) == 42ul;
+    assert timers.getTotalStageTime(StageKind::IR_OPTIMIZER) == 7ul;
+    assert timers.getTotalStageTime(StageKind::OBJECT_EMITTER) == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testWallTimer() {
+    FakeClock clock;
+    IMicroClock* clockPtr = &clock;
+    WallTimer timer = WallTimer(clockPtr);
+    assert timer.getMicros() == 0ul;
+    clock.now = 1000l;
+    timer.start();
+    clock.now = 1450l;
+    timer.stop();
+    assert timer.getMicros() == 450ul;
+    return true;
+}
+
+#[test]
+f<bool> testBuildCompileStats() {
+    FakeClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.start(0ul, StageKind::LEXER_AND_PARSER);
+    clock.now = 10l;
+    timers.stop(0ul, StageKind::LEXER_AND_PARSER);
+    timers.start(0ul, StageKind::AST_VISUALIZER); // Timed, but not part of the format
+    clock.now = 25l;
+    timers.stop(0ul, StageKind::AST_VISUALIZER);
+    ResolvedOptions options;
+    options.optLevel = OptLevel::O2;
+    options.useLTO = true;
+    CompileWallTimes wallTimes;
+    wallTimes.frontEnd = 12ul;
+    wallTimes.middleEnd = 3ul;
+    wallTimes.total = 42ul;
+    CompileStatsCounters counters;
+    counters.sourceFiles = 3ul;
+    counters.lines = 9ul;
+
+    JsonValue* stats = buildCompileStats(options, 4ul, wallTimes, timers, counters, 1234ul);
+    assert getNumberField(stats, "version") == COMPILE_STATS_FORMAT_VERSION;
+    assert getNumberField(stats, "peakMemoryBytes") == 1234ul;
+    assert stats.getField("compiler").getField("version").getString() == String(__get_build_var<string>("SPICE_VERSION", "dev"));
+    assert stats.getField("options").getField("optLevel").getString() == "O2";
+    assert stats.getField("options").getField("lto").getBool();
+    assert stats.getField("options").getField("backend").getString() == "llvm";
+    assert getNumberField(stats.getField("options"), "jobs") == 4ul;
+    assert getNumberField(stats.getField("wallTime"), "total") == 42ul;
+    assert getNumberField(stats.getField("stages"), "lexerAndParser") == 10ul;
+    assert getNumberField(stats.getField("counters"), "sourceFiles") == 3ul;
+    assert getNumberField(stats.getField("counters"), "irInstructions") == 0ul; // The back end did not run
+    // The stage times are exclusive, so they do not exceed the wall times of the front end and the middle end
+    const unsigned long frontAndMiddle = getNumberField(stats.getField("wallTime"), "frontEnd") + getNumberField(stats.getField("wallTime"), "middleEnd");
+    assert getNumberField(stats.getField("stages"), "lexerAndParser") <= frontAndMiddle;
+
+    // The keys and their order are the ones of format v1
+    const String keys = String("version,compiler,options,wallTime,stages,counters,peakMemoryBytes");
+    String actualKeys;
+    for unsigned long i = 0ul; i < stats.getObjectSize(); i++ {
+        actualKeys += (i > 0ul ? "," : "") + stats.getObjectKey(i);
+    }
+    assert actualKeys == keys;
+    JsonValue* stages = stats.getField("stages");
+    assert stages.getObjectSize() == 10ul;
+    assert stages.getObjectKey(0ul) == "lexerAndParser";
+    assert stages.getObjectKey(9ul) == "objectEmitter";
+    deleteJsonValue(stats);
+    return true;
+}
+
+#[test]
+f<bool> testSerializedStatsArePrettyWithTrailingNewline() {
+    FakeClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    ResolvedOptions options;
+    JsonValue* stats = buildCompileStats(options, 1ul, CompileWallTimes{}, timers, CompileStatsCounters{}, 0ul);
+    const String content = serializeCompileStats(stats);
+    deleteJsonValue(stats);
+    assert content.startsWith("{\n  \"version\": 1,\n  \"compiler\": {\n");
+    assert content.endsWith("\n}\n");
+    assert content.contains("    \"frontEnd\": 0,\n");
+    return true;
+}
+
+#[test]
+f<bool> testWriteCompileStats() {
+    const FilePath dir = makeUniqueTestDir("spice-compile-stats-test");
+    FakeClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    ResolvedOptions options;
+    JsonValue* stats = buildCompileStats(options, 1ul, CompileWallTimes{}, timers, CompileStatsCounters{}, 0ul);
+    String error;
+    const FilePath statsFile = dir / "stats.json";
+    const bool written = writeCompileStats(statsFile, stats, error);
+    const String content = readTestFile(statsFile);
+    // A file in a directory that does not exist fails with the message of legacy
+    const FilePath missing = dir / "missing" / "stats.json";
+    String missingError;
+    const bool missingWritten = writeCompileStats(missing, stats, missingError);
+    deleteJsonValue(stats);
+    removeTestDir(dir);
+    assert written;
+    assert content.startsWith("{\n  \"version\": 1,");
+    assert !missingWritten;
+    assert missingError == "Failed to write compile statistics: " + missing.toString();
+    return true;
+}
+
+#[test]
+f<bool> testGetCompileJobCount() {
+    ResolvedOptions options;
+    assert getCompileJobCount(options, 8l) == 8ul; // Auto: the cores of the machine
+    assert getCompileJobCount(options, 0l) == 1ul; // Not determinable: serial
+    assert getCompileJobCount(options, -1l) == 1ul;
+    options.compileJobCount = 3u;
+    assert getCompileJobCount(options, 8l) == 3ul; // An explicit count wins
+    return true;
+}
+
+#[test]
+f<bool> testGetTotalLineCount() {
+    SourceManager sourceManager;
+    // No trailing newline: the last line counts
+    sourceManager.addString(String("first.spice"), String("Line 1\nLine2\nLine3\n\nLine 5"));
+    assert getTotalLineCount(sourceManager) == 5ul;
+    // A trailing newline adds no line, and the count is cumulative
+    sourceManager.addString(String("second.spice"), String("Line 1\nLine 2\n"));
+    assert getTotalLineCount(sourceManager) == 7ul;
+    // An empty file has no lines
+    sourceManager.addString(String("empty.spice"), String(""));
+    assert getTotalLineCount(sourceManager) == 7ul;
+    return true;
+}
