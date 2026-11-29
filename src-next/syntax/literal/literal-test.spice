@@ -4,8 +4,10 @@
 import "@/diag/codes";
 import "@/syntax/literal/literal";
 
-// Tests of the literal decoders. The expectations come from the legacy parser (src/parser/parser.spice): the values and messages
-// of the failing cases were checked against the legacy binary. The error texts must stay byte for byte, because the parser reports them.
+// Tests of the literal decoders. The expectations were derived from the legacy code (src/parser/parser.spice) and, where a token can
+// reach the decoder, checked with the legacy compiler (messages, codes and limits). Decoder-only cases (junk after an escape, invalid
+// digits) come from reading the code, because the legacy lexer never produces such tokens. The error texts must stay byte for byte,
+// because the parser reports them.
 
 f<IntLiteral> decodeI32(const string text, bool isNegative) {
     return decodeInt(String(text), isNegative, 32u);
@@ -71,7 +73,7 @@ f<bool> testDecodeIntErrors() {
 
 #[test]
 f<bool> testDecodeIntStopsAtInvalidDigit() {
-    assert decodeI32("12z", false).value == 12l; // Like strtoull. Only the enum item path can get here
+    assert decodeI32("12z", false).value == 12l; // Decoder-only, like strtoull: the lexer never produces this text
     assert decodeI32("0b1021", false).value == 2l;
     assert decodeI32("Foo", false).value == 0l;
     return true;

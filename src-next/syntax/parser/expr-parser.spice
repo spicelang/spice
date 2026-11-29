@@ -13,6 +13,7 @@ import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/lexer/token";
 import "@/syntax/parser/attr-parser";
+import "@/syntax/literal/literal";
 import "@/syntax/parser/literal-checker";
 import "@/syntax/parser/lookahead";
 import "@/syntax/parser/parser-state";
@@ -522,17 +523,17 @@ public f<NodeId> ExprParser.parseConstant() {
         this.state.expect(TokenType::DOUBLE_LIT);
     } else if this.state.currentTokenIs(TokenType::INT_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_INT;
-        node.isUnsigned = this.state.tokenText(token).endsWith("u");
+        node.isUnsigned = isUnsignedLiteral(this.state.tokenText(token));
         const long _ = this.literals.parseNumeric(token, isNegative, 32u);
         this.state.expect(TokenType::INT_LIT);
     } else if this.state.currentTokenIs(TokenType::SHORT_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_SHORT;
-        node.isUnsigned = this.state.tokenText(token).endsWith("u");
+        node.isUnsigned = isUnsignedLiteral(this.state.tokenText(token));
         const long _ = this.literals.parseNumeric(token, isNegative, 16u);
         this.state.expect(TokenType::SHORT_LIT);
     } else if this.state.currentTokenIs(TokenType::LONG_LIT) {
         node.primitiveValueType = PrimitiveValueType::TYPE_LONG;
-        node.isUnsigned = this.state.tokenText(token).endsWith("u");
+        node.isUnsigned = isUnsignedLiteral(this.state.tokenText(token));
         const long _ = this.literals.parseNumeric(token, isNegative, 64u);
         this.state.expect(TokenType::LONG_LIT);
     } else if this.state.currentTokenIs(TokenType::CHAR_LIT) {
