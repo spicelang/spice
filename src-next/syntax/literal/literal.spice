@@ -1,0 +1,322 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/text/analysis";
+import "std/text/format";
+import "std/type/types";
+
+// Own imports
+import "@/diag/codes";
+
+/**
+ * Decoders of the number, char and string literals, with the range checks of the legacy parser. The decoders are pure functions of
+ * the text of a literal token: they have no parser state and report no diagnostics. A malformed literal is returned as a
+ * `LiteralError` (the code and the text after the prefix, byte for byte like legacy). The parser turns it into a diagnostic at the
+ * start of the token, and sema (`ConstValue`) decodes the same text again to get the value. Both get the same literal.
+ *
+ * The escape handling is byte-based. UTF-8 is copied as is.
+ */
+
+/**
+ * Error of a malformed literal
+ */
+public type LiteralError struct {
+    public bool failed = false
+    public ParserErrorType code = ParserErrorType::PARSING_FAILED
+    public String message
+}
+
+/**
+ * Result of `decodeInt`. `value` is the sign-applied, range-checked value. The caller narrows it to the type of the literal with a
+ * truncating cast, like legacy does (`4294967295u` is the int -1).
+ */
+public type IntLiteral struct {
+    public long value = 0l
+    public LiteralError error
+}
+
+/**
+ * Result of `decodeChar`
+ */
+public type CharLiteral struct {
+    public char value = '\0'
+    public LiteralError error
+}
+
+/**
+ * Result of `decodeString`. The value holds the bytes of the string and can contain NUL bytes.
+ */
+public type StringLiteral struct {
+    public String value
+    public LiteralError error
+}
+
+f<LiteralError> makeLiteralError(ParserErrorType code, const String& message) {
+    LiteralError error;
+    error.failed = true;
+    error.code = code;
+    error.message = message;
+    return error;
+}
+
+/**
+ * @param text Text of an integer literal token (without the 's' and 'l' suffixes)
+ * @return Whether the literal has the unsigned suffix 'u'
+ */
+public f<bool> isUnsignedLiteral(const String& text) {
+    return text.endsWith("u");
+}
+
+/**
+ * Decode an integer literal and check it against the limits of the target type
+ *
+ * @param text Text of the literal token. It contains the optional unsigned suffix 'u', but not the 's' / 'l' suffixes
+ * @param isNegative Whether the literal is preceded by a minus sign
+ * @param bitWidth Bit width of the target type (16, 32 or 64)
+ * @return Decoded number, or the error at the first failing check
+ */
+// legacy: parser/parser.spice:2720-2806 (parseNumeric)
+public f<IntLiteral> decodeInt(const String& text, bool isNegative, unsigned int bitWidth) {
+    IntLiteral literal;
+    String input = text;
+
+    // Set to signed if the input string does not end with 'u'
+    const bool isUnsigned = isUnsignedLiteral(input);
+    if isUnsigned {
+        input = input.getSubstring(0ul, cast<long>(input.getLength()) - 1l);
+    }
+
+    // Detect the base
+    int base = 10;
+    String digits = input;
+    if input.getLength() >= 2l && input[0l] == '0' {
+        const char baseChar = toLower(input[1l]);
+        if baseChar == 'd' {
+            digits = input.getSubstring(2ul);
+        } else if baseChar == 'b' {
+            base = 2;
+            digits = input.getSubstring(2ul);
+        } else if baseChar == 'h' || baseChar == 'x' {
+            base = 16;
+            digits = input.getSubstring(2ul);
+        } else if baseChar == 'o' {
+            base = 8;
+            digits = input.getSubstring(2ul);
+        }
+    }
+    // A base prefix must be followed by at least one digit
+    if digits.isEmpty() {
+        literal.error = makeLiteralError(ParserErrorType::INVALID_INT_LITERAL, String("Missing digits after the base prefix '") + input + String("'"));
+        return literal;
+    }
+
+    // Parse the magnitude as unsigned, so that values like 2^63 (the absolute value of the min long) fit. Values above the max
+    // unsigned long are out of range for every target type
+    const unsigned long unsignedBase = cast<unsigned long>(base);
+    unsigned long magnitude = 0ul;
+    for unsigned long i = 0ul; i < digits.getLength(); i++ {
+        const char digitChar = toLower(digits[i]);
+        unsigned long digitValue = unsignedBase; // Invalid digit
+        if isDigit(digitChar) {
+            digitValue = cast<unsigned long>(cast<int>(digitChar) - cast<int>('0'));
+        } else if digitChar >= 'a' && digitChar <= 'f' {
+            digitValue = cast<unsigned long>(cast<int>(digitChar) - cast<int>('a') + 10);
+        }
+        if digitValue >= unsignedBase {
+            break; // Stop at the first invalid digit, like strtoull
+        }
+        if magnitude > (ULONG_MAX_VALUE - digitValue) / unsignedBase {
+            literal.error = makeLiteralError(ParserErrorType::NUMBER_OUT_OF_RANGE, String("The provided number is out of range"));
+            return literal;
+        }
+        magnitude = magnitude * unsignedBase + digitValue;
+    }
+
+    // Check the limits of the target type
+    const String outOfRange = String("The provided number is out of range");
+    if bitWidth == 64u {
+        const unsigned long maxNegMagnitude = 9223372036854775808ul; // 2^63
+        if isNegative {
+            if magnitude > maxNegMagnitude {
+                literal.error = makeLiteralError(ParserErrorType::NUMBER_OUT_OF_RANGE, outOfRange);
+            } else if magnitude == maxNegMagnitude {
+                literal.value = -9223372036854775807l - 1l; // Min long
+            } else {
+                const long positiveNumber = cast<long>(magnitude);
+                literal.value = -positiveNumber;
+            }
+            return literal;
+        }
+        if !isUnsigned && magnitude > maxNegMagnitude - 1ul {
+            literal.error = makeLiteralError(ParserErrorType::NUMBER_OUT_OF_RANGE, outOfRange);
+            return literal;
+        }
+        literal.value = cast<long>(magnitude);
+        return literal;
+    }
+    const long signedUpperLimit = (1l << cast<long>(bitWidth - 1u)) - 1l;
+    const long upperLimit = isUnsigned ? (1l << cast<long>(bitWidth)) - 1l : signedUpperLimit;
+    const long lowerLimit = isUnsigned ? 0l : -signedUpperLimit - 1l;
+    if magnitude > cast<unsigned long>(upperLimit) + 1ul {
+        literal.error = makeLiteralError(ParserErrorType::NUMBER_OUT_OF_RANGE, outOfRange);
+        return literal;
+    }
+    long number = cast<long>(magnitude);
+    if isNegative {
+        number = -number;
+    }
+    if number < lowerLimit || number > upperLimit {
+        literal.error = makeLiteralError(ParserErrorType::NUMBER_OUT_OF_RANGE, outOfRange);
+        return literal;
+    }
+    literal.value = number;
+    return literal;
+}
+
+/**
+ * Decode a char literal. The lexer keeps escape sequences as is, so they are resolved here
+ *
+ * @param text Text of the char literal token, without the surrounding quotes
+ * @return Char value, or the error
+ */
+// legacy: parser/parser.spice:2814-2831 (parseChar)
+public f<CharLiteral> decodeChar(const String& text) {
+    CharLiteral literal;
+    if text.getLength() == 1l { // Normal char literals
+        literal.value = text[0l];
+        return literal;
+    }
+
+    if text.getLength() >= 2l && text[0l] == '\\' { // Char literals with escape sequence
+        unsigned long index = 0l;
+        LiteralError escapeError;
+        const char escapedChar = decodeEscapeSequence(text, index, ParserErrorType::INVALID_CHAR_LITERAL, escapeError);
+        if escapeError.failed {
+            literal.error = escapeError;
+            return literal;
+        }
+        if index == text.getLength() {
+            literal.value = escapedChar;
+            return literal;
+        }
+    }
+
+    literal.error = makeLiteralError(ParserErrorType::INVALID_CHAR_LITERAL, String("Invalid char literal '") + text + String("'"));
+    return literal;
+}
+
+/**
+ * Decode a string literal and resolve its escape sequences
+ *
+ * @param text Text of the string literal token, without the surrounding quotes
+ * @return String value (bytes, NUL allowed), or the error at the first malformed escape sequence
+ */
+// legacy: parser/parser.spice:2839-2853 (parseString)
+public f<StringLiteral> decodeString(const String& text) {
+    StringLiteral literal;
+    const unsigned long length = text.getLength();
+    unsigned long index = 0l;
+    while index < length {
+        if text[index] == '\\' {
+            LiteralError escapeError;
+            const char escapedChar = decodeEscapeSequence(text, index, ParserErrorType::INVALID_STRING_LITERAL, escapeError);
+            if escapeError.failed {
+                literal.error = escapeError;
+                literal.value = String();
+                return literal;
+            }
+            literal.value += escapedChar;
+        } else {
+            literal.value += text[index];
+            index++;
+        }
+    }
+    return literal;
+}
+
+/**
+ * Resolve the escape sequence, that starts at the given index of a char or string literal. Supported are the simple escape
+ * sequences \a, \b, \f, \n, \r, \t, \v, \\, \?, \' and \", octal escape sequences with one to three digits like \0 or \033
+ * and hex escape sequences with exactly two digits like \x1B. Every other escape sequence is rejected
+ *
+ * @param input Text of the literal token
+ * @param index Index of the backslash in the text. Gets advanced to the first char after the escape sequence
+ * @param errorType Error code for invalid escape sequences
+ * @param error Set if the escape sequence is invalid
+ * @return Char value of the escape sequence
+ */
+// legacy: parser/parser.spice:2865-2939 (parseEscapeSequence)
+f<char> decodeEscapeSequence(const String& input, unsigned long& index, ParserErrorType errorType, LiteralError& error) {
+    const unsigned long length = input.getLength();
+    const unsigned long startIndex = index;
+    index++; // Skip the backslash
+
+    if index < length {
+        const char escapedChar = input[index];
+        index++; // Skip the escaped char
+        switch escapedChar {
+            case 'a': { return cast<char>(7); } // Bell
+            case 'b': { return '\b'; }
+            case 'f': { return '\f'; }
+            case 'n': { return '\n'; }
+            case 'r': { return '\r'; }
+            case 't': { return '\t'; }
+            case 'v': { return '\v'; }
+            case '\\': { return '\\'; }
+            case '?': { return '?'; }
+            case '\'': { return '\''; }
+            case '"': { return '"'; }
+        }
+
+        if escapedChar == 'x' { // Hex escape sequence with exactly two digits
+            int value = 0;
+            unsigned long digitCount = 0l;
+            while digitCount < 2l && index < length && isHexDigit(input[index]) {
+                const char digitChar = toLower(input[index]);
+                if isDigit(digitChar) {
+                    value = value << 4 | (cast<int>(digitChar) - cast<int>('0'));
+                } else {
+                    value = value << 4 | (cast<int>(digitChar) - cast<int>('a') + 10);
+                }
+                digitCount++;
+                index++;
+            }
+            if digitCount == 2l {
+                return cast<char>(value);
+            }
+            const String sequence = input.getSubstring(startIndex, cast<long>(index - startIndex));
+            error = makeLiteralError(errorType, String("Invalid escape sequence '") + sequence + String("', expected two hex digits after '\\x'"));
+            return '\0';
+        }
+
+        if isOctDigit(escapedChar) { // Octal escape sequence with one to three digits
+            int value = cast<int>(escapedChar) - cast<int>('0');
+            unsigned long digitCount = 1l;
+            while digitCount < 3l && index < length && isOctDigit(input[index]) {
+                value = value << 3 | (cast<int>(input[index]) - cast<int>('0'));
+                digitCount++;
+                index++;
+            }
+            if value <= 0xFF {
+                return cast<char>(value);
+            }
+            const String sequence = input.getSubstring(startIndex, cast<long>(index - startIndex));
+            error = makeLiteralError(errorType, String("Octal escape sequence '") + sequence + String("' is out of range"));
+            return '\0';
+        }
+
+        if escapedChar == '\n' || escapedChar == '\r' {
+            error = makeLiteralError(errorType, String("Line breaks must not be escaped"));
+            return '\0';
+        }
+
+        // Include the whole code point in the error message, if the escaped char is a multibyte UTF-8 sequence
+        while index < length && (cast<int>(cast<byte>(input[index])) & 0xC0) == 0x80 {
+            index++;
+        }
+    }
+
+    const String sequence = input.getSubstring(startIndex, cast<long>(index - startIndex));
+    error = makeLiteralError(errorType, String("Invalid escape sequence '") + sequence + String("'"));
+    return '\0';
+}
