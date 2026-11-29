@@ -233,6 +233,10 @@ jobs:
       - name: Build spice-next
         run: python build.py --sources src-next --output-name spice-next
 
+      - name: Run the unit tests of src-next
+        # The #[test] functions of src-next, built with the stage0 compiler (like the compiler sources in the other jobs)
+        run: python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --filter 'CompilerTests.BuiltinTests' --is-github-actions
+
       - name: Run the ratchet
         # The -next variants of the refs win, and the next-only cases run. An empty ratchet runs no test case
         run: python test/run-tests.py --compiler build/spice-next --variant next --ratchet --is-github-actions

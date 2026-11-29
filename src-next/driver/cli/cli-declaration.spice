@@ -1,12 +1,14 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/optional";
 import "std/data/vector";
 import "std/io/cli-option";
 import "std/io/cli-parser";
 import "std/io/cli-subcommand";
 import "std/io/filepath";
 import "std/os/env";
+import "std/os/os";
 import "std/text/format";
 import "std/text/print";
 import "std/text/stringstream";
@@ -26,6 +28,9 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // order of the registration are the ones of legacy, because the help output has to be identical. That includes texts that look like
 // typos ('-v key=value' for the alias '-b', the stray ')' after 'dylib', the em dash of '--backend') and the double registration of
 // '--debug-info' as option and as flag. They are fixed together with the cutover, not before.
+
+// Terminates the process, which flushes the console output
+ext p exit(int /*status*/);
 
 /**
  * Environment variable, that is set in the Docker image of Spice

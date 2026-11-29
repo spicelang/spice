@@ -109,9 +109,12 @@ f<int> main(int argc, string[] argv) {
     if !createPlannedDirectories(plan) {
         return 1;
     }
-    if !raw.shouldCompile {
+    if raw.shouldUninstall {
         printf("The uninstall command is not implemented yet in the re-implementation\n");
         return 2;
+    }
+    if !raw.shouldCompile {
+        return 0; // The parser handled the command, e.g. it printed the help
     }
     if !resolver.enrich(raw, options, plan) {
         printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(resolver.failure.code), resolver.failure.message.getRaw());

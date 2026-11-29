@@ -64,9 +64,9 @@ f<bool> CliRun.run(int argc, string[] argv) {
  * Expected output path of an executable without a target
  */
 f<String> expectedOutputPath(const string path) {
-    FilePath result = FilePath(path);
-    result.replaceExtension(getOutputFileExtension(String(), OutputContainer::EXECUTABLE));
-    return String(result.toGenericString());
+    FilePath outputPath = FilePath(path);
+    outputPath.replaceExtension(getOutputFileExtension(String(), OutputContainer::EXECUTABLE));
+    return String(outputPath.toGenericString());
 }
 
 #[test]

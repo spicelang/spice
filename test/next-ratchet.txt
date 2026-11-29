@@ -1,3 +1,20 @@
 # Test cases (Suite.Case, one per line), that pass with build/spice-next. The next-ratchet CI job runs exactly these with
 # 'python test/run-tests.py --compiler build/spice-next --variant next --ratchet'. A listed case, that fails, blocks the PR.
 # See media/specs/compiler-reimplementation.md, section 8.2.
+CommonTests.common_errorCliCodeModelNotSupportedForTarget
+CommonTests.common_errorCliCoverageWithLto
+CommonTests.common_errorCliCoverageWithoutDebugInfo
+CommonTests.common_errorCliEmptyCpuFeature
+CommonTests.common_errorCliInvalidBackend
+CommonTests.common_errorCliInvalidBuildMode
+CommonTests.common_errorCliInvalidCodeModel
+CommonTests.common_errorCliInvalidCpuFeature
+CommonTests.common_errorCliInvalidDebugInfoLevel
+CommonTests.common_errorCliInvalidOutputContainer
+CommonTests.common_errorCliInvalidRelocationModel
+CommonTests.common_errorCliInvalidSanitizer
+CommonTests.common_errorCliKernelCodeModelPic
+CommonTests.common_errorCliLargeCodeModelPicAarch64
+CommonTests.common_errorCliRelocModelStaticNotSupportedForTarget
+CommonTests.common_errorCliSharedLibraryRelocModel
+CommonTests.common_errorCliStaticSharedLibrary
