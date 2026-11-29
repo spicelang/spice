@@ -123,7 +123,8 @@ public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String&
     this.graph.get(id).isMainFile = false;
     this.errorReported = false;
     const bool ok = this.runFrontEnd(id);
-    // The runtime modules are part of the std, so an error in one of them is an error of the compiler
+    // The runtime modules are part of the std, so an error in one of them is an error of the compiler. The diagnostic is reported to the sink before this
+    // (legacy exits with it), so a build of the compiler with a broken std stops here
     assert ok;
     return id;
 }
@@ -148,7 +149,7 @@ p ModuleLoader.registerModule(ModuleId id, const String& key) {
  * Create the module of an imported file, or find it: a file is created once, and the first creator decides its import name, parent and
  * whether it is a std file
  */
-// legacy: global/global-resource-manager.spice:208-244 (the registration of the runtime modules is part of the runtime module catalog)
+// legacy: global/global-resource-manager.spice:208-244 (the registration of the runtime modules is computed by `RuntimeModuleManager.getRuntimeModuleOf`)
 f<ModuleId> ModuleLoader.createModule(const String& name, const ResolvedImport& resolved, ModuleId parent) {
     if this.modulesByKey.contains(resolved.canonicalKey) {
         return this.modulesByKey.get(resolved.canonicalKey);

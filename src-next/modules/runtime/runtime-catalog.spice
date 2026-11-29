@@ -39,15 +39,11 @@ public type RuntimeModuleInfo struct {
 
 /**
  * @param index Index below RUNTIME_MODULE_COUNT
- * @return The runtime modules in the order of the registration of legacy (`registerIfRuntimeModule`)
+ * @return The runtime modules in the order of the registration of legacy (`registerIfRuntimeModule`), which is the order of their bits
  */
 public f<RuntimeModule> getRuntimeModuleAt(unsigned int index) {
-    const RuntimeModule[8] modules = [
-        RuntimeModule::STRING_RT, RuntimeModule::RESULT_RT, RuntimeModule::ERROR_RT, RuntimeModule::ERROR_TRACE_RT,
-        RuntimeModule::MEMORY_RT, RuntimeModule::RTTI_RT, RuntimeModule::STACK_TRACE_RT, RuntimeModule::LIBC_RT
-    ];
     assert index < RUNTIME_MODULE_COUNT;
-    return modules[index];
+    return cast<RuntimeModule>(1u << index);
 }
 
 /**

@@ -18,11 +18,23 @@ import "@/modules/runtime/runtime-catalog";
 // run) are done by the hook, so `modules` needs no sema.
 
 /**
- * Called when a runtime module was loaded, where legacy merges the registries of the dependencies of the new module and runs its first type checker
- * run (`loadModule`). The edge from the requester does not exist yet then. The new module is the last one of the graph.
+ * The steps of sema that legacy does while a runtime module is requested. The modules layer knows nothing about names, so the caller does them.
  */
 public type IRuntimeModuleHooks interface {
+    /**
+     * Called by `requestModule` after the front end of a runtime module ran, where legacy merges the registries of the dependencies of the module and
+     * runs its first type checker run (`loadModule`). The edge from the requester does not exist yet, and the module is not available yet. The module
+     * is not always new: if the file was imported explicitly before, the module exists and has gone through its front end, but legacy runs these
+     * steps for it as well, so they have to be idempotent. The modules that the runtime module imports come before it in the graph.
+     */
     public p afterLoad(ModuleId module);
+
+    /**
+     * Called by `requestModule` after the edge was added and the module was remembered, and before the requester is marked as having imported it.
+     * Legacy merges the name registry of the runtime module into the one of the requester here, for every request, also if the module was loaded
+     * for another requester.
+     */
+    public p afterRequest(ModuleId parent, ModuleId runtimeModule);
 }
 
 public type RuntimeModuleManager struct {
@@ -42,7 +54,8 @@ public p RuntimeModuleManager.ctor(ModuleLoader* loader, IFileSystem* fs, const 
 }
 
 /**
- * Request a runtime module for a module, if it did not import it yet
+ * Request a runtime module for a module, if it did not import it yet. This can load modules, so a reference into the graph or into the syntax of
+ * the loader that the caller holds must not be used after the call.
  *
  * @param parent The module that needs the runtime module
  * @param module Runtime module
@@ -51,7 +64,7 @@ public p RuntimeModuleManager.ctor(ModuleLoader* loader, IFileSystem* fs, const 
 // legacy: source-file.spice:1049-1060 (requestRuntimeModule, isRuntimeModuleAvailable)
 public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
     // The module imported it already: the request is done
-    if (this.loader.graph.get(parent).importedRuntimeModules & cast<unsigned int>(module)) != 0u {
+    if this.hasRequested(parent, module) {
         return this.getModule(module);
     }
     return this.requestModule(parent, module);
@@ -62,13 +75,14 @@ public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, Ru
  * @param module Runtime module
  * @return Whether the module requested the runtime module
  */
+// legacy: source-file.spice:1058-1060 (isRuntimeModuleAvailable)
 public f<bool> RuntimeModuleManager.hasRequested(ModuleId parent, RuntimeModule module) {
     return (this.loader.graph.get(parent).importedRuntimeModules & cast<unsigned int>(module)) != 0u;
 }
 
 /**
- * Add the runtime module to the dependencies of the module, and load it first if no module did that yet. The caller merges the name registry of
- * the runtime module into the one of the module, like legacy does at the end of `requestModule`.
+ * Add the runtime module to the dependencies of the module, and load it first if no module did that yet. The hooks do the steps of sema. This can
+ * load modules, so a reference into the graph or into the syntax of the loader that the caller holds must not be used after the call.
  */
 // legacy: global/runtime-module-manager.spice:96-115 (requestModule)
 public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeModule module) {
@@ -82,6 +96,11 @@ public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeMo
     assert this.loader.graph.get(parent).dependencies.contains(importName);
     const ModuleId requested = this.loader.graph.get(parent).dependencies.get(importName);
     this.modules.upsert(cast<unsigned int>(module), requested);
+
+    // Merge the name registry of the runtime module into the one of the parent (sema)
+    if this.hooks != nil<IRuntimeModuleHooks*> {
+        this.hooks.afterRequest(parent, requested);
+    }
 
     // Tell the module that the requested runtime has been imported
     this.loader.graph.get(parent).importedRuntimeModules |= cast<unsigned int>(module);
@@ -129,7 +148,7 @@ f<ModuleId> RuntimeModuleManager.loadModule(ModuleId parent, RuntimeModule modul
  * @param module Runtime module
  * @return Is the runtime module or not
  */
-// legacy: global/runtime-module-manager.spice:117-129 (isRuntimeModule)
+// legacy: global/runtime-module-manager.spice:125-136 (isRuntimeModule), source-file.spice:1623-1631 (isRT)
 public f<bool> RuntimeModuleManager.isRuntimeModule(ModuleId id, RuntimeModule module) {
     return this.getRuntimeModuleOf(id) == cast<unsigned int>(module);
 }
@@ -141,7 +160,7 @@ public f<bool> RuntimeModuleManager.isRuntimeModule(ModuleId id, RuntimeModule m
  * @param id Module
  * @return The value of the RuntimeModule that the module is, or 0 if it is none
  */
-// legacy: global/runtime-module-manager.spice:131-168 (registerIfRuntimeModule)
+// legacy: global/runtime-module-manager.spice:138-168 (registerIfRuntimeModule)
 public f<unsigned int> RuntimeModuleManager.getRuntimeModuleOf(ModuleId id) {
     if this.runtimeModuleOf.contains(id.index) {
         return this.runtimeModuleOf.get(id.index);
