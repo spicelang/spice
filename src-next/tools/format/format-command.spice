@@ -1,0 +1,222 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/dir";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/filesystem";
+
+// Package imports
+import "@/spice_packages/manifest/manifest-file";
+
+// Own imports
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/diag/render";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/tools/format/format-config";
+import "@/tools/format/format-files";
+import "@/tools/format/format-source";
+
+// External functions
+ext f<int> getchar();
+
+const int EXIT_CODE_SUCCESS = 0;
+const int EXIT_CODE_ERROR = 1;
+const string STDIN_PATH = "-";
+const string STDIN_DISPLAY_NAME = "<stdin>";
+const int EOF_CHAR = -1;
+
+/**
+ * Options of the format command
+ */
+public type FormatCommandOptions struct {
+    public FilePath path // The source file or directory, or '-' for stdin
+    public bool check = false // Print the paths of the files that are not formatted instead of writing them
+    public bool toStdout = false // Print the formatted code instead of writing it
+}
+
+public p FormatCommandOptions.ctor(const FilePath& path, bool check, bool toStdout) {
+    this.path = path;
+    this.check = check;
+    this.toStdout = toStdout;
+}
+
+/**
+ * Run the 'format' subcommand: format the given source file, all source files in the given directory or the source code from
+ * stdin. Reformatted files are written back and their paths are printed. In check mode, the files are left as they are and
+ * the paths of the files, that are not formatted, are printed instead. Each file is formatted with the configuration of the
+ * manifest (spice.toml) of its project, i.e. the nearest one in its dir or a parent dir. The source code from stdin is
+ * formatted with the one of the working dir. The first error ends the run, like the process abort of legacy (exit code 1).
+ *
+ * @param options Options of the format command
+ * @return Exit code: 0 on success, 1 for an error or if a file is not formatted in check mode
+ */
+// legacy: formatter/format-command.spice:51-123
+public f<int> runFormatCommand(const FormatCommandOptions& options) {
+    const String pathStr = String(options.path.toString());
+    const FilePath workingDir = FilePath(getCurrentWorkingDir()); // The paths of the manifests are printed relative to it
+
+    // Source code from stdin. The formatted code goes to stdout, unless only checking
+    if pathStr == STDIN_PATH {
+        SourceManager sourceManager;
+        const FileId file = sourceManager.addString(String(STDIN_DISPLAY_NAME), readStdin());
+        String error;
+        const FormatConfig config = readFormatConfig(findManifest(workingDir), workingDir, error);
+        if !error.isEmpty() {
+            return failWithCompilerError(CompilerErrorType::INVALID_MANIFEST, error);
+        }
+        String formattedCode;
+        const int status = formatFile(sourceManager, file, config, formattedCode);
+        if status != EXIT_CODE_SUCCESS {
+            return status;
+        }
+        if options.check {
+            if formattedCode != sourceManager.getFile(file).text {
+                printf("%s\n", STDIN_DISPLAY_NAME);
+                return EXIT_CODE_ERROR;
+            }
+            return EXIT_CODE_SUCCESS;
+        }
+        printf("%s", formattedCode.getRaw());
+        return EXIT_CODE_SUCCESS;
+    }
+
+    // Collect the source files
+    Vector<FilePath> sourceFiles;
+    if dirExists(options.path.toString()) {
+        if options.toStdout {
+            return failWithCliError(CliErrorType::INCOMPATIBLE_OPTIONS, String("--stdout only works with a single source file"));
+        }
+        String unreadablePath;
+        if !collectSourceFiles(options.path, sourceFiles, unreadablePath) {
+            return failWithCompilerError(CompilerErrorType::IO_ERROR, "Path '" + unreadablePath + "' cannot be read");
+        }
+    } else if fileExists(options.path.toString()) {
+        sourceFiles.pushBack(options.path);
+    } else {
+        return failWithCompilerError(CompilerErrorType::SOURCE_FILE_NOT_FOUND, "File or directory '" + pathStr + "' does not exist");
+    }
+
+    // Format them one after another. Check mode takes precedence over printing the formatted code
+    unsigned long unformattedCount = 0l;
+    FilePath configManifestPath; // Manifest, that the current configuration comes from. Neighboring files mostly share it
+    FormatConfig config;
+    foreach const FilePath& sourceFile : sourceFiles {
+        const FilePath manifestPath = findManifest(sourceFile);
+        if manifestPath != configManifestPath {
+            String error;
+            config = readFormatConfig(manifestPath, workingDir, error);
+            if !error.isEmpty() {
+                return failWithCompilerError(CompilerErrorType::INVALID_MANIFEST, error);
+            }
+            configManifestPath = manifestPath;
+        }
+        // One source manager per file, so that the code and the tokens of a file are released before the next one is formatted
+        SourceManager sourceManager;
+        Result<FileId> fileResult = sourceManager.addFile(String(sourceFile.toString()));
+        if !fileResult.isOk() {
+            return failWithCompilerError(CompilerErrorType::IO_ERROR, "Source file at path '" + String(sourceFile.toString()) + "' cannot be opened");
+        }
+        const FileId file = fileResult.unwrap();
+        String formattedCode;
+        const int status = formatFile(sourceManager, file, config, formattedCode);
+        if status != EXIT_CODE_SUCCESS {
+            return status;
+        }
+        const String& sourceCode = sourceManager.getFile(file).text;
+        const bool isFormatted = formattedCode == sourceCode;
+        if !isFormatted {
+            unformattedCount++;
+        }
+        if options.check {
+            if !isFormatted {
+                printf("%s\n", sourceFile.toString());
+            }
+        } else if options.toStdout {
+            printf("%s", formattedCode.getRaw());
+        } else if !isFormatted {
+            String writeError;
+            if !writeSourceFile(sourceFile, sourceCode, formattedCode, writeError) {
+                return failWithCompilerError(CompilerErrorType::IO_ERROR, writeError);
+            }
+            printf("%s\n", sourceFile.toString());
+        }
+    }
+
+    return options.check && unformattedCount > 0l ? EXIT_CODE_ERROR : EXIT_CODE_SUCCESS;
+}
+
+/**
+ * Format the source code of a file and print the error, if there is one
+ *
+ * @param sourceManager Manager that holds the file
+ * @param file File to format
+ * @param config Formatter configuration
+ * @param formattedCode Receives the formatted code
+ * @return 0 if the file was formatted, 1 after the error was printed
+ */
+// legacy: formatter/format-command.spice:135-138 (formatWithOwnResourceManager), formatter/formatter.spice:1066-1091
+public f<int> formatFile(const SourceManager& sourceManager, FileId file, const FormatConfig& config, String& formattedCode) {
+    DiagnosticEngine engine;
+    const FormatStatus status = formatSourceCode(sourceManager, file, config, engine, formattedCode);
+    const String path = sourceManager.getFile(file).path;
+    switch status {
+        case FormatStatus::OK: { return EXIT_CODE_SUCCESS; }
+        case FormatStatus::NUL_CHAR: { return failWithCompilerError(CompilerErrorType::IO_ERROR, getNulCharMessage(path)); }
+        case FormatStatus::TOKENS_CHANGED: { return failWithCompilerError(CompilerErrorType::INTERNAL_ERROR, getTokensChangedMessage(path)); }
+    }
+    // The lexer or parser error, that ended the formatting
+    printf("%s\n", engine.renderStop(sourceManager).getRaw());
+    return EXIT_CODE_ERROR;
+}
+
+/**
+ * Print a compiler error like `abortWithError` of legacy does
+ *
+ * @param code Code of the error
+ * @param message Message of the error
+ * @return The exit code of the command
+ */
+f<int> failWithCompilerError(CompilerErrorType code, const String& message) {
+    const SourceManager sourceManager;
+    const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(code), Span(), message);
+    printf("%s\n", renderDiagnostic(sourceManager, diagnostic).getRaw());
+    return EXIT_CODE_ERROR;
+}
+
+/**
+ * Print a CLI error like `abortWithError` of legacy does
+ *
+ * @param code Code of the error
+ * @param message Message of the error
+ * @return The exit code of the command
+ */
+f<int> failWithCliError(CliErrorType code, const String& message) {
+    const SourceManager sourceManager;
+    const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::CLI, cast<unsigned int>(code), Span(), message);
+    printf("%s\n", renderDiagnostic(sourceManager, diagnostic).getRaw());
+    return EXIT_CODE_ERROR;
+}
+
+/**
+ * Read the source code from stdin until its end
+ *
+ * @return Source code
+ */
+// legacy: formatter/format-command.spice:249-259
+f<String> readStdin() {
+    String sourceCode;
+    while true {
+        const int c = getchar();
+        if c == EOF_CHAR {
+            break;
+        }
+        sourceCode += cast<char>(c);
+    }
+    return sourceCode;
+}
