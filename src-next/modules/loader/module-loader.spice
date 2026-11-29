@@ -71,6 +71,34 @@ public type IFrontEndHooks interface {
 }
 
 /**
+ * The stages of the front end of a module that an observer sees. They are the stages of legacy that have a timer: the parser, the AST visualizer
+ * (the `afterParse` hook), the import collector (which includes the front ends of the dependencies) and the symbol table builder (the
+ * `afterFrontEnd` hook)
+ */
+public type FrontEndStage enum {
+    LEXER_AND_PARSER,
+    AST_VISUALIZER,
+    IMPORT_COLLECTOR,
+    SYMBOL_TABLE_BUILDER
+}
+
+/**
+ * Watches the front end without influencing it: the scheduler times the stages and counts the modules with it (legacy: `startStageTimer`,
+ * `stopStageTimer` and the calls of the compile progress in `SourceFile`). A stage that is skipped, because the module reached it before, is not
+ * reported. Every start is followed by its stop, also if the stage fails.
+ */
+public type IFrontEndObserver interface {
+    /**
+     * Called when a module was created (legacy: `createSourceFile`), before its front end runs
+     */
+    public p onModuleCreated(ModuleId module);
+
+    public p onStageStart(ModuleId module, FrontEndStage stage);
+
+    public p onStageStop(ModuleId module, FrontEndStage stage);
+}
+
+/**
  * The syntax of one module
  */
 public type ModuleSyntax struct {
@@ -97,6 +125,7 @@ public type ModuleLoader struct {
     bool errorReported // An error of the current stage was reported already. Like legacy, only the first one is kept
     bool fatalError // An error that ends the compilation at once, where legacy exits in `abortWithError`. The imports that follow are not visited
     public bool aborted // A hook asked to end the front end (`afterParse` returned false)
+    public IFrontEndObserver* observer // May be nil. Set it before `load`
 }
 
 public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDiagnosticSink* sink, IFileSystem* fs, IFrontEndHooks* hooks, const LoaderOptions& options) {
@@ -109,6 +138,7 @@ public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDi
     this.errorReported = false;
     this.fatalError = false;
     this.aborted = false;
+    this.observer = nil<IFrontEndObserver*>;
 }
 
 /**
@@ -167,6 +197,21 @@ p ModuleLoader.registerModule(ModuleId id, const String& key) {
     this.stages.pushBack(STAGE_NONE);
     this.modulesByKey.upsert(key, id);
     assert this.syntax.getSize() == this.graph.size();
+    if this.observer != nil<IFrontEndObserver*> {
+        this.observer.onModuleCreated(id);
+    }
+}
+
+p ModuleLoader.startStage(ModuleId id, FrontEndStage stage) {
+    if this.observer != nil<IFrontEndObserver*> {
+        this.observer.onStageStart(id, stage);
+    }
+}
+
+p ModuleLoader.stopStage(ModuleId id, FrontEndStage stage) {
+    if this.observer != nil<IFrontEndObserver*> {
+        this.observer.onStageStop(id, stage);
+    }
 }
 
 /**
@@ -202,12 +247,17 @@ p ModuleLoader.reportHardError(ModuleId module, const Span& span, SemanticErrorT
 // legacy: source-file.spice:792-812 (runFrontEnd), 339-366 (runImportCollector), 275-305 (runParser)
 f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
     if this.stages.get(id.index) < STAGE_PARSED {
-        if !this.parseModule(id) {
+        this.startStage(id, FrontEndStage::LEXER_AND_PARSER);
+        const bool parsed = this.parseModule(id);
+        this.stopStage(id, FrontEndStage::LEXER_AND_PARSER);
+        if !parsed {
             return false;
         }
         this.stages[id.index] = STAGE_PARSED;
         if this.hooks != nil<IFrontEndHooks*> {
+            this.startStage(id, FrontEndStage::AST_VISUALIZER);
             const ParseHookResult action = this.hooks.afterParse(id);
+            this.stopStage(id, FrontEndStage::AST_VISUALIZER);
             if action == ParseHookResult::FAILED {
                 return false;
             }
@@ -221,31 +271,45 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
         }
     }
     if this.stages.get(id.index) < STAGE_IMPORTS {
-        this.errorReported = false;
-        this.collectImports(id);
-        if this.errorReported {
-            return false;
-        }
-        // The stage is set before the dependencies are visited, so a dependency that imports this module does not collect its imports again
-        this.stages[id.index] = STAGE_IMPORTS;
-        foreach const ModuleDependency& dependency : this.graph.getDependencies(id) {
-            if !this.runFrontEnd(dependency.module) {
-                return false;
-            }
-        }
-        this.errorReported = false;
-        this.checkForOsRequiringImports(id);
-        if this.errorReported {
+        this.startStage(id, FrontEndStage::IMPORT_COLLECTOR);
+        const bool collected = this.runImportCollector(id);
+        this.stopStage(id, FrontEndStage::IMPORT_COLLECTOR);
+        if !collected {
             return false;
         }
     }
     if this.stages.get(id.index) < STAGE_DONE {
         this.stages[id.index] = STAGE_DONE;
+        this.startStage(id, FrontEndStage::SYMBOL_TABLE_BUILDER);
         if this.hooks != nil<IFrontEndHooks*> {
             this.hooks.afterFrontEnd(id);
         }
+        this.stopStage(id, FrontEndStage::SYMBOL_TABLE_BUILDER);
     }
     return true;
+}
+
+/**
+ * The import collector of a module: collect the imports, run the front ends of the dependencies in the order of their names and check for imports
+ * that need an OS. The front ends of the dependencies run inside, like in legacy
+ */
+// legacy: source-file.spice:339-366 (runImportCollector)
+f<bool> ModuleLoader.runImportCollector(ModuleId id) {
+    this.errorReported = false;
+    this.collectImports(id);
+    if this.errorReported {
+        return false;
+    }
+    // The stage is set before the dependencies are visited, so a dependency that imports this module does not collect its imports again
+    this.stages[id.index] = STAGE_IMPORTS;
+    foreach const ModuleDependency& dependency : this.graph.getDependencies(id) {
+        if !this.runFrontEnd(dependency.module) {
+            return false;
+        }
+    }
+    this.errorReported = false;
+    this.checkForOsRequiringImports(id);
+    return !this.errorReported;
 }
 
 /**

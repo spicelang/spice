@@ -1,0 +1,57 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/driver/context/compile-context";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/scheduler";
+import "@/driver/progress/compile-progress";
+import "@/driver/stats/stage-timers";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+
+// Tests of the scheduler as the observer of the front end: it hands the stages of the loader to the timers and the progress bar, and it counts the
+// modules. The run of the whole front end, with the files and the output, is checked through the binary by the cases of the ratchet.
+
+type TestClock struct : IMicroClock {
+    long now = 0l
+}
+
+f<long> TestClock.getMicros() {
+    return this.now;
+}
+
+#[test]
+f<bool> testSchedulerTimesTheStagesAndCountsTheModules() {
+    TestClock clock;
+    IMicroClock* clockPtr = &clock;
+    ResolvedOptions options;
+    CompileContext context = CompileContext(&options, clockPtr);
+    FakeFileSystem fakeFileSystem;
+    IFileSystem* fileSystem = &fakeFileSystem;
+    Scheduler scheduler = Scheduler(&context, fileSystem, false);
+    IFrontEndObserver* observer = &scheduler;
+
+    // The progress bar is enabled, so it counts the modules. 2 steps for the front end, 2 and 10 for the type checker, 2 for the symbol table builder
+    context.progress.enable(false, false, false, false, 1ul);
+    observer.onModuleCreated(makeModuleId(0u));
+    observer.onModuleCreated(makeModuleId(1u));
+    assert context.progress.moduleCount == 2ul;
+    assert context.progress.bar.getTotal() == 2ul * (STEPS_FRONT_END + STEPS_TYPE_CHECKER_PRE + STEPS_TYPE_CHECKER_POST);
+
+    // The import collector of module 0 runs the front end of module 1 inside. The times are exclusive
+    observer.onStageStart(makeModuleId(0u), FrontEndStage::IMPORT_COLLECTOR);
+    clock.now = 10l;
+    observer.onStageStart(makeModuleId(1u), FrontEndStage::SYMBOL_TABLE_BUILDER);
+    clock.now = 14l;
+    observer.onStageStop(makeModuleId(1u), FrontEndStage::SYMBOL_TABLE_BUILDER);
+    clock.now = 20l;
+    observer.onStageStop(makeModuleId(0u), FrontEndStage::IMPORT_COLLECTOR);
+    assert context.stageTimers.getStageTime(0ul, StageKind::IMPORT_COLLECTOR) == 16ul;
+    assert context.stageTimers.getStageTime(1ul, StageKind::SYMBOL_TABLE_BUILDER) == 4ul;
+    // The symbol table builder completes the front end steps of the module
+    assert context.progress.bar.getCurrent() == STEPS_FRONT_END;
+    context.progress.clear();
+    return true;
+}

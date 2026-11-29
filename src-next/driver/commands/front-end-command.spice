@@ -1,27 +1,19 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/io/filepath";
+import "std/io/progress-bar";
 
 // Own imports
-import "@/base/interner";
-import "@/base/system";
-import "@/diag/diagnostic";
-import "@/diag/diagnostic-engine";
+import "@/driver/context/compile-context";
 import "@/driver/host/real-file-system";
-import "@/driver/observers/ast-dump";
 import "@/driver/options/options-types";
+import "@/driver/pipeline/scheduler";
+import "@/driver/stats/stage-timers";
 import "@/modules/fs/file-system";
-import "@/modules/loader/module-loader";
-import "@/source/source-file";
-import "@/source/source-manager";
 
 // The front end as a command: it loads the main file and everything it imports, and dumps the AST of each file if `--dump-ast` is given. This is
 // what the compiler can do until the later stages are there (WP 2.5). The command ends with the exit codes of legacy: 0, or 1 for the error that
-// stopped the front end (printed like `abortWithError` of legacy does, as the last output).
-
-const int EXIT_CODE_SUCCESS = 0;
-const int EXIT_CODE_ERROR = 1;
+// stopped the front end (printed like `abortWithError` of legacy does, as the last output). Since WP 3.2 the scheduler runs it.
 
 /**
  * Run the front end of the compiler: load the main file and everything it imports, and dump the ASTs that were asked for
@@ -32,32 +24,11 @@ const int EXIT_CODE_ERROR = 1;
  */
 // legacy: main.spice:50-60 (the front end part of compile)
 public f<int> runFrontEndCommand(const ResolvedOptions& options, bool& aborted) {
-    // The roots of the imports and the target of the files with a platform suffix
-    LoaderOptions loaderOptions;
-    loaderOptions.roots.stdDir = findStdDir();
-    loaderOptions.roots.mainSourceDir = FilePath(options.mainSourceFile.getParentDir());
-    loaderOptions.roots.osName = options.freestanding ? String(OS_SUFFIX_FREESTANDING) : options.targetTriple.getOSTypeName();
-    loaderOptions.roots.archName = options.targetTriple.getArchTypeName();
-    loaderOptions.roots.comparableOutput = options.comparableOutput;
-    loaderOptions.freestanding = options.freestanding;
-
-    SourceManager sourceManager;
-    Interner interner;
-    DiagnosticEngine engine;
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    CompileContext context = CompileContext(&options, clockPtr);
     RealFileSystem realFileSystem;
     IFileSystem* fileSystem = &realFileSystem;
-    IDiagnosticSink* sink = &engine;
-    AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &sourceManager, &options, sink);
-    IFrontEndHooks* hooks = &dumpHooks;
-    ModuleLoader loader = ModuleLoader(&sourceManager, &interner, sink, fileSystem, hooks, loaderOptions);
-    dumpHooks.loader = &loader;
-
-    const bool ok = loader.load(options.mainSourceFile);
-    aborted = loader.aborted;
-    if !ok {
-        // The message of the error that stopped the front end is the last output, like in legacy
-        printf("%s\n", engine.renderStop(sourceManager).getRaw());
-        return EXIT_CODE_ERROR;
-    }
-    return EXIT_CODE_SUCCESS;
+    Scheduler scheduler = Scheduler(&context, fileSystem, isStdoutTerminal());
+    return scheduler.runFrontEnd(aborted);
 }

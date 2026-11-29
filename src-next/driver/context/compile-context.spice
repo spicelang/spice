@@ -1,0 +1,47 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic-engine";
+import "@/driver/context/object-file-stems";
+import "@/driver/options/options-types";
+import "@/driver/progress/compile-progress";
+import "@/driver/stats/stage-timers";
+import "@/source/source-manager";
+
+/**
+ * The state of one compilation, passed explicitly (plan section 4.5, principle P4). It replaces the `GlobalResourceManager` of legacy for what the
+ * driver owns: the source texts, the interned names, the diagnostics, the observers (timers, progress) and the stems of the object files. The
+ * parts of the later layers (the module graph with the loader, the sema and back end contexts) join it with their phases.
+ *
+ * It must not be moved or copied while a compilation runs: the loader and the observers hold pointers into it.
+ */
+// legacy: global/global-resource-manager.spice:55-109
+public type CompileContext struct {
+    public const ResolvedOptions* options
+    public SourceManager sourceManager
+    public Interner interner
+    public DiagnosticEngine engine
+    public StageTimers stageTimers
+    public WallTimer totalTimer
+    public WallTimer frontEndTimer
+    public WallTimer middleEndTimer
+    public WallTimer backEndTimer
+    public WallTimer linkerTimer
+    public CompileProgress progress
+    public ObjectFileStems objectFileStems
+}
+
+/**
+ * @param options Resolved options, which outlive the context
+ * @param clock Clock of the timers
+ */
+public p CompileContext.ctor(const ResolvedOptions* options, IMicroClock* clock) {
+    this.options = options;
+    this.stageTimers = StageTimers(clock);
+    this.totalTimer = WallTimer(clock);
+    this.frontEndTimer = WallTimer(clock);
+    this.middleEndTimer = WallTimer(clock);
+    this.backEndTimer = WallTimer(clock);
+    this.linkerTimer = WallTimer(clock);
+}

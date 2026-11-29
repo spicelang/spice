@@ -1,0 +1,191 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+import "std/os/system";
+import "std/text/json/json-value";
+import "std/text/print";
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/driver/context/compile-context";
+import "@/driver/observers/ast-dump";
+import "@/driver/options/options-types";
+import "@/driver/progress/compile-progress";
+import "@/driver/stats/compile-stats";
+import "@/driver/stats/stage-timers";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/source/source-file";
+import "@/source/span";
+
+// The scheduler runs the stages of a compilation over the modules in the order of legacy (`compileProject` in main.spice and the `run*` methods of
+// `SourceFile`), and it owns the checkpoints. The stages behind the front end are not there yet, so the scheduler runs the front end only (WP 3.2).
+// The timers, the statistics and the progress bar are observers: the loader reports the stages of the front end to the scheduler, which hands the
+// events to them.
+
+const int EXIT_CODE_SUCCESS = 0;
+const int EXIT_CODE_ERROR = 1;
+
+/**
+ * @param stage Stage of the loader
+ * @return The stage of the timers
+ */
+f<StageKind> getStageKind(FrontEndStage stage) {
+    switch stage {
+        case FrontEndStage::LEXER_AND_PARSER: { return StageKind::LEXER_AND_PARSER; }
+        case FrontEndStage::AST_VISUALIZER: { return StageKind::AST_VISUALIZER; }
+        case FrontEndStage::IMPORT_COLLECTOR: { return StageKind::IMPORT_COLLECTOR; }
+        case FrontEndStage::SYMBOL_TABLE_BUILDER: { return StageKind::SYMBOL_TABLE_BUILDER; }
+    }
+    assert false; // A new stage of the loader needs its timer
+    return StageKind::SYMBOL_TABLE_BUILDER;
+}
+
+/**
+ * @param options Resolved options
+ * @param stage Stage of the loader
+ * @return Whether the stage is timed. Legacy times the AST visualizer only if it dumps (`dumpAST || testMode`)
+ */
+// legacy: source-file.spice:307-312
+f<bool> isStageTimed(const ResolvedOptions& options, FrontEndStage stage) {
+    return stage != FrontEndStage::AST_VISUALIZER || options.dump.dumpAST || options.testMode;
+}
+
+public type Scheduler struct : IFrontEndObserver {
+    CompileContext* context
+    IFileSystem* fileSystem
+    bool stdoutIsTerminal
+}
+
+/**
+ * @param context Context of the compilation
+ * @param fileSystem File system to load the modules from
+ * @param stdoutIsTerminal Whether stdout is a terminal, which decides whether the progress bar is shown
+ */
+public p Scheduler.ctor(CompileContext* context, IFileSystem* fileSystem, bool stdoutIsTerminal) {
+    this.context = context;
+    this.fileSystem = fileSystem;
+    this.stdoutIsTerminal = stdoutIsTerminal;
+}
+
+public p Scheduler.onModuleCreated(ModuleId module) {
+    this.context.stageTimers.reserve(cast<unsigned long>(module.index) + 1ul);
+    this.context.progress.addModule();
+}
+
+public p Scheduler.onStageStart(ModuleId module, FrontEndStage stage) {
+    if !isStageTimed(*this.context.options, stage) { return; }
+    this.context.stageTimers.start(cast<unsigned long>(module.index), getStageKind(stage));
+}
+
+// legacy: source-file.spice:385 (the progress of the symbol table builder)
+public p Scheduler.onStageStop(ModuleId module, FrontEndStage stage) {
+    if !isStageTimed(*this.context.options, stage) { return; }
+    this.context.stageTimers.stop(cast<unsigned long>(module.index), getStageKind(stage));
+    if stage == FrontEndStage::SYMBOL_TABLE_BUILDER {
+        this.context.progress.finishFrontEnd();
+    }
+}
+
+/**
+ * Run the front end of the compilation: load the main file and everything it imports, and dump the ASTs that were asked for. A fatal or hard error
+ * is the last output (like `abortWithError` of legacy), and the statistics are written if they were asked for and the front end went through.
+ *
+ * @param aborted Receives whether the front end was ended on request (`--abort-after-dump`), which ends the compilation as well
+ * @return The exit code: 0 if the front end went through, 1 for the error that stopped it
+ */
+// legacy: main.spice:27-98 (compileProject), source-file.spice:792-812 (runFrontEnd)
+public f<int> Scheduler.runFrontEnd(bool& aborted) {
+    const ResolvedOptions& options = *this.context.options;
+    this.context.totalTimer.start();
+    if shouldShowCompileProgress(options, this.stdoutIsTerminal) {
+        // The back end and the linker are not there yet, so the steps of the front end and the type checker are the ones that count
+        const bool runBackEnd = !options.lintOnly;
+        const bool link = runBackEnd && options.outputContainer != OutputContainer::OBJECT_FILE;
+        this.context.progress.enable(runBackEnd, link, options.optLevel != OptLevel::O0, options.useLTO, getCompileJobCount(options, getCPUCoreCount()));
+    }
+
+    // The roots of the imports and the target of the files with a platform suffix
+    LoaderOptions loaderOptions;
+    loaderOptions.roots.stdDir = findStdDir();
+    loaderOptions.roots.mainSourceDir = FilePath(options.mainSourceFile.getParentDir());
+    loaderOptions.roots.osName = options.freestanding ? String(OS_SUFFIX_FREESTANDING) : options.targetTriple.getOSTypeName();
+    loaderOptions.roots.archName = options.targetTriple.getArchTypeName();
+    loaderOptions.roots.comparableOutput = options.comparableOutput;
+    loaderOptions.freestanding = options.freestanding;
+
+    IDiagnosticSink* sink = &this.context.engine;
+    AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &this.context.sourceManager, &options, sink);
+    IFrontEndHooks* hooks = &dumpHooks;
+    ModuleLoader loader = ModuleLoader(&this.context.sourceManager, &this.context.interner, sink, this.fileSystem, hooks, loaderOptions);
+    dumpHooks.loader = &loader;
+    IFrontEndObserver* observer = this;
+    loader.observer = observer;
+
+    this.context.frontEndTimer.start();
+    const bool ok = loader.load(options.mainSourceFile);
+    aborted = loader.aborted;
+    if !ok {
+        // The message of the error that stopped the front end is the last output, like in legacy. The bar goes first
+        this.context.progress.clear();
+        return this.failWithStop();
+    }
+    this.context.frontEndTimer.stop();
+    if aborted {
+        // The statistics are not written for an aborted compilation, like in legacy
+        this.context.progress.clear();
+        return EXIT_CODE_SUCCESS;
+    }
+    this.context.progress.clear();
+    if !options.dump.statsFile.isEmpty() {
+        return this.writeStats(loader);
+    }
+    return EXIT_CODE_SUCCESS;
+}
+
+/**
+ * Print the error that stopped the compilation
+ *
+ * @return The exit code for an error
+ */
+f<int> Scheduler.failWithStop() {
+    printf("%s\n", this.context.engine.renderStop(this.context.sourceManager).getRaw());
+    return EXIT_CODE_ERROR;
+}
+
+/**
+ * Write the statistics of a compilation that ended after the front end (the stages behind it have no numbers yet)
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ * @return The exit code: 0, or 1 if the file cannot be written
+ */
+// legacy: main.spice:95, 106-112 (writeCompileStatsIfRequested)
+f<int> Scheduler.writeStats(const ModuleLoader& loader) {
+    const ResolvedOptions& options = *this.context.options;
+    this.context.totalTimer.stop();
+    CompileWallTimes wallTimes;
+    wallTimes.frontEnd = this.context.frontEndTimer.getMicros();
+    wallTimes.middleEnd = this.context.middleEndTimer.getMicros();
+    wallTimes.backEnd = this.context.backEndTimer.getMicros();
+    wallTimes.linker = this.context.linkerTimer.getMicros();
+    wallTimes.total = this.context.totalTimer.getMicros();
+    CompileStatsCounters counters;
+    counters.sourceFiles = loader.graph.size();
+    counters.lines = getTotalLineCount(this.context.sourceManager);
+
+    JsonValue* stats = buildCompileStats(options, getCompileJobCount(options, getCPUCoreCount()), wallTimes, this.context.stageTimers, counters,
+        getPeakMemoryUsage());
+    String error;
+    const bool written = writeCompileStats(options.dump.statsFile, stats, error);
+    deleteJsonValue(stats);
+    if !written {
+        IDiagnosticSink* sink = &this.context.engine;
+        sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), error));
+        return this.failWithStop();
+    }
+    return EXIT_CODE_SUCCESS;
+}

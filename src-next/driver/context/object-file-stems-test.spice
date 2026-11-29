@@ -1,0 +1,24 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/driver/context/object-file-stems";
+
+// Port of `testReserveObjectFileStemIsUniquePerCompilation` of global/global-resource-manager.spice. The legacy test needs a resource manager,
+// which initializes LLVM. The logic is pure here.
+
+#[test]
+f<bool> testReserveObjectFileStemIsUniquePerCompilation() {
+    ObjectFileStems stems;
+    assert stems.reserve(FilePath("project/shared.spice")) == "shared";
+    assert stems.reserve(FilePath("project/sub/shared.spice")) == "shared-2";
+    assert stems.reserve(FilePath("project/other/shared.spice")) == "shared-3";
+    // The comparison ignores the case, the stem keeps it
+    assert stems.reserve(FilePath("project/upper/SHARED.spice")) == "SHARED-4";
+    assert stems.reserve(FilePath("project/main.spice")) == "main";
+    // A name that looks like a stem with a suffix gets a suffix of its own
+    assert stems.reserve(FilePath("project/shared-2.spice")) == "shared-2-2";
+    return true;
+}

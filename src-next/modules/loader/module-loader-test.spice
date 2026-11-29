@@ -3,6 +3,7 @@
 // Std imports
 import "std/data/vector";
 import "std/io/filepath";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -20,6 +21,27 @@ import "@/syntax/ast/ast-node";
 // Tests of the module loader against a fake file system. The expected texts are the ones of the `exception.out` files of the cases of
 // test/test-files/typechecker/imports and typechecker/freestanding, which the legacy front end printed. `testPackageFilesAreMarked` is the port
 // of the builtin test of the same name in src/source-file.spice. The corpus cases run through the binary once it has a command that loads files.
+
+/**
+ * Records the events of the observer as text: `c<index>` for a created module, `+<stage>@<index>` and `-<stage>@<index>` for a stage
+ */
+type RecordingObserver struct : IFrontEndObserver {
+    String events
+}
+
+p RecordingObserver.ctor() {}
+
+p RecordingObserver.onModuleCreated(ModuleId module) {
+    this.events += "c" + toString(module.index) + " ";
+}
+
+p RecordingObserver.onStageStart(ModuleId module, FrontEndStage stage) {
+    this.events += "+" + toString(cast<int>(stage)) + "@" + toString(module.index) + " ";
+}
+
+p RecordingObserver.onStageStop(ModuleId module, FrontEndStage stage) {
+    this.events += "-" + toString(cast<int>(stage)) + "@" + toString(module.index) + " ";
+}
 
 /**
  * Records the order of the calls of the hook
@@ -57,6 +79,7 @@ type LoadRun struct {
     Interner interner
     DiagnosticEngine engine
     RecordingHooks hooks
+    RecordingObserver observer
     ModuleLoader loader
     bool noStdDir // Start without a std dir
     bool ok
@@ -79,6 +102,8 @@ p LoadRun.start(bool freestanding) {
     IDiagnosticSink* sink = &this.engine;
     IFrontEndHooks* hooks = &this.hooks;
     this.loader = ModuleLoader(&this.sourceManager, &this.interner, sink, fileSystem, hooks, options);
+    IFrontEndObserver* observer = &this.observer;
+    this.loader.observer = observer;
     this.ok = this.loader.load(FilePath("/proj/source.spice"));
 }
 
@@ -456,5 +481,29 @@ f<bool> testMissingStdDirIsAnErrorOfTheFirstStdImport() {
     invalid.fs.addFile("/proj/source.spice", "import \"std/../x\" as x;\n");
     invalid.start(false);
     assert !invalid.ok && invalid.errorText().startsWith("[Error|Semantic] ./source.spice:1:1:\nInvalid import path:");
+    return true;
+}
+
+#[test]
+f<bool> testObserverSeesTheStagesOfTheFrontEnd() {
+    // source imports source1. Stages: 0 parser, 1 AST visualizer, 2 import collector, 3 symbol table builder
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\n\nf<int> main() {}\n");
+    run.fs.addFile("/proj/source1.spice", "");
+    run.start(false);
+    assert run.ok;
+    // The module is created before its front end. The import collector of the importer runs the front end of the dependency inside
+    const String expected = String("c0 +0@0 -0@0 +1@0 -1@0 +2@0 c1 +0@1 -0@1 +1@1 -1@1 +2@1 -2@1 +3@1 -3@1 -2@0 +3@0 -3@0 ");
+    assert run.observer.events == expected;
+    return true;
+}
+
+#[test]
+f<bool> testObserverStopsTheParserAlsoIfItFails() {
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "f<int> main( {");
+    run.start(false);
+    assert !run.ok;
+    assert run.observer.events == String("c0 +0@0 -0@0 ");
     return true;
 }
