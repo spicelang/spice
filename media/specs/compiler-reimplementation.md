@@ -1597,9 +1597,15 @@ and `BlockAllocator`.
 | 2.2  | Lexer (port `consumeToken` and the literal scanning). The lexer tests (5) pass. They only need the stages up to the failing one.                                                                 |
 | 2.3  | Parser, split into decl, stmt, expr, type, attr and lookahead parsers, with the precedence-table loop for binary levels. The parser tests (24) pass.                                                         |
 | 2.4  | `syntax/literal` (number, char and string decoding with the legacy range checks).                                                                                                                           |
-| 2.5  | `--dump-ast` on the new binary. The AST dot output is identical to legacy for the **whole corpus**. This is the parser check of the phase. The dump format may change later (D2). |
+| 2.5  | `--dump-ast` on the new binary, **after WP 3.1 and 3.3** (see the order below). The AST dot output is identical to legacy for the **whole corpus**. This is the parser check of the phase. The dump format may change later (D2). |
 | 2.6  | `tools/format` on `syntax`, and the `spice-next format` command. Formatter tests (9) pass. `format --check` over `src/`, `std/` and `test/` gives identical results to legacy. Port the 10 formatter builtin tests. |
 | 2.7  | Fix [#1835](https://github.com/spicelang/spice/issues/1835) (keywords used as variable names) after 2.3 (8.8). |
+
+**Order of the work packages (decision of WP 2.5).** The AST dump needs a command line, an option resolver, and a loader that finds and dedups the imports of a file, and the legacy
+dump runs once per loaded file. Building a throwaway dump-only driver would be reworked in phase 3, so **WP 3.1 (`driver/cli`, `driver/options`) and WP 3.3 (`modules`: import
+resolver, loader, `ModuleGraph`) are done before WP 2.5**, and 2.5 then only adds the dump command on top of them. The numbers stay, so the references in this document hold. WP 3.2
+(`CompileContext`, `Scheduler`) and WP 3.4 stay in phase 3. The sequence is 2.4, 3.1, 3.3, 2.5, 2.6, 2.7, 3.2, 3.4. WP 3.1 and 3.3 reach their exit-gate checks (help output, dependency graph,
+import error cases) only as far as the commands they need exist, and the gate of phase 3 is met after 3.4. The 24 ParserTests and the lexer cases that need a command join the ratchet with WP 2.5.
 
 **Exit gate.** LexerTests, ParserTests and FormatterTests are in the ratchet. The AST corpus diff is zero. Parse
 throughput is at least 1.3× legacy (measured with `--dump-stats` on the compiler sources).
