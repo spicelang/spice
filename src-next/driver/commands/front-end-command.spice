@@ -1,26 +1,20 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
-import "std/io/file";
 import "std/io/filepath";
-import "std/text/print";
 
 // Own imports
 import "@/base/interner";
 import "@/base/system";
-import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/driver/host/real-file-system";
+import "@/driver/observers/ast-dump";
 import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
-import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/source/source-file";
 import "@/source/source-manager";
-import "@/source/span";
-import "@/syntax/ast/dot-printer";
 
 // The front end as a command: it loads the main file and everything it imports, and dumps the AST of each file if `--dump-ast` is given. This is
 // what the compiler can do until the later stages are there (WP 2.5). The command ends with the exit codes of legacy: 0, or 1 for the error that
@@ -30,89 +24,14 @@ const int EXIT_CODE_SUCCESS = 0;
 const int EXIT_CODE_ERROR = 1;
 
 /**
- * Dumps the AST of each module after it was parsed: to the console, or to a dot file and an SVG file with `--dump-to-files`
- */
-// legacy: source-file.spice:307-337 (runASTVisualizer), 1767-1853 (dumpOutput, visualizerOutput, visualizerPreamble)
-type AstDumpHooks struct : IFrontEndHooks {
-    ModuleLoader* loader
-    const SourceManager* sourceManager
-    const ResolvedOptions* options
-    IDiagnosticSink* sink
-    bool failed // A dump could not be written. The error was reported to the sink
-}
-
-p AstDumpHooks.ctor() {}
-
-f<bool> AstDumpHooks.afterParse(ModuleId module) {
-    if !this.options.dump.dumpAST {
-        return true;
-    }
-    const Module& file = this.loader.graph.get(module);
-    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-    // The preamble is the one of the main file, or of a subgraph of a file that it imports
-    String dotCode = file.isMainFile ? String("digraph {\n rankdir=\"TB\";\n") : String("subgraph {\n");
-    dotCode += " label=\"" + String(FilePath(file.path).toGenericString()) + "\";\n";
-    dotCode += printAstDot(syntax.store, *this.sourceManager, syntax.entry) + "}";
-
-    if this.options.dump.dumpToFiles {
-        if !this.writeDumpFile(file, dotCode) {
-            this.failed = true;
-            return false;
-        }
-    } else {
-        print("\nSerialized AST:\n\n" + dotCode + "\n");
-    }
-    // If the abort after the dump is requested, the front end ends here
-    return !this.options.dump.abortAfterDump;
-}
-
-p AstDumpHooks.afterFrontEnd(ModuleId module) {}
-
-/**
- * Write the dot file of the AST into the output dir, and render it to SVG with Graphviz
- */
-f<bool> AstDumpHooks.writeDumpFile(const Module& file, const String& dotCode) {
-    // Check if graphviz is installed
-    if !isCommandAvailable("dot") {
-        this.reportIoError(String("Please check if you have installed Graphviz and added it to the PATH variable"));
-        return false;
-    }
-    // Write to a dot file. The dump file names are lower case
-    const String dotFileName = FilePath(file.path).getBaseName() + "-ast.dot";
-    FilePath dotFilePath = this.options.outputDir / dotFileName;
-    dotFilePath.makeNative();
-    if !writeFile(dotFilePath.toString(), dotCode.getRaw()).isOk() {
-        this.reportIoError("Failed to open file: " + dotFilePath.toString());
-        return false;
-    }
-    // Generate SVG. This only works if the dot code was dumped into a file
-    print("\nGenerating SVG file ... ");
-    FilePath svgFilePath = dotFilePath;
-    svgFilePath.replaceExtension("svg");
-    svgFilePath.makeNative();
-    Vector<String> dotArgs;
-    dotArgs.pushBack(String("-T"));
-    dotArgs.pushBack(String("svg"));
-    dotArgs.pushBack(String("-o"));
-    dotArgs.pushBack(String(svgFilePath.toString()));
-    dotArgs.pushBack(String(dotFilePath.toString()));
-    const Result<ExecResult> execResult = exec(String("dot"), dotArgs);
-    print("done.\nSVG file can be found at: \"" + svgFilePath.toString() + "\"\n");
-    return true;
-}
-
-p AstDumpHooks.reportIoError(const String& message) {
-    this.sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), message));
-}
-
-/**
  * Run the front end of the compiler: load the main file and everything it imports, and dump the ASTs that were asked for
  *
  * @param options Resolved options of a command that compiles
- * @return The exit code: 0 if the front end went through (or ended after a dump on request), 1 for the error that stopped it
+ * @param aborted Receives whether the front end was ended on request (`--abort-after-dump`), which ends the compilation as well
+ * @return The exit code: 0 if the front end went through, 1 for the error that stopped it
  */
 // legacy: main.spice:50-60 (the front end part of compile)
-public f<int> runFrontEndCommand(const ResolvedOptions& options) {
+public f<int> runFrontEndCommand(const ResolvedOptions& options, bool& aborted) {
     // The roots of the imports and the target of the files with a platform suffix
     LoaderOptions loaderOptions;
     loaderOptions.roots.stdDir = findStdDir();
@@ -128,16 +47,14 @@ public f<int> runFrontEndCommand(const ResolvedOptions& options) {
     RealFileSystem realFileSystem;
     IFileSystem* fileSystem = &realFileSystem;
     IDiagnosticSink* sink = &engine;
-    AstDumpHooks dumpHooks;
+    AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &sourceManager, &options, sink);
     IFrontEndHooks* hooks = &dumpHooks;
     ModuleLoader loader = ModuleLoader(&sourceManager, &interner, sink, fileSystem, hooks, loaderOptions);
     dumpHooks.loader = &loader;
-    dumpHooks.sourceManager = &sourceManager;
-    dumpHooks.options = &options;
-    dumpHooks.sink = sink;
 
     const bool ok = loader.load(options.mainSourceFile);
-    if !ok || dumpHooks.failed {
+    aborted = loader.aborted;
+    if !ok {
         // The message of the error that stopped the front end is the last output, like in legacy
         printf("%s\n", engine.renderStop(sourceManager).getRaw());
         return EXIT_CODE_ERROR;

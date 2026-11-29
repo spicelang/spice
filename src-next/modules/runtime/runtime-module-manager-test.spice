@@ -57,8 +57,8 @@ p Recorder.afterRequest(ModuleId parent, ModuleId runtimeModule) {
     this.parentMarkedAtRequest.pushBack(this.graph.get(parent).importedRuntimeModules != 0u);
 }
 
-f<bool> Recorder.afterParse(ModuleId module) {
-    return true;
+f<ParseHookResult> Recorder.afterParse(ModuleId module) {
+    return ParseHookResult::CONTINUE;
 }
 
 p Recorder.afterFrontEnd(ModuleId module) {

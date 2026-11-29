@@ -167,6 +167,11 @@ def ast_block(label: str) -> str:
     return f"\nSerialized AST:\n\ndigraph {{\n label=\"{label}\";\n}}\n"
 
 
+NOT_IMPLEMENTED = "The compiler pipeline is not implemented yet in the re-implementation\n"
+IMPORT_ERROR = "[Error|Semantic] ./source.spice:2:1:\nImported source file not existing: The source file 'x.spice' was not found\n"
+LATER_ERROR = "[Error|Semantic] ./source.spice:2:1:\nAssertion condition must be bool: The asserted condition must be of type bool\n"
+
+
 class FrontEndComparisonTests(unittest.TestCase):
     """The 'ast' stage compares the front end only: the legacy compiler may go on after it, the re-implementation stops there"""
 
@@ -174,37 +179,61 @@ class FrontEndComparisonTests(unittest.TestCase):
         import diff_compilers as dc
         return dc.compare_front_end(dc.StageRun(legacy_code, legacy_output, {}), dc.StageRun(next_code, next_output, {}))
 
+    def kinds(self, *args):
+        return [d.kind for d in self.compare(*args)]
+
     def test_split(self):
         import diff_compilers as dc
         blocks, tail = dc.split_ast_output("x" + ast_block("a") + ast_block("b") + "tail\n")
         self.assertEqual(blocks, [ast_block("a"), ast_block("b")])
         self.assertEqual(tail, "tail\n")
 
-    def test_legacy_may_dump_more_asts_and_fail_later(self):
-        legacy = ast_block("a") + ast_block("rt") + "[Error|Semantic] later stage\n"
-        nxt = ast_block("a") + "The compiler pipeline is not implemented yet in the re-implementation\n"
-        self.assertEqual(self.compare(legacy, 1, nxt, 2), [])
-        self.assertEqual(self.compare(ast_block("a") + ast_block("rt"), 0, ast_block("a"), 0), [])
+    def test_legacy_may_dump_runtime_modules_and_fail_later(self):
+        legacy = ast_block("/p/a.spice") + ast_block("/std/runtime/string_rt.spice") + ast_block("/std/data/vector.spice") + LATER_ERROR
+        self.assertEqual(self.compare(legacy, 1, ast_block("/p/a.spice") + NOT_IMPLEMENTED, 2), [])
+        self.assertEqual(self.compare(ast_block("/p/a.spice") + ast_block("/std/runtime/impl/x.spice"), 0, ast_block("/p/a.spice"), 0), [])
+
+    def test_extra_ast_of_legacy_that_is_no_runtime_module(self):
+        # The re-implementation lost the AST of an import
+        legacy = ast_block("/p/a.spice") + ast_block("/p/b.spice")
+        self.assertEqual(self.kinds(legacy, 0, ast_block("/p/a.spice"), 0), ["ast"])
+
+    def test_no_ast_at_all(self):
+        self.assertEqual(self.kinds(ast_block("/p/a.spice"), 0, "", 0), ["ast"])
+        self.assertEqual(self.kinds(ast_block("/p/a.spice"), 0, "garbage\n", 2), ["output"])
 
     def test_different_ast(self):
         diffs = self.compare(ast_block("a"), 0, ast_block("b"), 0)
         self.assertEqual([d.kind for d in diffs], ["ast"])
         self.assertTrue(diffs[0].gating)
 
+    def test_next_prints_more_than_its_asts(self):
+        self.assertEqual(self.kinds(ast_block("a"), 0, ast_block("a") + "other text\n", 2), ["output"])
+        self.assertEqual(self.kinds(ast_block("a"), 0, ast_block("a"), 2), ["output"])
+        # A compiler with a pipeline prints more than its ASTs, e.g. warnings, which is no difference
+        self.assertEqual(self.compare(ast_block("a"), 0, ast_block("a") + "[Warning] ./a.spice:1:1: Unused import\n", 0), [])
+
     def test_legacy_stopped_in_its_front_end_earlier(self):
-        legacy = ast_block("a") + "[Error|Semantic] ./source.spice:2:1:\nbad import\n"
-        nxt = ast_block("a") + ast_block("b")
-        self.assertEqual([d.kind for d in self.compare(legacy, 1, nxt, 0)], ["ast"])
+        legacy = ast_block("a") + IMPORT_ERROR
+        self.assertEqual(self.kinds(legacy, 1, ast_block("a") + ast_block("b"), 0), ["ast"])
+
+    def test_front_end_error_that_the_re_implementation_misses(self):
+        # The ASTs are the same, but legacy stopped with an import error, and the re-implementation went through
+        self.assertEqual(self.kinds(ast_block("a") + IMPORT_ERROR, 1, ast_block("a") + NOT_IMPLEMENTED, 2), ["front-end-error-missed"])
+        parser_error = "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token 'x'\n"
+        self.assertEqual(self.kinds(parser_error, 1, NOT_IMPLEMENTED, 2), ["front-end-error-missed"])
+        # An error of a later stage is no front end error
+        self.assertEqual(self.compare(ast_block("a") + LATER_ERROR, 1, ast_block("a") + NOT_IMPLEMENTED, 2), [])
 
     def test_front_end_error_has_to_be_the_one_of_legacy(self):
-        error = ast_block("a") + "[Error|Semantic] ./source.spice:2:1:\nbad import\n"
+        error = ast_block("a") + IMPORT_ERROR
         self.assertEqual(self.compare(error, 1, error, 1), [])
-        self.assertEqual([d.kind for d in self.compare(error, 1, error.replace("bad", "worse"), 1)], ["front-end-error"])
+        self.assertEqual(self.kinds(error, 1, error.replace("x.spice", "y.spice"), 1), ["front-end-error"])
         # An error of the front end of the re-implementation that legacy only knows as a later error or not at all
-        self.assertEqual([d.kind for d in self.compare(ast_block("a"), 0, error, 1)], ["front-end-error"])
+        self.assertEqual(self.kinds(ast_block("a"), 0, error, 1), ["front-end-error"])
 
     def test_crash_of_the_re_implementation(self):
-        self.assertEqual([d.kind for d in self.compare(ast_block("a"), 0, ast_block("a"), 134)], ["exit-code"])
+        self.assertEqual(self.kinds(ast_block("a"), 0, ast_block("a"), 134), ["exit-code"])
 
 
 class DocsSourceTest(unittest.TestCase):

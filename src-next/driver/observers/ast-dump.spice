@@ -1,0 +1,121 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/file";
+import "std/io/filepath";
+import "std/text/print";
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/driver/options/options-types";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/dot-printer";
+
+// The observer that dumps the AST of each file after its parse (`--dump-ast`): to the console, or to a dot file and an SVG file with `--dump-to-files`.
+
+/**
+ * The dot code of the AST of a module: the preamble of the main file or of a subgraph of an imported file, the label with the generic path of the file,
+ * the nodes and the closing brace
+ *
+ * @param file The module
+ * @param syntax Its syntax
+ * @param sourceManager Source manager that knows the file of the syntax
+ * @return The dot code
+ */
+// legacy: source-file.spice:307-337 (runASTVisualizer), 1796-1803 (visualizerPreamble)
+public f<String> buildAstDotCode(const Module& file, const ModuleSyntax& syntax, const SourceManager& sourceManager) {
+    String dotCode = file.isMainFile ? String("digraph {\n rankdir=\"TB\";\n") : String("subgraph {\n");
+    dotCode += " label=\"" + String(FilePath(file.path).toGenericString()) + "\";\n";
+    dotCode += printAstDot(syntax.store, sourceManager, syntax.entry) + "}";
+    return dotCode;
+}
+
+/**
+ * @param file The module
+ * @return The name of the dot file of the AST of the module in the output dir
+ */
+// legacy: source-file.spice:1767-1771 (dumpOutput)
+public f<String> getAstDumpFileName(const Module& file) {
+    return FilePath(file.path).getBaseName() + "-ast.dot";
+}
+
+public type AstDumpHooks struct : IFrontEndHooks {
+    public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
+    const SourceManager* sourceManager
+    const ResolvedOptions* options
+    IDiagnosticSink* sink
+}
+
+public p AstDumpHooks.ctor(ModuleLoader* loader, const SourceManager* sourceManager, const ResolvedOptions* options, IDiagnosticSink* sink) {
+    this.loader = loader;
+    this.sourceManager = sourceManager;
+    this.options = options;
+    this.sink = sink;
+}
+
+// legacy: source-file.spice:307-337 (runASTVisualizer), 1805-1853 (visualizerOutput)
+public f<ParseHookResult> AstDumpHooks.afterParse(ModuleId module) {
+    if !this.options.dump.dumpAST {
+        return ParseHookResult::CONTINUE;
+    }
+    const Module& file = this.loader.graph.get(module);
+    const String dotCode = buildAstDotCode(file, this.loader.syntax.get(module.index), *this.sourceManager);
+    if this.options.dump.dumpToFiles {
+        // A dump that cannot be written ends the compilation at once, like legacy that exits with the error
+        if !this.writeDumpFile(file, dotCode) {
+            return ParseHookResult::FAILED;
+        }
+    } else {
+        print("\nSerialized AST:\n\n" + dotCode + "\n");
+    }
+    // If the abort after the dump is requested, the front end ends here
+    return this.options.dump.abortAfterDump ? ParseHookResult::ABORT : ParseHookResult::CONTINUE;
+}
+
+public p AstDumpHooks.afterFrontEnd(ModuleId module) {}
+
+/**
+ * Write the dot file of the AST into the output dir, and render it to SVG with Graphviz
+ */
+// legacy: source-file.spice:1767-1778 (dumpOutput), 1805-1840 (visualizerOutput)
+f<bool> AstDumpHooks.writeDumpFile(const Module& file, const String& dotCode) {
+    // Check if graphviz is installed
+    if !isCommandAvailable("dot") {
+        this.reportIoError(String("Please check if you have installed Graphviz and added it to the PATH variable"));
+        return false;
+    }
+    // Write to a dot file
+    FilePath dotFilePath = this.options.outputDir / getAstDumpFileName(file);
+    dotFilePath.makeNative();
+    if !writeFile(dotFilePath.toString(), dotCode.getRaw()).isOk() {
+        this.reportIoError("Failed to open file: " + dotFilePath.toString());
+        return false;
+    }
+    // Generate SVG. This only works if the dot code was dumped into a file
+    print("\nGenerating SVG file ... ");
+    FilePath dotBasePath = this.options.outputDir / getAstDumpFileName(file);
+    FilePath svgFilePath = dotBasePath;
+    svgFilePath.replaceExtension("svg");
+    dotBasePath.makeNative();
+    svgFilePath.makeNative();
+    Vector<String> dotArgs;
+    dotArgs.pushBack(String("-T"));
+    dotArgs.pushBack(String("svg"));
+    dotArgs.pushBack(String("-o"));
+    dotArgs.pushBack(String(svgFilePath.toString()));
+    dotArgs.pushBack(String(dotBasePath.toString()));
+    const Result<ExecResult> _ = exec(String("dot"), dotArgs);
+    print("done.\nSVG file can be found at: \"" + svgFilePath.toString() + "\"\n");
+    return true;
+}
+
+p AstDumpHooks.reportIoError(const String& message) {
+    this.sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), message));
+}

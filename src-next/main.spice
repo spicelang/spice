@@ -30,6 +30,8 @@ import "@/driver/commands/front-end-command";
 import "@/driver/host/real-environment";
 import "@/driver/host/real-file-system";
 import "@/driver/host/real-file-system-test";
+import "@/driver/observers/ast-dump";
+import "@/driver/observers/ast-dump-test";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
@@ -78,11 +80,13 @@ import "@/syntax/parser/type-parser";
 
 /**
  * @param options Resolved options
- * @return Whether the command asks for something that the stages behind the front end produce: the other dumps, or running the program
+ * @return Whether the command asks for something that the stages behind the front end produce: the other dumps, the statistics, running the
+ * program, or the lint run
  */
 f<bool> needsLaterStages(const ResolvedOptions& options) {
     const DumpSettings& dump = options.dump;
-    return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.execute;
+    return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
+        || !dump.statsFile.isEmpty() || options.execute || options.lintOnly;
 }
 
 /**
@@ -145,9 +149,14 @@ f<int> main(int argc, string[] argv) {
         return 1;
     }
     // The front end is there: load the main file and the files it imports, and dump the ASTs that were asked for
-    const int frontEndExitCode = runFrontEndCommand(options);
+    bool aborted = false;
+    const int frontEndExitCode = runFrontEndCommand(options, aborted);
     if frontEndExitCode != 0 {
         return frontEndExitCode;
+    }
+    // A dump with --abort-after-dump ends the compilation, whatever else was asked (legacy sets the flag that every stage checks)
+    if aborted {
+        return 0;
     }
     // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
     // anything else would compile, so it ends with an error
