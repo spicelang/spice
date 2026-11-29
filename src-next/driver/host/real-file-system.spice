@@ -1,0 +1,29 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/file";
+import "std/io/filepath";
+
+// Own imports
+import "@/modules/fs/file-system";
+
+/**
+ * The file system of the host, for the module loader. The paths are the ones of `FilePath`, so the answers are the ones of legacy.
+ */
+public type RealFileSystem struct : IFileSystem {}
+
+// A struct that implements an interface has to have a ctor
+public p RealFileSystem.ctor() {}
+
+public f<bool> RealFileSystem.exists(const FilePath& path) {
+    return path.exists();
+}
+
+public f<FilePath> RealFileSystem.canonical(const FilePath& path) {
+    return path.canonical();
+}
+
+// legacy: reader/reader.spice:30-45
+public f<Result<String>> RealFileSystem.readFile(const FilePath& path) {
+    return readFile(path.toString());
+}

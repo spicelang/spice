@@ -1,0 +1,319 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/base/interner";
+import "@/base/system";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/modules/resolve/import-resolver";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+
+// Tests of the module loader against a fake file system. The expected texts are the ones of the `exception.out` files of the cases of
+// test/test-files/typechecker/imports and typechecker/freestanding, which the legacy front end printed. `testPackageFilesAreMarked` is the port
+// of the builtin test of the same name in src/source-file.spice. The corpus cases run through the binary once it has a command that loads files.
+
+/**
+ * Records the order of the calls of the hook
+ */
+type RecordingHooks struct : IFrontEndHooks {
+    Vector<ModuleId> order
+}
+
+p RecordingHooks.ctor() {}
+
+p RecordingHooks.afterFrontEnd(ModuleId module) {
+    this.order.pushBack(module);
+}
+
+/**
+ * Everything a test needs to load a program in /proj with the standard library in /std
+ */
+type LoadRun struct {
+    FakeFileSystem fs
+    SourceManager sourceManager
+    Interner interner
+    DiagnosticEngine engine
+    RecordingHooks hooks
+    ModuleLoader loader
+    bool ok
+}
+
+// The loader keeps pointers to the other fields, so the run is built in place and never moved
+p LoadRun.ctor() {}
+
+p LoadRun.start(bool freestanding) {
+    LoaderOptions options;
+    options.roots.stdDir = FilePath("/std");
+    options.roots.mainSourceDir = FilePath("/proj");
+    options.roots.osName = freestanding ? String(OS_SUFFIX_FREESTANDING) : String("linux");
+    options.roots.archName = String("x86_64");
+    options.roots.comparableOutput = true;
+    options.freestanding = freestanding;
+    IFileSystem* fileSystem = &this.fs;
+    IDiagnosticSink* sink = &this.engine;
+    IFrontEndHooks* hooks = &this.hooks;
+    this.loader = ModuleLoader(&this.sourceManager, &this.interner, sink, fileSystem, hooks, options);
+    this.sourceManager.setRootSourceFilePath(String("/proj/source.spice"));
+    this.ok = this.loader.load(FilePath("/proj/source.spice"));
+}
+
+/**
+ * @return The text that the compiler prints for the error that stopped the front end
+ */
+f<String> LoadRun.errorText() {
+    // The pretty path is made relative with the real file system, which does not know the fake /proj. Legacy printed './source.spice'
+    String text = this.engine.renderStop(this.sourceManager);
+    const unsigned long replaced = text.replaceAll("/proj/", "./");
+    return text;
+}
+
+/**
+ * @return The id of the module with the given import name, which has to exist
+ */
+f<ModuleId> LoadRun.find(const string name) {
+    for unsigned int i = 0u; i < cast<unsigned int>(this.loader.graph.size()); i++ {
+        if this.loader.graph.get(makeModuleId(i)).name == name {
+            return makeModuleId(i);
+        }
+    }
+    panic(Error("No such module"));
+}
+
+#[test]
+f<bool> testLoadsTheImportsInTheOrderOfLegacy() {
+    // typechecker/imports/success-valid-import1: source -> s1 -> s3, source -> s2 -> s3
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\nimport \"source2\" as s2;\n\nf<int> main() {}\n");
+    run.fs.addFile("/proj/source1.spice", "import \"source3\" as s3;\n");
+    run.fs.addFile("/proj/source2.spice", "import \"source3\" as s3;\n");
+    run.fs.addFile("/proj/source3.spice", "");
+    run.start(false);
+    assert run.ok;
+    // The modules are created in the order of the imports of a file, and all imports of a file before the ones of its dependencies
+    assert run.loader.graph.size() == 4ul;
+    assert run.loader.graph.get(makeModuleId(0u)).name == "main";
+    assert run.loader.graph.get(makeModuleId(1u)).name == "s1" && run.loader.graph.get(makeModuleId(2u)).name == "s2" && run.loader.graph.get(makeModuleId(3u)).name == "s3";
+    // source3 is one module with two dependants, and its first creator decided its import name
+    assert run.loader.graph.getDependants(makeModuleId(3u)).getSize() == 2ul;
+    assert run.loader.graph.getDependencies(makeModuleId(0u)).get(0ul).name == "s1";
+    // The hook runs depth first, dependencies before the importer
+    assert run.hooks.order.getSize() == 4ul;
+    assert run.hooks.order.get(0ul) == makeModuleId(3u) && run.hooks.order.get(1ul) == makeModuleId(1u);
+    assert run.hooks.order.get(2ul) == makeModuleId(2u) && run.hooks.order.get(3ul) == makeModuleId(0u);
+    // Every module has a parsed file
+    assert isNodeId(run.loader.syntax.get(3ul).entry);
+    return true;
+}
+
+#[test]
+f<bool> testFilesAreLoadedOnceUnderTwoNamesAndSpellings() {
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"lib\" as one;\nimport \"@/lib\" as two;\nimport \"./lib\" as three;\n");
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start(false);
+    assert run.ok;
+    assert run.loader.graph.size() == 2ul;
+    const ModuleId lib = makeModuleId(1u);
+    assert run.loader.graph.get(lib).name == "one";
+    assert run.loader.graph.getDependants(lib).getSize() == 3ul && run.loader.graph.getDependencies(makeModuleId(0u)).getSize() == 3ul;
+    return true;
+}
+
+#[test]
+f<bool> testCycleCallsTheHookOfTheFirstModuleInsideTheSecondOne() {
+    // typechecker/imports/success-circular-import: source -> a -> b -> a
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"a\" as a;\n");
+    run.fs.addFile("/proj/a.spice", "import \"b\" as b;\n");
+    run.fs.addFile("/proj/b.spice", "import \"a\" as a;\n");
+    run.start(false);
+    assert run.ok;
+    // The front end of b recurses into a, which skips the imports (done) but gets its hook, before the hook of b
+    assert run.hooks.order.getSize() == 3ul;
+    assert run.hooks.order.get(0ul) == run.find("a") && run.hooks.order.get(1ul) == run.find("b") && run.hooks.order.get(2ul) == makeModuleId(0u);
+    assert run.loader.graph.isInSameComponent(run.find("a"), run.find("b"));
+    return true;
+}
+
+#[test]
+f<bool> testDuplicateImportNames() {
+    // typechecker/imports/error-duplicate-import1 and 2
+    LoadRun first;
+    first.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\nimport \"source2\" as s1;\n\nf<int> main() {}");
+    first.fs.addFile("/proj/source1.spice", "");
+    first.fs.addFile("/proj/source2.spice", "");
+    first.start(false);
+    assert !first.ok;
+    assert first.errorText() == "[Error|Semantic] ./source.spice:2:1:\nDuplicate import name: Duplicate import 's1'\n\n2  import \"source2\" as s1;\n   ^^^^^^^^^^^^^^^^^^^^^^^";
+    LoadRun second;
+    second.fs.addFile("/proj/source.spice", "import \"source1\";\nimport \"source1\";\n");
+    second.fs.addFile("/proj/source1.spice", "");
+    second.start(false);
+    assert !second.ok;
+    assert second.errorText() == "[Error|Semantic] ./source.spice:2:1:\nDuplicate import name: Duplicate import 'source1'\n\n2  import \"source1\";\n   ^^^^^^^^^^^^^^^^^";
+    // The name is checked after the file was resolved, so a missing file is reported before a duplicate name
+    LoadRun missing;
+    missing.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\nimport \"nothing\" as s1;\n");
+    missing.fs.addFile("/proj/source1.spice", "");
+    missing.start(false);
+    assert !missing.ok && missing.errorText().startsWith("[Error|Semantic] ./source.spice:2:1:\nImported source file not existing: The source file 'nothing.spice' was not found");
+    return true;
+}
+
+#[test]
+f<bool> testImportOfTheOwnFileAndOnlyTheFirstErrorIsReported() {
+    // typechecker/imports/error-import-own-file
+    LoadRun own;
+    own.fs.addFile("/proj/source.spice", "import \"source\" as self;\n\nf<int> main() {}");
+    own.start(false);
+    assert !own.ok;
+    assert own.errorText() == "[Error|Semantic] ./source.spice:1:1:\nImport of the own file: The source file 'source.spice' imports itself\n\n1  import \"source\" as self;\n   ^^^^^^^^^^^^^^^^^^^^^^^^";
+    // Two missing files: the first one is the error, the second one is not reported
+    LoadRun two;
+    two.fs.addFile("/proj/source.spice", "import \"first\" as a;\nimport \"second\" as b;\n");
+    two.start(false);
+    assert !two.ok;
+    assert two.errorText().startsWith("[Error|Semantic] ./source.spice:1:1:\nImported source file not existing: The source file 'first.spice' was not found");
+    assert !two.errorText().contains("second.spice");
+    return true;
+}
+
+#[test]
+f<bool> testParseErrorOfADependencyComesAfterTheImportsOfItsImporter() {
+    // The imports of a file are all collected before the front end of its first dependency parses the file of that dependency
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"broken\" as a;\nimport \"nothing\" as b;\n");
+    run.fs.addFile("/proj/broken.spice", "f<int> main( {");
+    run.start(false);
+    assert !run.ok;
+    assert run.errorText().startsWith("[Error|Semantic] ./source.spice:2:1:\nImported source file not existing: The source file 'nothing.spice' was not found");
+    // Without the missing file, the parse error of the dependency is the error
+    LoadRun parse;
+    parse.fs.addFile("/proj/source.spice", "import \"broken\" as a;\n");
+    parse.fs.addFile("/proj/broken.spice", "f<int> main( {");
+    parse.start(false);
+    assert !parse.ok && parse.errorText().contains("[Error|Parser]");
+    return true;
+}
+
+#[test]
+f<bool> testSourceFileThatDoesNotExist() {
+    LoadRun run;
+    run.start(false);
+    assert !run.ok;
+    assert run.errorText() == "[Error|Compiler]:\nSource file not found: Source file at path './source.spice' does not exist."; // The path is the one of the module, the test text maps /proj/ to ./
+    return true;
+}
+
+#[test]
+f<bool> testLoaderReadsModuleAttributes() {
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "#![core.compiler.warnings.ignore = true]\n#![core.compiler.alwaysKeepOnNameCollision]\nimport \"lib\" as lib;\n");
+    run.fs.addFile("/proj/lib.spice", "#![core.compiler.warnings.ignore = false]\n#![core.compiler.requiresOs = true, core.compiler.requiresOs = false]\n");
+    run.start(false);
+    assert run.ok;
+    const Module& rootModule = run.loader.graph.get(makeModuleId(0u));
+    // An attribute without a value is true, and the root is the main file
+    assert rootModule.ignoreWarnings && rootModule.alwaysKeepSymbolsOnNameCollision && !rootModule.requiresOs && rootModule.isMainFile;
+    // The first attribute of a name counts within a line
+    const Module& lib = run.loader.graph.get(makeModuleId(1u));
+    assert !lib.ignoreWarnings && lib.requiresOs && !lib.isMainFile;
+    return true;
+}
+
+#[test]
+f<bool> testPackageFilesAreMarked() {
+    // Port of testPackageFilesAreMarked of src/source-file.spice: files of packages are marked, and so are the files that they import relatively
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"spice_packages/pkg/entry\" as entry;\nimport \"own\" as own;\n\nf<int> main() {}\n");
+    run.fs.addFile("/proj/own.spice", "");
+    run.fs.addFile("/proj/shared.spice", "");
+    run.fs.addFile("/proj/spice_packages/pkg/entry.spice", "import \"helper\" as helper;\nimport \"@/shared\" as shared;\n");
+    run.fs.addFile("/proj/spice_packages/pkg/helper.spice", "");
+    run.start(false);
+    assert run.ok;
+    assert !run.loader.graph.get(makeModuleId(0u)).isPackageFile;
+    assert !run.loader.graph.get(run.find("own")).isPackageFile;
+    assert run.loader.graph.get(run.find("entry")).isPackageFile;
+    assert run.loader.graph.get(run.find("helper")).isPackageFile;
+    // The '@/' import of a package file reaches code of the user
+    assert !run.loader.graph.get(run.find("shared")).isPackageFile;
+    return true;
+}
+
+/**
+ * The standard library of the freestanding cases: socket needs an OS, http imports it, and file does as well
+ */
+p addFreestandingStd(LoadRun& run) {
+    run.fs.addFile("/std/net/socket.spice", "#![core.compiler.requiresOs]\n");
+    run.fs.addFile("/std/net/http.spice", "import \"std/net/socket\" as socket;\n");
+    run.fs.addFile("/std/io/file.spice", "#![core.compiler.requiresOs]\n");
+}
+
+#[test]
+f<bool> testFreestandingImportsThatRequireAnOs() {
+    // typechecker/freestanding/error-import-requires-os, -file and -transitive
+    LoadRun direct;
+    addFreestandingStd(direct);
+    direct.fs.addFile("/proj/source.spice", "// TEST: --freestanding\n\nimport \"std/net/socket\";\n\nf<int> main() {}");
+    direct.start(true);
+    assert !direct.ok;
+    assert direct.errorText() == "[Error|Semantic] ./source.spice:3:1:\nImport requires an operating system: The module 'std/net/socket' cannot be imported in freestanding mode, because it requires an operating system\n\n3  import \"std/net/socket\";\n   ^^^^^^^^^^^^^^^^^^^^^^^^";
+    LoadRun file;
+    addFreestandingStd(file);
+    file.fs.addFile("/proj/source.spice", "// TEST: --freestanding\n\nimport \"std/io/file\";\n");
+    file.start(true);
+    assert !file.ok && file.errorText().startsWith("[Error|Semantic] ./source.spice:3:1:\nImport requires an operating system: The module 'std/io/file' cannot be imported in freestanding mode, because it requires an operating system");
+    LoadRun transitive;
+    addFreestandingStd(transitive);
+    transitive.fs.addFile("/proj/source.spice", "// TEST: --freestanding\n\n\nimport \"std/net/http\" as http;\n");
+    transitive.start(true);
+    assert !transitive.ok;
+    assert transitive.errorText().startsWith("[Error|Semantic] ./source.spice:4:1:\nImport requires an operating system: The module 'std/net/http' cannot be imported in freestanding mode, because it depends on 'std/net/socket.spice', which requires an operating system");
+    // Hosted builds do not check
+    LoadRun hosted;
+    addFreestandingStd(hosted);
+    hosted.fs.addFile("/proj/source.spice", "import \"std/net/socket\" as socket;\n");
+    hosted.start(false);
+    assert hosted.ok;
+    return true;
+}
+
+#[test]
+f<bool> testFreestandingUserAndPackageModulesThatRequireAnOs() {
+    // typechecker/freestanding/error-import-requires-os-user-module and -package
+    LoadRun user;
+    user.fs.addFile("/proj/source.spice", "// TEST: --freestanding\n\nimport \"hosted\";\n");
+    user.fs.addFile("/proj/hosted.spice", "#![core.compiler.requiresOs]\n\nf<int> hostedMain() {}");
+    user.start(true);
+    assert !user.ok && user.errorText().startsWith("[Error|Semantic] ./source.spice:3:1:\nImport requires an operating system: The module 'hosted' cannot be imported in freestanding mode, because it requires an operating system");
+    // A package file is not checked itself: the user file that imports it reports the module that needs an OS behind it
+    LoadRun package;
+    addFreestandingStd(package);
+    package.fs.addFile("/proj/source.spice", "// TEST: --freestanding\n\n\nimport \"spice_packages/netpkg/net\" as net;\n");
+    package.fs.addFile("/proj/spice_packages/netpkg/net.spice", "import \"std/net/socket\" as socket;\n");
+    package.start(true);
+    assert !package.ok;
+    assert package.errorText().startsWith("[Error|Semantic] ./source.spice:4:1:\nImport requires an operating system: The module 'spice_packages/netpkg/net' cannot be imported in freestanding mode, because it depends on 'std/net/socket.spice', which requires an operating system");
+    return true;
+}
+
+#[test]
+f<bool> testFreestandingMainFileThatRequiresAnOs() {
+    // typechecker/freestanding/error-requires-os-main-file: the imports are not collected, so the error is the one of the file
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "// TEST: --freestanding\n\n#![core.compiler.requiresOs]\n\nimport \"nothing\";\n\nf<int> main() {}");
+    run.start(true);
+    assert !run.ok;
+    assert run.errorText() == "[Error|Semantic] ./source.spice:3:1:\nUnsupported in freestanding mode: The main source file requires an operating system, which is not available in freestanding mode\n\n3  #![core.compiler.requiresOs]\n   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^";
+    return true;
+}

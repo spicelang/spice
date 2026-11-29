@@ -17,6 +17,7 @@ public type FakeFileSystem struct : IFileSystem {
     public String workingDir // Relative paths are resolved against it. "/work" per default, see the constructor
     Map<String, bool> entries // Every file and every directory above a file
     Map<String, String> links // Path of a link to the path of its target
+    Map<String, String> contents // Absolute path of a file to its text. A file without an entry is empty
 }
 
 // The compiler does not apply field defaults, which call a constructor, so the working directory is set here
@@ -42,6 +43,17 @@ public p FakeFileSystem.addFile(const string path) {
         current += "/" + component;
         this.entries.upsert(current, true);
     }
+}
+
+/**
+ * Add a file with its text (and with it its directories)
+ *
+ * @param path Absolute path of the file
+ * @param content Text of the file
+ */
+public p FakeFileSystem.addFile(const string path, const string content) {
+    this.addFile(path);
+    this.contents.upsert(String(path), String(content));
 }
 
 /**
@@ -139,4 +151,12 @@ public f<FilePath> FakeFileSystem.canonical(const FilePath& path) {
         return FilePath();
     }
     return FilePath(resolved);
+}
+
+public f<Result<String>> FakeFileSystem.readFile(const FilePath& path) {
+    String resolved;
+    if !this.resolve(String(path.toGenericString()), 0, resolved) || !this.entries.contains(resolved) {
+        return err<String>("File cannot be read");
+    }
+    return this.contents.contains(resolved) ? ok(this.contents.get(resolved)) : ok(String());
 }
