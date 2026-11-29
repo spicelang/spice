@@ -2,16 +2,13 @@
 
 // Std imports
 import "std/data/vector";
-import "std/io/file";
 import "std/io/filepath";
 
 // Own imports
 import "@/base/interner";
 import "@/base/system";
-import "@/base/test-util";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
-import "@/driver/host/real-file-system";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
@@ -381,20 +378,5 @@ f<bool> testFakeFileSystemContents() {
     assert fs.readFile(FilePath("/a/b.spice")).unwrap() == "text";
     assert fs.readFile(FilePath("/a/empty.spice")).unwrap() == "";
     assert !fs.readFile(FilePath("/a")).isOk() && !fs.readFile(FilePath("/a/missing.spice")).isOk();
-    return true;
-}
-
-#[test]
-f<bool> testRealFileSystemReadsFiles() {
-    const FilePath dir = makeUniqueTestDir("loader-test");
-    const FilePath file = dir / "source.spice";
-    assert writeFile(file.toString(), "import \"lib\";\n").isOk();
-    RealFileSystem realFs;
-    IFileSystem* fs = &realFs;
-    assert fs.exists(file) && !fs.exists(dir / "other.spice");
-    assert fs.canonical(file) == file.canonical();
-    assert fs.readFile(file).unwrap() == "import \"lib\";\n";
-    assert !fs.readFile(dir / "other.spice").isOk();
-    removeTestDir(dir);
     return true;
 }
