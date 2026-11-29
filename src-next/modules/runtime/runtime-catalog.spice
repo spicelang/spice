@@ -1,0 +1,141 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+
+// The catalog of the runtime modules: which std/runtime file belongs to which module, and which type and function names need one. It is data, so the
+// type checker asks the catalog instead of keeping lists of names (legacy: global/runtime-module-manager.spice).
+
+/**
+ * The runtime modules. The values are bits, so that a module can keep the set that it requested in one number.
+ */
+// legacy: global/runtime-module-manager.spice:28-37
+public type RuntimeModule enum {
+    STRING_RT = 1,
+    RESULT_RT = 2,
+    ERROR_RT = 4,
+    ERROR_TRACE_RT = 8,
+    MEMORY_RT = 16,
+    RTTI_RT = 32,
+    STACK_TRACE_RT = 64,
+    LIBC_RT = 128 // Freestanding mode only: the C functions, that the other runtime modules and the LLVM back end call
+}
+
+/**
+ * The number of runtime modules, which are the first RUNTIME_MODULE_COUNT entries of `getRuntimeModuleAt`
+ */
+public const unsigned int RUNTIME_MODULE_COUNT = 8u;
+
+/**
+ * Names of a runtime module
+ */
+public type RuntimeModuleInfo struct {
+    public string importName // The import name in the dependencies of the module that requests it
+    public string fileName // The name of the file in std/runtime, without the platform suffix and the extension
+}
+
+/**
+ * @param index Index below RUNTIME_MODULE_COUNT
+ * @return The runtime modules in the order of the registration of legacy (`registerIfRuntimeModule`), which is the order of their bits
+ */
+public f<RuntimeModule> getRuntimeModuleAt(unsigned int index) {
+    assert index < RUNTIME_MODULE_COUNT;
+    return cast<RuntimeModule>(1u << index);
+}
+
+/**
+ * @param module Runtime module
+ * @return Its import name and file name
+ */
+// legacy: global/runtime-module-manager.spice:17-24, 192-222 (resolveNamePair)
+public f<RuntimeModuleInfo> getRuntimeModuleInfo(RuntimeModule module) {
+    RuntimeModuleInfo info;
+    switch module {
+        case RuntimeModule::STRING_RT: { info.importName = "__rt_string"; info.fileName = "string_rt"; }
+        case RuntimeModule::RESULT_RT: { info.importName = "__rt_result"; info.fileName = "result_rt"; }
+        case RuntimeModule::ERROR_RT: { info.importName = "__rt_error"; info.fileName = "error_rt"; }
+        case RuntimeModule::ERROR_TRACE_RT: { info.importName = "__rt_error_trace"; info.fileName = "error_trace_rt"; }
+        case RuntimeModule::MEMORY_RT: { info.importName = "__rt_memory"; info.fileName = "memory_rt"; }
+        case RuntimeModule::RTTI_RT: { info.importName = "__rt_rtti"; info.fileName = "rtti_rt"; }
+        case RuntimeModule::STACK_TRACE_RT: { info.importName = "__rt_stack_trace"; info.fileName = "stack_trace_rt"; }
+        case RuntimeModule::LIBC_RT: { info.importName = "__rt_libc"; info.fileName = "libc_rt"; }
+        default: { panic(Error("Requested unknown runtime module")); }
+    }
+    return info;
+}
+
+/**
+ * The names that need a runtime module, interned once. A lookup compares ids, so it is cheap enough for the type checker, which asks for every
+ * type and function name that it meets.
+ */
+public type RuntimeCatalog struct {
+    Vector<Symbol> typeNames
+    Vector<RuntimeModule> typeModules
+    Vector<Symbol> functionNames
+    Vector<RuntimeModule> functionModules
+}
+
+// legacy: global/runtime-module-manager.spice:39-84 (getRuntimeModuleForTypeName, getRuntimeModuleForFunctionName), symboltablebuilder/qual-type.spice:28-30
+public p RuntimeCatalog.ctor(Interner& interner) {
+    this.addType(interner, "String", RuntimeModule::STRING_RT);
+    this.addType(interner, "Result", RuntimeModule::RESULT_RT);
+    this.addType(interner, "Error", RuntimeModule::ERROR_RT);
+    const string[11] memoryFunctions = ["sAlloc", "sAllocUnsafe", "sRealloc", "sReallocUnsafe", "sCopy", "sCopyUnsafe", "sMove", "sDestruct", "sDealloc", "sDelete", "sCompare"];
+    for unsigned int i = 0u; i < 11u; i++ {
+        this.addFunction(interner, memoryFunctions[i], RuntimeModule::MEMORY_RT);
+    }
+    this.addFunction(interner, "ok", RuntimeModule::RESULT_RT);
+    this.addFunction(interner, "err", RuntimeModule::RESULT_RT);
+    this.addFunction(interner, "sErrTraceReset", RuntimeModule::ERROR_TRACE_RT);
+    this.addFunction(interner, "sErrTracePush", RuntimeModule::ERROR_TRACE_RT);
+    this.addFunction(interner, "sErrTraceDump", RuntimeModule::ERROR_TRACE_RT);
+    this.addFunction(interner, "sDumpStacktrace", RuntimeModule::STACK_TRACE_RT);
+    this.addFunction(interner, "sGetStacktrace", RuntimeModule::STACK_TRACE_RT);
+}
+
+p RuntimeCatalog.addType(Interner& interner, string name, RuntimeModule module) {
+    this.typeNames.pushBack(interner.intern(name));
+    this.typeModules.pushBack(module);
+}
+
+p RuntimeCatalog.addFunction(Interner& interner, string name, RuntimeModule module) {
+    this.functionNames.pushBack(interner.intern(name));
+    this.functionModules.pushBack(module);
+}
+
+/**
+ * Get the runtime module, that is required when using the type with the given name
+ *
+ * @param typeName Interned type name
+ * @param module Receives the runtime module, if found
+ * @return True if the type requires a runtime module
+ */
+public f<bool> RuntimeCatalog.forTypeName(Symbol typeName, RuntimeModule& module) {
+    for unsigned long i = 0ul; i < this.typeNames.getSize(); i++ {
+        if this.typeNames.get(i) == typeName {
+            module = this.typeModules.get(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Get the runtime module, that is required when calling the function with the given name
+ *
+ * @param functionName Interned function name
+ * @param module Receives the runtime module, if found
+ * @return True if the function requires a runtime module
+ */
+public f<bool> RuntimeCatalog.forFunctionName(Symbol functionName, RuntimeModule& module) {
+    for unsigned long i = 0ul; i < this.functionNames.getSize(); i++ {
+        if this.functionNames.get(i) == functionName {
+            module = this.functionModules.get(i);
+            return true;
+        }
+    }
+    return false;
+}
