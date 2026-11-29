@@ -1,0 +1,3 @@
+import "@/source" as self;
+
+f<int> main() {}

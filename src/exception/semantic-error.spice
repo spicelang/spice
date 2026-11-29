@@ -57,6 +57,7 @@ public type SemanticErrorType enum {
     DUPLICATE_IMPORT_NAME,
     IMPORTED_FILE_NOT_EXISTING,
     INVALID_IMPORT_PATH,
+    IMPORT_OF_OWN_FILE,
     ACCESS_TO_NON_EXISTING_MEMBER,
     INVALID_MEMBER_ACCESS,
     UNKNOWN_DATATYPE,
@@ -237,6 +238,7 @@ f<string> SemanticError.getMessagePrefix(const SemanticErrorType errorType) {
         case SemanticErrorType::DUPLICATE_IMPORT_NAME: { return "Duplicate import name"; }
         case SemanticErrorType::IMPORTED_FILE_NOT_EXISTING: { return "Imported source file not existing"; }
         case SemanticErrorType::INVALID_IMPORT_PATH: { return "Invalid import path"; }
+        case SemanticErrorType::IMPORT_OF_OWN_FILE: { return "Import of the own file"; }
         case SemanticErrorType::ACCESS_TO_NON_EXISTING_MEMBER: { return "Access to non-existing member"; }
         case SemanticErrorType::INVALID_MEMBER_ACCESS: { return "Member access is only allowed on structs and Strings"; }
         case SemanticErrorType::UNKNOWN_DATATYPE: { return "Unknown datatype"; }

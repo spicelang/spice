@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:1:1:
+Import of the own file: The source file 'source.spice' imports itself
+
+1  import "source" as self;
+   ^^^^^^^^^^^^^^^^^^^^^^^^
