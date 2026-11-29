@@ -1,0 +1,422 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Tests of the type store, the qualifiers and the operations on types. The legacy compiler has no builtin tests for these files: the facts come from the
+// reading of symboltablebuilder/{type, type-chain, type-qualifiers, qual-type}.spice and global/type-registry.spice, and they are compared with the
+// diagnostics of the corpus in the later work packages.
+
+// ─── qualifiers ───────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testDefaultQualifiers() {
+    assert getDefaultQualifiers(TypeKind::INT).bits == QUAL_SIGNED;
+    assert getDefaultQualifiers(TypeKind::DOUBLE).bits == QUAL_SIGNED;
+    assert getDefaultQualifiers(TypeKind::BOOL).bits == QUAL_UNSIGNED;
+    assert getDefaultQualifiers(TypeKind::PTR).bits == QUAL_UNSIGNED;
+    assert getDefaultQualifiers(TypeKind::STRUCT).bits == QUAL_UNSIGNED;
+    assert getDefaultQualifiers(TypeKind::GENERIC).bits == 0u; // Neither signed nor unsigned, for the function matching
+    assert getDefaultQualifiers(TypeKind::ENUM).bits == (QUAL_CONST | QUAL_UNSIGNED);
+    assert getDefaultQualifiers(TypeKind::ALIAS).bits == (QUAL_CONST | QUAL_UNSIGNED);
+    assert getDefaultQualifiers(TypeKind::DYN).bits == 0u;
+    return true;
+}
+
+#[test]
+f<bool> testQualifierEqualityIgnoresPublicInlineAndComposition() {
+    const Qualifiers plain = Qualifiers(QUAL_SIGNED);
+    assert plain.equals(Qualifiers(QUAL_SIGNED | QUAL_PUBLIC | QUAL_INLINE | QUAL_COMPOSITION));
+    assert !plain.equals(Qualifiers(QUAL_SIGNED | QUAL_CONST));
+    assert !plain.equals(Qualifiers(QUAL_SIGNED | QUAL_HEAP));
+    assert !plain.equals(Qualifiers(QUAL_UNSIGNED));
+    // The hash of legacy folds in inline and composition, but not public
+    assert plain.getKeyBits() != Qualifiers(QUAL_SIGNED | QUAL_INLINE).getKeyBits();
+    assert plain.getKeyBits() == Qualifiers(QUAL_SIGNED | QUAL_PUBLIC).getKeyBits();
+    return true;
+}
+
+#[test]
+f<bool> testQualifierMatchWithConstify() {
+    const Qualifiers constInt = Qualifiers(QUAL_SIGNED | QUAL_CONST);
+    const Qualifiers plainInt = Qualifiers(QUAL_SIGNED);
+    assert !constInt.matches(plainInt, false);
+    assert constInt.matches(plainInt, true); // A const side accepts the non-const one
+    assert !plainInt.matches(constInt, true); // The other way round does not
+    return true;
+}
+
+#[test]
+f<bool> testQualifierMergeIsNotSymmetric() {
+    // A generic (neither signed nor unsigned) takes the sign of the other side
+    const Qualifiers generic = Qualifiers(0u);
+    assert generic.merge(Qualifiers(QUAL_SIGNED | QUAL_CONST)).bits == (QUAL_SIGNED | QUAL_CONST);
+    // Otherwise the sign of the first side stays, the other bits are the union
+    const Qualifiers unsignedHeap = Qualifiers(QUAL_UNSIGNED | QUAL_HEAP);
+    assert unsignedHeap.merge(Qualifiers(QUAL_SIGNED | QUAL_CONST)).bits == (QUAL_UNSIGNED | QUAL_HEAP | QUAL_CONST);
+    assert Qualifiers(QUAL_SIGNED | QUAL_CONST).merge(unsignedHeap).bits == (QUAL_SIGNED | QUAL_CONST | QUAL_HEAP);
+    return true;
+}
+
+#[test]
+f<bool> testQualifierEraseWithMask() {
+    Qualifiers quals = Qualifiers(QUAL_SIGNED | QUAL_CONST | QUAL_HEAP);
+    quals.eraseWithMask(Qualifiers(QUAL_CONST));
+    assert quals.bits == (QUAL_SIGNED | QUAL_HEAP);
+    // Removing signed turns the type to unsigned, and the other way round
+    quals.eraseWithMask(Qualifiers(QUAL_SIGNED));
+    assert quals.bits == (QUAL_UNSIGNED | QUAL_HEAP);
+    quals.eraseWithMask(Qualifiers(QUAL_UNSIGNED));
+    assert quals.bits == (QUAL_SIGNED | QUAL_HEAP);
+    // Both in the mask: the unsigned bit (index 4) is processed first, so the result is unsigned
+    Qualifiers both = Qualifiers(QUAL_SIGNED);
+    both.eraseWithMask(Qualifiers(QUAL_SIGNED | QUAL_UNSIGNED));
+    assert both.bits == QUAL_UNSIGNED;
+    return true;
+}
+
+// ─── the store ────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testTypesAreInterned() {
+    TypeStore store;
+    const TypeId intType = store.getSimple(TypeKind::INT);
+    assert store.getSimple(TypeKind::INT) == intType;
+    assert store.getSimple(TypeKind::LONG) != intType;
+    const TypeId intPtr = store.getPtr(intType);
+    assert store.getPtr(intType) == intPtr;
+    assert store.getRef(intType, false) != store.getRef(intType, true);
+    assert store.getArray(intType, 3ul) == store.getArray(intType, 3ul);
+    assert store.getArray(intType, 3ul) != store.getArray(intType, 4ul);
+    // Wrappers nest: a pointer to a pointer is another type than the pointer
+    assert store.getPtr(intPtr) != intPtr;
+    assert store.getTypeCount() == 8ul;
+    return true;
+}
+
+#[test]
+f<bool> testNominalTypesAreIdentifiedByTypeIdAndTemplateTypes() {
+    TypeStore store;
+    Interner interner;
+    const Symbol boxName = interner.intern("Box");
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType longType = makeSimpleQualType(store, TypeKind::LONG);
+    Vector<QualType> intArgs;
+    intArgs.pushBack(intType);
+    Vector<QualType> longArgs;
+    longArgs.pushBack(longType);
+    const TypeId boxOfInt = store.getNominal(TypeKind::STRUCT, boxName, 300ul, intArgs);
+    assert store.getNominal(TypeKind::STRUCT, boxName, 300ul, intArgs) == boxOfInt;
+    assert store.getNominal(TypeKind::STRUCT, boxName, 300ul, longArgs) != boxOfInt; // Another manifestation
+    assert store.getNominal(TypeKind::STRUCT, boxName, 301ul, intArgs) != boxOfInt; // Another struct of the same name
+    assert store.getNominal(TypeKind::INTERFACE, boxName, 300ul, intArgs) != boxOfInt;
+    // The qualifiers of a template type are part of the identity, like in the hash of legacy
+    Vector<QualType> constIntArgs;
+    QualType constInt = intType;
+    constInt.quals.set(QUAL_CONST, true);
+    constIntArgs.pushBack(constInt);
+    assert store.getNominal(TypeKind::STRUCT, boxName, 300ul, constIntArgs) != boxOfInt;
+    // But public does not count
+    Vector<QualType> publicIntArgs;
+    QualType publicInt = intType;
+    publicInt.quals.set(QUAL_PUBLIC, true);
+    publicIntArgs.pushBack(publicInt);
+    assert store.getNominal(TypeKind::STRUCT, boxName, 300ul, publicIntArgs) == boxOfInt;
+    return true;
+}
+
+#[test]
+f<bool> testFunctionTypes() {
+    TypeStore store;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType boolType = makeSimpleQualType(store, TypeKind::BOOL);
+    Vector<QualType> params;
+    params.pushBack(intType); // The return type
+    params.pushBack(boolType);
+    const TypeId fct = store.getFunction(TypeKind::FUNCTION, params, false);
+    assert store.getFunction(TypeKind::FUNCTION, params, false) == fct;
+    assert store.getFunction(TypeKind::PROCEDURE, params, false) != fct;
+    // Captures are part of the type here, the hash of legacy has them as well
+    const TypeId withCaptures = getWithLambdaCaptures(store, fct, true);
+    assert withCaptures != fct;
+    assert store.get(withCaptures).flag;
+    assert getWithLambdaCaptures(store, withCaptures, false) == fct;
+    return true;
+}
+
+#[test]
+f<bool> testGenericPartsAreFoundInNestedTypes() {
+    TypeStore store;
+    Interner interner;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const TypeId generic = store.getNamed(TypeKind::GENERIC, interner.intern("T"));
+    assert store.get(generic).hasGenericParts;
+    assert !store.get(intType.id).hasGenericParts;
+    assert store.get(store.getPtr(store.getRef(generic, false))).hasGenericParts;
+    Vector<QualType> args;
+    args.pushBack(QualType(generic, getDefaultQualifiers(TypeKind::GENERIC)));
+    const TypeId boxOfT = store.getNominal(TypeKind::STRUCT, interner.intern("Box"), 300ul, args);
+    assert store.get(boxOfT).hasGenericParts;
+    Vector<QualType> params;
+    params.pushBack(intType);
+    params.pushBack(QualType(boxOfT, getDefaultQualifiers(TypeKind::STRUCT)));
+    assert store.get(store.getFunction(TypeKind::FUNCTION, params, false)).hasGenericParts;
+    Vector<QualType> plain;
+    plain.pushBack(intType);
+    assert !store.get(store.getFunction(TypeKind::PROCEDURE, plain, false)).hasGenericParts;
+    return true;
+}
+
+// ─── operations ───────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testBaseDepthAndContained() {
+    TypeStore store;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType intPtr = toPtr(store, intType, error);
+    const QualType intPtrRef = toRef(store, intPtr, false, error);
+    assert error == DerivationError::NONE;
+    assert getTypeChainDepth(store, intPtrRef.id) == 3ul;
+    assert getBaseType(store, intPtrRef.id) == intType.id;
+    assert getContained(store, intPtrRef).id == intPtr.id;
+    assert getContained(store, intPtr).id == intType.id;
+    // A string contains a char
+    const QualType stringType = makeSimpleQualType(store, TypeKind::STRING);
+    assert is(store, getContained(store, stringType), TypeKind::CHAR);
+    // A pointer to a pointer, a reference to a pointer: the dereference takes all pointers and references off
+    assert autoDereference(store, toPtr(store, intPtr, error)).id == intType.id;
+    assert autoDereference(store, intPtrRef).id == intType.id;
+    assert removeReferenceWrapper(store, intPtrRef).id == intPtr.id;
+    assert removeReferenceWrapper(store, intPtr).id == intPtr.id;
+    return true;
+}
+
+#[test]
+f<bool> testDerivationErrors() {
+    TypeStore store;
+    DerivationError error;
+    const QualType dynType = makeSimpleQualType(store, TypeKind::DYN);
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    toPtr(store, dynType, error);
+    assert error == DerivationError::DYN_POINTERS_NOT_ALLOWED;
+    toRef(store, dynType, false, error);
+    assert error == DerivationError::DYN_REFERENCES_NOT_ALLOWED;
+    toArr(store, dynType, 2ul, false, error);
+    assert error == DerivationError::DYN_ARRAYS_NOT_ALLOWED;
+    toArr(store, dynType, 2ul, true, error); // The dyn check can be skipped
+    assert error == DerivationError::NONE;
+    const QualType intRef = toRef(store, intType, false, error);
+    toPtr(store, intRef, error);
+    assert error == DerivationError::REF_POINTERS_ARE_NOT_ALLOWED;
+    toRef(store, intRef, false, error);
+    assert error == DerivationError::MULTI_REF_NOT_ALLOWED;
+    assert String(getDerivationErrorMessage(DerivationError::MULTI_REF_NOT_ALLOWED)) == "References to references are not allowed";
+    assert String(getDerivationErrorMessage(DerivationError::REF_POINTERS_ARE_NOT_ALLOWED)) == "Pointers to references are not allowed. Use pointer instead";
+    return true;
+}
+
+#[test]
+f<bool> testReferenceKinds() {
+    TypeStore store;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType rvalueRef = toRef(store, intType, true, error);
+    assert isRValueRef(store, rvalueRef) && isRef(store, rvalueRef);
+    const QualType lvalueRef = toLValueRef(store, rvalueRef);
+    assert isRef(store, lvalueRef) && !isRValueRef(store, lvalueRef);
+    assert toLValueRef(store, intType).id == intType.id;
+    const QualType constRef = toConstRef(store, intType, error);
+    assert isConstRef(store, constRef) && constRef.quals.isConst();
+    assert !isConstRef(store, lvalueRef);
+    return true;
+}
+
+#[test]
+f<bool> testIsConstOnlyForExtendedPrimitives() {
+    TypeStore store;
+    DerivationError error;
+    QualType constInt = makeSimpleQualType(store, TypeKind::INT);
+    constInt.quals.set(QUAL_CONST, true);
+    assert isConst(store, constInt);
+    // A const pointer reports false, although the bit is set
+    QualType constPtr = toPtr(store, constInt, error);
+    assert constPtr.quals.isConst() && !isConst(store, constPtr);
+    // The enum is const by default, but no extended primitive
+    const QualType enumType = QualType(store.getNominal(TypeKind::ENUM, noSymbol(), 400ul, Vector<QualType>()), getDefaultQualifiers(TypeKind::ENUM));
+    assert enumType.quals.isConst() && !isConst(store, enumType);
+    return true;
+}
+
+#[test]
+f<bool> testPredicates() {
+    TypeStore store;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType charType = makeSimpleQualType(store, TypeKind::CHAR);
+    assert isPrimitive(store, intType) && isExtendedPrimitive(store, intType);
+    const QualType charPtr = toPtr(store, charType, error);
+    assert isPtrTo(store, charPtr, TypeKind::CHAR) && !isPtrTo(store, charPtr, TypeKind::INT);
+    assert isBase(store, charPtr, TypeKind::CHAR) && !is(store, charPtr, TypeKind::CHAR);
+    const QualType sized = toArr(store, intType, 4ul, false, error);
+    const QualType unsized = toArr(store, intType, ARRAY_SIZE_UNKNOWN, false, error);
+    assert isArrayOf(store, sized, TypeKind::INT);
+    assert isDecayedArray(store, sized) && !isDecayedArray(store, unsized);
+    // A heap pointer needs to be freed, if it does not point to a pointer
+    QualType heapPtr = charPtr;
+    heapPtr.quals.set(QUAL_HEAP, true);
+    assert needsDeAllocation(store, heapPtr);
+    QualType heapPtrPtr = toPtr(store, heapPtr, error);
+    heapPtrPtr.quals.set(QUAL_HEAP, true);
+    assert !needsDeAllocation(store, heapPtrPtr);
+    assert !needsDeAllocation(store, charPtr);
+    return true;
+}
+
+#[test]
+f<bool> testReplaceBase() {
+    TypeStore store;
+    Interner interner;
+    DerivationError error;
+    const QualType generic = QualType(store.getNamed(TypeKind::GENERIC, interner.intern("T")), getDefaultQualifiers(TypeKind::GENERIC));
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    // T*[2] with T = int gives int*[2], the qualifiers are merged
+    const QualType genericPtrArr = toArr(store, toPtr(store, generic, error), 2ul, false, error);
+    const QualType replaced = replaceBaseType(store, genericPtrArr, intType);
+    assert replaced.id == toArr(store, toPtr(store, intType, error), 2ul, false, error).id;
+    assert replaced.quals.isSigned(); // The generic is neither signed nor unsigned, so it takes the sign of int
+    // T& with T = int& gives int& and not a reference to a reference: the innermost wrapper of the first type is dropped
+    const QualType intRef = toRef(store, intType, false, error);
+    const QualType genericRef = toRef(store, generic, false, error);
+    assert replaceBaseType(store, genericRef, intRef).id == intRef.id;
+    // T* with T = int& puts the pointer on the reference, like the chain of legacy does
+    assert getTypeChainDepth(store, replaceBaseType(store, toPtr(store, generic, error), intRef).id) == 3ul;
+    return true;
+}
+
+#[test]
+f<bool> testUnwrapBoth() {
+    TypeStore store;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    QualType lhs = toPtr(store, toPtr(store, intType, error), error);
+    QualType rhs = toPtr(store, makeSimpleQualType(store, TypeKind::LONG), error);
+    unwrapBoth(store, lhs, rhs);
+    // Both were pointers once. Then the left side is a pointer and the right one a long
+    assert isPtr(store, lhs) && is(store, rhs, TypeKind::LONG);
+    // The array size does not count for the same container
+    QualType arrayA = toArr(store, intType, 3ul, false, error);
+    QualType arrayB = toArr(store, intType, 5ul, false, error);
+    unwrapBoth(store, arrayA, arrayB);
+    assert arrayA.id == intType.id && arrayB.id == intType.id;
+    return true;
+}
+
+#[test]
+f<bool> testUnwrapBothWithReferenceWrappers() {
+    TypeStore store;
+    Interner interner;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType intRef = toRef(store, intType, false, error);
+    // A reference on one side only is taken off
+    QualType lhs = intRef;
+    QualType rhs = intType;
+    unwrapBothWithReferenceWrappers(store, lhs, rhs);
+    assert lhs.id == intType.id && rhs.id == intType.id;
+    lhs = intType;
+    rhs = intRef;
+    unwrapBothWithReferenceWrappers(store, lhs, rhs);
+    assert rhs.id == intType.id;
+    // A generic keeps the reference of the other side, so the matching can infer it
+    const QualType generic = QualType(store.getNamed(TypeKind::GENERIC, interner.intern("T")), getDefaultQualifiers(TypeKind::GENERIC));
+    lhs = generic;
+    rhs = intRef;
+    unwrapBothWithReferenceWrappers(store, lhs, rhs);
+    assert isRef(store, rhs);
+    return true;
+}
+
+#[test]
+f<bool> testReplaceBaseDropsTheWrapperNextToTheBase() {
+    TypeStore store;
+    Interner interner;
+    DerivationError error;
+    const QualType generic = QualType(store.getNamed(TypeKind::GENERIC, interner.intern("T")), getDefaultQualifiers(TypeKind::GENERIC));
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType intRef = toRef(store, intType, false, error);
+    // T*& with T = int&: the chain of legacy is [T, *, &], the element at index 1 (the pointer) is dropped, so the result is int&&, i.e. [int, &, &]
+    const QualType genericPtrRef = toRef(store, toPtr(store, generic, error), false, error);
+    const TypeId replaced = replaceBaseType(store, genericPtrRef, intRef).id;
+    assert is(store, QualType(replaced, Qualifiers(0u)), TypeKind::REF);
+    assert getTypeChainDepth(store, replaced) == 3ul;
+    assert store.get(store.get(replaced).inner).kind == TypeKind::REF;
+    // T[2]& with T = int& the same: the array is dropped
+    const QualType genericArrRef = toRef(store, toArr(store, generic, 2ul, false, error), false, error);
+    assert getTypeChainDepth(store, replaceBaseType(store, genericArrRef, intRef).id) == 3ul;
+    assert store.get(store.get(replaceBaseType(store, genericArrRef, intRef).id).inner).kind == TypeKind::REF;
+    return true;
+}
+
+#[test]
+f<bool> testGetWithOnTheBaseOfAWrappedType() {
+    TypeStore store;
+    Interner interner;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType longType = makeSimpleQualType(store, TypeKind::LONG);
+    Vector<QualType> intArgs;
+    intArgs.pushBack(intType);
+    Vector<QualType> longArgs;
+    longArgs.pushBack(longType);
+    const Symbol boxName = interner.intern("Box");
+    const TypeId boxOfInt = store.getNominal(TypeKind::STRUCT, boxName, 300ul, intArgs);
+    const QualType boxPtr = toPtr(store, QualType(boxOfInt, getDefaultQualifiers(TypeKind::STRUCT)), error);
+    // The wrappers stay, the base gets other template types
+    const TypeId changed = getWithBaseTemplateTypes(store, boxPtr.id, longArgs);
+    assert changed == store.getPtr(store.getNominal(TypeKind::STRUCT, boxName, 300ul, longArgs));
+    assert store.get(getBaseType(store, changed)).templateTypes.get(0ul).id == longType.id;
+    // The same for the return and parameter types of a function behind a pointer
+    Vector<QualType> params;
+    params.pushBack(intType);
+    const TypeId fctPtr = store.getPtr(store.getFunction(TypeKind::FUNCTION, params, false));
+    Vector<QualType> otherParams;
+    otherParams.pushBack(longType);
+    otherParams.pushBack(intType);
+    const TypeId otherFctPtr = getWithFunctionParamAndReturnTypes(store, fctPtr, otherParams);
+    assert otherFctPtr == store.getPtr(store.getFunction(TypeKind::FUNCTION, otherParams, false));
+    assert hasSameTypeChainDepth(store, fctPtr, otherFctPtr);
+    assert !hasSameTypeChainDepth(store, fctPtr, store.getFunction(TypeKind::FUNCTION, params, false));
+    return true;
+}
+
+#[test]
+f<bool> testStringIsNoWrapper() {
+    TypeStore store;
+    const QualType stringType = makeSimpleQualType(store, TypeKind::STRING);
+    assert getBaseType(store, stringType.id) == stringType.id;
+    assert getTypeChainDepth(store, stringType.id) == 1ul;
+    assert getContained(store, stringType).quals.bits == stringType.quals.bits; // The qualifiers stay
+    return true;
+}
+
+#[test]
+f<bool> testProcedureTypesHaveDynAsReturnSlot() {
+    TypeStore store;
+    const QualType dynType = makeSimpleQualType(store, TypeKind::DYN);
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    Vector<QualType> params;
+    params.pushBack(dynType); // Like the type checker of legacy
+    params.pushBack(intType);
+    const TypeId procedure = store.getFunction(TypeKind::PROCEDURE, params, false);
+    assert store.get(procedure).paramTypes.get(0ul).id == dynType.id;
+    assert !store.get(procedure).hasGenericParts;
+    return true;
+}

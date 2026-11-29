@@ -1,0 +1,78 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// The kinds of types of the type store (legacy: symboltablebuilder/super-type.spice). The order is the one of legacy: the ordinal feeds the hash of a type,
+// so a new kind may only be appended at the end.
+
+/**
+ * Kind of a type. The primitive kinds, the nominal kinds, the wrappers and a few special kinds
+ */
+// legacy: symboltablebuilder/super-type.spice:3-27 (SuperType)
+public type TypeKind enum {
+    INVALID,
+    UNRESOLVED,
+    DOUBLE,
+    INT,
+    SHORT,
+    LONG,
+    BYTE,
+    CHAR,
+    STRING, // Alias for `const char*`
+    BOOL,
+    STRUCT,
+    INTERFACE,
+    ENUM,
+    GENERIC,
+    ALIAS,
+    DYN,
+    PTR,
+    REF,
+    ARRAY,
+    FUNCTION,
+    PROCEDURE,
+    IMPORT,
+    UNION
+}
+
+/**
+ * @param kind Kind of a type
+ * @return Ordinal of the kind, the position in the enum
+ */
+public inline f<unsigned long> getKindOrdinal(TypeKind kind) {
+    return cast<unsigned long>(kind);
+}
+
+/**
+ * @param kind Kind of a type
+ * @return Whether the kind is one of the primitives: double, int, short, long, byte, char, string and bool. Enums are not
+ */
+// legacy: symboltablebuilder/type.spice:211-214 (isPrimitive)
+public f<bool> isPrimitiveKind(TypeKind kind) {
+    return kind == TypeKind::DOUBLE || kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE
+        || kind == TypeKind::CHAR || kind == TypeKind::STRING || kind == TypeKind::BOOL;
+}
+
+/**
+ * @param kind Kind of a type
+ * @return Whether the kind is a primitive, a struct, an interface, a union, a function or a procedure
+ */
+// legacy: symboltablebuilder/type.spice:225-230 (isExtendedPrimitive)
+public f<bool> isExtendedPrimitiveKind(TypeKind kind) {
+    return isPrimitiveKind(kind) || kind == TypeKind::STRUCT || kind == TypeKind::INTERFACE || kind == TypeKind::UNION || kind == TypeKind::FUNCTION
+        || kind == TypeKind::PROCEDURE;
+}
+
+/**
+ * @param kind Kind of a type
+ * @return Whether the kind has a name and a custom type id: struct, interface and union (and the enum, which has the id, but no template types)
+ */
+public f<bool> isNominalKind(TypeKind kind) {
+    return kind == TypeKind::STRUCT || kind == TypeKind::INTERFACE || kind == TypeKind::UNION || kind == TypeKind::ENUM;
+}
+
+/**
+ * @param kind Kind of a type
+ * @return Whether the kind wraps another type: pointer, reference and array
+ */
+public f<bool> isContainerKind(TypeKind kind) {
+    return kind == TypeKind::PTR || kind == TypeKind::REF || kind == TypeKind::ARRAY;
+}
