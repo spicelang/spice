@@ -1,0 +1,448 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/text/analysis";
+
+// Own imports
+import "@/syntax/ast/ast-enums";
+import "@/syntax/lexer/token";
+
+/**
+ * Token with all information the formatter needs about it
+ */
+// legacy: formatter/formatter.spice:47-59
+public type FmtToken struct {
+    public TokenType tokenType = TokenType::INVALID
+    public String text // Source code of the token. Line comments without the line break at the end
+    public unsigned long startOffset = 0l // Offset of the first char within the original source code
+    public unsigned long endOffset = 0l // Offset after the last char within the original source code
+    public unsigned long startLine = 0l // Line of the first char in the original source code
+    public unsigned long endLine = 0l // Line of the last char in the original source code
+    public unsigned long origStartCol = 0l // Column of the first char within its line in the original source code, starting at 0
+    public unsigned long origEndCol = 0l // Column after the last char within its line in the original source code
+    public AstNodeKind ownerKind = AstNodeKind::INVALID // Kind of the innermost syntax tree node, that covers the token
+    public bool isUnitStart = false // Whether the token starts a statement, a top level definition, a field or a similar unit
+    public unsigned long lineBreaksBefore = 0l // Number of line breaks before the token in the formatted source code
+}
+
+/**
+ * Check if the given char is a continuation byte of a multibyte UTF-8 sequence (0b10xxxxxx)
+ *
+ * @param c Char to check
+ * @return Continuation byte or not
+ */
+// legacy: formatter/formatter.spice:180-183
+public f<bool> isUtf8ContinuationByte(char c) {
+    const int byteValue = cast<int>(cast<byte>(c));
+    return (byteValue & 0xC0) == 0x80;
+}
+
+/**
+ * Get the number of code points of the given UTF-8 string
+ *
+ * @param text Text to measure
+ * @return Number of code points
+ */
+// legacy: formatter/formatter.spice:191-200
+public f<unsigned long> getCodePointCount(const String& text) {
+    unsigned long count = 0l;
+    const unsigned long length = text.getLength();
+    for unsigned long i = 0l; i < length; i++ {
+        if !isUtf8ContinuationByte(text[i]) {
+            count++;
+        }
+    }
+    return count;
+}
+
+/**
+ * Remove the whitespace at the end of the given text
+ *
+ * @param text Text to trim
+ * @return Trimmed text
+ */
+// legacy: formatter/formatter.spice:208-214
+public f<String> trimEnd(const String& text) {
+    unsigned long length = text.getLength();
+    while length > 0l && isWhitespace(text[length - 1l]) {
+        length--;
+    }
+    return text.getSubstring(0ul, cast<long>(length));
+}
+
+/**
+ * Remove all whitespace from the given text
+ *
+ * @param text Text
+ * @return Text without whitespace
+ */
+// legacy: formatter/formatter.spice:1160-1170
+public f<String> removeWhitespace(const String& text) {
+    String textWithoutWhitespace;
+    const unsigned long length = text.getLength();
+    for unsigned long i = 0l; i < length; i++ {
+        const char c = text[i];
+        if !isWhitespace(c) {
+            textWithoutWhitespace += c;
+        }
+    }
+    return textWithoutWhitespace;
+}
+
+/**
+ * Check if the given text contains a NUL char
+ *
+ * @param text Text to check
+ * @return Contains a NUL char or not
+ */
+// legacy: formatter/formatter.spice:1099-1107
+public f<bool> containsNulChar(const String& text) {
+    const unsigned long length = text.getLength();
+    for unsigned long i = 0l; i < length; i++ {
+        if text[i] == '\0' {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Check if the two given token texts would be read as different tokens, if there was no whitespace between them
+ *
+ * @param left Text of the left token
+ * @param right Text of the right token
+ * @param leftIsNumber Whether the left token is a number literal
+ * @return Have to be separated or not
+ */
+// legacy: formatter/formatter.spice:866-897
+public f<bool> mustSeparateTexts(const String& left, const String& right, bool leftIsNumber) {
+    if left.isEmpty() || right.isEmpty() {
+        return false;
+    }
+    const char l = left[left.getLength() - 1l];
+    const char r = right[0ul];
+
+    // Identifiers, keywords and number literals
+    if isWordChar(l) && isWordChar(r) {
+        return true;
+    }
+    // A dot next to a number would be read as part of a double literal
+    if (leftIsNumber && r == '.') || (l == '.' && isDigit(r)) {
+        return true;
+    }
+    // Operators, that would be read as a longer operator or as the start of a comment. The lexer reads the longest operator,
+    // so e.g. '>>' followed by '>' is read as '>>' and '>' again
+    switch l {
+        case '|': { return r == '|' || r == '='; }
+        case '&': { return r == '&' || r == '='; }
+        case '+': { return r == '+' || r == '='; }
+        case '-': { return r == '-' || r == '=' || r == '>'; }
+        case '/': { return r == '/' || r == '*' || r == '='; }
+        case '<': { return r == '=' || (r == '<' && left != "<<"); }
+        case '>': { return r == '=' || (r == '>' && left != ">>"); }
+        case ':': { return r == ':'; }
+        case '.': { return r == '.'; }
+        case '#': { return r == '!'; }
+        case '^', '!', '*', '%', '=': { return r == '='; }
+    }
+    return false;
+}
+
+/**
+ * Check if the two given tokens would be read as different tokens, if there was no whitespace between them
+ *
+ * @param left Left token
+ * @param right Right token
+ * @return Have to be separated or not
+ */
+// legacy: formatter/formatter.spice:854-856
+public f<bool> mustSeparate(const FmtToken& left, const FmtToken& right) {
+    return mustSeparateTexts(left.text, right.text, isNumberLiteral(left.tokenType));
+}
+
+/**
+ * Check if the given token type is a number literal
+ *
+ * @param tokenType Token type to check
+ * @return Number literal or not
+ */
+// legacy: formatter/formatter.spice:905-912
+public f<bool> isNumberLiteral(TokenType tokenType) {
+    switch tokenType {
+        case TokenType::DOUBLE_LIT, TokenType::INT_LIT, TokenType::SHORT_LIT, TokenType::LONG_LIT: {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Check if the given char can be part of an identifier, a keyword or a number literal
+ *
+ * @param c Char to check
+ * @return Word char or not
+ */
+// legacy: formatter/formatter.spice:920-922
+public f<bool> isWordChar(char c) {
+    return isAlphaNum(c) || c == '_';
+}
+
+/**
+ * Check if the given token type is an opening bracket
+ *
+ * @param tokenType Token type to check
+ * @return Opening bracket or not
+ */
+// legacy: formatter/formatter.spice:940-942
+public f<bool> isOpener(TokenType tokenType) {
+    return tokenType == TokenType::LBRACE || tokenType == TokenType::LPAREN || tokenType == TokenType::LBRACKET;
+}
+
+/**
+ * Check if the given token type is a closing bracket
+ *
+ * @param tokenType Token type to check
+ * @return Closing bracket or not
+ */
+// legacy: formatter/formatter.spice:950-952
+public f<bool> isCloser(TokenType tokenType) {
+    return tokenType == TokenType::RBRACE || tokenType == TokenType::RPAREN || tokenType == TokenType::RBRACKET;
+}
+
+/**
+ * Check if the given token is a brace of a block or a type body, opposed to a struct instantiation
+ *
+ * @param token Token to check
+ * @return Block brace or not
+ */
+// legacy: formatter/formatter.spice:960-970
+public f<bool> isBlockBrace(const FmtToken& token) {
+    if token.tokenType != TokenType::LBRACE && token.tokenType != TokenType::RBRACE {
+        return false;
+    }
+    switch token.ownerKind {
+        case AstNodeKind::STMT_LST, AstNodeKind::STRUCT_DEF, AstNodeKind::INTERFACE_DEF, AstNodeKind::UNION_DEF, AstNodeKind::ENUM_DEF, AstNodeKind::SWITCH_STMT: {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Check if the given token is an operator of a binary expression, whose token can be a generic bracket as well
+ *
+ * @param token Token to check
+ * @return Binary operator or not
+ */
+// legacy: formatter/formatter.spice:978-980
+public f<bool> isBinaryExprToken(const FmtToken& token) {
+    return token.ownerKind == AstNodeKind::RELATIONAL_EXPR || token.ownerKind == AstNodeKind::SHIFT_EXPR;
+}
+
+/**
+ * Check if the given token opens a generic type list
+ *
+ * @param token Token to check
+ * @return Generic opening bracket or not
+ */
+// legacy: formatter/formatter.spice:988-990
+public f<bool> isGenericOpen(const FmtToken& token) {
+    return token.tokenType == TokenType::LESS && !isBinaryExprToken(token) && token.ownerKind != AstNodeKind::FCT_NAME;
+}
+
+/**
+ * Check if the given token closes a generic type list. Two nested lists can be closed by a single '>>' token
+ *
+ * @param token Token to check
+ * @return Generic closing bracket or not
+ */
+// legacy: formatter/formatter.spice:998-1001
+public f<bool> isGenericClose(const FmtToken& token) {
+    const bool isGreater = token.tokenType == TokenType::GREATER || token.tokenType == TokenType::SHR;
+    return isGreater && !isBinaryExprToken(token) && token.ownerKind != AstNodeKind::FCT_NAME;
+}
+
+/**
+ * Check if the given token is a type modifier: a pointer, a reference, an RValue reference or an array
+ *
+ * @param token Token to check
+ * @return Type modifier or not
+ */
+// legacy: formatter/formatter.spice:1009-1015
+public f<bool> isTypeModifier(const FmtToken& token) {
+    if token.ownerKind != AstNodeKind::DATA_TYPE {
+        return false;
+    }
+    const TokenType tokenType = token.tokenType;
+    return tokenType == TokenType::MUL || tokenType == TokenType::BITWISE_AND || tokenType == TokenType::LOGICAL_AND || tokenType == TokenType::LBRACKET;
+}
+
+/**
+ * Check if the given token is a prefix operator, e.g. the '-' of '-x' or the '&' of '&x'
+ *
+ * @param token Token to check
+ * @return Prefix operator or not
+ */
+// legacy: formatter/formatter.spice:1023-1038
+public f<bool> isPrefixOp(const FmtToken& token) {
+    const TokenType tokenType = token.tokenType;
+    // The minus of a negative number literal belongs to the constant
+    if token.ownerKind == AstNodeKind::CONSTANT {
+        return tokenType == TokenType::MINUS;
+    }
+    if token.ownerKind != AstNodeKind::PREFIX_UNARY_EXPR {
+        return false;
+    }
+    switch tokenType {
+        case TokenType::MINUS, TokenType::PLUS_PLUS, TokenType::MINUS_MINUS, TokenType::NOT, TokenType::BITWISE_NOT, TokenType::MUL, TokenType::BITWISE_AND: {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Check if the given token is a postfix operator, e.g. the '++' of 'i++' or the '!' of 'getResult()!'
+ *
+ * @param token Token to check
+ * @return Postfix operator or not
+ */
+// legacy: formatter/formatter.spice:1046-1052
+public f<bool> isPostfixOp(const FmtToken& token) {
+    if token.ownerKind != AstNodeKind::POSTFIX_UNARY_EXPR {
+        return false;
+    }
+    const TokenType tokenType = token.tokenType;
+    return tokenType == TokenType::PLUS_PLUS || tokenType == TokenType::MINUS_MINUS || tokenType == TokenType::NOT;
+}
+
+/**
+ * Check if the given token can be aligned with the same kind of token in the lines around it. This applies to the names of
+ * fields and type aliases, the '=' of declarations and the values after it, the items of tables and the bodies of one-line
+ * definitions
+ *
+ * @param prev Previous token
+ * @param token Token to check
+ * @return Alignable or not
+ */
+// legacy: formatter/formatter.spice:743-755
+public f<bool> isAlignable(const FmtToken& prev, const FmtToken& token) {
+    if token.tokenType == TokenType::ASSIGN || prev.tokenType == TokenType::ASSIGN || prev.tokenType == TokenType::COMMA {
+        return true;
+    }
+    if token.tokenType == TokenType::IDENTIFIER && token.ownerKind == AstNodeKind::FIELD {
+        return true;
+    }
+    if token.tokenType == TokenType::LBRACE && isBlockBrace(token) {
+        return true;
+    }
+    const bool isTypeDefName = prev.ownerKind == AstNodeKind::GENERIC_TYPE_DEF || prev.ownerKind == AstNodeKind::ALIAS_DEF;
+    return prev.tokenType == TokenType::TYPE_IDENTIFIER && isTypeDefName;
+}
+
+/**
+ * Check if there has to be a space between the two given tokens, which are no comments and are on the same line
+ *
+ * @param left Left token
+ * @param right Right token
+ * @return Space needed or not
+ */
+// legacy: formatter/formatter.spice:764-845
+public f<bool> needsSpace(const FmtToken& left, const FmtToken& right) {
+    const TokenType lt = left.tokenType;
+    const TokenType rt = right.tokenType;
+
+    // Tokens, that would be read as a different token without whitespace in between, have to stay apart
+    if mustSeparate(left, right) {
+        return true;
+    }
+
+    // Function names, including operator names like 'operator==', are directly followed by their template types or params
+    if left.ownerKind == AstNodeKind::FCT_NAME {
+        return false;
+    }
+
+    // Punctuation
+    if rt == TokenType::COMMA || rt == TokenType::SEMICOLON || rt == TokenType::RPAREN || rt == TokenType::RBRACKET {
+        return false;
+    }
+    if rt == TokenType::DOT || rt == TokenType::SCOPE_ACCESS || lt == TokenType::DOT || lt == TokenType::SCOPE_ACCESS {
+        return false;
+    }
+    if lt == TokenType::LPAREN || lt == TokenType::LBRACKET {
+        return false;
+    }
+    if lt == TokenType::FCT_ATTR_PREAMBLE || lt == TokenType::MOD_ATTR_PREAMBLE {
+        return false;
+    }
+
+    // Generic type lists, e.g. 'Vector<int>', 'f<bool>' or 'cast<long>(x)'
+    if isGenericOpen(left) || isGenericOpen(right) || isGenericClose(right) {
+        return false;
+    }
+
+    // Unary operators, e.g. '-x', '!x', '*ptr', '&x', '++i' and 'i++'
+    if isPrefixOp(left) || isPostfixOp(right) {
+        return false;
+    }
+
+    // Type modifiers, e.g. 'int*', 'T&' or 'int[3]'
+    if isTypeModifier(right) {
+        return false;
+    }
+
+    // Colon of a case branch
+    if rt == TokenType::COLON && (right.ownerKind == AstNodeKind::CASE_BRANCH || right.ownerKind == AstNodeKind::DEFAULT_BRANCH) {
+        return false;
+    }
+
+    // Type alternatives, e.g. 'int|long'
+    if (lt == TokenType::BITWISE_OR && left.ownerKind == AstNodeKind::TYPE_ALTS_LST) || (rt == TokenType::BITWISE_OR && right.ownerKind == AstNodeKind::TYPE_ALTS_LST) {
+        return false;
+    }
+
+    // Opening brackets. Subscripts and attributes have no space before, array initializations and lambda attributes have one,
+    // except as first item of a struct instantiation, e.g. 'Buffer{[1, 2]}'
+    if rt == TokenType::LBRACKET {
+        if lt == TokenType::LBRACE && left.ownerKind == AstNodeKind::STRUCT_INSTANTIATION {
+            return false;
+        }
+        return right.ownerKind == AstNodeKind::ARRAY_INITIALIZATION || right.ownerKind == AstNodeKind::LAMBDA_ATTR;
+    }
+
+    // Opening parentheses. Calls, definitions and function types have no space before, e.g. 'foo(', 'p(' or 'f<int>('
+    if rt == TokenType::LPAREN {
+        const bool isCallOrDef = lt == TokenType::IDENTIFIER || lt == TokenType::TYPE_IDENTIFIER || lt == TokenType::MAIN || lt == TokenType::P;
+        return !isCallOrDef && !isGenericClose(left) && lt != TokenType::RPAREN && lt != TokenType::RBRACKET;
+    }
+
+    // Braces. Blocks have spaces around their content, struct instantiations like 'Pair{1, 2}' not
+    if rt == TokenType::LBRACE {
+        return right.ownerKind != AstNodeKind::STRUCT_INSTANTIATION;
+    }
+    if lt == TokenType::LBRACE {
+        return left.ownerKind != AstNodeKind::STRUCT_INSTANTIATION && rt != TokenType::RBRACE;
+    }
+    if rt == TokenType::RBRACE {
+        return right.ownerKind != AstNodeKind::STRUCT_INSTANTIATION;
+    }
+
+    // Everything else, e.g. keywords, identifiers and binary operators, is separated by a space
+    return true;
+}
+
+/**
+ * Get the number of spaces, that move a token to its original column. If that is not possible, it gets a single space
+ *
+ * @param col Current column in the output
+ * @param origCol Original column of the token
+ * @param origGap Number of spaces before the token in the original source code
+ * @return Number of spaces
+ */
+// legacy: formatter/formatter.spice:727-732
+public f<unsigned long> getAlignedSpaces(unsigned long col, unsigned long origCol, long origGap) {
+    if origGap > 1l && origCol > col + 1l {
+        return origCol - col;
+    }
+    return 1l;
+}
