@@ -206,9 +206,12 @@ public f<ImportResolution> resolveImport(const String& importPath, const FilePat
         return makeImportError(SemanticErrorType::INVALID_IMPORT_PATH, "Import path '" + importPath + "' escapes the permitted directory tree");
     }
 
-    // A source file must not import itself. The files are compared by their canonical paths, so a link or a differently spelled path is caught.
+    // A source file must not import itself. The files are compared by their canonical paths, if both could be resolved, so a link or a differently spelled path is caught,
+    // and by their lexically normalized paths.
     // Circular imports between several files stay supported (the fix of the issue 'a source file can import itself without an error')
-    if canonicalImportPath == fs.canonical(importer) {
+    const FilePath importerCanonicalPath = fs.canonical(importer);
+    const bool isSameFile = (!importerCanonicalPath.isEmpty() && canonicalImportPath == importerCanonicalPath) || resolvedPath.lexicallyNormal() == importer.lexicallyNormal();
+    if isSameFile {
         const String importerDisplayName = roots.comparableOutput ? String(importer.getFileName()) : String(importer.toGenericString());
         return makeImportError(SemanticErrorType::IMPORT_OF_OWN_FILE, "The source file '" + importerDisplayName + "' imports itself");
     }

@@ -182,6 +182,13 @@ f<bool> testResolveRejectsImportOfTheOwnFile() {
     ImportResolution full = resolveImport(String("main"), FilePath("/proj/main.spice"), roots, fileSystem);
     assert !full.ok && full.error.message == "The source file '/proj/main.spice' imports itself";
 
+    // An importer that the file system cannot resolve is no own file of every import: the empty canonical paths are not compared
+    ImportResolution unknownImporter = resolveIn(fs, "a", "/proj/missing.spice");
+    assert unknownImporter.ok && unknownImporter.resolved.path.toGenericString() == "/proj/a.spice";
+    // A spelling of the importer that only differs lexically is caught as well
+    ImportResolution dotted = resolveIn(fs, "main", "/proj/./sub/../main.spice");
+    assert !dotted.ok && dotted.error.code == SemanticErrorType::IMPORT_OF_OWN_FILE;
+
     // Circular imports between two files stay supported
     assert resolveIn(fs, "b", "/proj/a.spice").ok && resolveIn(fs, "a", "/proj/b.spice").ok;
     // A platform variant of the importer is another file, and the importer is not picked as its own variant
