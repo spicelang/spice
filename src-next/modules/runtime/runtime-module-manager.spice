@@ -1,0 +1,185 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/modules/resolve/import-resolver";
+import "@/modules/runtime/runtime-catalog";
+
+// The runtime modules are std/runtime files that the compiler loads when a module needs a type or a function of them. They are loaded in the middle
+// of the type checking, because the set of loaded modules is visible in the IR and in the dependency graph. The manager ports
+// `RuntimeModuleManager` and `SourceFile.requestRuntimeModule` of legacy. The steps of sema (merging the name registries, the first type checker
+// run) are done by the hook, so `modules` needs no sema.
+
+/**
+ * Called when a runtime module was loaded, where legacy merges the registries of the dependencies of the new module and runs its first type checker
+ * run (`loadModule`). The edge from the requester does not exist yet then. The new module is the last one of the graph.
+ */
+public type IRuntimeModuleHooks interface {
+    public p afterLoad(ModuleId module);
+}
+
+public type RuntimeModuleManager struct {
+    ModuleLoader* loader
+    IFileSystem* fs
+    ImportRoots roots
+    IRuntimeModuleHooks* hooks // May be nil
+    Map<unsigned int, ModuleId> modules // The runtime modules that were requested, by the value of the RuntimeModule
+    Map<unsigned int, unsigned int> runtimeModuleOf // The module of a file to the runtime module that it is (RuntimeModule value, or 0), computed on first use
+}
+
+public p RuntimeModuleManager.ctor(ModuleLoader* loader, IFileSystem* fs, const ImportRoots& roots, IRuntimeModuleHooks* hooks) {
+    this.loader = loader;
+    this.fs = fs;
+    this.roots = roots;
+    this.hooks = hooks;
+}
+
+/**
+ * Request a runtime module for a module, if it did not import it yet
+ *
+ * @param parent The module that needs the runtime module
+ * @param module Runtime module
+ * @return The module of the runtime module
+ */
+// legacy: source-file.spice:1049-1060 (requestRuntimeModule, isRuntimeModuleAvailable)
+public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
+    // The module imported it already: the request is done
+    if (this.loader.graph.get(parent).importedRuntimeModules & cast<unsigned int>(module)) != 0u {
+        return this.getModule(module);
+    }
+    return this.requestModule(parent, module);
+}
+
+/**
+ * @param parent The module that needs the runtime module
+ * @param module Runtime module
+ * @return Whether the module requested the runtime module
+ */
+public f<bool> RuntimeModuleManager.hasRequested(ModuleId parent, RuntimeModule module) {
+    return (this.loader.graph.get(parent).importedRuntimeModules & cast<unsigned int>(module)) != 0u;
+}
+
+/**
+ * Add the runtime module to the dependencies of the module, and load it first if no module did that yet. The caller merges the name registry of
+ * the runtime module into the one of the module, like legacy does at the end of `requestModule`.
+ */
+// legacy: global/runtime-module-manager.spice:96-115 (requestModule)
+public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeModule module) {
+    const String importName = String(getRuntimeModuleInfo(module).importName);
+
+    // Check if the requested module is available already, if not load it
+    const ModuleId runtimeModule = this.isModuleAvailable(module) ? this.getModule(module) : this.loadModule(parent, module);
+
+    // Add the dependency to the parent module. If the name is taken by another module, the module that holds it counts
+    this.loader.graph.addDependency(parent, runtimeModule, importName);
+    assert this.loader.graph.get(parent).dependencies.contains(importName);
+    const ModuleId requested = this.loader.graph.get(parent).dependencies.get(importName);
+    this.modules.upsert(cast<unsigned int>(module), requested);
+
+    // Tell the module that the requested runtime has been imported
+    this.loader.graph.get(parent).importedRuntimeModules |= cast<unsigned int>(module);
+    return requested;
+}
+
+/**
+ * @param module Runtime module that was requested before
+ */
+public f<ModuleId> RuntimeModuleManager.getModule(RuntimeModule module) {
+    assert this.modules.contains(cast<unsigned int>(module));
+    return this.modules.get(cast<unsigned int>(module));
+}
+
+public f<bool> RuntimeModuleManager.isModuleAvailable(RuntimeModule module) {
+    return this.modules.contains(cast<unsigned int>(module));
+}
+
+/**
+ * Load a runtime module: the file is resolved like an import (so the platform variants, e.g. error_rt_freestanding.spice, win), and the front end of
+ * the loader runs for it.
+ */
+// legacy: global/runtime-module-manager.spice:170-190 (loadModule)
+f<ModuleId> RuntimeModuleManager.loadModule(ModuleId parent, RuntimeModule module) {
+    const RuntimeModuleInfo info = getRuntimeModuleInfo(module);
+    const FilePath basePath = this.roots.stdDir / "runtime" / String(info.fileName);
+    Vector<FilePath> candidatePaths;
+    const FilePath parentPath = FilePath(this.loader.graph.get(parent).path);
+    const FilePath filePath = resolvePlatformSpecificCandidate(this.roots, basePath, parentPath, this.fs, candidatePaths);
+    assert !filePath.isEmpty();
+    assert filePath != parentPath;
+
+    const ModuleId id = this.loader.loadRuntimeModule(parent, String(info.importName), filePath);
+    if this.hooks != nil<IRuntimeModuleHooks*> {
+        this.hooks.afterLoad(id);
+    }
+    return id;
+}
+
+/**
+ * Check if the module is the given runtime module, identified by its path. This does not depend on the names that the module defines. It also
+ * covers a runtime file that was imported explicitly and not requested.
+ *
+ * @param id Module
+ * @param module Runtime module
+ * @return Is the runtime module or not
+ */
+// legacy: global/runtime-module-manager.spice:117-129 (isRuntimeModule)
+public f<bool> RuntimeModuleManager.isRuntimeModule(ModuleId id, RuntimeModule module) {
+    return this.getRuntimeModuleOf(id) == cast<unsigned int>(module);
+}
+
+/**
+ * Find out which runtime module a module is. Legacy registers a new std file when it creates it. The answer depends only on the path of the file,
+ * so it is computed when it is asked for, and kept.
+ *
+ * @param id Module
+ * @return The value of the RuntimeModule that the module is, or 0 if it is none
+ */
+// legacy: global/runtime-module-manager.spice:131-168 (registerIfRuntimeModule)
+public f<unsigned int> RuntimeModuleManager.getRuntimeModuleOf(ModuleId id) {
+    if this.runtimeModuleOf.contains(id.index) {
+        return this.runtimeModuleOf.get(id.index);
+    }
+    const unsigned int found = this.findRuntimeModuleOf(id);
+    this.runtimeModuleOf.upsert(id.index, found);
+    return found;
+}
+
+f<unsigned int> RuntimeModuleManager.findRuntimeModuleOf(ModuleId id) {
+    const Module& file = this.loader.graph.get(id);
+    // Only std files can be runtime modules
+    if !file.isStd {
+        return 0u;
+    }
+    // Only the files directly in the runtime dir can be runtime modules
+    const FilePath filePath = FilePath(file.path);
+    const FilePath runtimeDir = this.roots.stdDir / "runtime";
+    if !this.isSameFile(FilePath(filePath.getParentDir()), runtimeDir) {
+        return 0u;
+    }
+    for unsigned int i = 0u; i < RUNTIME_MODULE_COUNT; i++ {
+        const RuntimeModule candidate = getRuntimeModuleAt(i);
+        const FilePath basePath = runtimeDir / String(getRuntimeModuleInfo(candidate).fileName);
+        Vector<FilePath> candidatePaths;
+        const FilePath modulePath = resolvePlatformSpecificCandidate(this.roots, basePath, FilePath(), this.fs, candidatePaths);
+        if !modulePath.isEmpty() && this.isSameFile(modulePath, filePath) {
+            return cast<unsigned int>(candidate);
+        }
+    }
+    return 0u;
+}
+
+/**
+ * @return Whether both paths exist and are the same file
+ */
+f<bool> RuntimeModuleManager.isSameFile(const FilePath& a, const FilePath& b) {
+    const FilePath canonicalA = this.fs.canonical(a);
+    const FilePath canonicalB = this.fs.canonical(b);
+    return !canonicalA.isEmpty() && canonicalA == canonicalB;
+}

@@ -1,0 +1,250 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/base/interner";
+import "@/base/system";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/modules/resolve/import-resolver";
+import "@/modules/runtime/runtime-catalog";
+import "@/modules/runtime/runtime-module-manager";
+import "@/source/source-manager";
+
+// Tests of the catalog and the manager of the runtime modules. The expectations are the ones of the legacy `RuntimeModuleManager`
+// (src/global/runtime-module-manager.spice) and of `SourceFile.requestRuntimeModule`. The corpus cases that load runtime modules (all of them
+// that use a String, a Result or a function of the memory runtime) run through the binary once the type checker requests them.
+
+/**
+ * Records what the manager reports when a runtime module was loaded, and what the loader reports for a front end
+ */
+type Recorder struct : IRuntimeModuleHooks, IFrontEndHooks {
+    Vector<ModuleId> loaded // The runtime modules in the order of afterLoad
+    Vector<ModuleId> frontEnds // The modules in the order of afterFrontEnd
+    ModuleGraph* graph // To look at the graph when the hook runs
+    Vector<bool> requesterHadEdge // For each loaded module: did the graph have an edge from the first module to it already?
+}
+
+p Recorder.ctor() {}
+
+p Recorder.afterLoad(ModuleId module) {
+    this.loaded.pushBack(module);
+    this.requesterHadEdge.pushBack(this.graph.imports(makeModuleId(0u), module));
+}
+
+p Recorder.afterFrontEnd(ModuleId module) {
+    this.frontEnds.pushBack(module);
+}
+
+/**
+ * Everything a test needs: a project in /proj with the standard library in /std
+ */
+type RuntimeRun struct {
+    FakeFileSystem fs
+    SourceManager sourceManager
+    Interner interner
+    DiagnosticEngine engine
+    Recorder recorder
+    ModuleLoader loader
+    RuntimeModuleManager manager
+    bool ok
+}
+
+p RuntimeRun.ctor() {}
+
+// The runtime dir of the tests: the files that a hosted build resolves, and the freestanding variants
+p RuntimeRun.addRuntimeFiles() {
+    this.fs.addFile("/std/runtime/string_rt.spice", "import \"std/runtime/memory_rt\" as memory;\n");
+    this.fs.addFile("/std/runtime/result_rt.spice", "");
+    this.fs.addFile("/std/runtime/error_rt.spice", "");
+    this.fs.addFile("/std/runtime/error_rt_freestanding.spice", "");
+    this.fs.addFile("/std/runtime/error_trace_rt.spice", "");
+    this.fs.addFile("/std/runtime/memory_rt.spice", "");
+    this.fs.addFile("/std/runtime/rtti_rt.spice", "");
+    this.fs.addFile("/std/runtime/stack_trace_rt.spice", "");
+    this.fs.addFile("/std/runtime/libc_rt_freestanding.spice", "");
+}
+
+p RuntimeRun.start(const string mainText, bool freestanding) {
+    this.fs.addFile("/proj/source.spice", mainText);
+    this.addRuntimeFiles();
+    LoaderOptions options;
+    options.roots.stdDir = FilePath("/std");
+    options.roots.mainSourceDir = FilePath("/proj");
+    options.roots.osName = freestanding ? String(OS_SUFFIX_FREESTANDING) : String("linux");
+    options.roots.archName = String("x86_64");
+    options.roots.comparableOutput = true;
+    options.freestanding = freestanding;
+    IFileSystem* fileSystem = &this.fs;
+    IDiagnosticSink* sink = &this.engine;
+    IFrontEndHooks* frontEndHooks = &this.recorder;
+    IRuntimeModuleHooks* runtimeHooks = &this.recorder;
+    this.recorder.graph = &this.loader.graph;
+    this.loader = ModuleLoader(&this.sourceManager, &this.interner, sink, fileSystem, frontEndHooks, options);
+    this.manager = RuntimeModuleManager(&this.loader, fileSystem, options.roots, runtimeHooks);
+    this.ok = this.loader.load(FilePath("/proj/source.spice"));
+}
+
+#[test]
+f<bool> testCatalogNames() {
+    assert RUNTIME_MODULE_COUNT == 8u;
+    assert getRuntimeModuleInfo(RuntimeModule::STRING_RT).importName == "__rt_string" && getRuntimeModuleInfo(RuntimeModule::STRING_RT).fileName == "string_rt";
+    assert getRuntimeModuleInfo(RuntimeModule::RESULT_RT).importName == "__rt_result" && getRuntimeModuleInfo(RuntimeModule::ERROR_RT).importName == "__rt_error";
+    assert getRuntimeModuleInfo(RuntimeModule::ERROR_TRACE_RT).importName == "__rt_error_trace" && getRuntimeModuleInfo(RuntimeModule::MEMORY_RT).fileName == "memory_rt";
+    assert getRuntimeModuleInfo(RuntimeModule::RTTI_RT).importName == "__rt_rtti" && getRuntimeModuleInfo(RuntimeModule::STACK_TRACE_RT).fileName == "stack_trace_rt";
+    assert getRuntimeModuleInfo(RuntimeModule::LIBC_RT).importName == "__rt_libc" && getRuntimeModuleInfo(RuntimeModule::LIBC_RT).fileName == "libc_rt";
+    // The values are bits that do not overlap, and the modules come in the order of the registration of legacy
+    unsigned int all = 0u;
+    for unsigned int i = 0u; i < RUNTIME_MODULE_COUNT; i++ {
+        const unsigned int bit = cast<unsigned int>(getRuntimeModuleAt(i));
+        assert (all & bit) == 0u && bit == (1u << i);
+        all |= bit;
+    }
+    assert all == 255u;
+    return true;
+}
+
+#[test]
+f<bool> testCatalogTypeAndFunctionNames() {
+    Interner interner;
+    const RuntimeCatalog catalog = RuntimeCatalog(interner);
+    RuntimeModule module = RuntimeModule::LIBC_RT;
+    assert catalog.forTypeName(interner.intern("String"), module) && module == RuntimeModule::STRING_RT;
+    assert catalog.forTypeName(interner.intern("Result"), module) && module == RuntimeModule::RESULT_RT;
+    assert catalog.forTypeName(interner.intern("Error"), module) && module == RuntimeModule::ERROR_RT;
+    assert !catalog.forTypeName(interner.intern("Vector"), module) && !catalog.forTypeName(interner.intern("sAlloc"), module);
+    // The memory runtime
+    const string[11] memoryFunctions = ["sAlloc", "sAllocUnsafe", "sRealloc", "sReallocUnsafe", "sCopy", "sCopyUnsafe", "sMove", "sDestruct", "sDealloc", "sDelete", "sCompare"];
+    for unsigned int i = 0u; i < 11u; i++ {
+        assert catalog.forFunctionName(interner.intern(memoryFunctions[i]), module) && module == RuntimeModule::MEMORY_RT;
+    }
+    assert catalog.forFunctionName(interner.intern("ok"), module) && module == RuntimeModule::RESULT_RT;
+    assert catalog.forFunctionName(interner.intern("err"), module) && module == RuntimeModule::RESULT_RT;
+    assert catalog.forFunctionName(interner.intern("sErrTraceDump"), module) && module == RuntimeModule::ERROR_TRACE_RT;
+    assert catalog.forFunctionName(interner.intern("sErrTracePush"), module) && catalog.forFunctionName(interner.intern("sErrTraceReset"), module);
+    assert catalog.forFunctionName(interner.intern("sGetStacktrace"), module) && module == RuntimeModule::STACK_TRACE_RT;
+    assert catalog.forFunctionName(interner.intern("sDumpStacktrace"), module) && module == RuntimeModule::STACK_TRACE_RT;
+    assert !catalog.forFunctionName(interner.intern("printf"), module) && !catalog.forFunctionName(interner.intern("String"), module);
+    return true;
+}
+
+#[test]
+f<bool> testRequestLoadsTheRuntimeModuleAndAddsTheEdge() {
+    RuntimeRun run;
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start("import \"lib\" as lib;\n", false);
+    assert run.ok && run.loader.graph.size() == 2ul;
+    const ModuleId root = makeModuleId(0u);
+    const ModuleId stringRt = run.manager.requestRuntimeModule(root, RuntimeModule::STRING_RT);
+    // The runtime module and what it imports were created at the end of the graph, as std files that are no main file
+    assert run.loader.graph.size() == 4ul;
+    assert run.loader.graph.get(stringRt).name == "__rt_string" && run.loader.graph.get(stringRt).isStd && !run.loader.graph.get(stringRt).isMainFile;
+    assert run.loader.graph.get(stringRt).path == "/std/runtime/string_rt.spice";
+    assert run.loader.graph.get(makeModuleId(3u)).name == "memory";
+    // The edge from the requester, under the import name of the runtime module, which sorts among the names of the user
+    assert run.loader.graph.imports(root, stringRt) && run.loader.graph.get(root).dependencies.get(String("__rt_string")) == stringRt;
+    assert run.loader.graph.getDependants(stringRt).getSize() == 1ul;
+    assert run.manager.hasRequested(root, RuntimeModule::STRING_RT) && !run.manager.hasRequested(root, RuntimeModule::RESULT_RT);
+    // The front end ran for the runtime module and for what it imports, dependencies first
+    assert run.recorder.frontEnds.getSize() == 4ul && run.recorder.frontEnds.get(2ul) == makeModuleId(3u) && run.recorder.frontEnds.get(3ul) == stringRt;
+    return true;
+}
+
+#[test]
+f<bool> testHookRunsBeforeTheEdgeIsAdded() {
+    RuntimeRun run;
+    run.start("f<int> main() {}\n", false);
+    assert run.ok;
+    const ModuleId root = makeModuleId(0u);
+    const ModuleId resultRt = run.manager.requestRuntimeModule(root, RuntimeModule::RESULT_RT);
+    // Legacy runs the merge of the registries and the first type checker run of the new module inside loadModule, before it adds the edge
+    assert run.recorder.loaded.getSize() == 1ul && run.recorder.loaded.get(0ul) == resultRt;
+    assert !run.recorder.requesterHadEdge.get(0ul);
+    assert run.loader.graph.imports(root, resultRt);
+    return true;
+}
+
+#[test]
+f<bool> testSecondRequestOfTheSameModuleIsDone() {
+    RuntimeRun run;
+    run.start("f<int> main() {}\n", false);
+    const ModuleId root = makeModuleId(0u);
+    const ModuleId first = run.manager.requestRuntimeModule(root, RuntimeModule::MEMORY_RT);
+    const unsigned long size = run.loader.graph.size();
+    // The module imported it already: no module, no edge and no dependant is added
+    const ModuleId second = run.manager.requestRuntimeModule(root, RuntimeModule::MEMORY_RT);
+    assert second == first && run.loader.graph.size() == size && run.loader.graph.getDependants(first).getSize() == 1ul;
+    assert run.recorder.loaded.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testAnotherModuleReusesTheLoadedRuntimeModule() {
+    RuntimeRun run;
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start("import \"lib\" as lib;\n", false);
+    const ModuleId root = makeModuleId(0u);
+    const ModuleId lib = makeModuleId(1u);
+    const ModuleId first = run.manager.requestRuntimeModule(root, RuntimeModule::MEMORY_RT);
+    const unsigned long size = run.loader.graph.size();
+    // Another module that needs it gets an edge to the module that exists, and the module is not loaded again
+    const ModuleId second = run.manager.requestRuntimeModule(lib, RuntimeModule::MEMORY_RT);
+    assert second == first && run.loader.graph.size() == size && run.recorder.loaded.getSize() == 1ul;
+    assert run.loader.graph.imports(lib, first) && run.loader.graph.getDependants(first).getSize() == 2ul;
+    assert run.manager.getModule(RuntimeModule::MEMORY_RT) == first && run.manager.isModuleAvailable(RuntimeModule::MEMORY_RT);
+    assert !run.manager.isModuleAvailable(RuntimeModule::RTTI_RT);
+    return true;
+}
+
+#[test]
+f<bool> testIsRuntimeModuleIsDecidedByThePath() {
+    // An explicit import of a runtime file is the runtime module as well, a user file with the same name is not
+    RuntimeRun run;
+    run.fs.addFile("/proj/memory_rt.spice", "");
+    run.start("import \"std/runtime/error_trace_rt\" as trace;\nimport \"memory_rt\" as mine;\nimport \"std/runtime/string_rt\" as strings;\n", false);
+    assert run.ok;
+    const ModuleId trace = makeModuleId(1u);
+    const ModuleId mine = makeModuleId(2u);
+    assert run.loader.graph.get(trace).name == "trace" && run.manager.isRuntimeModule(trace, RuntimeModule::ERROR_TRACE_RT);
+    assert !run.manager.isRuntimeModule(trace, RuntimeModule::STRING_RT);
+    assert run.loader.graph.get(mine).name == "mine" && !run.manager.isRuntimeModule(mine, RuntimeModule::MEMORY_RT);
+    // The root is no runtime module, and the module that string_rt imports is the memory runtime
+    assert !run.manager.isRuntimeModule(makeModuleId(0u), RuntimeModule::STRING_RT);
+    assert run.manager.isRuntimeModule(run.loader.graph.getDependencies(makeModuleId(3u)).get(0ul).module, RuntimeModule::MEMORY_RT);
+    // A requested module that was imported before is the one that exists: the first creator decides its name
+    const unsigned long size = run.loader.graph.size();
+    const ModuleId requested = run.manager.requestRuntimeModule(makeModuleId(0u), RuntimeModule::ERROR_TRACE_RT);
+    assert requested == trace && run.loader.graph.size() == size && run.loader.graph.get(requested).name == "trace";
+    // The edge goes under the import name of the runtime module, so the module is in the dependencies of the root twice
+    assert run.loader.graph.get(makeModuleId(0u)).dependencies.get(String("__rt_error_trace")) == trace && run.loader.graph.getDependants(trace).getSize() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testFreestandingVariantsAreTheRuntimeModules() {
+    RuntimeRun run;
+    run.start("// TEST: --freestanding\n", true);
+    assert run.ok;
+    const ModuleId root = makeModuleId(0u);
+    // The variants win over the plain file, like in an import
+    const ModuleId errorRt = run.manager.requestRuntimeModule(root, RuntimeModule::ERROR_RT);
+    assert run.loader.graph.get(errorRt).path == "/std/runtime/error_rt_freestanding.spice";
+    assert run.manager.isRuntimeModule(errorRt, RuntimeModule::ERROR_RT);
+    const ModuleId libc = run.manager.requestRuntimeModule(root, RuntimeModule::LIBC_RT);
+    assert run.loader.graph.get(libc).path == "/std/runtime/libc_rt_freestanding.spice" && run.manager.isRuntimeModule(libc, RuntimeModule::LIBC_RT);
+    // An explicit import of the runtime file resolves to the variant in a freestanding build, so it is the runtime module as well
+    RuntimeRun explicitImport;
+    explicitImport.start("// TEST: --freestanding\nimport \"std/runtime/error_rt\" as explicit;\n", true);
+    assert explicitImport.ok;
+    const ModuleId explicitModule = makeModuleId(1u);
+    assert explicitImport.loader.graph.get(explicitModule).path == "/std/runtime/error_rt_freestanding.spice";
+    assert explicitImport.manager.isRuntimeModule(explicitModule, RuntimeModule::ERROR_RT) && explicitImport.manager.getRuntimeModuleOf(explicitModule) == cast<unsigned int>(RuntimeModule::ERROR_RT);
+    return true;
+}

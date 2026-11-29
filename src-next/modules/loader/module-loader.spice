@@ -105,6 +105,30 @@ public f<bool> ModuleLoader.load(const FilePath& mainPath) {
 }
 
 /**
+ * Load a runtime module that a module requested: create its module (a std file, so no main file), and run its front end like the one of an
+ * import. The edge from the requester is up to the caller. A runtime module that was loaded already, e.g. by an explicit import, is found.
+ *
+ * @param parent The module that requested it
+ * @param importName Import name of the runtime module
+ * @param path Path of the file of the runtime module
+ * @return The module of the runtime module
+ */
+// legacy: global/runtime-module-manager.spice:170-190 (loadModule, the part before the type checker)
+public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String& importName, const FilePath& path) {
+    ResolvedImport resolved;
+    resolved.path = path;
+    resolved.canonicalKey = this.getKey(path);
+    resolved.isStd = true;
+    const ModuleId id = this.createModule(importName, resolved, parent);
+    this.graph.get(id).isMainFile = false;
+    this.errorReported = false;
+    const bool ok = this.runFrontEnd(id);
+    // The runtime modules are part of the std, so an error in one of them is an error of the compiler
+    assert ok;
+    return id;
+}
+
+/**
  * The key of a file: its canonical path, or its lexically normalized path if there is none
  */
 // legacy: global/global-resource-manager.spice:220-224

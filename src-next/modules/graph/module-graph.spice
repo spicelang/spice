@@ -36,6 +36,7 @@ public type Module struct {
     public bool alwaysKeepSymbolsOnNameCollision // core.compiler.alwaysKeepOnNameCollision
     public bool ignoreWarnings // core.compiler.warnings.ignore
     public bool requiresOs // core.compiler.requiresOs
+    public unsigned int importedRuntimeModules // Bit mask of the runtime modules that this module requested (RuntimeModule values)
     public Map<String, ModuleId> dependencies // Change it only through ModuleGraph.addDependency, which keeps the dependants and the cached components right. By import name, in byte order of the name (not in import order, like the std Map of legacy)
     public Vector<ModuleId> dependants // One entry per addDependency call, in call order. Duplicates stay
 }
@@ -48,6 +49,7 @@ public p Module.ctor() {
     this.alwaysKeepSymbolsOnNameCollision = false;
     this.ignoreWarnings = false;
     this.requiresOs = false;
+    this.importedRuntimeModules = 0u;
 }
 
 public type ModuleId alias Id<Module>;
