@@ -1,0 +1,138 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/types/type-kind";
+
+// The qualifiers of a type as one bit set (legacy: symboltablebuilder/type-qualifiers.spice). The seven bools of legacy are the bits, with the indices
+// of legacy. Merging, matching and the hash have one implementation here.
+
+public const unsigned int QUAL_COMPOSITION = 1u;
+public const unsigned int QUAL_INLINE = 2u;
+public const unsigned int QUAL_PUBLIC = 4u;
+public const unsigned int QUAL_HEAP = 8u;
+public const unsigned int QUAL_UNSIGNED = 16u;
+public const unsigned int QUAL_SIGNED = 32u;
+public const unsigned int QUAL_CONST = 64u;
+const unsigned int QUAL_BIT_COUNT = 7u;
+// The bits that count for the equality of qualifiers: public, inline and composition do not (legacy: `operator==`)
+const unsigned int QUAL_EQUALITY_MASK = 120u; // QUAL_CONST | QUAL_SIGNED | QUAL_UNSIGNED | QUAL_HEAP
+// The bits that the hash of legacy folds in: public is left out
+const unsigned int QUAL_KEY_MASK = 123u; // The equality mask, QUAL_INLINE and QUAL_COMPOSITION
+
+public type Qualifiers struct {
+    public unsigned int bits
+}
+
+public p Qualifiers.ctor() {
+    this.bits = 0u;
+}
+
+public p Qualifiers.ctor(unsigned int bits) {
+    this.bits = bits;
+}
+
+public f<bool> Qualifiers.has(unsigned int bit) {
+    return (this.bits & bit) != 0u;
+}
+
+public p Qualifiers.set(unsigned int bit, bool value) {
+    if value {
+        this.bits |= bit;
+    } else {
+        this.bits &= ~bit;
+    }
+}
+
+public f<bool> Qualifiers.isConst() { return this.has(QUAL_CONST); }
+public f<bool> Qualifiers.isSigned() { return this.has(QUAL_SIGNED); }
+public f<bool> Qualifiers.isUnsigned() { return this.has(QUAL_UNSIGNED); }
+public f<bool> Qualifiers.isHeap() { return this.has(QUAL_HEAP); }
+public f<bool> Qualifiers.isPublic() { return this.has(QUAL_PUBLIC); }
+public f<bool> Qualifiers.isInline() { return this.has(QUAL_INLINE); }
+public f<bool> Qualifiers.isComposition() { return this.has(QUAL_COMPOSITION); }
+
+/**
+ * @param kind Kind of a type
+ * @return The qualifiers that a type of the kind has by default
+ */
+// legacy: type-qualifiers.spice:33-96 (getTypeQualifiersOf)
+public f<Qualifiers> getDefaultQualifiers(TypeKind kind) {
+    result = Qualifiers(0u);
+    switch kind {
+        case TypeKind::DOUBLE, TypeKind::INT, TypeKind::SHORT, TypeKind::LONG: { result.bits = QUAL_SIGNED; }
+        case TypeKind::BYTE, TypeKind::CHAR, TypeKind::STRING, TypeKind::BOOL, TypeKind::PTR, TypeKind::REF, TypeKind::ARRAY, TypeKind::STRUCT,
+            TypeKind::INTERFACE, TypeKind::UNION, TypeKind::FUNCTION, TypeKind::PROCEDURE: { result.bits = QUAL_UNSIGNED; }
+        // A generic is neither signed nor unsigned, to ensure a proper function matching
+        case TypeKind::GENERIC: { result.bits = 0u; }
+        case TypeKind::ENUM, TypeKind::ALIAS, TypeKind::IMPORT: { result.bits = QUAL_CONST | QUAL_UNSIGNED; }
+        case TypeKind::DYN, TypeKind::INVALID, TypeKind::UNRESOLVED: { result.bits = 0u; }
+    }
+}
+
+/**
+ * Merge the qualifiers of another type into these. Every bit is the union, except signed and unsigned: if these qualifiers have neither (a generic),
+ * the other ones decide. So the merge is not symmetric.
+ *
+ * @param other Qualifiers to merge in
+ * @return The merged qualifiers
+ */
+// legacy: type-qualifiers.spice:104-117 (merge)
+public f<Qualifiers> Qualifiers.merge(const Qualifiers& other) {
+    const bool isGeneric = !this.isSigned() && !this.isUnsigned();
+    result = Qualifiers(this.bits | other.bits);
+    if !isGeneric {
+        const unsigned int signBits = QUAL_SIGNED | QUAL_UNSIGNED;
+        result.bits = (result.bits & ~signBits) | (this.bits & signBits);
+    }
+}
+
+/**
+ * @param other Qualifiers to compare with
+ * @return Whether the qualifiers are equal. Public, inline and composition do not count
+ */
+// legacy: type-qualifiers.spice:160-166 (operator==)
+public f<bool> Qualifiers.equals(const Qualifiers& other) {
+    return (this.bits & QUAL_EQUALITY_MASK) == (other.bits & QUAL_EQUALITY_MASK);
+}
+
+/**
+ * @param other Qualifiers of the other type
+ * @param allowConstify Whether a const qualifier of these qualifiers is given to the other ones before the comparison
+ * @return Whether the qualifiers match
+ */
+// legacy: type-qualifiers.spice:126-136 (match)
+public f<bool> Qualifiers.matches(const Qualifiers& other, bool allowConstify) {
+    Qualifiers otherQualifiers = other;
+    if allowConstify && this.isConst() {
+        otherQualifiers.set(QUAL_CONST, true);
+    }
+    return this.equals(otherQualifiers);
+}
+
+/**
+ * Remove the qualifiers of the mask. Removing signed sets unsigned and the other way round. The bits are processed in the order of their indices, so
+ * with both in the mask the result is unsigned.
+ *
+ * @param mask Qualifiers to remove
+ */
+// legacy: type-qualifiers.spice:143-158 (eraseWithMask)
+public p Qualifiers.eraseWithMask(const Qualifiers& mask) {
+    for unsigned int i = 0u; i < QUAL_BIT_COUNT; i++ {
+        const unsigned int bit = 1u << i;
+        if !mask.has(bit) { continue; }
+        this.set(bit, false);
+        if bit == QUAL_SIGNED {
+            this.set(QUAL_UNSIGNED, true);
+        } else if bit == QUAL_UNSIGNED {
+            this.set(QUAL_SIGNED, true);
+        }
+    }
+}
+
+/**
+ * @return The bits that identify a type with these qualifiers inside a type key (the ones that the hash of legacy folds in)
+ */
+// legacy: global/type-registry.spice:266-286 (hashQualType)
+public f<unsigned int> Qualifiers.getKeyBits() {
+    return this.bits & QUAL_KEY_MASK;
+}

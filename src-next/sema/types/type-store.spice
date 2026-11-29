@@ -1,0 +1,286 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/math/hash";
+import "std/os/recursive-mutex";
+import "std/type/types";
+
+// Own imports
+import "@/base/concurrency";
+import "@/base/hash";
+import "@/base/id";
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+
+// The type store: every type of a compilation exists once, and a type is a `TypeId` (plan section 4.4). The legacy compiler describes a type as a chain
+// of elements (`int*&` is `[int, *, &]`) and interns the chain. Here a wrapper holds the type it wraps, so `int*&` is `Ref(Ptr(Int))`. Identity is the
+// equality of ids. A type with nested types (template arguments, parameters) is identified by the types and the qualifiers of the nested types, like the
+// hash of legacy does.
+
+// The tag of the ids: the id has to be declared before the node, which holds qualified types, which hold ids
+public type TypeTag struct {}
+
+public type TypeId alias Id<TypeTag>;
+
+public inline f<TypeId> makeTypeId(unsigned int index) {
+    return Id<TypeTag>(index);
+}
+
+/**
+ * @return The id that stands for no type, e.g. as the inner type of a type that wraps nothing
+ */
+public inline f<TypeId> noTypeId() {
+    return Id<TypeTag>(UINT_MAX_VALUE);
+}
+
+public inline f<bool> isTypeId(TypeId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+/**
+ * A type with qualifiers. The qualifiers are not part of the type, so `const int` and `int` are the same `TypeId`
+ */
+// legacy: symboltablebuilder/qual-type.spice:53-56
+public type QualType struct {
+    public TypeId id
+    public Qualifiers quals
+}
+
+public p QualType.ctor() {
+    this.id = noTypeId();
+    this.quals = Qualifiers(0u);
+}
+
+public p QualType.ctor(TypeId id, const Qualifiers& quals) {
+    this.id = id;
+    this.quals = quals;
+}
+
+// The size of an array whose size is not known, e.g. the parameter `int[]`
+public const unsigned long ARRAY_SIZE_UNKNOWN = 0ul; // legacy: type-chain.spice:15
+
+/**
+ * One type of the store. Which fields count depends on the kind:
+ * - PTR, REF, ARRAY: `inner`. REF also `flag` (an rvalue reference), ARRAY also `arraySize`
+ * - FUNCTION, PROCEDURE: `paramTypes` (index 0 is the return type, a procedure has `dyn` there, like in legacy: type-checker.spice:5880) and `flag` (has lambda captures)
+ * - STRUCT, INTERFACE, UNION: `name`, `typeId` and `templateTypes`. ENUM: `name` and `typeId`
+ * - GENERIC, ALIAS: `name`
+ */
+// legacy: symboltablebuilder/type-chain.spice:17-31 (TypeChainElement and its data)
+public type TypeNode struct {
+    public TypeKind kind
+    public TypeId inner
+    public bool flag
+    public unsigned long arraySize
+    public Symbol name // `subType` of legacy
+    public unsigned long typeId // The custom type id of legacy (the ordinal of the kind for the other kinds)
+    public Vector<QualType> templateTypes
+    public Vector<QualType> paramTypes
+    public bool hasGenericParts // Whether the type is, or contains, a generic type (filled when the type is created)
+}
+
+public p TypeNode.ctor() {
+    this.kind = TypeKind::INVALID;
+    this.inner = noTypeId();
+    this.flag = false;
+    this.arraySize = 0ul;
+    this.name = noSymbol();
+    this.typeId = 0ul;
+    this.hasGenericParts = false;
+}
+
+public p TypeNode.ctor(TypeKind kind) {
+    this.kind = kind;
+    this.inner = noTypeId();
+    this.flag = false;
+    this.arraySize = 0ul;
+    this.name = noSymbol();
+    this.typeId = getKindOrdinal(kind);
+    this.hasGenericParts = false;
+}
+
+/**
+ * Compare the types and the qualifiers of two lists of nested types
+ */
+f<bool> haveSameQualTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
+    if lhs.getSize() != rhs.getSize() { return false; }
+    for unsigned long i = 0ul; i < lhs.getSize(); i++ {
+        if lhs.get(i).id != rhs.get(i).id || lhs.get(i).quals.getKeyBits() != rhs.get(i).quals.getKeyBits() {
+            return false;
+        }
+    }
+    return true;
+}
+
+f<Hash> hashQualTypes(Hash seed, const Vector<QualType>& types) {
+    result = seed;
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        result = combineHashes(result, hashMix(cast<Hash>(types.get(i).id.index)));
+        result = combineHashes(result, hashMix(cast<Hash>(types.get(i).quals.getKeyBits())));
+    }
+}
+
+/**
+ * @return The key of a type: the hash over everything that identifies it
+ */
+// legacy: global/type-registry.spice:222-286 (getTypeHash, hashElement, hashQualType). The values differ from legacy, see the plan
+f<Hash> hashNode(const TypeNode& node) {
+    result = hashMix(getKindOrdinal(node.kind));
+    result = combineHashes(result, hashMix(cast<Hash>(node.inner.index)));
+    result = combineHashes(result, hashMix(node.flag ? 1ul : 0ul));
+    result = combineHashes(result, hashMix(node.arraySize));
+    result = combineHashes(result, hashMix(cast<Hash>(node.name.index)));
+    result = combineHashes(result, hashMix(node.typeId));
+    result = hashQualTypes(result, node.templateTypes);
+    result = hashQualTypes(result, node.paramTypes);
+}
+
+/**
+ * @return Whether two nodes are the same type
+ */
+// legacy: type-chain.spice:87-132 (operator==), type.spice:315-334 (matches)
+f<bool> haveSameKey(const TypeNode& lhs, const TypeNode& rhs) {
+    return lhs.kind == rhs.kind && lhs.inner == rhs.inner && lhs.flag == rhs.flag && lhs.arraySize == rhs.arraySize && lhs.name == rhs.name
+        && lhs.typeId == rhs.typeId && haveSameQualTypes(lhs.templateTypes, rhs.templateTypes) && haveSameQualTypes(lhs.paramTypes, rhs.paramTypes);
+}
+
+/**
+ * Interns the types of a compilation. The store only grows: a type id stays valid and refers to the same type until the end. The nodes live in a
+ * vector, so a reference from `get` is invalid after the next `intern`. The lock keeps two threads from interning at the same time, but it does not
+ * make a read safe against an insert: the store has to be complete before the parallel back end starts, which then only reads (plan 5.12). Legacy
+ * had stable addresses in a block allocator.
+ */
+// legacy: global/type-registry.spice:28-186 (TypeRegistry)
+public type TypeStore struct {
+    public Vector<TypeNode> nodes
+    UnorderedMap<Hash, Vector<unsigned int>> buckets
+    RecursiveMutex mutex
+}
+
+public p TypeStore.ctor() {}
+
+public const f<unsigned long> TypeStore.getTypeCount() {
+    return this.nodes.getSize();
+}
+
+public const f<TypeNode&> TypeStore.get(TypeId id) {
+    assert id.index < this.nodes.getSize();
+    return this.nodes.get(id.index);
+}
+
+/**
+ * Find the type of the node, or add it
+ *
+ * @param node The description of the type
+ * @return Id of the type
+ */
+// legacy: global/type-registry.spice:145-174 (getOrInsertType)
+public f<TypeId> TypeStore.intern(const TypeNode& node) {
+    ConditionalLock lock = ConditionalLock(&this.mutex);
+    const Hash hash = hashNode(node);
+    if this.buckets.contains(hash) {
+        Vector<unsigned int>& bucket = this.buckets.get(hash);
+        for unsigned long i = 0ul; i < bucket.getSize(); i++ {
+            if haveSameKey(this.nodes.get(bucket.get(i)), node) {
+                return makeTypeId(bucket.get(i));
+            }
+        }
+    }
+    TypeNode stored = node;
+    stored.hasGenericParts = this.computeHasGenericParts(stored);
+    assert this.nodes.getSize() < cast<unsigned long>(UINT_MAX_VALUE);
+    const unsigned int index = cast<unsigned int>(this.nodes.getSize());
+    this.nodes.pushBack(stored);
+    if this.buckets.contains(hash) {
+        this.buckets.get(hash).pushBack(index);
+    } else {
+        Vector<unsigned int> bucket;
+        bucket.pushBack(index);
+        this.buckets.upsert(hash, bucket);
+    }
+    return makeTypeId(index);
+}
+
+// legacy: type.spice:271-291 (hasAnyGenericParts)
+f<bool> TypeStore.computeHasGenericParts(const TypeNode& node) {
+    if node.kind == TypeKind::GENERIC { return true; }
+    if isTypeId(node.inner) && this.get(node.inner).hasGenericParts { return true; }
+    for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
+        if this.get(node.templateTypes.get(i).id).hasGenericParts { return true; }
+    }
+    for unsigned long i = 0ul; i < node.paramTypes.getSize(); i++ {
+        if isTypeId(node.paramTypes.get(i).id) && this.get(node.paramTypes.get(i).id).hasGenericParts { return true; }
+    }
+    return false;
+}
+
+/**
+ * @param kind A kind without any data: a primitive, dyn, invalid, unresolved or import
+ * @return The type
+ */
+public f<TypeId> TypeStore.getSimple(TypeKind kind) {
+    return this.intern(TypeNode(kind));
+}
+
+public f<TypeId> TypeStore.getPtr(TypeId inner) {
+    TypeNode node = TypeNode(TypeKind::PTR);
+    node.inner = inner;
+    return this.intern(node);
+}
+
+public f<TypeId> TypeStore.getRef(TypeId inner, bool isRValueRef) {
+    TypeNode node = TypeNode(TypeKind::REF);
+    node.inner = inner;
+    node.flag = isRValueRef;
+    return this.intern(node);
+}
+
+// The size is an `unsigned long` here, legacy has an `unsigned int`
+public f<TypeId> TypeStore.getArray(TypeId inner, unsigned long size) {
+    TypeNode node = TypeNode(TypeKind::ARRAY);
+    node.inner = inner;
+    node.arraySize = size;
+    return this.intern(node);
+}
+
+/**
+ * @param kind FUNCTION or PROCEDURE
+ * @param paramTypes The return type, then the parameters. A procedure has an empty return type at index 0
+ * @param hasCaptures Whether the function is a lambda with captures
+ */
+public f<TypeId> TypeStore.getFunction(TypeKind kind, const Vector<QualType>& paramTypes, bool hasCaptures) {
+    assert kind == TypeKind::FUNCTION || kind == TypeKind::PROCEDURE;
+    TypeNode node = TypeNode(kind);
+    node.paramTypes = paramTypes;
+    node.flag = hasCaptures;
+    return this.intern(node);
+}
+
+/**
+ * @param kind STRUCT, INTERFACE, UNION or ENUM
+ * @param name Name of the type
+ * @param typeId The custom type id of the type
+ * @param templateTypes The template types, none for an enum
+ */
+public f<TypeId> TypeStore.getNominal(TypeKind kind, Symbol name, unsigned long typeId, const Vector<QualType>& templateTypes) {
+    assert isNominalKind(kind);
+    TypeNode node = TypeNode(kind);
+    node.name = name;
+    node.typeId = typeId;
+    node.templateTypes = templateTypes;
+    return this.intern(node);
+}
+
+/**
+ * @param kind GENERIC or ALIAS
+ * @param name Name of the generic type or the alias
+ */
+public f<TypeId> TypeStore.getNamed(TypeKind kind, Symbol name) {
+    assert kind == TypeKind::GENERIC || kind == TypeKind::ALIAS;
+    TypeNode node = TypeNode(kind);
+    node.name = name;
+    return this.intern(node);
+}
