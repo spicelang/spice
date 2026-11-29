@@ -1,0 +1,521 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+import "std/os/env";
+
+// Own imports
+import "@/diag/codes";
+import "@/driver/cli/cli-declaration";
+import "@/driver/cli/command-line";
+import "@/driver/options/host-queries";
+import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
+import "@/driver/options/test-environment";
+
+// Tests of the command line. They port the tests of Driver (src/driver.spice:1174-1763) that parse arguments: the arguments are the
+// ones of legacy, the host is the one of `TestEnvironment`, and the expectations were read from the legacy tests. The resolver
+// part of these tests is in `option-resolver-test`. A value that a flag does not accept is a fatal error in the compiler, so these
+// tests read it from `failure` of the declaration. The legacy binary was not run for the expectations of the new cases.
+
+/**
+ * One run of the command line: the declaration, the resolver and everything they fill. It is filled in place, because the callbacks
+ * of the parser refer to the declaration, so a run must not be moved.
+ */
+type CliRun struct {
+    TestEnvironment environment
+    CliDeclaration declaration
+    ResolvedOptions options
+    ResolvePlan plan
+    OptionFailure failure
+    int exitCode = 0
+    bool enriched = false
+}
+
+p CliRun.ctor() {
+    ITargetQueries* target = &this.environment;
+    this.declaration.init(target);
+    this.declaration.abortOnError = false;
+    this.declaration.raw.dryRun = true;
+}
+
+/**
+ * Parse the arguments and, for a command that compiles, resolve the options like the driver does
+ *
+ * @return Whether the arguments are valid and the options are resolved
+ */
+f<bool> CliRun.run(int argc, string[] argv) {
+    ITargetQueries* target = &this.environment;
+    IHostEnvironment* host = &this.environment;
+    OptionResolver resolver = OptionResolver(target, host);
+    this.exitCode = parseCommandLine(this.declaration, resolver, host, this.options, this.plan, argc, argv);
+    if this.exitCode != 0 || this.declaration.failure.failed {
+        return false;
+    }
+    if this.declaration.raw.shouldCompile {
+        this.enriched = resolver.enrich(this.declaration.raw, this.options, this.plan);
+        this.failure = resolver.failure;
+        return this.enriched;
+    }
+    return true;
+}
+
+/**
+ * Restore the environment variable of the Docker image to the value it had before a test changed it
+ */
+p restoreDockerized(const Result<string>& original) {
+    if original.isOk() {
+        assert setEnv(ENV_VAR_DOCKERIZED, original.unwrap());
+    } else {
+        assert setEnv(ENV_VAR_DOCKERIZED, "");
+    }
+}
+
+/**
+ * Expected output path of an executable without a target
+ */
+f<String> expectedOutputPath(const string path) {
+    FilePath outputPath = FilePath(path);
+    outputPath.replaceExtension(getOutputFileExtension(String(), OutputContainer::EXECUTABLE));
+    return String(outputPath.toGenericString());
+}
+
+#[test]
+f<bool> testBuildAndRunSubcommands() {
+    // Build: minimal
+    CliRun buildMinimal;
+    string[3] buildMinimalArgs = ["spice", "build", "main-file.spice"];
+    assert buildMinimal.run(3, buildMinimalArgs);
+    const RawOptions& rawMinimal = buildMinimal.declaration.raw;
+    assert rawMinimal.shouldCompile && !rawMinimal.shouldInstall && !rawMinimal.shouldUninstall && !rawMinimal.shouldExecute;
+    assert !buildMinimal.options.execute;
+    assert buildMinimal.options.mainSourceFile.toGenericString() == "main-file.spice";
+    assert buildMinimal.options.optLevel == OptLevel::O0;
+    assert buildMinimal.options.buildMode == BuildMode::DEBUG;
+    assert buildMinimal.options.outputContainer == OutputContainer::EXECUTABLE;
+    assert buildMinimal.options.backend == Backend::LLVM;
+    assert !buildMinimal.options.generateTestMain && !buildMinimal.options.testMode && !buildMinimal.options.noEntryFct;
+    assert !buildMinimal.options.lintOnly && !buildMinimal.options.keepFramePointers && !buildMinimal.options.noRedZone;
+    assert buildMinimal.options.relocModel == RelocModel::PIE;
+    assert buildMinimal.options.codeModel == CodeModel::DEFAULT;
+    assert !buildMinimal.options.stripSymbols;
+    assert !buildMinimal.options.instrumentation.emitsDebugInfo();
+    // The executable lands in the current dir and is named like the source file, with the extension of the target
+    assert buildMinimal.options.outputDir.toGenericString() == "./";
+    assert buildMinimal.options.outputPath.toGenericString() == expectedOutputPath("./main-file");
+
+    // Build: complex
+    CliRun buildComplex;
+    string[14] buildComplexArgs = ["spice", "b", "-d", "-ir", "-g", "-Os", "-m", "release", "-lto", "--sanitizer", "address", "--output-container", "exec", "main-file.spice"];
+    assert buildComplex.run(14, buildComplexArgs);
+    assert buildComplex.declaration.raw.shouldCompile && !buildComplex.declaration.raw.shouldExecute;
+    assert buildComplex.options.optLevel == OptLevel::Os;
+    assert buildComplex.options.buildMode == BuildMode::RELEASE;
+    assert buildComplex.options.instrumentation.debugInfoLevel == DebugInfoLevel::FULL;
+    assert buildComplex.options.instrumentation.sanitizer == Sanitizer::ADDRESS;
+    assert buildComplex.options.useLTO && buildComplex.options.printDebugOutput && buildComplex.options.dump.dumpIR;
+    assert buildComplex.options.namesForIRValues; // implicitly due to the IR dump
+    assert buildComplex.options.useLifetimeMarkers; // implicitly due to the address sanitizer
+
+    // Build: options with values
+    CliRun buildValues;
+    string[18] buildValuesArgs = ["spice", "build", "--strip-symbols", "--keep-frame-pointers", "--no-red-zone", "--no-entry", "--static", "--backend", "llvm", "-b", "key=value", "--build-var", "flag", "-j", "8", "--output-container", "lib", "main-file.spice"];
+    assert buildValues.run(18, buildValuesArgs);
+    assert buildValues.options.stripSymbols && buildValues.options.keepFramePointers && buildValues.options.noRedZone;
+    assert buildValues.options.noEntryFct && buildValues.options.staticLinking;
+    assert buildValues.options.compileJobCount == 8u;
+    assert buildValues.options.outputContainer == OutputContainer::STATIC_LIBRARY;
+    assert buildValues.options.buildVars.get(String("key")) == "value";
+    assert buildValues.options.buildVars.get(String("flag")) == "true";
+    assert buildValues.options.buildVars.get(String("spice.backend")) == "llvm";
+
+    // Build: the main function of the tests
+    CliRun testMain;
+    string[4] testMainArgs = ["spice", "build", "--test-main", "main-file.spice"];
+    assert testMain.run(4, testMainArgs);
+    assert testMain.options.generateTestMain && testMain.options.noEntryFct;
+    assert testMain.options.buildMode == BuildMode::DEBUG;
+
+    // Run: minimal
+    CliRun runMinimal;
+    string[3] runMinimalArgs = ["spice", "run", "main-file.spice"];
+    assert runMinimal.run(3, runMinimalArgs);
+    assert runMinimal.declaration.raw.shouldCompile && runMinimal.declaration.raw.shouldExecute;
+    assert runMinimal.options.execute;
+    assert String(runMinimal.options.outputDir.toGenericString()).contains("spice/output/");
+
+    // Run: complex
+    CliRun runComplex;
+    string[7] runComplexArgs = ["spice", "r", "-O2", "-j", "8", "-ast", "main-file.spice"];
+    assert runComplex.run(7, runComplexArgs);
+    assert runComplex.options.optLevel == OptLevel::O2;
+    assert runComplex.options.compileJobCount == 8u;
+    assert runComplex.options.dump.dumpAST;
+    return true;
+}
+
+#[test]
+f<bool> testTestLintInstallSubcommands() {
+    // The guard of install and uninstall reads the real environment, which has the variable in the Docker image
+    const Result<string> originalDockerized = getEnv(ENV_VAR_DOCKERIZED);
+    assert setEnv(ENV_VAR_DOCKERIZED, "false");
+    CliRun testMinimal;
+    string[3] testMinimalArgs = ["spice", "test", "main-file.spice"];
+    assert testMinimal.run(3, testMinimalArgs);
+    assert testMinimal.declaration.raw.shouldCompile && testMinimal.declaration.raw.shouldExecute;
+    assert testMinimal.options.buildMode == BuildMode::TEST;
+    assert testMinimal.options.generateTestMain && testMinimal.options.noEntryFct;
+
+    CliRun testComplex;
+    string[8] testComplexArgs = ["spice", "t", "-s", "--sanitizer", "thread", "--disable-verifier", "-q", "main-file.spice"];
+    assert testComplex.run(8, testComplexArgs);
+    assert testComplex.options.dump.dumpAssembly && testComplex.options.quiet && testComplex.options.disableVerifier;
+    assert testComplex.options.instrumentation.sanitizer == Sanitizer::THREAD;
+
+    CliRun lintMinimal;
+    string[3] lintMinimalArgs = ["spice", "lint", "main-file.spice"];
+    assert lintMinimal.run(3, lintMinimalArgs);
+    assert lintMinimal.declaration.raw.shouldCompile && lintMinimal.options.lintOnly;
+
+    CliRun lintComplex;
+    string[10] lintComplexArgs = ["spice", "l", "-d", "-ast", "--freestanding", "-b", "key=value", "-m", "release", "main-file.spice"];
+    assert lintComplex.run(10, lintComplexArgs);
+    assert lintComplex.options.printDebugOutput && lintComplex.options.dump.dumpAST && lintComplex.options.freestanding;
+    assert lintComplex.options.buildMode == BuildMode::RELEASE;
+    assert lintComplex.options.buildVars.get(String("key")) == "value";
+
+    // The lint subcommand has no code generation options
+    CliRun lintOptLevel;
+    string[4] lintOptLevelArgs = ["spice", "lint", "-O3", "main-file.spice"];
+    assert !lintOptLevel.run(4, lintOptLevelArgs);
+    assert lintOptLevel.exitCode != 0;
+
+    CliRun install;
+    string[3] installArgs = ["spice", "install", "main-file.spice"];
+    assert install.run(3, installArgs);
+    assert install.declaration.raw.shouldInstall;
+    assert String(install.options.outputPath.toGenericString()).startsWith("/usr/local/bin");
+
+    CliRun uninstall;
+    string[3] uninstallArgs = ["spice", "uninstall", "main-file.spice"];
+    assert uninstall.run(3, uninstallArgs);
+    assert uninstall.declaration.raw.shouldUninstall;
+    assert !uninstall.declaration.raw.shouldCompile && !uninstall.declaration.raw.shouldInstall && !uninstall.declaration.raw.shouldExecute;
+    restoreDockerized(originalDockerized);
+    return true;
+}
+
+#[test]
+f<bool> testInstrumentation() {
+    // The debug info level: names, the bare flag, '=' syntax, case, boolean values
+    const string[4] levelArgs = ["-g", "--debug-info", "--debug-info=full", "--debug-info=FULL"];
+    for unsigned int i = 0u; i < len(levelArgs); i++ {
+        CliRun full;
+        string[4] args = ["spice", "build", levelArgs[i], "main-file.spice"];
+        assert full.run(4, args);
+        assert full.options.instrumentation.debugInfoLevel == DebugInfoLevel::FULL;
+        assert full.options.mainSourceFile.toGenericString() == "main-file.spice";
+    }
+    CliRun lineOnly;
+    string[4] lineOnlyArgs = ["spice", "build", "--debug-info=line-only", "main-file.spice"];
+    assert lineOnly.run(4, lineOnlyArgs);
+    assert lineOnly.options.instrumentation.debugInfoLevel == DebugInfoLevel::LINE_ONLY;
+    CliRun none;
+    string[4] noneArgs = ["spice", "build", "--debug-info=none", "main-file.spice"];
+    assert none.run(4, noneArgs);
+    assert none.options.instrumentation.debugInfoLevel == DebugInfoLevel::NONE;
+    CliRun yes;
+    string[4] yesArgs = ["spice", "build", "--debug-info=true", "main-file.spice"];
+    assert yes.run(4, yesArgs);
+    assert yes.options.instrumentation.debugInfoLevel == DebugInfoLevel::FULL;
+    CliRun no;
+    string[4] noArgs = ["spice", "build", "--debug-info=false", "main-file.spice"];
+    assert no.run(4, noArgs);
+    assert no.options.instrumentation.debugInfoLevel == DebugInfoLevel::NONE;
+
+    // The last one wins
+    CliRun lastWins;
+    string[5] lastWinsArgs = ["spice", "build", "--debug-info=none", "-g", "main-file.spice"];
+    assert lastWins.run(5, lastWinsArgs);
+    assert lastWins.options.instrumentation.debugInfoLevel == DebugInfoLevel::FULL;
+    CliRun lastWins2;
+    string[5] lastWins2Args = ["spice", "build", "-g", "--debug-info=line-only", "main-file.spice"];
+    assert lastWins2.run(5, lastWins2Args);
+    assert lastWins2.options.instrumentation.debugInfoLevel == DebugInfoLevel::LINE_ONLY;
+
+    // Coverage needs line info, but keeps an explicit level
+    CliRun coverage;
+    string[4] coverageArgs = ["spice", "build", "--coverage", "main-file.spice"];
+    assert coverage.run(4, coverageArgs);
+    assert coverage.options.instrumentation.debugInfoLevel == DebugInfoLevel::LINE_ONLY;
+    CliRun coverageFull;
+    string[5] coverageFullArgs = ["spice", "build", "--coverage", "--debug-info=full", "main-file.spice"];
+    assert coverageFull.run(5, coverageFullArgs);
+    assert coverageFull.options.instrumentation.emitsFullDebugInfo();
+    CliRun coverageNone;
+    string[5] coverageNoneArgs = ["spice", "build", "--coverage", "--debug-info=none", "main-file.spice"];
+    assert !coverageNone.run(5, coverageNoneArgs);
+    assert coverageNone.failure.message == "Code coverage instrumentation requires debug line info";
+
+    // Sanitizers
+    CliRun typeSanitizer;
+    string[5] typeSanitizerArgs = ["spice", "build", "--sanitizer", "type", "main-file.spice"];
+    assert typeSanitizer.run(5, typeSanitizerArgs);
+    assert typeSanitizer.options.useTBAAMetadata;
+    return true;
+}
+
+#[test]
+f<bool> testBuildVarsAndTarget() {
+    CliRun inferred;
+    string[3] inferredArgs = ["spice", "build", "main-file.spice"];
+    assert inferred.run(3, inferredArgs);
+    assert inferred.options.buildVars.get(String("spice.is_debug")) == "true";
+    assert inferred.options.buildVars.get(String("spice.is_native_target")) == "true";
+    assert inferred.options.buildVars.get(String("spice.target_triple")) == "x86_64-unknown-linux-gnu";
+
+    // A build var of the user is overwritten by the inferred one
+    CliRun overwritten;
+    string[7] overwrittenArgs = ["spice", "build", "-b", "spice.is_debug=maybe", "-b", "a=b", "main-file.spice"];
+    assert overwritten.run(7, overwrittenArgs);
+    assert overwritten.options.buildVars.get(String("spice.is_debug")) == "true";
+    assert overwritten.options.buildVars.get(String("a")) == "b";
+
+    // Targets: the triple, its parts, and the short option
+    CliRun triple;
+    string[5] tripleArgs = ["spice", "build", "--target", "aarch64-unknown-linux-gnu", "main-file.spice"];
+    assert triple.run(5, tripleArgs);
+    assert triple.options.targetArch == "aarch64" && triple.options.targetOs == "linux";
+    assert triple.options.buildVars.get(String("spice.target_triple")) == "aarch64-unknown-linux-gnu";
+    CliRun shortTriple;
+    string[5] shortTripleArgs = ["spice", "build", "-t", "aarch64-unknown-linux-gnu", "main-file.spice"];
+    assert shortTriple.run(5, shortTripleArgs);
+    assert shortTriple.options.targetArch == "aarch64";
+    CliRun parts;
+    string[9] partsArgs = ["spice", "build", "--target-arch", "aarch64", "--target-vendor", "apple", "--target-os", "darwin", "main-file.spice"];
+    assert parts.run(9, partsArgs);
+    assert String(parts.options.targetTriple.value) == "aarch64-apple-darwin";
+    return true;
+}
+
+#[test]
+f<bool> testFormatSubcommand() {
+    CliRun format;
+    string[3] formatArgs = ["spice", "format", "main-file.spice"];
+    assert format.run(3, formatArgs);
+    assert format.declaration.raw.shouldFormat && !format.declaration.raw.shouldCompile;
+    assert format.declaration.formatOptions.path.toGenericString() == "main-file.spice";
+    assert !format.declaration.formatOptions.check && !format.declaration.formatOptions.toStdout;
+
+    // A lone '-' is a value, not an option
+    CliRun stdin;
+    string[5] stdinArgs = ["spice", "fmt", "--check", "--stdout", "-"];
+    assert stdin.run(5, stdinArgs);
+    assert stdin.declaration.formatOptions.check && stdin.declaration.formatOptions.toStdout;
+    assert stdin.declaration.formatOptions.path.toGenericString() == "-";
+    return true;
+}
+
+#[test]
+f<bool> testRejectedArguments() {
+    // The source file has to exist for uninstall. For the compile path, the missing file is reported by the pipeline
+    CliRun missingFile;
+    string[3] missingFileArgs = ["spice", "uninstall", "does-not-exist.spice"];
+    assert !missingFile.run(3, missingFileArgs);
+    assert missingFile.exitCode != 0;
+
+    // The source file is required
+    CliRun noFile;
+    string[2] noFileArgs = ["spice", "build"];
+    assert !noFile.run(2, noFileArgs);
+    assert noFile.exitCode != 0;
+
+    // Unknown arguments are rejected. Nothing is compiled then
+    CliRun unknownOption;
+    string[4] unknownOptionArgs = ["spice", "build", "--unknown-option", "x.spice"];
+    assert !unknownOption.run(4, unknownOptionArgs);
+    assert unknownOption.exitCode != 0 && !unknownOption.declaration.raw.shouldCompile;
+    return true;
+}
+
+#[test]
+f<bool> testEqualsSyntaxOptionValues() {
+    // Option values can also be attached with '='
+    CliRun equalsSyntax;
+    string[7] equalsSyntaxArgs = ["spice", "build", "--sanitizer=address", "--output-container=exec", "--backend=llvm", "-q", "main-file.spice"];
+    assert equalsSyntax.run(7, equalsSyntaxArgs);
+    assert equalsSyntax.options.instrumentation.sanitizer == Sanitizer::ADDRESS;
+    assert equalsSyntax.options.outputContainer == OutputContainer::EXECUTABLE;
+    assert equalsSyntax.options.backend == Backend::LLVM;
+    assert equalsSyntax.options.buildVars.get(String("spice.backend")) == "llvm";
+    assert equalsSyntax.options.quiet;
+    assert equalsSyntax.options.useLifetimeMarkers; // implicitly due to the enabled address sanitizer
+
+    // Enum values are case-insensitive
+    CliRun upperCase;
+    string[6] upperCaseArgs = ["spice", "build", "--build-mode=RELEASE", "--sanitizer=Thread", "--output-container=OBJ", "main-file.spice"];
+    assert upperCase.run(6, upperCaseArgs);
+    assert upperCase.options.buildMode == BuildMode::RELEASE;
+    assert upperCase.options.instrumentation.sanitizer == Sanitizer::THREAD;
+    assert upperCase.options.outputContainer == OutputContainer::OBJECT_FILE;
+
+    // The debug info level without a value does not swallow the source file
+    CliRun debugInfoWithoutValue;
+    string[4] debugInfoWithoutValueArgs = ["spice", "build", "--debug-info", "main-file.spice"];
+    assert debugInfoWithoutValue.run(4, debugInfoWithoutValueArgs);
+    assert debugInfoWithoutValue.options.instrumentation.debugInfoLevel == DebugInfoLevel::FULL;
+    assert debugInfoWithoutValue.options.mainSourceFile.toGenericString() == "main-file.spice";
+    return true;
+}
+
+#[test]
+f<bool> testDumpStats() {
+    CliRun none;
+    string[3] noneArgs = ["spice", "build", "main-file.spice"];
+    assert none.run(3, noneArgs);
+    assert none.options.dump.statsFile.isEmpty();
+
+    CliRun build;
+    string[5] buildArgs = ["spice", "build", "--dump-stats", "stats.json", "main-file.spice"];
+    assert build.run(5, buildArgs);
+    assert build.options.dump.statsFile.toGenericString() == "stats.json";
+
+    CliRun run;
+    string[4] runArgs = ["spice", "run", "--dump-stats=out/stats.json", "main-file.spice"];
+    assert run.run(4, runArgs);
+    assert run.options.dump.statsFile.toGenericString() == "out/stats.json";
+    return true;
+}
+
+#[test]
+f<bool> testInvalidFlagValues() {
+    // Each of these is a fatal error of the compiler. The text is the one of the lowercased value
+    CliRun buildMode;
+    string[4] buildModeArgs = ["spice", "build", "--build-mode=Fast", "main-file.spice"];
+    assert !buildMode.run(4, buildModeArgs);
+    assert buildMode.declaration.failure.code == CliErrorType::INVALID_BUILD_MODE;
+    assert buildMode.declaration.failure.message == "fast";
+
+    CliRun container;
+    string[4] containerArgs = ["spice", "build", "--output-container=zip", "main-file.spice"];
+    assert !container.run(4, containerArgs);
+    assert container.declaration.failure.code == CliErrorType::INVALID_OUTPUT_CONTAINER;
+
+    CliRun relocModel;
+    string[4] relocModelArgs = ["spice", "build", "--relocation-model=abs", "main-file.spice"];
+    assert !relocModel.run(4, relocModelArgs);
+    assert relocModel.declaration.failure.code == CliErrorType::INVALID_RELOCATION_MODEL;
+
+    CliRun codeModel;
+    string[4] codeModelArgs = ["spice", "build", "--code-model=huge", "main-file.spice"];
+    assert !codeModel.run(4, codeModelArgs);
+    assert codeModel.declaration.failure.code == CliErrorType::INVALID_CODE_MODEL;
+
+    CliRun backend;
+    string[4] backendArgs = ["spice", "build", "--backend=gcc", "main-file.spice"];
+    assert !backend.run(4, backendArgs);
+    assert backend.declaration.failure.code == CliErrorType::INVALID_BACKEND;
+
+    CliRun sanitizer;
+    string[4] sanitizerArgs = ["spice", "build", "--sanitizer=leak", "main-file.spice"];
+    assert !sanitizer.run(4, sanitizerArgs);
+    assert sanitizer.declaration.failure.code == CliErrorType::INVALID_SANITIZER;
+
+    CliRun debugInfo;
+    string[4] debugInfoArgs = ["spice", "build", "--debug-info=some", "main-file.spice"];
+    assert !debugInfo.run(4, debugInfoArgs);
+    assert debugInfo.declaration.failure.code == CliErrorType::INVALID_DEBUG_INFO_LEVEL;
+
+    // The TPDE backend needs a build of the compiler with it
+    CliRun tpde;
+    string[4] tpdeArgs = ["spice", "build", "--backend=TPDE", "main-file.spice"];
+    assert !tpde.run(4, tpdeArgs);
+    assert tpde.declaration.failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET;
+    assert tpde.declaration.failure.message == "The TPDE backend is not available in this build. Rebuild the compiler with TPDE_FLAGS set.";
+    return true;
+}
+
+#[test]
+f<bool> testCpuFeatures() {
+    CliRun features;
+    string[7] featuresArgs = ["spice", "build", "--cpu-features", "+avx2,-sse4.1", "--cpu-features", "+bmi", "main-file.spice"];
+    assert features.run(7, featuresArgs);
+    assert features.options.cpuFeatures == "+avx2,-sse4.1,+bmi"; // Repeated options are joined, the later wins in LLVM
+
+    CliRun noPrefix;
+    string[5] noPrefixArgs = ["spice", "build", "--cpu-features", "avx2", "main-file.spice"];
+    assert !noPrefix.run(5, noPrefixArgs);
+    assert noPrefix.declaration.failure.code == CliErrorType::INVALID_CPU_FEATURE;
+    assert noPrefix.declaration.failure.message == "'avx2'. Prefix the feature with + to enable or - to disable it";
+
+    CliRun empty;
+    string[5] emptyArgs = ["spice", "build", "--cpu-features", "", "main-file.spice"];
+    assert !empty.run(5, emptyArgs);
+    assert empty.declaration.failure.message == "''. Prefix the feature with + to enable or - to disable it";
+    return true;
+}
+
+#[test]
+f<bool> testAliasesAndMultipleBuildVars() {
+    // The aliases of the target flag, the short forms of the flags and one occurrence of -b with several values
+    CliRun aliases;
+    string[10] aliasesArgs = ["spice", "build", "--target-triple", "aarch64-unknown-linux-gnu", "-llvm", "-debug", "-ir", "-o", "out/prog", "main-file.spice"];
+    assert aliases.run(10, aliasesArgs);
+    assert aliases.options.targetArch == "aarch64";
+    assert aliases.options.llvmArgs == "-debug";
+    assert aliases.options.dump.dumpIR;
+    assert aliases.options.outputPath.toGenericString() == expectedOutputPath("out/prog");
+
+    const string[6] optLevelFlags = ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"];
+    const OptLevel[6] optLevels = [OptLevel::O0, OptLevel::O1, OptLevel::O2, OptLevel::O3, OptLevel::Os, OptLevel::Oz];
+    for unsigned int i = 0u; i < 6u; i++ {
+        CliRun optLevel;
+        string[4] args = ["spice", "build", optLevelFlags[i], "main-file.spice"];
+        assert optLevel.run(4, args);
+        assert optLevel.options.optLevel == optLevels[i];
+    }
+
+    CliRun buildVars;
+    string[7] buildVarsArgs = ["spice", "build", "-b", "a=b", "c=d", "e", "main-file.spice"];
+    assert buildVars.run(7, buildVarsArgs);
+    assert buildVars.options.buildVars.get(String("a")) == "b";
+    assert buildVars.options.buildVars.get(String("c")) == "d";
+    assert buildVars.options.buildVars.get(String("e")) == "true";
+    assert buildVars.options.mainSourceFile.toGenericString() == "main-file.spice";
+    return true;
+}
+
+#[test]
+f<bool> testInstallIsNotSupportedWhenDockerized() {
+    // The environment variable of the Docker image blocks install and uninstall, but not build
+    const Result<string> originalDockerized = getEnv(ENV_VAR_DOCKERIZED);
+    assert setEnv(ENV_VAR_DOCKERIZED, "true");
+    CliRun install;
+    string[3] installArgs = ["spice", "install", "main-file.spice"];
+    assert !install.run(3, installArgs);
+    assert install.declaration.failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_WHEN_DOCKERIZED;
+    assert install.declaration.failure.message == "This feature is not supported in a containerized environment. Please use the standalone version of Spice.";
+    CliRun uninstall;
+    string[3] uninstallArgs = ["spice", "uninstall", "main-file.spice"];
+    assert !uninstall.run(3, uninstallArgs);
+    assert uninstall.declaration.failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_WHEN_DOCKERIZED;
+    CliRun build;
+    string[3] buildArgs = ["spice", "build", "main-file.spice"];
+    assert build.run(3, buildArgs);
+    assert setEnv(ENV_VAR_DOCKERIZED, "false");
+    CliRun hosted;
+    assert hosted.run(3, installArgs);
+    restoreDockerized(originalDockerized);
+    return true;
+}
+
+#[test]
+f<bool> testVersionInfo() {
+    const String version = buildVersionInfo();
+    assert version.startsWith("Spice version: ");
+    assert version.contains("\nGit hash:      ");
+    assert version.contains("\nLLVM version:  ");
+    assert version.contains("\nbuilt by:      ");
+    assert version.contains("\n\n(c) Marc Auberer 2021-");
+    return true;
+}

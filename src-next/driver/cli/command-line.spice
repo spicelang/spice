@@ -1,0 +1,46 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/driver/cli/cli-declaration";
+import "@/driver/options/host-queries";
+import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
+
+/**
+ * Parse the command line and prepare the options like the end of `Driver.parse` of legacy does: after the parser accepted the
+ * arguments, the main source file has to exist, and the paths are derived (`finalizeOptions`). The driver applies the plan, handles
+ * the `format` command, and calls `OptionResolver.enrich` for the commands that compile (`raw.shouldCompile`).
+ *
+ * @param declaration Declaration of the command line, which the arguments are parsed with
+ * @param resolver Option resolver
+ * @param host Host environment, for the check of the main source file
+ * @param options Options, as they are after `finalizeOptions`
+ * @param plan What the driver has to do for the options
+ * @param argc Argument count
+ * @param argv Argument vector
+ * @return Exit code: 0, or not 0 if the parser or the check of the main source file failed. The reason is printed.
+ */
+// legacy: driver.spice:311-328 (Driver.parse)
+public f<int> parseCommandLine(CliDeclaration& declaration, OptionResolver& resolver, IHostEnvironment* host, ResolvedOptions& options, ResolvePlan& plan, int argc, string[] argv) {
+    const int exitCode = declaration.parse(argc, argv);
+    if exitCode != 0 {
+        return exitCode;
+    }
+
+    // The main source file has to exist. In --test-mode, a missing file is reported by the pipeline instead, so the compile path
+    // skips the check here. So do the unit tests (dry run), which parse made-up file names.
+    const RawOptions& raw = declaration.raw;
+    const bool checkCompileSourceFile = (raw.shouldCompile || raw.shouldInstall) && !raw.dryRun && !raw.options.testMode;
+    if (checkCompileSourceFile || raw.shouldUninstall) && !host.fileExists(raw.options.mainSourceFile) {
+        printf("<main-source-file>: File does not exist: %s\n", raw.options.mainSourceFile.toString());
+        printf("Run with --help for more information.\n");
+        return 1;
+    }
+
+    options = raw.options;
+    resolver.finalizeOptions(raw, options, plan);
+    return 0;
+}

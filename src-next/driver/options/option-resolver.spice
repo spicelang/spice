@@ -4,8 +4,6 @@
 import "std/data/vector";
 import "std/io/filepath";
 import "std/os/os";
-import "std/text/analysis";
-import "std/text/format";
 import "std/type/type-conversion";
 
 // Own imports

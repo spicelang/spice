@@ -1,0 +1,555 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/optional";
+import "std/data/vector";
+import "std/io/cli-option";
+import "std/io/cli-parser";
+import "std/io/cli-subcommand";
+import "std/io/filepath";
+import "std/os/env";
+import "std/text/format";
+import "std/text/stringstream";
+import "std/text/string-ext";
+import "std/time/time";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/diag/codes";
+import "@/driver/options/host-queries";
+import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// legacy: driver.spice:262-306, 700-1157 (Driver.ctor, the add*Subcommand and add*Options methods, setDebugInfoLevel,
+// ensureNotDockerized). The declaration of the subcommands and flags with `std/io/cli-parser`. The names, aliases, texts and the
+// order of the registration are the ones of legacy, because the help output has to be identical. That includes texts that look like
+// typos ('-v key=value' for the alias '-b', the stray ')' after 'dylib', the em dash of '--backend') and the double registration of
+// '--debug-info' as option and as flag. They are fixed together with the cutover, not before.
+
+// Terminates the process, which flushes the console output. A value that a flag does not accept is fatal right when the parser reads it,
+// like in legacy, so this is a deliberate exit outside of main (a test turns it off with `abortOnError`)
+ext p exit(int /*status*/);
+
+/**
+ * Environment variable, that is set in the Docker image of Spice
+ */
+public const string ENV_VAR_DOCKERIZED = "SPICE_DOCKERIZED";
+
+/**
+ * Options of the format subcommand
+ */
+public type FormatOptions struct {
+    public FilePath path // Source file or directory to format. '-' reads the source code from stdin
+    public bool check = false // Only report the files, that are not formatted, instead of formatting them
+    public bool toStdout = false // Print the formatted code instead of writing it back to the file
+}
+
+/**
+ * Generate the version info string for the Spice driver
+ *
+ * @return Version info string
+ */
+// legacy: util/common-util.spice:30-44 (buildVersionInfo)
+public f<String> buildVersionInfo() {
+    const string version = __get_build_var<string>("SPICE_VERSION", "dev");
+    const string targetOs = __get_build_var<string>("SPICE_TARGET_OS", "dev");
+    const string targetArch = __get_build_var<string>("SPICE_TARGET_ARCH", "dev");
+    const string gitHash = __get_build_var<string>("SPICE_GIT_HASH", "dev");
+    const string builtBy = __get_build_var<string>("SPICE_BUILT_BY", "dev");
+
+    StringStream versionString;
+    versionString << "Spice version: " << version << " " << targetOs << "/" << targetArch << endl();
+    versionString << "Git hash:      " << gitHash << endl();
+    versionString << "LLVM version:  " << llvm::getVersionString() << endl();
+    versionString << "built by:      " << builtBy << endl() << endl();
+    versionString << "(c) Marc Auberer 2021-" << toString(getCurrentYear());
+    return versionString.str();
+}
+
+/**
+ * The command line of the compiler: the declaration of all subcommands and flags, and the options and requests that they fill. The
+ * callbacks of the parser refer to this object, so it must not be moved after the construction.
+ *
+ * A value that a flag does not accept is a fatal error in legacy: it is printed as `[Error|CLI] <prefix>: <message>` and the process
+ * exits with 1, while the arguments are still parsed. `abortOnError` keeps that. A test turns it off to read the error from `failure`.
+ */
+public type CliDeclaration struct {
+    public RawOptions raw
+    public FormatOptions formatOptions
+    public bool abortOnError = true
+    public OptionFailure failure
+    ITargetQueries* target = nil<ITargetQueries*>
+    CliParser parser
+}
+
+public p CliDeclaration.ctor() {}
+
+/**
+ * Declare the subcommands and flags. This is not done in the constructor, because the declaration is filled in place: the
+ * callbacks refer to this object, so it must not be copied or moved after this call.
+ *
+ * @param target Queries of the host and of the compiler build, for the check of the TPDE backend
+ */
+// legacy: driver.spice:287-302 (Driver.ctor)
+public p CliDeclaration.init(ITargetQueries* target) {
+    this.target = target;
+    this.parser = CliParser("Spice", "Spice Programming Language");
+    this.parser.setFooter("(c) Marc Auberer 2021-" + toString(getCurrentYear()));
+
+    // Add version flag
+    this.parser.setVersion(buildVersionInfo());
+
+    // Create sub-commands
+    this.addBuildSubcommand();
+    this.addRunSubcommand();
+    this.addTestSubcommand();
+    this.addLintSubcommand();
+    this.addFormatSubcommand();
+    this.addInstallSubcommand();
+    this.addUninstallSubcommand();
+}
+
+/**
+ * Parse the arguments. Flags and subcommands fill `raw` and `formatOptions`.
+ *
+ * @param argc Argument count
+ * @param argv Argument vector
+ * @return Exit code. Not 0, if the parser rejected the arguments (the parser printed why)
+ */
+public f<int> CliDeclaration.parse(int argc, string[] argv) {
+    return this.parser.parse(argc, argv);
+}
+
+/**
+ * Report a value of a flag, that is not accepted
+ *
+ * @param code Error code
+ * @param message Text after the prefix
+ */
+// legacy: exception/cli-error.spice (raiseCliError)
+public p CliDeclaration.raiseError(CliErrorType code, const String& message) {
+    if !this.failure.failed {
+        this.failure.failed = true;
+        this.failure.code = code;
+        this.failure.message = message;
+    }
+    if this.abortOnError {
+        printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(code), message.getRaw());
+        exit(1);
+    }
+}
+
+/**
+ * Add build subcommand to cli interface
+ */
+// legacy: driver.spice:700-768
+p CliDeclaration.addBuildSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("build", "Builds your Spice program and emits an executable");
+    subCmd.addAlias("b");
+    subCmd.setCallback(p() {
+        this.raw.shouldCompile = true;
+    });
+
+    this.addCompileSubcommandOptions(subCmd);
+    this.addInstrumentationOptions(subCmd);
+
+    const p(const string&) outputContainerCallback = p(const string& outputContainer) {
+        const String inputString = toLower(String(outputContainer));
+        if !parseOutputContainer(inputString, this.raw.options.outputContainer) {
+            this.raiseError(CliErrorType::INVALID_OUTPUT_CONTAINER, inputString);
+        }
+    };
+
+    // --output-container
+    subCmd.addOption("--output-container", outputContainerCallback, "Format of the compilation output container: exec (default), obj, lib, dylib)");
+    // --target-triple
+    // A callback creates the triple, because a triple owns its message, which must not be a pointer into the arguments
+    const p(const string&) targetCallback = p(const string& target) {
+        this.raw.options.targetTriple = llvm::Triple(target);
+    };
+    CliOption<string>& targetOption = subCmd.addOption("--target", targetCallback, "Target triple for the emitted executable (for cross-compiling)");
+    targetOption.addAlias("--target-triple");
+    targetOption.addAlias("-t");
+    // --target-arch
+    subCmd.addOption("--target-arch", this.raw.options.targetArch, "Target arch for emitted executable (for cross-compiling)");
+    // --target-vendor
+    subCmd.addOption("--target-vendor", this.raw.options.targetVendor, "Target vendor for emitted executable (for cross-compiling)");
+    // --target-os
+    subCmd.addOption("--target-os", this.raw.options.targetOs, "Target os for emitted executable (for cross-compiling)");
+    // --output
+    CliOption<FilePath>& outputOption = subCmd.addOption("--output", this.raw.options.outputPath, "Set the output file path");
+    outputOption.addAlias("-o");
+    // --disable-verifier
+    subCmd.addFlag("--disable-verifier", this.raw.options.disableVerifier, "Disable LLVM module and function verification");
+    // --no-entry
+    subCmd.addFlag("--no-entry", this.raw.options.noEntryFct, "Do not generate main function");
+    // --test-main
+    // The test runner builds the test cases, which run their enclosed tests, in debug mode. So it needs the test main function
+    // without switching to the test build mode, like the test subcommand would do
+    const p(const bool&) testMainCallback = p(const bool& _v) {
+        this.raw.options.generateTestMain = true; // An alternative entry function is generated
+        this.raw.options.noEntryFct = true;       // To not have two main functions, disable normal main
+    };
+    subCmd.addFlag("--test-main", testMainCallback, "Generate a main function, that runs all enclosed tests, instead of the normal one. For internal use");
+    // --static
+    subCmd.addFlag("--static", this.raw.options.staticLinking, "Link statically");
+    // --linker-script
+    subCmd.addOption("--linker-script", this.raw.options.linkerScript, "Linker script, that controls the memory layout of the executable, e.g. for freestanding builds");
+    // --strip-symbols
+    subCmd.addFlag("--strip-symbols", this.raw.options.stripSymbols, "Strip the symbol table from the executable, making it smaller at the price of unreadable stack traces and, together with --debug-info, no debug info either");
+    // --dump-to-files
+    subCmd.addFlag("--dump-to-files", this.raw.options.dump.dumpToFiles, "Redirect dumps to files instead of printing");
+    // --abort-after-dump
+    subCmd.addFlag("--abort-after-dump", this.raw.options.dump.abortAfterDump, "Abort the compilation process after dumping the first requested resource");
+}
+
+/**
+ * Add run subcommand to cli interface
+ */
+// legacy: driver.spice:770-789
+p CliDeclaration.addRunSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("run", "Builds your Spice program and runs it immediately");
+    subCmd.addAlias("r");
+    subCmd.setCallback(p() {
+        this.raw.shouldCompile = true;
+        this.raw.shouldExecute = true;
+    });
+
+    this.addCompileSubcommandOptions(subCmd);
+    this.addInstrumentationOptions(subCmd);
+
+    // --disable-verifier
+    subCmd.addFlag("--disable-verifier", this.raw.options.disableVerifier, "Disable LLVM module and function verification");
+}
+
+/**
+ * Add test subcommand to cli interface
+ */
+// legacy: driver.spice:791-811
+p CliDeclaration.addTestSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("test", "Builds your Spice program and runs all enclosed tests");
+    subCmd.addAlias("t");
+    subCmd.setCallback(p() {
+        this.raw.shouldCompile = true;
+        this.raw.shouldExecute = true;
+        this.raw.options.buildMode = BuildMode::TEST;
+        this.raw.options.generateTestMain = true; // An alternative entry function is generated
+        this.raw.options.noEntryFct = true;       // To not have two main functions, disable normal main
+    });
+
+    this.addCompileSubcommandOptions(subCmd);
+    this.addInstrumentationOptions(subCmd);
+
+    // --disable-verifier
+    subCmd.addFlag("--disable-verifier", this.raw.options.disableVerifier, "Disable LLVM module and function verification");
+}
+
+/**
+ * Add lint subcommand to cli interface
+ */
+// legacy: driver.spice:813-827
+p CliDeclaration.addLintSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("lint", "Checks your Spice program for style and best-practice issues");
+    subCmd.addAlias("l");
+    subCmd.setCallback(p() {
+        this.raw.shouldCompile = true;
+        this.raw.options.lintOnly = true;
+    });
+
+    // Linting stops after the type checker, so the code generation options would have no effect
+    this.addFrontEndOptions(subCmd);
+}
+
+/**
+ * Add format subcommand to cli interface
+ */
+// legacy: driver.spice:829-846
+p CliDeclaration.addFormatSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("format", "Formats your Spice source files");
+    subCmd.addAlias("fmt");
+    subCmd.setCallback(p() {
+        this.raw.shouldFormat = true;
+    });
+
+    // --check
+    subCmd.addFlag("--check", this.formatOptions.check, "Do not write the files, but list the ones, that are not formatted, and fail if there are any");
+    // --stdout
+    subCmd.addFlag("--stdout", this.formatOptions.toStdout, "Print the formatted code instead of writing it back to the file");
+    // Source file or directory
+    subCmd.addOption("path", this.formatOptions.path, "Source file or directory to format. '-' reads the source code from stdin and prints the formatted code");
+}
+
+/**
+ * Add install subcommand to cli interface
+ */
+// legacy: driver.spice:848-862
+p CliDeclaration.addInstallSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("install", "Builds your Spice program and installs it to a directory in the PATH");
+    subCmd.addAlias("i");
+    subCmd.setCallback(p() {
+        this.raw.shouldCompile = true;
+        this.raw.shouldInstall = true;
+        this.ensureNotDockerized();
+    });
+
+    this.addCompileSubcommandOptions(subCmd);
+}
+
+/**
+ * Add uninstall subcommand to cli interface
+ */
+// legacy: driver.spice:864-878
+p CliDeclaration.addUninstallSubcommand() {
+    // Create sub-command itself
+    CliSubcommand& subCmd = this.parser.addSubcommand("uninstall", "Uninstalls a Spice program from the system");
+    subCmd.addAlias("u");
+    subCmd.setCallback(p() {
+        this.raw.shouldUninstall = true;
+        this.ensureNotDockerized();
+    });
+
+    // Source file
+    subCmd.addOption("main-source-file", this.raw.options.mainSourceFile, "Main source file");
+}
+
+/**
+ * Add the options of the subcommands, that compile the program. These are the front-end options, which are shared with
+ * the lint subcommand, and the options, that only affect the code generation
+ */
+// legacy: driver.spice:880-886
+p CliDeclaration.addCompileSubcommandOptions(CliSubcommand& subCmd) {
+    this.addFrontEndOptions(subCmd);
+    this.addCodeGenOptions(subCmd);
+}
+
+/**
+ * Add the options, that affect the front and middle end (parsing, symbol table building, type checking) or their output.
+ * These are useful for every subcommand, that analyzes the program, including the lint subcommand
+ */
+// legacy: driver.spice:888-956
+p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
+    const p(const string&) buildModeCallback = p(const string& buildMode) {
+        const String inputString = toLower(String(buildMode));
+        if !parseBuildMode(inputString, this.raw.options.buildMode) {
+            this.raiseError(CliErrorType::INVALID_BUILD_MODE, inputString);
+        }
+    };
+    const p(const string&) buildVarCallback = p(const string& buildVar) {
+        const String input = String(buildVar);
+
+        // Skip empty inputs
+        if input.isEmpty() {
+            return;
+        }
+
+        // Parse structure: "key=value". If no value given, save "true" as value.
+        const long splitPos = input.find('=');
+        if splitPos != -1 {
+            const String key = input.getSubstring(0, splitPos);
+            const String value = input.getSubstring(splitPos + 1);
+            this.raw.options.setBuildVar(key, value);
+        } else {
+            this.raw.options.setBuildVar(input, String("true"));
+        }
+    };
+
+    // --build-mode
+    CliOption<string>& buildModeOption = subCmd.addOption("--build-mode", buildModeCallback, "Build mode: debug (default), release, test");
+    buildModeOption.addAlias("-m");
+    // --build-var
+    CliOption<string>& buildVarOption = subCmd.addOption("--build-var", buildVarCallback, "Add build variable to parametrize the compiled program (e.g. -v key=value)");
+    buildVarOption.addAlias("-b");
+    buildVarOption.allowMultipleValues();
+    // --freestanding
+    subCmd.addFlag("--freestanding", this.raw.options.freestanding, "Compile for an environment without hosted libc, crt0 and OS, e.g. a kernel or firmware. Implied by a target without OS");
+
+    // --debug-output
+    CliOption<bool>& debugOutputFlag = subCmd.addFlag("--debug-output", this.raw.options.printDebugOutput, "Enable debug output");
+    debugOutputFlag.addAlias("-d");
+    // --quiet
+    CliOption<bool>& quietFlag = subCmd.addFlag("--quiet", this.raw.options.quiet, "Do not show the compile progress");
+    quietFlag.addAlias("-q");
+    // --dump-ast
+    CliOption<bool>& dumpAstFlag = subCmd.addFlag("--dump-ast", this.raw.options.dump.dumpAST, "Dump AST as serialized string and SVG image");
+    dumpAstFlag.addAlias("-ast");
+    // --dump-symtab
+    subCmd.addFlag("--dump-symtab", this.raw.options.dump.dumpSymbolTable, "Dump serialized symbol tables");
+    // --dump-types
+    subCmd.addFlag("--dump-types", this.raw.options.dump.dumpTypes, "Dump all used types");
+    // --dump-cache-stats
+    subCmd.addFlag("--dump-cache-stats", this.raw.options.dump.dumpCacheStats, "Dump stats for compiler-internal lookup caches");
+    // --dump-dependency-graph
+    subCmd.addFlag("--dump-dependency-graph", this.raw.options.dump.dumpDependencyGraph, "Dump compile unit dependency graph");
+    // --dump-stats
+    subCmd.addOption("--dump-stats", this.raw.options.dump.statsFile, "Write compile statistics (stage times, peak memory usage, counters) as JSON to the given file");
+
+    // Source file. The parser requires positional options, and the existence of the file is checked after parsing
+    subCmd.addOption("main-source-file", this.raw.options.mainSourceFile, "Main source file");
+}
+
+/**
+ * Add the options, that only affect the back end, i.e. the code generation, optimization and the emitted output
+ */
+// legacy: driver.spice:958-1078
+p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
+    // --llvm-args
+    CliOption<String>& llvmArgsOption = subCmd.addOption("--llvm-args", this.raw.options.llvmArgs, "Additional arguments for LLVM");
+    llvmArgsOption.addAlias("-llvm");
+    // --jobs
+    CliOption<int>& jobsOption = subCmd.addOption("--jobs", this.raw.options.compileJobCount, "Number of source files to compile in parallel in the back end (0 = auto)");
+    jobsOption.addAlias("-j");
+    // --use-lifetime-markers
+    subCmd.addFlag("--use-lifetime-markers", this.raw.options.useLifetimeMarkers, "Generate lifetime markers to enhance optimizations");
+    // --use-tbaa-metadata
+    subCmd.addFlag("--use-tbaa-metadata", this.raw.options.useTBAAMetadata, "Generate metadata for type-based alias analysis to enhance optimizations");
+    // --keep-frame-pointers
+    subCmd.addFlag("--keep-frame-pointers", this.raw.options.keepFramePointers, "Set up a frame pointer in every function, so external profilers and debuggers can walk the stack (costs a register and a bit of performance)");
+    // --no-red-zone
+    subCmd.addFlag("--no-red-zone", this.raw.options.noRedZone, "Do not use the red zone below the stack pointer (x86_64). Required for code that runs in kernel mode, where interrupts push onto the current stack");
+    // --relocation-model
+    const p(const string&) relocModelCallback = p(const string& relocModel) {
+        const String inputString = toLower(String(relocModel));
+        if !parseRelocModel(inputString, this.raw.options.relocModel) {
+            this.raiseError(CliErrorType::INVALID_RELOCATION_MODEL, inputString);
+        }
+    };
+    subCmd.addOption("--relocation-model", relocModelCallback, "Relocation model: default (pie, pic for shared libraries, static in freestanding mode except for TPDE, Windows and Darwin), static, pic, pie");
+    // --code-model
+    const p(const string&) codeModelCallback = p(const string& codeModel) {
+        const String inputString = toLower(String(codeModel));
+        if !parseCodeModel(inputString, this.raw.options.codeModel) {
+            this.raiseError(CliErrorType::INVALID_CODE_MODEL, inputString);
+        }
+    };
+    subCmd.addOption("--code-model", codeModelCallback, "Code model, i.e. how far code and data may be apart: default (small), tiny, small, kernel, medium, large");
+    // --native-features
+    subCmd.addFlag("--native-features", this.raw.options.useNativeFeatures, "Tune the output for the CPU of the compiling machine and use all of its features. The output might not run on other machines of the same architecture");
+    // --cpu-features
+    const p(const string&) cpuFeaturesCallback = p(const string& cpuFeatures) {
+        // LLVM disables every feature, that is not prefixed with '+'. So require an explicit prefix to avoid surprises
+        Vector<String> features = split(String(cpuFeatures), ',');
+        foreach String& feature : features {
+            if feature.getLength() < 2ul || (!feature.startsWith("+") && !feature.startsWith("-")) {
+                const String message = String("'") + feature + "'. Prefix the feature with + to enable or - to disable it";
+                this.raiseError(CliErrorType::INVALID_CPU_FEATURE, message);
+            }
+        }
+        // The option can be passed multiple times. LLVM applies the features in order, so a later one wins
+        if !this.raw.options.cpuFeatures.isEmpty() {
+            this.raw.options.cpuFeatures += ',';
+        }
+        this.raw.options.cpuFeatures += cpuFeatures;
+    };
+    subCmd.addOption("--cpu-features", cpuFeaturesCallback, "Comma-separated list of CPU features to enable (+) or disable (-) for the target, e.g. +avx2,-sse4.1. Overrides the features of --native-features");
+    // --test-mode
+    // The test runner drives the compiler as separate process, so it needs an option to compile in the test mode.
+    const p(const bool&) testModeCallback = p(const bool& _v) {
+        this.raw.options.testMode = true;
+        this.raw.options.comparableOutput = true;
+        this.raw.options.namesForIRValues = true;
+        // Compile serially: the test cases are already spread over processes, so a parallel back
+        // end would only oversubscribe the machine, and the reference outputs stay strictly deterministic this way
+        this.raw.options.compileJobCount = 1u;
+    };
+    subCmd.addFlag("--test-mode", testModeCallback, "Compile like the test runner does (test mode, comparable output). For internal use");
+
+    // Opt levels
+    subCmd.addFlag("-O0", p(const bool& _v) { this.setOptLevel(OptLevel::O0); }, "Disable optimization.");
+    subCmd.addFlag("-O1", p(const bool& _v) { this.setOptLevel(OptLevel::O1); }, "Only basic optimization is applied.");
+    subCmd.addFlag("-O2", p(const bool& _v) { this.setOptLevel(OptLevel::O2); }, "More advanced optimization is applied.");
+    subCmd.addFlag("-O3", p(const bool& _v) { this.setOptLevel(OptLevel::O3); }, "Aggressive optimization for best performance.");
+    subCmd.addFlag("-Os", p(const bool& _v) { this.setOptLevel(OptLevel::Os); }, "Size optimization for output executable.");
+    subCmd.addFlag("-Oz", p(const bool& _v) { this.setOptLevel(OptLevel::Oz); }, "Aggressive optimization for best size.");
+    subCmd.addFlag("-lto", this.raw.options.useLTO, "Enable link time optimization (LTO)");
+
+    // --backend
+    const p(const string&) backendCallback = p(const string& backend) {
+        const String inputString = toLower(String(backend));
+        if !parseBackend(inputString, this.raw.options.backend) {
+            this.raiseError(CliErrorType::INVALID_BACKEND, inputString);
+        } else if this.raw.options.backend == Backend::TPDE && !this.target.isTpdeAvailable() {
+            // The compiler is backed by TPDE, if the TPDE libraries were linked into it via TPDE_FLAGS (see the tpde package)
+            this.raiseError(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The TPDE backend is not available in this build. Rebuild the compiler with TPDE_FLAGS set."));
+        }
+    };
+    subCmd.addOption("--backend", backendCallback, "Codegen backend: llvm (default), tpde (experimental — fast, unoptimized; requires opt-in build)");
+
+    // --dump-ir
+    CliOption<bool>& dumpIrFlag = subCmd.addFlag("--dump-ir", this.raw.options.dump.dumpIR, "Dump LLVM-IR");
+    dumpIrFlag.addAlias("-ir");
+    // --dump-assembly
+    CliOption<bool>& dumpAsmFlag = subCmd.addFlag("--dump-assembly", this.raw.options.dump.dumpAssembly, "Dump Assembly code");
+    dumpAsmFlag.addAlias("-asm");
+    dumpAsmFlag.addAlias("-s");
+    // --dump-object-file
+    subCmd.addFlag("--dump-object-file", this.raw.options.dump.dumpObjectFiles, "Dump object files");
+}
+
+// legacy: driver.spice:1080-1124
+p CliDeclaration.addInstrumentationOptions(CliSubcommand& subCmd) {
+    const p(const string&) sanitizerCallback = p(const string& sanitizer) {
+        const String inputString = toLower(String(sanitizer));
+        if !parseSanitizer(inputString, this.raw.options.instrumentation.sanitizer) {
+            this.raiseError(CliErrorType::INVALID_SANITIZER, inputString);
+        }
+    };
+
+    const p(const string&) debugInfoCallback = p(const string& debugInfoLevel) {
+        const String inputString = toLower(String(debugInfoLevel));
+        // A flag without an attached value is reported as 'true', so accept the boolean values
+        DebugInfoLevel level = DebugInfoLevel::NONE;
+        if parseDebugInfoLevel(inputString, level) {
+            this.setDebugInfoLevel(level);
+        } else {
+            this.raiseError(CliErrorType::INVALID_DEBUG_INFO_LEVEL, inputString);
+        }
+    };
+
+    // --debug-info
+    // The cli parser has no options with an optional value. Therefore, the level can only be attached with '=', which is
+    // handled by the option. The bare '--debug-info' is a flag of its own, which keeps it from swallowing the main source
+    // file. The one that comes last on the command line wins.
+    subCmd.addOption("--debug-info", debugInfoCallback, "Generate debug info: full (default), line-only, none");
+    subCmd.addFlag("--debug-info", p(const bool& _v) { this.setDebugInfoLevel(DebugInfoLevel::FULL); }, "Alias for --debug-info=full");
+    // -g
+    subCmd.addFlag("-g", p(const bool& _v) { this.setDebugInfoLevel(DebugInfoLevel::FULL); }, "Alias for --debug-info=full");
+    // --sanitizer
+    subCmd.addOption("--sanitizer", sanitizerCallback, "Enable sanitizer: none (default), address, thread, memory, type");
+    // --coverage
+    subCmd.addFlag("--coverage", this.raw.options.instrumentation.codeCoverage, "Instrument code for coverage analysis (gcov-compatible .gcno/.gcda output)");
+}
+
+/**
+ * Set the debug info level, which was named explicitly by the user
+ */
+// legacy: driver.spice:1126-1133
+p CliDeclaration.setDebugInfoLevel(const DebugInfoLevel level) {
+    this.raw.options.instrumentation.debugInfoLevel = level;
+    this.raw.debugInfoLevel = Optional<DebugInfoLevel>(level);
+}
+
+/**
+ * Set the opt level, which was named explicitly by the user
+ */
+p CliDeclaration.setOptLevel(const OptLevel level) {
+    this.raw.options.optLevel = level;
+    this.raw.optLevel = Optional<OptLevel>(level);
+}
+
+/**
+ * Ensure that the compiler is not running in a Docker container
+ */
+// legacy: driver.spice:1148-1153
+p CliDeclaration.ensureNotDockerized() {
+    const Result<string> envValue = getEnv(ENV_VAR_DOCKERIZED);
+    if envValue.isOk() && envValue.unwrap() == "true" {
+        this.raiseError(CliErrorType::FEATURE_NOT_SUPPORTED_WHEN_DOCKERIZED, String("This feature is not supported in a containerized environment. Please use the standalone version of Spice."));
+    }
+}

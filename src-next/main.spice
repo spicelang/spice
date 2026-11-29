@@ -1,5 +1,9 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/io/dir";
+import "std/text/print";
+
 // Own imports. The imports pull the builtin tests of the base layer into the test build
 import "@/base/arena";
 import "@/base/concurrency";
@@ -19,10 +23,15 @@ import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/diag/golden-test";
 import "@/diag/render";
+import "@/driver/cli/cli-declaration";
+import "@/driver/cli/cli-test";
+import "@/driver/cli/command-line";
+import "@/driver/host/real-environment";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
 import "@/driver/options/options-types";
+import "@/driver/options/test-environment";
 import "@/source/location";
 import "@/source/snippet";
 import "@/source/source-manager";
@@ -53,18 +62,64 @@ import "@/syntax/parser/stmt-parser";
 import "@/syntax/parser/type-parser";
 
 /**
- * Entry point to the re-implementation of the Spice compiler. Only prints the version for now
+ * Create the directories of the plan. A failure is fatal, like in legacy
+ *
+ * @param plan Plan of the option resolver
+ * @return Whether all directories exist
+ */
+// legacy: driver.spice:629-636 (createDirectories)
+f<bool> createPlannedDirectories(const ResolvePlan& plan) {
+    foreach const String& directory : plan.directoriesToCreate {
+        if mkDirs(directory.getRaw(), MODE_ALL_RWX) != 0 {
+            printf("Could not create directory '%s'\n", directory.getRaw());
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Entry point to the re-implementation of the Spice compiler. It parses the command line and resolves the options. The compiler
+ * pipeline is not there yet, so a command that would compile ends with an error after the options are valid.
  *
  * @param argc Argument count
  * @param argv Argument vector
  * @return Return code
  */
+// legacy: main.spice:119-153
 f<int> main(int argc, string[] argv) {
-    if argc == 2 && (String(argv[1]) == "--version" || String(argv[1]) == "-v") {
-        const string version = __get_build_var<string>("SPICE_VERSION", "dev");
-        printf("Spice (next) version: %s\n", version);
-        return 0;
+    RealEnvironment environment;
+    ITargetQueries* target = &environment;
+    IHostEnvironment* host = &environment;
+    CliDeclaration declaration;
+    declaration.init(target);
+    OptionResolver resolver = OptionResolver(target, host);
+    ResolvedOptions options;
+    ResolvePlan plan;
+
+    const int exitCode = parseCommandLine(declaration, resolver, host, options, plan, argc, argv);
+    if exitCode != 0 {
+        return exitCode;
     }
-    printf("Usage: spice-next --version\n");
-    return 1;
+    const RawOptions& raw = declaration.raw;
+    if raw.shouldFormat {
+        printf("The format command is not implemented yet in the re-implementation\n");
+        return 2;
+    }
+    if !createPlannedDirectories(plan) {
+        return 1;
+    }
+    if raw.shouldUninstall {
+        printf("The uninstall command is not implemented yet in the re-implementation\n");
+        return 2;
+    }
+    if !raw.shouldCompile {
+        return 0; // The parser handled the command, e.g. it printed the help
+    }
+    if !resolver.enrich(raw, options, plan) {
+        printf("[Error|CLI] %s: %s\n", getCliErrorTypePrefix(resolver.failure.code), resolver.failure.message.getRaw());
+        return 1;
+    }
+    printf("The compiler pipeline is not implemented yet in the re-implementation\n");
+    return 2;
 }

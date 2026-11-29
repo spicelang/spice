@@ -1,0 +1,50 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/dir";
+import "std/io/filepath";
+import "std/os/filesystem";
+import "std/time/time";
+
+// Own imports
+import "@/base/system";
+import "@/driver/options/host-queries";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+/**
+ * The host of the compiler: the real clock, file system and LLVM. The compiler build has no TPDE backend yet.
+ */
+public type RealEnvironment struct : ITargetQueries, IHostEnvironment {}
+
+public f<llvm::Triple> RealEnvironment.getDefaultTriple() {
+    return llvm::getDefaultTargetTriple();
+}
+
+public f<bool> RealEnvironment.isTpdeAvailable() {
+    return false;
+}
+
+public f<long> RealEnvironment.getCurrentMillis() {
+    return getCurrentMillis();
+}
+
+public f<String> RealEnvironment.getTempDir() {
+    return String(getTempDir());
+}
+
+public f<bool> RealEnvironment.isDirectory(const String& path) {
+    return dirExists(path.getRaw());
+}
+
+// legacy: driver.spice:333-344. The relative path is empty if there is none, e.g. on another drive than the working directory
+public f<FilePath> RealEnvironment.makeRelative(const FilePath& path) {
+    return path.relative();
+}
+
+public f<FilePath> RealEnvironment.getSpiceBinDir() {
+    return getSpiceBinDir();
+}
+
+public f<bool> RealEnvironment.fileExists(const FilePath& path) {
+    return path.exists();
+}
