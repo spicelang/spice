@@ -566,6 +566,25 @@ f<bool> testParserReservedNames() {
     return true;
 }
 
+// Fix of #1835: a keyword token where a declaration expects the name is the reserved keyword error at the keyword. Legacy reported
+// "Unexpected token 'int'" at the type of the declaration
+#[test]
+f<bool> testParserKeywordAsName() {
+    const String suffix = String("' is a reserved keyword. Please use another name instead");
+    assert parseError("f<int> main() {\n    int i = 1;\n    int* p = &i;\n}") == String("[Error|Parser] ./source.spice:3:10: Usage of reserved keyword: 'p") + suffix;
+    assert parseError("f<int> main() {\n    int f;\n}") == String("[Error|Parser] ./source.spice:2:9: Usage of reserved keyword: 'f") + suffix;
+    assert parseError("f<int> g(int p) {}") == String("[Error|Parser] ./source.spice:1:14: Usage of reserved keyword: 'p") + suffix;
+    assert parseError("type S struct {\n    int alias;\n}") == String("[Error|Parser] ./source.spice:2:9: Usage of reserved keyword: 'alias") + suffix;
+    assert parseError("f<int> main() {\n    foreach int p : xs {}\n}") == String("[Error|Parser] ./source.spice:2:17: Usage of reserved keyword: 'p") + suffix;
+    assert parseError("f<int> main() {\n    a.alias = 1;\n}") == String("[Error|Parser] ./source.spice:2:7: Usage of reserved keyword: 'alias") + suffix;
+    assert parseError("import \"x\" as f;") == String("[Error|Parser] ./source.spice:1:15: Usage of reserved keyword: 'f") + suffix;
+    assert parseError("f<int> p() {}") == String("[Error|Parser] ./source.spice:1:8: Usage of reserved keyword: 'p") + suffix;
+    assert parseError("type E enum {\n    alias\n}") == String("[Error|Parser] ./source.spice:2:5: Usage of reserved keyword: 'alias") + suffix;
+    // A type followed by a keyword, that does not end a declaration, is still no declaration
+    assert parseError("f<int> main() {\n    int p 5;\n}") == "[Error|Parser] ./source.spice:2:5: Parsing failed: Unexpected token 'int'";
+    return true;
+}
+
 #[test]
 f<bool> testParserErrorMessageEndsAtANulByte() {
     // The text of a token ends at a NUL byte of the source, like in legacy, where the message was passed on as a C string

@@ -125,6 +125,14 @@ public type TokenType enum {
 }
 
 /**
+ * @param t Token type
+ * @return Whether the token is a word keyword (`int`, `p`, `alias`, ...): the keyword tokens come first in `TokenType`, up to `FALSE`
+ */
+public f<bool> isKeywordToken(TokenType t) {
+    return cast<int>(t) >= cast<int>(TokenType::TYPE_DOUBLE) && cast<int>(t) <= cast<int>(TokenType::FALSE);
+}
+
+/**
  * A token of the source text. It does not own its text: the text is the range `[textStart, textStop)` of the source file, so the
  * lexer allocates no strings. The range is the whole token for most kinds. It differs for:
  * - integer literals: the base prefix and the digits, plus a `u` if present. The `s` and `l` suffixes are not part of it, they

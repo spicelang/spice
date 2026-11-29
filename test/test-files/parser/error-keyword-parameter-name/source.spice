@@ -1,0 +1,7 @@
+f<int> add(int a, int f) {
+    return a + f;
+}
+
+f<int> main() {
+    return add(1, 2);
+}

@@ -1713,7 +1713,7 @@ and `BlockAllocator`.
 | 2.4  | `syntax/literal` (number, char and string decoding with the legacy range checks).                                                                                                                           |
 | 2.5  | `--dump-ast` on the new binary, **after WP 3.1 and 3.3** (see the order below). The AST dot output is identical to legacy for the **whole corpus**. This is the parser check of the phase. The dump format may change later (D2). Done, except the parse throughput gate of the phase, which is measured with `--dump-stats` (WP 3.2). |
 | 2.6  | `tools/format` on `syntax`, and the `spice-next format` command. Formatter tests (9) pass. `format --check` over `src/`, `std/` and `test/` gives identical results to legacy. Port the 9 formatter builtin tests (6 + 3). **Split in two PRs: 2.6a `tools/format` library, 2.6b the command. Both done, the corpus check of 2.6b was run by hand (a `format` stage of `diff_compilers.py` is open).** |
-| 2.7  | Fix [#1835](https://github.com/spicelang/spice/issues/1835) (keywords used as variable names) after 2.3 (8.8). |
+| 2.7  | Fix [#1835](https://github.com/spicelang/spice/issues/1835) (keywords used as variable names) after 2.3 (8.8). Done. |
 
 **Order of the work packages (decision of WP 2.5).** The AST dump needs a command line, an option resolver, and a loader that finds and dedups the imports of a file, and the legacy
 dump runs once per loaded file. Building a throwaway dump-only driver would be reworked in phase 3, so **WP 3.1 (`driver/cli`, `driver/options`) and WP 3.3 (`modules`: import
