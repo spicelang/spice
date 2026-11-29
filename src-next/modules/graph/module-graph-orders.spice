@@ -1,0 +1,122 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/modules/graph/module-graph";
+
+// The traversal orders of the legacy compiler, as lists of module ids. The scheduler and the tools walk them instead of recursing over the graph
+// themselves. All of them visit the dependencies in the order of their import names and guard against cycles with a visited flag that is set
+// before the recursion, so a back edge is skipped, like the guard flags of SourceFile.
+
+/**
+ * One step of the merge of the name registries: the registry of the imported module is merged into the one of the importer under the import name
+ */
+public type RegistryMergeStep struct {
+    public ModuleId importer
+    public ModuleId imported
+    public String importName
+}
+
+/**
+ * One event of the walk that prints the dependency graph
+ */
+public type DependencyGraphEvent struct {
+    public bool isNode // A node, or the edge from `from` to `to`
+    public ModuleId from // The module of a node
+    public ModuleId to // The target of an edge
+}
+
+/**
+ * Dependencies first, then the module, each module once. Legacy runs this walk for the type checker PRE (`runTypeCheckerPre`), the back end
+ * (`collectBackEndSourceFiles`, which is also the order of `concludeCompilation` and the linker inputs), the exported symbol collisions
+ * (`registerExportedSymbols`) and, without the std modules, for the warnings and lint findings (`collectAndPrintWarnings`). In a cycle the
+ * module that is reached first comes last.
+ *
+ * The walk starts fresh at the root. Legacy PRE also skips modules whose PRE has run, which matters for a runtime module requested later: the
+ * scheduler (WP 3.2) filters the result for that.
+ *
+ * @param root Module to start at
+ * @param skipStd Do not enter std modules. The walk of the warnings does not descend into them
+ */
+// legacy: source-file.spice:390-417, 881-896, 1411-1440, 1510-1530, 1547-1579
+public f<Vector<ModuleId>> getPostOrder(ModuleGraph& graph, ModuleId root, bool skipStd = false) {
+    Vector<ModuleId> order;
+    Vector<bool> visited = Vector<bool>(graph.size(), false);
+    visitPostOrder(graph, root, skipStd, visited, order);
+    return order;
+}
+
+p visitPostOrder(ModuleGraph& graph, ModuleId id, bool skipStd, Vector<bool>& visited, Vector<ModuleId>& order) {
+    visited[id.index] = true;
+    foreach const ModuleDependency& dependency : graph.getDependencies(id) {
+        if visited.get(dependency.module.index) || (skipStd && graph.get(dependency.module).isStd) {
+            continue;
+        }
+        visitPostOrder(graph, dependency.module, skipStd, visited, order);
+    }
+    order.pushBack(id);
+}
+
+/**
+ * The merge of the name registries is pre-order: a module merges all its direct dependencies first (in the order of their names), then the walk
+ * continues with the dependencies. Each module is visited once. In a cycle the registry that a step reads may be merged only partially.
+ */
+// legacy: source-file.spice:1687-1706 (mergeNameRegistriesRecursive)
+public f<Vector<RegistryMergeStep>> getRegistryMergeOrder(ModuleGraph& graph, ModuleId root) {
+    Vector<RegistryMergeStep> steps;
+    Vector<bool> visited = Vector<bool>(graph.size(), false);
+    visitMergeOrder(graph, root, visited, steps);
+    return steps;
+}
+
+p visitMergeOrder(ModuleGraph& graph, ModuleId id, Vector<bool>& visited, Vector<RegistryMergeStep>& steps) {
+    visited[id.index] = true;
+    const Vector<ModuleDependency> dependencies = graph.getDependencies(id);
+    foreach const ModuleDependency& dependency : dependencies {
+        RegistryMergeStep step;
+        step.importer = id;
+        step.imported = dependency.module;
+        step.importName = dependency.name;
+        steps.pushBack(step);
+    }
+    foreach const ModuleDependency& dependency : dependencies {
+        if !visited.get(dependency.module.index) {
+            visitMergeOrder(graph, dependency.module, visited, steps);
+        }
+    }
+}
+
+/**
+ * The walk of the dependency graph dump (--dump-dependency-graph). A node is emitted when it is entered, an edge after the whole subtree of its
+ * target, so the edges of a child come before the edge to it. A back edge to a node that was entered already is emitted without the node, and
+ * two names of one module give two edges. Std modules are included.
+ */
+// legacy: visualizer/dependency-graph-visualizer.spice:36-69
+public f<Vector<DependencyGraphEvent>> getDependencyGraphWalk(ModuleGraph& graph, ModuleId root) {
+    Vector<DependencyGraphEvent> events;
+    Vector<bool> visited = Vector<bool>(graph.size(), false);
+    visitDependencyGraph(graph, root, visited, events);
+    return events;
+}
+
+p visitDependencyGraph(ModuleGraph& graph, ModuleId id, Vector<bool>& visited, Vector<DependencyGraphEvent>& events) {
+    if visited.get(id.index) {
+        return;
+    }
+    visited[id.index] = true;
+    DependencyGraphEvent nodeEvent;
+    nodeEvent.isNode = true;
+    nodeEvent.from = id;
+    events.pushBack(nodeEvent);
+    foreach const ModuleDependency& dependency : graph.getDependencies(id) {
+        visitDependencyGraph(graph, dependency.module, visited, events);
+        DependencyGraphEvent edgeEvent;
+        edgeEvent.isNode = false;
+        edgeEvent.from = id;
+        edgeEvent.to = dependency.module;
+        events.pushBack(edgeEvent);
+    }
+}
