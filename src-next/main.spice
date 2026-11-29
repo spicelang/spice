@@ -37,6 +37,8 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
 import "@/driver/options/options-types";
 import "@/driver/options/test-environment";
+import "@/driver/progress/compile-progress";
+import "@/driver/progress/compile-progress-test";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";

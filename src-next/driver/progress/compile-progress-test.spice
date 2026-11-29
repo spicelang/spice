@@ -1,0 +1,239 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+
+// Own imports
+import "@/driver/options/options-types";
+import "@/driver/progress/compile-progress";
+
+// Tests of the compile progress. They port the 8 tests of util/compile-progress.spice (lines 409-635). `testActiveCompileProgress` tests the
+// global active instance of legacy, which the new compiler does not have. Its facts (a fresh bar is disabled, printing above the bar keeps it
+// enabled, clearing disables it for good, both are no-ops on a disabled bar) are in `testPrintAboveAndClear`. The terminal check of
+// `shouldShowCompileProgress` is a parameter, so the test does not depend on the machine.
+
+#[test]
+f<bool> testDivideRoundingUp() {
+    assert divideRoundingUp(0ul, 3ul) == 0ul;
+    assert divideRoundingUp(5ul, 1ul) == 5ul;
+    assert divideRoundingUp(5ul, 6ul) == 1ul; // A stage that takes any time never ends up with zero steps
+    assert divideRoundingUp(6ul, 6ul) == 1ul;
+    assert divideRoundingUp(21ul, 6ul) == 4ul;
+    return true;
+}
+
+#[test]
+f<bool> testIsWholeProgramStage() {
+    assert !isWholeProgramStage(BackEndStage::IR_GENERATOR);
+    assert !isWholeProgramStage(BackEndStage::IR_OPTIMIZER);
+    assert !isWholeProgramStage(BackEndStage::OBJECT_EMITTER);
+    assert isWholeProgramStage(BackEndStage::LTO_IR_OPTIMIZER);
+    assert isWholeProgramStage(BackEndStage::LTO_OBJECT_EMITTER);
+    return true;
+}
+
+#[test]
+f<bool> testEnableComputesStepsPerModule() {
+    { // Neither back end nor linking
+        CompileProgress progress;
+        progress.enable(false, false, true, false, 4ul);
+        assert progress.enabled;
+        assert progress.stepsIrGenerator == 0ul;
+        assert progress.stepsIrOptimizer == 0ul;
+        assert progress.stepsObjectEmitter == 0ul;
+        assert progress.stepsLtoIrOptimizer == 0ul;
+        assert progress.stepsLtoObjectEmitter == 0ul;
+        assert progress.stepsLinking == 0ul;
+    }
+    { // O0 skips the optimizer, the parallel back end divides the serial steps by the job count
+        CompileProgress progress;
+        progress.enable(true, true, false, false, 4ul);
+        assert progress.stepsIrGenerator == 2ul;
+        assert progress.stepsIrOptimizer == 0ul;
+        assert progress.stepsObjectEmitter == 2ul;
+        assert progress.stepsLtoIrOptimizer == 0ul;
+        assert progress.stepsLtoObjectEmitter == 0ul;
+        assert progress.stepsLinking == STEPS_LINKING;
+    }
+    { // The speedup is capped for many jobs
+        CompileProgress progress;
+        progress.enable(true, false, true, false, 32ul);
+        assert progress.stepsIrGenerator == 1ul;
+        assert progress.stepsIrOptimizer == 4ul;
+        assert progress.stepsObjectEmitter == 4ul;
+        assert progress.stepsLinking == 0ul;
+    }
+    { // No jobs count as one job
+        CompileProgress progress;
+        progress.enable(true, false, true, false, 0ul);
+        assert progress.stepsIrGenerator == STEPS_IR_GENERATOR;
+        assert progress.stepsIrOptimizer == STEPS_IR_OPTIMIZER;
+        assert progress.stepsObjectEmitter == STEPS_OBJECT_EMITTER_OPTIMIZED;
+    }
+    { // LTO runs serially and replaces the object emitter per module with the stages for the whole program
+        CompileProgress progress;
+        progress.enable(true, true, true, true, 8ul);
+        assert progress.stepsIrGenerator == STEPS_IR_GENERATOR;
+        assert progress.stepsIrOptimizer == STEPS_IR_OPTIMIZER;
+        assert progress.stepsObjectEmitter == 0ul;
+        assert progress.stepsLtoIrOptimizer == STEPS_LTO_IR_OPTIMIZER;
+        assert progress.stepsLtoObjectEmitter == STEPS_LTO_OBJECT_EMITTER;
+        assert progress.stepsLinking == STEPS_LINKING;
+    }
+    return true;
+}
+
+#[test]
+f<bool> testDisabledProgressIgnoresReports() {
+    CompileProgress progress;
+    assert !progress.enabled;
+    progress.addModule();
+    progress.finishFrontEnd();
+    progress.startBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    progress.finishBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    progress.startLinking();
+    progress.finishLinking();
+    assert progress.moduleCount == 0ul;
+    assert progress.bar.getTotal() == 0ul;
+    assert progress.bar.getCurrent() == 0ul;
+    assert progress.heartbeatThreads.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testProgressCompletesWithoutLTO() {
+    CompileProgress progress;
+    progress.enable(true, true, true, false, 1ul);
+    // Every module adds the steps of all its stages to the total
+    const unsigned long stepsPerModule = 2ul + 2ul + 10ul + 5ul + 21ul + 19ul + 2ul;
+    for unsigned long i = 0ul; i < 3ul; i++ {
+        progress.addModule();
+    }
+    assert progress.moduleCount == 3ul;
+    assert progress.bar.getTotal() == 3ul * stepsPerModule;
+    assert progress.bar.getCurrent() == 0ul;
+
+    for unsigned long i = 0ul; i < 3ul; i++ {
+        progress.finishFrontEnd();
+        progress.finishTypeCheckerPre();
+        progress.finishTypeCheckerPost();
+    }
+    assert progress.bar.getCurrent() == 3ul * 14ul;
+
+    for unsigned long i = 0ul; i < 3ul; i++ {
+        progress.startBackEndStage(BackEndStage::IR_GENERATOR);
+        progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+        progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
+        progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+        progress.startBackEndStage(BackEndStage::OBJECT_EMITTER);
+        progress.finishBackEndStage(BackEndStage::OBJECT_EMITTER);
+        assert progress.heartbeatThreads.isEmpty(); // Stages per module need no heartbeat
+    }
+    assert progress.bar.getCurrent() == 3ul * (stepsPerModule - STEPS_LINKING);
+
+    // Linking runs on a heartbeat and completes the steps of all modules
+    progress.startLinking();
+    const String line = progress.bar.format(0l);
+    assert line.startsWith(COMPILE_PHASE_LINKING);
+    assert progress.heartbeatThreads.getSize() == 1ul;
+    progress.finishLinking();
+    assert progress.heartbeatThreads.isEmpty();
+    assert !progress.heartbeatRunning;
+    assert progress.bar.getCurrent() == progress.bar.getTotal();
+    return true;
+}
+
+#[test]
+f<bool> testProgressCompletesWithLTO() {
+    CompileProgress progress;
+    progress.enable(true, false, true, true, 4ul);
+    progress.addModule();
+    progress.addModule();
+    const unsigned long stepsPerModule = 2ul + 2ul + 10ul + 5ul + 21ul + 30ul + 30ul;
+    assert progress.bar.getTotal() == 2ul * stepsPerModule;
+
+    // Front end, type checker and the stages per module
+    for unsigned long i = 0ul; i < 2ul; i++ {
+        progress.finishFrontEnd();
+        progress.finishTypeCheckerPre();
+        progress.finishTypeCheckerPost();
+        progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+        progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+    }
+    assert progress.bar.getCurrent() == 2ul * (14ul + 5ul + 21ul);
+
+    // The stages for the whole program run on a heartbeat and complete the steps of all modules at once
+    progress.startBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    assert progress.heartbeatRunning;
+    assert progress.heartbeatThreads.getSize() == 1ul;
+    progress.finishBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    assert !progress.heartbeatRunning;
+    assert progress.heartbeatThreads.isEmpty();
+    assert progress.bar.getCurrent() == 2ul * (14ul + 5ul + 21ul + 30ul);
+
+    progress.startBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
+    progress.finishBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
+    assert progress.heartbeatThreads.isEmpty();
+    assert progress.bar.getCurrent() == progress.bar.getTotal();
+    return true;
+}
+
+#[test]
+f<bool> testPrintAboveAndClear() {
+    CompileProgress progress;
+    assert !progress.enabled; // Disabled before it is enabled
+    progress.printAboveBar(String()); // No-ops on a disabled bar
+    progress.clear();
+    progress.enable(false, false, false, false, 1ul);
+    progress.addModule();
+    assert progress.enabled;
+    progress.printAboveBar(String()); // Keeps the bar enabled
+    assert progress.enabled;
+
+    // Clearing removes the bar for good
+    progress.clear();
+    assert !progress.enabled;
+    progress.finishFrontEnd();
+    assert progress.bar.getCurrent() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testShouldShowCompileProgressRespectsOptions() {
+    { // Quiet
+        ResolvedOptions options;
+        options.quiet = true;
+        assert !shouldShowCompileProgress(options, true);
+    }
+    { // Debug output
+        ResolvedOptions options;
+        options.printDebugOutput = true;
+        assert !shouldShowCompileProgress(options, true);
+    }
+    { // Dump to the console
+        ResolvedOptions options;
+        options.dump.dumpIR = true;
+        assert !shouldShowCompileProgress(options, true);
+    }
+    { // The AST and dependency graph dumps print their SVG generation status even when dumping to files
+        ResolvedOptions options;
+        options.dump.dumpAST = true;
+        options.dump.dumpToFiles = true;
+        assert !shouldShowCompileProgress(options, true);
+        options.dump.dumpAST = false;
+        options.dump.dumpDependencyGraph = true;
+        assert !shouldShowCompileProgress(options, true);
+    }
+    { // Other dumps to files depend on the terminal only
+        ResolvedOptions options;
+        options.dump.dumpIR = true;
+        options.dump.dumpToFiles = true;
+        assert shouldShowCompileProgress(options, true);
+        assert !shouldShowCompileProgress(options, false);
+    }
+    { // No dumps: the terminal decides
+        ResolvedOptions options;
+        assert shouldShowCompileProgress(options, true);
+        assert !shouldShowCompileProgress(options, false);
+    }
+    return true;
+}

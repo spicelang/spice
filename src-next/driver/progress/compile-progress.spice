@@ -1,0 +1,378 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/progress-bar";
+import "std/os/mutex";
+import "std/os/thread";
+import "std/time/delay";
+
+// Own imports
+import "@/driver/options/options-types";
+
+// Link external functions
+ext f<int> fprintf(byte* /*stream*/, string /*format*/, ...);
+
+// The progress bar of a compilation (legacy: util/compile-progress.spice). It is an observer of the scheduler: the scheduler reports the finished
+// stages of each module, the bar draws them. There is no active instance in a global variable like in legacy. The scheduler owns the bar and
+// clears it before it prints an error, and the linker gets the bar passed (phase 7), where legacy calls `printAboveActiveCompileProgress`.
+
+// Labels of the compile phases. They are padded to the same width, so that the bar does not move when the phase changes
+public const string COMPILE_PHASE_FRONT_END =  "Parsing        ";
+public const string COMPILE_PHASE_MIDDLE_END = "Type checking  ";
+public const string COMPILE_PHASE_BACK_END =   "Generating code";
+public const string COMPILE_PHASE_LINKING =    "Linking        ";
+
+// Progress steps per module and stage, weighted by the time the stage takes for an average module (one step is roughly 2 ms). The back end
+// steps are measured for a serial back end and divided by the speedup of the parallel back end.
+public const unsigned long STEPS_FRONT_END = 2ul;
+public const unsigned long STEPS_TYPE_CHECKER_PRE = 2ul;
+public const unsigned long STEPS_TYPE_CHECKER_POST = 10ul;
+public const unsigned long STEPS_IR_GENERATOR = 5ul;
+public const unsigned long STEPS_IR_OPTIMIZER = 21ul; // Also the pre-link optimizer with LTO
+public const unsigned long STEPS_OBJECT_EMITTER_O0 = 5ul;
+public const unsigned long STEPS_OBJECT_EMITTER_OPTIMIZED = 19ul;
+public const unsigned long STEPS_LTO_IR_OPTIMIZER = 30ul; // Bitcode linker and post-link optimizer for the whole program
+public const unsigned long STEPS_LTO_OBJECT_EMITTER = 30ul; // Object emitter for the whole program
+public const unsigned long STEPS_LINKING = 2ul;
+// The parallel back end does not scale with the number of jobs, because a few modules (e.g. with many generic manifestations) take much longer
+// than the others. This is about the speedup it reaches with many jobs.
+public const unsigned long MAX_BACK_END_SPEEDUP = 6ul;
+
+// Interval, in which the heartbeat thread refreshes the bar while a long-running stage reports no progress
+const int HEARTBEAT_INTERVAL_MILLIS = 50;
+
+/**
+ * Back end stages that report their progress
+ */
+public type BackEndStage enum {
+    IR_GENERATOR,
+    IR_OPTIMIZER, // The default optimizer, or the pre-link optimizer with LTO
+    LTO_IR_OPTIMIZER, // Bitcode linker and post-link optimizer for the whole program
+    OBJECT_EMITTER,
+    LTO_OBJECT_EMITTER // Object emitter for the whole program
+}
+
+/**
+ * Shows the progress of a compilation as a progress bar with ETA on the console. It is disabled by default and only enabled for an actual
+ * compilation, which prints nothing else to the console while it runs.
+ *
+ * The progress is counted in steps, which the scheduler reports when a module finishes a stage. Every module adds the steps of all its stages
+ * to the total when it is created, so the total grows while the front end discovers the imports. The modules report from the worker threads
+ * of the parallel back end as well, which is why all accesses are locked.
+ *
+ * Some stages run only once for the whole program (the LTO stages and linking) and report no progress until they are done. In the meantime,
+ * a heartbeat thread keeps the elapsed time and the ETA on the console up to date. The heartbeat lambda captures `this`, so the bar must stay
+ * at its address while a heartbeat runs.
+ */
+// legacy: compile-progress.spice:63-77
+public type CompileProgress struct {
+    public ProgressBar bar
+    public Mutex mutex
+    public bool enabled = false
+    // Steps per module
+    public unsigned long stepsIrGenerator = 0ul
+    public unsigned long stepsIrOptimizer = 0ul
+    public unsigned long stepsObjectEmitter = 0ul
+    public unsigned long stepsLtoIrOptimizer = 0ul
+    public unsigned long stepsLtoObjectEmitter = 0ul
+    public unsigned long stepsLinking = 0ul
+    public unsigned long moduleCount = 0ul
+    public bool heartbeatRunning = false
+    public Vector<Thread> heartbeatThreads // Holds the heartbeat thread while it runs
+}
+
+// legacy: compile-progress.spice:83-86
+public p CompileProgress.ctor() {
+    this.bar = ProgressBar(0ul, COMPILE_PHASE_FRONT_END);
+    this.bar.setShowCounter(false); // The steps are no meaningful unit for the user
+}
+
+// legacy: compile-progress.spice:88-94
+public p CompileProgress.dtor() {
+    this.stopHeartbeat();
+    this.clear();
+}
+
+/**
+ * Enable the progress bar. It is drawn for the first time with the first module, because a bar without any steps counts as complete.
+ *
+ * @param runBackEnd Whether the back end runs
+ * @param link Whether the object files are linked
+ * @param optimized Whether the opt level is above O0
+ * @param useLTO Whether LTO is enabled
+ * @param jobCount Number of modules that the back end compiles in parallel
+ */
+// legacy: compile-progress.spice:105-128
+public p CompileProgress.enable(bool runBackEnd, bool link, bool optimized, bool useLTO, unsigned long jobCount) {
+    if runBackEnd {
+        // Divide the serial steps by the speedup of the parallel back end. LTO always runs serially
+        unsigned long speedup = useLTO ? 1ul : jobCount;
+        if speedup > MAX_BACK_END_SPEEDUP { speedup = MAX_BACK_END_SPEEDUP; }
+        if speedup == 0ul { speedup = 1ul; }
+        this.stepsIrGenerator = divideRoundingUp(STEPS_IR_GENERATOR, speedup);
+        this.stepsIrOptimizer = optimized ? divideRoundingUp(STEPS_IR_OPTIMIZER, speedup) : 0ul;
+        if useLTO {
+            this.stepsLtoIrOptimizer = STEPS_LTO_IR_OPTIMIZER;
+            this.stepsLtoObjectEmitter = STEPS_LTO_OBJECT_EMITTER;
+        } else {
+            const unsigned long serialStepsObjectEmitter = optimized ? STEPS_OBJECT_EMITTER_OPTIMIZED : STEPS_OBJECT_EMITTER_O0;
+            this.stepsObjectEmitter = divideRoundingUp(serialStepsObjectEmitter, speedup);
+        }
+    }
+    if link {
+        this.stepsLinking = STEPS_LINKING;
+    }
+    this.enabled = true;
+}
+
+/**
+ * Account for a newly created module
+ */
+// legacy: compile-progress.spice:133-144
+public p CompileProgress.addModule() {
+    if !this.enabled { return; }
+    LockGuard _ = LockGuard(this.mutex);
+    unsigned long stepsPerModule = STEPS_FRONT_END + STEPS_TYPE_CHECKER_PRE + STEPS_TYPE_CHECKER_POST + this.stepsLinking;
+    stepsPerModule += this.stepsIrGenerator + this.stepsIrOptimizer + this.stepsObjectEmitter;
+    stepsPerModule += this.stepsLtoIrOptimizer + this.stepsLtoObjectEmitter;
+    this.moduleCount++;
+    this.bar.setTotal(this.bar.getTotal() + stepsPerModule);
+    if this.moduleCount == 1ul {
+        this.bar.start();
+    }
+}
+
+/**
+ * Report that a module finished its front end
+ */
+// legacy: compile-progress.spice:149-151
+public p CompileProgress.finishFrontEnd() {
+    this.advance(STEPS_FRONT_END);
+}
+
+/**
+ * Report that a module finished the pre-run of the type checker
+ */
+// legacy: compile-progress.spice:156-158
+public p CompileProgress.finishTypeCheckerPre() {
+    this.advance(STEPS_TYPE_CHECKER_PRE);
+}
+
+/**
+ * Report that a module finished the post-run of the type checker
+ */
+// legacy: compile-progress.spice:163-165
+public p CompileProgress.finishTypeCheckerPost() {
+    this.advance(STEPS_TYPE_CHECKER_POST);
+}
+
+/**
+ * Report that a module enters a back end stage. Stages for the whole program get a heartbeat until they finish.
+ *
+ * @param stage Back end stage
+ */
+// legacy: compile-progress.spice:172-177
+public p CompileProgress.startBackEndStage(BackEndStage stage) {
+    if !this.enabled { return; }
+    if isWholeProgramStage(stage) {
+        this.startHeartbeat();
+    }
+}
+
+/**
+ * Report that a module finished a back end stage
+ *
+ * @param stage Back end stage
+ */
+// legacy: compile-progress.spice:184-191
+public p CompileProgress.finishBackEndStage(BackEndStage stage) {
+    if !this.enabled { return; }
+    if isWholeProgramStage(stage) {
+        this.stopHeartbeat();
+    }
+    LockGuard _ = LockGuard(this.mutex);
+    this.bar.tick(this.getBackEndStageSteps(stage));
+}
+
+/**
+ * Switch to the linking phase and keep the bar up to date on a heartbeat thread, until finishLinking is called
+ */
+// legacy: compile-progress.spice:196-200
+public p CompileProgress.startLinking() {
+    if !this.enabled { return; }
+    this.setPhase(COMPILE_PHASE_LINKING);
+    this.startHeartbeat();
+}
+
+/**
+ * Stop the heartbeat thread and complete the steps of the linking
+ */
+// legacy: compile-progress.spice:205-208
+public p CompileProgress.finishLinking() {
+    this.stopHeartbeat();
+    this.advance(this.stepsLinking * this.moduleCount);
+}
+
+/**
+ * Switch to the next compile phase
+ *
+ * @param phase Label of the phase (one of the COMPILE_PHASE_* constants)
+ */
+// legacy: compile-progress.spice:215-220
+public p CompileProgress.setPhase(string phase) {
+    if !this.enabled { return; }
+    LockGuard _ = LockGuard(this.mutex);
+    this.bar.setLabel(phase);
+    this.bar.redraw();
+}
+
+/**
+ * Remove the bar from the console for good, e.g. to print the warnings or because the compilation ends
+ */
+// legacy: compile-progress.spice:225-230
+public p CompileProgress.clear() {
+    if !this.enabled { return; }
+    LockGuard _ = LockGuard(this.mutex);
+    this.bar.clear();
+    this.enabled = false;
+}
+
+/**
+ * Print output to stderr without removing the bar for good. The bar is cleared first and drawn again with the next update
+ *
+ * @param output Output to print
+ */
+// legacy: compile-progress.spice:237-242, 341-343
+public p CompileProgress.printAboveBar(const String& output) {
+    if !this.enabled { return; }
+    LockGuard guard = LockGuard(this.mutex);
+    this.bar.clear();
+    const int _ = fprintf(__stderr(), "%s", output.getRaw());
+}
+
+/**
+ * Advance the progress by the given number of steps
+ *
+ * @param steps Number of steps
+ */
+// legacy: compile-progress.spice:249-253
+p CompileProgress.advance(unsigned long steps) {
+    if !this.enabled { return; }
+    LockGuard _ = LockGuard(this.mutex);
+    this.bar.tick(steps);
+}
+
+/**
+ * @param stage Back end stage
+ * @return The number of steps a module completes with the stage
+ */
+// legacy: compile-progress.spice:261-268
+f<unsigned long> CompileProgress.getBackEndStageSteps(BackEndStage stage) {
+    if stage == BackEndStage::IR_GENERATOR { return this.stepsIrGenerator; }
+    if stage == BackEndStage::IR_OPTIMIZER { return this.stepsIrOptimizer; }
+    if stage == BackEndStage::OBJECT_EMITTER { return this.stepsObjectEmitter; }
+    // The stages for the whole program complete the steps of all modules at once
+    if stage == BackEndStage::LTO_IR_OPTIMIZER { return this.stepsLtoIrOptimizer * this.moduleCount; }
+    return this.stepsLtoObjectEmitter * this.moduleCount;
+}
+
+/**
+ * Start a heartbeat thread that keeps the bar up to date while a stage reports no progress
+ */
+// legacy: compile-progress.spice:273-290
+p CompileProgress.startHeartbeat() {
+    this.mutex.acquire();
+    this.heartbeatRunning = true;
+    this.mutex.release();
+    CompileProgress* progress = this;
+    this.heartbeatThreads.pushBack(Thread(p() {
+        progress.runHeartbeat();
+    }));
+    Thread& heartbeatThread = this.heartbeatThreads.back();
+    Result<bool> started = heartbeatThread.run();
+    if started.isErr() {
+        // The heartbeat only keeps the bar up to date, so the compilation goes on without it
+        this.heartbeatThreads.clear();
+        this.mutex.acquire();
+        this.heartbeatRunning = false;
+        this.mutex.release();
+    }
+}
+
+/**
+ * Routine of the heartbeat thread. Refreshes the bar until the heartbeat is stopped or the bar is removed.
+ */
+// legacy: compile-progress.spice:295-306
+p CompileProgress.runHeartbeat() {
+    bool running = true;
+    while running {
+        delay(HEARTBEAT_INTERVAL_MILLIS);
+        this.mutex.acquire();
+        running = this.enabled && this.heartbeatRunning;
+        if running {
+            this.bar.update(this.bar.getCurrent()); // Throttled by the bar itself
+        }
+        this.mutex.release();
+    }
+}
+
+/**
+ * Stop the heartbeat thread, if it runs. The caller must not hold the mutex.
+ */
+// legacy: compile-progress.spice:311-324
+p CompileProgress.stopHeartbeat() {
+    if this.heartbeatThreads.isEmpty() { return; }
+    this.mutex.acquire();
+    this.heartbeatRunning = false;
+    this.mutex.release();
+    foreach Thread& thread : this.heartbeatThreads {
+        Result<bool> joined = thread.join();
+        if joined.isErr() {
+            const Error error = joined.getErr();
+            panic(error);
+        }
+    }
+    this.heartbeatThreads.clear();
+}
+
+/**
+ * @param stage Back end stage
+ * @return Whether the stage runs once for the whole program
+ */
+// legacy: compile-progress.spice:332-334
+public f<bool> isWholeProgramStage(BackEndStage stage) {
+    return stage == BackEndStage::LTO_IR_OPTIMIZER || stage == BackEndStage::LTO_OBJECT_EMITTER;
+}
+
+/**
+ * Divide two numbers, rounding up. Keeps a stage that takes any time from ending up with zero steps
+ *
+ * @param dividend Dividend
+ * @param divisor Divisor
+ * @return Quotient, rounded up
+ */
+// legacy: compile-progress.spice:352-354
+public f<unsigned long> divideRoundingUp(unsigned long dividend, unsigned long divisor) {
+    return (dividend + divisor - 1ul) / divisor;
+}
+
+/**
+ * Check whether the compilation progress should be shown as a progress bar. This is only the case if stdout is a terminal and the compiler
+ * prints nothing else to it while compiling, i.e. neither debug output nor dumps to the console. The AST and dependency graph dumps print
+ * their SVG generation status even when dumping to files, so they always hide the bar. The --quiet option suppresses it explicitly.
+ *
+ * @param options Resolved options
+ * @param stdoutIsTerminal Whether stdout is a terminal (a host query, so the check does not depend on the machine in tests)
+ * @return Show progress or not
+ */
+// legacy: compile-progress.spice:365-372
+public f<bool> shouldShowCompileProgress(const ResolvedOptions& options, bool stdoutIsTerminal) {
+    if options.quiet || options.printDebugOutput { return false; }
+    const DumpSettings& dump = options.dump;
+    const bool anyDump = dump.dumpAST || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR
+        || dump.dumpAssembly || dump.dumpObjectFiles;
+    if anyDump && !dump.dumpToFiles { return false; }
+    if dump.dumpAST || dump.dumpDependencyGraph { return false; }
+    return stdoutIsTerminal;
+}
