@@ -8,7 +8,7 @@ import "std/io/filepath";
  */
 public type ITargetQueries interface {
     /**
-     * @return The default target triple of the host, normalized
+     * @return The default target triple of the host
      */
     public f<String> getDefaultTriple();
 

@@ -18,7 +18,7 @@ import "@/driver/options/triple";
 // (getOutputFileExtension). The resolver is a function of the parsed flags and of the answers of `ITargetQueries` and
 // `IHostEnvironment`. It touches no file system and prints nothing: what legacy does as a side effect (creating directories,
 // deleting the installed executable, the TPDE warning, the LLVM arguments) is recorded in the `ResolvePlan`, and the driver applies
-// it. The first incompatible option stops the resolver, like the abort of legacy, and sets the `OptionFailure`.
+// it. The only host fact it reads itself is the OS of the compiler, for the extension of a build without a target. The first incompatible option stops the resolver, like the abort of legacy, and sets the `OptionFailure`.
 
 /**
  * The error of the first incompatible option. The driver prints it as `[Error|CLI] <prefix>: <message>` and exits with 1.
@@ -114,8 +114,11 @@ f<bool> OptionResolver.fail(CliErrorType code, const String& message) {
 }
 
 /**
- * Resolve all options: first the paths (`finalizeOptions`, which legacy runs at the end of the argument parsing), then the target
- * and the dependent options (`enrich`).
+ * Resolve all options in one go: first the paths (`finalizeOptions`), then, if the command compiles, the target and the dependent
+ * options (`enrich`). This is for tests and for callers that have nothing to do in between. The cli does not use it: in legacy,
+ * `finalizeOptions` ends the argument parsing and creates the directories there, and `enrich` runs later and only for commands that
+ * compile. The cli therefore calls `finalizeOptions`, applies the directories and the uninstall of the plan, handles `format`, and
+ * then calls `enrich`. A directory is created even if `enrich` fails afterwards, like in legacy.
  *
  * @param raw Parsed command line
  * @param options Resolved options, as they are after the call. The failure is in `failure`
@@ -125,6 +128,9 @@ f<bool> OptionResolver.fail(CliErrorType code, const String& message) {
 public f<bool> OptionResolver.resolve(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
     options = raw.options;
     this.finalizeOptions(raw, options, plan);
+    if !raw.shouldCompile {
+        return true;
+    }
     return this.enrich(raw, options, plan);
 }
 
@@ -198,6 +204,14 @@ public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& 
  */
 // legacy: driver.spice:333-506 (Driver.enrich)
 public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
+    // An opt level or debug info level given explicitly wins over the value in the options
+    if raw.optLevel.isPresent() {
+        options.optLevel = raw.optLevel.get();
+    }
+    if raw.debugInfoLevel.isPresent() {
+        options.instrumentation.debugInfoLevel = raw.debugInfoLevel.get();
+    }
+
     // Make path of given main source file canonical and relative
     options.mainSourceFile.makeGeneric();
     // --test-mode keeps the path as given

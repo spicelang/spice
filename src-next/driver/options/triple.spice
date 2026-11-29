@@ -8,7 +8,7 @@ import "std/text/string-ext";
 // legacy: spice_packages/llvm/llvm.spice:1019-1160 (the string predicates of llvm::Triple). They only look at the fragments of
 // the text, so they need no LLVM and tests can use them directly. The parts of a triple are split at '-'. A missing fragment is
 // the empty string. Legacy indexes the fragments without a check, so a two-part triple like 'wasm32-wasi' reads out of range there
-// (deviation, see the deviations log).
+// (not a recorded deviation yet: see the results of WP 3.1a in the plan).
 
 f<String> getTripleFragment(const String& triple, unsigned long index) {
     const Vector<String> fragments = split(triple, '-');

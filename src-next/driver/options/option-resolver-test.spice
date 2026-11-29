@@ -14,19 +14,19 @@ import "@/driver/options/triple";
 // Tests of the option resolver. They port the tests of Driver (src/driver.spice:1174-1763) that do not need the argument parser, with
 // expectations read from the legacy code (the legacy binary was not run for them):
 // the cli tests of the next work package pass the same arguments through the parser. The fake answers the questions that legacy
-// asks LLVM: it normalizes the short triple 'x86_64-linux-gnu' to 'x86_64-pc-linux-gnu' and leaves every other triple as it is.
+// asks LLVM: it normalizes the short triple 'x86_64-linux-gnu' to 'x86_64-unknown-linux-gnu' and leaves every other triple as it is.
 
 type FakeEnvironment struct : ITargetQueries, IHostEnvironment {
     bool tpdeAvailable = false
 }
 
 f<String> FakeEnvironment.getDefaultTriple() {
-    return String("x86_64-pc-linux-gnu");
+    return String("x86_64-unknown-linux-gnu");
 }
 
 f<String> FakeEnvironment.normalizeTriple(const String& triple) {
     if triple == "x86_64-linux-gnu" {
-        return String("x86_64-pc-linux-gnu");
+        return String("x86_64-unknown-linux-gnu");
     }
     return triple;
 }
@@ -53,6 +53,14 @@ f<FilePath> FakeEnvironment.makeRelative(const FilePath& path) {
 
 f<FilePath> FakeEnvironment.getSpiceBinDir() {
     return FilePath("/usr/local/bin");
+}
+
+/**
+ * The expected path of an executable, when no target is given: the extension is the one of the host
+ */
+f<String> withHostExtension(const string path) {
+    const String extension = String(getOutputFileExtension(String(), OutputContainer::EXECUTABLE));
+    return extension.isEmpty() ? String(path) : String(path) + String(".") + extension;
 }
 
 /**
@@ -101,8 +109,8 @@ f<bool> testResolveDefaults() {
     assert options.relocModel == RelocModel::PIE;
     assert options.codeModel == CodeModel::DEFAULT;
     assert options.outputDir.toGenericString() == "./";
-    assert options.outputPath.toGenericString() == "./main-file";
-    assert options.targetTriple == "x86_64-pc-linux-gnu";
+    assert options.outputPath.toGenericString() == withHostExtension("./main-file");
+    assert options.targetTriple == "x86_64-unknown-linux-gnu";
     assert options.targetArch == "x86_64";
     assert options.targetOs == "linux";
     assert options.isNativeTarget;
@@ -148,7 +156,7 @@ f<bool> testResolveBuildVars() {
     assert options.buildVars.get(String("spice.is_test")) == "false";
     assert options.buildVars.get(String("spice.link_static")) == "false";
     assert options.buildVars.get(String("spice.is_native_target")) == "true";
-    assert options.buildVars.get(String("spice.target_triple")) == "x86_64-pc-linux-gnu";
+    assert options.buildVars.get(String("spice.target_triple")) == "x86_64-unknown-linux-gnu";
     assert options.buildVars.get(String("spice.backend")) == "llvm";
     assert options.buildVars.get(String("spice.is_freestanding")) == "false";
     assert options.buildVars.get(String("a")) == "b";
@@ -177,7 +185,7 @@ f<bool> testResolveTargetFromParts() {
 
     // In comparable-output mode, an explicit target is never native, not even the host triple
     RawOptions test = buildRaw();
-    test.options.targetTriple = String("x86_64-pc-linux-gnu");
+    test.options.targetTriple = String("x86_64-unknown-linux-gnu");
     test.options.comparableOutput = true;
     assert resolveRaw(test, options, plan, failure);
     assert !options.isNativeTarget;
@@ -235,7 +243,7 @@ f<bool> testResolveRelocAndCodeModels() {
     raw.options.codeModel = CodeModel::TINY;
     assert !resolveRaw(raw, options, plan, failure);
     assert failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET;
-    assert failure.message == "The code model tiny is not supported for x86_64-pc-linux-gnu";
+    assert failure.message == "The code model tiny is not supported for x86_64-unknown-linux-gnu";
 
     raw.options.codeModel = CodeModel::MEDIUM;
     raw.options.relocModel = RelocModel::PIC;
@@ -367,7 +375,7 @@ f<bool> testResolveOutputPaths() {
     assert resolveRaw(run, options, plan, failure);
     assert options.execute;
     assert options.outputDir.toGenericString() == "/tmp/spice/output/1234";
-    assert options.outputPath.toGenericString() == "/tmp/spice/output/1234/main-file";
+    assert options.outputPath.toGenericString() == withHostExtension("/tmp/spice/output/1234/main-file");
 
     RawOptions file = buildRaw();
     file.options.outputPath = FilePath("out/prog");
@@ -379,12 +387,21 @@ f<bool> testResolveOutputPaths() {
     directory.options.outputPath = FilePath("/existing-dir");
     assert resolveRaw(directory, options, plan, failure);
     assert options.outputDir.toGenericString() == "/existing-dir";
-    assert options.outputPath.toGenericString() == "/existing-dir/main-file";
+    assert options.outputPath.toGenericString() == withHostExtension("/existing-dir/main-file");
 
     RawOptions install = buildRaw();
     install.shouldInstall = true;
-    assert resolveRaw(install, options, plan, failure);
+    ResolvePlan installPlan;
+    assert resolveRaw(install, options, installPlan, failure);
     assert String(options.outputPath.toGenericString()).startsWith("/usr/local/bin");
+    assert installPlan.directoriesToCreate.getSize() == 1ul; // The output dir. A dry run does not create the bin dir
+    RawOptions installReal = buildRaw();
+    installReal.shouldInstall = true;
+    installReal.dryRun = false;
+    ResolvePlan realPlan;
+    assert resolveRaw(installReal, options, realPlan, failure);
+    assert realPlan.directoriesToCreate.getSize() == 2ul;
+    assert realPlan.directoriesToCreate.get(0ul) == "/usr/local/bin";
 
     RawOptions uninstall = buildRaw();
     uninstall.shouldCompile = false;
@@ -392,7 +409,7 @@ f<bool> testResolveOutputPaths() {
     uninstall.dryRun = false;
     assert resolveRaw(uninstall, options, plan, failure);
     assert plan.uninstall;
-    assert plan.uninstallPath.toGenericString() == "/usr/local/bin/main-file";
+    assert plan.uninstallPath.toGenericString() == withHostExtension("/usr/local/bin/main-file");
     return true;
 }
 
@@ -404,7 +421,7 @@ f<bool> testOutputFileExtensions() {
     const string[4] wasm = ["wasm", "o", "a", "so"];
     for unsigned int i = 0; i < 4u; i++ {
         const OutputContainer container = cast<OutputContainer>(i);
-        assert String(getOutputFileExtension(String("x86_64-pc-linux-gnu"), container)) == linux[i];
+        assert String(getOutputFileExtension(String("x86_64-unknown-linux-gnu"), container)) == linux[i];
         assert String(getOutputFileExtension(String("x86_64-pc-windows"), container)) == windows[i];
         assert String(getOutputFileExtension(String("wasm32-unknown-unknown"), container)) == wasm[i];
         const string[7] apple = ["arm64-apple-darwin", "arm64-apple-ios", "arm64-apple-tvos", "arm64-apple-watchos", "arm64-apple-visionos", "arm64-apple-driverkit", "arm64-apple-macos"];
@@ -422,7 +439,7 @@ f<bool> testTriplePredicates() {
     assert getTripleOsTypeName(String("x86_64-apple-darwin25.6.0")) == "darwin";
     assert getTripleOsTypeName(String("x86_64-unknown-none")) == "unknown";
     assert getTripleOsTypeName(String("x86_64-pc-mingw32")) == "windows";
-    assert isTripleOsLinux(String("x86_64-pc-linux-gnu"));
+    assert isTripleOsLinux(String("x86_64-unknown-linux-gnu"));
     assert isTripleOsDarwin(String("arm64-apple-ios"));
     assert isTripleMachO(String("arm64-apple-macos"));
     assert isTripleOsWindows(String("x86_64-w64-windows-gnu"));
@@ -458,5 +475,91 @@ f<bool> testEnumValueParsers() {
     assert parseDebugInfoLevel(String("false"), level) && level == DebugInfoLevel::NONE;
     assert parseDebugInfoLevel(String("Line-Only"), level) && level == DebugInfoLevel::LINE_ONLY;
     assert !parseDebugInfoLevel(String("some"), level);
+    return true;
+}
+
+#[test]
+f<bool> testResolveKeepsLegacyQuirks() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+
+    // The messages show the triple as given, not the normalized one
+    RawOptions raw = buildRaw();
+    raw.options.targetTriple = String("x86_64-linux-gnu");
+    raw.options.codeModel = CodeModel::TINY;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "The code model tiny is not supported for x86_64-linux-gnu";
+
+    // The extension is derived before the target is resolved, so a target from parts gets the one of the host
+    RawOptions parts = buildRaw();
+    parts.options.targetArch = String("x86_64");
+    parts.options.targetVendor = String("pc");
+    parts.options.targetOs = String("windows");
+    assert resolveRaw(parts, options, plan, failure);
+    assert options.outputPath.toGenericString() == withHostExtension("./main-file");
+    // ... while the same target as a triple gets its own
+    assert resolveTriple("x86_64-pc-windows", options, failure);
+    assert options.outputPath.toGenericString() == "./main-file.exe";
+
+    // Test mode keeps the path of the main source file, and the llvm args are passed on
+    RawOptions testMode = buildRaw();
+    testMode.options.testMode = true;
+    testMode.options.llvmArgs = String("-debug");
+    assert resolveRaw(testMode, options, plan, failure);
+    assert plan.applyLlvmArgs;
+    assert options.mainSourceFile.toGenericString() == "main-file.spice";
+
+    // IR dumps keep the names of the values
+    RawOptions dump = buildRaw();
+    dump.options.dump.dumpIR = true;
+    assert resolveRaw(dump, options, plan, failure);
+    assert options.namesForIRValues;
+    return true;
+}
+
+#[test]
+f<bool> testResolveChecksOrder() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+
+    // The memory sanitizer is only supported on Linux, and that comes before the freestanding checks
+    RawOptions memory = buildRaw();
+    memory.options.targetTriple = String("arm64-apple-darwin");
+    memory.options.instrumentation.sanitizer = Sanitizer::MEMORY;
+    assert !resolveRaw(memory, options, plan, failure);
+    assert failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET;
+    assert failure.message == "Memory sanitizer is only supported for Linux targets";
+
+    // TPDE: the sanitizer and the coverage checks, then the architecture
+    RawOptions tpde = buildRaw();
+    tpde.options.backend = Backend::TPDE;
+    tpde.options.instrumentation.sanitizer = Sanitizer::ADDRESS;
+    assert !resolveRaw(tpde, options, plan, failure);
+    assert failure.message == "The TPDE backend does not support sanitizers";
+    tpde.options.instrumentation.sanitizer = Sanitizer::NONE;
+    tpde.options.instrumentation.codeCoverage = true;
+    assert !resolveRaw(tpde, options, plan, failure);
+    assert failure.message == "The TPDE backend does not support code coverage instrumentation";
+    tpde.options.instrumentation.codeCoverage = false;
+    tpde.options.targetTriple = String("riscv64-unknown-linux-gnu");
+    assert !resolveRaw(tpde, options, plan, failure);
+    assert failure.message == "The TPDE backend only supports x86_64 and aarch64";
+
+    // An explicit opt level and debug info level of the optionals win
+    RawOptions explicitLevels = buildRaw();
+    explicitLevels.optLevel = Optional<OptLevel>(OptLevel::Oz);
+    explicitLevels.debugInfoLevel = Optional<DebugInfoLevel>(DebugInfoLevel::LINE_ONLY);
+    assert resolveRaw(explicitLevels, options, plan, failure);
+    assert options.optLevel == OptLevel::Oz;
+    assert options.instrumentation.debugInfoLevel == DebugInfoLevel::LINE_ONLY;
+
+    // A command that does not compile does not enrich
+    RawOptions uninstall = buildRaw();
+    uninstall.shouldCompile = false;
+    uninstall.options.targetTriple = String("x86_64-unknown-linux-gnu");
+    uninstall.options.codeModel = CodeModel::TINY;
+    assert resolveRaw(uninstall, options, plan, failure);
     return true;
 }
