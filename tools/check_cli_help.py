@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the help output of the legacy compiler and of the re-implementation (media/specs/compiler-reimplementation.md, 9.5).
+"""Compare the help and error output of the legacy compiler and of the re-implementation (media/specs/compiler-reimplementation.md, 9.5).
 
 The cli of the re-implementation declares the same subcommands, flags and texts as legacy, so `--help` has to be identical for the
 root command, for every subcommand and for its alias. The only text that is not stable is the year in the footer of the root help,
@@ -36,6 +36,12 @@ def main() -> int:
     for name, alias in SUBCOMMANDS:
         invocations += [[name, "--help"], [alias, "--help"], [name, "-h"]]
 
+    # Arguments that the parser or the flags reject: the output and the exit code have to be identical as well
+    invocations += [
+        ["build"], ["build", "--unknown-option", "x.spice"], ["build", "--build-mode=fast", "x.spice"], ["build", "--sanitizer=leak", "x.spice"],
+        ["build", "--backend=gcc", "x.spice"], ["build", "--cpu-features", "avx2", "x.spice"], ["lint", "-O3", "x.spice"], ["uninstall"], ["format"], ["-v"], ["--version"],
+    ]
+
     failures = 0
     for args in invocations:
         legacy = help_output(options.legacy, args)
@@ -53,7 +59,7 @@ def main() -> int:
                 break
         else:
             print(f"  the outputs have {len(legacy_lines)} and {len(new_lines)} lines")
-    print(f"{len(invocations) - failures} of {len(invocations)} help outputs are identical")
+    print(f"{len(invocations) - failures} of {len(invocations)} outputs are identical")
     return 1 if failures else 0
 
 

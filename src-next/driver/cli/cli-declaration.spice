@@ -8,9 +8,7 @@ import "std/io/cli-parser";
 import "std/io/cli-subcommand";
 import "std/io/filepath";
 import "std/os/env";
-import "std/os/os";
 import "std/text/format";
-import "std/text/print";
 import "std/text/stringstream";
 import "std/text/string-ext";
 import "std/time/time";
@@ -29,7 +27,8 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // typos ('-v key=value' for the alias '-b', the stray ')' after 'dylib', the em dash of '--backend') and the double registration of
 // '--debug-info' as option and as flag. They are fixed together with the cutover, not before.
 
-// Terminates the process, which flushes the console output
+// Terminates the process, which flushes the console output. A value that a flag does not accept is fatal right when the parser reads it,
+// like in legacy, so this is a deliberate exit outside of main (a test turns it off with `abortOnError`)
 ext p exit(int /*status*/);
 
 /**

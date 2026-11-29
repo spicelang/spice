@@ -1,8 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/optional";
 import "std/io/filepath";
+import "std/os/env";
 
 // Own imports
 import "@/diag/codes";
@@ -437,5 +437,68 @@ f<bool> testCpuFeatures() {
     string[5] emptyArgs = ["spice", "build", "--cpu-features", "", "main-file.spice"];
     assert !empty.run(5, emptyArgs);
     assert empty.declaration.failure.message == "''. Prefix the feature with + to enable or - to disable it";
+    return true;
+}
+
+#[test]
+f<bool> testAliasesAndMultipleBuildVars() {
+    // The aliases of the target flag, the short forms of the flags and one occurrence of -b with several values
+    CliRun aliases;
+    string[10] aliasesArgs = ["spice", "build", "--target-triple", "aarch64-unknown-linux-gnu", "-llvm", "-debug", "-ir", "-o", "out/prog", "main-file.spice"];
+    assert aliases.run(10, aliasesArgs);
+    assert aliases.options.targetArch == "aarch64";
+    assert aliases.options.llvmArgs == "-debug";
+    assert aliases.options.dump.dumpIR;
+    assert aliases.options.outputPath.toGenericString() == expectedOutputPath("out/prog");
+
+    const string[6] optLevelFlags = ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"];
+    const OptLevel[6] optLevels = [OptLevel::O0, OptLevel::O1, OptLevel::O2, OptLevel::O3, OptLevel::Os, OptLevel::Oz];
+    for unsigned int i = 0u; i < 6u; i++ {
+        CliRun optLevel;
+        string[4] args = ["spice", "build", optLevelFlags[i], "main-file.spice"];
+        assert optLevel.run(4, args);
+        assert optLevel.options.optLevel == optLevels[i];
+    }
+
+    CliRun buildVars;
+    string[7] buildVarsArgs = ["spice", "build", "-b", "a=b", "c=d", "e", "main-file.spice"];
+    assert buildVars.run(7, buildVarsArgs);
+    assert buildVars.options.buildVars.get(String("a")) == "b";
+    assert buildVars.options.buildVars.get(String("c")) == "d";
+    assert buildVars.options.buildVars.get(String("e")) == "true";
+    assert buildVars.options.mainSourceFile.toGenericString() == "main-file.spice";
+    return true;
+}
+
+#[test]
+f<bool> testInstallIsNotSupportedWhenDockerized() {
+    // The environment variable of the Docker image blocks install and uninstall, but not build
+    assert setEnv(ENV_VAR_DOCKERIZED, "true");
+    CliRun install;
+    string[3] installArgs = ["spice", "install", "main-file.spice"];
+    assert !install.run(3, installArgs);
+    assert install.declaration.failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_WHEN_DOCKERIZED;
+    assert install.declaration.failure.message == "This feature is not supported in a containerized environment. Please use the standalone version of Spice.";
+    CliRun uninstall;
+    string[3] uninstallArgs = ["spice", "uninstall", "main-file.spice"];
+    assert !uninstall.run(3, uninstallArgs);
+    assert uninstall.declaration.failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_WHEN_DOCKERIZED;
+    CliRun build;
+    string[3] buildArgs = ["spice", "build", "main-file.spice"];
+    assert build.run(3, buildArgs);
+    assert setEnv(ENV_VAR_DOCKERIZED, "false");
+    CliRun hosted;
+    assert hosted.run(3, installArgs);
+    return true;
+}
+
+#[test]
+f<bool> testVersionInfo() {
+    const String version = buildVersionInfo();
+    assert version.startsWith("Spice version: ");
+    assert version.contains("\nGit hash:      ");
+    assert version.contains("\nLLVM version:  ");
+    assert version.contains("\nbuilt by:      ");
+    assert version.contains("\n\n(c) Marc Auberer 2021-");
     return true;
 }

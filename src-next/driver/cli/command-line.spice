@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/io/filepath";
-import "std/text/print";
 
 // Own imports
 import "@/driver/cli/cli-declaration";
