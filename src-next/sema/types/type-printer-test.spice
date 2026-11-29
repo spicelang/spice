@@ -1,0 +1,298 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+
+// Tests of the type printer. The legacy compiler has no builtin test for it: the expected texts are the spellings of the diagnostics and of the
+// `type-registry.out` references of the corpus (e.g. benchmark/success-ackermann: `f<int>(int,int)`, `f()`, `f<int>()`, `string`, `dyn`, `invalid`).
+
+/**
+ * The parts that a printer needs. It is built in place and never moved: the printer points into it
+ */
+type PrintRun struct {
+    TypeStore store
+    Interner interner
+    NameDisambiguator names
+    TypePrinter printer
+}
+
+p PrintRun.ctor() {
+    this.printer = TypePrinter(&this.store, &this.interner, &this.names);
+}
+
+f<QualType> PrintRun.simple(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+f<QualType> PrintRun.nominal(TypeKind kind, const string name, unsigned long typeId, const Vector<QualType>& args) {
+    return QualType(this.store.getNominal(kind, this.interner.intern(name), typeId, args), getDefaultQualifiers(kind));
+}
+
+#[test]
+f<bool> testPrimitiveAndSpecialNames() {
+    PrintRun run;
+    assert run.printer.getName(run.simple(TypeKind::DOUBLE)) == "double";
+    assert run.printer.getName(run.simple(TypeKind::INT)) == "int";
+    assert run.printer.getName(run.simple(TypeKind::SHORT)) == "short";
+    assert run.printer.getName(run.simple(TypeKind::LONG)) == "long";
+    assert run.printer.getName(run.simple(TypeKind::BYTE)) == "byte";
+    assert run.printer.getName(run.simple(TypeKind::CHAR)) == "char";
+    assert run.printer.getName(run.simple(TypeKind::BOOL)) == "bool";
+    assert run.printer.getName(run.simple(TypeKind::DYN)) == "dyn";
+    assert run.printer.getName(run.simple(TypeKind::INVALID)) == "invalid";
+    assert run.printer.getName(run.simple(TypeKind::UNRESOLVED)) == "unresolved";
+    assert run.printer.getName(run.simple(TypeKind::IMPORT)) == "import";
+    // The string is an alias for `const char*`
+    assert run.printer.getName(run.simple(TypeKind::STRING)) == "string";
+    assert run.printer.getName(run.simple(TypeKind::STRING), false, false, false) == "const char*";
+    return true;
+}
+
+#[test]
+f<bool> testWrappersPrintBehindTheirBase() {
+    PrintRun run;
+    DerivationError error;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType intPtr = toPtr(run.store, intType, error);
+    assert run.printer.getName(intPtr) == "int*";
+    assert run.printer.getName(toPtr(run.store, intPtr, error)) == "int**";
+    assert run.printer.getName(toRef(run.store, intPtr, false, error)) == "int*&";
+    assert run.printer.getName(toRef(run.store, intType, true, error)) == "int&&";
+    // The array size prints only if it is asked for and not 0
+    const QualType sized = toArr(run.store, intPtr, 3ul, false, error);
+    assert run.printer.getName(sized) == "int*[]";
+    assert run.printer.getName(sized, true) == "int*[3]";
+    assert run.printer.getName(toArr(run.store, intType, ARRAY_SIZE_UNKNOWN, false, error), true) == "int[]";
+    return true;
+}
+
+#[test]
+f<bool> testQualifierPrefixes() {
+    PrintRun run;
+    DerivationError error;
+    // The qualifiers that differ from the default of the base type print, in this order
+    QualType unsignedInt = run.simple(TypeKind::INT);
+    unsignedInt.quals = Qualifiers(QUAL_UNSIGNED);
+    assert run.printer.getName(unsignedInt) == "unsigned int";
+    QualType signedChar = run.simple(TypeKind::CHAR);
+    signedChar.quals = Qualifiers(QUAL_SIGNED);
+    assert run.printer.getName(signedChar) == "signed char";
+    // A const type without wrappers prints no const, one with wrappers does
+    QualType constInt = run.simple(TypeKind::INT);
+    constInt.quals.set(QUAL_CONST, true);
+    assert run.printer.getName(constInt) == "int";
+    assert run.printer.getName(toPtr(run.store, constInt, error)) == "const int*";
+    // The template argument prints the const of a type without wrappers as well
+    assert run.printer.getTemplateArgName(constInt) == "const int";
+    QualType heapChar = run.simple(TypeKind::CHAR);
+    heapChar.quals.set(QUAL_HEAP, true);
+    assert run.printer.getName(toPtr(run.store, heapChar, error)) == "heap char*";
+    // public and compose come first
+    QualType publicComposed = run.simple(TypeKind::INT);
+    publicComposed.quals.set(QUAL_PUBLIC, true);
+    publicComposed.quals.set(QUAL_COMPOSITION, true);
+    publicComposed.quals.set(QUAL_HEAP, true);
+    assert run.printer.getName(publicComposed) == "public compose heap int";
+    assert run.printer.getName(publicComposed, false, true) == "compose heap int";
+    // Inline is never printed
+    QualType inlineInt = run.simple(TypeKind::INT);
+    inlineInt.quals.set(QUAL_INLINE, true);
+    assert run.printer.getName(inlineInt) == "int";
+    return true;
+}
+
+#[test]
+f<bool> testStructsAndTemplateTypes() {
+    PrintRun run;
+    DerivationError error;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType longType = run.simple(TypeKind::LONG);
+    assert run.printer.getName(run.nominal(TypeKind::STRUCT, "Point", 300ul, Vector<QualType>())) == "Point";
+    assert run.printer.getName(run.nominal(TypeKind::INTERFACE, "IShape", 301ul, Vector<QualType>())) == "IShape";
+    assert run.printer.getName(run.nominal(TypeKind::UNION, "Number", 302ul, Vector<QualType>())) == "Number";
+    // The template types are joined by a comma without a space
+    Vector<QualType> args;
+    args.pushBack(intType);
+    args.pushBack(toPtr(run.store, longType, error));
+    assert run.printer.getName(run.nominal(TypeKind::STRUCT, "Pair", 303ul, args)) == "Pair<int,long*>";
+    // A const template type without wrappers prints its const, and the type itself is nested
+    QualType constInt = intType;
+    constInt.quals.set(QUAL_CONST, true);
+    Vector<QualType> innerArgs;
+    innerArgs.pushBack(constInt);
+    const QualType inner = run.nominal(TypeKind::STRUCT, "Box", 304ul, innerArgs);
+    Vector<QualType> outerArgs;
+    outerArgs.pushBack(inner);
+    assert run.printer.getName(run.nominal(TypeKind::STRUCT, "Box", 305ul, outerArgs)) == "Box<Box.1<const int>>"; // The outer name is printed first, so it claims the plain name first
+    assert run.printer.getName(toPtr(run.store, run.nominal(TypeKind::STRUCT, "Point", 300ul, Vector<QualType>()), error)) == "Point*";
+    return true;
+}
+
+#[test]
+f<bool> testNamesOfOtherKinds() {
+    PrintRun run;
+    const Symbol colorName = run.interner.intern("Color");
+    assert run.printer.getName(QualType(run.store.getNominal(TypeKind::ENUM, colorName, 400ul, Vector<QualType>()), getDefaultQualifiers(TypeKind::ENUM)))
+        == "enum(Color)";
+    assert run.printer.getName(QualType(run.store.getNamed(TypeKind::GENERIC, run.interner.intern("T")), getDefaultQualifiers(TypeKind::GENERIC))) == "T";
+    assert run.printer.getName(QualType(run.store.getNamed(TypeKind::ALIAS, run.interner.intern("Id")), getDefaultQualifiers(TypeKind::ALIAS))) == "Id";
+    return true;
+}
+
+#[test]
+f<bool> testFunctionAndProcedureNames() {
+    PrintRun run;
+    DerivationError error;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType boolType = run.simple(TypeKind::BOOL);
+    const QualType dynType = run.simple(TypeKind::DYN);
+    // f<return>(params): the references of type-registry.out of the corpus
+    Vector<QualType> intAndInts;
+    intAndInts.pushBack(intType);
+    intAndInts.pushBack(intType);
+    intAndInts.pushBack(intType);
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::FUNCTION, intAndInts, false)) == "f<int>(int,int)";
+    Vector<QualType> onlyInt;
+    onlyInt.pushBack(intType);
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::FUNCTION, onlyInt, false)) == "f<int>()";
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::FUNCTION, Vector<QualType>(), false)) == "f()";
+    // The captures print as `[]` right behind the letter
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::FUNCTION, onlyInt, true)) == "f[]<int>()";
+    // A procedure has the slot of the return type, but does not print it
+    Vector<QualType> procedureParams;
+    procedureParams.pushBack(dynType);
+    procedureParams.pushBack(boolType);
+    procedureParams.pushBack(intType);
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::PROCEDURE, procedureParams, false)) == "p(bool,int)";
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::PROCEDURE, procedureParams, true)) == "p[](bool,int)";
+    Vector<QualType> noParams;
+    noParams.pushBack(dynType);
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::PROCEDURE, noParams, false)) == "p()";
+    // A function pointer, and the parameters print with their sizes
+    assert run.printer.getName(toPtr(run.store, QualType(run.store.getFunction(TypeKind::FUNCTION, onlyInt, false), getDefaultQualifiers(TypeKind::FUNCTION)), error))
+        == "f<int>()*";
+    Vector<QualType> arrayParams;
+    arrayParams.pushBack(intType);
+    arrayParams.pushBack(toArr(run.store, intType, 4ul, false, error));
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::FUNCTION, arrayParams, false)) == "f<int>(int[4])";
+    return true;
+}
+
+#[test]
+f<bool> testSameNamedStructsGetASuffixInTheOrderOfTheirTypeIds() {
+    PrintRun run;
+    const Symbol fooName = run.interner.intern("Foo");
+    // Without a claim, the first print claims the name: the order of the output decides, like in legacy
+    const QualType first = run.nominal(TypeKind::STRUCT, "Foo", 500ul, Vector<QualType>());
+    const QualType second = run.nominal(TypeKind::STRUCT, "Foo", 300ul, Vector<QualType>());
+    assert run.printer.getName(first) == "Foo";
+    assert run.printer.getName(second) == "Foo.1";
+    assert run.printer.getName(first) == "Foo";
+    // Claimed up front and ranked, the lowest type id keeps the name, whatever is printed first
+    PrintRun ranked;
+    const Symbol name = ranked.interner.intern("Foo");
+    ranked.names.claim(name, 500ul);
+    ranked.names.claim(name, 300ul);
+    ranked.names.claim(name, 400ul);
+    ranked.names.claim(name, 300ul); // A second claim changes nothing
+    ranked.names.finalize();
+    assert ranked.names.getSuffix(name, 300ul) == "";
+    assert ranked.names.getSuffix(name, 400ul) == ".1";
+    assert ranked.names.getSuffix(name, 500ul) == ".2";
+    // Another name starts again
+    assert ranked.names.getSuffix(ranked.interner.intern("Bar"), 500ul) == "";
+    return true;
+}
+
+#[test]
+f<bool> testDumpTypes() {
+    PrintRun run;
+    DerivationError error;
+    const QualType intType = run.simple(TypeKind::INT);
+    toPtr(run.store, intType, error);
+    run.simple(TypeKind::BOOL);
+    run.simple(TypeKind::STRING);
+    run.store.getFunction(TypeKind::FUNCTION, Vector<QualType>(), false);
+    // One name per line, in the order of the strings, without qualifiers
+    assert run.printer.dumpTypes() == "bool\nf()\nint\nint*\nstring\n";
+    // Two structs of the same name are two lines, the second with its suffix
+    PrintRun same;
+    same.nominal(TypeKind::STRUCT, "Foo", 300ul, Vector<QualType>());
+    same.nominal(TypeKind::STRUCT, "Foo", 301ul, Vector<QualType>());
+    assert same.printer.dumpTypes() == "Foo\nFoo.1\n";
+    return true;
+}
+
+#[test]
+f<bool> testFlagsReachNestedTypes() {
+    PrintRun run;
+    DerivationError error;
+    const QualType intType = run.simple(TypeKind::INT);
+    // The array size reaches the template types and the parameters, without it they print empty brackets
+    Vector<QualType> args;
+    args.pushBack(toArr(run.store, intType, 4ul, false, error));
+    const QualType box = run.nominal(TypeKind::STRUCT, "Box", 600ul, args);
+    assert run.printer.getName(box) == "Box<int[]>";
+    assert run.printer.getName(box, true) == "Box<int[4]>";
+    // The template types of a type print with the default of withAliases: the flag of the caller does not reach them
+    Vector<QualType> stringArgs;
+    stringArgs.pushBack(run.simple(TypeKind::STRING));
+    const QualType stringBox = run.nominal(TypeKind::STRUCT, "StringBox", 601ul, stringArgs);
+    assert run.printer.getName(stringBox, false, false, false) == "StringBox<string>";
+    // The same for the parameters of a function. The template argument name itself takes the flag
+    Vector<QualType> params;
+    params.pushBack(run.simple(TypeKind::STRING));
+    assert run.printer.getTypeName(run.store.getFunction(TypeKind::FUNCTION, params, false), false, false, false) == "f<string>()";
+    assert run.printer.getTemplateArgName(run.simple(TypeKind::STRING), false, false, false) == "const char*";
+    // ignorePublic reaches the template types
+    QualType publicInt = intType;
+    publicInt.quals.set(QUAL_PUBLIC, true);
+    Vector<QualType> publicArgs;
+    publicArgs.pushBack(publicInt);
+    const QualType publicBox = run.nominal(TypeKind::STRUCT, "PublicBox", 602ul, publicArgs);
+    assert run.printer.getName(publicBox) == "PublicBox<public int>";
+    assert run.printer.getName(publicBox, false, true) == "PublicBox<int>";
+    return true;
+}
+
+#[test]
+f<bool> testConstTemplateArgWithWrappersPrintsOnce() {
+    PrintRun run;
+    DerivationError error;
+    QualType constInt = run.simple(TypeKind::INT);
+    constInt.quals.set(QUAL_CONST, true);
+    const QualType constIntPtr = toPtr(run.store, constInt, error);
+    assert run.printer.getTemplateArgName(constIntPtr) == "const int*";
+    return true;
+}
+
+#[test]
+f<bool> testSignPrefixesOfAGenericBase() {
+    PrintRun run;
+    // The default of a generic is neither signed nor unsigned, so a sign prints as a prefix
+    const TypeId generic = run.store.getNamed(TypeKind::GENERIC, run.interner.intern("T"));
+    assert run.printer.getName(QualType(generic, Qualifiers(QUAL_SIGNED))) == "signed T";
+    assert run.printer.getName(QualType(generic, Qualifiers(QUAL_UNSIGNED))) == "T"; // The unsigned prefix needs a signed default
+    return true;
+}
+
+#[test]
+f<bool> testClaimAfterFinalizeLandsBehindTheRankedIds() {
+    PrintRun run;
+    const Symbol name = run.interner.intern("Foo");
+    run.names.claim(name, 500ul);
+    run.names.claim(name, 300ul);
+    run.names.finalize();
+    assert run.names.getSuffix(name, 100ul) == ".2"; // Claimed on the spot, behind the ranked ones, although its id is the lowest
+    assert run.names.getSuffix(name, 300ul) == "";
+    assert run.names.getSuffix(name, 500ul) == ".1";
+    return true;
+}
