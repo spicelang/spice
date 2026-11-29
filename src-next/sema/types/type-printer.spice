@@ -1,0 +1,253 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/pair";
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/os/recursive-mutex";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/concurrency";
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The spelling of types, as the diagnostics, the dumps and the names of the IR show them (legacy: `TypeChainElement.getName`, `Type.getName`,
+// `QualType.getName`, `TypeRegistry.dump` and the type name disambiguator). The text is the one of legacy, character for character.
+
+/**
+ * Tells two structs of the same name apart: the first one keeps its name, the next ones get `.1`, `.2` and so on (issue #1253, package-private
+ * structs of the same name). Legacy claims a name when it is printed first, so the suffix depends on the order of the output. Here the names are
+ * claimed once when the declarations are collected, and `finalize` ranks the claims by type id: the struct with the lowest id keeps its name, in
+ * every run and with every number of threads. A name that is printed without a claim is claimed on the spot, behind the others.
+ */
+// legacy: global/type-name-disambiguator.spice:23-108
+public type NameDisambiguator struct {
+    UnorderedMap<unsigned int, Vector<unsigned long>> claimed // By the index of the name symbol: the claimed type ids
+    Vector<unsigned int> names // The names with claims, in the order of their first claim
+    RecursiveMutex mutex // Names are printed on several threads in the back end, so a claim is locked there, like in legacy
+}
+
+public p NameDisambiguator.ctor() {}
+
+/**
+ * Claim the name for a struct, interface or union type id. A second claim of the same type id changes nothing
+ *
+ * @param name The name of the type
+ * @param typeId The custom type id of the type
+ */
+public p NameDisambiguator.claim(Symbol name, unsigned long typeId) {
+    ConditionalLock lock = ConditionalLock(&this.mutex);
+    if !this.claimed.contains(name.index) {
+        this.claimed.upsert(name.index, Vector<unsigned long>());
+        this.names.pushBack(name.index);
+    }
+    Vector<unsigned long>& ids = this.claimed.get(name.index);
+    for unsigned long i = 0ul; i < ids.getSize(); i++ {
+        if ids.get(i) == typeId { return; }
+    }
+    ids.pushBack(typeId);
+}
+
+/**
+ * Rank the claims of every name by type id. Call it after all declarations are collected, before the first diagnostic prints a name
+ */
+public p NameDisambiguator.finalize() {
+    ConditionalLock lock = ConditionalLock(&this.mutex);
+    for unsigned long n = 0ul; n < this.names.getSize(); n++ {
+        Vector<unsigned long>& ids = this.claimed.get(this.names.get(n));
+        // Insertion sort: there are few claims per name
+        for unsigned long i = 1ul; i < ids.getSize(); i++ {
+            const unsigned long value = ids.get(i);
+            unsigned long j = i;
+            while j > 0ul && ids.get(j - 1ul) > value {
+                ids[j] = ids.get(j - 1ul);
+                j--;
+            }
+            ids[j] = value;
+        }
+    }
+}
+
+/**
+ * @param name The name of a struct, interface or union
+ * @param typeId Its custom type id
+ * @return The suffix that makes the name unique: empty for the first claim of the name, `.1` for the second, and so on
+ */
+// legacy: global/type-name-disambiguator.spice:62-88 (getDisambiguationSuffix)
+public f<String> NameDisambiguator.getSuffix(Symbol name, unsigned long typeId) {
+    this.claim(name, typeId);
+    ConditionalLock lock = ConditionalLock(&this.mutex);
+    const Vector<unsigned long>& ids = this.claimed.get(name.index);
+    for unsigned long i = 0ul; i < ids.getSize(); i++ {
+        if ids.get(i) == typeId {
+            return i == 0ul ? String() : "." + toString(i);
+        }
+    }
+    return String();
+}
+
+/**
+ * Prints types. It holds no state of its own: the store, the names and the disambiguator belong to the compilation
+ */
+public type TypePrinter struct {
+    const TypeStore* store
+    const Interner* interner
+    NameDisambiguator* names
+}
+
+public p TypePrinter.ctor(const TypeStore* store, const Interner* interner, NameDisambiguator* names) {
+    this.store = store;
+    this.interner = interner;
+    this.names = names;
+}
+
+f<String> TypePrinter.getSymbolText(Symbol symbol) {
+    return symbol == noSymbol() ? String() : String(this.interner.get(symbol));
+}
+
+/**
+ * @param id Type
+ * @param withSize Whether arrays print their size
+ * @param ignorePublic Whether the `public` qualifier of nested types is left out
+ * @param withAliases Whether `string` prints as `string` (otherwise as `const char*`)
+ * @return The name of the type, without the qualifiers of the type itself
+ */
+// legacy: symboltablebuilder/type.spice:345-364 (Type.getName)
+public f<String> TypePrinter.getTypeName(TypeId id, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
+    const TypeNode& node = this.store.get(id);
+    // The wrappers print behind the type they wrap, like the chain of legacy from its base to its outermost element
+    if isContainerKind(node.kind) {
+        String text = this.getTypeName(node.inner, withSize, ignorePublic, withAliases);
+        if node.kind == TypeKind::PTR {
+            text += "*";
+        } else if node.kind == TypeKind::REF {
+            text += node.flag ? "&&" : "&";
+        } else {
+            text += "[";
+            if withSize && node.arraySize != 0ul {
+                text += toString(node.arraySize);
+            }
+            text += "]";
+        }
+        return text;
+    }
+    return this.getElementName(node, withSize, ignorePublic, withAliases);
+}
+
+/**
+ * The name of a type that is no wrapper
+ */
+// legacy: symboltablebuilder/type-chain.spice:138-238 (TypeChainElement.getName)
+f<String> TypePrinter.getElementName(const TypeNode& node, bool withSize, bool ignorePublic, bool withAliases) {
+    switch node.kind {
+        case TypeKind::DOUBLE: { return String("double"); }
+        case TypeKind::INT: { return String("int"); }
+        case TypeKind::SHORT: { return String("short"); }
+        case TypeKind::LONG: { return String("long"); }
+        case TypeKind::BYTE: { return String("byte"); }
+        case TypeKind::CHAR: { return String("char"); }
+        case TypeKind::STRING: { return withAliases ? String("string") : String("const char*"); }
+        case TypeKind::BOOL: { return String("bool"); }
+        case TypeKind::STRUCT, TypeKind::INTERFACE, TypeKind::UNION: {
+            String text = this.getSymbolText(node.name) + this.names.getSuffix(node.name, node.typeId);
+            if !node.templateTypes.isEmpty() {
+                text += "<";
+                for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
+                    if i > 0ul { text += ","; }
+                    text += this.getTemplateArgName(node.templateTypes.get(i), withSize, ignorePublic);
+                }
+                text += ">";
+            }
+            return text;
+        }
+        case TypeKind::ENUM: { return "enum(" + this.getSymbolText(node.name) + ")"; }
+        case TypeKind::GENERIC, TypeKind::ALIAS: { return this.getSymbolText(node.name); }
+        case TypeKind::DYN: { return String("dyn"); }
+        case TypeKind::FUNCTION, TypeKind::PROCEDURE: {
+            String text = node.kind == TypeKind::FUNCTION ? String("f") : String("p");
+            if node.flag { text += "[]"; }
+            // A function has its return type in angle brackets. A procedure has the slot, but does not print it
+            if node.kind == TypeKind::FUNCTION && !node.paramTypes.isEmpty() {
+                text += "<" + this.getName(node.paramTypes.get(0ul), true, ignorePublic) + ">";
+            }
+            text += "(";
+            for unsigned long i = 1ul; i < node.paramTypes.getSize(); i++ {
+                if i > 1ul { text += ","; }
+                text += this.getName(node.paramTypes.get(i), true, ignorePublic);
+            }
+            text += ")";
+            return text;
+        }
+        case TypeKind::IMPORT: { return String("import"); }
+        case TypeKind::UNRESOLVED: { return String("unresolved"); }
+        case TypeKind::INVALID: { return String("invalid"); }
+        default: { panic(Error("Could not get name of this type chain element")); }
+    }
+}
+
+/**
+ * @param qt Qualified type
+ * @param withSize Whether arrays print their size
+ * @param ignorePublic Whether the `public` qualifier is left out
+ * @param withAliases Whether `string` prints as `string`
+ * @return The name of the type with its qualifiers: `public`, `compose`, `const` (only on a type with wrappers, `getTemplateArgName` prints the
+ * other one), `heap`, `signed` and `unsigned`, if they differ from the defaults of the base type
+ */
+// legacy: symboltablebuilder/qual-type.spice:853-879 (QualType.getName)
+public f<String> TypePrinter.getName(const QualType& qt, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
+    const Qualifiers def = getDefaultQualifiers(this.store.get(getBaseType(*this.store, qt.id)).kind);
+    const Qualifiers& q = qt.quals;
+    String text;
+    if !ignorePublic && q.isPublic() && !def.isPublic() { text += "public "; }
+    if q.isComposition() && !def.isComposition() { text += "compose "; }
+    if q.isConst() && !def.isConst() && getTypeChainDepth(*this.store, qt.id) > 1ul { text += "const "; }
+    if q.isHeap() && !def.isHeap() { text += "heap "; }
+    if q.isSigned() && !def.isSigned() { text += "signed "; }
+    if !q.isSigned() && def.isSigned() { text += "unsigned "; }
+    text += this.getTypeName(qt.id, withSize, ignorePublic, withAliases);
+    return text;
+}
+
+/**
+ * @param qt Qualified type that is a template argument
+ * @return The name of the type like `getName`, but a const type without wrappers prints its `const` as well
+ */
+// legacy: symboltablebuilder/qual-type.spice:891-898 (getTemplateArgName)
+public f<String> TypePrinter.getTemplateArgName(const QualType& qt, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
+    const Qualifiers def = getDefaultQualifiers(this.store.get(getBaseType(*this.store, qt.id)).kind);
+    String text;
+    if qt.quals.isConst() && !def.isConst() && getTypeChainDepth(*this.store, qt.id) == 1ul {
+        text += "const ";
+    }
+    text += this.getName(qt, withSize, ignorePublic, withAliases);
+    return text;
+}
+
+/**
+ * @return The dump of all types of the store (`--dump-types`): the name of each type (without qualifiers and without `public`), one per line, sorted
+ * by name. A name that several types have is printed once per type
+ */
+// legacy: global/type-registry.spice:108-130 (dump). Like in legacy, printing claims the names that are not claimed yet, in the order of the store
+public f<String> TypePrinter.dumpTypes() {
+    Map<String, unsigned long> counts;
+    for unsigned long i = 0ul; i < this.store.getTypeCount(); i++ {
+        const String name = this.getTypeName(makeTypeId(cast<unsigned int>(i)), false, true, true);
+        if counts.contains(name) {
+            counts.upsert(name, counts.get(name) + 1ul);
+        } else {
+            counts.upsert(name, 1ul);
+        }
+    }
+    String text;
+    foreach const Pair<const String&, unsigned long&> entry : counts {
+        for unsigned long i = 0ul; i < entry.getSecond(); i++ {
+            text += entry.getFirst() + "\n";
+        }
+    }
+    return text;
+}
