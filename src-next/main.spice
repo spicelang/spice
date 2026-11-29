@@ -77,7 +77,10 @@ import "@/syntax/parser/parser-state";
 import "@/syntax/parser/parser-test";
 import "@/syntax/parser/stmt-parser";
 import "@/syntax/parser/type-parser";
+import "@/tools/format/format-command";
+import "@/tools/format/format-command-test";
 import "@/tools/format/format-config";
+import "@/tools/format/format-files";
 import "@/tools/format/format-source";
 import "@/tools/format/format-test";
 import "@/tools/format/format-token";
@@ -136,8 +139,8 @@ f<int> main(int argc, string[] argv) {
     }
     const RawOptions& raw = declaration.raw;
     if raw.shouldFormat {
-        printf("The format command is not implemented yet in the re-implementation\n");
-        return 2;
+        const FormatOptions& formatOptions = declaration.formatOptions;
+        return runFormatCommand(FormatCommandOptions(formatOptions.path, formatOptions.check, formatOptions.toStdout));
     }
     if !createPlannedDirectories(plan) {
         return 1;

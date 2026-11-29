@@ -1,0 +1,147 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/dir";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/os";
+
+// Own imports
+import "@/base/test-util";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/tools/format/format-command";
+import "@/tools/format/format-config";
+import "@/tools/format/format-files";
+
+// Tests of the format command. They port the 3 builtin tests of formatter/format-command.spice. The FormatterTests cases of the
+// suite run through the binary (`format --stdout`).
+
+// legacy: formatter/format-command.spice:360-405
+#[test]
+f<bool> testFormatCommandFailsOnInaccessibleDirs() {
+    // Windows has no POSIX permissions
+    if isWindows() {
+        return true;
+    }
+
+    // One directory, that cannot be read, and one, that can be read, but not searched
+    const FilePath testDir = makeUniqueTestDir("spice-format-test");
+    const FilePath unreadableDir = testDir / "unreadable";
+    const FilePath unsearchableDir = testDir / "unsearchable";
+    createTestDirs(unreadableDir / "sub");
+    createTestDirs(unsearchableDir / "sub");
+    writeTestFile(unreadableDir / "sub" / "a.spice", "f<int> main() {}\n");
+    writeTestFile(unsearchableDir / "sub" / "b.spice", "f<int> main() {}\n");
+
+    // Collect from each directory with only the other one locked
+    const bool lockedUnreadable = changeFilePermissions(unreadableDir.toString(), 0o000s);
+    Vector<FilePath> filesWithUnreadable;
+    String unreadablePath;
+    const bool unreadableCollected = collectSourceFiles(testDir, filesWithUnreadable, unreadablePath);
+    const bool unlockedUnreadable = changeFilePermissions(unreadableDir.toString(), 0o755s);
+
+    const bool lockedUnsearchable = changeFilePermissions(unsearchableDir.toString(), 0o444s);
+    // The superuser bypasses the permissions, so the locks only take effect for other users
+    const bool permissionsEnforced = !isFileExecutable(unsearchableDir.toString());
+    Vector<FilePath> filesWithUnsearchable;
+    String unsearchablePath;
+    const bool unsearchableCollected = collectSourceFiles(testDir, filesWithUnsearchable, unsearchablePath);
+    const bool unlockedUnsearchable = changeFilePermissions(unsearchableDir.toString(), 0o755s);
+
+    // Without locks, both source files are found
+    Vector<FilePath> allFiles;
+    String noUnreadablePath;
+    const bool allCollected = collectSourceFiles(testDir, allFiles, noUnreadablePath);
+
+    // Clean up before asserting, so that a failure does not leave the files behind
+    removeTestDir(testDir);
+    assert lockedUnreadable && unlockedUnreadable && lockedUnsearchable && unlockedUnsearchable;
+    assert allCollected && allFiles.getSize() == 2l;
+    if permissionsEnforced {
+        assert !unreadableCollected && unreadablePath.endsWith("unreadable");
+        assert !unsearchableCollected && unsearchablePath.endsWith("unsearchable");
+    }
+    return true;
+}
+
+// legacy: formatter/format-command.spice:407-439
+#[test]
+f<bool> testFormatCommandWritesBackupForOwnerOnly() {
+    // Windows has no POSIX permissions and creating symlinks needs special privileges there
+    if isWindows() {
+        return true;
+    }
+    const FilePath testDir = makeUniqueTestDir("spice-format-test");
+    const String backupPath = String((testDir / "a.spice.1.format-backup").toString());
+    const FilePath linkTarget = testDir / "target.spice";
+    const FilePath linkPath = testDir / "b.spice.1.format-backup";
+
+    // The backup holds the original code and only its owner can read and write it
+    const bool backupWritten = writeBackupFile(backupPath, String("f<int> main() {}\n"));
+    const String backupContent = readTestFile(FilePath(backupPath));
+    const String backupPermissions = getTestFilePermissions(FilePath(backupPath));
+
+    // An existing file at the backup path is neither overwritten nor removed
+    const bool existingOverwritten = writeBackupFile(backupPath, String("other code"));
+    const String keptContent = readTestFile(FilePath(backupPath));
+
+    // A symlink at the backup path is not written through, even if its target does not exist
+    const bool linkCreated = createTestSymlink(linkTarget, linkPath);
+    const bool linkWrittenThrough = writeBackupFile(String(linkPath.toString()), String("f<int> main() {}\n"));
+    const bool linkTargetCreated = fileExists(linkTarget.toString());
+
+    // Clean up before asserting, so that a failure does not leave the files behind
+    removeTestDir(testDir);
+    assert backupWritten && backupContent == "f<int> main() {}\n";
+    assert backupPermissions == "-rw-------";
+    assert !existingOverwritten && keptContent == "f<int> main() {}\n";
+    assert linkCreated && !linkWrittenThrough && !linkTargetCreated;
+    return true;
+}
+
+// legacy: formatter/format-command.spice:441-450
+#[test]
+f<bool> testFormatCommandExcludedPaths() {
+    assert isExcludedPath(String(".git/")); // A directory itself
+    assert !isExcludedPath(String("main.spice"));
+    assert !isExcludedPath(String("src/main.spice"));
+    assert !isExcludedPath(String(".hidden.spice")); // Only directories are excluded
+    assert isExcludedPath(String(".git/main.spice"));
+    assert isExcludedPath(String("src/spice_packages/llvm/llvm.spice"));
+    return true;
+}
+
+// The write-back keeps the file in place and leaves no backup behind
+#[test]
+f<bool> testFormatCommandWritesSourceFile() {
+    const FilePath testDir = makeUniqueTestDir("spice-format-test");
+    const FilePath file = testDir / "a.spice";
+    writeTestFile(file, "f<int>main(){}\n");
+    String error;
+    const bool written = writeSourceFile(file, String("f<int>main(){}\n"), String("f<int> main() {}\n"), error);
+    const String content = readTestFile(file);
+    Result<Vector<String>> entries = listDirRecursive(testDir.toString());
+    const unsigned long entryCount = entries.isOk() ? entries.unwrap().getSize() : 0l;
+    removeTestDir(testDir);
+    assert written && error.isEmpty() && content == "f<int> main() {}\n";
+    assert entryCount == 1l;
+    return true;
+}
+
+// The statuses of a file as the exit code of the command: formatted, a NUL char and a syntax error
+#[test]
+f<bool> testFormatCommandFormatFile() {
+    SourceManager sourceManager;
+    const FileId okFile = sourceManager.addString(String("a.spice"), String("f<int>main(){}\n"));
+    String nulCode = String("int x;\n");
+    nulCode += '\0';
+    const FileId nulFile = sourceManager.addString(String("b.spice"), nulCode);
+    const FileId badFile = sourceManager.addString(String("c.spice"), String("int  x"));
+    String formatted;
+    assert formatFile(sourceManager, okFile, FormatConfig(), formatted) == 0 && formatted == "f<int> main() {}\n";
+    assert formatFile(sourceManager, nulFile, FormatConfig(), formatted) == 1;
+    assert formatFile(sourceManager, badFile, FormatConfig(), formatted) == 1;
+    return true;
+}
