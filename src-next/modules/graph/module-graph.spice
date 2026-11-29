@@ -1,0 +1,336 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/id-vec";
+
+// The module graph: which module imports which, and the flags and attributes of each module. It is plain data. It reads no files and runs no
+// stage. The loader (WP 3.3c) creates the modules and the edges, the scheduler walks the orders of module-graph-orders.
+
+/**
+ * The attributes of a module (`#![core.compiler.<name> = true]`). The legacy names are the ones of ast/attributes.spice:15-20. Plan section 5.5
+ * names the first two wrongly. A value is read as bool before it is validated, so a non-bool value reads as false (see the deviations log).
+ */
+public const string ATTR_ALWAYS_KEEP_ON_NAME_COLLISION = "core.compiler.alwaysKeepOnNameCollision";
+public const string ATTR_WARNINGS_IGNORE = "core.compiler.warnings.ignore";
+public const string ATTR_REQUIRES_OS = "core.compiler.requiresOs";
+
+/**
+ * One module, i.e. one source file of the compilation
+ */
+// legacy: source-file.spice:181-229 (the graph part of SourceFile)
+public type Module struct {
+    public String name // The import name of the first importer, "root" for the main file
+    public String path // As spelled, for diagnostics and dumps
+    public String canonicalKey // The key to find the module again (see ResolvedImport)
+    public Id<Module> parent // Valid only if hasParent
+    public bool hasParent // False for the root only
+    public bool isStd // Spelling of the first import starts with 'std/', or a runtime module. A std file reached by a relative import counts as a user file
+    public bool isPackageFile // Reached through a spice_packages directory. Only ever set to true
+    public bool isMainFile // True for the root, until it has a parent. Everything else is demoted by its first addDependency
+    public bool alwaysKeepSymbolsOnNameCollision // core.compiler.alwaysKeepOnNameCollision
+    public bool ignoreWarnings // core.compiler.warnings.ignore
+    public bool requiresOs // core.compiler.requiresOs
+    public Map<String, ModuleId> dependencies // By import name, in byte order of the name (not in import order, like the std Map of legacy)
+    public Vector<ModuleId> dependants // One entry per addDependency call, in call order. Duplicates stay
+}
+
+public p Module.ctor() {
+    this.hasParent = false;
+    this.isStd = false;
+    this.isPackageFile = false;
+    this.isMainFile = true;
+    this.alwaysKeepSymbolsOnNameCollision = false;
+    this.ignoreWarnings = false;
+    this.requiresOs = false;
+}
+
+public type ModuleId alias Id<Module>;
+
+public inline f<ModuleId> makeModuleId(unsigned int index) {
+    return Id<Module>(index);
+}
+
+/**
+ * @return The id that stands for no module, used as the parent of the root. It is never a valid index, because a graph has fewer than 2^32 modules
+ */
+public inline f<ModuleId> noModuleId() {
+    return Id<Module>(UINT_MAX_VALUE);
+}
+
+/**
+ * A dependency edge as the traversals see it
+ */
+public type ModuleDependency struct {
+    public String name
+    public ModuleId module
+}
+
+/**
+ * Set a module attribute by its name
+ *
+ * @param attrName Full name of the attribute, one of the ATTR_ constants
+ * @param value Value of the attribute
+ * @return False if the name is no module attribute
+ */
+// legacy: importcollector/import-collector.spice:160-191 (visitModAttr)
+public f<bool> Module.setAttribute(const String& attrName, bool value) {
+    if attrName == ATTR_ALWAYS_KEEP_ON_NAME_COLLISION {
+        this.alwaysKeepSymbolsOnNameCollision = value;
+    } else if attrName == ATTR_WARNINGS_IGNORE {
+        this.ignoreWarnings = value;
+    } else if attrName == ATTR_REQUIRES_OS {
+        this.requiresOs = value;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The modules of one compilation and the edges between them. Modules are never removed, so an id stays valid. The ids are dense in creation
+ * order, which is the order of `sourceFilesInCreationOrder` of legacy.
+ */
+public type ModuleGraph struct {
+    IdVec<Module> modules
+    Vector<unsigned int> componentOfModule // Tarjan component per module, valid if !componentsStale
+    unsigned int componentCount
+    bool componentsStale // An edge or a module was added since the components were computed
+}
+
+public p ModuleGraph.ctor() {
+    this.componentCount = 0u;
+    this.componentsStale = true;
+}
+
+public const f<unsigned long> ModuleGraph.size() {
+    return this.modules.size();
+}
+
+public const f<Module&> ModuleGraph.get(ModuleId id) {
+    return this.modules.get(id);
+}
+
+/**
+ * Create the root module, i.e. the main source file
+ */
+// legacy: main.spice:52, global/global-resource-manager.spice:208-244
+public f<ModuleId> ModuleGraph.addRoot(const String& name, const String& path, const String& canonicalKey) {
+    assert this.modules.isEmpty();
+    return this.addModuleInternal(name, path, canonicalKey, noModuleId(), false, false);
+}
+
+/**
+ * Create a module that was reached from the parent. The loader looks the canonical key up first, so each file is created once
+ *
+ * @param name Import name of the first importer
+ * @param isStd The import path of the first importer starts with 'std/' (or the module is a runtime module)
+ */
+public f<ModuleId> ModuleGraph.addModule(const String& name, const String& path, const String& canonicalKey, ModuleId parent, bool isStd) {
+    assert this.modules.contains(parent);
+    return this.addModuleInternal(name, path, canonicalKey, parent, true, isStd);
+}
+
+f<ModuleId> ModuleGraph.addModuleInternal(const String& name, const String& path, const String& canonicalKey, ModuleId parent, bool hasParent, bool isStd) {
+    Module module;
+    module.name = name;
+    module.path = path;
+    module.canonicalKey = canonicalKey;
+    module.parent = parent;
+    module.hasParent = hasParent;
+    module.isStd = isStd;
+    this.componentsStale = true;
+    return this.modules.push(module);
+}
+
+/**
+ * Add the edge from the importer to the imported module under the import name. Nothing rejects a cycle or a self-import: circular imports are
+ * supported. An existing name is never overwritten, but the importer is added to the dependants either way, so a file that sits under two names
+ * has two dependants entries.
+ */
+// legacy: source-file.spice:1000-1015 (addDependency)
+public p ModuleGraph.addDependency(ModuleId importer, ModuleId imported, const String& name) {
+    assert this.modules.contains(importer) && this.modules.contains(imported);
+    Module& importedModule = this.modules.get(imported);
+    if importedModule.hasParent {
+        importedModule.isMainFile = false;
+    }
+    Module& importerModule = this.modules.get(importer);
+    if !importerModule.dependencies.contains(name) {
+        importerModule.dependencies.upsert(name, imported);
+    }
+    importedModule.dependants.pushBack(importer);
+    this.componentsStale = true;
+}
+
+/**
+ * @return Whether the importer has a direct dependency on the module, under any name
+ */
+// legacy: source-file.spice:1040-1047 (imports)
+public f<bool> ModuleGraph.imports(ModuleId importer, ModuleId imported) {
+    foreach dyn dependency : this.modules.get(importer).dependencies {
+        if dependency.getSecond() == imported {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return The dependencies of the module in the order of legacy: by import name. A copy, so the caller may add modules while it walks them
+ */
+public f<Vector<ModuleDependency>> ModuleGraph.getDependencies(ModuleId id) {
+    Vector<ModuleDependency> dependencies;
+    foreach dyn dependency : this.modules.get(id).dependencies {
+        ModuleDependency entry;
+        entry.name = dependency.getFirst();
+        entry.module = dependency.getSecond();
+        dependencies.pushBack(entry);
+    }
+    return dependencies;
+}
+
+public const f<Vector<ModuleId>&> ModuleGraph.getDependants(ModuleId id) {
+    return this.modules.get(id).dependants;
+}
+
+/**
+ * The root of the module: the first module on the parent chain that is a main file
+ */
+// legacy: source-file.spice:1581-1583 (getRootSourceFile)
+public f<ModuleId> ModuleGraph.getRoot(ModuleId id) {
+    ModuleId current = id;
+    while !this.modules.get(current).isMainFile {
+        assert this.modules.get(current).hasParent;
+        current = this.modules.get(current).parent;
+    }
+    return current;
+}
+
+/**
+ * @return Whether the module reaches the other one through one or more edges. It is true for the module itself only if it is on a cycle
+ */
+// legacy: source-file.spice:1715-1737 (dependsOn)
+public f<bool> ModuleGraph.dependsOn(ModuleId from, ModuleId other) {
+    Vector<bool> visited = Vector<bool>(this.modules.size(), false);
+    Vector<ModuleId> worklist;
+    worklist.pushBack(from);
+    while !worklist.isEmpty() {
+        const ModuleId current = worklist.get(worklist.getSize() - 1ul);
+        worklist.removeAt(worklist.getSize() - 1ul);
+        foreach dyn dependency : this.modules.get(current).dependencies {
+            const ModuleId next = dependency.getSecond();
+            if next == other {
+                return true;
+            }
+            if !visited.get(next.index) {
+                visited[next.index] = true;
+                worklist.pushBack(next);
+            }
+        }
+    }
+    return false;
+}
+
+/**
+ * Find the module among the module and its transitive dependencies, that requires an OS. The module itself comes first, then the dependencies in
+ * order of their names, depth first
+ */
+// legacy: source-file.spice:1366-1385 (findOsRequiringSourceFile)
+public f<Vector<ModuleId>> ModuleGraph.findOsRequiringModule(ModuleId start) {
+    // The result is a list with zero or one entry, because Spice has no optional id yet
+    Vector<ModuleId> found;
+    Vector<bool> visited = Vector<bool>(this.modules.size(), false);
+    this.findOsRequiringModuleRec(start, visited, found);
+    return found;
+}
+
+f<bool> ModuleGraph.findOsRequiringModuleRec(ModuleId id, Vector<bool>& visited, Vector<ModuleId>& found) {
+    if visited.get(id.index) {
+        return false;
+    }
+    visited[id.index] = true;
+    if this.modules.get(id).requiresOs {
+        found.pushBack(id);
+        return true;
+    }
+    foreach const ModuleDependency& dependency : this.getDependencies(id) {
+        if this.findOsRequiringModuleRec(dependency.module, visited, found) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return Whether both modules are in the same strongly connected component, i.e. each reaches the other (a module is in its own component).
+ * Computed once with Tarjan's algorithm and again only after an edge or a module was added. Legacy has no components: it asks
+ * `dependsOn(dependant)` for every dependant that is not type-checked yet. For a dependant, that imports the module, "the module reaches the
+ * dependant" is the same as "same component", which is the only query that the scheduler needs.
+ */
+public f<bool> ModuleGraph.isInSameComponent(ModuleId a, ModuleId b) {
+    this.ensureComponents();
+    return this.componentOfModule.get(a.index) == this.componentOfModule.get(b.index);
+}
+
+public f<unsigned int> ModuleGraph.getComponentCount() {
+    this.ensureComponents();
+    return this.componentCount;
+}
+
+p ModuleGraph.ensureComponents() {
+    if !this.componentsStale {
+        return;
+    }
+    const unsigned long count = this.modules.size();
+    this.componentOfModule = Vector<unsigned int>(count, UINT_MAX_VALUE);
+    this.componentCount = 0u;
+    Vector<unsigned int> indexOf = Vector<unsigned int>(count, UINT_MAX_VALUE);
+    Vector<unsigned int> lowLink = Vector<unsigned int>(count, 0u);
+    Vector<bool> onStack = Vector<bool>(count, false);
+    Vector<ModuleId> stack;
+    unsigned int nextIndex = 0u;
+    for unsigned int idx = 0u; idx < count; idx++ {
+        if indexOf.get(idx) == UINT_MAX_VALUE {
+            this.connect(makeModuleId(idx), indexOf, lowLink, onStack, stack, nextIndex);
+        }
+    }
+    this.componentsStale = false;
+}
+
+p ModuleGraph.connect(ModuleId id, Vector<unsigned int>& indexOf, Vector<unsigned int>& lowLink, Vector<bool>& onStack, Vector<ModuleId>& stack, unsigned int& nextIndex) {
+    indexOf[id.index] = nextIndex;
+    lowLink[id.index] = nextIndex;
+    nextIndex++;
+    stack.pushBack(id);
+    onStack[id.index] = true;
+    foreach const ModuleDependency& dependency : this.getDependencies(id) {
+        const unsigned int next = dependency.module.index;
+        if indexOf.get(next) == UINT_MAX_VALUE {
+            this.connect(dependency.module, indexOf, lowLink, onStack, stack, nextIndex);
+            if lowLink.get(next) < lowLink.get(id.index) {
+                lowLink[id.index] = lowLink.get(next);
+            }
+        } else if onStack.get(next) && indexOf.get(next) < lowLink.get(id.index) {
+            lowLink[id.index] = indexOf.get(next);
+        }
+    }
+    // The module is the root of a component: pop the component
+    if lowLink.get(id.index) == indexOf.get(id.index) {
+        while true {
+            const ModuleId member = stack.get(stack.getSize() - 1ul);
+            stack.removeAt(stack.getSize() - 1ul);
+            onStack[member.index] = false;
+            this.componentOfModule[member.index] = this.componentCount;
+            if member == id {
+                break;
+            }
+        }
+        this.componentCount++;
+    }
+}

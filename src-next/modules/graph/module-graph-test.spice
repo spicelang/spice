@@ -1,0 +1,256 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+
+// Tests of the module graph. There is no legacy test for the graph part of SourceFile, so these cover its rules: the order of the dependencies by
+// name, the dependants with duplicates, the flags, the orders of the traversals and the cases of test/test-files/typechecker/imports.
+
+f<ModuleId> addUserModule(ModuleGraph& graph, const string name, ModuleId parent) {
+    return graph.addModule(String(name), String(name), String(name), parent, false);
+}
+
+f<ModuleId> addRootModule(ModuleGraph& graph) {
+    return graph.addRoot(String("root"), String("main.spice"), String("/main.spice"));
+}
+
+#[test]
+f<bool> testDependenciesAreOrderedByName() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId b = addUserModule(graph, "b", root);
+    const ModuleId a = addUserModule(graph, "a", root);
+    const ModuleId c = addUserModule(graph, "c", root);
+    // The import order is b, c, a. The traversals walk a, b, c
+    graph.addDependency(root, b, String("b"));
+    graph.addDependency(root, c, String("c"));
+    graph.addDependency(root, a, String("a"));
+    const Vector<ModuleDependency> dependencies = graph.getDependencies(root);
+    assert dependencies.getSize() == 3ul;
+    assert dependencies.get(0ul).name == "a" && dependencies.get(0ul).module == a;
+    assert dependencies.get(1ul).name == "b" && dependencies.get(1ul).module == b;
+    assert dependencies.get(2ul).name == "c" && dependencies.get(2ul).module == c;
+    // The order is the one of the bytes of the name, so uppercase comes before lowercase and a prefix before the longer name
+    const ModuleId upper = addUserModule(graph, "Z", root);
+    const ModuleId longer = addUserModule(graph, "ab", root);
+    graph.addDependency(root, upper, String("Z"));
+    graph.addDependency(root, longer, String("ab"));
+    const Vector<ModuleDependency> all = graph.getDependencies(root);
+    assert all.get(0ul).name == "Z" && all.get(1ul).name == "a" && all.get(2ul).name == "ab" && all.get(3ul).name == "b";
+    return true;
+}
+
+#[test]
+f<bool> testAddDependencyKeepsFirstNameAndDuplicateDependants() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId lib = addUserModule(graph, "lib", root);
+    graph.addDependency(root, lib, String("lib"));
+    // The same file under a second name: a second edge and a second dependants entry
+    graph.addDependency(root, lib, String("alias"));
+    assert graph.getDependencies(root).getSize() == 2ul;
+    assert graph.getDependants(lib).getSize() == 2ul;
+    // An existing name is never overwritten, but the dependant is added anyway
+    const ModuleId other = addUserModule(graph, "other", root);
+    graph.addDependency(root, other, String("lib"));
+    assert graph.getDependencies(root).getSize() == 2ul;
+    assert graph.getDependencies(root).get(1ul).module == lib;
+    assert graph.getDependants(other).getSize() == 1ul;
+    assert graph.imports(root, lib) && graph.imports(root, other) == false && !graph.imports(lib, root);
+    return true;
+}
+
+#[test]
+f<bool> testMainFileFlagAndRoot() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId lib = addUserModule(graph, "lib", root);
+    const ModuleId rt = graph.addModule(String("rt"), String("rt"), String("rt"), lib, true);
+    assert graph.get(root).isMainFile && !graph.get(root).hasParent;
+    // A module is a main file until its first edge, the root stays one
+    assert graph.get(lib).isMainFile;
+    graph.addDependency(root, lib, String("lib"));
+    graph.addDependency(lib, rt, String("rt"));
+    graph.addDependency(lib, root, String("root")); // Back edge to the root
+    assert graph.get(root).isMainFile && !graph.get(lib).isMainFile && !graph.get(rt).isMainFile;
+    // The root of a runtime module requested by lib is the main file above lib
+    assert graph.getRoot(rt) == root && graph.getRoot(lib) == root && graph.getRoot(root) == root;
+    assert graph.get(rt).isStd && !graph.get(lib).isStd;
+    return true;
+}
+
+#[test]
+f<bool> testModuleAttributes() {
+    Module module;
+    assert module.isMainFile && !module.requiresOs && !module.ignoreWarnings && !module.alwaysKeepSymbolsOnNameCollision;
+    assert module.setAttribute(String(ATTR_REQUIRES_OS), true);
+    assert module.setAttribute(String(ATTR_WARNINGS_IGNORE), true);
+    assert module.setAttribute(String(ATTR_ALWAYS_KEEP_ON_NAME_COLLISION), true);
+    assert module.requiresOs && module.ignoreWarnings && module.alwaysKeepSymbolsOnNameCollision;
+    assert module.setAttribute(String(ATTR_REQUIRES_OS), false);
+    assert !module.requiresOs;
+    // Other attributes are no module attributes. The attribute checker reports them later
+    assert !module.setAttribute(String("core.compiler.other"), true);
+    return true;
+}
+
+// The graph of the circular import cases: root -> a -> b -> a, root -> c, c -> b. The ids are root 0, a 1, b 2, c 3
+f<bool> makeCycleGraph(ModuleGraph& graph) {
+    const ModuleId root = addRootModule(graph);
+    const ModuleId a = addUserModule(graph, "a", root);
+    const ModuleId b = addUserModule(graph, "b", a);
+    const ModuleId c = addUserModule(graph, "c", root);
+    graph.addDependency(root, a, String("a"));
+    graph.addDependency(a, b, String("b"));
+    graph.addDependency(b, a, String("a"));
+    graph.addDependency(root, c, String("c"));
+    graph.addDependency(c, b, String("b"));
+    return true;
+}
+
+#[test]
+f<bool> testDependsOnAndComponents() {
+    ModuleGraph graph;
+    assert makeCycleGraph(graph);
+    const ModuleId root = makeModuleId(0u);
+    const ModuleId a = makeModuleId(1u);
+    const ModuleId b = makeModuleId(2u);
+    const ModuleId c = makeModuleId(3u);
+    assert graph.dependsOn(a, b) && graph.dependsOn(b, a) && graph.dependsOn(a, a);
+    assert graph.dependsOn(root, b) && !graph.dependsOn(b, root) && !graph.dependsOn(root, root);
+    assert graph.dependsOn(c, a) && !graph.dependsOn(a, c);
+    // a and b are one component, the others are alone
+    assert graph.getComponentCount() == 3u;
+    assert graph.isInSameComponent(a, b) && !graph.isInSameComponent(root, a) && !graph.isInSameComponent(c, b);
+    // The dependants of b, that are in its cycle, are exactly the ones for which dependsOn(b, dependant) is true
+    const Vector<ModuleId>& dependants = graph.getDependants(b);
+    assert dependants.getSize() == 2ul;
+    foreach const ModuleId& dependant : dependants {
+        assert graph.dependsOn(b, dependant) == graph.isInSameComponent(b, dependant);
+    }
+    // A new edge closes a bigger cycle through the root and c: the components are computed again
+    graph.addDependency(b, root, String("root"));
+    assert graph.getComponentCount() == 1u;
+    assert graph.isInSameComponent(root, b) && graph.isInSameComponent(root, a) && graph.isInSameComponent(root, c);
+    return true;
+}
+
+#[test]
+f<bool> testSelfImportIsACycle() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId a = addUserModule(graph, "a", root);
+    graph.addDependency(root, a, String("a"));
+    assert !graph.dependsOn(a, a);
+    graph.addDependency(a, a, String("self"));
+    assert graph.dependsOn(a, a) && graph.getDependants(a).getSize() == 2ul;
+    assert graph.isInSameComponent(a, a);
+    return true;
+}
+
+#[test]
+f<bool> testPostOrder() {
+    ModuleGraph graph;
+    assert makeCycleGraph(graph);
+    // Dependencies first, a cycle ends with the module that was reached first: root enters a, a enters b (b -> a is skipped), then c
+    const Vector<ModuleId> order = getPostOrder(graph, makeModuleId(0u));
+    assert order.getSize() == 4ul;
+    assert order.get(0ul) == makeModuleId(2u) && order.get(1ul) == makeModuleId(1u) && order.get(2ul) == makeModuleId(3u) && order.get(3ul) == makeModuleId(0u);
+    return true;
+}
+
+#[test]
+f<bool> testPostOrderSkipsStdForWarnings() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId lib = addUserModule(graph, "lib", root);
+    const ModuleId stdModule = graph.addModule(String("std/io"), String("std/io"), String("std/io"), root, true);
+    const ModuleId behindStd = addUserModule(graph, "behind", stdModule);
+    graph.addDependency(root, lib, String("lib"));
+    graph.addDependency(root, stdModule, String("io"));
+    graph.addDependency(stdModule, behindStd, String("behind"));
+    // The back end walk includes std, the walk of the warnings does not enter it, so what is behind it is not reached
+    assert getPostOrder(graph, root).getSize() == 4ul;
+    const Vector<ModuleId> warningOrder = getPostOrder(graph, root, true);
+    assert warningOrder.getSize() == 2ul && warningOrder.get(0ul) == lib && warningOrder.get(1ul) == root;
+    return true;
+}
+
+#[test]
+f<bool> testRegistryMergeOrderIsPreOrder() {
+    ModuleGraph graph;
+    assert makeCycleGraph(graph);
+    // root merges a and c, then the walk enters a (merges b), then b (merges a), then c (merges b)
+    const Vector<RegistryMergeStep> steps = getRegistryMergeOrder(graph, makeModuleId(0u));
+    assert steps.getSize() == 5ul;
+    assert steps.get(0ul).importer == makeModuleId(0u) && steps.get(0ul).imported == makeModuleId(1u) && steps.get(0ul).importName == "a";
+    assert steps.get(1ul).importer == makeModuleId(0u) && steps.get(1ul).imported == makeModuleId(3u) && steps.get(1ul).importName == "c";
+    assert steps.get(2ul).importer == makeModuleId(1u) && steps.get(2ul).imported == makeModuleId(2u);
+    assert steps.get(3ul).importer == makeModuleId(2u) && steps.get(3ul).imported == makeModuleId(1u);
+    assert steps.get(4ul).importer == makeModuleId(3u) && steps.get(4ul).imported == makeModuleId(2u);
+    return true;
+}
+
+#[test]
+f<bool> testDependencyGraphWalkOfValidImport1() {
+    // test/test-files/typechecker/imports/success-valid-import1: source -> s1 -> s3, source -> s2 -> s3
+    ModuleGraph graph;
+    const ModuleId source = addRootModule(graph);
+    const ModuleId source1 = addUserModule(graph, "source1", source);
+    const ModuleId source2 = addUserModule(graph, "source2", source);
+    const ModuleId source3 = addUserModule(graph, "source3", source1);
+    graph.addDependency(source, source1, String("s1"));
+    graph.addDependency(source, source2, String("s2"));
+    graph.addDependency(source1, source3, String("s3"));
+    graph.addDependency(source2, source3, String("s3"));
+    // The reference: node source, node source1, node source3, edge source1 -> source3, edge source -> source1, node source2,
+    // edge source2 -> source3, edge source -> source2
+    const Vector<DependencyGraphEvent> events = getDependencyGraphWalk(graph, source);
+    assert events.getSize() == 8ul;
+    assert events.get(0ul).isNode && events.get(0ul).from == source;
+    assert events.get(1ul).isNode && events.get(1ul).from == source1;
+    assert events.get(2ul).isNode && events.get(2ul).from == source3;
+    assert !events.get(3ul).isNode && events.get(3ul).from == source1 && events.get(3ul).to == source3;
+    assert !events.get(4ul).isNode && events.get(4ul).from == source && events.get(4ul).to == source1;
+    assert events.get(5ul).isNode && events.get(5ul).from == source2;
+    assert !events.get(6ul).isNode && events.get(6ul).from == source2 && events.get(6ul).to == source3;
+    assert !events.get(7ul).isNode && events.get(7ul).from == source && events.get(7ul).to == source2;
+    return true;
+}
+
+#[test]
+f<bool> testDependencyGraphWalkKeepsBackEdgesAndDuplicateEdges() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId a = addUserModule(graph, "a", root);
+    graph.addDependency(root, a, String("a"));
+    graph.addDependency(root, a, String("a2")); // Second name of the same file: the edge is printed twice
+    graph.addDependency(a, root, String("root")); // Back edge: no node, but the edge
+    const Vector<DependencyGraphEvent> events = getDependencyGraphWalk(graph, root);
+    // node root, node a, edge a -> root, edge root -> a, edge root -> a
+    assert events.getSize() == 5ul;
+    assert events.get(0ul).isNode && events.get(1ul).isNode;
+    assert !events.get(2ul).isNode && events.get(2ul).from == a && events.get(2ul).to == root;
+    assert !events.get(3ul).isNode && !events.get(4ul).isNode && events.get(4ul).to == a;
+    return true;
+}
+
+#[test]
+f<bool> testFindOsRequiringModule() {
+    ModuleGraph graph;
+    assert makeCycleGraph(graph);
+    assert graph.findOsRequiringModule(makeModuleId(0u)).isEmpty();
+    graph.get(makeModuleId(2u)).requiresOs = true;
+    // The first hit in the order of the names: root, a, b
+    const Vector<ModuleId> found = graph.findOsRequiringModule(makeModuleId(0u));
+    assert found.getSize() == 1ul && found.get(0ul) == makeModuleId(2u);
+    // The module itself comes first
+    graph.get(makeModuleId(0u)).requiresOs = true;
+    assert graph.findOsRequiringModule(makeModuleId(0u)).get(0ul) == makeModuleId(0u);
+    return true;
+}
