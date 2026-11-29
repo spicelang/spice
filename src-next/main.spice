@@ -35,6 +35,7 @@ import "@/driver/host/real-file-system";
 import "@/driver/host/real-file-system-test";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/ast-dump-test";
+import "@/driver/observers/dot-dump";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
@@ -95,6 +96,8 @@ import "@/tools/format/format-source";
 import "@/tools/format/format-test";
 import "@/tools/format/format-token";
 import "@/tools/format/formatter";
+import "@/tools/viz/dependency-graph";
+import "@/tools/viz/dependency-graph-test";
 
 /**
  * @param options Resolved options
@@ -103,7 +106,7 @@ import "@/tools/format/formatter";
  */
 f<bool> needsLaterStages(const ResolvedOptions& options) {
     const DumpSettings& dump = options.dump;
-    return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
+    return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
         || options.execute || options.lintOnly;
 }
 
@@ -178,7 +181,7 @@ f<int> main(int argc, string[] argv) {
     }
     // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
     // anything else would compile, so it ends with an error
-    if options.dump.dumpAST && !needsLaterStages(options) {
+    if (options.dump.dumpAST || options.dump.dumpDependencyGraph) && !needsLaterStages(options) {
         return 0;
     }
     printf("The compiler pipeline is not implemented yet in the re-implementation\n");

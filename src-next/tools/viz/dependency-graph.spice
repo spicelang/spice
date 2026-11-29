@@ -1,0 +1,48 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/source/location";
+
+// The dot code of the dependency graph dump (`--dump-dependency-graph`), over the `ModuleGraph` (legacy: visualizer/dependency-graph-visualizer.spice).
+// One node per module, one edge per import, the walk and its order are the ones of `getDependencyGraphWalk`.
+
+/**
+ * The dot code of the dependency graph: the preamble of the main file, a node per module with its path relative to the main file, an edge per
+ * import, and the closing brace
+ *
+ * @param graph Module graph after the front end
+ * @param root The main module
+ * @return The dot code
+ */
+// legacy: source-file.spice:501-525 (runDependencyGraphVisualizer), 1796-1803 (visualizerPreamble), dependency-graph-visualizer.spice:26-69
+public f<String> buildDependencyGraphDotCode(ModuleGraph& graph, ModuleId root) {
+    const String mainFilePath = String(graph.get(root).path);
+    String dotCode = "digraph {\n rankdir=\"TB\";\n label=\"" + String(FilePath(mainFilePath).toGenericString()) + "\";\n";
+    const Vector<DependencyGraphEvent> events = getDependencyGraphWalk(graph, root);
+    foreach const DependencyGraphEvent& event : events {
+        const String fromId = getRelativePath(String(graph.get(event.from).path), mainFilePath);
+        if event.isNode {
+            dotCode += " \"" + fromId + "\" [color=\"lightgreen\",label=\"" + String(FilePath(graph.get(event.from).path).getFileName()) + "\"];\n";
+        } else {
+            const String toId = getRelativePath(String(graph.get(event.to).path), mainFilePath);
+            dotCode += " \"" + fromId + "\" -> \"" + toId + "\";\n";
+        }
+    }
+    dotCode += "}";
+    return dotCode;
+}
+
+/**
+ * @param mainSourceFile Path of the main source file
+ * @return The name of the dot file of `--dump-to-files`. Legacy names it after the caption in lower case, with the space
+ */
+// legacy: source-file.spice:1767-1771 (dumpOutput), 1810-1822 (visualizerOutput)
+public f<String> getDependencyGraphDumpFileName(const FilePath& mainSourceFile) {
+    return mainSourceFile.getBaseName() + "-dependency graph.dot";
+}

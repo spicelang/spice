@@ -1,21 +1,17 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
-import "std/io/file";
 import "std/io/filepath";
 import "std/text/print";
 
 // Own imports
-import "@/base/system";
-import "@/diag/codes";
 import "@/diag/diagnostic";
+import "@/driver/observers/dot-dump";
 import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/source/source-file";
 import "@/source/source-manager";
-import "@/source/span";
 import "@/syntax/ast/dot-printer";
 
 // The observer that dumps the AST of each file after its parse (`--dump-ast`): to the console, or to a dot file and an SVG file with `--dump-to-files`.
@@ -86,41 +82,5 @@ public p AstDumpHooks.afterFrontEnd(ModuleId module) {}
  */
 // legacy: source-file.spice:1767-1778 (dumpOutput), 1805-1840 (visualizerOutput)
 f<bool> AstDumpHooks.writeDumpFile(const Module& file, const String& dotCode) {
-    // Check if graphviz is installed
-    if !isCommandAvailable("dot") {
-        this.reportIoError(String("Please check if you have installed Graphviz and added it to the PATH variable"));
-        return false;
-    }
-    // Write to a dot file
-    FilePath dotFilePath = this.options.outputDir / getAstDumpFileName(file);
-    dotFilePath.makeNative();
-    if !writeFile(dotFilePath.toString(), dotCode.getRaw()).isOk() {
-        this.reportIoError("Failed to open file: " + dotFilePath.toString());
-        return false;
-    }
-    // Generate SVG. This only works if the dot code was dumped into a file
-    print("\nGenerating SVG file ... ");
-    FilePath dotBasePath = this.options.outputDir / getAstDumpFileName(file);
-    FilePath svgFilePath = dotBasePath;
-    svgFilePath.replaceExtension("svg");
-    dotBasePath.makeNative();
-    svgFilePath.makeNative();
-    Vector<String> dotArgs;
-    dotArgs.pushBack(String("-T"));
-    dotArgs.pushBack(String("svg"));
-    dotArgs.pushBack(String("-o"));
-    dotArgs.pushBack(String(svgFilePath.toString()));
-    dotArgs.pushBack(String(dotBasePath.toString()));
-    // If `dot` cannot be started, legacy aborts with an I/O error (`exec`)
-    const Result<ExecResult> execResult = exec(String("dot"), dotArgs);
-    if execResult.isErr() {
-        this.reportIoError(String("Failed to execute 'dot'"));
-        return false;
-    }
-    print("done.\nSVG file can be found at: \"" + svgFilePath.toString() + "\"\n");
-    return true;
-}
-
-p AstDumpHooks.reportIoError(const String& message) {
-    this.sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), message));
+    return writeDotDump(*this.options, this.sink, getAstDumpFileName(file), dotCode);
 }

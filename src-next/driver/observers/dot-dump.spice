@@ -1,0 +1,70 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/file";
+import "std/io/filepath";
+import "std/text/print";
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/driver/options/options-types";
+import "@/source/source-file";
+import "@/source/span";
+
+// The output of a dot dump with `--dump-to-files`, shared by the dumps of the AST and the dependency graph.
+
+/**
+ * Report an I/O error as the fatal error that stops the compilation
+ */
+public p reportIoError(IDiagnosticSink* sink, const String& message) {
+    sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), message));
+}
+
+/**
+ * Write the dot file of a graph into the output dir, and render it to SVG with Graphviz
+ *
+ * @param options Resolved options, which know the output dir
+ * @param sink Sink for the error
+ * @param dotFileName Name of the dot file in the output dir
+ * @param dotCode Dot code
+ * @return Whether the files were written. If not, the error went to the sink
+ */
+// legacy: source-file.spice:1767-1778 (dumpOutput), 1805-1840 (visualizerOutput)
+public f<bool> writeDotDump(const ResolvedOptions& options, IDiagnosticSink* sink, const String& dotFileName, const String& dotCode) {
+    // Check if graphviz is installed
+    if !isCommandAvailable("dot") {
+        reportIoError(sink, String("Please check if you have installed Graphviz and added it to the PATH variable"));
+        return false;
+    }
+    // Write to a dot file
+    FilePath dotFilePath = options.outputDir / dotFileName;
+    dotFilePath.makeNative();
+    if !writeFile(dotFilePath.toString(), dotCode.getRaw()).isOk() {
+        reportIoError(sink, "Failed to open file: " + dotFilePath.toString());
+        return false;
+    }
+    // Generate SVG. This only works if the dot code was dumped into a file
+    print("\nGenerating SVG file ... ");
+    FilePath dotBasePath = options.outputDir / dotFileName;
+    FilePath svgFilePath = dotBasePath;
+    svgFilePath.replaceExtension("svg");
+    dotBasePath.makeNative();
+    svgFilePath.makeNative();
+    Vector<String> dotArgs;
+    dotArgs.pushBack(String("-T"));
+    dotArgs.pushBack(String("svg"));
+    dotArgs.pushBack(String("-o"));
+    dotArgs.pushBack(String(svgFilePath.toString()));
+    dotArgs.pushBack(String(dotBasePath.toString()));
+    // If `dot` cannot be started, legacy aborts with an I/O error (`exec`)
+    const Result<ExecResult> execResult = exec(String("dot"), dotArgs);
+    if execResult.isErr() {
+        reportIoError(sink, String("Failed to execute 'dot'"));
+        return false;
+    }
+    print("done.\nSVG file can be found at: \"" + svgFilePath.toString() + "\"\n");
+    return true;
+}
