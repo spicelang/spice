@@ -218,10 +218,25 @@ public f<long> Lookahead.matchDataType(long startOffset) {
     return offset;
 }
 
-// legacy: parser/parser.spice:417-420
+/**
+ * A data type, that is followed by a keyword and the end of a declaration, is a declaration with a keyword as name, e.g. `int* p = &i;`.
+ * The declaration parser reports the keyword (#1835). Legacy did not see a declaration here and failed at the type.
+ */
+// legacy: parser/parser.spice:417-420, extended for #1835
 public f<bool> Lookahead.isDeclStmtAhead() {
     const long afterType = this.matchDataType(0l);
-    return afterType >= 0l && this.state.tokenAt(afterType) == TokenType::IDENTIFIER;
+    if afterType < 0l {
+        return false;
+    }
+    if this.state.tokenAt(afterType) == TokenType::IDENTIFIER {
+        return true;
+    }
+    if !isKeywordToken(this.state.tokenAt(afterType)) {
+        return false;
+    }
+    const TokenType afterName = this.state.tokenAt(afterType + 1l);
+    // Only `=` and `;` end a declaration statement. Parameters and foreach variables do not use this probe
+    return afterName == TokenType::ASSIGN || afterName == TokenType::SEMICOLON;
 }
 
 // legacy: parser/parser.spice:423-438

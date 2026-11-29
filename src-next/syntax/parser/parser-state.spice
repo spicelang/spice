@@ -236,7 +236,8 @@ public f<Span> ParserState.finishSpan(unsigned int start) {
 public f<String> ParserState.getIdentifier(bool isTypeIdentifier) {
     const Token token = this.stream.getToken();
     const String identifier = this.tokenText(token);
-    if isReservedKeyword(identifier) {
+    // A keyword token has its own token type, so its text is not in the list of reserved words. Report it here as well (#1835)
+    if isReservedKeyword(identifier) || isKeywordToken(token.tokenType) {
         this.fail(ParserErrorType::RESERVED_KEYWORD, token.span, String("'") + identifier + String("' is a reserved keyword. Please use another name instead"));
     } else if isTypeIdentifier && this.checkReservedTypeNames && isReservedTypeName(identifier) {
         this.fail(ParserErrorType::RESERVED_TYPENAME, token.span, String("'") + identifier + String("' is a reserved type name. Please use another one instead"));
