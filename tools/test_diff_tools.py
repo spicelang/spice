@@ -222,6 +222,9 @@ class FrontEndComparisonTests(unittest.TestCase):
         self.assertEqual(self.kinds(ast_block("a") + IMPORT_ERROR, 1, ast_block("a") + NOT_IMPLEMENTED, 2), ["front-end-error-missed"])
         parser_error = "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token 'x'\n"
         self.assertEqual(self.kinds(parser_error, 1, NOT_IMPLEMENTED, 2), ["front-end-error-missed"])
+        # An error while the runtime modules load comes after the front end, also an unresolved import in one of them
+        runtime = ast_block("/p/a.spice") + ast_block("/std/runtime/string_rt.spice") + IMPORT_ERROR
+        self.assertEqual(self.compare(runtime, 1, ast_block("/p/a.spice") + NOT_IMPLEMENTED, 2), [])
         # An error of a later stage is no front end error
         self.assertEqual(self.compare(ast_block("a") + LATER_ERROR, 1, ast_block("a") + NOT_IMPLEMENTED, 2), [])
 

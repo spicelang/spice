@@ -322,8 +322,9 @@ def compare_front_end(legacy: StageRun, nxt: StageRun) -> list[Difference]:
     if legacy_blocks[:len(next_blocks)] != next_blocks or (extra and not is_runtime_module_ast(extra[0])):
         return difference("ast", f"ASTs: legacy {len(legacy_blocks)}, next {len(next_blocks)}",
                           *ir_normalize.first_diff_lines("".join(legacy_blocks), "".join(next_blocks)))
-    # The front end of the re-implementation went through, so legacy must not have stopped with an error of its front end
-    if legacy.exit_code != 0 and FRONT_END_ERROR.search(legacy_tail):
+    # The front end of the re-implementation went through, so legacy must not have stopped with an error of its front end. If legacy dumped
+    # ASTs behind ours, the runtime modules were loading when it stopped: an unresolved import in one of them is no error of the front end
+    if legacy.exit_code != 0 and not extra and FRONT_END_ERROR.search(legacy_tail):
         return difference("front-end-error-missed", f"legacy stops with an error of its front end (exit code {legacy.exit_code}):",
                           *legacy_tail.strip().split("\n")[:8])
     return []

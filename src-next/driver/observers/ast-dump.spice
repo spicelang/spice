@@ -111,7 +111,12 @@ f<bool> AstDumpHooks.writeDumpFile(const Module& file, const String& dotCode) {
     dotArgs.pushBack(String("-o"));
     dotArgs.pushBack(String(svgFilePath.toString()));
     dotArgs.pushBack(String(dotBasePath.toString()));
-    const Result<ExecResult> _ = exec(String("dot"), dotArgs);
+    // If `dot` cannot be started, legacy aborts with an I/O error (`exec`)
+    const Result<ExecResult> execResult = exec(String("dot"), dotArgs);
+    if execResult.isErr() {
+        this.reportIoError(String("Failed to execute 'dot'"));
+        return false;
+    }
     print("done.\nSVG file can be found at: \"" + svgFilePath.toString() + "\"\n");
     return true;
 }
