@@ -2,13 +2,16 @@
 
 // Std imports
 import "std/data/vector";
+import "std/io/file";
 import "std/io/filepath";
 
 // Own imports
 import "@/base/interner";
 import "@/base/system";
+import "@/base/test-util";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
+import "@/driver/host/real-file-system";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
@@ -62,7 +65,6 @@ p LoadRun.start(bool freestanding) {
     IDiagnosticSink* sink = &this.engine;
     IFrontEndHooks* hooks = &this.hooks;
     this.loader = ModuleLoader(&this.sourceManager, &this.interner, sink, fileSystem, hooks, options);
-    this.sourceManager.setRootSourceFilePath(String("/proj/source.spice"));
     this.ok = this.loader.load(FilePath("/proj/source.spice"));
 }
 
@@ -100,7 +102,7 @@ f<bool> testLoadsTheImportsInTheOrderOfLegacy() {
     assert run.ok;
     // The modules are created in the order of the imports of a file, and all imports of a file before the ones of its dependencies
     assert run.loader.graph.size() == 4ul;
-    assert run.loader.graph.get(makeModuleId(0u)).name == "main";
+    assert run.loader.graph.get(makeModuleId(0u)).name == "root";
     assert run.loader.graph.get(makeModuleId(1u)).name == "s1" && run.loader.graph.get(makeModuleId(2u)).name == "s2" && run.loader.graph.get(makeModuleId(3u)).name == "s3";
     // source3 is one module with two dependants, and its first creator decided its import name
     assert run.loader.graph.getDependants(makeModuleId(3u)).getSize() == 2ul;
@@ -218,13 +220,13 @@ f<bool> testSourceFileThatDoesNotExist() {
 f<bool> testLoaderReadsModuleAttributes() {
     LoadRun run;
     run.fs.addFile("/proj/source.spice", "#![core.compiler.warnings.ignore = true]\n#![core.compiler.alwaysKeepOnNameCollision]\nimport \"lib\" as lib;\n");
-    run.fs.addFile("/proj/lib.spice", "#![core.compiler.warnings.ignore = false]\n#![core.compiler.requiresOs = true, core.compiler.requiresOs = false]\n");
+    run.fs.addFile("/proj/lib.spice", "#![core.compiler.warnings.ignore = false]\n#![core.compiler.requiresOs = false, core.compiler.requiresOs = true]\n");
     run.start(false);
     assert run.ok;
     const Module& rootModule = run.loader.graph.get(makeModuleId(0u));
     // An attribute without a value is true, and the root is the main file
     assert rootModule.ignoreWarnings && rootModule.alwaysKeepSymbolsOnNameCollision && !rootModule.requiresOs && rootModule.isMainFile;
-    // The first attribute of a name counts within a line
+    // The last attribute of a name counts within a line, a later line overwrites an earlier one, and a module with a parent is no main file
     const Module& lib = run.loader.graph.get(makeModuleId(1u));
     assert !lib.ignoreWarnings && lib.requiresOs && !lib.isMainFile;
     return true;
@@ -315,5 +317,84 @@ f<bool> testFreestandingMainFileThatRequiresAnOs() {
     run.start(true);
     assert !run.ok;
     assert run.errorText() == "[Error|Semantic] ./source.spice:3:1:\nUnsupported in freestanding mode: The main source file requires an operating system, which is not available in freestanding mode\n\n3  #![core.compiler.requiresOs]\n   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^";
+    return true;
+}
+
+#[test]
+f<bool> testModulesThatRequireAnOsInHostedAndFreestandingBuilds() {
+    // A hosted build collects the imports of a module that requires an OS, a freestanding build does not: the module is no error itself, as only its importer is
+    LoadRun hosted;
+    hosted.fs.addFile("/proj/source.spice", "#![core.compiler.requiresOs]\nimport \"lib\" as lib;\n");
+    hosted.fs.addFile("/proj/lib.spice", "");
+    hosted.start(false);
+    assert hosted.ok && hosted.loader.graph.size() == 2ul;
+    LoadRun freestanding;
+    freestanding.fs.addFile("/proj/source.spice", "import \"hosted\" as hosted;\n");
+    freestanding.fs.addFile("/proj/hosted.spice", "#![core.compiler.requiresOs]\nimport \"lib\" as lib;\nimport \"nothing\" as nothing;\n");
+    freestanding.fs.addFile("/proj/lib.spice", "");
+    freestanding.start(true);
+    // The imports of the module were not collected, so lib and the missing file are not loaded, and the importer reports the module
+    assert !freestanding.ok;
+    assert freestanding.loader.graph.size() == 2ul;
+    assert freestanding.errorText().startsWith("[Error|Semantic] ./source.spice:1:1:\nImport requires an operating system: The module 'hosted' cannot be imported");
+    return true;
+}
+
+#[test]
+f<bool> testFrontEndWithoutHooksAndUnreadableFiles() {
+    // Without hooks, the front end still goes through
+    FakeFileSystem fs;
+    fs.addFile("/proj/source.spice", "import \"lib\" as lib;\n");
+    fs.addFile("/proj/lib.spice", "");
+    SourceManager sourceManager;
+    Interner interner;
+    DiagnosticEngine engine;
+    LoaderOptions options;
+    options.roots.stdDir = FilePath("/std");
+    options.roots.mainSourceDir = FilePath("/proj");
+    options.roots.osName = String("linux");
+    options.roots.archName = String("x86_64");
+    options.roots.comparableOutput = true;
+    IFileSystem* fileSystem = &fs;
+    IDiagnosticSink* sink = &engine;
+    ModuleLoader loader = ModuleLoader(&sourceManager, &interner, sink, fileSystem, nil<IFrontEndHooks*>, options);
+    assert loader.load(FilePath("/proj/source.spice")) && loader.graph.size() == 2ul;
+    // A directory is no file: the main file cannot be read
+    FakeFileSystem dirFs;
+    dirFs.addFile("/proj/source.spice/inner.spice");
+    SourceManager dirSourceManager;
+    Interner dirInterner;
+    DiagnosticEngine dirEngine;
+    IFileSystem* dirFileSystem = &dirFs;
+    IDiagnosticSink* dirSink = &dirEngine;
+    ModuleLoader dirLoader = ModuleLoader(&dirSourceManager, &dirInterner, dirSink, dirFileSystem, nil<IFrontEndHooks*>, options);
+    assert !dirLoader.load(FilePath("/proj/source.spice"));
+    assert dirEngine.renderStop(dirSourceManager) == "[Error|Compiler]:\nI/O Error: Source file at path '/proj/source.spice' cannot be opened.";
+    return true;
+}
+
+#[test]
+f<bool> testFakeFileSystemContents() {
+    FakeFileSystem fs;
+    fs.addFile("/a//b.spice", "text");
+    fs.addFile("/a/empty.spice");
+    assert fs.readFile(FilePath("/a/b.spice")).unwrap() == "text";
+    assert fs.readFile(FilePath("/a/empty.spice")).unwrap() == "";
+    assert !fs.readFile(FilePath("/a")).isOk() && !fs.readFile(FilePath("/a/missing.spice")).isOk();
+    return true;
+}
+
+#[test]
+f<bool> testRealFileSystemReadsFiles() {
+    const FilePath dir = makeUniqueTestDir("loader-test");
+    const FilePath file = dir / "source.spice";
+    assert writeFile(file.toString(), "import \"lib\";\n").isOk();
+    RealFileSystem realFs;
+    IFileSystem* fs = &realFs;
+    assert fs.exists(file) && !fs.exists(dir / "other.spice");
+    assert fs.canonical(file) == file.canonical();
+    assert fs.readFile(file).unwrap() == "import \"lib\";\n";
+    assert !fs.readFile(dir / "other.spice").isOk();
+    removeTestDir(dir);
     return true;
 }

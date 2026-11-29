@@ -53,7 +53,10 @@ public p FakeFileSystem.addFile(const string path) {
  */
 public p FakeFileSystem.addFile(const string path, const string content) {
     this.addFile(path);
-    this.contents.upsert(String(path), String(content));
+    // The key is the path of the entry: the empty components of the spelling do not count
+    String resolved;
+    assert this.resolve(String(path), 0, resolved);
+    this.contents.upsert(resolved, String(content));
 }
 
 /**
@@ -155,8 +158,24 @@ public f<FilePath> FakeFileSystem.canonical(const FilePath& path) {
 
 public f<Result<String>> FakeFileSystem.readFile(const FilePath& path) {
     String resolved;
-    if !this.resolve(String(path.toGenericString()), 0, resolved) || !this.entries.contains(resolved) {
+    // A directory has no text, like on the real file system. A file that was added without content is empty
+    if !this.resolve(String(path.toGenericString()), 0, resolved) || !this.entries.contains(resolved) || this.isDirectory(resolved) {
         return err<String>("File cannot be read");
     }
     return this.contents.contains(resolved) ? ok(this.contents.get(resolved)) : ok(String());
+}
+
+/**
+ * @param resolved Resolved absolute path
+ * @return Whether an entry below the path exists
+ */
+f<bool> FakeFileSystem.isDirectory(const String& resolved) {
+    const String prefix = resolved == "/" ? String("/") : resolved + "/";
+    foreach dyn entry : this.entries {
+        const String& other = entry.getFirst();
+        if other != resolved && other.startsWith(prefix.getRaw()) {
+            return true;
+        }
+    }
+    return false;
 }

@@ -25,7 +25,7 @@ import "@/syntax/parser/parser";
 // (`SourceFile.runFrontEnd`, `ImportCollector`, `GlobalResourceManager.createSourceFile`). It reads, lexes and parses a file, collects its imports,
 // and recurses into the imported files. The symbol table builder is a later phase: the loader calls the hook where legacy runs it.
 
-const string MAIN_MODULE_NAME = "main"; // MAIN_FILE_NAME of legacy, the import name of the main file
+const string MAIN_MODULE_NAME = "root"; // MAIN_FILE_NAME of legacy (global/global-resource-manager.spice:47), the import name of the main file
 
 // The stages of a module. A module is left in the stage that it reached, which guards a cycle of imports
 const int STAGE_NONE = 0;
@@ -44,7 +44,8 @@ public type LoaderOptions struct {
 /**
  * Called where legacy runs the symbol table builder of a module: after its imports were collected, its dependencies went through their front ends
  * and the check for imports that need an OS. In a cycle of imports the module that was reached first is called inside the front end of its
- * dependency, before that one, as legacy does. Each module is called once.
+ * dependency, before that one, as legacy does. Each module is called once. The hook runs in the middle of the load, so it must not keep a reference
+ * into `ModuleLoader.syntax` beyond the call: the next modules grow that vector.
  */
 public type IFrontEndHooks interface {
     public p afterFrontEnd(ModuleId module);
@@ -63,7 +64,9 @@ public p ModuleSyntax.ctor() {}
 
 public type ModuleLoader struct {
     public ModuleGraph graph
-    public Vector<ModuleSyntax> syntax // By the index of the module id
+    // By the index of the module id. The vector grows while modules are loaded, and the stores are copied then, so a reference into it must not be kept
+    // across a call that can load a module, e.g. the hook. Take the ids and read through `syntax` again
+    public Vector<ModuleSyntax> syntax
     Vector<int> stages // By the index of the module id
     Map<String, ModuleId> modulesByKey // The canonical key of a file, to its module: a file is loaded once
     SourceManager* sourceManager
@@ -93,11 +96,11 @@ public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDi
  */
 // legacy: main.spice:50-60
 public f<bool> ModuleLoader.load(const FilePath& mainPath) {
-    ResolvedImport mainFile;
-    mainFile.path = mainPath;
-    mainFile.canonicalKey = this.getKey(mainPath);
-    const ModuleId root = this.graph.addRoot(String(MAIN_MODULE_NAME), String(mainPath.toString()), mainFile.canonicalKey);
-    this.registerModule(root, mainFile.canonicalKey);
+    // The pretty path of a diagnostic is relative to the dir of the first source file without a parent (createSourceFile)
+    this.sourceManager.setRootSourceFilePath(String(mainPath.toString()));
+    const String mainKey = this.getKey(mainPath);
+    const ModuleId root = this.graph.addRoot(String(MAIN_MODULE_NAME), String(mainPath.toString()), mainKey);
+    this.registerModule(root, mainKey);
     return this.runFrontEnd(root);
 }
 
@@ -228,31 +231,35 @@ p ModuleLoader.collectImports(ModuleId id) {
 }
 
 /**
- * Read the module attributes of one `#![...]` line. Only the first attribute of a name counts within a line, and a later line overwrites an
- * earlier one. The value is read as a bool before it is validated, so an attribute without a value is true and a value that is no bool is false
- * (the attribute checker of a later phase reports it).
+ * Read the module attributes of one `#![...]` line. The last attribute of a name within a line counts, and a later line overwrites an earlier one.
+ * The value is read as a bool before it is validated (the attribute checker of a later phase reports a wrong value type): an attribute without a
+ * value is true, a bool is its value, and every other value reads as false. Legacy reads the low byte of the storage of the value instead, so
+ * `= 1` is true there. That is not reproduced yet (see the plan, results of WP 3.3c).
  */
-// legacy: importcollector/import-collector.spice:171-202 (visitModAttr)
+// legacy: importcollector/import-collector.spice:171-202 (visitModAttr), ast/ast-nodes.spice:663-667 (getAttrValueByName)
 p ModuleLoader.visitModAttr(ModuleId id, NodeId modAttrId) {
-    const ModuleSyntax& syntax = this.syntax.get(id.index);
-    const ModAttrNode modAttr = syntax.store.getModAttr(modAttrId);
+    const ModAttrNode modAttr = this.syntax.get(id.index).store.getModAttr(modAttrId);
     const Span modAttrSpan = modAttr.header.span;
-    const AttrLstNode attrLst = syntax.store.getAttrLst(modAttr.attrLst);
+    const AttrLstNode attrLst = this.syntax.get(id.index).store.getAttrLst(modAttr.attrLst);
     const string[3] names = [ATTR_ALWAYS_KEEP_ON_NAME_COLLISION, ATTR_WARNINGS_IGNORE, ATTR_REQUIRES_OS];
     for unsigned int nameIdx = 0u; nameIdx < 3u; nameIdx++ {
         const String name = String(names[nameIdx]);
+        bool found = false;
+        bool value = false;
         for unsigned int i = 0u; i < attrLst.attributes.count; i++ {
             const AttrNode attr = this.syntax.get(id.index).store.getAttr(this.syntax.get(id.index).store.getChild(attrLst.attributes, i));
             if String(this.interner.get(attr.key)) != name {
                 continue;
             }
-            bool value = true;
+            found = true;
+            value = true;
             if isNodeId(attr.constant) {
                 const ConstantNode constant = this.syntax.get(id.index).store.getConstant(attr.constant);
                 value = this.sourceManager.getText(constant.header.span) == "true";
             }
+        }
+        if found {
             this.graph.get(id).setAttribute(name, value);
-            break;
         }
     }
     if this.graph.get(id).requiresOs && this.options.freestanding && this.graph.get(id).isMainFile {

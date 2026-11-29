@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/io/filepath";
+import "std/text/string-ext";
 
 /**
  * The questions of the module layer to the file system, so that the resolution of imports can be tested with a fake one.
