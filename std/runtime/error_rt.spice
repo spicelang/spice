@@ -1,7 +1,5 @@
 #![core.compiler.alwaysKeepOnNameCollision = true]
 
-import "std/runtime/error_trace_rt";
-
 ext f<int> fprintf(byte* /*stream*/, string /*format*/, ...);
 
 // Well-known error codes
