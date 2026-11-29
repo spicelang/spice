@@ -61,6 +61,17 @@ f<bool> CliRun.run(int argc, string[] argv) {
 }
 
 /**
+ * Restore the environment variable of the Docker image to the value it had before a test changed it
+ */
+p restoreDockerized(const Result<string>& original) {
+    if original.isOk() {
+        assert setEnv(ENV_VAR_DOCKERIZED, original.unwrap());
+    } else {
+        assert setEnv(ENV_VAR_DOCKERIZED, "");
+    }
+}
+
+/**
  * Expected output path of an executable without a target
  */
 f<String> expectedOutputPath(const string path) {
@@ -145,6 +156,9 @@ f<bool> testBuildAndRunSubcommands() {
 
 #[test]
 f<bool> testTestLintInstallSubcommands() {
+    // The guard of install and uninstall reads the real environment, which has the variable in the Docker image
+    const Result<string> originalDockerized = getEnv(ENV_VAR_DOCKERIZED);
+    assert setEnv(ENV_VAR_DOCKERIZED, "false");
     CliRun testMinimal;
     string[3] testMinimalArgs = ["spice", "test", "main-file.spice"];
     assert testMinimal.run(3, testMinimalArgs);
@@ -187,6 +201,7 @@ f<bool> testTestLintInstallSubcommands() {
     assert uninstall.run(3, uninstallArgs);
     assert uninstall.declaration.raw.shouldUninstall;
     assert !uninstall.declaration.raw.shouldCompile && !uninstall.declaration.raw.shouldInstall && !uninstall.declaration.raw.shouldExecute;
+    restoreDockerized(originalDockerized);
     return true;
 }
 
@@ -473,6 +488,7 @@ f<bool> testAliasesAndMultipleBuildVars() {
 #[test]
 f<bool> testInstallIsNotSupportedWhenDockerized() {
     // The environment variable of the Docker image blocks install and uninstall, but not build
+    const Result<string> originalDockerized = getEnv(ENV_VAR_DOCKERIZED);
     assert setEnv(ENV_VAR_DOCKERIZED, "true");
     CliRun install;
     string[3] installArgs = ["spice", "install", "main-file.spice"];
@@ -489,6 +505,7 @@ f<bool> testInstallIsNotSupportedWhenDockerized() {
     assert setEnv(ENV_VAR_DOCKERIZED, "false");
     CliRun hosted;
     assert hosted.run(3, installArgs);
+    restoreDockerized(originalDockerized);
     return true;
 }
 

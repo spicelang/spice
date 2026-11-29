@@ -20,9 +20,11 @@ YEAR_PATTERN = re.compile(r"2021-\d{4}")
 
 def help_output(compiler: Path, args: list[str]) -> tuple[int, str]:
     """Run the compiler and return its exit code and its output (stdout and stderr) with the year of the footer normalized"""
-    result = subprocess.run([str(compiler), *args], capture_output=True, text=True, timeout=60)
+    # Path("./spice") is "spice", which subprocess would look up in PATH, so the path is made absolute first
+    executable = str(compiler.resolve())
+    result = subprocess.run([executable, *args], capture_output=True, text=True, timeout=60)
     # The usage line starts with the path of the executable
-    output = (result.stdout + result.stderr).replace(str(compiler), "<spice>")
+    output = (result.stdout + result.stderr).replace(executable, "<spice>")
     return result.returncode, YEAR_PATTERN.sub("2021-YYYY", output)
 
 
