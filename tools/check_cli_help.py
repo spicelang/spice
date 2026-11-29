@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Compare the help output of the legacy compiler and of the re-implementation (media/specs/compiler-reimplementation.md, 9.5).
+
+The cli of the re-implementation declares the same subcommands, flags and texts as legacy, so `--help` has to be identical for the
+root command, for every subcommand and for its alias. The only text that is not stable is the year in the footer of the root help,
+which both compilers take from the clock, so it is replaced before the comparison.
+
+    python tools/check_cli_help.py --legacy build/spice --next build/spice-next
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+SUBCOMMANDS = [("build", "b"), ("run", "r"), ("test", "t"), ("lint", "l"), ("format", "fmt"), ("install", "i"), ("uninstall", "u")]
+YEAR_PATTERN = re.compile(r"2021-\d{4}")
+
+
+def help_output(compiler: Path, args: list[str]) -> tuple[int, str]:
+    """Run the compiler and return its exit code and its output (stdout and stderr) with the year of the footer normalized"""
+    result = subprocess.run([str(compiler), *args], capture_output=True, text=True, timeout=60)
+    return result.returncode, YEAR_PATTERN.sub("2021-YYYY", result.stdout + result.stderr)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--legacy", type=Path, required=True, help="The legacy compiler, e.g. build/spice")
+    parser.add_argument("--next", type=Path, required=True, help="The re-implementation, e.g. build/spice-next")
+    options = parser.parse_args()
+
+    invocations = [["--help"], ["-h"], []]
+    for name, alias in SUBCOMMANDS:
+        invocations += [[name, "--help"], [alias, "--help"], [name, "-h"]]
+
+    failures = 0
+    for args in invocations:
+        legacy = help_output(options.legacy, args)
+        new = help_output(options.next, args)
+        label = " ".join(args) or "(no arguments)"
+        if legacy == new:
+            print(f"identical: {label}")
+            continue
+        failures += 1
+        print(f"DIFFERENT: {label} (exit codes {legacy[0]} / {new[0]})")
+        legacy_lines, new_lines = legacy[1].splitlines(), new[1].splitlines()
+        for number, (a, b) in enumerate(zip(legacy_lines, new_lines), start=1):
+            if a != b:
+                print(f"  line {number}:\n    legacy: {a!r}\n    next:   {b!r}")
+                break
+        else:
+            print(f"  the outputs have {len(legacy_lines)} and {len(new_lines)} lines")
+    print(f"{len(invocations) - failures} of {len(invocations)} help outputs are identical")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

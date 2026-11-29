@@ -50,4 +50,10 @@ public type IHostEnvironment interface {
      * @return Directory, where installed executables go
      */
     public f<FilePath> getSpiceBinDir();
+
+    /**
+     * @param path Path of a file
+     * @return Whether the file exists
+     */
+    public f<bool> fileExists(const FilePath& path);
 }

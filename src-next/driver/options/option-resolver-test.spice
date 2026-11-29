@@ -9,44 +9,13 @@ import "@/diag/codes";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
+import "@/driver/options/test-environment";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Tests of the option resolver. They port the tests of Driver (src/driver.spice:1174-1763) that do not need the argument parser, with
 // expectations read from the legacy code (the legacy binary was not run for them):
 // the cli tests of the next work package pass the same arguments through the parser. The fake answers the questions that legacy
 // asks LLVM: it normalizes the short triple 'x86_64-linux-gnu' to 'x86_64-unknown-linux-gnu' and leaves every other triple as it is.
-
-type FakeEnvironment struct : ITargetQueries, IHostEnvironment {
-    bool tpdeAvailable = false
-}
-
-f<llvm::Triple> FakeEnvironment.getDefaultTriple() {
-    return llvm::Triple("x86_64-unknown-linux-gnu");
-}
-
-f<bool> FakeEnvironment.isTpdeAvailable() {
-    return this.tpdeAvailable;
-}
-
-f<long> FakeEnvironment.getCurrentMillis() {
-    return 1234l;
-}
-
-f<String> FakeEnvironment.getTempDir() {
-    return String("/tmp");
-}
-
-f<bool> FakeEnvironment.isDirectory(const String& path) {
-    return path == "/existing-dir";
-}
-
-f<FilePath> FakeEnvironment.makeRelative(const FilePath& path) {
-    return path;
-}
-
-f<FilePath> FakeEnvironment.getSpiceBinDir() {
-    return FilePath("/usr/local/bin");
-}
 
 /**
  * The expected path of an executable, when no target is given: the extension is the one of the host
@@ -71,7 +40,7 @@ f<RawOptions> buildRaw() {
  * Resolve the given raw options with the fake environment
  */
 f<bool> resolveRaw(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan, OptionFailure& failure) {
-    FakeEnvironment environment;
+    TestEnvironment environment;
     ITargetQueries* target = &environment;
     IHostEnvironment* host = &environment;
     OptionResolver resolver = OptionResolver(target, host);

@@ -249,7 +249,7 @@ public type ResolvedOptions struct {
     public bool generateTestMain = false
     public bool staticLinking = false
     public InstrumentationSettings instrumentation
-    public bool disableVerifier = false
+    public bool disableVerifier = !__get_build_var<bool>("spice.is_debug") // The default depends on the build of the compiler, like in legacy
     public bool testMode = false
     public bool comparableOutput = false
     public Map<String, String> buildVars
