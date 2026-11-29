@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/io/filepath";
+import "std/text/string-ext";
 
 /**
  * The questions of the module layer to the file system, so that the resolution of imports can be tested with a fake one.
@@ -21,4 +22,12 @@ public type IFileSystem interface {
      * @return The canonical path, or an empty path if it cannot be resolved (e.g. it does not exist)
      */
     public f<FilePath> canonical(const FilePath& path);
+
+    /**
+     * Read the whole text of a file
+     *
+     * @param path Path of the file
+     * @return The text, or an error if the file cannot be read
+     */
+    public f<Result<String>> readFile(const FilePath& path);
 }
