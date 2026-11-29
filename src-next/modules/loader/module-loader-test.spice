@@ -26,9 +26,23 @@ import "@/syntax/ast/ast-node";
  */
 type RecordingHooks struct : IFrontEndHooks {
     Vector<ModuleId> order
+    Vector<ModuleId> parsed // The modules in the order of afterParse
+    bool abortAfterParse
+    unsigned long failAfterParse // The number of the parse after which the hook fails, 0 for never
 }
 
-p RecordingHooks.ctor() {}
+p RecordingHooks.ctor() {
+    this.abortAfterParse = false;
+    this.failAfterParse = 0ul;
+}
+
+f<ParseHookResult> RecordingHooks.afterParse(ModuleId module) {
+    this.parsed.pushBack(module);
+    if this.failAfterParse == this.parsed.getSize() {
+        return ParseHookResult::FAILED;
+    }
+    return this.abortAfterParse ? ParseHookResult::ABORT : ParseHookResult::CONTINUE;
+}
 
 p RecordingHooks.afterFrontEnd(ModuleId module) {
     this.order.pushBack(module);
@@ -44,15 +58,18 @@ type LoadRun struct {
     DiagnosticEngine engine
     RecordingHooks hooks
     ModuleLoader loader
+    bool noStdDir // Start without a std dir
     bool ok
 }
 
 // The loader keeps pointers to the other fields, so the run is built in place and never moved
-p LoadRun.ctor() {}
+p LoadRun.ctor() {
+    this.noStdDir = false;
+}
 
 p LoadRun.start(bool freestanding) {
     LoaderOptions options;
-    options.roots.stdDir = FilePath("/std");
+    options.roots.stdDir = this.noStdDir ? FilePath() : FilePath("/std");
     options.roots.mainSourceDir = FilePath("/proj");
     options.roots.osName = freestanding ? String(OS_SUFFIX_FREESTANDING) : String("linux");
     options.roots.archName = String("x86_64");
@@ -378,5 +395,66 @@ f<bool> testFakeFileSystemContents() {
     assert fs.readFile(FilePath("/a/b.spice")).unwrap() == "text";
     assert fs.readFile(FilePath("/a/empty.spice")).unwrap() == "";
     assert !fs.readFile(FilePath("/a")).isOk() && !fs.readFile(FilePath("/a/missing.spice")).isOk();
+    return true;
+}
+
+#[test]
+f<bool> testAfterParseRunsInTheOrderOfTheParses() {
+    // A file is parsed when its importer recurses into it, after all imports of the importer were collected: source, source1, source3, source2
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\nimport \"source2\" as s2;\n");
+    run.fs.addFile("/proj/source1.spice", "import \"source3\" as s3;\n");
+    run.fs.addFile("/proj/source2.spice", "import \"source3\" as s3;\n");
+    run.fs.addFile("/proj/source3.spice", "");
+    run.start(false);
+    assert run.ok && run.hooks.parsed.getSize() == 4ul;
+    assert run.hooks.parsed.get(0ul) == makeModuleId(0u) && run.hooks.parsed.get(1ul) == makeModuleId(1u);
+    assert run.hooks.parsed.get(2ul) == makeModuleId(3u) && run.hooks.parsed.get(3ul) == makeModuleId(2u);
+    assert !run.loader.aborted;
+    return true;
+}
+
+#[test]
+f<bool> testFrontEndEndsWhereAfterParseAsks() {
+    // Like --abort-after-dump of legacy: the imports of the main file are not collected, no module is created, and the front end is no error
+    LoadRun run;
+    run.hooks.abortAfterParse = true;
+    run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\n");
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start(false);
+    assert run.ok && run.loader.aborted && run.loader.graph.size() == 1ul;
+    assert run.hooks.parsed.getSize() == 1ul && run.hooks.order.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testFailingHookEndsTheFrontEndAtOnce() {
+    // A hook that fails after the second parse: like a dump that cannot be written in legacy, nothing is parsed behind it, and the front end fails
+    LoadRun run;
+    run.hooks.failAfterParse = 2ul;
+    run.fs.addFile("/proj/source.spice", "import \"first\" as first;\nimport \"second\" as second;\n");
+    run.fs.addFile("/proj/first.spice", "");
+    run.fs.addFile("/proj/second.spice", "");
+    run.start(false);
+    assert !run.ok && run.hooks.parsed.getSize() == 2ul && !run.loader.aborted;
+    return true;
+}
+
+#[test]
+f<bool> testMissingStdDirIsAnErrorOfTheFirstStdImport() {
+    // Legacy aborts when it resolves the first import of the std without a std dir, after the checks of the path. The imports behind it are not visited
+    LoadRun run;
+    run.noStdDir = true;
+    run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\nimport \"std/io/file\" as file;\nimport \"nothing\" as nothing;\n");
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start(false);
+    assert !run.ok;
+    assert run.errorText() == "[Error|Compiler]:\nStd lib not found: Standard library could not be found. Check if the env var SPICE_STD_DIR exists";
+    // The path checks come first: a '..' in the path of the std is an invalid path
+    LoadRun invalid;
+    invalid.noStdDir = true;
+    invalid.fs.addFile("/proj/source.spice", "import \"std/../x\" as x;\n");
+    invalid.start(false);
+    assert !invalid.ok && invalid.errorText().startsWith("[Error|Semantic] ./source.spice:1:1:\nInvalid import path:");
     return true;
 }

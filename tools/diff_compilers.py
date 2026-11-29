@@ -11,6 +11,7 @@ Corpus (--scope, comma separated):
   all        everything above (default)
 
 Compared (a difference in a gating stage fails the run, the white-box dumps are only reported, decision D2):
+  ast            the front end: the ASTs that it dumps (--dump-ast) and the error that stops it. What legacy does behind the front end is ignored
   ir-O0, ir-O2   exit code, console output and the IR of EVERY module (--dump-ir --dump-to-files)
   asm-O0         the assembly at -O0
   exec           output and exit code of the compiled program, for cases with a cout.out or exit-code.out ref
@@ -251,6 +252,7 @@ def run_exec(compiler: Path, case: Case, source: Path, case_dir: Path, side: str
 STAGES = {
     **{f"ir-O{o}": ([f"-O{o}", "--dump-ir", "--dump-to-files"], "*-ir-code*.ll") for o in OPT_LEVELS},
     "asm-O0": (["-O0", "--dump-assembly", "--dump-to-files"], "*-assembly-code.s"),
+    "ast": (["-O0", "--dump-ast"], None),
     "whitebox-console": (["-O0", "--dump-ast", "--dump-dependency-graph"], None),
     "whitebox-files": (["-O0", "--dump-symtab", "--dump-types", "--dump-to-files"], "*-symbol-table.json"),
 }
@@ -260,7 +262,77 @@ def stage_group(stage: str) -> str:
     return "whitebox" if stage.startswith("whitebox") else stage
 
 
+AST_BLOCK = re.compile(r"\nSerialized AST:\n\n.*?\n\}\n", re.DOTALL)
+AST_LABEL = re.compile(r'label="([^"]*)"')
+NOT_IMPLEMENTED = "The compiler pipeline is not implemented yet in the re-implementation"
+# The titles of the errors that the front end raises (the loader, the lexer and the parser), as they stand at the start of a message
+FRONT_END_ERROR = re.compile(
+    r"^\[Error\|(?:Lexer|Parser)\]"
+    r"|^\[Error\|Semantic\] [^\n]*:\n(?:Invalid import path|Imported source file not existing|Import of the own file|Duplicate import name"
+    r"|Import requires an operating system|Unsupported in freestanding mode: The main source file requires an operating system):"
+    r"|^\[Error\|Compiler\]:\n(?:Source file not found|Std lib not found|I/O Error: Source file at path)",
+    re.MULTILINE)
+
+
+def split_ast_output(output: str) -> tuple[list[str], str]:
+    """Split the console output of a compile with --dump-ast into the dumped ASTs and the output behind the last one"""
+    blocks = [m.group(0) for m in AST_BLOCK.finditer(output)]
+    tail_start = max((m.end() for m in AST_BLOCK.finditer(output)), default=0)
+    return blocks, output[tail_start:]
+
+
+def is_runtime_module_ast(block: str) -> bool:
+    """Whether the AST is the one of a file in std/runtime. The type checker of legacy loads these behind the front end"""
+    label = AST_LABEL.search(block)
+    return bool(label) and "/std/runtime/" in label.group(1)
+
+
+def compare_front_end(legacy: StageRun, nxt: StageRun) -> list[Difference]:
+    """
+    Compare what the front end does: the ASTs that it dumps, and the error that stops it. The re-implementation has no stages behind
+    the front end yet, so the legacy compiler may go on after the front end: it dumps the ASTs of the runtime modules, which the type
+    checker loads, and it may stop with an error of a later stage. All of that comes behind the ASTs of the front end.
+    - If the front end of the re-implementation stops with an error (exit code 1), the output has to be the one of legacy.
+    - Otherwise it has to dump the ASTs of legacy, in the same order. With exit code 2 it prints nothing else (apart from the message that the
+      pipeline is not implemented). Legacy may dump more ASTs only from the first runtime module on (the files in std/runtime that the type
+      checker loads, and what they import), and it must not have stopped with an error of the front end that the re-implementation did not raise.
+    What this cannot see: a file of std/runtime that the front end should have dumped (an explicit import) and that is missing.
+    """
+    legacy_blocks, legacy_tail = split_ast_output(legacy.output)
+    next_blocks, next_tail = split_ast_output(nxt.output)
+
+    def difference(kind: str, *lines: str) -> list[Difference]:
+        return [Difference("ast", kind, [ir_normalize.STRUCTURAL], "console", list(lines))]
+
+    if nxt.exit_code == 1:
+        if (legacy.exit_code, legacy.output) != (nxt.exit_code, nxt.output):
+            return difference("front-end-error", f"exit code: legacy {legacy.exit_code}, next {nxt.exit_code}",
+                              *ir_normalize.first_diff_lines(legacy.output, nxt.output))
+        return []
+    if nxt.exit_code not in (0, 2):
+        return difference("exit-code", f"legacy: {legacy.exit_code}", f"next:   {nxt.exit_code}")
+    # With exit code 2 the re-implementation has no pipeline behind its front end: it prints its ASTs and the message about that, nothing else.
+    # A compiler with a pipeline (legacy, as a sanity check of the harness) prints more, e.g. warnings
+    rest = "".join(AST_BLOCK.split(nxt.output)).strip()
+    if nxt.exit_code == 2 and rest != NOT_IMPLEMENTED:
+        return difference("output", "next prints more than its ASTs and the message about the missing pipeline:", *rest.split("\n")[:8])
+    # The first AST of legacy that we did not dump has to be a runtime module: the type checker loads these when the front end is over, and what
+    # the front end of a runtime module imports comes after it
+    extra = legacy_blocks[len(next_blocks):]
+    if legacy_blocks[:len(next_blocks)] != next_blocks or (extra and not is_runtime_module_ast(extra[0])):
+        return difference("ast", f"ASTs: legacy {len(legacy_blocks)}, next {len(next_blocks)}",
+                          *ir_normalize.first_diff_lines("".join(legacy_blocks), "".join(next_blocks)))
+    # The front end of the re-implementation went through, so legacy must not have stopped with an error of its front end. If legacy dumped
+    # ASTs behind ours, the runtime modules were loading when it stopped: an unresolved import in one of them is no error of the front end
+    if legacy.exit_code != 0 and not extra and FRONT_END_ERROR.search(legacy_tail):
+        return difference("front-end-error-missed", f"legacy stops with an error of its front end (exit code {legacy.exit_code}):",
+                          *legacy_tail.strip().split("\n")[:8])
+    return []
+
+
 def compare_stage(stage: str, legacy: StageRun, nxt: StageRun) -> list[Difference]:
+    if stage == "ast":
+        return compare_front_end(legacy, nxt)
     group = stage_group(stage)
     diffs = []
     if legacy.exit_code != nxt.exit_code:

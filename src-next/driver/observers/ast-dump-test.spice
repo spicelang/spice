@@ -1,0 +1,74 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/driver/observers/ast-dump";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/modules/resolve/import-resolver";
+import "@/source/source-manager";
+
+// Tests of the AST dump. The dot code and the file names are the ones of legacy (source-file.spice, runASTVisualizer and dumpOutput). The dump
+// itself runs through the binary: the 29 ParserTests cases and the import cases compare it with the corpus, and the stage `ast` of
+// tools/diff_compilers.py compares it with legacy for all files of the repository.
+
+public type DumpRun struct {
+    FakeFileSystem fs
+    SourceManager sourceManager
+    Interner interner
+    DiagnosticEngine engine
+    ModuleLoader loader
+    bool ok
+}
+
+p DumpRun.ctor() {}
+
+p DumpRun.start() {
+    LoaderOptions options;
+    options.roots.stdDir = FilePath("/std");
+    options.roots.mainSourceDir = FilePath("/proj");
+    options.roots.osName = String("linux");
+    options.roots.archName = String("x86_64");
+    options.roots.comparableOutput = true;
+    IFileSystem* fileSystem = &this.fs;
+    IDiagnosticSink* sink = &this.engine;
+    this.loader = ModuleLoader(&this.sourceManager, &this.interner, sink, fileSystem, nil<IFrontEndHooks*>, options);
+    this.ok = this.loader.load(FilePath("/proj/source.spice"));
+}
+
+#[test]
+f<bool> testAstDotCodeOfTheMainFileAndOfAnImportedFile() {
+    DumpRun run;
+    run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\n");
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start();
+    assert run.ok && run.loader.graph.size() == 2ul;
+    // The main file is the digraph with the rank direction, the imported file a subgraph. Both have the path of the file as their label
+    const String mainDot = buildAstDotCode(run.loader.graph.get(makeModuleId(0u)), run.loader.syntax.get(0ul), run.sourceManager);
+    assert mainDot.startsWith("digraph {\n rankdir=\"TB\";\n label=\"/proj/source.spice\";\n ");
+    assert mainDot.endsWith("}") && mainDot.contains("L1C1_EntryNode [color=\"lightgreen\",label=\"EntryNode\"];");
+    assert mainDot.contains("L1C1_EntryNode -> L1C1_ImportDefNode;");
+    const String libDot = buildAstDotCode(run.loader.graph.get(makeModuleId(1u)), run.loader.syntax.get(1ul), run.sourceManager);
+    assert libDot.startsWith("subgraph {\n label=\"/proj/lib.spice\";\n ") && libDot.endsWith("}");
+    return true;
+}
+
+#[test]
+f<bool> testAstDumpFileName() {
+    DumpRun run;
+    run.fs.addFile("/proj/source.spice", "import \"sub/lib\" as lib;\n");
+    run.fs.addFile("/proj/sub/lib.spice", "");
+    run.start();
+    assert run.ok;
+    // The name of the dump file is the base name of the file with '-ast.dot', in the output dir
+    assert getAstDumpFileName(run.loader.graph.get(makeModuleId(0u))) == "source-ast.dot";
+    assert getAstDumpFileName(run.loader.graph.get(makeModuleId(1u))) == "lib-ast.dot";
+    return true;
+}
