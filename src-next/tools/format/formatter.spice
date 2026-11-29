@@ -1,0 +1,687 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/token";
+import "@/tools/format/format-config";
+import "@/tools/format/format-token";
+
+/**
+ * Kind of a bracket pair. The formatter tracks the open bracket pairs to compute the indentation of the lines
+ */
+type FrameKind enum {
+    BLOCK, // Braces of a block or a type body, which contain statements or similar units
+    LIST // Parentheses, square brackets and the braces of a struct instantiation, which contain a list of items
+}
+
+/**
+ * Open bracket pair, whose content is indented relative to the line of the opening bracket
+ */
+// legacy: formatter/formatter.spice:31-42
+type Frame struct {
+    FrameKind kind
+    long openerIdx // Index of the opening token. -1 for the frame of the whole file
+    unsigned long closerCol // Indentation of a line, that starts with the closing token
+    unsigned long baseCol // Indentation of the lines within the bracket pair
+    unsigned long unitCol // Blocks: Indentation of the line, where the current statement started
+    // Lists, whose first item is on the line of the opening bracket: Column of the first item. Otherwise -1. The items in the
+    // following lines are either aligned to the first item or indented by one level, depending on what the original code does
+    long alignCol
+    bool alignDecided // Whether it is decided if the items are aligned to the first one
+    bool isAligned // Whether the items are aligned to the first one
+}
+
+/**
+ * The source formatter brings Spice source code into the canonical layout. It only changes whitespace:
+ *
+ * - Indentation with four spaces per level (configurable), computed from the bracket pairs. Continuation lines of a statement get one more
+ *   level. The items of a list, whose first item is on the line of the opening bracket, stay aligned to the first item, if they
+ *   are aligned in the original code. Otherwise, they are indented by one level as well
+ * - Canonical spacing between the tokens of a line, e.g. around binary operators, after commas and keywords
+ * - Opening braces of blocks on the line of their construct (K&R style), 'else' on the line of the preceding '}'
+ * - At most one blank line in a row (configurable), no blank lines at the start or end of a bracket pair
+ * - Comments at the end of a line and aligned declarations, e.g. the names of consecutive fields, keep their original column,
+ *   if it can be reached, so that they stay aligned
+ *
+ * Line breaks within statements are kept as written. The formatter works on the token stream of the lexer, which contains
+ * the comments, and uses the syntax tree to tell apart tokens with multiple meanings, e.g. '<' as generic bracket or as
+ * comparison, '*' as pointer type modifier or as multiplication and '{' as block or as struct instantiation.
+ */
+// legacy: formatter/formatter.spice:77-82
+public type SourceFormatter struct {
+    FormatConfig config
+    Vector<FmtToken> tokens // All tokens, except for the EOF token
+    Vector<long> nextCodeIdx // For each token: Index of the next token, that is no comment. -1 if there is none
+    Vector<long> prevCodeIdx // For each token: Index of the previous token, that is no comment. -1 if there is none
+}
+
+/**
+ * Create a formatter for the given tokens of the given source code
+ *
+ * @param sourceCode Source code, that was lexed
+ * @param lexerTokens Tokens of the source code, including the comments and the terminating EOF token
+ * @param config Formatter configuration, e.g. from the manifest
+ */
+// legacy: formatter/formatter.spice:91-155
+public p SourceFormatter.ctor(const String& sourceCode, const Vector<Token>& lexerTokens, const FormatConfig& config) {
+    this.config = config;
+    // Walk through the source code once to compute the line and column of each token
+    unsigned long offset = 0l;
+    unsigned long line = 1l;
+    unsigned long col = 0l;
+    const unsigned long tokenCount = lexerTokens.getSize();
+    for unsigned long i = 0l; i < tokenCount; i++ {
+        const Token& lexerToken = lexerTokens.get(i);
+        if lexerToken.tokenType == TokenType::EOF {
+            break;
+        }
+
+        // The span covers all consumed bytes, which is the range of the legacy token
+        const unsigned long startOffset = cast<unsigned long>(lexerToken.span.start);
+        const unsigned long endOffset = cast<unsigned long>(lexerToken.span.stop);
+        FmtToken token;
+        token.tokenType = lexerToken.tokenType;
+        token.startOffset = startOffset;
+        token.endOffset = endOffset;
+        token.ownerKind = AstNodeKind::INVALID;
+        token.isUnitStart = false;
+        token.lineBreaksBefore = 0l;
+        String text = sourceCode.getSubstring(startOffset, cast<long>(endOffset - startOffset));
+        if lexerToken.tokenType == TokenType::LINE_COMMENT {
+            text = trimEnd(text);
+        }
+        token.text = text;
+
+        // Start of the token
+        while offset < startOffset {
+            advancePosition(sourceCode[offset], line, col);
+            offset++;
+        }
+        token.startLine = line;
+        token.origStartCol = col;
+
+        // End of the token
+        const unsigned long textEndOffset = startOffset + text.getLength();
+        while offset < textEndOffset {
+            advancePosition(sourceCode[offset], line, col);
+            offset++;
+        }
+        token.endLine = line;
+        token.origEndCol = col;
+
+        this.tokens.pushBack(token);
+    }
+
+    // Index the neighboring code tokens of each token once, so that runs of comments are not scanned over and over
+    const unsigned long count = this.tokens.getSize();
+    long prevCode = -1l;
+    for unsigned long i = 0l; i < count; i++ {
+        this.prevCodeIdx.pushBack(prevCode);
+        this.nextCodeIdx.pushBack(-1l);
+        if !isIgnoredTokenType(this.tokens.get(i).tokenType) {
+            prevCode = cast<long>(i);
+        }
+    }
+    long nextCode = -1l;
+    for long i = cast<long>(count) - 1l; i >= 0l; i-- {
+        long& nextCodeOfToken = this.nextCodeIdx.get(cast<unsigned long>(i));
+        nextCodeOfToken = nextCode;
+        if !isIgnoredTokenType(this.tokens.get(cast<unsigned long>(i)).tokenType) {
+            nextCode = i;
+        }
+    }
+}
+
+/**
+ * Advance the given line and column by the given char
+ *
+ * @param c Char to advance by
+ * @param line Line to update
+ * @param col Column to update
+ */
+// legacy: formatter/formatter.spice:164-172
+p advancePosition(char c, unsigned long& line, unsigned long& col) {
+    if c == '\n' {
+        line++;
+        col = 0l;
+    } else if !isUtf8ContinuationByte(c) {
+        // Count code points instead of bytes
+        col++;
+    }
+}
+
+// ====================================================== Syntax tree analysis ======================================================
+
+/**
+ * Attach the information from the syntax tree to the tokens: the kind of the innermost node, that covers each token, and
+ * whether a token starts a statement or a similar unit
+ *
+ * @param store Store of the syntax tree
+ * @param id Root node of the syntax tree
+ */
+// legacy: formatter/formatter.spice:224-251. The legacy interval stop is the last byte, the span stop is behind it
+public p SourceFormatter.analyzeSyntaxTree(const AstStore& store, NodeId id) {
+    const AstHeader* header = getHeader(store, id);
+    const long start = cast<long>(header.span.start);
+    const long stop = cast<long>(header.span.stop) - 1l;
+    if stop >= start {
+        const long firstIdx = this.findFirstTokenAtOrAfter(cast<unsigned long>(start));
+        const long lastIdx = this.findLastTokenAtOrBefore(cast<unsigned long>(stop));
+        if firstIdx >= 0l && lastIdx >= firstIdx {
+            // The children are visited afterwards, so they override the kind for the tokens they cover
+            for long i = firstIdx; i <= lastIdx; i++ {
+                this.tokens.get(cast<unsigned long>(i)).ownerKind = header.kind;
+            }
+            if isUnitNode(store, header) {
+                this.tokens.get(cast<unsigned long>(firstIdx)).isUnitStart = true;
+            }
+            // The definition after an attribute like '#[test]' starts in the next line
+            if header.kind == AstNodeKind::TOP_LEVEL_DEF_ATTR {
+                const long nextIdx = this.findNextCodeToken(lastIdx);
+                if nextIdx >= 0l {
+                    this.tokens.get(cast<unsigned long>(nextIdx)).isUnitStart = true;
+                }
+            }
+        }
+    }
+
+    Vector<NodeId> children;
+    collectChildren(store, id, children);
+    for unsigned long i = 0l; i < children.getSize(); i++ {
+        this.analyzeSyntaxTree(store, children.get(i));
+    }
+}
+
+/**
+ * Check if the given node is a statement or a similar unit, whose first token starts a new line, that is not a continuation
+ *
+ * @param store Store of the node
+ * @param header Header of the node to check
+ * @return Unit or not
+ */
+// legacy: formatter/formatter.spice:259-267
+f<bool> isUnitNode(const AstStore& store, const AstHeader* header) {
+    switch header.kind {
+        case AstNodeKind::FIELD, AstNodeKind::SIGNATURE, AstNodeKind::ENUM_ITEM, AstNodeKind::CASE_BRANCH, AstNodeKind::DEFAULT_BRANCH: {
+            return true;
+        }
+    }
+    if !isNodeId(header.parent) {
+        return false;
+    }
+    const AstNodeKind parentKind = store.getKind(header.parent);
+    return parentKind == AstNodeKind::ENTRY || parentKind == AstNodeKind::STMT_LST;
+}
+
+/**
+ * Find the index of the first token, that starts at or after the given offset
+ *
+ * @param offset Offset within the source code
+ * @return Token index or -1 if there is none
+ */
+// legacy: formatter/formatter.spice:275-287
+f<long> SourceFormatter.findFirstTokenAtOrAfter(unsigned long offset) {
+    long low = 0l;
+    long high = cast<long>(this.tokens.getSize());
+    while low < high {
+        const long mid = (low + high) / 2l;
+        if this.tokens.get(cast<unsigned long>(mid)).startOffset < offset {
+            low = mid + 1l;
+        } else {
+            high = mid;
+        }
+    }
+    return low < cast<long>(this.tokens.getSize()) ? low : -1l;
+}
+
+/**
+ * Find the index of the last token, that starts at or before the given offset
+ *
+ * @param offset Offset within the source code
+ * @return Token index or -1 if there is none
+ */
+// legacy: formatter/formatter.spice:295-307
+f<long> SourceFormatter.findLastTokenAtOrBefore(unsigned long offset) {
+    long low = 0l;
+    long high = cast<long>(this.tokens.getSize());
+    while low < high {
+        const long mid = (low + high) / 2l;
+        if this.tokens.get(cast<unsigned long>(mid)).startOffset <= offset {
+            low = mid + 1l;
+        } else {
+            high = mid;
+        }
+    }
+    return low - 1l;
+}
+
+/**
+ * Find the next token after the given one, that is no comment
+ *
+ * @param idx Index of the token to start after
+ * @return Token index or -1 if there is none
+ */
+// legacy: formatter/formatter.spice:315-317
+f<long> SourceFormatter.findNextCodeToken(long idx) {
+    return this.nextCodeIdx.get(cast<unsigned long>(idx));
+}
+
+/**
+ * Find the previous token before the given one, that is no comment
+ *
+ * @param idx Index of the token to start before
+ * @return Token index or -1 if there is none
+ */
+// legacy: formatter/formatter.spice:325-327
+f<long> SourceFormatter.findPrevCodeToken(long idx) {
+    return this.prevCodeIdx.get(cast<unsigned long>(idx));
+}
+
+// =========================================================== Formatting ===========================================================
+
+/**
+ * Format the tokens. The syntax tree has to be analyzed before
+ *
+ * @return Formatted source code
+ */
+// legacy: formatter/formatter.spice:336-339
+public f<String> SourceFormatter.format() {
+    this.computeLineBreaks();
+    return this.render();
+}
+
+/**
+ * Compute the number of line breaks before each token. Most line breaks are kept as they are in the original source code
+ */
+// legacy: formatter/formatter.spice:344-367
+p SourceFormatter.computeLineBreaks() {
+    const unsigned long tokenCount = this.tokens.getSize();
+    for unsigned long i = 1l; i < tokenCount; i++ {
+        const FmtToken& prev = this.tokens.get(i - 1l);
+        FmtToken& token = this.tokens.get(i);
+        unsigned long lineBreaks = token.startLine - prev.endLine;
+
+        // K&R style. A comment in between keeps the line break, because a line comment has to end its line
+        if lineBreaks > 0l && !isIgnoredTokenType(prev.tokenType) && this.isJoinedWithPrevLine(i) {
+            lineBreaks = 0l;
+        }
+        // Collapse multiple blank lines to the maximum number of blank lines. One line break more makes the last blank line
+        const unsigned long maxLineBreaks = this.config.maxBlankLines + 1l;
+        if lineBreaks > maxLineBreaks {
+            lineBreaks = maxLineBreaks;
+        }
+        // No blank lines at the start or end of a bracket pair
+        if lineBreaks > 1l && (isOpener(prev.tokenType) || isCloser(token.tokenType)) {
+            lineBreaks = 1l;
+        }
+
+        token.lineBreaksBefore = lineBreaks;
+    }
+}
+
+/**
+ * Check if the given token belongs on the line of the previous token: the opening brace of a block, 'else' after the closing
+ * brace of the if branch and 'while' after the closing brace of the body of a do-while loop
+ *
+ * @param idx Index of the token to check
+ * @return Joined with the previous line or not
+ */
+// legacy: formatter/formatter.spice:376-394
+f<bool> SourceFormatter.isJoinedWithPrevLine(unsigned long idx) {
+    const FmtToken& prev = this.tokens.get(idx - 1l);
+    const FmtToken& token = this.tokens.get(idx);
+    if token.tokenType == TokenType::LBRACE {
+        // An anonymous block statement starts on its own line
+        if !isBlockBrace(token) || token.isUnitStart {
+            return false;
+        }
+        const bool isAfterBlock = prev.tokenType == TokenType::RBRACE && isBlockBrace(prev);
+        return prev.tokenType != TokenType::SEMICOLON && prev.tokenType != TokenType::LBRACE && !isAfterBlock;
+    }
+    if token.tokenType == TokenType::ELSE {
+        return prev.tokenType == TokenType::RBRACE;
+    }
+    if token.tokenType == TokenType::WHILE && token.ownerKind == AstNodeKind::DO_WHILE_LOOP {
+        return prev.tokenType == TokenType::RBRACE;
+    }
+    return false;
+}
+
+/**
+ * Assemble the formatted source code. The indentation of each line is computed on the way, from the open bracket pairs
+ *
+ * @return Formatted source code
+ */
+// legacy: formatter/formatter.spice:401-472
+f<String> SourceFormatter.render() {
+    Vector<Frame> frames;
+    const unsigned long indentWidth = this.config.indentWidth;
+    Frame fileFrame = createFrame(FrameKind::BLOCK, -1l, 0l, indentWidth);
+    fileFrame.baseCol = 0l;
+    fileFrame.unitCol = 0l;
+    frames.pushBack(fileFrame);
+
+    String output;
+    unsigned long col = 0l; // Column in the current line of the output in code points
+    unsigned long lineIndentCol = 0l; // Indentation of the current line of the output
+    const unsigned long tokenCount = this.tokens.getSize();
+    for unsigned long i = 0l; i < tokenCount; i++ {
+        const FmtToken& token = this.tokens.get(i);
+
+        // Whitespace before the token
+        const bool startsLine = i == 0l || token.lineBreaksBefore > 0l;
+        if startsLine {
+            for unsigned long lineBreak = 0l; lineBreak < token.lineBreaksBefore; lineBreak++ {
+                output += '\n';
+            }
+            lineIndentCol = this.computeLineIndentCol(i, frames.back());
+            appendSpaces(output, lineIndentCol);
+            col = lineIndentCol;
+        } else {
+            const unsigned long spaces = this.getSpacesBefore(i, col);
+            appendSpaces(output, spaces);
+            col += spaces;
+        }
+
+        // Remember the column of the first item of a list, if it is on the line of the opening bracket
+        Frame& top = frames.back();
+        const bool isFirstItem = cast<long>(i) == top.openerIdx + 1l && !startsLine && token.tokenType != TokenType::LINE_COMMENT;
+        if top.kind == FrameKind::LIST && isFirstItem {
+            top.alignCol = cast<long>(col);
+        }
+
+        // The token itself
+        if isIgnoredTokenType(token.tokenType) && token.endLine > token.startLine {
+            col = appendMultiLineComment(output, token, col);
+        } else {
+            output += token.text;
+            col = advanceColumn(col, token.text);
+        }
+        if isIgnoredTokenType(token.tokenType) {
+            continue;
+        }
+
+        // Remember the indentation of the line, where the current statement started. Blocks, that are opened by the
+        // statement, are indented relative to it, even if the opening brace is on a continuation line
+        if top.kind == FrameKind::BLOCK && this.startsUnit(i, top) {
+            top.unitCol = lineIndentCol;
+        }
+
+        // Open and close bracket pairs
+        const TokenType tokenType = token.tokenType;
+        if tokenType == TokenType::LBRACE && isBlockBrace(token) {
+            const unsigned long closerCol = top.kind == FrameKind::BLOCK ? top.unitCol : lineIndentCol;
+            frames.pushBack(createFrame(FrameKind::BLOCK, cast<long>(i), closerCol, indentWidth));
+        } else if isOpener(tokenType) {
+            frames.pushBack(createFrame(FrameKind::LIST, cast<long>(i), lineIndentCol, indentWidth));
+        } else if isCloser(tokenType) && frames.getSize() > 1l {
+            frames.popBack();
+        }
+    }
+
+    // End the file with a line break
+    if tokenCount > 0l {
+        output += '\n';
+    }
+    return output;
+}
+
+/**
+ * Create a frame for a bracket pair
+ *
+ * @param kind Kind of the bracket pair
+ * @param openerIdx Index of the opening token
+ * @param closerCol Indentation of a line, that starts with the closing token
+ * @param indentWidth Number of spaces per indentation level
+ * @return Frame
+ */
+// legacy: formatter/formatter.spice:483-494
+f<Frame> createFrame(FrameKind kind, long openerIdx, unsigned long closerCol, unsigned long indentWidth) {
+    Frame frame;
+    frame.kind = kind;
+    frame.openerIdx = openerIdx;
+    frame.closerCol = closerCol;
+    frame.baseCol = closerCol + indentWidth;
+    frame.unitCol = closerCol + indentWidth;
+    frame.alignCol = -1l;
+    frame.alignDecided = false;
+    frame.isAligned = false;
+    return frame;
+}
+
+/**
+ * Get the indentation of the items of the given bracket pair
+ *
+ * @param frame Bracket pair
+ * @return Indentation
+ */
+// legacy: formatter/formatter.spice:502-504
+f<unsigned long> getContentCol(const Frame& frame) {
+    return frame.alignCol >= 0l && frame.isAligned ? cast<unsigned long>(frame.alignCol) : frame.baseCol;
+}
+
+/**
+ * Compute the indentation of a line, that starts with the given token
+ *
+ * @param idx Index of the first token of the line
+ * @param top Innermost open bracket pair
+ * @return Indentation
+ */
+// legacy: formatter/formatter.spice:513-552
+f<unsigned long> SourceFormatter.computeLineIndentCol(unsigned long idx, Frame& top) {
+    const FmtToken& token = this.tokens.get(idx);
+    const bool isCommentLine = isIgnoredTokenType(token.tokenType);
+
+    // A comment is indented like the code after it
+    long codeIdx = cast<long>(idx);
+    if isCommentLine {
+        codeIdx = this.findNextCodeToken(cast<long>(idx));
+        if codeIdx < 0l {
+            return getContentCol(top);
+        }
+    }
+
+    // A closing bracket is indented like the line of the opening bracket
+    const bool isCloserLine = !isCommentLine && isCloser(this.tokens.get(cast<unsigned long>(codeIdx)).tokenType);
+    if isCloserLine {
+        return top.closerCol;
+    }
+
+    // The first line with items of a list decides, whether the items are aligned to the first one, which is on the line of the
+    // opening bracket. They are, if they are aligned in the original code. Only the code items count, comments do not
+    const FmtToken& code = this.tokens.get(cast<unsigned long>(codeIdx));
+    if top.alignCol >= 0l && !top.alignDecided && !isCloser(code.tokenType) {
+        const FmtToken& firstItem = this.tokens.get(cast<unsigned long>(top.openerIdx + 1l));
+        const FmtToken& lineStart = this.tokens.get(this.findOrigLineStart(cast<unsigned long>(codeIdx)));
+        top.isAligned = lineStart.origStartCol == firstItem.origStartCol;
+        top.alignDecided = true;
+    }
+
+    // A comment before a closing bracket belongs to the content
+    if isCloser(this.tokens.get(cast<unsigned long>(codeIdx)).tokenType) {
+        return getContentCol(top);
+    }
+
+    // All items of a list are indented alike. Within blocks, continuation lines of a statement get one more level
+    if top.kind == FrameKind::LIST {
+        return getContentCol(top);
+    }
+    return this.startsUnit(cast<unsigned long>(codeIdx), top) ? top.baseCol : top.baseCol + this.config.indentWidth;
+}
+
+/**
+ * Find the first token on the original line of the given token, e.g. an inline comment before it
+ *
+ * @param idx Index of the token
+ * @return Index of the first token on the line
+ */
+// legacy: formatter/formatter.spice:560-567
+f<unsigned long> SourceFormatter.findOrigLineStart(unsigned long idx) {
+    const unsigned long line = this.tokens.get(idx).startLine;
+    unsigned long startIdx = idx;
+    while startIdx > 0l && this.tokens.get(startIdx - 1l).startLine == line {
+        startIdx--;
+    }
+    return startIdx;
+}
+
+/**
+ * Check if the given token starts a statement or a similar unit within a block, opposed to continuing the previous one
+ *
+ * @param idx Index of the token to check. Must be no comment
+ * @param top Innermost open bracket pair
+ * @return Starts a unit or not
+ */
+// legacy: formatter/formatter.spice:576-589
+f<bool> SourceFormatter.startsUnit(unsigned long idx, const Frame& top) {
+    if this.tokens.get(idx).isUnitStart {
+        return true;
+    }
+    const long prevIdx = this.findPrevCodeToken(cast<long>(idx));
+    if prevIdx < 0l || prevIdx == top.openerIdx {
+        return true;
+    }
+    const FmtToken& prev = this.tokens.get(cast<unsigned long>(prevIdx));
+    if prev.tokenType == TokenType::RBRACE {
+        return isBlockBrace(prev);
+    }
+    return prev.tokenType == TokenType::SEMICOLON;
+}
+
+/**
+ * Get the column after the given text, if it is appended at the given column. The text can contain line breaks, e.g. a
+ * string literal with an escaped line break
+ *
+ * @param col Column, where the text starts
+ * @param text Text
+ * @return Column after the text
+ */
+// legacy: formatter/formatter.spice:599-611
+f<unsigned long> advanceColumn(unsigned long col, const String& text) {
+    const unsigned long length = text.getLength();
+    long lastLineBreak = -1l;
+    for unsigned long i = 0l; i < length; i++ {
+        if text[i] == '\n' {
+            lastLineBreak = cast<long>(i);
+        }
+    }
+    if lastLineBreak < 0l {
+        return col + getCodePointCount(text);
+    }
+    return getCodePointCount(text.getSubstring(cast<unsigned long>(lastLineBreak + 1l)));
+}
+
+/**
+ * Append the given number of spaces to the output
+ *
+ * @param output Output to append to
+ * @param count Number of spaces
+ */
+// legacy: formatter/formatter.spice:619-623
+p appendSpaces(String& output, unsigned long count) {
+    for unsigned long i = 0l; i < count; i++ {
+        output += ' ';
+    }
+}
+
+/**
+ * Append a block comment, that spans multiple lines. The lines after the first one are shifted by the same number of columns
+ * as the first one, so that e.g. the asterisks of a doc comment stay aligned
+ *
+ * @param output Output to append to
+ * @param token Comment token
+ * @param startCol Column of the comment in the output
+ * @return Column after the comment in the output
+ */
+// legacy: formatter/formatter.spice:634-677
+f<unsigned long> appendMultiLineComment(String& output, const FmtToken& token, unsigned long startCol) {
+    const long shift = cast<long>(startCol) - cast<long>(token.origStartCol);
+    const String& text = token.text;
+    const unsigned long length = text.getLength();
+    unsigned long col = startCol;
+    unsigned long lineStart = 0l;
+    bool isFirstLine = true;
+    while lineStart <= length {
+        // Find the end of the line
+        unsigned long lineEnd = lineStart;
+        while lineEnd < length && text[lineEnd] != '\n' {
+            lineEnd++;
+        }
+        const String line = trimEnd(text.getSubstring(lineStart, cast<long>(lineEnd - lineStart)));
+
+        if isFirstLine {
+            output += line;
+            col += getCodePointCount(line);
+            isFirstLine = false;
+        } else {
+            output += '\n';
+            col = 0l;
+            if !line.isEmpty() {
+                // Shift the line by removing or adding leading spaces
+                unsigned long skip = 0l;
+                if shift < 0l {
+                    const unsigned long maxSkip = cast<unsigned long>(-shift);
+                    while skip < maxSkip && skip < line.getLength() && line[skip] == ' ' {
+                        skip++;
+                    }
+                } else {
+                    appendSpaces(output, cast<unsigned long>(shift));
+                    col += cast<unsigned long>(shift);
+                }
+                const String shiftedLine = line.getSubstring(skip);
+                output += shiftedLine;
+                col += getCodePointCount(shiftedLine);
+            }
+        }
+
+        lineStart = lineEnd + 1l;
+    }
+    return col;
+}
+
+/**
+ * Compute the number of spaces between the given token and the previous one, which are on the same line
+ *
+ * @param idx Index of the token
+ * @param col Column after the previous token in the output
+ * @return Number of spaces
+ */
+// legacy: formatter/formatter.spice:686-717
+f<unsigned long> SourceFormatter.getSpacesBefore(unsigned long idx, unsigned long col) {
+    const FmtToken& prev = this.tokens.get(idx - 1l);
+    const FmtToken& token = this.tokens.get(idx);
+
+    // Spaces between the tokens in the original source code. Tokens, that were joined from multiple lines, count as one space
+    long origGap = 1l;
+    if prev.endLine == token.startLine {
+        origGap = cast<long>(token.origStartCol) - cast<long>(prev.origEndCol);
+    }
+
+    // Comments keep the original spacing. Comments at the end of a line keep their original column, if it can be reached, so
+    // that the comments of consecutive lines stay aligned
+    if isIgnoredTokenType(token.tokenType) {
+        const bool endsLine = idx + 1l == this.tokens.getSize() || this.tokens.get(idx + 1l).lineBreaksBefore > 0l;
+        if endsLine || token.tokenType == TokenType::LINE_COMMENT {
+            return getAlignedSpaces(col, token.origStartCol, origGap);
+        }
+        return origGap > 0l ? 1l : 0l;
+    }
+    if isIgnoredTokenType(prev.tokenType) {
+        return origGap > 0l ? 1l : 0l;
+    }
+
+    if !needsSpace(prev, token) {
+        return 0l;
+    }
+    // Aligned declarations, e.g. the names of consecutive fields or the '=' of consecutive constants, stay aligned
+    if origGap > 1l && isAlignable(prev, token) {
+        return getAlignedSpaces(col, token.origStartCol, origGap);
+    }
+    return 1l;
+}

@@ -1,0 +1,142 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+import "@/tools/format/format-config";
+import "@/tools/format/format-token";
+import "@/tools/format/formatter";
+
+/**
+ * Outcome of formatting a source file
+ */
+public type FormatStatus enum {
+    OK, // The source code was formatted
+    NUL_CHAR, // The source code contains a NUL char and cannot be formatted. No diagnostic was reported
+    SYNTAX_ERROR, // The lexer or the parser reported an error to the sink
+    TOKENS_CHANGED // The formatted code consists of other tokens than the original code. No diagnostic was reported
+}
+
+/**
+ * Format the source code of a file. The code has to be syntactically valid. Otherwise, the lexer or parser error is reported to
+ * the sink, like in legacy, where it ended the process. The NUL char and the changed tokens are no diagnostics of the layers
+ * below the tools, so the caller reports them with the texts of `getNulCharMessage` and `getTokensChangedMessage`.
+ *
+ * @param sourceManager Manager that holds the source of the file
+ * @param file File to format
+ * @param config Formatter configuration, e.g. from the manifest
+ * @param sink Receiver of the lexer or parser error
+ * @param formatted Receives the formatted source code, if the status is OK
+ * @return Status
+ */
+// legacy: formatter/formatter.spice:1066-1091. The reserved type names are allowed, because legacy passed no source file to the parser
+public f<FormatStatus> formatSourceCode(const SourceManager& sourceManager, FileId file, const FormatConfig& config, IDiagnosticSink& sink, String& formatted) {
+    const String sourceCode = sourceManager.getFile(file).text;
+    // The formatted code is assembled from strings, which end at a NUL char. So source code with NUL chars cannot be formatted
+    if containsNulChar(sourceCode) {
+        return FormatStatus::NUL_CHAR;
+    }
+
+    TokenStream stream = lex(sourceManager, file, sink);
+    Interner interner;
+    AstStore store;
+    const NodeId root = parse(sourceManager, stream, interner, store, sink, false);
+    if !isNodeId(root) {
+        return FormatStatus::SYNTAX_ERROR;
+    }
+
+    SourceFormatter formatter = SourceFormatter(sourceCode, stream.getTokens(), config);
+    formatter.analyzeSyntaxTree(store, root);
+    formatted = formatter.format();
+
+    // The formatter only changes whitespace. Make sure that the formatted code consists of the same tokens, before anyone
+    // replaces the original code with it
+    SourceManager formattedManager;
+    DiagnosticEngine formattedEngine;
+    const FileId formattedFile = formattedManager.addString(sourceManager.getFile(file).path, formatted);
+    TokenStream formattedStream = lex(formattedManager, formattedFile, formattedEngine);
+    // A lexer error in the formatted code can only come from a bug of the formatter. Legacy reported the lexer error then, this reports
+    // the changed tokens, which is what happened
+    if formattedStream.failed || !haveSameTokens(stream.getTokens(), sourceCode, formattedStream.getTokens(), formatted) {
+        return FormatStatus::TOKENS_CHANGED;
+    }
+    return FormatStatus::OK;
+}
+
+/**
+ * @param path Path of the source file
+ * @return Message of the compiler error (IO_ERROR) for a source file with a NUL char
+ */
+// legacy: formatter/formatter.spice:1069
+public f<String> getNulCharMessage(const String& path) {
+    return "Source file '" + path + "' contains a NUL char and cannot be formatted";
+}
+
+/**
+ * @param path Path of the source file
+ * @return Message of the compiler error (INTERNAL_ERROR) for formatted code with other tokens
+ */
+// legacy: formatter/formatter.spice:1086
+public f<String> getTokensChangedMessage(const String& path) {
+    return "Formatting changed the tokens of '" + path + "'. Please report this as a bug";
+}
+
+/**
+ * Check if the two given token streams consist of the same tokens. Only the whitespace within comments does not count, because
+ * comments may be reindented
+ *
+ * @param origTokens Tokens of the original source code
+ * @param origCode Original source code
+ * @param newTokens Tokens of the formatted source code
+ * @param newCode Formatted source code
+ * @return Same tokens or not
+ */
+// legacy: formatter/formatter.spice:1119-1141
+public f<bool> haveSameTokens(const Vector<Token>& origTokens, const String& origCode, const Vector<Token>& newTokens, const String& newCode) {
+    const unsigned long tokenCount = origTokens.getSize();
+    if newTokens.getSize() != tokenCount {
+        return false;
+    }
+    for unsigned long i = 0l; i < tokenCount; i++ {
+        const Token& origToken = origTokens.get(i);
+        const Token& newToken = newTokens.get(i);
+        if origToken.tokenType != newToken.tokenType {
+            return false;
+        }
+        const String origText = getTokenSource(origCode, origToken);
+        const String newText = getTokenSource(newCode, newToken);
+        if isIgnoredTokenType(origToken.tokenType) {
+            if removeWhitespace(origText) != removeWhitespace(newText) {
+                return false;
+            }
+        } else if origText != newText {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Get the source code of the given token
+ *
+ * @param sourceCode Source code, that contains the token
+ * @param token Token
+ * @return Source code of the token
+ */
+// legacy: formatter/formatter.spice:1150-1152
+f<String> getTokenSource(const String& sourceCode, const Token& token) {
+    const unsigned long start = cast<unsigned long>(token.span.start);
+    return sourceCode.getSubstring(start, cast<long>(cast<unsigned long>(token.span.stop) - start));
+}

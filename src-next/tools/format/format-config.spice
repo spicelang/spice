@@ -1,0 +1,76 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+import "std/text/toml/toml-value";
+
+// Own imports
+import "@/base/manifest";
+
+// Limits of the values, that the manifest can set
+public const long MIN_INDENT_WIDTH = 1l;
+public const long MAX_INDENT_WIDTH = 16l;
+public const long MAX_MAX_BLANK_LINES = 16l;
+
+// Name of the table of the manifest, that holds the configuration of the formatter
+const string TABLE_FORMAT = "format";
+
+/**
+ * Configuration of the source formatter. It can be adjusted in the [format] table of the manifest (spice.toml)
+ */
+// legacy: formatter/format-config.spice:1-14
+public type FormatConfig struct {
+    public unsigned long indentWidth = 4l // Number of spaces per indentation level
+    public unsigned long maxBlankLines = 1l // Maximum number of blank lines in a row
+}
+
+/**
+ * Read the configuration of the source formatter from the given manifest. Options, that the manifest does not set, keep their
+ * default value.
+ *
+ * @param manifestPath Path of the manifest. Empty for the default configuration
+ * @param displayBaseDir Dir, that the path of the manifest is printed relative to in error messages
+ * @param error Receives the message of the first error in the form '<display path>: <message>', which the caller wraps into the
+ *              INVALID_MANIFEST diagnostic. Empty, if the manifest is valid
+ * @return Configuration of the source formatter. The default configuration, if there was an error
+ */
+// legacy: util/manifest.spice:234-258
+public f<FormatConfig> readFormatConfig(const FilePath& manifestPath, const FilePath& displayBaseDir, String& error) {
+    FormatConfig config;
+    error = String("");
+    if manifestPath.isEmpty() {
+        return config;
+    }
+    ManifestReader reader = ManifestReader(manifestPath, displayBaseDir);
+    TomlValue* root = reader.parse();
+    if root == nil<TomlValue*> {
+        error = reader.getError();
+        return config;
+    }
+    TomlValue* formatTable = root.getFieldOrNil(TABLE_FORMAT);
+    if formatTable != nil<TomlValue*> && reader.expectTable(formatTable, String(TABLE_FORMAT)) {
+        for unsigned long i = 0l; i < formatTable.getTableSize() && !reader.hasError(); i++ {
+            const String& key = formatTable.getTableKey(i);
+            TomlValue* value = formatTable.getTableValue(i);
+            const String keyName = String(TABLE_FORMAT) + "." + key;
+            long parsed = 0l;
+            if key == "indent-width" {
+                if reader.readInteger(value, keyName, MIN_INDENT_WIDTH, MAX_INDENT_WIDTH, parsed) {
+                    config.indentWidth = cast<unsigned long>(parsed);
+                }
+            } else if key == "max-blank-lines" {
+                if reader.readInteger(value, keyName, 0l, MAX_MAX_BLANK_LINES, parsed) {
+                    config.maxBlankLines = cast<unsigned long>(parsed);
+                }
+            } else {
+                reader.reportUnknownKey(keyName);
+            }
+        }
+    }
+    deleteTomlValue(root);
+    if reader.hasError() {
+        error = reader.getError();
+        return FormatConfig();
+    }
+    return config;
+}

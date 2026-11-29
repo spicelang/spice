@@ -1422,6 +1422,14 @@ The results are recorded in this document. An idiom that stage0 does not support
 - **Building here.** The container has the LLVM 23.1.6 of the pinned version installed (`llvm-23-dev`), but `build.py` finds LLVM 18 first. `LLVM_DIR=/usr/lib/llvm-23/lib/cmake/llvm python build.py --sources src-next --output-name spice-next` builds the new binary in about 30 s, and `python build.py -b Debug --output build/spice-legacy` the legacy compiler with the current sources. The statements of earlier results that the container has no LLVM headers are not true for this path.
 - **Not in 2.5:** the parse throughput gate of the phase (1.3x legacy, measured with `--dump-stats`, which comes with the scheduler of 3.2), the status messages of `-d`/`--debug-output` (`[Parser] for a.spice: Code --> CST (0 ms)`, `[AST Visualizer] ...`, `[Import Collector] ...` and the ones of the later stages), the build products of a compile command (it writes no object file and no executable), and the formatter (2.6).
 
+**Results (WP 2.6a).**
+
+- WP 2.6 is split in two PRs (10.2). **2.6a** is `tools/format` as a library with its builtin tests, **2.6b** is the `format` command (`tools/format/format-command`, the `FormatterTests` ratchet cases, the `format --check` corpus diff and `main.spice`).
+- `tools/format/format-config` has `FormatConfig`, the limits and `readFormatConfig(manifestPath, displayBaseDir, error)` on top of the `ManifestReader` (no abort: the first error comes back as `<display path>: <message>`, which the command wraps into the INVALID_MANIFEST diagnostic). `format-token` has `FmtToken` and the token predicates, `needsSpace`, `mustSeparateTexts`, `isAlignable`. `formatter` has `SourceFormatter` (the analysis of the syntax tree, the line breaks, the indentation frames, the comments). `format-source` has `formatSourceCode(sourceManager, file, config, sink, formatted)` and `haveSameTokens`.
+- **Decisions.** (1) The formatter reads the tokens of the new stream with their `span` (the whole consumed range of legacy), not `textStart/textStop`. (2) The span stop is behind the last byte, so the token range of a node ends at `span.stop - 1`, and a node without a token (`stop == start`) is skipped like the legacy check `stop >= start`. (3) The parent kind of the unit rule comes from `header.parent` and `store.getKind`. (4) `formatSourceCode` returns a `FormatStatus` (`OK`, `NUL_CHAR`, `SYNTAX_ERROR`, `TOKENS_CHANGED`): lexer and parser errors go to the sink, the other two are compiler errors (IO_ERROR, INTERNAL_ERROR) that the command reports with `getNulCharMessage` and `getTokensChangedMessage`. (5) The verification re-lexes the output in a throw-away `SourceManager`. (6) The parser runs with `checkReservedTypeNames = false`, like the nil source file of legacy.
+- **Test counts.** The legacy formatter has 6 builtin tests (the plan said 7: the 7th hit of the search is a string in a comment), `format-command` has 3 (2.6b). 9 builtin tests in `format-test`: the 6 legacy tests, the statuses, the reserved type names and the config of the manifest (`testManifestConfig`, format part).
+- **Not in 2.6a:** the command (stdin, directory walk, `--check`, `--stdout`, the backup file, the exit codes), the `FormatterTests` cases and the corpus diff.
+
 **Results (WP 1.1).** The spike programs are in `test/spikes/` (see its README). They ran against stage0 0.30.2, the
 timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 
@@ -1547,7 +1555,7 @@ The ported test keeps its name and asserts the same facts through the new API.
 | `driver.spice` (13)                                  | `driver/cli`, `driver/options`                         |
 | `util/compile-progress.spice` (8)                    | `driver/progress`                                      |
 | `util/system-util.spice` (7)                         | `base/system`                                          |
-| `formatter/formatter.spice` (7)                      | `tools/format`                                         |
+| `formatter/formatter.spice` (6)                      | `tools/format`                                         |
 | `util/block-allocator.spice` (4)                     | `base/arena`                                           |
 | `linker/external-linker-interface.spice` (4)         | `link/commands`                                        |
 | `typechecker/inline-asm.spice` (3)                   | `sema/check/asm-checker`                               |
@@ -1696,7 +1704,7 @@ and `BlockAllocator`.
 | 2.3  | Parser, split into decl, stmt, expr, type, attr and lookahead parsers, with the precedence-table loop for binary levels. The parser tests (24 at the time, 29 by now) pass.                                                         |
 | 2.4  | `syntax/literal` (number, char and string decoding with the legacy range checks).                                                                                                                           |
 | 2.5  | `--dump-ast` on the new binary, **after WP 3.1 and 3.3** (see the order below). The AST dot output is identical to legacy for the **whole corpus**. This is the parser check of the phase. The dump format may change later (D2). Done, except the parse throughput gate of the phase, which is measured with `--dump-stats` (WP 3.2). |
-| 2.6  | `tools/format` on `syntax`, and the `spice-next format` command. Formatter tests (9) pass. `format --check` over `src/`, `std/` and `test/` gives identical results to legacy. Port the 10 formatter builtin tests. |
+| 2.6  | `tools/format` on `syntax`, and the `spice-next format` command. Formatter tests (9) pass. `format --check` over `src/`, `std/` and `test/` gives identical results to legacy. Port the 9 formatter builtin tests (6 + 3). **Split in two PRs: 2.6a `tools/format` library (done), 2.6b the command.** |
 | 2.7  | Fix [#1835](https://github.com/spicelang/spice/issues/1835) (keywords used as variable names) after 2.3 (8.8). |
 
 **Order of the work packages (decision of WP 2.5).** The AST dump needs a command line, an option resolver, and a loader that finds and dedups the imports of a file, and the legacy

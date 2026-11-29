@@ -1,0 +1,189 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/base/test-util";
+import "@/diag/diagnostic-engine";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/tools/format/format-config";
+import "@/tools/format/format-source";
+import "@/tools/format/format-token";
+
+// Tests of the formatter. They port the builtin tests of formatter/formatter.spice and the test of the format config of
+// util/manifest.spice. The cases of the FormatterTests suite run through the `format` command (WP 2.6b).
+
+/**
+ * Format the given source code
+ *
+ * @param sourceCode Source code to format
+ * @param config Formatter configuration
+ * @return Formatted source code
+ */
+f<String> formatForTest(const string sourceCode, const FormatConfig& config) {
+    SourceManager sourceManager;
+    DiagnosticEngine engine;
+    const FileId file = sourceManager.addString(String("test.spice"), String(sourceCode));
+    String formatted;
+    const FormatStatus status = formatSourceCode(sourceManager, file, config, engine, formatted);
+    assert status == FormatStatus::OK;
+    return formatted;
+}
+
+f<String> formatForTest(const string sourceCode) {
+    const FormatConfig config;
+    return formatForTest(sourceCode, config);
+}
+
+// legacy: formatter/formatter.spice:1203-1208
+#[test]
+f<bool> testFormatterSpacing() {
+    const String formatted = formatForTest("f<int>main(){int x=-1+2*3;int* ptr=&x;Vector<Vector<int>>v;return cast<int>(*ptr)<x?x:-x;}");
+    assert formatted == "f<int> main() { int x = -1 + 2 * 3; int* ptr = &x; Vector<Vector<int>> v; return cast<int>(*ptr) < x ? x : -x; }\n";
+    return true;
+}
+
+// legacy: formatter/formatter.spice:1210-1215
+#[test]
+f<bool> testFormatterIndentation() {
+    const String formatted = formatForTest("p foo()\n{\n  if true\n  {\n  bar(1,\n  2);\n  }\n  else {\n    baz();\n  }\n}\n");
+    assert formatted == "p foo() {\n    if true {\n        bar(1,\n            2);\n    } else {\n        baz();\n    }\n}\n";
+    return true;
+}
+
+// legacy: formatter/formatter.spice:1217-1222
+#[test]
+f<bool> testFormatterBlankLinesAndComments() {
+    const String formatted = formatForTest("// Header\n\n\n\nimport \"std/io/file\";\n\nf<int> main() {\n\n    int a = 1;   // One\n    int bb = 2;  // Two\n\n}\n");
+    assert formatted == "// Header\n\nimport \"std/io/file\";\n\nf<int> main() {\n    int a = 1;   // One\n    int bb = 2;  // Two\n}\n";
+    return true;
+}
+
+// legacy: formatter/formatter.spice:1224-1239
+#[test]
+f<bool> testFormatterConfig() {
+    const string sourceCode = "p foo() {\n    if true {\n        a();\n\n\n\n        b();\n    }\n}\n";
+    // Two spaces per level and no blank lines
+    FormatConfig compactConfig;
+    compactConfig.indentWidth = 2l;
+    compactConfig.maxBlankLines = 0l;
+    const String compact = formatForTest(sourceCode, compactConfig);
+    // Two blank lines in a row
+    FormatConfig looseConfig;
+    looseConfig.maxBlankLines = 2l;
+    const String loose = formatForTest(sourceCode, looseConfig);
+    assert compact == "p foo() {\n  if true {\n    a();\n    b();\n  }\n}\n";
+    assert loose == "p foo() {\n    if true {\n        a();\n\n\n        b();\n    }\n}\n";
+    return true;
+}
+
+// legacy: formatter/formatter.spice:1241-1253
+#[test]
+f<bool> testFormatterComparesTokensExactly() {
+    SourceManager sourceManager;
+    DiagnosticEngine engine;
+    const String original = String("string s = \"a b\"; // A  comment\n");
+    const String changedLiteral = String("string s = \"ab\"; // A  comment\n");
+    const String reindentedComment = String("string s = \"a b\";   //  A comment\n");
+    const FileId originalFile = sourceManager.addString(String("a.spice"), original);
+    const FileId changedFile = sourceManager.addString(String("b.spice"), changedLiteral);
+    const FileId reindentedFile = sourceManager.addString(String("c.spice"), reindentedComment);
+    TokenStream originalStream = lex(sourceManager, originalFile, engine);
+    TokenStream changedStream = lex(sourceManager, changedFile, engine);
+    TokenStream reindentedStream = lex(sourceManager, reindentedFile, engine);
+    assert !haveSameTokens(originalStream.getTokens(), original, changedStream.getTokens(), changedLiteral);
+    assert haveSameTokens(originalStream.getTokens(), original, reindentedStream.getTokens(), reindentedComment);
+    return true;
+}
+
+// legacy: formatter/formatter.spice:1255-1267
+#[test]
+f<bool> testFormatterKeepsTokensApart() {
+    assert mustSeparateTexts(String("-"), String("-"), false);
+    assert mustSeparateTexts(String("/"), String("/"), false);
+    assert mustSeparateTexts(String("int"), String("x"), false);
+    assert mustSeparateTexts(String(">"), String(">"), false);
+    assert mustSeparateTexts(String("1"), String("."), true);
+    assert !mustSeparateTexts(String("v1"), String("."), false);
+    assert !mustSeparateTexts(String(">>"), String(">"), false);
+    assert !mustSeparateTexts(String("("), String("x"), false);
+    assert !mustSeparateTexts(String("x"), String(")"), false);
+    return true;
+}
+
+// The statuses that are no diagnostics of the layers below, and the syntax error, that goes to the sink
+#[test]
+f<bool> testFormatterStatuses() {
+    SourceManager sourceManager;
+    DiagnosticEngine engine;
+    String formatted;
+    String withNul = String("int x;\n");
+    withNul += '\0';
+    const FileId nulFile = sourceManager.addString(String("nul.spice"), withNul);
+    assert formatSourceCode(sourceManager, nulFile, FormatConfig(), engine, formatted) == FormatStatus::NUL_CHAR;
+    const FileId badFile = sourceManager.addString(String("bad.spice"), String("f<int> main() {\n    return 1;;\n}\n"));
+    assert formatSourceCode(sourceManager, badFile, FormatConfig(), engine, formatted) == FormatStatus::SYNTAX_ERROR;
+    assert engine.renderStop(sourceManager).contains("Unexpected token");
+    // A lexer error is reported as well
+    const FileId unterminatedFile = sourceManager.addString(String("comment.spice"), String("int x; /* x"));
+    DiagnosticEngine lexerEngine;
+    assert formatSourceCode(sourceManager, unterminatedFile, FormatConfig(), lexerEngine, formatted) == FormatStatus::SYNTAX_ERROR;
+    assert lexerEngine.renderStop(sourceManager).contains("token recognition error");
+    assert getNulCharMessage(String("nul.spice")) == "Source file 'nul.spice' contains a NUL char and cannot be formatted";
+    assert getTokensChangedMessage(String("a.spice")) == "Formatting changed the tokens of 'a.spice'. Please report this as a bug";
+    return true;
+}
+
+// Reserved type names are allowed, because legacy passed no source file to the parser
+#[test]
+f<bool> testFormatterAllowsReservedTypeNames() {
+    const String formatted = formatForTest("type  Result  struct{int x}\n");
+    assert formatted.startsWith("type Result struct") && formatted.endsWith("\n");
+    return true;
+}
+
+// legacy: util/manifest.spice:262-302 (the format part of testManifestConfig)
+#[test]
+f<bool> testFormatConfigFromManifest() {
+    const FilePath dir = makeUniqueTestDir("spice-format-config-test");
+    String defaultError;
+    const FormatConfig defaults = readFormatConfig(FilePath(""), dir, defaultError);
+
+    writeTestFile(dir / "spice.toml", "[package]\nname = \"test\"\n\n[format]\nindent-width = 2\nmax-blank-lines = 0\n");
+    String error;
+    const FormatConfig config = readFormatConfig(dir / "spice.toml", dir, error);
+
+    writeTestFile(dir / "spice.toml", "[format]\nindent-width = 17\n");
+    String rangeError;
+    const FormatConfig rangeConfig = readFormatConfig(dir / "spice.toml", dir, rangeError);
+    writeTestFile(dir / "spice.toml", "[format]\nindent = 2\n");
+    String keyError;
+    const FormatConfig keyConfig = readFormatConfig(dir / "spice.toml", dir, keyError);
+    writeTestFile(dir / "spice.toml", "[format]\nmax-blank-lines = \"x\"\n");
+    String typeError;
+    const FormatConfig typeConfig = readFormatConfig(dir / "spice.toml", dir, typeError);
+    writeTestFile(dir / "spice.toml", "[format]\nindent-width = 2\n[format");
+    String tomlError;
+    const FormatConfig tomlConfig = readFormatConfig(dir / "spice.toml", dir, tomlError);
+    writeTestFile(dir / "spice.toml", "format = 1\n");
+    String tableError;
+    const FormatConfig tableConfig = readFormatConfig(dir / "spice.toml", dir, tableError);
+    String missingError;
+    const FormatConfig missingConfig = readFormatConfig(dir / "missing.toml", dir, missingError);
+    removeTestDir(dir);
+
+    assert tomlError.startsWith("./spice.toml: The manifest is no valid TOML: ") && tomlConfig.indentWidth == 4l;
+    assert tableError == "./spice.toml: 'format' has to be a table" && tableConfig.indentWidth == 4l;
+    assert missingError == "./missing.toml: The manifest cannot be read" && missingConfig.indentWidth == 4l;
+    assert defaultError.isEmpty() && defaults.indentWidth == 4l && defaults.maxBlankLines == 1l;
+    assert error.isEmpty() && config.indentWidth == 2l && config.maxBlankLines == 0l;
+    assert rangeConfig.indentWidth == 4l && keyConfig.indentWidth == 4l && typeConfig.maxBlankLines == 1l;
+    assert rangeError == "./spice.toml: 'format.indent-width' has to be an integer from 1 to 16";
+    assert keyError == "./spice.toml: Unknown key 'format.indent'";
+    assert typeError == "./spice.toml: 'format.max-blank-lines' has to be an integer from 0 to 16";
+    return true;
+}
