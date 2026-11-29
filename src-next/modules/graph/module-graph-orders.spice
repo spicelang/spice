@@ -35,6 +35,9 @@ public type DependencyGraphEvent struct {
  * (`registerExportedSymbols`) and, without the std modules, for the warnings and lint findings (`collectAndPrintWarnings`). In a cycle the
  * module that is reached first comes last.
  *
+ * The walk starts fresh at the root. Legacy PRE also skips modules whose PRE has run, which matters for a runtime module requested later: the
+ * scheduler (WP 3.2) filters the result for that.
+ *
  * @param root Module to start at
  * @param skipStd Do not enter std modules. The walk of the warnings does not descend into them
  */

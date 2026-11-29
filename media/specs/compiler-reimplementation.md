@@ -640,9 +640,9 @@ that matter for compatibility or performance. A complete file mapping is in
     system (`IFileSystem`). It covers the `std/`, `@/` and relative roots, the "no `..`" rule, symlink containment with
     the `spice_packages` exception, and platform and architecture suffixes.
   - The module loader (dedup by canonical path).
-  - `ModuleGraph` with ordered dependency lists, dependants, Tarjan SCCs computed once, and the legacy traversal orders
+  - `ModuleGraph` with ordered dependency lists, dependants, Tarjan SCCs (cached, computed again after an edge or module is added, see the results of WP 3.3b), and the legacy traversal orders
     (front end, PRE, POST and back end, see [8.4](#84-diagnostic-and-warning-order)).
-  - Module attributes (`core.compiler.alwaysKeepSymbolsOnNameCollision`, `ignoreWarnings`, `requiresOs`, …).
+  - Module attributes (`core.compiler.alwaysKeepOnNameCollision`, `core.compiler.warnings.ignore`, `core.compiler.requiresOs`, …).
   - The runtime module catalog: which type and function names need which `std/runtime/*_rt` module. It is data,
     not string lists spread over the type checker.
 - **Replaces.** `importcollector/*`, the graph parts of `SourceFile` (`dependencies`, `dependants`, `dependsOn`, the

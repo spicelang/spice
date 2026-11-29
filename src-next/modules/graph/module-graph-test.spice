@@ -9,7 +9,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/graph/module-graph-orders";
 
 // Tests of the module graph. There is no legacy test for the graph part of SourceFile, so these cover its rules: the order of the dependencies by
-// name, the dependants with duplicates, the flags, the orders of the traversals and the cases of test/test-files/typechecker/imports.
+// name, the dependants with duplicates, the flags, the orders of the traversals and the dependency graph case of test/test-files/typechecker/imports.
 
 f<ModuleId> addUserModule(ModuleGraph& graph, const string name, ModuleId parent) {
     return graph.addModule(String(name), String(name), String(name), parent, false);
@@ -252,5 +252,37 @@ f<bool> testFindOsRequiringModule() {
     // The module itself comes first
     graph.get(makeModuleId(0u)).requiresOs = true;
     assert graph.findOsRequiringModule(makeModuleId(0u)).get(0ul) == makeModuleId(0u);
+    return true;
+}
+
+#[test]
+f<bool> testComponentsAfterAddModuleAndLargerCycle() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId a = addUserModule(graph, "a", root);
+    const ModuleId b = addUserModule(graph, "b", a);
+    graph.addDependency(root, a, String("a"));
+    graph.addDependency(a, b, String("b"));
+    assert graph.getComponentCount() == 3u;
+    // A module without edges is a component of its own, also after the cache was filled
+    const ModuleId c = addUserModule(graph, "c", root);
+    assert graph.getComponentCount() == 4u && !graph.isInSameComponent(c, root);
+    // A cycle of three modules is one component
+    graph.addDependency(b, root, String("root"));
+    assert graph.getComponentCount() == 2u;
+    assert graph.isInSameComponent(root, a) && graph.isInSameComponent(a, b);
+    // The search for an OS requiring module ends in a cycle
+    assert graph.findOsRequiringModule(root).isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testPostOrderWithStdRootAndMainFileInTheMiddle() {
+    ModuleGraph graph;
+    const ModuleId root = addRootModule(graph);
+    const ModuleId stdModule = graph.addModule(String("std"), String("std"), String("std"), root, true);
+    // A module, that has no edge yet, is still a main file, so it is its own root
+    assert graph.getRoot(stdModule) == stdModule;
+    assert getPostOrder(graph, stdModule, true).getSize() == 1ul;
     return true;
 }

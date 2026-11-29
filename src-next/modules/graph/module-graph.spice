@@ -14,7 +14,7 @@ import "@/base/id-vec";
 
 /**
  * The attributes of a module (`#![core.compiler.<name> = true]`). The legacy names are the ones of ast/attributes.spice:15-20. Plan section 5.5
- * names the first two wrongly. A value is read as bool before it is validated, so a non-bool value reads as false (see the deviations log).
+ * names the first two wrongly. A value is read as bool before it is validated, so a non-bool value reads as false. That is legacy behavior, reproduced first (plan, results of WP 3.3a, finding 6).
  */
 public const string ATTR_ALWAYS_KEEP_ON_NAME_COLLISION = "core.compiler.alwaysKeepOnNameCollision";
 public const string ATTR_WARNINGS_IGNORE = "core.compiler.warnings.ignore";
@@ -36,7 +36,7 @@ public type Module struct {
     public bool alwaysKeepSymbolsOnNameCollision // core.compiler.alwaysKeepOnNameCollision
     public bool ignoreWarnings // core.compiler.warnings.ignore
     public bool requiresOs // core.compiler.requiresOs
-    public Map<String, ModuleId> dependencies // By import name, in byte order of the name (not in import order, like the std Map of legacy)
+    public Map<String, ModuleId> dependencies // Change it only through ModuleGraph.addDependency, which keeps the dependants and the cached components right. By import name, in byte order of the name (not in import order, like the std Map of legacy)
     public Vector<ModuleId> dependants // One entry per addDependency call, in call order. Duplicates stay
 }
 
@@ -93,7 +93,7 @@ public f<bool> Module.setAttribute(const String& attrName, bool value) {
 }
 
 /**
- * The modules of one compilation and the edges between them. Modules are never removed, so an id stays valid. The ids are dense in creation
+ * The modules of one compilation and the edges between them. Single-threaded: the queries on components fill a cache on first use. Modules are never removed, so an id stays valid. The ids are dense in creation
  * order, which is the order of `sourceFilesInCreationOrder` of legacy.
  */
 public type ModuleGraph struct {
@@ -218,6 +218,7 @@ public f<ModuleId> ModuleGraph.getRoot(ModuleId id) {
 // legacy: source-file.spice:1715-1737 (dependsOn)
 public f<bool> ModuleGraph.dependsOn(ModuleId from, ModuleId other) {
     Vector<bool> visited = Vector<bool>(this.modules.size(), false);
+    visited[from.index] = true;
     Vector<ModuleId> worklist;
     worklist.pushBack(from);
     while !worklist.isEmpty() {
@@ -243,10 +244,10 @@ public f<bool> ModuleGraph.dependsOn(ModuleId from, ModuleId other) {
  */
 // legacy: source-file.spice:1366-1385 (findOsRequiringSourceFile)
 public f<Vector<ModuleId>> ModuleGraph.findOsRequiringModule(ModuleId start) {
-    // The result is a list with zero or one entry, because Spice has no optional id yet
+    // The result is a list with zero or one entry
     Vector<ModuleId> found;
     Vector<bool> visited = Vector<bool>(this.modules.size(), false);
-    this.findOsRequiringModuleRec(start, visited, found);
+    const bool _ = this.findOsRequiringModuleRec(start, visited, found);
     return found;
 }
 
