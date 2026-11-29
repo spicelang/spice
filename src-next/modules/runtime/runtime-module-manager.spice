@@ -31,8 +31,8 @@ public type IRuntimeModuleHooks interface {
 
     /**
      * Called by `requestModule` after the edge was added and the module was remembered, and before the requester is marked as having imported it.
-     * Legacy merges the name registry of the runtime module into the one of the requester here, for every request, also if the module was loaded
-     * for another requester.
+     * Legacy merges the name registry of the runtime module (the loaded one, also if the user holds the import name with another module) into the one
+     * of the requester here, for every request, also if the module was loaded for another requester.
      */
     public p afterRequest(ModuleId parent, ModuleId runtimeModule);
 }
@@ -59,7 +59,8 @@ public p RuntimeModuleManager.ctor(ModuleLoader* loader, IFileSystem* fs, const 
  *
  * @param parent The module that needs the runtime module
  * @param module Runtime module
- * @return The module of the runtime module
+ * @return The module of the runtime module, or `noModuleId()` if the runtime module failed to load: the error was reported to the sink, and nothing
+ * else happened (no hook, no edge, no mark)
  */
 // legacy: source-file.spice:1049-1060 (requestRuntimeModule, isRuntimeModuleAvailable)
 public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
@@ -90,6 +91,9 @@ public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeMo
 
     // Check if the requested module is available already, if not load it
     const ModuleId runtimeModule = this.isModuleAvailable(module) ? this.getModule(module) : this.loadModule(parent, module);
+    if !isModuleId(runtimeModule) {
+        return runtimeModule;
+    }
 
     // Add the dependency to the parent module. If the name is taken by another module, the module that holds it counts
     this.loader.graph.addDependency(parent, runtimeModule, importName);
@@ -99,7 +103,7 @@ public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeMo
 
     // Merge the name registry of the runtime module into the one of the parent (sema)
     if this.hooks != nil<IRuntimeModuleHooks*> {
-        this.hooks.afterRequest(parent, requested);
+        this.hooks.afterRequest(parent, runtimeModule);
     }
 
     // Tell the module that the requested runtime has been imported
@@ -134,6 +138,9 @@ f<ModuleId> RuntimeModuleManager.loadModule(ModuleId parent, RuntimeModule modul
     assert filePath != parentPath;
 
     const ModuleId id = this.loader.loadRuntimeModule(parent, String(info.importName), filePath);
+    if !isModuleId(id) {
+        return id;
+    }
     if this.hooks != nil<IRuntimeModuleHooks*> {
         this.hooks.afterLoad(id);
     }

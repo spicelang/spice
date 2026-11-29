@@ -66,6 +66,14 @@ public inline f<ModuleId> noModuleId() {
 }
 
 /**
+ * @param id Module id
+ * @return Whether the id refers to a module, and not to `noModuleId()`
+ */
+public inline f<bool> isModuleId(ModuleId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+/**
  * A dependency edge as the traversals see it
  */
 public type ModuleDependency struct {

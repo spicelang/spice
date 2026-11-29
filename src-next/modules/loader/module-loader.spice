@@ -111,7 +111,7 @@ public f<bool> ModuleLoader.load(const FilePath& mainPath) {
  * @param parent The module that requested it
  * @param importName Import name of the runtime module
  * @param path Path of the file of the runtime module
- * @return The module of the runtime module
+ * @return The module of the runtime module, or `noModuleId()` if its front end failed (the error was reported to the sink)
  */
 // legacy: global/runtime-module-manager.spice:170-190 (loadModule, the part before the type checker)
 public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String& importName, const FilePath& path) {
@@ -122,10 +122,11 @@ public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String&
     const ModuleId id = this.createModule(importName, resolved, parent);
     this.graph.get(id).isMainFile = false;
     this.errorReported = false;
-    const bool ok = this.runFrontEnd(id);
-    // The runtime modules are part of the std, so an error in one of them is an error of the compiler. The diagnostic is reported to the sink before this
-    // (legacy exits with it), so a build of the compiler with a broken std stops here
-    assert ok;
+    // An error in the file of a runtime module is reported to the sink, which ends the compilation at its next checkpoint, where legacy exits in
+    // `checkForHardError`. The caller gets no module then and must not go on with the request
+    if !this.runFrontEnd(id) {
+        return noModuleId();
+    }
     return id;
 }
 

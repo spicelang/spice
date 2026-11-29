@@ -306,6 +306,8 @@ f<bool> testNameOfARuntimeModuleThatTheUserTook() {
     const ModuleId lib = makeModuleId(1u);
     const ModuleId requested = run.manager.requestRuntimeModule(root, RuntimeModule::RESULT_RT);
     assert requested == lib && run.manager.getModule(RuntimeModule::RESULT_RT) == lib && run.manager.hasRequested(root, RuntimeModule::RESULT_RT);
+    // The hook gets the runtime module that was loaded, and not the module that holds the name
+    assert run.recorder.requested.get(0ul) == run.recorder.loaded.get(0ul) && run.recorder.requested.get(0ul) != lib;
     // The runtime module itself was loaded, but nothing imports it
     assert run.recorder.loaded.getSize() == 1ul && run.recorder.loaded.get(0ul) != lib;
     assert run.loader.graph.getDependants(run.recorder.loaded.get(0ul)).getSize() == 1ul;
@@ -327,5 +329,22 @@ f<bool> testRuntimeFileThatAStdFileImportsRelativelyIsNoRuntimeModule() {
     const ModuleId requested = run.manager.requestRuntimeModule(root, RuntimeModule::MEMORY_RT);
     assert requested == memory && run.loader.graph.get(memory).name == "m" && run.manager.hasRequested(root, RuntimeModule::MEMORY_RT);
     assert !run.manager.isRuntimeModule(memory, RuntimeModule::MEMORY_RT);
+    return true;
+}
+
+#[test]
+f<bool> testRuntimeModuleThatFailsToLoad() {
+    // An error in the file of a runtime module is reported, the request gives no module and does nothing else (legacy exits with the message)
+    RuntimeRun run;
+    run.stringRtText = String("f<int> broken( {");
+    run.start("f<int> main() {}\n", false);
+    assert run.ok;
+    const ModuleId root = makeModuleId(0u);
+    const ModuleId failed = run.manager.requestRuntimeModule(root, RuntimeModule::STRING_RT);
+    assert !isModuleId(failed);
+    assert run.engine.renderStop(run.sourceManager).contains("[Error|Parser]");
+    assert run.recorder.loaded.isEmpty() && run.recorder.requested.isEmpty();
+    assert !run.manager.hasRequested(root, RuntimeModule::STRING_RT) && !run.manager.isModuleAvailable(RuntimeModule::STRING_RT);
+    assert !run.loader.graph.imports(root, makeModuleId(1u)) && run.loader.graph.get(root).dependencies.isEmpty();
     return true;
 }
