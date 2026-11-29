@@ -282,3 +282,30 @@ f<bool> testResolvePackageFlagsAndStdContainment() {
     assert !stdEscape.ok && stdEscape.error.message == "Import path 'std/spice_packages/b' escapes the permitted directory tree";
     return true;
 }
+
+#[test]
+f<bool> testFakeFileSystemFollowsRealpath() {
+    // A '..' cannot go back over a component that does not exist, like with realpath
+    FakeFileSystem missing;
+    missing.addFile("/proj/main.spice");
+    missing.addFile("/proj/real/entry.spice");
+    missing.addLink("/proj/link", "missing/../real");
+    ImportResolution through = resolveIn(missing, "link/entry", "/proj/main.spice");
+    assert !through.ok && through.error.code == SemanticErrorType::IMPORTED_FILE_NOT_EXISTING;
+    // With the directory in place, the same link works
+    missing.addFile("/proj/missing/other.spice");
+    ImportResolution existing = resolveIn(missing, "link/entry", "/proj/main.spice");
+    assert existing.ok && existing.resolved.canonicalKey == "/proj/real/entry.spice";
+
+    // The root is a directory, and a link to it is resolved
+    FakeFileSystem root;
+    root.addFile("/proj/main.spice");
+    root.addFile("/proj/helper.spice");
+    root.addLink("/proj/root", "/");
+    IFileSystem* rootFs = &root;
+    assert rootFs.exists(FilePath("/"));
+    assert rootFs.canonical(FilePath("/")).toGenericString() == "/";
+    ImportResolution viaRoot = resolveIn(root, "root/proj/helper", "/proj/main.spice");
+    assert viaRoot.ok && viaRoot.resolved.canonicalKey == "/proj/helper.spice";
+    return true;
+}

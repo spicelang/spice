@@ -22,6 +22,9 @@ public type FakeFileSystem struct : IFileSystem {
 // The compiler does not apply field defaults, which call a constructor, so the working directory is set here
 public p FakeFileSystem.ctor() {
     this.workingDir = String("/work");
+    // The root and the working directory exist
+    this.entries.upsert(String("/"), true);
+    this.entries.upsert(this.workingDir, true);
 }
 
 /**
@@ -52,16 +55,17 @@ public p FakeFileSystem.addLink(const string link, const string target) {
 }
 
 /**
- * Resolve the symlinks, '.' and '..' of a path. A relative path is resolved against the working directory, and a relative link
- * target against the directory of the link.
+ * Resolve the symlinks, '.' and '..' of a path, like `realpath`: every component, that a '..' goes back over, has to exist. A relative path is
+ * resolved against the working directory, and a relative link target against the directory of the link.
  *
  * @param path Path
  * @param depth Number of links followed so far
- * @return The resolved absolute path, not checked for existence, or an empty string if there are too many links (a cycle)
+ * @param resolvedPath Receives the resolved absolute path ('/' for the root), not checked for existence of the last component
+ * @return Whether the path can be resolved: false for too many links (a cycle) and for a '..' behind a component that does not exist
  */
-f<String> FakeFileSystem.resolve(const String& path, int depth) {
+f<bool> FakeFileSystem.resolve(const String& path, int depth, String& resolvedPath) {
     if depth > 16 {
-        return String();
+        return false;
     }
     Vector<String> resolved;
     String absolutePath = path;
@@ -73,15 +77,16 @@ f<String> FakeFileSystem.resolve(const String& path, int depth) {
         if component.isEmpty() || component == "." {
             continue;
         }
+        String parent = joinComponents(resolved);
         if component == ".." {
+            // A '..' goes back over the last component, which therefore has to exist
             if !resolved.isEmpty() {
+                if !this.entries.contains(parent) {
+                    return false;
+                }
                 resolved.popBack();
             }
             continue;
-        }
-        String parent;
-        foreach const String& part : resolved {
-            parent += "/" + part;
         }
         resolved.pushBack(component);
         const String current = parent + "/" + component;
@@ -91,9 +96,9 @@ f<String> FakeFileSystem.resolve(const String& path, int depth) {
             if !target.startsWith("/") {
                 target = parent + "/" + target;
             }
-            const String resolvedTarget = this.resolve(target, depth + 1);
-            if resolvedTarget.isEmpty() {
-                return String();
+            String resolvedTarget;
+            if !this.resolve(target, depth + 1, resolvedTarget) {
+                return false;
             }
             resolved.clear();
             const Vector<String> targetComponents = split(resolvedTarget, '/');
@@ -104,20 +109,33 @@ f<String> FakeFileSystem.resolve(const String& path, int depth) {
             }
         }
     }
+    resolvedPath = joinComponents(resolved);
+    if resolvedPath.isEmpty() {
+        resolvedPath = String("/");
+    }
+    return true;
+}
+
+/**
+ * @param components Components of an absolute path
+ * @return The path of the components, empty for the root
+ */
+f<String> joinComponents(const Vector<String>& components) {
     String joined;
-    foreach const String& part : resolved {
+    foreach const String& part : components {
         joined += "/" + part;
     }
     return joined;
 }
 
 public f<bool> FakeFileSystem.exists(const FilePath& path) {
-    return this.entries.contains(this.resolve(String(path.toGenericString()), 0));
+    String resolved;
+    return this.resolve(String(path.toGenericString()), 0, resolved) && this.entries.contains(resolved);
 }
 
 public f<FilePath> FakeFileSystem.canonical(const FilePath& path) {
-    const String resolved = this.resolve(String(path.toGenericString()), 0);
-    if !this.entries.contains(resolved) {
+    String resolved;
+    if !this.resolve(String(path.toGenericString()), 0, resolved) || !this.entries.contains(resolved) {
         return FilePath();
     }
     return FilePath(resolved);
