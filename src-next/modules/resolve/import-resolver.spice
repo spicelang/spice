@@ -6,6 +6,7 @@ import "std/io/filepath";
 import "std/text/string-ext";
 
 // Own imports
+import "@/base/system";
 import "@/diag/codes";
 import "@/modules/fs/file-system";
 
@@ -19,17 +20,12 @@ const string PACKAGES_DIR_PREFIX = "spice_packages/";
 const string PACKAGES_DIR_INFIX = "/spice_packages/";
 
 /**
- * OS part of the platform specific file suffix in freestanding mode, e.g. memory_rt_freestanding.spice
- */
-public const string RESOLVE_OS_SUFFIX_FREESTANDING = "freestanding";
-
-/**
  * What the resolver needs to know about the compilation
  */
 public type ImportRoots struct {
     public FilePath stdDir // Directory of the standard library
     public FilePath mainSourceDir // Directory of the main source file, empty if it is a bare file name
-    public String osName // OS of the target for the suffix of the files, or RESOLVE_OS_SUFFIX_FREESTANDING
+    public String osName // OS of the target for the suffix of the files, or OS_SUFFIX_FREESTANDING
     public String archName // Architecture of the target
     public bool comparableOutput // Print the file names instead of the paths of the candidates in the error
 }
@@ -42,7 +38,7 @@ public type ResolvedImport struct {
     public String canonicalKey // The canonical path, or the lexically normalized path of a file that cannot be canonicalized. The key to find a module again
     public bool isStd // The import path starts with 'std/'
     public bool isMainRelative // The import path starts with '@/'
-    public bool importsIntoPackagesDir // The path goes through a spice_packages directory
+    public bool importsIntoPackagesDir // The path goes through a spice_packages directory (never for 'std/'). The loader marks the module as a package file if this is set, or if the importer is a package file and the import is neither 'std/' nor '@/'
 }
 
 /**
@@ -110,25 +106,22 @@ public f<String> getPackageDir(const String& pathInRootDir) {
  */
 // legacy: util/system-util.spice:417-438
 public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, const FilePath& basePath, const FilePath& requestingFilePath, IFileSystem* fs, Vector<FilePath>& candidatePaths) {
-    // basePath never has a '.spice' extension, so getFileName() is the bare stem to build the candidate file names from
-    const String stem = basePath.getFileName();
-    const FilePath parentDir = FilePath(basePath.getParentDir());
-    candidatePaths.pushBack(parentDir / (stem + "_" + roots.osName + "_" + roots.archName + ".spice"));
-    candidatePaths.pushBack(parentDir / (stem + "_" + roots.osName + ".spice"));
-    candidatePaths.pushBack(parentDir / (stem + "_" + roots.archName + ".spice"));
-    candidatePaths.pushBack(parentDir / (stem + ".spice"));
+    buildPlatformCandidates(roots.osName, roots.archName, basePath, candidatePaths);
 
-    const FilePath requestingCanonical = fs.canonical(requestingFilePath);
     const unsigned long defaultPathIdx = candidatePaths.getSize() - 1l;
     for unsigned long i = 0l; i < candidatePaths.getSize(); i++ {
         const FilePath& candidatePath = candidatePaths.get(i);
         if !fs.exists(candidatePath) {
             continue;
         }
-        // Like FilePath.equivalent: both exist and are the same file
+        // The default file is taken even if it is the requesting file. A variant is not, like FilePath.equivalent: both exist and are the same file
+        if i == defaultPathIdx {
+            return candidatePath;
+        }
+        const FilePath requestingCanonical = fs.canonical(requestingFilePath);
         const FilePath candidateCanonical = fs.canonical(candidatePath);
         const bool isRequestingFile = !requestingCanonical.isEmpty() && !candidateCanonical.isEmpty() && requestingCanonical == candidateCanonical;
-        if i == defaultPathIdx || !isRequestingFile {
+        if !isRequestingFile {
             return candidatePath;
         }
     }
@@ -220,6 +213,6 @@ public f<ImportResolution> resolveImport(const String& importPath, const FilePat
     resolution.resolved.canonicalKey = String(canonicalImportPath.isEmpty() ? resolvedPath.lexicallyNormal().toGenericString() : canonicalImportPath.toGenericString());
     resolution.resolved.isStd = isStd;
     resolution.resolved.isMainRelative = isMainRelative;
-    resolution.resolved.importsIntoPackagesDir = pathInRootDir.startsWith(PACKAGES_DIR_PREFIX) || pathInRootDir.contains(PACKAGES_DIR_INFIX);
+    resolution.resolved.importsIntoPackagesDir = !isStd && (pathInRootDir.startsWith(PACKAGES_DIR_PREFIX) || pathInRootDir.contains(PACKAGES_DIR_INFIX));
     return resolution;
 }

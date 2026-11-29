@@ -5,15 +5,16 @@ import "std/data/vector";
 import "std/io/filepath";
 
 // Own imports
+import "@/base/system";
 import "@/diag/codes";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/resolve/import-resolver";
 
 // Tests of the import resolver. They port `testGetPackageDir` of the import collector and `testResolvePlatformSpecificSourceFile` of
-// `util/system-util`, and run the import cases of the type checker suite (test/test-files/typechecker/imports and freestanding) against the
-// fake file system. The messages come from the legacy code. The legacy binary was not run for the expectations that are only
-// decoder-like (the candidate lists with a made-up OS and arch).
+// `util/system-util`, and cover the error cases of the import cases of the type checker suite (test/test-files/typechecker/imports and
+// freestanding) and the package cases against the fake file system. The expected messages were compared with the reference files and
+// with runs of the legacy compiler (the variant with the full paths, which has no reference file).
 
 /**
  * The compilation of the tests: the project is in /proj, the standard library in /std, on Linux x86_64
@@ -22,7 +23,7 @@ f<ImportRoots> makeRoots(bool freestanding) {
     ImportRoots roots;
     roots.stdDir = FilePath("/std");
     roots.mainSourceDir = FilePath("/proj");
-    roots.osName = freestanding ? String(RESOLVE_OS_SUFFIX_FREESTANDING) : String("linux");
+    roots.osName = freestanding ? String(OS_SUFFIX_FREESTANDING) : String("linux");
     roots.archName = String("x86_64");
     roots.comparableOutput = true;
     return roots;
@@ -217,5 +218,67 @@ f<bool> testResolveContainment() {
     std.addFile("/std/a.spice");
     ImportResolution stdOk = resolveIn(std, "std/a", "/proj/main.spice");
     assert stdOk.ok;
+    return true;
+}
+
+#[test]
+f<bool> testResolveBareFileNamesAndRelativeLinks() {
+    // A source file given as a bare file name has an empty parent dir, which means the current directory (/work in the fake)
+    FakeFileSystem bare;
+    bare.addFile("/work/main.spice");
+    bare.addFile("/work/source1.spice");
+    bare.addFile("/work/sub/inner.spice");
+    IFileSystem* bareFs = &bare;
+    ImportRoots roots = makeRoots(false);
+    roots.mainSourceDir = FilePath();
+    ImportResolution sibling = resolveImport(String("source1"), FilePath("main.spice"), roots, bareFs);
+    assert sibling.ok && sibling.resolved.path.toGenericString() == "source1.spice";
+    assert sibling.resolved.canonicalKey == "/work/source1.spice";
+    ImportResolution mainRelative = resolveImport(String("@/source1"), FilePath("sub/inner.spice"), roots, bareFs);
+    assert mainRelative.ok && mainRelative.resolved.canonicalKey == "/work/source1.spice";
+
+    // Relative link targets are resolved against the dir of the link, like the links of the test fixtures
+    FakeFileSystem relative;
+    relative.addFile("/proj/main.spice");
+    relative.addFile("/fixtures/import-escape/secret.spice");
+    relative.addLink("/proj/escape", "../fixtures/import-escape");
+    ImportResolution escape = resolveIn(relative, "escape/secret", "/proj/main.spice");
+    assert !escape.ok && escape.error.message == "Import path 'escape/secret' escapes the permitted directory tree";
+
+    // A cycle of links cannot be resolved: the file does not exist, like with ELOOP
+    FakeFileSystem loop;
+    loop.addFile("/proj/main.spice");
+    loop.addLink("/proj/a", "/proj/b");
+    loop.addLink("/proj/b", "/proj/a");
+    ImportResolution looped = resolveIn(loop, "a/file", "/proj/main.spice");
+    assert !looped.ok && looped.error.code == SemanticErrorType::IMPORTED_FILE_NOT_EXISTING;
+    return true;
+}
+
+#[test]
+f<bool> testResolvePackageFlagsAndStdContainment() {
+    FakeFileSystem fs;
+    fs.addFile("/proj/main.spice");
+    fs.addFile("/proj/spice_packages/file.spice");
+    fs.addFile("/proj/lib/spice_packages/pkg/entry.spice");
+    fs.addFile("/proj/spice_packages/pkg/entry.spice");
+    fs.addFile("/std/a.spice");
+    fs.addFile("/outside/b.spice");
+    fs.addLink("/std/spice_packages", "/outside");
+
+    // A file directly in the spice_packages dir is no package file, but it is in the dir
+    ImportResolution direct = resolveIn(fs, "spice_packages/file", "/proj/main.spice");
+    assert direct.ok && direct.resolved.importsIntoPackagesDir;
+    // The infix form, and the '@/' form from another dir
+    ImportResolution infix = resolveIn(fs, "lib/spice_packages/pkg/entry", "/proj/main.spice");
+    assert infix.ok && infix.resolved.importsIntoPackagesDir;
+    ImportResolution mainRelative = resolveIn(fs, "@/spice_packages/pkg/entry", "/std/a.spice");
+    assert mainRelative.ok && mainRelative.resolved.importsIntoPackagesDir && mainRelative.resolved.isMainRelative;
+    ImportResolution plain = resolveIn(fs, "std/a", "/proj/main.spice");
+    assert plain.ok && !plain.resolved.importsIntoPackagesDir;
+
+    // A link out of the std dir is rejected, there is no package exception for the std. The package flag is never set for 'std/'
+    ImportResolution stdEscape = resolveIn(fs, "std/spice_packages/b", "/proj/main.spice");
+    assert !stdEscape.ok && stdEscape.error.message == "Import path 'std/spice_packages/b' escapes the permitted directory tree";
     return true;
 }

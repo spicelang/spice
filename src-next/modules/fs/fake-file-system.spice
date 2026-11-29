@@ -10,12 +10,18 @@ import "std/text/string-ext";
 import "@/modules/fs/file-system";
 
 /**
- * An in-memory file system for the tests of the module layer: absolute paths with '/', files, and symlinks to files or
- * directories. A directory exists if a file is below it. Symlinks are resolved component by component, like the real ones.
+ * An in-memory file system for the tests of the module layer: paths with '/', files, and symlinks to files or
+ * directories. Relative paths are resolved against the working directory (/work), so a bare file name works. A directory exists if a file is below it. Symlinks are resolved component by component, like the real ones.
  */
 public type FakeFileSystem struct : IFileSystem {
+    public String workingDir // Relative paths are resolved against it. "/work" per default, see the constructor
     Map<String, bool> entries // Every file and every directory above a file
     Map<String, String> links // Path of a link to the path of its target
+}
+
+// The compiler does not apply field defaults, which call a constructor, so the working directory is set here
+public p FakeFileSystem.ctor() {
+    this.workingDir = String("/work");
 }
 
 /**
@@ -39,22 +45,30 @@ public p FakeFileSystem.addFile(const string path) {
  * Add a symlink
  *
  * @param link Absolute path of the link
- * @param target Absolute path of its target
+ * @param target Path of its target. A relative target is resolved against the directory of the link, like a real link
  */
 public p FakeFileSystem.addLink(const string link, const string target) {
     this.links.upsert(String(link), String(target));
 }
 
 /**
- * Resolve the symlinks, '.' and '..' of a path
+ * Resolve the symlinks, '.' and '..' of a path. A relative path is resolved against the working directory, and a relative link
+ * target against the directory of the link.
  *
- * @param path Absolute path
- * @param depth Number of links followed so far, to stop on cycles
- * @return The resolved path, not checked for existence
+ * @param path Path
+ * @param depth Number of links followed so far
+ * @return The resolved absolute path, not checked for existence, or an empty string if there are too many links (a cycle)
  */
 f<String> FakeFileSystem.resolve(const String& path, int depth) {
+    if depth > 16 {
+        return String();
+    }
     Vector<String> resolved;
-    const Vector<String> components = split(path, '/');
+    String absolutePath = path;
+    if !path.startsWith("/") {
+        absolutePath = this.workingDir + "/" + path;
+    }
+    const Vector<String> components = split(absolutePath, '/');
     foreach const String& component : components {
         if component.isEmpty() || component == "." {
             continue;
@@ -65,15 +79,24 @@ f<String> FakeFileSystem.resolve(const String& path, int depth) {
             }
             continue;
         }
-        resolved.pushBack(component);
-        String current;
+        String parent;
         foreach const String& part : resolved {
-            current += "/" + part;
+            parent += "/" + part;
         }
-        if this.links.contains(current) && depth < 16 {
+        resolved.pushBack(component);
+        const String current = parent + "/" + component;
+        if this.links.contains(current) {
             // Replace everything up to here by the resolved target
-            const Vector<String> targetComponents = split(this.resolve(this.links.get(current), depth + 1), '/');
+            String target = this.links.get(current);
+            if !target.startsWith("/") {
+                target = parent + "/" + target;
+            }
+            const String resolvedTarget = this.resolve(target, depth + 1);
+            if resolvedTarget.isEmpty() {
+                return String();
+            }
             resolved.clear();
+            const Vector<String> targetComponents = split(resolvedTarget, '/');
             foreach const String& targetComponent : targetComponents {
                 if !targetComponent.isEmpty() {
                     resolved.pushBack(targetComponent);
