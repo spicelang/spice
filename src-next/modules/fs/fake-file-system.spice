@@ -1,0 +1,142 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/string-ext";
+
+// Own imports
+import "@/modules/fs/file-system";
+
+/**
+ * An in-memory file system for the tests of the module layer: paths with '/', files, and symlinks to files or
+ * directories. Relative paths are resolved against the working directory (/work), so a bare file name works. A directory exists if a file is below it. Symlinks are resolved component by component, like the real ones.
+ */
+public type FakeFileSystem struct : IFileSystem {
+    public String workingDir // Relative paths are resolved against it. "/work" per default, see the constructor
+    Map<String, bool> entries // Every file and every directory above a file
+    Map<String, String> links // Path of a link to the path of its target
+}
+
+// The compiler does not apply field defaults, which call a constructor, so the working directory is set here
+public p FakeFileSystem.ctor() {
+    this.workingDir = String("/work");
+    // The root and the working directory exist
+    this.entries.upsert(String("/"), true);
+    this.entries.upsert(this.workingDir, true);
+}
+
+/**
+ * Add a file (and with it its directories)
+ *
+ * @param path Absolute path of the file
+ */
+public p FakeFileSystem.addFile(const string path) {
+    const Vector<String> components = split(String(path), '/');
+    String current;
+    foreach const String& component : components {
+        if component.isEmpty() {
+            continue;
+        }
+        current += "/" + component;
+        this.entries.upsert(current, true);
+    }
+}
+
+/**
+ * Add a symlink
+ *
+ * @param link Absolute path of the link
+ * @param target Path of its target. A relative target is resolved against the directory of the link, like a real link
+ */
+public p FakeFileSystem.addLink(const string link, const string target) {
+    this.links.upsert(String(link), String(target));
+}
+
+/**
+ * Resolve the symlinks, '.' and '..' of a path, like `realpath`: every component, that a '..' goes back over, has to exist. A relative path is
+ * resolved against the working directory, and a relative link target against the directory of the link.
+ *
+ * @param path Path
+ * @param depth Number of links followed so far
+ * @param resolvedPath Receives the resolved absolute path ('/' for the root), not checked for existence of the last component
+ * @return Whether the path can be resolved: false for too many links (a cycle) and for a '..' behind a component that does not exist
+ */
+f<bool> FakeFileSystem.resolve(const String& path, int depth, String& resolvedPath) {
+    if depth > 16 {
+        return false;
+    }
+    Vector<String> resolved;
+    String absolutePath = path;
+    if !path.startsWith("/") {
+        absolutePath = this.workingDir + "/" + path;
+    }
+    const Vector<String> components = split(absolutePath, '/');
+    foreach const String& component : components {
+        if component.isEmpty() || component == "." {
+            continue;
+        }
+        String parent = joinComponents(resolved);
+        if component == ".." {
+            // A '..' goes back over the last component, which therefore has to exist
+            if !resolved.isEmpty() {
+                if !this.entries.contains(parent) {
+                    return false;
+                }
+                resolved.popBack();
+            }
+            continue;
+        }
+        resolved.pushBack(component);
+        const String current = parent + "/" + component;
+        if this.links.contains(current) {
+            // Replace everything up to here by the resolved target
+            String target = this.links.get(current);
+            if !target.startsWith("/") {
+                target = parent + "/" + target;
+            }
+            String resolvedTarget;
+            if !this.resolve(target, depth + 1, resolvedTarget) {
+                return false;
+            }
+            resolved.clear();
+            const Vector<String> targetComponents = split(resolvedTarget, '/');
+            foreach const String& targetComponent : targetComponents {
+                if !targetComponent.isEmpty() {
+                    resolved.pushBack(targetComponent);
+                }
+            }
+        }
+    }
+    resolvedPath = joinComponents(resolved);
+    if resolvedPath.isEmpty() {
+        resolvedPath = String("/");
+    }
+    return true;
+}
+
+/**
+ * @param components Components of an absolute path
+ * @return The path of the components, empty for the root
+ */
+f<String> joinComponents(const Vector<String>& components) {
+    String joined;
+    foreach const String& part : components {
+        joined += "/" + part;
+    }
+    return joined;
+}
+
+public f<bool> FakeFileSystem.exists(const FilePath& path) {
+    String resolved;
+    return this.resolve(String(path.toGenericString()), 0, resolved) && this.entries.contains(resolved);
+}
+
+public f<FilePath> FakeFileSystem.canonical(const FilePath& path) {
+    String resolved;
+    if !this.resolve(String(path.toGenericString()), 0, resolved) || !this.entries.contains(resolved) {
+        return FilePath();
+    }
+    return FilePath(resolved);
+}

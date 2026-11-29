@@ -309,6 +309,27 @@ public f<String> getStdTPDEFlags(const FilePath& stdDir) {
 }
 
 /**
+ * Build the candidate paths of a source file with platform specific variants, with descending priority: '<stem>_<os>_<arch>.spice',
+ * '<stem>_<os>.spice', '<stem>_<arch>.spice' and '<stem>.spice', all in the dir of the base path. The last one is the default file.
+ *
+ * @param osName OS part of the suffix, or OS_SUFFIX_FREESTANDING
+ * @param archName Arch part of the suffix
+ * @param basePath Path of the source file without the '.spice' extension
+ * @param candidatePaths Receives the four candidates
+ */
+// legacy: util/system-util.spice:424-428
+public p buildPlatformCandidates(const String& osName, const String& archName, const FilePath& basePath, Vector<FilePath>& candidatePaths) {
+    // basePath never has a '.spice' extension, so getFileName() (not getBaseName(), which assumes an extension) is the
+    // bare stem to build the candidate file names from
+    const String stem = basePath.getFileName();
+    const FilePath parentDir = FilePath(basePath.getParentDir());
+    candidatePaths.pushBack(parentDir / (stem + "_" + osName + "_" + archName + ".spice"));
+    candidatePaths.pushBack(parentDir / (stem + "_" + osName + ".spice"));
+    candidatePaths.pushBack(parentDir / (stem + "_" + archName + ".spice"));
+    candidatePaths.pushBack(parentDir / (stem + ".spice"));
+}
+
+/**
  * Resolve the platform specific variant of a source file. The candidates are checked in this order:
  * 1. file_<os>_<arch>.spice, e.g. file_linux_x86_64.spice
  * 2. file_<os>.spice, e.g. file_linux.spice
@@ -328,14 +349,7 @@ public f<String> getStdTPDEFlags(const FilePath& stdDir) {
  */
 // legacy: util/system-util.spice:417-438
 public f<FilePath> resolvePlatformSpecificSourceFile(const String& osName, const String& archName, const FilePath& basePath, const FilePath& requestingFilePath, Vector<FilePath>& candidatePaths) {
-    // basePath never has a '.spice' extension, so getFileName() (not getBaseName(), which assumes an extension) is the
-    // bare stem to build the candidate file names from
-    const String stem = basePath.getFileName();
-    const FilePath parentDir = FilePath(basePath.getParentDir());
-    candidatePaths.pushBack(parentDir / (stem + "_" + osName + "_" + archName + ".spice"));
-    candidatePaths.pushBack(parentDir / (stem + "_" + osName + ".spice"));
-    candidatePaths.pushBack(parentDir / (stem + "_" + archName + ".spice"));
-    candidatePaths.pushBack(parentDir / (stem + ".spice"));
+    buildPlatformCandidates(osName, archName, basePath, candidatePaths);
 
     const unsigned long defaultPathIdx = candidatePaths.getSize() - 1l;
     for unsigned long i = 0l; i < candidatePaths.getSize(); i++ {

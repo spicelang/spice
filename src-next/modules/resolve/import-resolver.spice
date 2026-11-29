@@ -1,0 +1,218 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/string-ext";
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/modules/fs/file-system";
+
+// legacy: importcollector/import-collector.spice:21-22, 56-158, 201-217 (visitImportDef, getPackageDir) and util/system-util.spice:417-438
+// (resolvePlatformSpecificSourceFile). The resolution of the path of an import: which file does `import "..."` mean? It is a pure function of
+// the import path, the importing file, the roots and the answers of `IFileSystem`. It reads no scope and creates no module: the duplicate
+// check of the import name and the creation of the module are the job of the loader, which calls the resolver first, like legacy checks the
+// path before the name.
+
+const string PACKAGES_DIR_PREFIX = "spice_packages/";
+const string PACKAGES_DIR_INFIX = "/spice_packages/";
+
+/**
+ * What the resolver needs to know about the compilation
+ */
+public type ImportRoots struct {
+    public FilePath stdDir // Directory of the standard library
+    public FilePath mainSourceDir // Directory of the main source file, empty if it is a bare file name
+    public String osName // OS of the target for the suffix of the files, or OS_SUFFIX_FREESTANDING
+    public String archName // Architecture of the target
+    public bool comparableOutput // Print the file names instead of the paths of the candidates in the error
+}
+
+/**
+ * The file that an import means
+ */
+public type ResolvedImport struct {
+    public FilePath path // As spelled: the root dir and the path, not canonicalized. Diagnostics and dumps show this
+    public String canonicalKey // The canonical path, or the lexically normalized path of a file that cannot be canonicalized. The key to find a module again
+    public bool isStd // The import path starts with 'std/'
+    public bool isMainRelative // The import path starts with '@/'
+    public bool importsIntoPackagesDir // The path goes through a spice_packages directory (never for 'std/'). The loader marks the module as a package file if this is set, or if the importer is a package file and the import is neither 'std/' nor '@/'
+}
+
+/**
+ * Why an import cannot be resolved. The message is the one of legacy.
+ */
+public type ImportError struct {
+    public SemanticErrorType code = SemanticErrorType::INVALID_IMPORT_PATH
+    public String message
+}
+
+/**
+ * Result of `resolveImport`
+ */
+public type ImportResolution struct {
+    public bool ok = false
+    public ResolvedImport resolved
+    public ImportError error
+}
+
+f<ImportResolution> makeImportError(SemanticErrorType code, const String& message) {
+    ImportResolution resolution;
+    resolution.error.code = code;
+    resolution.error.message = message;
+    return resolution;
+}
+
+/**
+ * Get the package dir of an import path: the dir of the innermost spice_packages entry, e.g. 'spice_packages/llvm' for
+ * 'spice_packages/llvm/llvm' or 'lib/spice_packages/llvm' for 'lib/spice_packages/llvm/llvm'. The innermost
+ * spice_packages dir counts, since it holds the package, that the imported file belongs to.
+ *
+ * @param pathInRootDir Import path, relative to the dir it is resolved against
+ * @return Dir of the package, relative to the same dir, or an empty string if the path does not lead into a package
+ */
+// legacy: importcollector/import-collector.spice:201-217
+public f<String> getPackageDir(const String& pathInRootDir) {
+    unsigned long packageNameStart;
+    const long infixIdx = pathInRootDir.rfind(PACKAGES_DIR_INFIX);
+    if infixIdx != -1l {
+        packageNameStart = cast<unsigned long>(infixIdx) + getRawLength(PACKAGES_DIR_INFIX);
+    } else if pathInRootDir.startsWith(PACKAGES_DIR_PREFIX) {
+        packageNameStart = getRawLength(PACKAGES_DIR_PREFIX);
+    } else {
+        return String();
+    }
+    // A file directly in the spice_packages dir is no package
+    const long packageNameEnd = pathInRootDir.find('/', packageNameStart);
+    if packageNameEnd == -1l {
+        return String();
+    }
+    return pathInRootDir.getSubstring(0ul, packageNameEnd);
+}
+
+/**
+ * Find the file of a source file path: the platform specific variants come first, in the order '<stem>_<os>_<arch>', '<stem>_<os>',
+ * '<stem>_<arch>', then the file itself. A variant is never the requesting file, so that a variant can import the default file of
+ * the same name.
+ *
+ * @param roots Roots of the compilation, for the OS and the arch
+ * @param basePath Path of the source file without the '.spice' extension
+ * @param requestingFilePath Path of the requesting source file
+ * @param fs File system
+ * @param candidatePaths Receives all checked candidates, with descending priority
+ * @return Path of the file, or an empty path if none of the candidates exists
+ */
+// legacy: util/system-util.spice:417-438
+public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, const FilePath& basePath, const FilePath& requestingFilePath, IFileSystem* fs, Vector<FilePath>& candidatePaths) {
+    buildPlatformCandidates(roots.osName, roots.archName, basePath, candidatePaths);
+
+    const unsigned long defaultPathIdx = candidatePaths.getSize() - 1l;
+    for unsigned long i = 0l; i < candidatePaths.getSize(); i++ {
+        const FilePath& candidatePath = candidatePaths.get(i);
+        if !fs.exists(candidatePath) {
+            continue;
+        }
+        // The default file is taken even if it is the requesting file. A variant is not, like FilePath.equivalent: both exist and are the same file
+        if i == defaultPathIdx {
+            return candidatePath;
+        }
+        const FilePath requestingCanonical = fs.canonical(requestingFilePath);
+        const FilePath candidateCanonical = fs.canonical(candidatePath);
+        const bool isRequestingFile = !requestingCanonical.isEmpty() && !candidateCanonical.isEmpty() && requestingCanonical == candidateCanonical;
+        if !isRequestingFile {
+            return candidatePath;
+        }
+    }
+    return FilePath();
+}
+
+/**
+ * Resolve the path of an import to a file. The checks run in the order of legacy: the path is relative, it has no '..' component, the
+ * root is chosen ('std/', '@/' or the dir of the importer), a candidate file exists, and the file stays inside the permitted directory
+ * tree (the dir of the root, or the dir of the package for a file in spice_packages: Spice Shaker installs path dependencies as symlinks).
+ *
+ * @param importPath Path of the import as written, without the quotes
+ * @param importer Path of the importing file
+ * @param roots Roots of the compilation
+ * @param fs File system
+ * @return The file, or the error with the message of legacy
+ */
+// legacy: importcollector/import-collector.spice:56-134
+public f<ImportResolution> resolveImport(const String& importPath, const FilePath& importer, const ImportRoots& roots, IFileSystem* fs) {
+    // Validate the import path before resolving it against any base directory. Import paths must be relative and
+    // must not contain parent-directory ('..') components
+    const FilePath importPathRelative = FilePath(importPath);
+    if importPathRelative.hasRootPath() {
+        return makeImportError(SemanticErrorType::INVALID_IMPORT_PATH, "Import paths must be relative, but '" + importPath + "' is not");
+    }
+    if importPathRelative.hasParentDirComponent() {
+        return makeImportError(SemanticErrorType::INVALID_IMPORT_PATH, "Import paths must not contain parent-directory ('..') components: '" + importPath + "'");
+    }
+
+    const bool isStd = importPath.startsWith("std/");
+    // Imports with the '@/' prefix are resolved against the dir of the main source file, independent of the dir of the
+    // importing source file
+    const bool isMainRelative = importPath.startsWith("@/");
+
+    // Determine the root dir, that the import is resolved against, and the path of the imported file within it
+    FilePath rootDir;
+    String pathInRootDir = importPath;
+    if isStd { // Include source file from standard library
+        rootDir = roots.stdDir;
+        pathInRootDir = importPath.getSubstring(4ul);
+    } else if isMainRelative { // Include own source file, relative to the main source file
+        rootDir = roots.mainSourceDir;
+        pathInRootDir = importPath.getSubstring(2ul);
+    } else { // Include own source file, relative to the importing source file
+        rootDir = FilePath(importer.getParentDir());
+    }
+    const FilePath basePath = rootDir / pathInRootDir;
+
+    // Check which source file to import
+    const String stem = basePath.getFileName();
+    Vector<FilePath> candidatePaths;
+    const FilePath resolvedPath = resolvePlatformSpecificCandidate(roots, basePath, importer, fs, candidatePaths);
+    if resolvedPath.isEmpty() {
+        String errorMessage = "The source file '" + stem + ".spice' was not found\n\n";
+        errorMessage += "The following paths were checked with descending priority:";
+        foreach const FilePath& candidatePath : candidatePaths {
+            const String displayedPath = roots.comparableOutput ? candidatePath.getFileName() : String(candidatePath.toGenericString());
+            errorMessage += "\n- " + displayedPath;
+        }
+        return makeImportError(SemanticErrorType::IMPORTED_FILE_NOT_EXISTING, errorMessage);
+    }
+
+    // The lexical '..'-component check above only rejects traversal spelled out in the import path itself. A same-looking relative import
+    // can still resolve outside the intended root if a directory along the way is a symlink. So canonicalize the resolved file and the
+    // intended root (this resolves symlinks) and reject the import unless the former stays contained in the latter. A source file given
+    // as a bare filename has an empty parent dir; treat that as the current directory.
+    FilePath intendedRoot = rootDir;
+    if !isStd && rootDir.isEmpty() {
+        intendedRoot = FilePath(String("."));
+    }
+    // Files of an installed package have to stay contained in the dir of the package instead of the project dir
+    const String packageDir = getPackageDir(pathInRootDir);
+    if !isStd && !packageDir.isEmpty() {
+        intendedRoot = intendedRoot / packageDir;
+    }
+    const FilePath allowedRoot = fs.canonical(intendedRoot);
+    const FilePath canonicalImportPath = fs.canonical(resolvedPath);
+    const String allowedRootPrefix = String(allowedRoot.toGenericString()) + "/";
+    const String canonicalImportPathStr = String(canonicalImportPath.toGenericString());
+    const bool isContained = allowedRoot == canonicalImportPath || canonicalImportPathStr.startsWith(allowedRootPrefix.getRaw());
+    if !isContained {
+        return makeImportError(SemanticErrorType::INVALID_IMPORT_PATH, "Import path '" + importPath + "' escapes the permitted directory tree");
+    }
+
+    ImportResolution resolution;
+    resolution.ok = true;
+    resolution.resolved.path = resolvedPath;
+    // The key of the module: the canonical path, or the lexically normalized path if there is none
+    resolution.resolved.canonicalKey = String(canonicalImportPath.isEmpty() ? resolvedPath.lexicallyNormal().toGenericString() : canonicalImportPath.toGenericString());
+    resolution.resolved.isStd = isStd;
+    resolution.resolved.isMainRelative = isMainRelative;
+    resolution.resolved.importsIntoPackagesDir = !isStd && (pathInRootDir.startsWith(PACKAGES_DIR_PREFIX) || pathInRootDir.contains(PACKAGES_DIR_INFIX));
+    return resolution;
+}
