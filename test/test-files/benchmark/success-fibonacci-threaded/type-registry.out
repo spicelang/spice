@@ -89,7 +89,6 @@ f<long>()
 f<string>()
 import
 import
-import
 int
 invalid
 long
