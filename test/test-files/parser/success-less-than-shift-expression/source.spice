@@ -1,0 +1,9 @@
+const int B = 4;
+
+f<int> main() {
+    int a = 1;
+    int c = 2;
+    // A '>>' that closes more brackets than are open: this is a comparison with a shift and no call of 'a<B>'
+    bool y = a < B >> (c);
+    return 0;
+}

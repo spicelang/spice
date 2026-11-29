@@ -1,0 +1,23 @@
+type A dyn;
+type B dyn;
+type T dyn;
+
+type Pair<A, B> struct {
+    A first
+    B second
+}
+
+type Outer<T> struct {
+    T value
+}
+
+type Inner<T> struct {
+    T value
+}
+
+f<int> main() {
+    // The comma behind the '>>' belongs to the list of Pair, like it does behind '> >'
+    Pair<Outer<Inner<int>>, bool> split;
+    Pair<Outer<Inner<int> >, bool> spaced;
+    return 0;
+}

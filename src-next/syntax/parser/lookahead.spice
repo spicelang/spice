@@ -112,8 +112,12 @@ public f<long> Lookahead.matchAngleGroup(long startOffset) {
         } else if t == TokenType::SHR {
             depth -= 2l;
         }
+        // A `>>` that closes more brackets than are open (`a < B >> (c)`) is no type list (#1913)
+        if depth < 0l {
+            return -1l;
+        }
         offset++;
-        if depth <= 0l {
+        if depth == 0l {
             return offset;
         }
     }

@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:9:11:
+Unknown datatype: Unknown datatype 'Unknown'
+
+9  Outer<Unknown<int>> x;
+         ^^^^^^^^^^^^

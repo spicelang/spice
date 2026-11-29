@@ -273,26 +273,35 @@ f<bool> testParserSplitsShiftTokensInTypeLists() {
 }
 
 #[test]
-f<bool> testParserKeepsTheLegacyTreeForNestedGenericsAndShifts() {
-    // #1912: the comma behind a `>>` goes to the inner type list in legacy, so `bool` is no argument of `Pair`
+f<bool> testParserNestedGenericsAndShifts() {
+    // #1912: the comma behind a `>>` belongs to the enclosing list, so `bool` is the second argument of `Pair`, as it is with a space
     ParseRun split = ParseRun("f<int> main() {\n    Pair<Outer<Inner<int>>, bool> x;\n}\n");
     ParseRun spaced = ParseRun("f<int> main() {\n    Pair<Outer<Inner<int> >, bool> x;\n}\n");
     assert split.ok() && spaced.ok();
     const Vector<NodeId> splitLists = split.nodesOf(AstNodeKind::TYPE_LST);
     const Vector<NodeId> spacedLists = spaced.nodesOf(AstNodeKind::TYPE_LST);
     assert splitLists.getSize() == 3l && spacedLists.getSize() == 3l;
-    assert split.store.getTypeLst(splitLists.get(0l)).dataTypes.count == 1u && spaced.store.getTypeLst(spacedLists.get(0l)).dataTypes.count == 2u;
-    assert split.store.getTypeLst(splitLists.get(1l)).dataTypes.count == 2u && spaced.store.getTypeLst(spacedLists.get(1l)).dataTypes.count == 1u;
-    // #1913: `a < B >> (c)` is the call `a<B>(c)` in legacy. `foo<Box<int>>(c)` is the valid nested call
+    assert split.store.getTypeLst(splitLists.get(0l)).dataTypes.count == 2u && spaced.store.getTypeLst(spacedLists.get(0l)).dataTypes.count == 2u;
+    assert split.store.getTypeLst(splitLists.get(1l)).dataTypes.count == 1u && spaced.store.getTypeLst(spacedLists.get(1l)).dataTypes.count == 1u;
+    // The same in the template list of a call
+    ParseRun call = ParseRun("f<int> main() {\n    y = foo<Outer<Inner<int>>, bool>(c);\n}\n");
+    assert call.ok() && call.store.getTypeLst(call.nodesOf(AstNodeKind::TYPE_LST).get(0l)).dataTypes.count == 2u;
+    // #1913: `a < B >> (c)` is a comparison with a shift and no call. `foo<Box<int>>(c)` is the valid nested call
     ParseRun shift = ParseRun("f<int> main() {\n    y = a < B >> (c);\n}\n");
-    assert shift.ok() && shift.nodesOf(AstNodeKind::FCT_CALL).getSize() == 1l && shift.nodesOf(AstNodeKind::RELATIONAL_EXPR).getSize() == 0l;
+    assert shift.ok() && shift.nodesOf(AstNodeKind::FCT_CALL).getSize() == 0l;
+    assert shift.nodesOf(AstNodeKind::RELATIONAL_EXPR).getSize() == 1l && shift.nodesOf(AstNodeKind::SHIFT_EXPR).getSize() == 1l;
     ParseRun nested = ParseRun("f<int> main() {\n    y = foo<Box<int>>(c);\n}\n");
     assert nested.ok() && nested.nodesOf(AstNodeKind::FCT_CALL).getSize() == 1l;
-    // #1914: the span of the inner type covers the whole `>>` token, like the interval of legacy
+    // #1914: the inner type ends after the first `>` of the `>>`, the outer type after the second one
     ParseRun spans = ParseRun("f<int> main() {\n    Outer<Inner<int>> x;\n}\n");
     assert spans.ok();
     const Vector<NodeId> spanTypes = spans.nodesOf(AstNodeKind::DATA_TYPE);
-    assert spanTypes.getSize() == 3l && spans.textOf(spanTypes.get(0l)) == "Outer<Inner<int>>" && spans.textOf(spanTypes.get(1l)) == "Inner<int>>";
+    assert spanTypes.getSize() == 3l && spans.textOf(spanTypes.get(0l)) == "Outer<Inner<int>>" && spans.textOf(spanTypes.get(1l)) == "Inner<int>";
+    assert spans.textOf(spans.nodesOf(AstNodeKind::CUSTOM_DATA_TYPE).get(1l)) == "Inner<int>";
+    assert spans.textOf(spans.nodesOf(AstNodeKind::TYPE_LST).get(0l)) == "Inner<int>";
+    // The `<<` of `operator<<T>` is split like a `>>`: the name ends after the first `<`
+    ParseRun lessOperator = ParseRun("p operator<<T>(int a) {}");
+    assert lessOperator.ok() && lessOperator.textOf(lessOperator.nodesOf(AstNodeKind::FCT_NAME).get(0l)) == "operator<";
     return true;
 }
 
@@ -569,9 +578,9 @@ f<bool> testParserErrorMessageEndsAtANulByte() {
 }
 
 #[test]
-f<bool> testParserLegacyCrashIsAnError() {
-    // Legacy: an assertion fails in `parseQualifier`, when a token that starts neither a function nor a procedure is found
-    // where a signature of an interface should start. The new parser reports the token (#1911, deviations log)
+f<bool> testParserStrayQualifierTokenIsAnError() {
+    // Legacy failed an assertion in `parseQualifier`, when `parseQualifierLst` was called on a token that is no qualifier: where a
+    // signature of an interface should start and in front of an enum or alias with an attribute (#1911, fixed in both parsers)
     assert parseError("type I interface {\n    5;\n}\nf<int> main() {}") == "[Error|Parser] ./source.spice:2:5: Parsing failed: Unexpected token '5'";
     assert parseError("#[x] type E enum { A }") == "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token '#'";
     assert parseError("#[x] type A alias int;") == "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token '#'";
@@ -608,17 +617,17 @@ p checkSuiteCase(const string name) {
 
 #[test]
 f<bool> testParserSuiteCases() {
-    checkSuiteCase("error-alias-with-attribute"); // next-only, see the deviations log
+    checkSuiteCase("error-alias-with-attribute"); // #1911
     checkSuiteCase("error-case-constant-invalid");
     checkSuiteCase("error-enum-item-value-missing-digits");
-    checkSuiteCase("error-enum-with-attribute"); // next-only, see the deviations log
+    checkSuiteCase("error-enum-with-attribute"); // #1911
     checkSuiteCase("error-escaped-line-break-string");
     checkSuiteCase("error-extraneous-input");
     checkSuiteCase("error-global-var-invalid-initializer");
     checkSuiteCase("error-global-var-nil-initializer");
     checkSuiteCase("error-int-literal-missing-digits");
     checkSuiteCase("error-int-out-of-range");
-    checkSuiteCase("error-interface-signature-start"); // next-only, see the deviations log
+    checkSuiteCase("error-interface-signature-start"); // #1911
     checkSuiteCase("error-invalid-char-literal");
     checkSuiteCase("error-invalid-char-literal-multibyte");
     checkSuiteCase("error-invalid-escape-sequence-string");

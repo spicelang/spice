@@ -102,6 +102,10 @@ f<T*> Parser.concludeNode<T>(T* node) {
     // The node ends with the last token, that was consumed for it
     const Token& stopToken = this.lexer.getPreviousRelevantToken();
     nodeBase.codeLoc.sourceIntervalStop = cast<long>(stopToken.endOffset) - 1l;
+    // A '>>' or '<<' that was split ends after its first char, as long as the second one is still pending
+    if this.pendingGreaters > 0 || this.pendingLess {
+        nodeBase.codeLoc.sourceIntervalStop = cast<long>(stopToken.startOffset);
+    }
     return node;
 }
 
@@ -297,8 +301,12 @@ f<long> Parser.matchAngleGroup(long offset) {
         } else if tokenType == TokenType::SHR {
             depth -= 2l;
         }
+        // A '>>' that closes more brackets than are open, e.g. in 'a < B >> (c)', is no type list
+        if depth < 0l {
+            return -1l;
+        }
         offset++;
-        if depth <= 0l {
+        if depth == 0l {
             return offset;
         }
     }
@@ -1381,7 +1389,9 @@ f<ASTTypeLstNode*> Parser.parseTypeLst() {
     dyn typeLstNode = this.createNode<ASTTypeLstNode>();
 
     typeLstNode.dataTypes.pushBack(this.parseDataType());
-    while this.consumeIf(TokenType::COMMA) {
+    // A comma behind a '>>' that closed two nested lists belongs to the enclosing list. While the second '>' is pending, this
+    // list is at its end
+    while this.pendingGreaters == 0 && this.consumeIf(TokenType::COMMA) {
         typeLstNode.dataTypes.pushBack(this.parseDataType());
     }
 
@@ -1657,7 +1667,10 @@ f<ASTQualifierNode*> Parser.parseQualifier() {
     } else if this.consumeIf(TokenType::COMPOSE) {
         qualifierNode.qualifierType = QualifierType::COMPOSE;
     } else {
-        assert false;
+        // The token is no qualifier, e.g. a stray token in the body of an interface or an attribute in front of an enum
+        const Token& token = this.lexer.getToken();
+        const String message = "Unexpected token '" + token.text + "'";
+        this.throwParserError(token.codeLoc, ParserErrorType::PARSING_FAILED, message.getRaw());
     }
 
     return this.concludeNode(qualifierNode);

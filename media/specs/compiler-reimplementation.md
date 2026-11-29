@@ -1289,12 +1289,18 @@ The results are recorded in this document. An idiom that stage0 does not support
   operator; the branches of a ternary are logical-or expressions; `&&x` and `-cast<int>(x)` are errors; the array size is read with a plain `toInt`, so `[0x10]` is 0; an enum
   item value is checked as a number before it is checked to be an `INT_LIT`; a struct or union body without `}` reports the error of the next field, an interface body
   `Unexpected token 'EOF'`; `inline f<int> main()` is dispatched as `main` and then fails at `inline`; an attribute that is not closed gives the offset -1 to the
-  probe, which wraps around like the unsigned arithmetic of legacy; `type X<T> enum` and `type X<T> alias` fail at the `<`; a comma behind a `>>` that closes two type lists goes to the inner list
-  ([#1912](https://github.com/spicelang/spice/issues/1912), planned deviation), and `a < B >> (c)` is parsed as the call `a<B>(c)` ([#1913](https://github.com/spicelang/spice/issues/1913), planned deviation, the probe accepts a depth of -1 after `>>`); the span of the inner type of `Outer<Inner<int>>` ends behind both `>`, like the interval of legacy
-  ([#1914](https://github.com/spicelang/spice/issues/1914), planned deviation, matters for the text taken from spans).
-- **Deviation ([#1911](https://github.com/spicelang/spice/issues/1911)).** `parseQualifier` of legacy ends in `assert false` when `parseQualifierLst` is called on a token that is no qualifier. Three inputs reach it: a signature of an interface that starts with a token that is neither `f` nor `p`
-  nor a qualifier (`type I interface { 5; }`), and an enum or an alias definition with an attribute (`#[x] type E enum { A }`, `#[x] type A alias int;`), because those rules do not parse the attribute that the dispatch skipped.
-  The new parser reports `Unexpected token '<token>'` at the token. Legacy crashes, so there is no output to keep, and the entry is in the deviations log. The cases `ParserTests.parser_errorInterfaceSignatureStart`, `parser_errorEnumWithAttribute` and `parser_errorAliasWithAttribute` are `next-only`.
+  probe, which wraps around like the unsigned arithmetic of legacy; `type X<T> enum` and `type X<T> alias` fail at the `<`.
+- **Four legacy bugs, fixed in both parsers.** The port found four bugs of the legacy parser and reproduced each of them first (D1). They are filed as issues and fixed in the
+  legacy parser and in `syntax/parser` in one change after the WP, like the lexer bugs of WP 2.2, so the parity holds and the deviations log has no `-next` variants for them.
+  [#1911](https://github.com/spicelang/spice/issues/1911): `parseQualifier` failed an assertion when `parseQualifierLst` was called on a token that is no qualifier (a stray token in
+  an interface body, an attribute in front of an enum or alias, which do not parse the attribute that the dispatch skipped); it is the error `Unexpected token '<token>'` now.
+  [#1912](https://github.com/spicelang/spice/issues/1912): a comma behind a `>>` that closes two nested type lists went to the inner list (`Pair<Outer<Inner<int>>, bool>` gave `bool` to
+  `Outer`); `parseTypeLst` stops its comma loop while the second `>` is pending. [#1913](https://github.com/spicelang/spice/issues/1913): `matchAngleGroup` accepted a `>>` that closes
+  more brackets than are open, so `a < B >> (c)` was the call `a<B>(c)`; it returns -1 then. [#1914](https://github.com/spicelang/spice/issues/1914): a node that ends in a split `>>`
+  (or the `<<` of `operator<<T>`) ended behind the whole token, so the inner type of `Outer<Inner<int>>` covered `Inner<int>>` and the diagnostics marked one char too many; it ends after the first
+  `>` now, and the outer type after the second. The cases `ParserTests.parser_errorInterfaceSignatureStart`, `parser_errorEnumWithAttribute`, `parser_errorAliasWithAttribute`,
+  `parser_successGenericListCommaAfterShift`, `parser_successLessThanShiftExpression` and `TypeCheckerTests.generics_errorUnknownNestedGenericType` fail with the legacy parser before the fix
+  and pass with both after it. No reference file of the suites changed.
 - **Verification.** (a) The 24 ParserTests cases give the legacy message and location, in-process (`parser-test`) and compared with the legacy binary. (b) The 1,479 `.spice`
   files of the repository (std, compiler sources, test cases, docs examples): the dot output of 1,473 is identical to `--dump-ast` of legacy, or the error is. The 6 other files
   are the lexer cases that #1906 to #1908 changed in both lexers; the legacy binary of this container was built before that fix and cannot be rebuilt here (the LLVM headers are missing), so
@@ -1302,6 +1308,10 @@ The results are recorded in this document. An idiom that stage0 does not support
   `<`, `>>`, `#[`, `new`, `operator`) gave no difference apart from the unterminated comments of the old lexer. (d) The 24 tests of `parser-test` pass, also under ASan (the leaks that it reports
   are in the manifest tests of WP 1.2c). Every expectation of these tests about a message or a tree was run through the legacy binary. (b) and (c) used scratch programs
   (a dumper of the new parser and a comparison script), which are not in the repository: the new binary has no command that parses a file until `--dump-ast` (WP 2.5), which takes over.
+- **Verification of the fixes.** The legacy test suite with the fixed parser passes all cases (the six new cases fail with the parser before the fix). The 1,486 `.spice` files of the repository
+  (std, compiler sources, test cases, docs examples) give the same dot output or the same error in the fixed legacy parser and in `syntax/parser`, including the six files of the lexer fix of #1909 that
+  could not be compared before. The same holds for about 9,000 mutants of corpus files and 12,000 generated nested generic types, calls and comparisons (`<`, `>>`, `,` in lists of types and
+  arguments); the generated cases differ in 400 of 3,000 trees from the legacy parser before the fix, so they do reach the fixed code.
 - The 24 ParserTests cases are **not in the ratchet yet**, for the reason of the LexerTests cases (WP 2.2). The exit gate of phase 2 puts them in. The parse throughput (1.3x) is measured in WP 2.5.
 
 **Results (WP 1.1).** The spike programs are in `test/spikes/` (see its README). They ran against stage0 0.30.2, the
