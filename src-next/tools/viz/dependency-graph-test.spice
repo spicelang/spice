@@ -1,0 +1,54 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/base/test-util";
+import "@/modules/graph/module-graph";
+import "@/tools/viz/dependency-graph";
+
+// Test of the dependency graph dot code. The graph is the one of test/test-files/typechecker/imports/success-valid-import1 (source -> s1 -> s3,
+// source -> s2 -> s3), whose `dependency-graph.dot` the case of the ratchet compares with the binary. The paths are relative to the main file, so the
+// files have to exist: the relative path resolves them.
+
+#[test]
+f<bool> testDependencyGraphDotCodeOfValidImport1() {
+    const FilePath dir = makeUniqueTestDir("spice-dependency-graph-test");
+    const FilePath mainPath = dir / "source.spice";
+    writeTestFile(mainPath, "");
+    writeTestFile(dir / "source1.spice", "");
+    writeTestFile(dir / "source2.spice", "");
+    writeTestFile(dir / "source3.spice", "");
+    ModuleGraph graph;
+    const ModuleId source = graph.addRoot(String("root"), String(mainPath.toString()), String("source"));
+    const ModuleId source1 = graph.addModule(String("s1"), String((dir / "source1.spice").toString()), String("source1"), source, false);
+    const ModuleId source2 = graph.addModule(String("s2"), String((dir / "source2.spice").toString()), String("source2"), source, false);
+    const ModuleId source3 = graph.addModule(String("s3"), String((dir / "source3.spice").toString()), String("source3"), source1, false);
+    graph.addDependency(source, source1, String("s1"));
+    graph.addDependency(source, source2, String("s2"));
+    graph.addDependency(source1, source3, String("s3"));
+    graph.addDependency(source2, source3, String("s3"));
+    const String dotCode = buildDependencyGraphDotCode(graph, source);
+    removeTestDir(dir);
+
+    const String label = " label=\"" + String(mainPath.toGenericString()) + "\";\n";
+    const String expected = "digraph {\n rankdir=\"TB\";\n" + label
+        + " \".\" [color=\"lightgreen\",label=\"source.spice\"];\n"
+        + " \"../source1.spice\" [color=\"lightgreen\",label=\"source1.spice\"];\n"
+        + " \"../source3.spice\" [color=\"lightgreen\",label=\"source3.spice\"];\n"
+        + " \"../source1.spice\" -> \"../source3.spice\";\n"
+        + " \".\" -> \"../source1.spice\";\n"
+        + " \"../source2.spice\" [color=\"lightgreen\",label=\"source2.spice\"];\n"
+        + " \"../source2.spice\" -> \"../source3.spice\";\n"
+        + " \".\" -> \"../source2.spice\";\n}";
+    assert dotCode == expected;
+    return true;
+}
+
+#[test]
+f<bool> testDependencyGraphDumpFileName() {
+    assert getDependencyGraphDumpFileName(FilePath("project/source.spice")) == "source-dependency graph.dot";
+    assert getDependencyGraphDumpFileName(FilePath("main.spice")) == "main-dependency graph.dot";
+    return true;
+}

@@ -12,6 +12,7 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/driver/context/compile-context";
 import "@/driver/observers/ast-dump";
+import "@/driver/observers/dot-dump";
 import "@/driver/options/options-types";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/compile-stats";
@@ -21,6 +22,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/source/source-file";
 import "@/source/span";
+import "@/tools/viz/dependency-graph";
 
 // The scheduler runs the stages of a compilation over the modules in the order of legacy (`compileProject` in main.spice and the `run*` methods of
 // `SourceFile`), and it owns the checkpoints. The stages behind the front end are not there yet, so the scheduler runs the front end only (WP 3.2).
@@ -29,6 +31,7 @@ import "@/source/span";
 
 const int EXIT_CODE_SUCCESS = 0;
 const int EXIT_CODE_ERROR = 1;
+const unsigned int ROOT_MODULE_INDEX = 0u; // The loader creates the main module first
 
 /**
  * @param stage Stage of the loader
@@ -141,10 +144,44 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         return EXIT_CODE_SUCCESS;
     }
     this.context.progress.clear();
+    if options.dump.dumpDependencyGraph {
+        // Legacy runs the visualizer at the end of the middle end. The type checker is not there, so it runs behind the front end
+        if !this.dumpDependencyGraph(loader) {
+            return this.failWithStop();
+        }
+        if options.dump.abortAfterDump {
+            aborted = true;
+            return EXIT_CODE_SUCCESS;
+        }
+    }
     if !options.dump.statsFile.isEmpty() {
         return this.writeStats(loader);
     }
     return EXIT_CODE_SUCCESS;
+}
+
+/**
+ * Dump the dependency graph to the console, or to a dot file and an SVG file with `--dump-to-files`
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ * @return Whether the dump went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:501-525 (runDependencyGraphVisualizer), 1805-1844 (visualizerOutput)
+f<bool> Scheduler.dumpDependencyGraph(ModuleLoader& loader) {
+    const ResolvedOptions& options = *this.context.options;
+    const unsigned long root = cast<unsigned long>(ROOT_MODULE_INDEX);
+    this.context.stageTimers.start(root, StageKind::DEP_GRAPH_VISUALIZER);
+    const String dotCode = buildDependencyGraphDotCode(loader.graph, makeModuleId(ROOT_MODULE_INDEX));
+    if options.dump.dumpToFiles {
+        const String dotFileName = getDependencyGraphDumpFileName(options.mainSourceFile);
+        IDiagnosticSink* sink = &this.context.engine;
+        const bool written = writeDotDump(options, sink, dotFileName, dotCode);
+        this.context.stageTimers.stop(root, StageKind::DEP_GRAPH_VISUALIZER);
+        return written;
+    }
+    print("\nSerialized Dependency Graph:\n\n" + dotCode + "\n");
+    this.context.stageTimers.stop(root, StageKind::DEP_GRAPH_VISUALIZER);
+    return true;
 }
 
 /**
