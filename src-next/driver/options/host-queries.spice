@@ -2,21 +2,17 @@
 
 // Std imports
 import "std/io/filepath";
+import "@/spice_packages/llvm/llvm" as llvm;
 
 /**
- * The queries of the option resolver, that need LLVM or the compiler build. A test fakes them.
+ * The queries of the option resolver, that depend on the host or on the build of the compiler. A test fakes them, so that the
+ * results do not depend on the machine. The triple predicates and the normalization come from the `llvm` package directly.
  */
 public type ITargetQueries interface {
     /**
-     * @return The default target triple of the host
+     * @return The default target triple of the host, not normalized
      */
-    public f<String> getDefaultTriple();
-
-    /**
-     * @param triple Target triple, possibly in a short form like 'x86_64-linux-gnu'
-     * @return Normalized triple
-     */
-    public f<String> normalizeTriple(const String& triple);
+    public f<llvm::Triple> getDefaultTriple();
 
     /**
      * @return Whether this build of the compiler contains the TPDE backend

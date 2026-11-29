@@ -9,7 +9,7 @@ import "@/diag/codes";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
-import "@/driver/options/triple";
+import "@/spice_packages/llvm/llvm" as llvm;
 
 // Tests of the option resolver. They port the tests of Driver (src/driver.spice:1174-1763) that do not need the argument parser, with
 // expectations read from the legacy code (the legacy binary was not run for them):
@@ -20,15 +20,8 @@ type FakeEnvironment struct : ITargetQueries, IHostEnvironment {
     bool tpdeAvailable = false
 }
 
-f<String> FakeEnvironment.getDefaultTriple() {
-    return String("x86_64-unknown-linux-gnu");
-}
-
-f<String> FakeEnvironment.normalizeTriple(const String& triple) {
-    if triple == "x86_64-linux-gnu" {
-        return String("x86_64-unknown-linux-gnu");
-    }
-    return triple;
+f<llvm::Triple> FakeEnvironment.getDefaultTriple() {
+    return llvm::Triple("x86_64-unknown-linux-gnu");
 }
 
 f<bool> FakeEnvironment.isTpdeAvailable() {
@@ -92,7 +85,7 @@ f<bool> resolveRaw(const RawOptions& raw, ResolvedOptions& options, ResolvePlan&
  */
 f<bool> resolveTriple(const string triple, ResolvedOptions& options, OptionFailure& failure) {
     RawOptions raw = buildRaw();
-    raw.options.targetTriple = String(triple);
+    raw.options.targetTriple = llvm::Triple(triple);
     ResolvePlan plan;
     return resolveRaw(raw, options, plan, failure);
 }
@@ -110,7 +103,7 @@ f<bool> testResolveDefaults() {
     assert options.codeModel == CodeModel::DEFAULT;
     assert options.outputDir.toGenericString() == "./";
     assert options.outputPath.toGenericString() == withHostExtension("./main-file");
-    assert options.targetTriple == "x86_64-unknown-linux-gnu";
+    assert String(options.targetTriple.value) == "x86_64-unknown-linux-gnu";
     assert options.targetArch == "x86_64";
     assert options.targetOs == "linux";
     assert options.isNativeTarget;
@@ -180,12 +173,12 @@ f<bool> testResolveTargetFromParts() {
     raw.options.targetVendor = String("apple");
     raw.options.targetOs = String("darwin");
     assert resolveRaw(raw, options, plan, failure);
-    assert options.targetTriple == "aarch64-apple-darwin";
+    assert String(options.targetTriple.value) == "aarch64-apple-darwin";
     assert !options.isNativeTarget;
 
     // In comparable-output mode, an explicit target is never native, not even the host triple
     RawOptions test = buildRaw();
-    test.options.targetTriple = String("x86_64-unknown-linux-gnu");
+    test.options.targetTriple = llvm::Triple("x86_64-unknown-linux-gnu");
     test.options.comparableOutput = true;
     assert resolveRaw(test, options, plan, failure);
     assert !options.isNativeTarget;
@@ -251,7 +244,7 @@ f<bool> testResolveRelocAndCodeModels() {
 
     // AArch64
     RawOptions aarch64 = buildRaw();
-    aarch64.options.targetTriple = String("aarch64-unknown-linux-gnu");
+    aarch64.options.targetTriple = llvm::Triple("aarch64-unknown-linux-gnu");
     aarch64.options.codeModel = CodeModel::TINY;
     assert resolveRaw(aarch64, options, plan, failure);
     aarch64.options.codeModel = CodeModel::LARGE;
@@ -262,14 +255,14 @@ f<bool> testResolveRelocAndCodeModels() {
 
     // Darwin and Windows are always position independent
     RawOptions darwin = buildRaw();
-    darwin.options.targetTriple = String("arm64-apple-darwin");
+    darwin.options.targetTriple = llvm::Triple("arm64-apple-darwin");
     darwin.options.codeModel = CodeModel::LARGE;
     assert resolveRaw(darwin, options, plan, failure);
     darwin.options.relocModel = RelocModel::STATIC;
     assert !resolveRaw(darwin, options, plan, failure);
     assert failure.message == "The relocation model static is not supported for arm64-apple-darwin";
     RawOptions windows = buildRaw();
-    windows.options.targetTriple = String("x86_64-w64-windows-gnu");
+    windows.options.targetTriple = llvm::Triple("x86_64-w64-windows-gnu");
     windows.options.codeModel = CodeModel::SMALL;
     assert resolveRaw(windows, options, plan, failure);
 
@@ -358,7 +351,7 @@ f<bool> testResolveTpdeGuards() {
     assert !resolveRaw(raw, options, plan, failure);
     assert failure.message == "The TPDE backend does not support --cpu-features";
     raw.options.cpuFeatures = String();
-    raw.options.targetTriple = String("arm64-apple-darwin");
+    raw.options.targetTriple = llvm::Triple("arm64-apple-darwin");
     assert !resolveRaw(raw, options, plan, failure);
     assert failure.message == "The TPDE backend only supports ELF targets (Linux)";
     return true;
@@ -433,23 +426,6 @@ f<bool> testOutputFileExtensions() {
 }
 
 #[test]
-f<bool> testTriplePredicates() {
-    assert getTripleArchTypeName(String("arm64-apple-darwin")) == "aarch64";
-    assert getTripleArchTypeName(String("amd64-pc-windows")) == "x86_64";
-    assert getTripleOsTypeName(String("x86_64-apple-darwin25.6.0")) == "darwin";
-    assert getTripleOsTypeName(String("x86_64-unknown-none")) == "unknown";
-    assert getTripleOsTypeName(String("x86_64-pc-mingw32")) == "windows";
-    assert isTripleOsLinux(String("x86_64-unknown-linux-gnu"));
-    assert isTripleOsDarwin(String("arm64-apple-ios"));
-    assert isTripleMachO(String("arm64-apple-macos"));
-    assert isTripleOsWindows(String("x86_64-w64-windows-gnu"));
-    // A missing fragment is empty, where legacy reads out of range
-    assert getTripleOsName(String("wasm32-wasi")) == "";
-    assert getTripleVendorName(String("wasm32")) == "";
-    return true;
-}
-
-#[test]
 f<bool> testEnumValueParsers() {
     BuildMode buildMode;
     assert parseBuildMode(String("RELEASE"), buildMode) && buildMode == BuildMode::RELEASE;
@@ -486,7 +462,7 @@ f<bool> testResolveKeepsLegacyQuirks() {
 
     // The messages show the triple as given, not the normalized one
     RawOptions raw = buildRaw();
-    raw.options.targetTriple = String("x86_64-linux-gnu");
+    raw.options.targetTriple = llvm::Triple("x86_64-linux-gnu");
     raw.options.codeModel = CodeModel::TINY;
     assert !resolveRaw(raw, options, plan, failure);
     assert failure.message == "The code model tiny is not supported for x86_64-linux-gnu";
@@ -526,7 +502,7 @@ f<bool> testResolveChecksOrder() {
 
     // The memory sanitizer is only supported on Linux, and that comes before the freestanding checks
     RawOptions memory = buildRaw();
-    memory.options.targetTriple = String("arm64-apple-darwin");
+    memory.options.targetTriple = llvm::Triple("arm64-apple-darwin");
     memory.options.instrumentation.sanitizer = Sanitizer::MEMORY;
     assert !resolveRaw(memory, options, plan, failure);
     assert failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET;
@@ -543,7 +519,7 @@ f<bool> testResolveChecksOrder() {
     assert !resolveRaw(tpde, options, plan, failure);
     assert failure.message == "The TPDE backend does not support code coverage instrumentation";
     tpde.options.instrumentation.codeCoverage = false;
-    tpde.options.targetTriple = String("riscv64-unknown-linux-gnu");
+    tpde.options.targetTriple = llvm::Triple("riscv64-unknown-linux-gnu");
     assert !resolveRaw(tpde, options, plan, failure);
     assert failure.message == "The TPDE backend only supports x86_64 and aarch64";
 
@@ -558,7 +534,7 @@ f<bool> testResolveChecksOrder() {
     // A command that does not compile does not enrich
     RawOptions uninstall = buildRaw();
     uninstall.shouldCompile = false;
-    uninstall.options.targetTriple = String("x86_64-unknown-linux-gnu");
+    uninstall.options.targetTriple = llvm::Triple("x86_64-unknown-linux-gnu");
     uninstall.options.codeModel = CodeModel::TINY;
     assert resolveRaw(uninstall, options, plan, failure);
     return true;

@@ -5,6 +5,7 @@ import "std/data/map";
 import "std/data/optional";
 import "std/io/filepath";
 import "std/text/format";
+import "@/spice_packages/llvm/llvm" as llvm;
 
 // legacy: driver.spice:31-231 (the enums, DumpSettings, InstrumentationSettings and CliOptions). The compiler options are plain data
 // here: `RawOptions` is what the command line says, and `ResolvedOptions` is what the option resolver derives from it. The names
@@ -216,12 +217,12 @@ public const f<bool> InstrumentationSettings.emitsFullDebugInfo() {
 }
 
 /**
- * The compiler options, as the cli parser fills them in and as the option resolver completes them. The target triple is kept
- * as a string: all predicates on it are string logic (see `triple`), and only the normalization needs LLVM.
+ * The compiler options, as the cli parser fills them in and as the option resolver completes them. The target triple is the
+ * `Triple` of the `llvm` package, like in legacy.
  */
 public type ResolvedOptions struct {
     public FilePath mainSourceFile // e.g. main.spice
-    public String targetTriple // In format: <arch><sub>-<vendor>-<sys>-<abi>. Empty until the resolver derives it
+    public llvm::Triple targetTriple // In format: <arch><sub>-<vendor>-<sys>-<abi>. Empty until the resolver derives it
     public String targetArch // TARGET_UNKNOWN per default
     public String targetVendor // TARGET_UNKNOWN per default
     public String targetOs // TARGET_UNKNOWN per default

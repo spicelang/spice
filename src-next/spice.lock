@@ -2,6 +2,13 @@
 version = 1
 
 [[package]]
+name = "llvm"
+source = "registry"
+version = "0.1.0"
+checksum = "sha256-tree:beb5015b7118cc74c42c18f5310168fc2c303ef86f85a371320c0ee537ec7fc2"
+dependencies = []
+
+[[package]]
 name = "manifest"
 source = "registry"
 version = "0.1.1"

@@ -23,7 +23,6 @@ import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
 import "@/driver/options/options-types";
-import "@/driver/options/triple";
 import "@/source/location";
 import "@/source/snippet";
 import "@/source/source-manager";

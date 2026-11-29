@@ -12,7 +12,7 @@ import "std/type/type-conversion";
 import "@/diag/codes";
 import "@/driver/options/host-queries";
 import "@/driver/options/options-types";
-import "@/driver/options/triple";
+import "@/spice_packages/llvm/llvm" as llvm;
 
 // legacy: driver.spice:333-697 (Driver.enrich, resolveRelocAndCodeModel, finalizeOptions) and util/system-util.spice:526-575
 // (getOutputFileExtension). The resolver is a function of the parsed flags and of the answers of `ITargetQueries` and
@@ -149,7 +149,7 @@ public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& 
             plan.directoriesToCreate.pushBack(String(binDir.toString()));
         }
         assert options.outputContainer == OutputContainer::EXECUTABLE;
-        installPath.replaceExtension(getOutputFileExtension(options.targetTriple, OutputContainer::EXECUTABLE));
+        installPath.replaceExtension(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::EXECUTABLE));
 
         // If the binary should be installed, set the output path to the Spice bin directory
         if raw.shouldInstall {
@@ -190,7 +190,7 @@ public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& 
     }
 
     // Set output file extension. The target is not resolved yet, so this uses the triple as given, or the host
-    options.outputPath.replaceExtension(getOutputFileExtension(options.targetTriple, options.outputContainer));
+    options.outputPath.replaceExtension(getOutputFileExtension(String(options.targetTriple.value), options.outputContainer));
 
     // Create the output directory in case it does not exist yet
     plan.directoriesToCreate.pushBack(String(options.outputDir.toString()));
@@ -279,26 +279,26 @@ public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& opt
  * @return Whether the target was selected explicitly
  */
 f<bool> OptionResolver.resolveTarget(ResolvedOptions& options) {
-    const String defaultTriple = this.target.normalizeTriple(this.target.getDefaultTriple());
-    if options.targetTriple.isEmpty() {
+    const llvm::Triple defaultTriple = llvm::normalizeTargetTriple(this.target.getDefaultTriple());
+    if options.targetTriple.empty() {
         if options.targetArch == TARGET_UNKNOWN { // We have nothing -> obtain native triplet
             options.targetTriple = defaultTriple;
-            options.targetArch = getTripleArchName(defaultTriple);
-            options.targetVendor = getTripleVendorName(defaultTriple);
-            options.targetOs = getTripleOsName(defaultTriple);
+            options.targetArch = defaultTriple.getArchName();
+            options.targetVendor = defaultTriple.getVendorName();
+            options.targetOs = defaultTriple.getOSName();
             options.isNativeTarget = true;
             return false;
         }
         // We have arch, vendor and os -> obtain triplet
-        options.targetTriple = options.targetArch + '-' + options.targetVendor + '-' + options.targetOs;
+        options.targetTriple = llvm::Triple(options.targetArch, options.targetVendor, options.targetOs);
         options.isNativeTarget = options.targetTriple == defaultTriple;
         return true;
     }
     // Obtain arch, vendor and os by the triplet. The triple itself stays as it was given, like in legacy
-    const String triple = this.target.normalizeTriple(options.targetTriple);
-    options.targetArch = getTripleArchName(triple);
-    options.targetVendor = getTripleVendorName(triple);
-    options.targetOs = getTripleOsName(triple);
+    const llvm::Triple triple = options.targetTriple.normalize();
+    options.targetArch = triple.getArchName();
+    options.targetVendor = triple.getVendorName();
+    options.targetOs = triple.getOSName();
     options.isNativeTarget = triple == defaultTriple;
     return true;
 }
@@ -342,8 +342,8 @@ f<bool> OptionResolver.resolveInstrumentation(const RawOptions& raw, ResolvedOpt
  * or wasm32-unknown-unknown. The triple is normalized first, so that short forms like x86_64-linux-gnu keep their OS.
  */
 f<bool> OptionResolver.resolveFreestanding(ResolvedOptions& options) {
-    const String normalizedTriple = this.target.normalizeTriple(options.targetTriple);
-    options.targetHasOs = getTripleOsTypeName(normalizedTriple) != TARGET_UNKNOWN;
+    const llvm::Triple normalizedTriple = options.targetTriple.normalize();
+    options.targetHasOs = normalizedTriple.getOSTypeName() != TARGET_UNKNOWN;
     if !options.targetHasOs {
         options.freestanding = true;
     }
@@ -372,7 +372,7 @@ p OptionResolver.inferBuildVars(ResolvedOptions& options) {
     options.setBuildVar(String("spice.is_test"), String(toString(options.buildMode == BuildMode::TEST)));
     options.setBuildVar(String("spice.link_static"), String(toString(options.staticLinking)));
     options.setBuildVar(String("spice.is_native_target"), String(toString(options.isNativeTarget)));
-    options.setBuildVar(String("spice.target_triple"), options.targetTriple);
+    options.setBuildVar(String("spice.target_triple"), String(options.targetTriple.value));
     options.setBuildVar(String("spice.backend"), String(options.backend == Backend::TPDE ? "tpde" : "llvm"));
     options.setBuildVar(String("spice.is_freestanding"), String(toString(options.freestanding)));
 }
@@ -389,9 +389,9 @@ f<bool> OptionResolver.resolveRelocAndCodeModel(ResolvedOptions& options) {
     // position independent code, and for Windows and Darwin, which are always position independent (see below).
     // Like legacy, this looks at the triple as given and not at the normalized one.
     const bool isSharedLibrary = options.outputContainer == OutputContainer::SHARED_LIBRARY;
-    const String triple = options.targetTriple;
-    const bool isWindows = isTripleOsWindows(triple);
-    const bool isDarwin = isTripleOsDarwin(triple);
+    const llvm::Triple& triple = options.targetTriple;
+    const bool isWindows = triple.isOSWindows();
+    const bool isDarwin = triple.isOSDarwin();
     if options.relocModel == RelocModel::DEFAULT {
         const bool staticByDefault = options.freestanding && options.backend != Backend::TPDE && !isWindows && !isDarwin;
         if isSharedLibrary {
@@ -407,15 +407,15 @@ f<bool> OptionResolver.resolveRelocAndCodeModel(ResolvedOptions& options) {
     // Windows and Darwin are always position independent: LLVM generates PIC code for Darwin anyway, and 64-bit Windows loads
     // images above 4 GiB, where absolute 32-bit addresses do not reach (Clang forces PIC on both)
     if options.relocModel == RelocModel::STATIC && (isWindows || isDarwin) {
-        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The relocation model static is not supported for ") + triple);
+        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The relocation model static is not supported for ") + String(triple.value));
     }
 
     const CodeModel codeModel = options.codeModel;
     if codeModel == CodeModel::DEFAULT || codeModel == CodeModel::SMALL {
         return true;
     }
-    const String archName = getTripleArchTypeName(triple);
-    const bool isMachO = isTripleMachO(triple);
+    const String archName = triple.getArchTypeName();
+    const bool isMachO = triple.isMachO();
     const bool isELF = !isMachO && !isWindows;
     bool isSupported = false;
     if archName == "x86_64" {
@@ -424,7 +424,7 @@ f<bool> OptionResolver.resolveRelocAndCodeModel(ResolvedOptions& options) {
         isSupported = codeModel == CodeModel::LARGE || (codeModel == CodeModel::TINY && isELF);
     }
     if !isSupported {
-        const String message = String("The code model ") + String(getCodeModelName(codeModel)) + String(" is not supported for ") + triple;
+        const String message = String("The code model ") + String(getCodeModelName(codeModel)) + String(" is not supported for ") + String(triple.value);
         return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, message);
     }
 
@@ -457,7 +457,7 @@ f<bool> OptionResolver.checkTpde(const ResolvedOptions& options, ResolvePlan& pl
     if !options.targetOs.startsWith("linux") {
         return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The TPDE backend only supports ELF targets (Linux)"));
     }
-    const String archName = getTripleArchTypeName(options.targetTriple);
+    const String archName = options.targetTriple.getArchTypeName();
     if archName != "x86_64" && archName != "aarch64" {
         return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The TPDE backend only supports x86_64 and aarch64"));
     }
