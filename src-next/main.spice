@@ -27,6 +27,9 @@ import "@/driver/cli/cli-declaration";
 import "@/driver/cli/cli-test";
 import "@/driver/cli/command-line";
 import "@/driver/commands/front-end-command";
+import "@/driver/context/compile-context";
+import "@/driver/context/object-file-stems";
+import "@/driver/context/object-file-stems-test";
 import "@/driver/host/real-environment";
 import "@/driver/host/real-file-system";
 import "@/driver/host/real-file-system-test";
@@ -37,6 +40,8 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
 import "@/driver/options/options-types";
 import "@/driver/options/test-environment";
+import "@/driver/pipeline/scheduler";
+import "@/driver/pipeline/scheduler-test";
 import "@/driver/progress/compile-progress";
 import "@/driver/progress/compile-progress-test";
 import "@/driver/stats/compile-stats";
@@ -93,13 +98,13 @@ import "@/tools/format/formatter";
 
 /**
  * @param options Resolved options
- * @return Whether the command asks for something that the stages behind the front end produce: the other dumps, the statistics, running the
+ * @return Whether the command asks for something that the stages behind the front end produce: the other dumps, running the
  * program, or the lint run
  */
 f<bool> needsLaterStages(const ResolvedOptions& options) {
     const DumpSettings& dump = options.dump;
     return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
-        || !dump.statsFile.isEmpty() || options.execute || options.lintOnly;
+        || options.execute || options.lintOnly;
 }
 
 /**

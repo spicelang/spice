@@ -1,0 +1,33 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/io/filepath";
+import "std/text/format";
+import "std/type/type-conversion";
+
+/**
+ * Hands out the stems of the object files of a compilation. Two modules of different directories can have the same file name, so a stem is made
+ * unique with a suffix, and the comparison ignores the case, because the output dir can be on a case-insensitive file system.
+ */
+// legacy: global/global-resource-manager.spice:273-284 (reserveObjectFileStem). The base name is taken from the whole path, not from its file name
+public type ObjectFileStems struct {
+    Map<String, bool> reserved // By the lower case stem
+}
+
+public p ObjectFileStems.ctor() {}
+
+/**
+ * @param fileName Path of the source file of the module
+ * @return The stem for the object file: the base name, or the base name with a suffix `-2`, `-3`, ... if that is taken. The case of the base name stays
+ */
+public f<String> ObjectFileStems.reserve(const FilePath& fileName) {
+    const String baseName = fileName.getBaseName();
+    result = baseName;
+    unsigned long suffix = 1ul;
+    while this.reserved.contains(toLower(result)) {
+        suffix++;
+        result = baseName + "-" + toString(suffix);
+    }
+    this.reserved.upsert(toLower(result), true);
+}
