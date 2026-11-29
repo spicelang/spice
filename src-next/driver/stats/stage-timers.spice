@@ -1,0 +1,204 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/time/time";
+
+// The stage timers of a compilation (legacy: source-file.spice:90-103 TimerOutput, 1854-1878 startStageTimer/stopStageTimer, and the wall timers of
+// the GlobalResourceManager). They are observers of the scheduler. The clock is a parameter, so the tests do not depend on the machine.
+
+/**
+ * Source of the time in microseconds
+ */
+public type IMicroClock interface {
+    f<long> getMicros();
+}
+
+/**
+ * The clock of the host
+ */
+public type SystemClock struct : IMicroClock {}
+
+public f<long> SystemClock.getMicros() {
+    return getCurrentMicros();
+}
+
+/**
+ * The stages that are timed. The order is the one of `TimerOutput` in legacy. `AST_VISUALIZER` and `DEP_GRAPH_VISUALIZER` are timed, but
+ * `--dump-stats` does not report them.
+ */
+public type StageKind enum {
+    LEXER_AND_PARSER,
+    AST_VISUALIZER,
+    IMPORT_COLLECTOR,
+    SYMBOL_TABLE_BUILDER,
+    TYPE_CHECKER_PRE,
+    TYPE_CHECKER_POST,
+    DEP_GRAPH_VISUALIZER,
+    IR_GENERATOR,
+    IR_OPTIMIZER,
+    BITCODE_LINKER,
+    LTO_OPTIMIZER,
+    OBJECT_EMITTER
+}
+
+public const unsigned long STAGE_COUNT = 12ul;
+
+/**
+ * @param stage Stage
+ * @return The slot of the stage in the times of a module
+ */
+public inline f<unsigned long> getStageSlot(StageKind stage) {
+    return cast<unsigned long>(cast<int>(stage));
+}
+
+/**
+ * A running stage of the front end or the middle end
+ */
+type StageFrame struct {
+    unsigned long module
+    StageKind stage
+    long resumedAt // Start of the current slice. The slice before a nested stage is added when it starts
+}
+
+/**
+ * The time of each stage of each module in microseconds.
+ *
+ * The stages of the front end and the middle end nest (the import collector runs the front end of the dependencies inside), so their times are
+ * exclusive: a nested stage pauses the stage around it, like `startStageTimer` of legacy. The times accumulate over repeated runs of a stage.
+ * The stages of the back end do not nest. They run on several threads, so they write their time with `setStageTime` into a slot of their own
+ * module. The caller reserves the modules with `reserve` before the threads start, so the table does not grow while they run.
+ */
+public type StageTimers struct {
+    IMicroClock* clock
+    Vector<unsigned long> micros // module * STAGE_COUNT + stage slot
+    Vector<StageFrame> running
+}
+
+public p StageTimers.ctor(IMicroClock* clock) {
+    this.clock = clock;
+}
+
+/**
+ * Make room for the modules up to the given count
+ *
+ * @param moduleCount Number of modules
+ */
+public p StageTimers.reserve(unsigned long moduleCount) {
+    while this.micros.getSize() < moduleCount * STAGE_COUNT {
+        this.micros.pushBack(0ul);
+    }
+}
+
+/**
+ * Start a stage of the front end or the middle end. The stage that runs around it is paused.
+ *
+ * @param module Index of the module
+ * @param stage Stage
+ */
+// legacy: source-file.spice:1854-1865
+public p StageTimers.start(unsigned long module, StageKind stage) {
+    this.reserve(module + 1ul);
+    const long now = this.clock.getMicros();
+    if !this.running.isEmpty() {
+        this.addSlice(this.running.back(), now);
+    }
+    this.running.pushBack(StageFrame{module, stage, now});
+}
+
+/**
+ * Stop the stage that was started last. The stage that runs around it is resumed.
+ *
+ * @param module Index of the module
+ * @param stage Stage
+ */
+// legacy: source-file.spice:1867-1878
+public p StageTimers.stop(unsigned long module, StageKind stage) {
+    assert !this.running.isEmpty();
+    const long now = this.clock.getMicros();
+    StageFrame& frame = this.running.back();
+    assert frame.module == module && frame.stage == stage;
+    this.addSlice(frame, now);
+    this.running.popBack();
+    if !this.running.isEmpty() {
+        this.running.back().resumedAt = now;
+    }
+}
+
+/**
+ * Set the time of a stage of the back end (legacy writes the duration of its plain timer, that starts at zero)
+ *
+ * @param module Index of the module
+ * @param stage Stage
+ * @param micros Duration in microseconds
+ */
+public p StageTimers.setStageTime(unsigned long module, StageKind stage, unsigned long micros) {
+    assert module * STAGE_COUNT + getStageSlot(stage) < this.micros.getSize();
+    this.micros[module * STAGE_COUNT + getStageSlot(stage)] = micros;
+}
+
+/**
+ * @param module Index of the module
+ * @param stage Stage
+ * @return The time of the stage in the module in microseconds. 0 for a module that was never timed
+ */
+public f<unsigned long> StageTimers.getStageTime(unsigned long module, StageKind stage) {
+    const unsigned long index = module * STAGE_COUNT + getStageSlot(stage);
+    return index < this.micros.getSize() ? this.micros[index] : 0ul;
+}
+
+/**
+ * @param stage Stage
+ * @return The time of the stage, summed over all modules
+ */
+public f<unsigned long> StageTimers.getTotalStageTime(StageKind stage) {
+    result = 0ul;
+    for unsigned long slot = getStageSlot(stage); slot < this.micros.getSize(); slot += STAGE_COUNT {
+        result += this.micros[slot];
+    }
+}
+
+/**
+ * @return Whether a stage of the front end or the middle end is running
+ */
+public f<bool> StageTimers.isRunning() {
+    return !this.running.isEmpty();
+}
+
+/**
+ * Add the time since the last resume to the stage of the frame
+ */
+p StageTimers.addSlice(const StageFrame& frame, long now) {
+    const unsigned long index = frame.module * STAGE_COUNT + getStageSlot(frame.stage);
+    this.micros[index] += cast<unsigned long>(now - frame.resumedAt);
+}
+
+/**
+ * A timer for the wall time of a part of the compilation: the front end, the middle end, the back end, the linker and the whole run
+ */
+// legacy: global-resource-manager.spice:81-84 (Timer with getDurationInMicros)
+public type WallTimer struct {
+    IMicroClock* clock
+    long startedAt = 0l
+    unsigned long duration = 0ul
+}
+
+public p WallTimer.ctor(IMicroClock* clock) {
+    this.clock = clock;
+}
+
+public p WallTimer.start() {
+    this.startedAt = this.clock.getMicros();
+    this.duration = 0ul;
+}
+
+public p WallTimer.stop() {
+    this.duration = cast<unsigned long>(this.clock.getMicros() - this.startedAt);
+}
+
+/**
+ * @return The time between start and stop in microseconds. 0 for a timer that was not stopped
+ */
+public f<unsigned long> WallTimer.getMicros() {
+    return this.duration;
+}
