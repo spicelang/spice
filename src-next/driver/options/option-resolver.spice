@@ -1,0 +1,467 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/os/os";
+import "std/text/analysis";
+import "std/text/format";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/diag/codes";
+import "@/driver/options/host-queries";
+import "@/driver/options/options-types";
+import "@/driver/options/triple";
+
+// legacy: driver.spice:333-697 (Driver.enrich, resolveRelocAndCodeModel, finalizeOptions) and util/system-util.spice:526-575
+// (getOutputFileExtension). The resolver is a function of the parsed flags and of the answers of `ITargetQueries` and
+// `IHostEnvironment`. It touches no file system and prints nothing: what legacy does as a side effect (creating directories,
+// deleting the installed executable, the TPDE warning, the LLVM arguments) is recorded in the `ResolvePlan`, and the driver applies
+// it. The first incompatible option stops the resolver, like the abort of legacy, and sets the `OptionFailure`.
+
+/**
+ * The error of the first incompatible option. The driver prints it as `[Error|CLI] <prefix>: <message>` and exits with 1.
+ */
+public type OptionFailure struct {
+    public bool failed = false
+    public CliErrorType code = CliErrorType::INCOMPATIBLE_OPTIONS
+    public String message
+}
+
+/**
+ * What the driver has to do for the resolved options, in addition to using them
+ */
+public type ResolvePlan struct {
+    public Vector<String> directoriesToCreate // In order. Failing to create one is fatal
+    public bool uninstall = false // Delete the file at uninstallPath, and report whether it was there
+    public FilePath uninstallPath
+    public bool applyLlvmArgs = false // Pass options.llvmArgs to LLVM
+    public bool warnTpdeIgnoresOptLevel = false // Print the warning, that the TPDE backend ignores the -O flag
+}
+
+/**
+ * Retrieve the file extension of the output file for a certain output container. It depends on the target, which is derived
+ * from the target triple. As long as there is none yet, e.g. because the options are not resolved yet, the host machine is assumed.
+ *
+ * @param triple Target triple, can be empty
+ * @param outputContainer Output container
+ * @return File extension without the leading dot
+ */
+// legacy: util/system-util.spice:526-575
+public f<string> getOutputFileExtension(const String& triple, OutputContainer outputContainer) {
+    // Extensions per output container: executable, object file, static library and shared library
+    const string[4] extensionsWasm = ["wasm", "o", "a", "so"];
+    const string[4] extensionsMacos = ["", "o", "a", "dylib"];
+    const string[4] extensionsWindows = ["exe", "obj", "lib", "dll"];
+    const string[4] extensionsLinux = ["", "o", "a", "so"];
+
+    if triple.isEmpty() {
+        if isWindows() {
+            return extensionsWindows[outputContainer];
+        } else if isMacOS() {
+            return extensionsMacos[outputContainer];
+        }
+        return extensionsLinux[outputContainer];
+    }
+
+    if triple.startsWith("wasm") {
+        return extensionsWasm[outputContainer];
+    }
+    if isDarwinTriple(triple) {
+        return extensionsMacos[outputContainer];
+    }
+    if triple.contains("windows") || triple.contains("win32") || triple.contains("mingw") || triple.contains("cygwin") {
+        return extensionsWindows[outputContainer];
+    }
+    return extensionsLinux[outputContainer];
+}
+
+// legacy: util/system-util.spice:526-538. Looks for the OS names anywhere in the triple, unlike isTripleOsDarwin
+f<bool> isDarwinTriple(const String& triple) {
+    const string[9] darwinOsNames = ["darwin", "macos", "ios", "tvos", "watchos", "driverkit", "xros", "visionos", "bridgeos"];
+    for unsigned int i = 0; i < len(darwinOsNames); i++ {
+        if triple.contains(darwinOsNames[i]) {
+            return true;
+        }
+    }
+    return triple.contains("apple") && triple.contains("firmware");
+}
+
+public type OptionResolver struct {
+    ITargetQueries* target = nil<ITargetQueries*>
+    IHostEnvironment* host = nil<IHostEnvironment*>
+    public OptionFailure failure
+}
+
+public p OptionResolver.ctor(ITargetQueries* target, IHostEnvironment* host) {
+    this.target = target;
+    this.host = host;
+}
+
+/**
+ * Raise an option failure. Only the first one is kept.
+ *
+ * @return false, so that a check can return it
+ */
+f<bool> OptionResolver.fail(CliErrorType code, const String& message) {
+    if !this.failure.failed {
+        this.failure.failed = true;
+        this.failure.code = code;
+        this.failure.message = message;
+    }
+    return false;
+}
+
+/**
+ * Resolve all options: first the paths (`finalizeOptions`, which legacy runs at the end of the argument parsing), then the target
+ * and the dependent options (`enrich`).
+ *
+ * @param raw Parsed command line
+ * @param options Resolved options, as they are after the call. The failure is in `failure`
+ * @param plan What the driver has to do
+ * @return Whether the options are valid
+ */
+public f<bool> OptionResolver.resolve(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
+    options = raw.options;
+    this.finalizeOptions(raw, options, plan);
+    return this.enrich(raw, options, plan);
+}
+
+/**
+ * Complete the options, once all arguments were parsed. Here, the paths are derived and the install and uninstall requests
+ * are prepared. Never fails.
+ */
+// legacy: driver.spice:638-697 (Driver.finalizeOptions)
+public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
+    if raw.shouldInstall || raw.shouldUninstall {
+        // Prepare the installation path
+        const FilePath binDir = this.host.getSpiceBinDir();
+        FilePath installPath = binDir;
+        installPath /= options.mainSourceFile.getBaseName();
+        if !raw.dryRun {
+            plan.directoriesToCreate.pushBack(String(binDir.toString()));
+        }
+        assert options.outputContainer == OutputContainer::EXECUTABLE;
+        installPath.replaceExtension(getOutputFileExtension(options.targetTriple, OutputContainer::EXECUTABLE));
+
+        // If the binary should be installed, set the output path to the Spice bin directory
+        if raw.shouldInstall {
+            options.outputPath = installPath;
+        }
+
+        // If the binary should be uninstalled, the driver checks if the executable exists and deletes it
+        if raw.shouldUninstall && !raw.dryRun {
+            plan.uninstall = true;
+            plan.uninstallPath = installPath;
+        }
+    }
+
+    // Abort here if we do not need to compile
+    if !raw.shouldCompile {
+        return;
+    }
+
+    // Set output path and dir
+    if raw.shouldExecute {
+        options.execute = true;
+        const long millis = this.host.getCurrentMillis();
+        options.outputDir = FilePath(this.host.getTempDir()) / "spice" / "output" / toString(millis);
+        options.outputPath = options.outputDir / options.mainSourceFile.getFileName();
+    } else if !options.outputPath.isEmpty() {
+        if this.host.isDirectory(String(options.outputPath.toString())) {
+            options.outputDir = options.outputPath;
+            options.outputPath = options.outputDir / options.mainSourceFile.getFileName();
+        } else {
+            const String parentDir = options.outputPath.getParentDir();
+            if !parentDir.isEmpty() {
+                options.outputDir = FilePath(parentDir);
+            }
+        }
+    } else {
+        options.outputDir = FilePath("./");
+        options.outputPath = options.outputDir / options.mainSourceFile.getFileName();
+    }
+
+    // Set output file extension. The target is not resolved yet, so this uses the triple as given, or the host
+    options.outputPath.replaceExtension(getOutputFileExtension(options.targetTriple, options.outputContainer));
+
+    // Create the output directory in case it does not exist yet
+    plan.directoriesToCreate.pushBack(String(options.outputDir.toString()));
+}
+
+/**
+ * Derive the target and everything that depends on it, and reject incompatible combinations. The checks run in the order of
+ * legacy, and the first failure wins.
+ *
+ * @return Whether the options are valid. If not, `failure` says why
+ */
+// legacy: driver.spice:333-506 (Driver.enrich)
+public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
+    // Make path of given main source file canonical and relative
+    options.mainSourceFile.makeGeneric();
+    // --test-mode keeps the path as given
+    if !raw.dryRun && !options.testMode {
+        // The relative path is empty if there is none (e.g. the file is on another drive than the working directory). Keep the path then.
+        const FilePath relativeMainSourceFile = this.host.makeRelative(options.mainSourceFile);
+        if !relativeMainSourceFile.isEmpty() {
+            options.mainSourceFile = relativeMainSourceFile;
+        }
+    }
+
+    // The llvm args are propagated to llvm by the driver
+    plan.applyLlvmArgs = !options.llvmArgs.isEmpty();
+
+    const bool targetExplicitlySelected = this.resolveTarget(options);
+
+    // In comparable-output (test) mode, an explicitly selected target is treated as a cross-compilation target, even if it
+    // matches the host triple. This makes the target info in the emitted IR deterministic, instead of being stripped as it is
+    // for a native build.
+    if targetExplicitlySelected && options.comparableOutput {
+        options.isNativeTarget = false;
+    }
+
+    // Always preserve IR values names when dumping IR
+    if options.dump.dumpIR {
+        options.namesForIRValues = true;
+    }
+
+    // Release builds are optimized with -O2, unless an opt level was given explicitly. The TPDE backend does not optimize, so it
+    // stays at -O0 there
+    if options.buildMode == BuildMode::RELEASE && !raw.optLevel.isPresent() && options.backend != Backend::TPDE {
+        options.optLevel = OptLevel::O2;
+    }
+
+    // Enable test mode when test mode was selected
+    if options.buildMode == BuildMode::TEST {
+        options.noEntryFct = true;
+        options.generateTestMain = true;
+    }
+
+    if !this.resolveInstrumentation(raw, options) {
+        return false;
+    }
+    if !this.resolveFreestanding(options) {
+        return false;
+    }
+    this.inferBuildVars(options);
+
+    // Prevent incompatible option combinations
+    if options.staticLinking && options.outputContainer == OutputContainer::SHARED_LIBRARY {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Cannot link statically if compiling shared library"));
+    }
+    if !this.resolveRelocAndCodeModel(options) {
+        return false;
+    }
+    if options.backend == Backend::TPDE {
+        return this.checkTpde(options, plan);
+    }
+    return true;
+}
+
+/**
+ * Propagate the target information: the triple, its parts and whether it is the native one
+ *
+ * @return Whether the target was selected explicitly
+ */
+f<bool> OptionResolver.resolveTarget(ResolvedOptions& options) {
+    const String defaultTriple = this.target.normalizeTriple(this.target.getDefaultTriple());
+    if options.targetTriple.isEmpty() {
+        if options.targetArch == TARGET_UNKNOWN { // We have nothing -> obtain native triplet
+            options.targetTriple = defaultTriple;
+            options.targetArch = getTripleArchName(defaultTriple);
+            options.targetVendor = getTripleVendorName(defaultTriple);
+            options.targetOs = getTripleOsName(defaultTriple);
+            options.isNativeTarget = true;
+            return false;
+        }
+        // We have arch, vendor and os -> obtain triplet
+        options.targetTriple = options.targetArch + '-' + options.targetVendor + '-' + options.targetOs;
+        options.isNativeTarget = options.targetTriple == defaultTriple;
+        return true;
+    }
+    // Obtain arch, vendor and os by the triplet. The triple itself stays as it was given, like in legacy
+    const String triple = this.target.normalizeTriple(options.targetTriple);
+    options.targetArch = getTripleArchName(triple);
+    options.targetVendor = getTripleVendorName(triple);
+    options.targetOs = getTripleOsName(triple);
+    options.isNativeTarget = triple == defaultTriple;
+    return true;
+}
+
+/**
+ * Derive the options of the sanitizers and the code coverage, and reject the combinations that do not work
+ */
+f<bool> OptionResolver.resolveInstrumentation(const RawOptions& raw, ResolvedOptions& options) {
+    const Sanitizer sanitizer = options.instrumentation.sanitizer;
+    // Memory sanitizer is only supported on Linux
+    if !options.targetOs.startsWith("linux") && sanitizer == Sanitizer::MEMORY {
+        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("Memory sanitizer is only supported for Linux targets"));
+    }
+    // Some sanitizers need lifetime markers to work properly
+    if sanitizer == Sanitizer::ADDRESS || sanitizer == Sanitizer::MEMORY {
+        options.useLifetimeMarkers = true;
+    }
+    // Type sanitizer needs TBAA metadata to work properly
+    if sanitizer == Sanitizer::TYPE {
+        options.useTBAAMetadata = true;
+    }
+
+    // Code coverage instrumentation needs debug line info to map counters back to source locations
+    if options.instrumentation.codeCoverage {
+        if !options.instrumentation.emitsDebugInfo() {
+            // Turning debug info off on purpose would leave the counters unmappable, so say so instead of overriding it
+            if raw.debugInfoLevel.isPresent() {
+                return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Code coverage instrumentation requires debug line info"));
+            }
+            options.instrumentation.debugInfoLevel = DebugInfoLevel::LINE_ONLY;
+        }
+        if options.useLTO {
+            return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Code coverage instrumentation is not supported in combination with LTO"));
+        }
+    }
+    return true;
+}
+
+/**
+ * Freestanding mode: no hosted libc, crt0 or OS. Implied by targets without an OS, e.g. x86_64-unknown-none, aarch64-none-elf
+ * or wasm32-unknown-unknown. The triple is normalized first, so that short forms like x86_64-linux-gnu keep their OS.
+ */
+f<bool> OptionResolver.resolveFreestanding(ResolvedOptions& options) {
+    const String normalizedTriple = this.target.normalizeTriple(options.targetTriple);
+    options.targetHasOs = getTripleOsTypeName(normalizedTriple) != TARGET_UNKNOWN;
+    if !options.targetHasOs {
+        options.freestanding = true;
+    }
+    if options.freestanding {
+        // The runtimes of the sanitizers and the coverage instrumentation need a hosted libc
+        if options.instrumentation.sanitizer != Sanitizer::NONE {
+            return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Sanitizers are not supported in freestanding mode"));
+        }
+        if options.instrumentation.codeCoverage {
+            return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Code coverage instrumentation is not supported in freestanding mode"));
+        }
+        // The test main prints the test results with printf
+        if options.generateTestMain {
+            return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Running tests is not supported in freestanding mode"));
+        }
+    }
+    return true;
+}
+
+/**
+ * Infer build vars from other options. They overwrite the ones of the user.
+ */
+p OptionResolver.inferBuildVars(ResolvedOptions& options) {
+    options.setBuildVar(String("spice.is_debug"), String(toString(options.buildMode == BuildMode::DEBUG)));
+    options.setBuildVar(String("spice.is_release"), String(toString(options.buildMode == BuildMode::RELEASE)));
+    options.setBuildVar(String("spice.is_test"), String(toString(options.buildMode == BuildMode::TEST)));
+    options.setBuildVar(String("spice.link_static"), String(toString(options.staticLinking)));
+    options.setBuildVar(String("spice.is_native_target"), String(toString(options.isNativeTarget)));
+    options.setBuildVar(String("spice.target_triple"), options.targetTriple);
+    options.setBuildVar(String("spice.backend"), String(options.backend == Backend::TPDE ? "tpde" : "llvm"));
+    options.setBuildVar(String("spice.is_freestanding"), String(toString(options.freestanding)));
+}
+
+/**
+ * Resolve the default relocation model and reject the relocation and code models, that do not fit the output container or
+ * the target. LLVM aborts with a fatal error on code models, that the target does not support, so they are rejected here,
+ * like Clang does.
+ */
+// legacy: driver.spice:513-564 (Driver.resolveRelocAndCodeModel)
+f<bool> OptionResolver.resolveRelocAndCodeModel(ResolvedOptions& options) {
+    // Position independent executables by default, so that the executable image gets ASLR as well. Freestanding code has no
+    // dynamic loader, that could relocate it, so it is static by default. Except for the TPDE backend, which always emits
+    // position independent code, and for Windows and Darwin, which are always position independent (see below).
+    // Like legacy, this looks at the triple as given and not at the normalized one.
+    const bool isSharedLibrary = options.outputContainer == OutputContainer::SHARED_LIBRARY;
+    const String triple = options.targetTriple;
+    const bool isWindows = isTripleOsWindows(triple);
+    const bool isDarwin = isTripleOsDarwin(triple);
+    if options.relocModel == RelocModel::DEFAULT {
+        const bool staticByDefault = options.freestanding && options.backend != Backend::TPDE && !isWindows && !isDarwin;
+        if isSharedLibrary {
+            options.relocModel = RelocModel::PIC;
+        } else {
+            options.relocModel = staticByDefault ? RelocModel::STATIC : RelocModel::PIE;
+        }
+    }
+    // PIE code assumes, that all symbols it defines resolve locally, which does not hold in a shared library
+    if isSharedLibrary && options.relocModel != RelocModel::PIC {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("Shared libraries require the relocation model pic"));
+    }
+    // Windows and Darwin are always position independent: LLVM generates PIC code for Darwin anyway, and 64-bit Windows loads
+    // images above 4 GiB, where absolute 32-bit addresses do not reach (Clang forces PIC on both)
+    if options.relocModel == RelocModel::STATIC && (isWindows || isDarwin) {
+        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The relocation model static is not supported for ") + triple);
+    }
+
+    const CodeModel codeModel = options.codeModel;
+    if codeModel == CodeModel::DEFAULT || codeModel == CodeModel::SMALL {
+        return true;
+    }
+    const String archName = getTripleArchTypeName(triple);
+    const bool isMachO = isTripleMachO(triple);
+    const bool isELF = !isMachO && !isWindows;
+    bool isSupported = false;
+    if archName == "x86_64" {
+        isSupported = codeModel != CodeModel::TINY;
+    } else if archName == "aarch64" {
+        isSupported = codeModel == CodeModel::LARGE || (codeModel == CodeModel::TINY && isELF);
+    }
+    if !isSupported {
+        const String message = String("The code model ") + String(getCodeModelName(codeModel)) + String(" is not supported for ") + triple;
+        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, message);
+    }
+
+    // The kernel code model places the code at a fixed address in the top 2 GiB of the address space (like GCC)
+    if codeModel == CodeModel::KERNEL && options.isPositionIndependent() {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The code model kernel requires the relocation model static"));
+    }
+    // In the large code model, LLVM loads the addresses of position independent code on AArch64 from the GOT, as in the small one.
+    // So like Clang, only static code is accepted, except on Darwin, which is always position independent.
+    if codeModel == CodeModel::LARGE && archName == "aarch64" && !isMachO && options.isPositionIndependent() {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The code model large requires the relocation model static on AArch64"));
+    }
+    return true;
+}
+
+/**
+ * Guards for the experimental TPDE backend: ELF only, x86_64 and aarch64 only, no LTO
+ */
+f<bool> OptionResolver.checkTpde(const ResolvedOptions& options, ResolvePlan& plan) {
+    if options.useLTO {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support LTO"));
+    }
+    if options.instrumentation.codeCoverage {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support code coverage instrumentation"));
+    }
+    // The sanitizer passes register their runtime initializers as module ctors with a priority, which TPDE does not support
+    if options.instrumentation.sanitizer != Sanitizer::NONE {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support sanitizers"));
+    }
+    if !options.targetOs.startsWith("linux") {
+        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The TPDE backend only supports ELF targets (Linux)"));
+    }
+    const String archName = getTripleArchTypeName(options.targetTriple);
+    if archName != "x86_64" && archName != "aarch64" {
+        return this.fail(CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET, String("The TPDE backend only supports x86_64 and aarch64"));
+    }
+    // TPDE always uses the red zone in x86_64 leaf functions, regardless of the 'noredzone' function attribute
+    if options.noRedZone && archName == "x86_64" {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support --no-red-zone on x86_64"));
+    }
+    // TPDE ignores the target machine and always emits position independent code in the small code model
+    if !options.isPositionIndependent() {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend only supports the relocation models pic and pie"));
+    }
+    if options.codeModel != CodeModel::DEFAULT && options.codeModel != CodeModel::SMALL {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend only supports the small code model"));
+    }
+    // TPDE selects the instructions on its own, so it would silently ignore the CPU features
+    if !options.cpuFeatures.isEmpty() {
+        return this.fail(CliErrorType::INCOMPATIBLE_OPTIONS, String("The TPDE backend does not support --cpu-features"));
+    }
+    plan.warnTpdeIgnoresOptLevel = options.optLevel != OptLevel::O0;
+    return true;
+}

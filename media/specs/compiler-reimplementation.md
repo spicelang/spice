@@ -1324,6 +1324,25 @@ The results are recorded in this document. An idiom that stage0 does not support
 - Enum item values are decoded by sema from `ENUM_ITEM.valueSpan` with bit width 32, no minus sign, and the `u` flag. The order of legacy (decode before `expect(INT_LIT)`) is kept in the parser.
 - 10 builtin tests in `literal-test` (bases, limits for 16/32/64 bit, the quirks above, escapes, every message). No ratchet change: the decoders have no suite of their own, the parser cases join the ratchet at the exit gate of phase 2.
 
+**Results (WP 3.1a).**
+
+- `driver/options` has `options-types` (the enums with the parsers of their flag values, `DumpSettings`, `InstrumentationSettings`, `ResolvedOptions` = legacy `CliOptions`, and `RawOptions` = what the command line says),
+  `triple` (the string predicates of `llvm::Triple`: fragments, `getArchTypeName`, `getOsTypeName`, Windows, Darwin, MachO), `host-queries` (`ITargetQueries`: default triple, normalization, TPDE availability;
+  `IHostEnvironment`: clock, temp dir, `isDirectory`, `makeRelative`, bin dir) and `option-resolver` (`OptionResolver`, `getOutputFileExtension`). Only normalization and the TPDE query need LLVM or the build, everything else is string logic.
+- **The resolver is pure.** `resolve(raw, options, plan)` runs `finalizeOptions` and then `enrich` (the order of legacy; `Driver.parse` checks that the main file exists between the two, so the cli of 3.1b calls them one after the other).
+  The first incompatible option stops it and sets `OptionFailure` (`CliErrorType` and the text, to be printed as `[Error|CLI] <prefix>: <message>`). The checks run in the order of legacy. What legacy does as a side effect is
+  recorded in the `ResolvePlan` and applied by the driver: the directories to create, the file to delete for `uninstall`, passing `llvmArgs` to LLVM, and the warning that TPDE ignores `-O`.
+- The "set explicitly" booleans (`optLevelSetExplicitly`, `debugInfoLevelSetExplicitly`) are `Optional<T>` in `RawOptions`. The value checks of the flags (`--build-mode`, ...) are the `parse*` functions, which the cli of 3.1b calls in its callbacks, so the
+  error texts and the abort at parse time stay as they are.
+- **Kept legacy behavior** (each has a test or is covered by the `error-cli-*` cases once 3.1b runs them): the reloc and code model checks look at the triple as given and not at the normalized one; the output extension is derived before the target is
+  resolved (`finalizeOptions` runs first), so `--target-arch` with `--target-os` gets the host extension; `install` creates the bin directory also if the options are only parsed.
+- **Not in 3.1a:** the `disableVerifier` default (`!spice.is_debug` of the compiler build, set by the cli), the 13 flags, `runBinary`, `ensureNotDockerized`, `--version`. The fake of the tests normalizes only `x86_64-linux-gnu`, so the real LLVM normalization is covered by the `error-cli-*` and
+  target cases of the test suite in 3.1b.
+- **Observed in legacy, not filed yet:** a two-part triple like `wasm32-wasi` or `x86_64-windows` makes `spice build --target ...` panic with `Access index out of bounds` (`std/data/vector.spice:182`, the triple fragments are indexed without a check). The new `triple` returns an empty
+  fragment for a missing one. Where exactly legacy panics was not traced; it has to be reproduced and filed (8.8) before this becomes a deviation.
+- 12 builtin tests in `option-resolver-test` (defaults, release opt level, build vars, target from parts, instrumentation, reloc and code models, freestanding with the 6 implied and 6 hosted triples, TPDE guards, output paths, extensions, triple predicates, enum parsers). The messages
+  come from the legacy code; the legacy binary was not run for them. The resolver is not in the ratchet: the `error-cli-*` cases need the command line.
+
 **Results (WP 1.1).** The spike programs are in `test/spikes/` (see its README). They ran against stage0 0.30.2, the
 timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 
@@ -1614,7 +1633,7 @@ throughput is at least 1.3× legacy (measured with `--dump-stats` on the compile
 
 | WP   | Content                                                                                                                                                                                                                                                                                         |
 |------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3.1  | `driver/cli` with **all** legacy subcommands and flags, so the help output is identical. `driver/options` (`OptionResolver`). Port the 13 driver tests.                                                                                                                                         |
+| 3.1  | **Split in two PRs (10.2).** **3.1a** `driver/options` (`OptionResolver`, the option types, `ITargetQueries`, `IHostEnvironment`, the triple predicates), done. **3.1b** `driver/cli` with **all** legacy subcommands and flags, so the help output is identical. Port the 13 driver tests (3.1a ports the ones that need no parser).                                                                                                                                         |
 | 3.2  | `CompileContext`, the `Scheduler` skeleton with checkpoints and observers (timers, `--dump-stats` format v1, progress bar). Port the `compile-progress`, `compile-stats` and `global-resource-manager` tests.                                                                                     |
 | 3.3  | `modules`: the import resolver (with a fake file system in tests), the loader, `ModuleGraph` with SCCs and legacy orders, module attributes, the runtime module catalog. Port the `import-collector` and `source-file` tests.                                                                    |
 | 3.4  | `tools/viz` dependency graph. Both `dependency-graph.dot` cases pass. The import error cases pass: the `symboltablebuilder` and `typechecker` cases whose `exception.out` comes from import resolution.                                                                                           |

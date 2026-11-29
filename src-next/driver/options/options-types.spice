@@ -1,0 +1,313 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/optional";
+import "std/io/filepath";
+import "std/text/format";
+
+// legacy: driver.spice:31-231 (the enums, DumpSettings, InstrumentationSettings and CliOptions). The compiler options are plain data
+// here: `RawOptions` is what the command line says, and `ResolvedOptions` is what the option resolver derives from it. The names
+// of the values, which the flags accept, live next to the enums, so that the cli and the resolver agree on the spelling.
+
+/**
+ * Value of 'unknown' for the parts of a target triple
+ */
+public const string TARGET_UNKNOWN = "unknown";
+
+public type OptLevel enum {
+    O0 = 0, // No optimization
+    O1 = 1, // Only basic optimizations
+    O2 = 2, // Default optimization level
+    O3 = 3, // Aggressively optimize for performance
+    Os = 4, // Optimize for code size
+    Oz = 5  // Aggressively optimize for code size
+}
+
+public type DebugInfoLevel enum {
+    NONE = 0,      // Do not emit any debug info
+    LINE_ONLY = 1, // Only emit DWARF line tables, no type, variable or scope info
+    FULL = 2       // Emit full debug info, incl. types, variables and lexical scopes
+}
+
+public type Sanitizer enum {
+    NONE = 0,    // No sanitizer
+    ADDRESS = 1, // Sanitize memory accesses
+    THREAD = 2,  // Sanitize threads for data race prevention
+    MEMORY = 3,  // Sanitize against uninitialized memory reads
+    TYPE = 4     // Sanitize type casts and accesses
+}
+
+public type BuildMode enum {
+    DEBUG = 0,   // Default build mode, uses -O0 per default
+    RELEASE = 1, // Build without debug information and with -O2 per default
+    TEST = 2     // Build with test main function and always emit assertions
+}
+
+public type OutputContainer enum {
+    EXECUTABLE = 0,     // On Linux and macOS no extension, on Windows .exe files
+    OBJECT_FILE = 1,    // On Linux and macOS .o files and on Windows .obj files
+    STATIC_LIBRARY = 2, // On Linux and macOS .a files and on Windows .lib files
+    SHARED_LIBRARY = 3  // On Linux .so, on macOS .dylib and on Windows .dll files
+}
+
+public type Backend enum {
+    LLVM = 0, // Standard LLVM CodeGen backend (default)
+    TPDE = 1  // Experimental TPDE backend - fast, -O0-quality codegen
+}
+
+public type RelocModel enum {
+    DEFAULT = 0, // PIE, or PIC for shared libraries. Resolved to one of the two by the option resolver
+    STATIC = 1,  // Absolute addresses, the output must be loaded at a fixed address
+    PIC = 2,     // Position independent code, e.g. for shared libraries
+    PIE = 3      // Position independent code, that is only linked into an executable
+}
+
+public type CodeModel enum {
+    DEFAULT = 0, // Let LLVM pick the code model of the target (small in most cases)
+    TINY = 1,    // Code and data within 1 MiB (AArch64 ELF only)
+    SMALL = 2,   // Code and data within 2 GiB (4 GiB on AArch64)
+    KERNEL = 3,  // Like small, but in the top 2 GiB of the address space (x86_64 only)
+    MEDIUM = 4,  // Code within 2 GiB, data anywhere (x86_64 only)
+    LARGE = 5    // Code and data anywhere
+}
+
+/**
+ * Parse the value of the --build-mode flag. The comparison ignores the case, like legacy lowercases the input first.
+ *
+ * @param input Value of the flag
+ * @param value Parsed value, if the input is valid
+ * @return Whether the input is valid
+ */
+// legacy: driver.spice:898-903
+public f<bool> parseBuildMode(const String& input, BuildMode& value) {
+    const String name = toLower(input);
+    if name == "debug" { value = BuildMode::DEBUG; return true; }
+    if name == "release" { value = BuildMode::RELEASE; return true; }
+    if name == "test" { value = BuildMode::TEST; return true; }
+    return false;
+}
+
+/**
+ * Parse the value of the --output-container flag
+ */
+// legacy: driver.spice:716-725
+public f<bool> parseOutputContainer(const String& input, OutputContainer& value) {
+    const String name = toLower(input);
+    if name == "exec" { value = OutputContainer::EXECUTABLE; return true; }
+    if name == "obj" { value = OutputContainer::OBJECT_FILE; return true; }
+    if name == "lib" { value = OutputContainer::STATIC_LIBRARY; return true; }
+    if name == "dylib" { value = OutputContainer::SHARED_LIBRARY; return true; }
+    return false;
+}
+
+/**
+ * Parse the value of the --backend flag
+ */
+// legacy: driver.spice:1050-1065
+public f<bool> parseBackend(const String& input, Backend& value) {
+    const String name = toLower(input);
+    if name == "llvm" { value = Backend::LLVM; return true; }
+    if name == "tpde" { value = Backend::TPDE; return true; }
+    return false;
+}
+
+/**
+ * Parse the value of the --relocation-model flag
+ */
+// legacy: driver.spice:975-989
+public f<bool> parseRelocModel(const String& input, RelocModel& value) {
+    const String name = toLower(input);
+    if name == "default" { value = RelocModel::DEFAULT; return true; }
+    if name == "static" { value = RelocModel::STATIC; return true; }
+    if name == "pic" { value = RelocModel::PIC; return true; }
+    if name == "pie" { value = RelocModel::PIE; return true; }
+    return false;
+}
+
+/**
+ * Parse the value of the --code-model flag
+ */
+// legacy: driver.spice:994-1009
+public f<bool> parseCodeModel(const String& input, CodeModel& value) {
+    const String name = toLower(input);
+    if name == "default" { value = CodeModel::DEFAULT; return true; }
+    if name == "tiny" { value = CodeModel::TINY; return true; }
+    if name == "small" { value = CodeModel::SMALL; return true; }
+    if name == "kernel" { value = CodeModel::KERNEL; return true; }
+    if name == "medium" { value = CodeModel::MEDIUM; return true; }
+    if name == "large" { value = CodeModel::LARGE; return true; }
+    return false;
+}
+
+/**
+ * Parse the value of the --sanitizer flag
+ */
+// legacy: driver.spice:1085-1095
+public f<bool> parseSanitizer(const String& input, Sanitizer& value) {
+    const String name = toLower(input);
+    if name == "none" { value = Sanitizer::NONE; return true; }
+    if name == "address" { value = Sanitizer::ADDRESS; return true; }
+    if name == "thread" { value = Sanitizer::THREAD; return true; }
+    if name == "memory" { value = Sanitizer::MEMORY; return true; }
+    if name == "type" { value = Sanitizer::TYPE; return true; }
+    return false;
+}
+
+/**
+ * Parse the value of the --debug-info flag. Besides the names of the levels, 'true' means full and 'false' means none.
+ */
+// legacy: driver.spice:1097-1109
+public f<bool> parseDebugInfoLevel(const String& input, DebugInfoLevel& value) {
+    const String name = toLower(input);
+    if name == "none" || name == "false" { value = DebugInfoLevel::NONE; return true; }
+    if name == "line-only" { value = DebugInfoLevel::LINE_ONLY; return true; }
+    if name == "full" || name == "true" { value = DebugInfoLevel::FULL; return true; }
+    return false;
+}
+
+/**
+ * Get the name of the given code model, as it is passed to --code-model
+ *
+ * @param codeModel Code model
+ * @return Name of the code model
+ */
+// legacy: driver.spice:572-581
+public f<string> getCodeModelName(const CodeModel codeModel) {
+    switch codeModel {
+        case CodeModel::TINY: { return "tiny"; }
+        case CodeModel::SMALL: { return "small"; }
+        case CodeModel::KERNEL: { return "kernel"; }
+        case CodeModel::MEDIUM: { return "medium"; }
+        case CodeModel::LARGE: { return "large"; }
+        default: { return "default"; }
+    }
+}
+
+/**
+ * Which dumps are requested
+ */
+public type DumpSettings struct {
+    public bool dumpAST = false
+    public bool dumpSymbolTable = false
+    public bool dumpTypes = false
+    public bool dumpCacheStats = false
+    public bool dumpDependencyGraph = false
+    public bool dumpIR = false
+    public bool dumpAssembly = false
+    public bool dumpObjectFiles = false
+    public bool dumpToFiles = false
+    public bool abortAfterDump = false
+    public FilePath statsFile // Compile statistics are written to this JSON file, if set
+}
+
+public type InstrumentationSettings struct {
+    public DebugInfoLevel debugInfoLevel = DebugInfoLevel::NONE
+    public bool codeCoverage = false
+    public Sanitizer sanitizer = Sanitizer::NONE
+}
+
+public const f<bool> InstrumentationSettings.emitsDebugInfo() {
+    return this.debugInfoLevel != DebugInfoLevel::NONE;
+}
+
+public const f<bool> InstrumentationSettings.emitsFullDebugInfo() {
+    return this.debugInfoLevel == DebugInfoLevel::FULL;
+}
+
+/**
+ * The compiler options, as the cli parser fills them in and as the option resolver completes them. The target triple is kept
+ * as a string: all predicates on it are string logic (see `triple`), and only the normalization needs LLVM.
+ */
+public type ResolvedOptions struct {
+    public FilePath mainSourceFile // e.g. main.spice
+    public String targetTriple // In format: <arch><sub>-<vendor>-<sys>-<abi>. Empty until the resolver derives it
+    public String targetArch // TARGET_UNKNOWN per default
+    public String targetVendor // TARGET_UNKNOWN per default
+    public String targetOs // TARGET_UNKNOWN per default
+    public bool isNativeTarget = true
+    public bool useNativeFeatures = false
+    public String cpuFeatures // Comma-separated list of CPU features to enable (+) or disable (-), e.g. "+avx2,-sse4.1"
+    public bool execute = false
+    public FilePath outputDir // Where the object files go. "./" per default
+    public FilePath outputPath // Where the output binary goes
+    public BuildMode buildMode = BuildMode::DEBUG
+    public OutputContainer outputContainer = OutputContainer::EXECUTABLE
+    public unsigned int compileJobCount = 0u // 0 for auto
+    public String llvmArgs
+    public bool printDebugOutput = false
+    public bool quiet = false
+    public DumpSettings dump
+    public bool namesForIRValues = false
+    public bool useLifetimeMarkers = false
+    public bool useTBAAMetadata = false
+    public OptLevel optLevel = OptLevel::O0
+    public bool useLTO = false
+    public Backend backend = Backend::LLVM
+    public bool noEntryFct = false
+    public bool generateTestMain = false
+    public bool staticLinking = false
+    public InstrumentationSettings instrumentation
+    public bool disableVerifier = false
+    public bool testMode = false
+    public bool comparableOutput = false
+    public Map<String, String> buildVars
+    public bool lintOnly = false
+    public bool keepFramePointers = false
+    public bool noRedZone = false
+    public RelocModel relocModel = RelocModel::DEFAULT
+    public CodeModel codeModel = CodeModel::DEFAULT
+    public bool stripSymbols = false
+    public bool freestanding = false // No hosted libc, crt0 or OS. Implied by a target triple without OS
+    public bool targetHasOs = true // False for targets like x86_64-unknown-none
+    public FilePath linkerScript // Passed to the linker with '-T', if set
+}
+
+// legacy: driver.spice:196-201. The compiler does not apply field defaults that call a constructor, so they are set here
+public p ResolvedOptions.ctor() {
+    this.targetArch = String(TARGET_UNKNOWN);
+    this.targetVendor = String(TARGET_UNKNOWN);
+    this.targetOs = String(TARGET_UNKNOWN);
+    this.outputDir = FilePath("./");
+}
+
+/**
+ * Set a build variable. An already existing value of the build variable is overwritten.
+ */
+// legacy: driver.spice:209-211
+public p ResolvedOptions.setBuildVar(const String& key, const String& value) {
+    this.buildVars.upsert(key, value);
+}
+
+/**
+ * Whether a panic or failed assertion prints the stack trace of the failing call. Cross-compiling, comparable output and
+ * freestanding builds leave it out.
+ */
+// legacy: driver.spice:220-222
+public const f<bool> ResolvedOptions.printsStackTraceOnAbort() {
+    return this.isNativeTarget && !this.comparableOutput && !this.freestanding;
+}
+
+/**
+ * Whether the code is generated position independent. Only meaningful after the option resolver ran.
+ */
+// legacy: driver.spice:230-232
+public const f<bool> ResolvedOptions.isPositionIndependent() {
+    return this.relocModel == RelocModel::PIC || this.relocModel == RelocModel::PIE;
+}
+
+/**
+ * What the command line says. The "set explicitly" flags of legacy are optionals: an empty optional means that the flag was not
+ * given, so the resolver may pick the default.
+ */
+public type RawOptions struct {
+    public ResolvedOptions options
+    public Optional<OptLevel> optLevel
+    public Optional<DebugInfoLevel> debugInfoLevel
+    public bool shouldCompile = false
+    public bool shouldExecute = false
+    public bool shouldInstall = false
+    public bool shouldUninstall = false
+    public bool shouldFormat = false
+    public bool dryRun = false // Do not touch the file system
+}

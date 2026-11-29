@@ -1,0 +1,462 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/optional";
+import "std/io/filepath";
+
+// Own imports
+import "@/diag/codes";
+import "@/driver/options/host-queries";
+import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
+import "@/driver/options/triple";
+
+// Tests of the option resolver. They port the tests of Driver (src/driver.spice:1174-1763) that do not need the argument parser, with
+// expectations read from the legacy code (the legacy binary was not run for them):
+// the cli tests of the next work package pass the same arguments through the parser. The fake answers the questions that legacy
+// asks LLVM: it normalizes the short triple 'x86_64-linux-gnu' to 'x86_64-pc-linux-gnu' and leaves every other triple as it is.
+
+type FakeEnvironment struct : ITargetQueries, IHostEnvironment {
+    bool tpdeAvailable = false
+}
+
+f<String> FakeEnvironment.getDefaultTriple() {
+    return String("x86_64-pc-linux-gnu");
+}
+
+f<String> FakeEnvironment.normalizeTriple(const String& triple) {
+    if triple == "x86_64-linux-gnu" {
+        return String("x86_64-pc-linux-gnu");
+    }
+    return triple;
+}
+
+f<bool> FakeEnvironment.isTpdeAvailable() {
+    return this.tpdeAvailable;
+}
+
+f<long> FakeEnvironment.getCurrentMillis() {
+    return 1234l;
+}
+
+f<String> FakeEnvironment.getTempDir() {
+    return String("/tmp");
+}
+
+f<bool> FakeEnvironment.isDirectory(const String& path) {
+    return path == "/existing-dir";
+}
+
+f<FilePath> FakeEnvironment.makeRelative(const FilePath& path) {
+    return path;
+}
+
+f<FilePath> FakeEnvironment.getSpiceBinDir() {
+    return FilePath("/usr/local/bin");
+}
+
+/**
+ * A command line like `build main-file.spice` in a dry run
+ */
+f<RawOptions> buildRaw() {
+    RawOptions raw;
+    raw.options.mainSourceFile = FilePath("main-file.spice");
+    raw.shouldCompile = true;
+    raw.dryRun = true;
+    return raw;
+}
+
+/**
+ * Resolve the given raw options with the fake environment
+ */
+f<bool> resolveRaw(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan, OptionFailure& failure) {
+    FakeEnvironment environment;
+    ITargetQueries* target = &environment;
+    IHostEnvironment* host = &environment;
+    OptionResolver resolver = OptionResolver(target, host);
+    const bool valid = resolver.resolve(raw, options, plan);
+    failure = resolver.failure;
+    return valid;
+}
+
+/**
+ * Resolve a build with the given target triple
+ */
+f<bool> resolveTriple(const string triple, ResolvedOptions& options, OptionFailure& failure) {
+    RawOptions raw = buildRaw();
+    raw.options.targetTriple = String(triple);
+    ResolvePlan plan;
+    return resolveRaw(raw, options, plan, failure);
+}
+
+#[test]
+f<bool> testResolveDefaults() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    assert resolveRaw(buildRaw(), options, plan, failure);
+    assert options.optLevel == OptLevel::O0;
+    assert options.buildMode == BuildMode::DEBUG;
+    assert options.backend == Backend::LLVM;
+    assert options.relocModel == RelocModel::PIE;
+    assert options.codeModel == CodeModel::DEFAULT;
+    assert options.outputDir.toGenericString() == "./";
+    assert options.outputPath.toGenericString() == "./main-file";
+    assert options.targetTriple == "x86_64-pc-linux-gnu";
+    assert options.targetArch == "x86_64";
+    assert options.targetOs == "linux";
+    assert options.isNativeTarget;
+    assert options.printsStackTraceOnAbort();
+    assert !plan.applyLlvmArgs;
+    assert plan.directoriesToCreate.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testResolveDefaultOptLevel() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    raw.options.buildMode = BuildMode::RELEASE;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.optLevel == OptLevel::O2; // Release defaults to O2
+
+    raw.optLevel = Optional<OptLevel>(OptLevel::O0);
+    raw.options.optLevel = OptLevel::O0;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.optLevel == OptLevel::O0; // An explicit -O0 stays
+
+    raw.optLevel = Optional<OptLevel>(OptLevel::O3);
+    raw.options.optLevel = OptLevel::O3;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.optLevel == OptLevel::O3;
+    return true;
+}
+
+#[test]
+f<bool> testResolveBuildVars() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    raw.options.setBuildVar(String("spice.is_debug"), String("maybe")); // Inferred build vars overwrite the ones of the user
+    raw.options.setBuildVar(String("a"), String("b"));
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.buildVars.get(String("spice.is_debug")) == "true";
+    assert options.buildVars.get(String("spice.is_release")) == "false";
+    assert options.buildVars.get(String("spice.is_test")) == "false";
+    assert options.buildVars.get(String("spice.link_static")) == "false";
+    assert options.buildVars.get(String("spice.is_native_target")) == "true";
+    assert options.buildVars.get(String("spice.target_triple")) == "x86_64-pc-linux-gnu";
+    assert options.buildVars.get(String("spice.backend")) == "llvm";
+    assert options.buildVars.get(String("spice.is_freestanding")) == "false";
+    assert options.buildVars.get(String("a")) == "b";
+
+    assert resolveTriple("aarch64-unknown-linux-gnu", options, failure);
+    assert options.targetArch == "aarch64";
+    assert options.targetOs == "linux";
+    assert !options.isNativeTarget;
+    assert !options.printsStackTraceOnAbort();
+    assert options.buildVars.get(String("spice.target_triple")) == "aarch64-unknown-linux-gnu";
+    return true;
+}
+
+#[test]
+f<bool> testResolveTargetFromParts() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    raw.options.targetArch = String("aarch64");
+    raw.options.targetVendor = String("apple");
+    raw.options.targetOs = String("darwin");
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.targetTriple == "aarch64-apple-darwin";
+    assert !options.isNativeTarget;
+
+    // In comparable-output mode, an explicit target is never native, not even the host triple
+    RawOptions test = buildRaw();
+    test.options.targetTriple = String("x86_64-pc-linux-gnu");
+    test.options.comparableOutput = true;
+    assert resolveRaw(test, options, plan, failure);
+    assert !options.isNativeTarget;
+    return true;
+}
+
+#[test]
+f<bool> testResolveInstrumentation() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    raw.options.instrumentation.sanitizer = Sanitizer::TYPE;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.useTBAAMetadata && !options.useLifetimeMarkers;
+
+    raw.options.instrumentation.sanitizer = Sanitizer::MEMORY;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.useLifetimeMarkers;
+
+    // Coverage raises the debug info to line tables, but never overrides an explicit choice
+    RawOptions coverage = buildRaw();
+    coverage.options.instrumentation.codeCoverage = true;
+    assert resolveRaw(coverage, options, plan, failure);
+    assert options.instrumentation.debugInfoLevel == DebugInfoLevel::LINE_ONLY;
+    coverage.debugInfoLevel = Optional<DebugInfoLevel>(DebugInfoLevel::NONE);
+    assert !resolveRaw(coverage, options, plan, failure);
+    assert failure.code == CliErrorType::INCOMPATIBLE_OPTIONS;
+    assert failure.message == "Code coverage instrumentation requires debug line info";
+    coverage.debugInfoLevel = Optional<DebugInfoLevel>(DebugInfoLevel::FULL);
+    coverage.options.instrumentation.debugInfoLevel = DebugInfoLevel::FULL;
+    assert resolveRaw(coverage, options, plan, failure);
+    assert options.instrumentation.emitsFullDebugInfo();
+    coverage.options.useLTO = true;
+    assert !resolveRaw(coverage, options, plan, failure);
+    assert failure.message == "Code coverage instrumentation is not supported in combination with LTO";
+    return true;
+}
+
+#[test]
+f<bool> testResolveRelocAndCodeModels() {
+    ResolvedOptions options;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    ResolvePlan plan;
+
+    // Defaults and explicit models
+    raw.options.codeModel = CodeModel::KERNEL;
+    raw.options.relocModel = RelocModel::STATIC;
+    assert resolveRaw(raw, options, plan, failure);
+    raw.options.relocModel = RelocModel::DEFAULT;
+    assert !resolveRaw(raw, options, plan, failure); // Kernel code model with the default PIE
+    assert failure.message == "The code model kernel requires the relocation model static";
+
+    raw.options.codeModel = CodeModel::TINY;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.code == CliErrorType::FEATURE_NOT_SUPPORTED_FOR_TARGET;
+    assert failure.message == "The code model tiny is not supported for x86_64-pc-linux-gnu";
+
+    raw.options.codeModel = CodeModel::MEDIUM;
+    raw.options.relocModel = RelocModel::PIC;
+    assert resolveRaw(raw, options, plan, failure);
+
+    // AArch64
+    RawOptions aarch64 = buildRaw();
+    aarch64.options.targetTriple = String("aarch64-unknown-linux-gnu");
+    aarch64.options.codeModel = CodeModel::TINY;
+    assert resolveRaw(aarch64, options, plan, failure);
+    aarch64.options.codeModel = CodeModel::LARGE;
+    assert !resolveRaw(aarch64, options, plan, failure);
+    assert failure.message == "The code model large requires the relocation model static on AArch64";
+    aarch64.options.relocModel = RelocModel::STATIC;
+    assert resolveRaw(aarch64, options, plan, failure);
+
+    // Darwin and Windows are always position independent
+    RawOptions darwin = buildRaw();
+    darwin.options.targetTriple = String("arm64-apple-darwin");
+    darwin.options.codeModel = CodeModel::LARGE;
+    assert resolveRaw(darwin, options, plan, failure);
+    darwin.options.relocModel = RelocModel::STATIC;
+    assert !resolveRaw(darwin, options, plan, failure);
+    assert failure.message == "The relocation model static is not supported for arm64-apple-darwin";
+    RawOptions windows = buildRaw();
+    windows.options.targetTriple = String("x86_64-w64-windows-gnu");
+    windows.options.codeModel = CodeModel::SMALL;
+    assert resolveRaw(windows, options, plan, failure);
+
+    // Shared libraries
+    RawOptions shared = buildRaw();
+    shared.options.outputContainer = OutputContainer::SHARED_LIBRARY;
+    assert resolveRaw(shared, options, plan, failure);
+    assert options.relocModel == RelocModel::PIC;
+    shared.options.relocModel = RelocModel::PIE;
+    assert !resolveRaw(shared, options, plan, failure);
+    assert failure.message == "Shared libraries require the relocation model pic";
+    shared.options.relocModel = RelocModel::DEFAULT;
+    shared.options.staticLinking = true;
+    assert !resolveRaw(shared, options, plan, failure);
+    assert failure.message == "Cannot link statically if compiling shared library";
+    return true;
+}
+
+#[test]
+f<bool> testResolveFreestanding() {
+    ResolvedOptions options;
+    OptionFailure failure;
+    const string[6] implied = ["x86_64-unknown-none", "x86_64-unknown-none-elf", "aarch64-none-elf", "thumbv7em-none-eabihf", "riscv32-unknown-none-elf", "wasm32-unknown-unknown"];
+    for unsigned int i = 0; i < len(implied); i++ {
+        assert resolveTriple(implied[i], options, failure);
+        assert options.freestanding && !options.targetHasOs;
+        assert options.relocModel == RelocModel::STATIC;
+        assert !options.printsStackTraceOnAbort();
+    }
+    const string[6] hosted = ["x86_64-unknown-linux-gnu", "x86_64-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-w64-windows-gnu", "arm64-apple-darwin", "wasm32-unknown-wasi"];
+    for unsigned int i = 0; i < len(hosted); i++ {
+        assert resolveTriple(hosted[i], options, failure);
+        assert !options.freestanding && options.targetHasOs;
+    }
+
+    // Explicit freestanding mode on a Linux target, and its conflicts
+    ResolvePlan plan;
+    RawOptions raw = buildRaw();
+    raw.options.freestanding = true;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.relocModel == RelocModel::STATIC;
+    assert options.buildVars.get(String("spice.is_freestanding")) == "true";
+    raw.options.instrumentation.sanitizer = Sanitizer::ADDRESS;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "Sanitizers are not supported in freestanding mode";
+    raw.options.instrumentation.sanitizer = Sanitizer::NONE;
+    raw.options.generateTestMain = true;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "Running tests is not supported in freestanding mode";
+    raw.options.generateTestMain = false;
+    raw.options.relocModel = RelocModel::PIE;
+    raw.options.outputContainer = OutputContainer::SHARED_LIBRARY;
+    assert !resolveRaw(raw, options, plan, failure);
+    return true;
+}
+
+#[test]
+f<bool> testResolveTpdeGuards() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+    RawOptions raw = buildRaw();
+    raw.options.backend = Backend::TPDE;
+    raw.options.buildMode = BuildMode::RELEASE;
+    assert resolveRaw(raw, options, plan, failure);
+    assert options.optLevel == OptLevel::O0; // TPDE does not optimize
+    assert options.buildVars.get(String("spice.backend")) == "tpde";
+    assert !plan.warnTpdeIgnoresOptLevel;
+    raw.options.optLevel = OptLevel::O2;
+    assert resolveRaw(raw, options, plan, failure);
+    assert plan.warnTpdeIgnoresOptLevel;
+
+    raw.options.useLTO = true;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "The TPDE backend does not support LTO";
+    raw.options.useLTO = false;
+    raw.options.noRedZone = true;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "The TPDE backend does not support --no-red-zone on x86_64";
+    raw.options.noRedZone = false;
+    raw.options.relocModel = RelocModel::STATIC;
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "The TPDE backend only supports the relocation models pic and pie";
+    raw.options.relocModel = RelocModel::DEFAULT;
+    raw.options.cpuFeatures = String("+avx2");
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "The TPDE backend does not support --cpu-features";
+    raw.options.cpuFeatures = String();
+    raw.options.targetTriple = String("arm64-apple-darwin");
+    assert !resolveRaw(raw, options, plan, failure);
+    assert failure.message == "The TPDE backend only supports ELF targets (Linux)";
+    return true;
+}
+
+#[test]
+f<bool> testResolveOutputPaths() {
+    ResolvedOptions options;
+    ResolvePlan plan;
+    OptionFailure failure;
+
+    RawOptions run = buildRaw();
+    run.shouldExecute = true;
+    assert resolveRaw(run, options, plan, failure);
+    assert options.execute;
+    assert options.outputDir.toGenericString() == "/tmp/spice/output/1234";
+    assert options.outputPath.toGenericString() == "/tmp/spice/output/1234/main-file";
+
+    RawOptions file = buildRaw();
+    file.options.outputPath = FilePath("out/prog");
+    assert resolveRaw(file, options, plan, failure);
+    assert options.outputDir.toGenericString() == "out";
+    assert options.outputPath.toGenericString() == "out/prog";
+
+    RawOptions directory = buildRaw();
+    directory.options.outputPath = FilePath("/existing-dir");
+    assert resolveRaw(directory, options, plan, failure);
+    assert options.outputDir.toGenericString() == "/existing-dir";
+    assert options.outputPath.toGenericString() == "/existing-dir/main-file";
+
+    RawOptions install = buildRaw();
+    install.shouldInstall = true;
+    assert resolveRaw(install, options, plan, failure);
+    assert String(options.outputPath.toGenericString()).startsWith("/usr/local/bin");
+
+    RawOptions uninstall = buildRaw();
+    uninstall.shouldCompile = false;
+    uninstall.shouldUninstall = true;
+    uninstall.dryRun = false;
+    assert resolveRaw(uninstall, options, plan, failure);
+    assert plan.uninstall;
+    assert plan.uninstallPath.toGenericString() == "/usr/local/bin/main-file";
+    return true;
+}
+
+#[test]
+f<bool> testOutputFileExtensions() {
+    const string[4] linux = ["", "o", "a", "so"];
+    const string[4] windows = ["exe", "obj", "lib", "dll"];
+    const string[4] macos = ["", "o", "a", "dylib"];
+    const string[4] wasm = ["wasm", "o", "a", "so"];
+    for unsigned int i = 0; i < 4u; i++ {
+        const OutputContainer container = cast<OutputContainer>(i);
+        assert String(getOutputFileExtension(String("x86_64-pc-linux-gnu"), container)) == linux[i];
+        assert String(getOutputFileExtension(String("x86_64-pc-windows"), container)) == windows[i];
+        assert String(getOutputFileExtension(String("wasm32-unknown-unknown"), container)) == wasm[i];
+        const string[7] apple = ["arm64-apple-darwin", "arm64-apple-ios", "arm64-apple-tvos", "arm64-apple-watchos", "arm64-apple-visionos", "arm64-apple-driverkit", "arm64-apple-macos"];
+        for unsigned int j = 0; j < len(apple); j++ {
+            assert String(getOutputFileExtension(String(apple[j]), container)) == macos[i];
+        }
+    }
+    return true;
+}
+
+#[test]
+f<bool> testTriplePredicates() {
+    assert getTripleArchTypeName(String("arm64-apple-darwin")) == "aarch64";
+    assert getTripleArchTypeName(String("amd64-pc-windows")) == "x86_64";
+    assert getTripleOsTypeName(String("x86_64-apple-darwin25.6.0")) == "darwin";
+    assert getTripleOsTypeName(String("x86_64-unknown-none")) == "unknown";
+    assert getTripleOsTypeName(String("x86_64-pc-mingw32")) == "windows";
+    assert isTripleOsLinux(String("x86_64-pc-linux-gnu"));
+    assert isTripleOsDarwin(String("arm64-apple-ios"));
+    assert isTripleMachO(String("arm64-apple-macos"));
+    assert isTripleOsWindows(String("x86_64-w64-windows-gnu"));
+    // A missing fragment is empty, where legacy reads out of range
+    assert getTripleOsName(String("wasm32-wasi")) == "";
+    assert getTripleVendorName(String("wasm32")) == "";
+    return true;
+}
+
+#[test]
+f<bool> testEnumValueParsers() {
+    BuildMode buildMode;
+    assert parseBuildMode(String("RELEASE"), buildMode) && buildMode == BuildMode::RELEASE;
+    assert !parseBuildMode(String("fast"), buildMode);
+    OutputContainer container;
+    assert parseOutputContainer(String("OBJ"), container) && container == OutputContainer::OBJECT_FILE;
+    assert parseOutputContainer(String("dylib"), container) && container == OutputContainer::SHARED_LIBRARY;
+    assert !parseOutputContainer(String("zip"), container);
+    Backend backend;
+    assert parseBackend(String("TPDE"), backend) && backend == Backend::TPDE;
+    assert !parseBackend(String("gcc"), backend);
+    RelocModel relocModel;
+    assert parseRelocModel(String("Pie"), relocModel) && relocModel == RelocModel::PIE;
+    CodeModel codeModel;
+    assert parseCodeModel(String("kernel"), codeModel) && codeModel == CodeModel::KERNEL;
+    assert String(getCodeModelName(CodeModel::KERNEL)) == "kernel";
+    assert !parseCodeModel(String("huge"), codeModel);
+    Sanitizer sanitizer;
+    assert parseSanitizer(String("Thread"), sanitizer) && sanitizer == Sanitizer::THREAD;
+    assert !parseSanitizer(String("leak"), sanitizer);
+    DebugInfoLevel level;
+    assert parseDebugInfoLevel(String("true"), level) && level == DebugInfoLevel::FULL;
+    assert parseDebugInfoLevel(String("false"), level) && level == DebugInfoLevel::NONE;
+    assert parseDebugInfoLevel(String("Line-Only"), level) && level == DebugInfoLevel::LINE_ONLY;
+    assert !parseDebugInfoLevel(String("some"), level);
+    return true;
+}
