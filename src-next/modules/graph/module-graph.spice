@@ -271,8 +271,10 @@ f<bool> ModuleGraph.findOsRequiringModuleRec(ModuleId id, Vector<bool>& visited,
 /**
  * @return Whether both modules are in the same strongly connected component, i.e. each reaches the other (a module is in its own component).
  * Computed once with Tarjan's algorithm and again only after an edge or a module was added. Legacy has no components: it asks
- * `dependsOn(dependant)` for every dependant that is not type-checked yet. For a dependant, that imports the module, "the module reaches the
- * dependant" is the same as "same component", which is the only query that the scheduler needs.
+ * `dependsOn(dependant)` for every dependant that is not type-checked yet. The two agree only for a dependant that has an import edge to the
+ * module: then "the module reaches the dependant" is the same as "same component". `addDependency` appends a dependant also if the import name
+ * existed already and no edge was added, so a dependant can lack the edge. The readiness check of the scheduler therefore keeps asking
+ * `dependsOn`, unless it first makes sure that each dependant has an edge (`imports`).
  */
 public f<bool> ModuleGraph.isInSameComponent(ModuleId a, ModuleId b) {
     this.ensureComponents();
