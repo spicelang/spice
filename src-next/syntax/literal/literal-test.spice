@@ -1,0 +1,145 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/diag/codes";
+import "@/syntax/literal/literal";
+
+// Tests of the literal decoders. The expectations come from the legacy parser (src/parser/parser.spice): the values and messages
+// of the failing cases were checked against the legacy binary. The error texts must stay byte for byte, because the parser reports them.
+
+f<IntLiteral> decodeI32(const string text, bool isNegative) {
+    return decodeInt(String(text), isNegative, 32u);
+}
+
+#[test]
+f<bool> testDecodeIntBases() {
+    assert decodeI32("123", false).value == 123l;
+    assert decodeI32("0d42", false).value == 42l;
+    assert decodeI32("0b101", false).value == 5l;
+    assert decodeI32("0o17", false).value == 15l;
+    assert decodeI32("0xFF", false).value == 255l;
+    assert decodeI32("0hff", false).value == 255l;
+    assert decodeI32("0XfF", false).value == 255l;
+    assert decodeI32("0123", false).value == 123l; // No implicit octal
+    assert !decodeI32("0xFF", false).error.failed;
+    return true;
+}
+
+#[test]
+f<bool> testDecodeIntLimits() {
+    assert decodeI32("2147483647", false).value == 2147483647l;
+    assert decodeI32("2147483648", true).value == -2147483648l;
+    assert decodeI32("2147483648", false).error.failed;
+    assert decodeI32("2147483649", true).error.failed;
+    assert decodeI32("4294967295u", false).value == 4294967295l; // The caller truncates
+    assert decodeI32("4294967296u", false).error.failed;
+    assert decodeI32("5u", true).error.failed;
+    assert !decodeI32("0u", true).error.failed;
+    assert decodeInt(String("32767"), false, 16u).value == 32767l;
+    assert decodeInt(String("32768"), false, 16u).error.failed;
+    assert decodeInt(String("32768"), true, 16u).value == -32768l;
+    assert decodeInt(String("65535u"), false, 16u).value == 65535l;
+    assert decodeInt(String("65536u"), false, 16u).error.failed;
+    return true;
+}
+
+#[test]
+f<bool> testDecodeLongLimits() {
+    assert decodeInt(String("9223372036854775807"), false, 64u).value == 9223372036854775807l;
+    assert decodeInt(String("9223372036854775808"), false, 64u).error.failed;
+    assert decodeInt(String("9223372036854775808"), true, 64u).value == -9223372036854775807l - 1l;
+    assert decodeInt(String("9223372036854775809"), true, 64u).error.failed;
+    assert decodeInt(String("18446744073709551615u"), false, 64u).value == -1l; // Wraps
+    assert decodeInt(String("18446744073709551616u"), false, 64u).error.failed;
+    assert decodeInt(String("1u"), true, 64u).value == -1l; // The suffix is ignored for negative values
+    return true;
+}
+
+#[test]
+f<bool> testDecodeIntErrors() {
+    const IntLiteral range = decodeI32("12345678901234567890", false);
+    assert range.error.failed;
+    assert range.error.code == ParserErrorType::NUMBER_OUT_OF_RANGE;
+    assert range.error.message == "The provided number is out of range";
+    const IntLiteral missing = decodeI32("0d", false);
+    assert missing.error.code == ParserErrorType::INVALID_INT_LITERAL;
+    assert missing.error.message == "Missing digits after the base prefix '0d'";
+    assert decodeI32("0xu", false).error.message == "Missing digits after the base prefix '0x'"; // The suffix is stripped first
+    assert decodeI32("0b", false).error.failed;
+    return true;
+}
+
+#[test]
+f<bool> testDecodeIntStopsAtInvalidDigit() {
+    assert decodeI32("12z", false).value == 12l; // Like strtoull. Only the enum item path can get here
+    assert decodeI32("0b1021", false).value == 2l;
+    assert decodeI32("Foo", false).value == 0l;
+    return true;
+}
+
+#[test]
+f<bool> testIsUnsignedLiteral() {
+    assert isUnsignedLiteral(String("1u"));
+    assert !isUnsignedLiteral(String("1"));
+    assert !isUnsignedLiteral(String("0xFF"));
+    return true;
+}
+
+#[test]
+f<bool> testDecodeCharSimple() {
+    assert decodeChar(String("a")).value == 'a';
+    assert decodeChar(String("\\n")).value == '\n';
+    assert decodeChar(String("\\'")).value == '\'';
+    assert decodeChar(String("\\\\")).value == '\\';
+    assert decodeChar(String("\\a")).value == cast<char>(7);
+    assert decodeChar(String("\\0")).value == '\0';
+    assert decodeChar(String("\\033")).value == cast<char>(27);
+    assert decodeChar(String("\\x1B")).value == cast<char>(27);
+    assert cast<int>(cast<byte>(decodeChar(String("\\377")).value)) == 255;
+    assert cast<int>(cast<byte>(decodeChar(String("\\xFF")).value)) == 255;
+    return true;
+}
+
+#[test]
+f<bool> testDecodeCharErrors() {
+    const CharLiteral multibyte = decodeChar(String("ä"));
+    assert multibyte.error.code == ParserErrorType::INVALID_CHAR_LITERAL;
+    assert multibyte.error.message == "Invalid char literal 'ä'";
+    assert decodeChar(String("\\nn")).error.message == "Invalid char literal '\\nn'"; // Trailing junk
+    assert decodeChar(String("\\400")).error.message == "Octal escape sequence '\\400' is out of range";
+    assert decodeChar(String("\\x4")).error.message == "Invalid escape sequence '\\x4', expected two hex digits after '\\x'";
+    assert decodeChar(String("\\q")).error.message == "Invalid escape sequence '\\q'";
+    assert decodeChar(String("\\q")).error.code == ParserErrorType::INVALID_CHAR_LITERAL;
+    return true;
+}
+
+#[test]
+f<bool> testDecodeStringEscapes() {
+    assert decodeString(String("")).value == "";
+    assert decodeString(String("Hello")).value == "Hello";
+    assert decodeString(String("a\\tb\\n")).value == "a\tb\n";
+    assert decodeString(String("\\\"quoted\\\"")).value == "\"quoted\"";
+    assert decodeString(String("ä")).value == "ä"; // UTF-8 is copied as is
+    assert decodeString(String("\\0412")).value == "!2"; // Octal ends after three digits
+    assert decodeString(String("\\x414")).value == "A4"; // Hex ends after two digits
+    const StringLiteral withNul = decodeString(String("a\\0b"));
+    assert !withNul.error.failed;
+    assert withNul.value.getLength() == 3l;
+    assert withNul.value[1l] == '\0';
+    return true;
+}
+
+#[test]
+f<bool> testDecodeStringErrors() {
+    const StringLiteral bad = decodeString(String("ok\\qmore"));
+    assert bad.error.failed;
+    assert bad.error.code == ParserErrorType::INVALID_STRING_LITERAL;
+    assert bad.error.message == "Invalid escape sequence '\\q'";
+    assert bad.value.isEmpty();
+    assert decodeString(String("\\u0041")).error.message == "Invalid escape sequence '\\u'"; // No unicode escapes
+    assert decodeString(String("\\é")).error.message == "Invalid escape sequence '\\é'"; // The whole code point
+    assert decodeString(String("\\\n")).error.message == "Line breaks must not be escaped";
+    assert decodeString(String("\\400")).error.message == "Octal escape sequence '\\400' is out of range";
+    assert decodeString(String("\\xG")).error.message == "Invalid escape sequence '\\x', expected two hex digits after '\\x'";
+    return true;
+}

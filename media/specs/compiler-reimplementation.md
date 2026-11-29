@@ -1314,6 +1314,16 @@ The results are recorded in this document. An idiom that stage0 does not support
   arguments); the generated cases differ in 400 of 3,000 trees from the legacy parser before the fix, so they do reach the fixed code.
 - The 24 ParserTests cases are **not in the ratchet yet**, for the reason of the LexerTests cases (WP 2.2). The exit gate of phase 2 puts them in. The parse throughput (1.3x) is measured in WP 2.5.
 
+**Results (WP 2.4).**
+
+- `syntax/literal/literal` has the decoders `decodeInt(text, isNegative, bitWidth)`, `decodeChar(text)` and `decodeString(text)`, plus `isUnsignedLiteral`. They are pure functions of the token text,
+  with no parser state: a malformed literal is returned as a `LiteralError` (`failed`, the `ParserErrorType` code and the text after the prefix, byte for byte like legacy). The order of checks,
+  the messages and the bail-outs are the ones of `parseNumeric`, `parseChar`, `parseString` and `parseEscapeSequence` (`parser/parser.spice:2720-2939`). `decodeInt` returns the sign-applied `long`; the caller narrows it with a truncating cast like legacy (`4294967295u` is the int -1).
+- `LiteralChecker` is a thin wrapper now: it decodes, reports the first error at the start of the token with `ParserState.fail`, and drops the value. Sema calls the same decoders with the text of a span (`ConstValue`, phase 4/5),
+  so the parser and sema cannot disagree. Strings may contain NUL bytes. Double literals are not decoded (`toDouble` of the text plus the sign is all legacy does; sema does it).
+- Enum item values are decoded by sema from `ENUM_ITEM.valueSpan` with bit width 32, no minus sign, and the `u` flag. The order of legacy (decode before `expect(INT_LIT)`) is kept in the parser.
+- 10 builtin tests in `literal-test` (bases, limits for 16/32/64 bit, the quirks above, escapes, every message). No ratchet change: the decoders have no suite of their own, the parser cases join the ratchet at the exit gate of phase 2.
+
 **Results (WP 1.1).** The spike programs are in `test/spikes/` (see its README). They ran against stage0 0.30.2, the
 timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 

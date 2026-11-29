@@ -35,6 +35,8 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/lexer-test";
 import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
+import "@/syntax/literal/literal";
+import "@/syntax/literal/literal-test";
 import "@/syntax/parser/attr-parser";
 import "@/syntax/parser/decl-parser";
 import "@/syntax/parser/expr-parser";
