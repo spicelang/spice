@@ -1,0 +1,24 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+/**
+ * The questions of the module layer to the file system, so that the resolution of imports can be tested with a fake one.
+ * The real implementation is in `driver/host`.
+ */
+public type IFileSystem interface {
+    /**
+     * @param path Path of a file or a directory
+     * @return Whether it exists
+     */
+    public f<bool> exists(const FilePath& path);
+
+    /**
+     * Resolve the path to an absolute path without symlinks, `.` and `..`, like `FilePath.canonical()`
+     *
+     * @param path Path
+     * @return The canonical path, or an empty path if it cannot be resolved (e.g. it does not exist)
+     */
+    public f<FilePath> canonical(const FilePath& path);
+}

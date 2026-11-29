@@ -1,0 +1,101 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/string-ext";
+
+// Own imports
+import "@/modules/fs/file-system";
+
+/**
+ * An in-memory file system for the tests of the module layer: absolute paths with '/', files, and symlinks to files or
+ * directories. A directory exists if a file is below it. Symlinks are resolved component by component, like the real ones.
+ */
+public type FakeFileSystem struct : IFileSystem {
+    Map<String, bool> entries // Every file and every directory above a file
+    Map<String, String> links // Path of a link to the path of its target
+}
+
+/**
+ * Add a file (and with it its directories)
+ *
+ * @param path Absolute path of the file
+ */
+public p FakeFileSystem.addFile(const string path) {
+    const Vector<String> components = split(String(path), '/');
+    String current;
+    foreach const String& component : components {
+        if component.isEmpty() {
+            continue;
+        }
+        current += "/" + component;
+        this.entries.upsert(current, true);
+    }
+}
+
+/**
+ * Add a symlink
+ *
+ * @param link Absolute path of the link
+ * @param target Absolute path of its target
+ */
+public p FakeFileSystem.addLink(const string link, const string target) {
+    this.links.upsert(String(link), String(target));
+}
+
+/**
+ * Resolve the symlinks, '.' and '..' of a path
+ *
+ * @param path Absolute path
+ * @param depth Number of links followed so far, to stop on cycles
+ * @return The resolved path, not checked for existence
+ */
+f<String> FakeFileSystem.resolve(const String& path, int depth) {
+    Vector<String> resolved;
+    const Vector<String> components = split(path, '/');
+    foreach const String& component : components {
+        if component.isEmpty() || component == "." {
+            continue;
+        }
+        if component == ".." {
+            if !resolved.isEmpty() {
+                resolved.popBack();
+            }
+            continue;
+        }
+        resolved.pushBack(component);
+        String current;
+        foreach const String& part : resolved {
+            current += "/" + part;
+        }
+        if this.links.contains(current) && depth < 16 {
+            // Replace everything up to here by the resolved target
+            const Vector<String> targetComponents = split(this.resolve(this.links.get(current), depth + 1), '/');
+            resolved.clear();
+            foreach const String& targetComponent : targetComponents {
+                if !targetComponent.isEmpty() {
+                    resolved.pushBack(targetComponent);
+                }
+            }
+        }
+    }
+    String joined;
+    foreach const String& part : resolved {
+        joined += "/" + part;
+    }
+    return joined;
+}
+
+public f<bool> FakeFileSystem.exists(const FilePath& path) {
+    return this.entries.contains(this.resolve(String(path.toGenericString()), 0));
+}
+
+public f<FilePath> FakeFileSystem.canonical(const FilePath& path) {
+    const String resolved = this.resolve(String(path.toGenericString()), 0);
+    if !this.entries.contains(resolved) {
+        return FilePath();
+    }
+    return FilePath(resolved);
+}
