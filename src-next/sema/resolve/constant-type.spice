@@ -1,0 +1,49 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/resolve/type-resolver";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr";
+
+/**
+ * @param store The syntax
+ * @param resolver Resolver of the module, it has the type store
+ * @param constant A `CONSTANT` node
+ * @return The type of the constant. Integer literals with an 'u' suffix are unsigned
+ */
+// legacy: typechecker/type-checker.spice:4945-4979 (visitConstant)
+public f<QualType> getConstantType(const AstStore& store, TypeResolver& resolver, NodeId constant) {
+    const ConstantNode& node = store.getConstant(constant);
+    TypeKind kind = TypeKind::DOUBLE;
+    switch node.primitiveValueType {
+        case PrimitiveValueType::TYPE_INT: { kind = TypeKind::INT; }
+        case PrimitiveValueType::TYPE_SHORT: { kind = TypeKind::SHORT; }
+        case PrimitiveValueType::TYPE_LONG: { kind = TypeKind::LONG; }
+        case PrimitiveValueType::TYPE_CHAR: { kind = TypeKind::CHAR; }
+        case PrimitiveValueType::TYPE_STRING: { kind = TypeKind::STRING; }
+        case PrimitiveValueType::TYPE_BOOL: { kind = TypeKind::BOOL; }
+    }
+    QualType constantType = resolver.getSimpleType(kind);
+    if node.isUnsigned {
+        constantType.quals.set(QUAL_UNSIGNED, true);
+        constantType.quals.set(QUAL_SIGNED, false);
+    }
+    return constantType;
+}
+
+/**
+ * @param store The syntax
+ * @param expr An expression node
+ * @return The `CONSTANT` node, if the expression is nothing but a constant, `noNodeId()` otherwise
+ */
+public f<NodeId> getConstantOfExpr(const AstStore& store, NodeId expr) {
+    if store.getKind(expr) != AstNodeKind::ATOMIC_EXPR {
+        return noNodeId();
+    }
+    return store.getAtomicExpr(expr).constant;
+}
