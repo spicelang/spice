@@ -1,0 +1,248 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Tests of the layout of types. The numbers are the ones of the LLVM data layout of x86-64 Linux, where `long` is 64 bits wide and `bool` is `i1` with the
+// alloc size 1. The legacy compiler has no builtin tests for them: the facts come from the reading of type.spice (toLLVMType) and are compared with the
+// `sizeof`, `alignof` and `offsetof` cases of the corpus in the later work packages.
+
+/**
+ * The scalars of x86-64
+ */
+type X8664Layout struct : ITargetLayout {}
+
+f<ScalarLayout> X8664Layout.getScalarLayout(TypeKind kind) {
+    switch kind {
+        case TypeKind::DOUBLE, TypeKind::LONG, TypeKind::PTR: { return ScalarLayout(8ul, 8ul); }
+        case TypeKind::INT: { return ScalarLayout(4ul, 4ul); }
+        case TypeKind::SHORT: { return ScalarLayout(2ul, 2ul); }
+        default: { return ScalarLayout(1ul, 1ul); }
+    }
+}
+
+/**
+ * The element lists of the structs and unions of a test, found by type id
+ */
+type TestShapes struct : IAggregateShapes {
+    Vector<TypeId> ids
+    Vector<Vector<QualType>> elements
+    Vector<bool> packed
+}
+
+p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked) {
+    this.ids.pushBack(id);
+    this.elements.pushBack(types);
+    this.packed.pushBack(isPacked);
+}
+
+f<unsigned long> TestShapes.indexOf(TypeId id) {
+    for unsigned long i = 0ul; i < this.ids.getSize(); i++ {
+        if this.ids.get(i) == id {
+            return i;
+        }
+    }
+    return this.ids.getSize();
+}
+
+f<Vector<QualType>> TestShapes.getStructElements(TypeId structType) {
+    return this.elements.get(this.indexOf(structType));
+}
+
+f<bool> TestShapes.isPacked(TypeId structType) {
+    return this.packed.get(this.indexOf(structType));
+}
+
+f<Vector<QualType>> TestShapes.getUnionFields(TypeId unionType) {
+    return this.elements.get(this.indexOf(unionType));
+}
+
+f<QualType> primitive(TypeStore& store, TypeKind kind) {
+    return makeSimpleQualType(store, kind);
+}
+
+f<TypeId> makeNominal(TypeStore& store, Interner& interner, TypeKind kind, string name, unsigned long typeId) {
+    Vector<QualType> none;
+    return store.getNominal(kind, interner.intern(name), typeId, none);
+}
+
+#[test]
+f<bool> testLayoutOfScalars() {
+    TypeStore store;
+    X8664Layout x86;
+    ITargetLayout* target = &x86;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    ScalarLayout layout;
+    assert getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::INT), layout) && layout.size == 4ul && layout.align == 4ul;
+    assert getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::LONG), layout) && layout.size == 8ul && layout.align == 8ul;
+    assert getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::SHORT), layout) && layout.size == 2ul && layout.align == 2ul;
+    assert getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::BOOL), layout) && layout.size == 1ul && layout.align == 1ul;
+    assert getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::CHAR), layout) && layout.size == 1ul;
+    // A string, a pointer and a reference are pointers
+    assert getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::STRING), layout) && layout.size == 8ul && layout.align == 8ul;
+    assert getTypeLayout(target, shapePtr, store, store.getPtr(store.getSimple(TypeKind::BOOL)), layout) && layout.size == 8ul;
+    assert getTypeLayout(target, shapePtr, store, store.getRef(store.getSimple(TypeKind::BOOL), false), layout) && layout.size == 8ul;
+    // An enum is an int
+    Interner interner;
+    assert getTypeLayout(target, shapePtr, store, makeNominal(store, interner, TypeKind::ENUM, "Color", 1ul), layout) && layout.size == 4ul && layout.align == 4ul;
+    // A dyn, a generic type and an unresolved type have no layout
+    assert !getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::DYN), layout);
+    assert !getTypeLayout(target, shapePtr, store, store.getNamed(TypeKind::GENERIC, interner.intern("T")), layout);
+    assert !getTypeLayout(target, shapePtr, store, store.getSimple(TypeKind::UNRESOLVED), layout);
+    return true;
+}
+
+#[test]
+f<bool> testLayoutOfArraysFunctionsAndInterfaces() {
+    Interner interner;
+    TypeStore store;
+    X8664Layout x86;
+    ITargetLayout* target = &x86;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    ScalarLayout layout;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    assert getTypeLayout(target, shapePtr, store, store.getArray(intId, 3ul), layout) && layout.size == 12ul && layout.align == 4ul;
+    assert getTypeLayout(target, shapePtr, store, store.getArray(store.getArray(intId, 2ul), 3ul), layout) && layout.size == 24ul && layout.align == 4ul;
+    // An array of an unknown size is a pointer
+    assert getTypeLayout(target, shapePtr, store, store.getArray(intId, ARRAY_SIZE_UNKNOWN), layout) && layout.size == 8ul && layout.align == 8ul;
+    // A function is `{ ptr, ptr, i64 }`, an interface is `{ ptr }`
+    Vector<QualType> signature;
+    signature.pushBack(primitive(store, TypeKind::INT));
+    assert getTypeLayout(target, shapePtr, store, store.getFunction(TypeKind::FUNCTION, signature, false), layout) && layout.size == 24ul && layout.align == 8ul;
+    assert getTypeLayout(target, shapePtr, store, makeNominal(store, interner, TypeKind::INTERFACE, "Shape", 2ul), layout) && layout.size == 8ul && layout.align == 8ul;
+    return true;
+}
+
+#[test]
+f<bool> testLayoutOfStructs() {
+    Interner interner;
+    TypeStore store;
+    X8664Layout x86;
+    ITargetLayout* target = &x86;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    ScalarLayout layout;
+    AggregateLayout aggregate;
+    // { int, long, bool } is padded between the int and the long, and at the end
+    const TypeId padded = makeNominal(store, interner, TypeKind::STRUCT, "Padded", 1ul);
+    Vector<QualType> elements;
+    elements.pushBack(primitive(store, TypeKind::INT));
+    elements.pushBack(primitive(store, TypeKind::LONG));
+    elements.pushBack(primitive(store, TypeKind::BOOL));
+    shapes.add(padded, elements, false);
+    assert getAggregateLayout(target, shapePtr, store, padded, aggregate);
+    assert aggregate.offsets.get(0ul) == 0ul && aggregate.offsets.get(1ul) == 8ul && aggregate.offsets.get(2ul) == 16ul;
+    assert aggregate.size == 24ul && aggregate.align == 8ul;
+    // The same fields, but packed
+    const TypeId packedStruct = makeNominal(store, interner, TypeKind::STRUCT, "Packed", 2ul);
+    shapes.add(packedStruct, elements, true);
+    assert getAggregateLayout(target, shapePtr, store, packedStruct, aggregate);
+    assert aggregate.offsets.get(1ul) == 4ul && aggregate.offsets.get(2ul) == 12ul && aggregate.size == 13ul && aggregate.align == 1ul;
+    // The synthesized vtable pointer is the first element
+    const TypeId withVtable = makeNominal(store, interner, TypeKind::STRUCT, "WithVtable", 3ul);
+    Vector<QualType> vtableElements;
+    vtableElements.pushBack(QualType(store.getPtr(store.getSimple(TypeKind::BYTE)), getDefaultQualifiers(TypeKind::PTR)));
+    vtableElements.pushBack(primitive(store, TypeKind::INT));
+    shapes.add(withVtable, vtableElements, false);
+    assert getAggregateLayout(target, shapePtr, store, withVtable, aggregate);
+    assert aggregate.offsets.get(1ul) == 8ul && aggregate.size == 16ul;
+    // An empty struct has the size 0
+    const TypeId empty = makeNominal(store, interner, TypeKind::STRUCT, "Empty", 4ul);
+    Vector<QualType> noElements;
+    shapes.add(empty, noElements, false);
+    assert getTypeLayout(target, shapePtr, store, empty, layout) && layout.size == 0ul && layout.align == 1ul;
+    // A struct with a dyn field has no layout
+    const TypeId broken = makeNominal(store, interner, TypeKind::STRUCT, "Broken", 5ul);
+    Vector<QualType> brokenElements;
+    brokenElements.pushBack(primitive(store, TypeKind::DYN));
+    shapes.add(broken, brokenElements, false);
+    assert !getTypeLayout(target, shapePtr, store, broken, layout);
+    return true;
+}
+
+#[test]
+f<bool> testLayoutOfUnions() {
+    Interner interner;
+    TypeStore store;
+    X8664Layout x86;
+    ITargetLayout* target = &x86;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    AggregateLayout aggregate;
+    // The tag, then the payload with the alignment of the most aligned field and the size of the biggest field
+    const TypeId wide = makeNominal(store, interner, TypeKind::UNION, "Wide", 1ul);
+    Vector<QualType> wideFields;
+    wideFields.pushBack(primitive(store, TypeKind::INT));
+    wideFields.pushBack(primitive(store, TypeKind::LONG));
+    wideFields.pushBack(primitive(store, TypeKind::BOOL));
+    shapes.add(wide, wideFields, false);
+    assert getAggregateLayout(target, shapePtr, store, wide, aggregate);
+    assert aggregate.offsets.get(0ul) == 0ul && aggregate.offsets.get(1ul) == 8ul && aggregate.size == 16ul && aggregate.align == 8ul;
+    // Small fields leave the payload next to the tag
+    const TypeId narrow = makeNominal(store, interner, TypeKind::UNION, "Narrow", 2ul);
+    Vector<QualType> narrowFields;
+    narrowFields.pushBack(primitive(store, TypeKind::BOOL));
+    narrowFields.pushBack(primitive(store, TypeKind::SHORT));
+    shapes.add(narrow, narrowFields, false);
+    assert getAggregateLayout(target, shapePtr, store, narrow, aggregate);
+    assert aggregate.offsets.get(1ul) == 4ul && aggregate.size == 8ul && aggregate.align == 4ul;
+    return true;
+}
+
+#[test]
+f<bool> testFieldOffsetFollowsTheIndexPath() {
+    Interner interner;
+    TypeStore store;
+    X8664Layout x86;
+    ITargetLayout* target = &x86;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    // struct Inner { char c; long d }, struct Outer { int a; Inner b; bool e }
+    const TypeId inner = makeNominal(store, interner, TypeKind::STRUCT, "Inner", 1ul);
+    Vector<QualType> innerFields;
+    innerFields.pushBack(primitive(store, TypeKind::CHAR));
+    innerFields.pushBack(primitive(store, TypeKind::LONG));
+    shapes.add(inner, innerFields, false);
+    const TypeId outer = makeNominal(store, interner, TypeKind::STRUCT, "Outer", 2ul);
+    Vector<QualType> outerFields;
+    outerFields.pushBack(primitive(store, TypeKind::INT));
+    outerFields.pushBack(QualType(inner, getDefaultQualifiers(TypeKind::STRUCT)));
+    outerFields.pushBack(primitive(store, TypeKind::BOOL));
+    shapes.add(outer, outerFields, false);
+    unsigned long offset = 99ul;
+    Vector<unsigned long> path;
+    path.pushBack(1ul);
+    assert getFieldOffset(target, shapePtr, store, outer, path, offset) && offset == 8ul;
+    path.pushBack(1ul);
+    assert getFieldOffset(target, shapePtr, store, outer, path, offset) && offset == 16ul;
+    Vector<unsigned long> last;
+    last.pushBack(2ul);
+    assert getFieldOffset(target, shapePtr, store, outer, last, offset) && offset == 24ul;
+    // An empty path is the offset 0, an index out of range and a path through a non-struct are invalid
+    Vector<unsigned long> empty;
+    assert getFieldOffset(target, shapePtr, store, outer, empty, offset) && offset == 0ul;
+    Vector<unsigned long> outOfRange;
+    outOfRange.pushBack(3ul);
+    assert !getFieldOffset(target, shapePtr, store, outer, outOfRange, offset);
+    Vector<unsigned long> throughInt;
+    throughInt.pushBack(0ul);
+    throughInt.pushBack(0ul);
+    assert !getFieldOffset(target, shapePtr, store, outer, throughInt, offset);
+    return true;
+}
+
+#[test]
+f<bool> testAlignTo() {
+    assert alignTo(0ul, 8ul) == 0ul && alignTo(1ul, 8ul) == 8ul && alignTo(8ul, 8ul) == 8ul && alignTo(9ul, 4ul) == 12ul && alignTo(5ul, 1ul) == 5ul;
+    return true;
+}

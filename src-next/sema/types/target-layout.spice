@@ -1,0 +1,277 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Size, alignment and field offsets of types, asked by sema for `sizeof`, `alignof` and `offsetof` (plan 4.4, 5.8 and 5.12). Legacy asks the LLVM data layout of
+// the lowered LLVM type (type.spice:770-806). Here sema needs no LLVM module: `ITargetLayout` gives the layout of the scalars of the target, and the layout of
+// the aggregates is computed here with the rules of the LLVM data layout, on the shapes that `toLLVMType` (type.spice:593-758) builds. `codegen/target`
+// implements `ITargetLayout` from the data layout string of the target, and `sema/model` implements `IAggregateShapes` from the struct and union instances.
+
+/**
+ * Size and alignment in bytes. The size is the alloc size: it includes the padding up to the alignment
+ */
+public type ScalarLayout struct {
+    public unsigned long size
+    public unsigned long align
+}
+
+public p ScalarLayout.ctor() {
+    this.size = 0ul;
+    this.align = 1ul;
+}
+
+public p ScalarLayout.ctor(unsigned long size, unsigned long align) {
+    this.size = size;
+    this.align = align;
+}
+
+/**
+ * The layout of the scalars of the target
+ */
+public type ITargetLayout interface {
+    /**
+     * @param kind DOUBLE, INT, SHORT, LONG, BYTE, CHAR, BOOL, or PTR for every pointer (also references, strings and arrays of an unknown size)
+     * @return Size and alignment of the scalar
+     */
+    f<ScalarLayout> getScalarLayout(TypeKind kind);
+}
+
+/**
+ * The element lists of the structs and unions, that the layout of an aggregate is made of. The lists are the ones of `toLLVMType` in legacy
+ */
+public type IAggregateShapes interface {
+    /**
+     * @param structType A struct type
+     * @return The elements in the order of the LLVM struct: the synthesized vtable pointer (if the struct has one), the implicit interface fields and the fields
+     */
+    f<Vector<QualType>> getStructElements(TypeId structType);
+
+    /**
+     * @param structType A struct type
+     * @return Whether the struct is `core.compiler.packed`
+     */
+    f<bool> isPacked(TypeId structType);
+
+    /**
+     * @param unionType A union type
+     * @return The types of the fields of the union
+     */
+    f<Vector<QualType>> getUnionFields(TypeId unionType);
+}
+
+/**
+ * The layout of a struct or union: its size and alignment and the offset of each element
+ */
+public type AggregateLayout struct {
+    public unsigned long size
+    public unsigned long align
+    public Vector<unsigned long> offsets
+}
+
+public p AggregateLayout.ctor() {
+    this.size = 0ul;
+    this.align = 1ul;
+}
+
+/**
+ * @return The offset rounded up to a multiple of the alignment
+ */
+public f<unsigned long> alignTo(unsigned long offset, unsigned long align) {
+    if align <= 1ul {
+        return offset;
+    }
+    return (offset + align - 1ul) / align * align;
+}
+
+/**
+ * Lay out the elements of a struct one after another. In a packed struct, every element has the alignment 1
+ *
+ * @param elements Layouts of the elements
+ * @param packed Whether the struct is packed
+ * @return The layout, with the offset of each element
+ */
+// legacy: LLVM data layout of an LLVM struct type, built in symboltablebuilder/type.spice:660-692 (toLLVMType, struct case)
+public f<AggregateLayout> layoutStruct(const Vector<ScalarLayout>& elements, bool packed) {
+    AggregateLayout layout;
+    unsigned long offset = 0ul;
+    for unsigned long i = 0ul; i < elements.getSize(); i++ {
+        const ScalarLayout& element = elements.get(i);
+        const unsigned long align = packed ? 1ul : element.align;
+        offset = alignTo(offset, align);
+        layout.offsets.pushBack(offset);
+        offset += element.size;
+        if align > layout.align {
+            layout.align = align;
+        }
+    }
+    layout.size = alignTo(offset, layout.align);
+    return layout;
+}
+
+/**
+ * Lay out a union. Legacy lowers it to `{ i32, [0 x MaxAlignType], [maxSize x i8] }`: the tag, then the payload, which is aligned like the field with the
+ * greatest alignment, and as big as the biggest field. The offsets of the result are the ones of the tag and the payload
+ *
+ * @param tag Layout of the tag
+ * @param fields Layouts of the fields
+ * @return The layout
+ */
+// legacy: symboltablebuilder/type.spice:694-739 (toLLVMType, union case)
+public f<AggregateLayout> layoutUnion(const ScalarLayout& tag, const Vector<ScalarLayout>& fields) {
+    unsigned long maxSize = 0ul;
+    unsigned long maxAlign = 1ul;
+    for unsigned long i = 0ul; i < fields.getSize(); i++ {
+        if fields.get(i).size > maxSize {
+            maxSize = fields.get(i).size;
+        }
+        // Only a strictly greater alignment replaces the type that sets the alignment
+        if fields.get(i).align > maxAlign {
+            maxAlign = fields.get(i).align;
+        }
+    }
+    AggregateLayout layout;
+    const unsigned long payloadOffset = alignTo(tag.size, maxAlign);
+    layout.offsets.pushBack(0ul);
+    layout.offsets.pushBack(payloadOffset);
+    layout.align = tag.align > maxAlign ? tag.align : maxAlign;
+    layout.size = alignTo(payloadOffset + maxSize, layout.align);
+    return layout;
+}
+
+/**
+ * @return The layout of an array of `count` elements
+ */
+public f<ScalarLayout> layoutArray(const ScalarLayout& element, unsigned long count) {
+    return ScalarLayout(element.size * count, element.align);
+}
+
+/**
+ * Compute the layout of a type
+ *
+ * @param target Layout of the scalars
+ * @param shapes Element lists of structs and unions
+ * @param store The type store
+ * @param id The type. It must not have generic parts
+ * @param out Receives the size and the alignment
+ * @return Whether the type has a layout. A dyn, generic, alias, invalid or unresolved type has none (legacy: "Cannot determine LLVM type")
+ */
+// legacy: symboltablebuilder/type.spice:593-758 (toLLVMType), 770-786 (getTypeAllocSize, getABITypeAlign)
+public f<bool> getTypeLayout(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId id, ScalarLayout& out) {
+    const TypeNode node = store.get(id);
+    switch node.kind {
+        case TypeKind::DOUBLE, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::INT: {
+            out = target.getScalarLayout(node.kind);
+            return true;
+        }
+        case TypeKind::ENUM: {
+            out = target.getScalarLayout(TypeKind::INT);
+            return true;
+        }
+        case TypeKind::PTR, TypeKind::REF, TypeKind::STRING: {
+            out = target.getScalarLayout(TypeKind::PTR);
+            return true;
+        }
+        case TypeKind::ARRAY: {
+            // An array of an unknown size is a pointer
+            if node.arraySize == ARRAY_SIZE_UNKNOWN {
+                out = target.getScalarLayout(TypeKind::PTR);
+                return true;
+            }
+            ScalarLayout element;
+            if !getTypeLayout(target, shapes, store, node.inner, element) {
+                return false;
+            }
+            out = layoutArray(element, node.arraySize);
+            return true;
+        }
+        case TypeKind::STRUCT, TypeKind::INTERFACE, TypeKind::UNION, TypeKind::FUNCTION, TypeKind::PROCEDURE: {
+            AggregateLayout layout;
+            if !getAggregateLayout(target, shapes, store, id, layout) {
+                return false;
+            }
+            out = ScalarLayout(layout.size, layout.align);
+            return true;
+        }
+        default: {
+            return false;
+        }
+    }
+}
+
+/**
+ * Compute the layout of a struct, interface, union, function or procedure. An interface is `{ ptr }` (the vtable) and a function is `{ ptr, ptr, i64 }`
+ * (the function pointer, the captures and the size of the captures)
+ *
+ * @return Whether the layout could be computed
+ */
+// legacy: symboltablebuilder/type.spice:660-754 (toLLVMType)
+public f<bool> getAggregateLayout(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId id, AggregateLayout& out) {
+    const TypeKind kind = store.get(id).kind;
+    const ScalarLayout pointer = target.getScalarLayout(TypeKind::PTR);
+    Vector<ScalarLayout> elements;
+    if kind == TypeKind::INTERFACE {
+        elements.pushBack(pointer);
+        out = layoutStruct(elements, false);
+        return true;
+    }
+    if kind == TypeKind::FUNCTION || kind == TypeKind::PROCEDURE {
+        elements.pushBack(pointer);
+        elements.pushBack(pointer);
+        elements.pushBack(target.getScalarLayout(TypeKind::LONG));
+        out = layoutStruct(elements, false);
+        return true;
+    }
+    if kind != TypeKind::STRUCT && kind != TypeKind::UNION {
+        return false;
+    }
+    const Vector<QualType> members = kind == TypeKind::STRUCT ? shapes.getStructElements(id) : shapes.getUnionFields(id);
+    for unsigned long i = 0ul; i < members.getSize(); i++ {
+        ScalarLayout element;
+        if !getTypeLayout(target, shapes, store, members.get(i).id, element) {
+            return false;
+        }
+        elements.pushBack(element);
+    }
+    if kind == TypeKind::UNION {
+        out = layoutUnion(target.getScalarLayout(TypeKind::INT), elements);
+    } else {
+        out = layoutStruct(elements, shapes.isPacked(id));
+    }
+    return true;
+}
+
+/**
+ * Compute the offset of a (nested) field of a struct: the offsets of the elements along the index path add up
+ *
+ * @param structType The struct
+ * @param indexPath Indices into the element lists of the structs on the way: the struct, then the struct of the field and so on
+ * @param out Receives the offset in bytes
+ * @return Whether the path is valid
+ */
+// legacy: symboltablebuilder/type.spice:796-806 (getFieldOffset)
+public f<bool> getFieldOffset(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId structType, const Vector<unsigned long>& indexPath, unsigned long& out) {
+    out = 0ul;
+    TypeId current = structType;
+    for unsigned long i = 0ul; i < indexPath.getSize(); i++ {
+        if store.get(current).kind != TypeKind::STRUCT {
+            return false;
+        }
+        AggregateLayout layout;
+        if !getAggregateLayout(target, shapes, store, current, layout) {
+            return false;
+        }
+        const unsigned long index = indexPath.get(i);
+        const Vector<QualType> members = shapes.getStructElements(current);
+        if index >= layout.offsets.getSize() || index >= members.getSize() {
+            return false;
+        }
+        out += layout.offsets.get(index);
+        current = members.get(index).id;
+    }
+    return true;
+}

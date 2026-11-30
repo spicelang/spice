@@ -1,0 +1,449 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// Tests of the relations between types. The legacy compiler has no builtin tests for them: the facts come from the reading of qual-type.spice, type-chain.spice,
+// type-matcher.spice and op-rule-manager.spice, and they are compared with the diagnostics of the corpus in the later work packages.
+
+/**
+ * The environment of the tests: the interfaces of every struct, the first fields of some structs and one generic parameter
+ */
+type TestEnv struct : IRelationsEnv {
+    Vector<QualType> interfaces
+    Vector<TypeId> fieldOwners
+    Vector<QualType> firstFields
+    Symbol paramName
+    GenericParam param
+    bool sameScope
+}
+
+p TestEnv.ctor() {
+    this.paramName = noSymbol();
+    this.sameScope = true;
+}
+
+f<Vector<QualType>> TestEnv.getInterfaceTypes(TypeId structType) {
+    return this.interfaces;
+}
+
+f<bool> TestEnv.getFirstFieldType(TypeId structType, QualType& out) {
+    for unsigned long i = 0ul; i < this.fieldOwners.getSize(); i++ {
+        if this.fieldOwners.get(i) == structType {
+            out = this.firstFields.get(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+f<bool> TestEnv.findGenericParam(Symbol name, bool genericOnly, GenericParam& out) {
+    if name != this.paramName {
+        return false;
+    }
+    out = this.param;
+    return true;
+}
+
+f<bool> TestEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
+    return this.sameScope;
+}
+
+f<QualType> simple(TypeStore& store, TypeKind kind) {
+    return makeSimpleQualType(store, kind);
+}
+
+f<QualType> makeStruct(TypeStore& store, Symbol name, unsigned long typeId, const Vector<QualType>& templateTypes) {
+    return QualType(store.getNominal(TypeKind::STRUCT, name, typeId, templateTypes), getDefaultQualifiers(TypeKind::STRUCT));
+}
+
+f<QualType> makeGeneric(TypeStore& store, Symbol name) {
+    return QualType(store.getNamed(TypeKind::GENERIC, name), getDefaultQualifiers(TypeKind::GENERIC));
+}
+
+// ─── matching ─────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testMatchesTypeIgnoresNestedQualifiersAndCaptures() {
+    Interner interner;
+    TypeStore store;
+    const QualType plainInt = simple(store, TypeKind::INT);
+    QualType constInt = plainInt;
+    constInt.quals.set(QUAL_CONST, true);
+    Vector<QualType> withPlain;
+    withPlain.pushBack(plainInt);
+    Vector<QualType> withConst;
+    withConst.pushBack(constInt);
+    const QualType boxPlain = makeStruct(store, interner.intern("Box"), 5ul, withPlain);
+    const QualType boxConst = makeStruct(store, interner.intern("Box"), 5ul, withConst);
+    // Two types in the store, because the store tells apart the qualifiers of the template types, but one type for the matching, like in legacy
+    assert boxPlain.id != boxConst.id;
+    assert matchesType(store, boxPlain.id, boxConst.id, false);
+    // Another custom type id or another list of template types is another type
+    assert !matchesType(store, boxPlain.id, makeStruct(store, interner.intern("Box"), 6ul, withPlain).id, false);
+    Vector<QualType> withLong;
+    withLong.pushBack(simple(store, TypeKind::LONG));
+    assert !matchesType(store, boxPlain.id, makeStruct(store, interner.intern("Box"), 5ul, withLong).id, false);
+    // The captures of a function do not count
+    Vector<QualType> signature;
+    signature.pushBack(plainInt);
+    signature.pushBack(plainInt);
+    const TypeId plain = store.getFunction(TypeKind::FUNCTION, signature, false);
+    const TypeId captures = store.getFunction(TypeKind::FUNCTION, signature, true);
+    assert plain != captures && matchesType(store, plain, captures, false);
+    return true;
+}
+
+#[test]
+f<bool> testMatchesTypeArraysAndWrappers() {
+    TypeStore store;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const TypeId arr3 = store.getArray(intId, 3ul);
+    const TypeId arr4 = store.getArray(intId, 4ul);
+    assert !matchesType(store, arr3, arr4, false) && matchesType(store, arr3, arr4, true);
+    // The array size is skipped on the way down only where both are arrays
+    assert matchesType(store, store.getPtr(arr3), store.getPtr(arr4), true);
+    assert !matchesType(store, store.getPtr(arr3), arr4, true);
+    // The chains have to be of the same depth
+    assert !matchesType(store, store.getPtr(intId), intId, false);
+    assert !matchesType(store, store.getPtr(intId), store.getRef(intId, false), false);
+    // A reference and an rvalue reference are two elements
+    assert !matchesType(store, store.getRef(intId, false), store.getRef(intId, true), false);
+    return true;
+}
+
+#[test]
+f<bool> testMatchesQualQualifiers() {
+    TypeStore store;
+    const QualType plainInt = simple(store, TypeKind::INT);
+    QualType constInt = plainInt;
+    constInt.quals.set(QUAL_CONST, true);
+    // The lhs const matches the rhs const and non-const with constify, a non-const lhs needs a non-const rhs
+    assert matchesQual(store, constInt, plainInt, false, false, true);
+    assert !matchesQual(store, constInt, plainInt, false, false, false);
+    assert !matchesQual(store, plainInt, constInt, false, false, true);
+    assert matchesQual(store, plainInt, constInt, false, true, true);
+    assert !matchesQual(store, plainInt, simple(store, TypeKind::LONG), false, true, true);
+    return true;
+}
+
+#[test]
+f<bool> testStringIsNotEquivalentToConstCharPointerInLegacy() {
+    TypeStore store;
+    const QualType str = simple(store, TypeKind::STRING);
+    QualType charPtr = QualType(store.getPtr(store.getSimple(TypeKind::CHAR)), Qualifiers(QUAL_CONST | QUAL_UNSIGNED));
+    // The special case of legacy needs `isConst`, which is false for a pointer. It never applies, and the kinds differ
+    assert !isConst(store, charPtr);
+    assert !matchesQual(store, str, charPtr, false, true, true);
+    assert !matchesQual(store, charPtr, str, false, true, true);
+    return true;
+}
+
+// ─── binding ──────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testCanBind() {
+    TypeStore store;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const QualType value = QualType(intId, Qualifiers(QUAL_SIGNED));
+    const QualType ref = QualType(store.getRef(intId, false), Qualifiers(QUAL_SIGNED));
+    const QualType constRef = QualType(store.getRef(intId, false), Qualifiers(QUAL_SIGNED | QUAL_CONST));
+    const QualType rvalueRef = QualType(store.getRef(intId, true), Qualifiers(QUAL_SIGNED));
+    // A temporary binds to a const reference and an rvalue reference, an lvalue does not bind to an rvalue reference
+    assert !canBind(store, ref, value, true);
+    assert canBind(store, ref, value, false);
+    assert canBind(store, constRef, value, true);
+    assert canBind(store, rvalueRef, value, true);
+    assert !canBind(store, rvalueRef, value, false);
+    // The result of `move()` has an rvalue reference type, and is an rvalue without being a temporary
+    assert isRValueArg(store, rvalueRef, false);
+    assert !isRValueArg(store, ref, true);
+    assert canBind(store, value, value, true);
+    return true;
+}
+
+// ─── structs and interfaces ───────────────────────────────────────────────────
+
+#[test]
+f<bool> testInterfaceImplementedByStruct() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    Vector<QualType> none;
+    const QualType shape = QualType(store.getNominal(TypeKind::INTERFACE, interner.intern("Shape"), 1ul, none), getDefaultQualifiers(TypeKind::INTERFACE));
+    const QualType other = QualType(store.getNominal(TypeKind::INTERFACE, interner.intern("Other"), 2ul, none), getDefaultQualifiers(TypeKind::INTERFACE));
+    const QualType circle = makeStruct(store, interner.intern("Circle"), 3ul, none);
+    assert !matchesInterfaceImplementedByStruct(store, envPtr, shape, circle);
+    env.interfaces.pushBack(shape);
+    env.interfaces.pushBack(other);
+    assert matchesInterfaceImplementedByStruct(store, envPtr, shape, circle);
+    assert matchesInterfaceImplementedByStruct(store, envPtr, other, circle);
+    assert !matchesInterfaceImplementedByStruct(store, envPtr, circle, circle);
+    // Only a pointer to an interface and a reference to an interface can be adjusted, and only the first interface sits at offset 0
+    const QualType shapePtr = QualType(store.getPtr(shape.id), Qualifiers(QUAL_UNSIGNED));
+    assert isConvertibleToImplementedInterface(store, envPtr, shapePtr, shape, circle);
+    assert isConvertibleToImplementedInterface(store, envPtr, QualType(store.getRef(shape.id, false), Qualifiers(QUAL_UNSIGNED)), shape, circle);
+    assert isConvertibleToImplementedInterface(store, envPtr, shape, shape, circle);
+    assert !isConvertibleToImplementedInterface(store, envPtr, shape, other, circle);
+    const QualType shapePtrPtr = QualType(store.getPtr(shapePtr.id), Qualifiers(QUAL_UNSIGNED));
+    assert !isConvertibleToImplementedInterface(store, envPtr, shapePtrPtr, other, circle);
+    return true;
+}
+
+#[test]
+f<bool> testComposedBaseOfStructFollowsTheFirstFields() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    Vector<QualType> none;
+    const QualType base = makeStruct(store, interner.intern("Base"), 1ul, none);
+    const QualType middle = makeStruct(store, interner.intern("Middle"), 2ul, none);
+    const QualType derived = makeStruct(store, interner.intern("Derived"), 3ul, none);
+    assert !matchesComposedBaseOfStruct(store, envPtr, base, derived);
+    QualType composedBase = base;
+    composedBase.quals.set(QUAL_COMPOSITION, true);
+    QualType composedMiddle = middle;
+    composedMiddle.quals.set(QUAL_COMPOSITION, true);
+    env.fieldOwners.pushBack(middle.id);
+    env.firstFields.pushBack(composedBase);
+    assert matchesComposedBaseOfStruct(store, envPtr, base, middle);
+    // A field that is no composition is no base
+    env.fieldOwners.pushBack(derived.id);
+    env.firstFields.pushBack(middle);
+    assert !matchesComposedBaseOfStruct(store, envPtr, base, derived);
+    env.firstFields[1ul] = composedMiddle;
+    assert matchesComposedBaseOfStruct(store, envPtr, middle, derived);
+    assert matchesComposedBaseOfStruct(store, envPtr, base, derived);
+    assert !matchesComposedBaseOfStruct(store, envPtr, derived, base);
+    return true;
+}
+
+// ─── conversions ──────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testCommonConversionBindsReferences() {
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const QualType value = QualType(intId, Qualifiers(QUAL_SIGNED));
+    const QualType ref = QualType(store.getRef(intId, false), Qualifiers(QUAL_SIGNED));
+    const QualType constRef = QualType(store.getRef(intId, false), Qualifiers(QUAL_SIGNED | QUAL_CONST));
+    ConversionError error;
+    assert getCommonConversion(store, envPtr, ref, value, false, true, false, error) == CommonConversion::BIND_REF && error == ConversionError::NONE;
+    // A temporary does not bind to a mutable reference when it declares a variable or is returned, but to a const reference
+    assert getCommonConversion(store, envPtr, ref, value, true, true, false, error) == CommonConversion::NONE && error == ConversionError::TEMP_TO_NON_CONST_REF;
+    assert getCommonConversion(store, envPtr, ref, value, true, false, false, error) == CommonConversion::BIND_REF && error == ConversionError::NONE;
+    assert getCommonConversion(store, envPtr, constRef, value, true, true, false, error) == CommonConversion::BIND_REF && error == ConversionError::NONE;
+    // A reference to a temporary must not be returned
+    assert getCommonConversion(store, envPtr, constRef, value, true, true, true, error) == CommonConversion::NONE && error == ConversionError::RETURN_OF_TEMPORARY_VALUE;
+    assert getConversionErrorMessage(ConversionError::TEMP_TO_NON_CONST_REF) == "Temporary values can only be bound to const reference variables/fields";
+    assert getConversionErrorMessage(ConversionError::RETURN_OF_TEMPORARY_VALUE) == "Cannot return reference to temporary value";
+    // The rule table decides for everything else
+    assert getCommonConversion(store, envPtr, value, simple(store, TypeKind::LONG), false, false, false, error) == CommonConversion::NONE && error == ConversionError::NONE;
+    return true;
+}
+
+#[test]
+f<bool> testCommonConversionOfPointers() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    ConversionError error;
+    Vector<QualType> none;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const TypeId charId = store.getSimple(TypeKind::CHAR);
+    // char* = string, if the qualifiers are equal
+    const Qualifiers constUnsigned = Qualifiers(QUAL_CONST | QUAL_UNSIGNED);
+    const QualType charPtr = QualType(store.getPtr(charId), constUnsigned);
+    assert getCommonConversion(store, envPtr, charPtr, QualType(store.getSimple(TypeKind::STRING), constUnsigned), false, false, false, error) == CommonConversion::STRING_TO_CHAR_PTR;
+    assert getCommonConversion(store, envPtr, charPtr, QualType(store.getSimple(TypeKind::STRING), Qualifiers(QUAL_UNSIGNED)), false, false, false, error) == CommonConversion::NONE;
+    // int* = int[3]
+    const QualType intPtr = QualType(store.getPtr(intId), Qualifiers(QUAL_SIGNED));
+    const QualType intArr = QualType(store.getArray(intId, 3ul), Qualifiers(QUAL_SIGNED));
+    assert getCommonConversion(store, envPtr, intPtr, intArr, false, false, false, error) == CommonConversion::ARRAY_TO_PTR;
+    assert getCommonConversion(store, envPtr, intPtr, QualType(store.getArray(store.getSimple(TypeKind::LONG), 3ul), Qualifiers(QUAL_SIGNED)), false, false, false, error) == CommonConversion::NONE;
+    // int* = heap int*
+    const QualType heapPtr = QualType(store.getPtr(intId), Qualifiers(QUAL_SIGNED | QUAL_HEAP));
+    assert getCommonConversion(store, envPtr, intPtr, heapPtr, false, false, false, error) == CommonConversion::HEAP_TO_PTR;
+    assert getCommonConversion(store, envPtr, heapPtr, intPtr, false, false, false, error) == CommonConversion::NONE;
+    // Interface* = Struct* and Interface& = Struct
+    const QualType shape = QualType(store.getNominal(TypeKind::INTERFACE, interner.intern("Shape"), 1ul, none), getDefaultQualifiers(TypeKind::INTERFACE));
+    const QualType circle = makeStruct(store, interner.intern("Circle"), 2ul, none);
+    env.interfaces.pushBack(shape);
+    const QualType shapePtr = QualType(store.getPtr(shape.id), Qualifiers(QUAL_UNSIGNED));
+    const QualType circlePtr = QualType(store.getPtr(circle.id), Qualifiers(QUAL_UNSIGNED));
+    const QualType shapeRef = QualType(store.getRef(shape.id, false), getDefaultQualifiers(TypeKind::INTERFACE));
+    assert getCommonConversion(store, envPtr, shapePtr, circlePtr, false, false, false, error) == CommonConversion::INTERFACE_UPCAST;
+    assert getCommonConversion(store, envPtr, shapeRef, circle, false, false, false, error) == CommonConversion::INTERFACE_UPCAST;
+    // The pointers have to be of the same depth
+    const QualType circlePtrPtr = QualType(store.getPtr(circlePtr.id), Qualifiers(QUAL_UNSIGNED));
+    assert getCommonConversion(store, envPtr, shapePtr, circlePtrPtr, false, false, false, error) == CommonConversion::NONE;
+    return true;
+}
+
+// ─── generic types ────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testUnifyInfersAndRemembersTheGenericType() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    const Symbol name = interner.intern("T");
+    env.paramName = name;
+    const QualType generic = makeGeneric(store, name);
+    env.param.qualType = generic;
+    const QualType intType = simple(store, TypeKind::INT);
+    TypeMapping mapping;
+    assert unify(store, envPtr, generic, intType, mapping, false, false);
+    assert mapping.contains(name) && mapping.get(name).id == intType.id;
+    // The known generic type has to match the next requested type
+    assert unify(store, envPtr, generic, intType, mapping, false, false);
+    assert !unify(store, envPtr, generic, simple(store, TypeKind::LONG), mapping, false, false);
+    assert mapping.names.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testUnifyChecksTheConstOfASharedValue() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    const Symbol name = interner.intern("T");
+    env.paramName = name;
+    const QualType generic = makeGeneric(store, name);
+    env.param.qualType = generic;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const QualType constInt = QualType(intId, Qualifiers(QUAL_SIGNED | QUAL_CONST));
+    // `int&` cannot take a const int, also if the qualifiers are not matched strictly
+    TypeMapping mapping;
+    const QualType intRef = QualType(store.getRef(intId, false), Qualifiers(QUAL_SIGNED));
+    assert !unify(store, envPtr, intRef, constInt, mapping, false, false);
+    assert unify(store, envPtr, QualType(store.getRef(intId, false), Qualifiers(QUAL_SIGNED | QUAL_CONST)), constInt, mapping, false, false);
+    // A generic `T&` is excluded: T can become `const int`
+    const QualType genericRef = QualType(store.getRef(generic.id, false), Qualifiers(0u));
+    assert unify(store, envPtr, genericRef, constInt, mapping, false, false);
+    assert mapping.get(name).id == intId;
+    return true;
+}
+
+#[test]
+f<bool> testUnifyTemplateTypesAndFunctions() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    const Symbol name = interner.intern("T");
+    env.paramName = name;
+    const QualType generic = makeGeneric(store, name);
+    env.param.qualType = generic;
+    const QualType intType = simple(store, TypeKind::INT);
+    Vector<QualType> genericArgs;
+    genericArgs.pushBack(generic);
+    Vector<QualType> intArgs;
+    intArgs.pushBack(intType);
+    const Symbol boxName = interner.intern("Box");
+    const QualType boxOfT = makeStruct(store, boxName, 7ul, genericArgs);
+    const QualType boxOfInt = makeStruct(store, boxName, 7ul, intArgs);
+    TypeMapping mapping;
+    assert unify(store, envPtr, boxOfT, boxOfInt, mapping, false, false);
+    assert mapping.get(name).id == intType.id;
+    // Another name, another scope or another number of template types do not match
+    TypeMapping other;
+    assert !unify(store, envPtr, boxOfT, makeStruct(store, interner.intern("Crate"), 7ul, intArgs), other, false, false);
+    env.sameScope = false;
+    assert !unify(store, envPtr, boxOfT, boxOfInt, other, false, false);
+    env.sameScope = true;
+    Vector<QualType> twoArgs = intArgs;
+    twoArgs.pushBack(intType);
+    assert !unify(store, envPtr, boxOfT, makeStruct(store, boxName, 8ul, twoArgs), other, false, false);
+    assert !unify(store, envPtr, boxOfT, simple(store, TypeKind::INT), other, false, false);
+    assert other.names.isEmpty();
+    // The parameter and return types of a procedure
+    const QualType none = simple(store, TypeKind::DYN);
+    Vector<QualType> candidateSig;
+    candidateSig.pushBack(none);
+    candidateSig.pushBack(generic);
+    Vector<QualType> requestedSig;
+    requestedSig.pushBack(none);
+    requestedSig.pushBack(intType);
+    TypeMapping fnMapping;
+    const QualType candidateFn = QualType(store.getFunction(TypeKind::PROCEDURE, candidateSig, false), getDefaultQualifiers(TypeKind::PROCEDURE));
+    const QualType requestedFn = QualType(store.getFunction(TypeKind::PROCEDURE, requestedSig, false), getDefaultQualifiers(TypeKind::PROCEDURE));
+    assert unify(store, envPtr, candidateFn, requestedFn, fnMapping, false, false);
+    assert fnMapping.get(name).id == intType.id;
+    return true;
+}
+
+#[test]
+f<bool> testTypeConditionsOfAGenericType() {
+    Interner interner;
+    TypeStore store;
+    const QualType intType = simple(store, TypeKind::INT);
+    const QualType longType = simple(store, TypeKind::LONG);
+    GenericParam param;
+    param.qualType = makeGeneric(store, interner.intern("T"));
+    QualType substitution;
+    // Without conditions, everything fulfills them
+    assert checkTypeConditionOf(store, param, longType, substitution, true, false) && substitution.id == longType.id;
+    param.typeConditions.pushBack(intType);
+    assert !checkTypeConditionOf(store, param, longType, substitution, true, false);
+    assert checkTypeConditionOf(store, param, intType, substitution, true, false) && substitution.id == intType.id;
+    // The reference of the requested type is unwrapped
+    const QualType intRef = QualType(store.getRef(intType.id, false), intType.quals);
+    assert checkTypeConditionOf(store, param, intRef, substitution, true, true);
+    // A dyn condition is fulfilled right away
+    param.typeConditions.pushBack(simple(store, TypeKind::DYN));
+    assert checkTypeConditionOf(store, param, longType, substitution, true, false);
+    return true;
+}
+
+#[test]
+f<bool> testSubstituteTypes() {
+    Interner interner;
+    TypeStore store;
+    const Symbol name = interner.intern("T");
+    const QualType generic = makeGeneric(store, name);
+    const QualType intType = simple(store, TypeKind::INT);
+    TypeMapping mapping;
+    mapping.upsert(name, intType);
+    mapping.upsert(name, intType);
+    assert mapping.names.getSize() == 1ul;
+    // The generic type itself, below a pointer
+    const QualType ptr = QualType(store.getPtr(generic.id), Qualifiers(QUAL_UNSIGNED));
+    const QualType intPtr = substituteType(store, ptr, mapping);
+    assert is(store, intPtr, TypeKind::PTR) && getBaseType(store, intPtr.id) == intType.id;
+    // The template types of a struct
+    Vector<QualType> genericArgs;
+    genericArgs.pushBack(generic);
+    const QualType boxOfT = makeStruct(store, interner.intern("Box"), 7ul, genericArgs);
+    const QualType boxOfInt = substituteType(store, boxOfT, mapping);
+    assert store.get(boxOfInt.id).templateTypes.getSize() == 1ul && store.get(boxOfInt.id).templateTypes.get(0ul).id == intType.id;
+    assert !hasAnyGenericParts(store, boxOfInt);
+    // The parameter types of a function, and a list
+    Vector<QualType> signature;
+    signature.pushBack(generic);
+    signature.pushBack(ptr);
+    const QualType fn = QualType(store.getFunction(TypeKind::FUNCTION, signature, false), getDefaultQualifiers(TypeKind::FUNCTION));
+    const QualType concreteFn = substituteType(store, fn, mapping);
+    assert store.get(concreteFn.id).paramTypes.get(0ul).id == intType.id && getBaseType(store, store.get(concreteFn.id).paramTypes.get(1ul).id) == intType.id;
+    Vector<QualType> list;
+    list.pushBack(generic);
+    list.pushBack(intType);
+    const Vector<QualType> substituted = substituteTypes(store, list, mapping);
+    assert substituted.get(0ul).id == intType.id && substituted.get(1ul).id == intType.id;
+    return true;
+}
