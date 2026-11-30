@@ -45,6 +45,7 @@ public p NameTables.ctor() {}
  * @return The names of the module
  */
 public f<ModuleNames&> NameTables.get(ModuleId module) {
+    assert isModuleId(module);
     while this.modules.size() <= cast<unsigned long>(module.index) {
         this.modules.push(ModuleNames());
     }
@@ -119,7 +120,8 @@ public f<bool> NameTables.peek(ModuleId module, Symbol name, NameEntry& out) {
 }
 
 /**
- * @return Whether imports exposed the name, and it is not in the registry. A caller asks it after a lookup that found nothing
+ * @return Whether imports exposed the name more than once and left an ambiguity record. A caller asks it after a lookup that found nothing.
+ * The record can stay set after a third exposer resolves the name, as in the legacy compiler (issue #1939, see the deviations log)
  */
 public f<bool> NameTables.isAmbiguous(ModuleId module, Symbol name) {
     return this.get(module).registry.isAmbiguous(name);
