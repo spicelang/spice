@@ -159,7 +159,10 @@ f<QualType> FunctionPreparer.getParamType(const ParamDecl& param, NodeId paramNo
     }
     const QualType defaultType = getConstantType(*this.store, *this.resolver, constant);
     if is(this.sema.types, paramType, TypeKind::DYN) {
-        return defaultType;
+        // The inferred type keeps the declared `const`
+        QualType inferred = defaultType;
+        inferred.quals.set(QUAL_CONST, paramType.quals.isConst() || defaultType.quals.isConst());
+        return inferred;
     }
     // A reference takes a value of its contained type, a `char*` takes a string
     const QualType target = is(this.sema.types, paramType, TypeKind::REF) ? getContained(this.sema.types, paramType) : paramType;
@@ -329,6 +332,9 @@ p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, No
 
     // The parameters
     const PreparedParams params = this.prepareParams(fctDecl, paramLst);
+    if this.resolver.fatal {
+        return;
+    }
     for unsigned long i = 0ul; i < params.types.getSize(); i++ {
         if this.resolver.isUnresolved(params.types.get(i)) {
             return;

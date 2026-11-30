@@ -524,6 +524,10 @@ f<bool> testParamDefaultValues() {
     assert ResolveRun("p foo(const string& a = \"x\") {}\n").ok;
     ResolveRun inferred = ResolveRun("p foo(dyn a = 5) {}\n");
     assert inferred.ok && inferred.fctTypeKind("foo") == TypeKind::PROCEDURE;
+    ResolveRun constDyn = ResolveRun("p foo(const dyn a = 5) {}\n");
+    const DeclId foo = constDyn.fctOf("foo");
+    const FunctionInstance& instance = constDyn.sema.instances.functions.get(Id<FunctionInstance>(constDyn.sema.instances.getInstanceIndex(foo, 1ul)));
+    assert constDyn.ok && instance.paramTypes.get(0ul).quals.isConst();
     return true;
 }
 
