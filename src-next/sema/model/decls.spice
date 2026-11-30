@@ -1,0 +1,431 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/syntax/ast/ast-node";
+
+// The declarations (plan section 4.4, 'Declarations and instances'). A declaration is immutable after collection (WP 4.3): it holds what the source says, as
+// names, flags and AST node ids. Types are resolved later (WP 4.4) and live in the instances. Everything that analysis changes lives in side tables.
+//
+// All declarations share the `DeclId` space. The common part (kind, name, module, node, visibility) is in the `DeclHeader`, the rest in one table per kind, that
+// the header points to with `slot`.
+
+/**
+ * The part of a declaration that every kind has
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice:28-42 (name, declNode), model/*.spice (name, declNode)
+public type DeclHeader struct {
+    public DeclKind kind
+    public unsigned int slot // Index into the table of the kind
+    public Symbol name // For a method `Struct.method`: the name of the function itself, the owner is in the `FunctionDecl`
+    public ModuleId module
+    public NodeId node // The AST node of the declaration
+    public bool isPublic
+}
+
+public p DeclHeader.ctor() {
+    this.kind = DeclKind::GLOBAL_VAR;
+    this.slot = 0u;
+    this.name = noSymbol();
+    this.module = noModuleId();
+    this.node = noNodeId();
+    this.isPublic = false;
+}
+
+/**
+ * A generic parameter (`T` in `Box<T>` or `f<T> id<T>(T x)`), with the expressions of its type conditions
+ */
+// legacy: model/generic-type.spice:13-30 (GenericType)
+public type GenericParamDecl struct {
+    public Symbol name
+    public Vector<NodeId> conditionExprs // Empty: any type fits
+}
+
+public p GenericParamDecl.ctor() {
+    this.name = noSymbol();
+}
+
+public p GenericParamDecl.ctor(Symbol name) {
+    this.name = name;
+}
+
+/**
+ * A parameter of a function or procedure
+ */
+// legacy: model/function.spice:18-24 (Param)
+public type ParamDecl struct {
+    public Symbol name
+    public NodeId typeExpr
+    public bool isOptional // Has a default value. The arities of the function are instances (see `InstanceTable.addFunctionArities`)
+    public NodeId defaultValue // Valid only if isOptional
+}
+
+public p ParamDecl.ctor() {
+    this.name = noSymbol();
+    this.typeExpr = noNodeId();
+    this.isOptional = false;
+    this.defaultValue = noNodeId();
+}
+
+public p ParamDecl.ctor(Symbol name, NodeId typeExpr, bool isOptional = false, NodeId defaultValue = noNodeId()) {
+    this.name = name;
+    this.typeExpr = typeExpr;
+    this.isOptional = isOptional;
+    this.defaultValue = defaultValue;
+}
+
+/**
+ * The attributes of a function that the collector reads (`core.compiler.*`), plus its flags
+ */
+// legacy: model/function.spice:26-54 (the flags), typechecker/type-checker.spice:1441-1502 (the attributes)
+public type FunctionFlags struct {
+    public bool isVararg
+    public bool isNoReturn
+    public bool isCold
+    public bool isPanicHandler
+    public bool isAllocatorFunction
+    public bool mangleFunctionName // False: the name is the linker name (`core.compiler.mangle = false`)
+    public bool isInterfaceDefaultMethod // An interface method with a body
+    public bool isTest // `#[test]`
+    public Symbol predefinedMangledName // `core.compiler.mangledName`, `noSymbol()` if unset
+}
+
+public p FunctionFlags.ctor() {
+    this.isVararg = false;
+    this.isNoReturn = false;
+    this.isCold = false;
+    this.isPanicHandler = false;
+    this.isAllocatorFunction = false;
+    this.mangleFunctionName = true;
+    this.isInterfaceDefaultMethod = false;
+    this.isTest = false;
+    this.predefinedMangledName = noSymbol();
+}
+
+/**
+ * A function, a procedure or a method (also of an interface, and the declaration of an operator)
+ */
+// legacy: model/function.spice:26-54, ast/ast-nodes.spice (ASTFctDefNode, ASTProcDefNode)
+public type FunctionDecl struct {
+    public DeclId owner // The struct or interface of a method, `noDeclId()` for a free function
+    public Vector<GenericParamDecl> templateParams
+    public Vector<ParamDecl> params
+    public NodeId returnTypeExpr // `noNodeId()` for a procedure
+    public FunctionFlags flags
+}
+
+public p FunctionDecl.ctor() {
+    this.owner = noDeclId();
+    this.returnTypeExpr = noNodeId();
+}
+
+public const f<bool> FunctionDecl.isMethod() {
+    return isDeclId(this.owner);
+}
+
+public const f<bool> FunctionDecl.isProcedure() {
+    return !isNodeId(this.returnTypeExpr);
+}
+
+/**
+ * A field of a struct or a union
+ */
+public type FieldDecl struct {
+    public Symbol name
+    public NodeId typeExpr
+    public NodeId defaultValue // `noNodeId()` if the field has none
+    public bool isPublic
+    public bool isComposition // `compose`
+}
+
+public p FieldDecl.ctor() {
+    this.name = noSymbol();
+    this.typeExpr = noNodeId();
+    this.defaultValue = noNodeId();
+    this.isPublic = false;
+    this.isComposition = false;
+}
+
+/**
+ * Struct. `customTypeId` is the id that the type store keys the nominal type with: it is **unique per declaration**, so the manifestations of one generic
+ * struct differ by their template types only (plan 4.1: agreed for nominal types)
+ */
+// legacy: model/struct.spice:21-30, struct-base.spice:28-43, ast/ast-nodes.spice (ASTStructDefNode)
+public type StructDecl struct {
+    public unsigned long customTypeId
+    public Vector<GenericParamDecl> templateParams
+    public Vector<FieldDecl> fields // In the order of declaration, the explicit fields only
+    public Vector<NodeId> interfaceExprs // The interfaces that the struct implements, in the order of declaration
+    public Vector<DeclId> methods // In the order of declaration
+    public bool emitVTable // `core.compiler.emitVTable`, or implied by the interfaces
+    public bool isPacked // `core.compiler.packed`
+}
+
+public p StructDecl.ctor() {
+    this.customTypeId = 0ul;
+    this.emitVTable = false;
+    this.isPacked = false;
+}
+
+public const f<bool> StructDecl.hasInterfaces() {
+    return !this.interfaceExprs.isEmpty();
+}
+
+/**
+ * Whether the struct has a vtable pointer of its own, that the compiler adds as the first element
+ */
+// legacy: model/struct.spice:95-99 (hasSynthesizedVTablePtr)
+public const f<bool> StructDecl.hasSynthesizedVTablePtr() {
+    return !this.hasInterfaces() && this.emitVTable;
+}
+
+// legacy: model/interface.spice:20-23, struct-base.spice:28-43, ast/ast-nodes.spice (ASTInterfaceDefNode)
+public type InterfaceDecl struct {
+    public unsigned long customTypeId
+    public Vector<GenericParamDecl> templateParams
+    public Vector<DeclId> methods // The signatures, in the order of declaration: the position is the vtable slot of the method
+}
+
+public p InterfaceDecl.ctor() {
+    this.customTypeId = 0ul;
+}
+
+// legacy: model/union.spice:20-24, ast/ast-nodes.spice (ASTUnionDefNode)
+public type UnionDecl struct {
+    public unsigned long customTypeId
+    public Vector<GenericParamDecl> templateParams
+    public Vector<FieldDecl> fields
+}
+
+public p UnionDecl.ctor() {
+    this.customTypeId = 0ul;
+}
+
+public type EnumItemDecl struct {
+    public Symbol name
+    public NodeId value // `noNodeId()`: the value follows the previous item
+}
+
+public p EnumItemDecl.ctor() {
+    this.name = noSymbol();
+    this.value = noNodeId();
+}
+
+// legacy: ast/ast-nodes.spice (ASTEnumDefNode)
+public type EnumDecl struct {
+    public unsigned long customTypeId
+    public Vector<EnumItemDecl> items
+}
+
+public p EnumDecl.ctor() {
+    this.customTypeId = 0ul;
+}
+
+// legacy: ast/ast-nodes.spice (ASTAliasDefNode)
+public type AliasDecl struct {
+    public NodeId aliasedTypeExpr
+}
+
+public p AliasDecl.ctor() {
+    this.aliasedTypeExpr = noNodeId();
+}
+
+// legacy: ast/ast-nodes.spice (ASTGlobalVarDefNode)
+public type GlobalVarDecl struct {
+    public NodeId typeExpr // `noNodeId()`: inferred from the value
+    public NodeId value
+    public bool isConst
+}
+
+public p GlobalVarDecl.ctor() {
+    this.typeExpr = noNodeId();
+    this.value = noNodeId();
+    this.isConst = false;
+}
+
+// legacy: ast/ast-nodes.spice (ASTExtDeclNode)
+public type ExtDecl struct {
+    public Vector<ParamDecl> params
+    public NodeId returnTypeExpr // `noNodeId()`: a procedure
+    public bool isVararg
+}
+
+public p ExtDecl.ctor() {
+    this.returnTypeExpr = noNodeId();
+    this.isVararg = false;
+}
+
+/**
+ * All declarations of a compilation, in the order in which the collector added them
+ */
+public type DeclTable struct {
+    public Vector<DeclHeader> headers
+    public Vector<FunctionDecl> functions
+    public Vector<StructDecl> structs
+    public Vector<InterfaceDecl> interfaces
+    public Vector<UnionDecl> unions
+    public Vector<EnumDecl> enums
+    public Vector<AliasDecl> aliases
+    public Vector<GlobalVarDecl> globals
+    public Vector<ExtDecl> exts
+    public Vector<GenericParamDecl> genericParams
+}
+
+public p DeclTable.ctor() {}
+
+f<DeclId> DeclTable.addHeader(DeclKind kind, unsigned long slot, Symbol name, ModuleId module, NodeId node, bool isPublic) {
+    DeclHeader header;
+    header.kind = kind;
+    header.slot = cast<unsigned int>(slot);
+    header.name = name;
+    header.module = module;
+    header.node = node;
+    header.isPublic = isPublic;
+    this.headers.pushBack(header);
+    return makeDeclId(cast<unsigned int>(this.headers.getSize() - 1ul));
+}
+
+/**
+ * Add a function, procedure or method. The collector registers a method with `addMethod`, which also puts it into the method list of its owner
+ */
+public f<DeclId> DeclTable.addFunction(Symbol name, ModuleId module, NodeId node, bool isPublic, const FunctionDecl& decl) {
+    const unsigned long slot = this.functions.getSize();
+    this.functions.pushBack(decl);
+    const DeclId id = this.addHeader(isFunctionProcedure(decl) ? DeclKind::PROCEDURE : DeclKind::FUNCTION, slot, name, module, node, isPublic);
+    if decl.isMethod() {
+        this.addMethodToOwner(decl.owner, id);
+    }
+    return id;
+}
+
+f<bool> isFunctionProcedure(const FunctionDecl& decl) {
+    return decl.isProcedure();
+}
+
+// Put a method into the list of the struct or interface that owns it
+p DeclTable.addMethodToOwner(DeclId owner, DeclId method) {
+    const DeclHeader& header = this.headers.get(owner.index);
+    if header.kind == DeclKind::STRUCT {
+        this.structs[header.slot].methods.pushBack(method);
+    } else {
+        assert header.kind == DeclKind::INTERFACE;
+        this.interfaces[header.slot].methods.pushBack(method);
+    }
+}
+
+public f<DeclId> DeclTable.addStruct(Symbol name, ModuleId module, NodeId node, bool isPublic, const StructDecl& decl) {
+    const unsigned long slot = this.structs.getSize();
+    this.structs.pushBack(decl);
+    return this.addHeader(DeclKind::STRUCT, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addInterface(Symbol name, ModuleId module, NodeId node, bool isPublic, const InterfaceDecl& decl) {
+    const unsigned long slot = this.interfaces.getSize();
+    this.interfaces.pushBack(decl);
+    return this.addHeader(DeclKind::INTERFACE, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addUnion(Symbol name, ModuleId module, NodeId node, bool isPublic, const UnionDecl& decl) {
+    const unsigned long slot = this.unions.getSize();
+    this.unions.pushBack(decl);
+    return this.addHeader(DeclKind::UNION, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addEnum(Symbol name, ModuleId module, NodeId node, bool isPublic, const EnumDecl& decl) {
+    const unsigned long slot = this.enums.getSize();
+    this.enums.pushBack(decl);
+    return this.addHeader(DeclKind::ENUM, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addAlias(Symbol name, ModuleId module, NodeId node, bool isPublic, const AliasDecl& decl) {
+    const unsigned long slot = this.aliases.getSize();
+    this.aliases.pushBack(decl);
+    return this.addHeader(DeclKind::ALIAS, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addGlobal(Symbol name, ModuleId module, NodeId node, bool isPublic, const GlobalVarDecl& decl) {
+    const unsigned long slot = this.globals.getSize();
+    this.globals.pushBack(decl);
+    return this.addHeader(DeclKind::GLOBAL_VAR, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addExt(Symbol name, ModuleId module, NodeId node, bool isPublic, const ExtDecl& decl) {
+    const unsigned long slot = this.exts.getSize();
+    this.exts.pushBack(decl);
+    return this.addHeader(DeclKind::EXT, slot, name, module, node, isPublic);
+}
+
+public f<DeclId> DeclTable.addGenericParam(Symbol name, ModuleId module, NodeId node, const GenericParamDecl& decl) {
+    const unsigned long slot = this.genericParams.getSize();
+    this.genericParams.pushBack(decl);
+    return this.addHeader(DeclKind::GENERIC_PARAM, slot, name, module, node, false);
+}
+
+public const f<unsigned long> DeclTable.size() {
+    return this.headers.getSize();
+}
+
+public const f<DeclHeader&> DeclTable.get(DeclId id) {
+    return this.headers.get(id.index);
+}
+
+public f<FunctionDecl&> DeclTable.getFunction(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE;
+    return this.functions[header.slot];
+}
+
+public f<StructDecl&> DeclTable.getStruct(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::STRUCT;
+    return this.structs[header.slot];
+}
+
+public f<InterfaceDecl&> DeclTable.getInterface(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::INTERFACE;
+    return this.interfaces[header.slot];
+}
+
+public f<UnionDecl&> DeclTable.getUnion(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::UNION;
+    return this.unions[header.slot];
+}
+
+public f<EnumDecl&> DeclTable.getEnum(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::ENUM;
+    return this.enums[header.slot];
+}
+
+public f<AliasDecl&> DeclTable.getAlias(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::ALIAS;
+    return this.aliases[header.slot];
+}
+
+public f<GlobalVarDecl&> DeclTable.getGlobal(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::GLOBAL_VAR;
+    return this.globals[header.slot];
+}
+
+public f<ExtDecl&> DeclTable.getExt(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::EXT;
+    return this.exts[header.slot];
+}
+
+public f<GenericParamDecl&> DeclTable.getGenericParam(DeclId id) {
+    const DeclHeader& header = this.headers.get(id.index);
+    assert header.kind == DeclKind::GENERIC_PARAM;
+    return this.genericParams[header.slot];
+}
