@@ -371,6 +371,13 @@ f<bool> testUnifyTemplateTypesAndFunctions() {
     twoArgs.pushBack(intType);
     assert !unify(store, envPtr, boxOfT, makeStruct(store, boxName, 8ul, twoArgs), other, false, false);
     assert !unify(store, envPtr, boxOfT, simple(store, TypeKind::INT), other, false, false);
+    // The outermost kinds have to be equal: a wrapper left after the unwrapping is no match
+    const QualType boxOfTPtr = QualType(store.getPtr(boxOfT.id), Qualifiers(QUAL_UNSIGNED));
+    const QualType boxOfIntPtr = QualType(store.getPtr(boxOfInt.id), Qualifiers(QUAL_UNSIGNED));
+    assert !unify(store, envPtr, boxOfTPtr, boxOfInt, other, false, false);
+    assert !unify(store, envPtr, boxOfT, boxOfIntPtr, other, false, false);
+    assert unify(store, envPtr, boxOfTPtr, boxOfIntPtr, other, false, false) && other.get(name).id == intType.id;
+    other = TypeMapping();
     assert other.names.isEmpty();
     // The parameter and return types of a procedure
     const QualType none = simple(store, TypeKind::DYN);

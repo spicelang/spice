@@ -471,9 +471,11 @@ The script reads the points the table leaves open like this:
   with a single implementation of merge and hash.
 - Derived properties are cached per `TypeId`: base type, "contains generics", "trivially copyable", "trivially
   destructible" (the last two are filled by `sema/members`).
-- `TypeRelations` is the **single** module for identity, convertibility (`convertible(from, to, mode)`) and generic
-  unification (`unify(candidate, requested, mapping)`). It replaces the ten partial implementations listed in R5.
-- Size, alignment and field offsets (`sizeof`, `alignof`, `offsetof`) are asked through `ITargetLayout`. That interface
+- `TypeRelations` is the **single** module for identity, matching (`matchesType`, `matchesQual`), the conversions that need no rule
+  table (`getCommonConversion`, which returns a conversion kind and an error code, the checker reports it) and generic
+  unification (`unify(candidate, requested, mapping)`). The casts and the operator rules stay in `sema/ops`. It replaces the ten partial implementations listed in R5.
+- Size, alignment and field offsets (`sizeof`, `alignof`, `offsetof`) are computed in `sema/types/target-layout` from the scalar
+  layouts of `ITargetLayout` and the element lists of `IAggregateShapes`. That interface
   is implemented by `codegen/target` and passed into sema by the driver. So sema needs no LLVM module.
 
 **Declarations and instances (`sema/model`).**

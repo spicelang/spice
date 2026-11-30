@@ -187,6 +187,7 @@ f<bool> testLayoutOfUnions() {
     wideFields.pushBack(primitive(store, TypeKind::BOOL));
     shapes.add(wide, wideFields, false);
     assert getAggregateLayout(target, shapePtr, store, wide, aggregate);
+    assert aggregate.offsets.getSize() == 3ul && aggregate.offsets.get(2ul) == 8ul;
     assert aggregate.offsets.get(0ul) == 0ul && aggregate.offsets.get(1ul) == 8ul && aggregate.size == 16ul && aggregate.align == 8ul;
     // Small fields leave the payload next to the tag
     const TypeId narrow = makeNominal(store, interner, TypeKind::UNION, "Narrow", 2ul);

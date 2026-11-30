@@ -13,7 +13,7 @@ import "@/sema/types/type-store";
 // implements `ITargetLayout` from the data layout string of the target, and `sema/model` implements `IAggregateShapes` from the struct and union instances.
 
 /**
- * Size and alignment in bytes. The size is the alloc size: it includes the padding up to the alignment
+ * Size and alignment in bytes, of a scalar, an array or an aggregate. The size is the alloc size: it includes the padding up to the alignment
  */
 public type ScalarLayout struct {
     public unsigned long size
@@ -115,7 +115,7 @@ public f<AggregateLayout> layoutStruct(const Vector<ScalarLayout>& elements, boo
 
 /**
  * Lay out a union. Legacy lowers it to `{ i32, [0 x MaxAlignType], [maxSize x i8] }`: the tag, then the payload, which is aligned like the field with the
- * greatest alignment, and as big as the biggest field. The offsets of the result are the ones of the tag and the payload
+ * greatest alignment, and as big as the biggest field. The offsets of the result are the ones of the three elements: the tag, the alignment array and the payload
  *
  * @param tag Layout of the tag
  * @param fields Layouts of the fields
@@ -136,7 +136,9 @@ public f<AggregateLayout> layoutUnion(const ScalarLayout& tag, const Vector<Scal
     }
     AggregateLayout layout;
     const unsigned long payloadOffset = alignTo(tag.size, maxAlign);
+    // The offsets of the elements of the LLVM struct: the tag, the zero-sized array that sets the alignment, and the bytes of the payload
     layout.offsets.pushBack(0ul);
+    layout.offsets.pushBack(payloadOffset);
     layout.offsets.pushBack(payloadOffset);
     layout.align = tag.align > maxAlign ? tag.align : maxAlign;
     layout.size = alignTo(payloadOffset + maxSize, layout.align);
@@ -162,7 +164,7 @@ public f<ScalarLayout> layoutArray(const ScalarLayout& element, unsigned long co
  */
 // legacy: symboltablebuilder/type.spice:593-758 (toLLVMType), 770-786 (getTypeAllocSize, getABITypeAlign)
 public f<bool> getTypeLayout(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId id, ScalarLayout& out) {
-    const TypeNode node = store.get(id);
+    const TypeNode& node = store.get(id);
     switch node.kind {
         case TypeKind::DOUBLE, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::INT: {
             out = target.getScalarLayout(node.kind);
@@ -267,7 +269,7 @@ public f<bool> getFieldOffset(ITargetLayout* target, IAggregateShapes* shapes, c
         }
         const unsigned long index = indexPath.get(i);
         const Vector<QualType> members = shapes.getStructElements(current);
-        if index >= layout.offsets.getSize() || index >= members.getSize() {
+        if index >= members.getSize() {
             return false;
         }
         out += layout.offsets.get(index);

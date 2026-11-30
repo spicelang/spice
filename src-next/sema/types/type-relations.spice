@@ -277,14 +277,15 @@ public f<string> getConversionErrorMessage(ConversionError error) {
  * @param lhs Type of the target
  * @param rhs Type of the value
  * @param isTemporary Whether the value is a temporary
- * @param isDeclOrReturn Whether it is the declaration of a variable or a return statement
+ * @param isDecl Whether it is the declaration of a variable
  * @param isReturn Whether it is a return statement
  * @param error Receives the reason if the conversion is rejected. The conversion is NONE then
  * @return The conversion, or NONE if the rules of the operator have to decide
  */
 // legacy: typechecker/op-rule-manager.spice:805-860 (getAssignResultTypeCommon)
-public f<CommonConversion> getCommonConversion(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs, bool isTemporary, bool isDeclOrReturn, bool isReturn, ConversionError& error) {
+public f<CommonConversion> getCommonConversion(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs, bool isTemporary, bool isDecl, bool isReturn, ConversionError& error) {
     error = ConversionError::NONE;
+    const bool isDeclOrReturn = isDecl || isReturn;
     // Allow type to ref type of the same contained type straight away
     if isRef(store, lhs) && matchesQual(store, getContained(store, lhs), rhs, false, false, true) {
         if isDeclOrReturn && !canBind(store, lhs, rhs, isTemporary) {
@@ -520,12 +521,14 @@ f<bool> unifyGenericBase(TypeStore& store, IRelationsEnv* env, const QualType& r
  */
 // legacy: typechecker/type-matcher.spice:182-214 (matchRequestedToCandidateType, nested branch)
 f<bool> unifyNested(TypeStore& store, IRelationsEnv* env, const QualType& candidate, const QualType& requested, TypeMapping& mapping, bool genericOnly, bool strictQualifiers) {
-    const TypeId candidateBase = getBaseType(store, candidate.id);
-    const TypeId requestedBase = getBaseType(store, requested.id);
-    const TypeKind kind = store.get(candidateBase).kind;
-    if store.get(requestedBase).kind != kind {
+    // The kinds of the outermost elements have to be equal, like `getSuperType` in legacy. After the unwrapping, equal kinds are no wrappers, so they are the
+    // kinds of the bases
+    const TypeKind kind = store.get(candidate.id).kind;
+    if store.get(requested.id).kind != kind {
         return false;
     }
+    const TypeId candidateBase = getBaseType(store, candidate.id);
+    const TypeId requestedBase = getBaseType(store, requested.id);
     // The lists are copied, because the matching adds types to the store
     Vector<QualType> candidateTypes;
     Vector<QualType> requestedTypes;
@@ -553,21 +556,22 @@ f<bool> unifyNested(TypeStore& store, IRelationsEnv* env, const QualType& candid
 public f<QualType> substituteType(TypeStore& store, const QualType& qualType, const TypeMapping& mapping) {
     assert hasAnyGenericParts(store, qualType);
     const QualType baseType = getBase(store, qualType);
-    const TypeNode baseNode = store.get(baseType.id);
-    if baseNode.kind == TypeKind::GENERIC {
-        assert mapping.contains(baseNode.name);
-        return replaceBaseType(store, qualType, mapping.get(baseNode.name));
+    const TypeKind baseKind = store.get(baseType.id).kind;
+    const Symbol baseName = store.get(baseType.id).name;
+    if baseKind == TypeKind::GENERIC {
+        assert mapping.contains(baseName);
+        return replaceBaseType(store, qualType, mapping.get(baseName));
     }
-    Vector<QualType> types = baseNode.kind == TypeKind::FUNCTION || baseNode.kind == TypeKind::PROCEDURE ? baseNode.paramTypes : baseNode.templateTypes;
+    Vector<QualType> types = baseKind == TypeKind::FUNCTION || baseKind == TypeKind::PROCEDURE ? store.get(baseType.id).paramTypes : store.get(baseType.id).templateTypes;
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if isTypeId(types.get(i).id) && hasAnyGenericParts(store, types.get(i)) {
             types[i] = substituteType(store, types.get(i), mapping);
         }
     }
-    if baseNode.kind == TypeKind::FUNCTION || baseNode.kind == TypeKind::PROCEDURE {
+    if baseKind == TypeKind::FUNCTION || baseKind == TypeKind::PROCEDURE {
         return QualType(getWithFunctionParamAndReturnTypes(store, qualType.id, types), qualType.quals);
     }
-    assert baseNode.kind == TypeKind::STRUCT || baseNode.kind == TypeKind::INTERFACE || baseNode.kind == TypeKind::UNION;
+    assert baseKind == TypeKind::STRUCT || baseKind == TypeKind::INTERFACE || baseKind == TypeKind::UNION;
     return QualType(getWithBaseTemplateTypes(store, qualType.id, types), qualType.quals);
 }
 
