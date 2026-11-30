@@ -1,0 +1,8 @@
+import "source1" as s1;
+import "source2";
+import "source3";
+
+f<int> main() {
+    Item item = Item{2};
+    printf("%d\n", item.a);
+}
