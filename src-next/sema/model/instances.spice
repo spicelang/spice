@@ -1,0 +1,355 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/id-map";
+import "@/base/id-vec";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-store";
+
+// The instances (plan section 4.4, 'Declarations and instances'). A struct, interface or union has an instance per list of template types (one, if it has no template
+// parameters), a function one per list of template types and arity (the optional parameters make arities). They are created on demand. Each declaration keeps its
+// instances in creation order, and codegen emits them in this order
+// (plan 8.3). The instances replace the `Function`, `Struct`, `Interface` and `Union` models of legacy, but not their copied scopes: the body of an instance is
+// checked into its own SIR (plan 4.4), so no scope is copied for it.
+
+// The tag of the SIR bodies. `sema/sir` uses the id, and `sema/model` does not know the body
+public type SirBodyTag struct {}
+
+public type SirBodyId alias Id<SirBodyTag>;
+
+public inline f<SirBodyId> noSirBodyId() {
+    return Id<SirBodyTag>(UINT_MAX_VALUE);
+}
+
+public inline f<bool> isSirBodyId(SirBodyId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+/**
+ * An instance of a function, a procedure or a method. The optional parameters of a declaration make instances of their own, one per arity
+ */
+// legacy: model/function.spice:26-54
+public type FunctionInstance struct {
+    public DeclId decl
+    public Vector<QualType> templateTypes // One per template parameter of the declaration (and of the owner for a method), in this order
+    public unsigned long arity // The number of declared parameters that this instance has. All of them are mandatory in it
+    public QualType thisType // The struct or interface of a method, resolved by `sema/resolve`. `noTypeId()` for a function
+    public QualType returnType // `noTypeId()` for a procedure
+    public Vector<QualType> paramTypes
+    public bool isVirtual
+    public unsigned long vtableIndex // The slot of a virtual method in the vtable segment of its interface
+    public bool implicitDefault // A default constructor, copy constructor, move constructor or destructor that the compiler adds
+    public Id<FunctionInstance> defaultMethod // The default method that this method inherits from an interface, `noFunctionInstanceId()` otherwise
+    public SirBodyId body
+}
+
+public type FunctionInstanceId alias Id<FunctionInstance>;
+
+public inline f<FunctionInstanceId> noFunctionInstanceId() {
+    return Id<FunctionInstance>(UINT_MAX_VALUE);
+}
+
+public inline f<bool> isFunctionInstanceId(FunctionInstanceId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+public p FunctionInstance.ctor() {
+    this.decl = noDeclId();
+    this.arity = 0ul;
+    this.isVirtual = false;
+    this.vtableIndex = 0ul;
+    this.implicitDefault = false;
+    this.defaultMethod = noFunctionInstanceId();
+    this.body = noSirBodyId();
+}
+
+/**
+ * An instance of a struct: the type store holds the type, the instance the resolved members
+ */
+// legacy: model/struct.spice:21-30, struct-base.spice:28-43
+public type StructInstance struct {
+    public DeclId decl
+    public TypeId typeId // The nominal type of the instance
+    public Vector<QualType> templateTypes
+    public Vector<QualType> fieldTypes // The explicit fields, in the order of declaration
+    public Vector<QualType> interfaceTypes // In the order of declaration
+    public Vector<Vector<FunctionInstanceId>> interfaceMethods // One list per interface, in the order of its methods. The vtable has a segment per interface
+    public Vector<FunctionInstanceId> methods // In creation order
+    public bool isPreset // The instance of the generic parameters themselves (`Box<T>`), that the manifestations are made from. Always the case for a non-generic struct
+}
+
+public type StructInstanceId alias Id<StructInstance>;
+
+public p StructInstance.ctor() {
+    this.decl = noDeclId();
+    this.typeId = noTypeId();
+    this.isPreset = false;
+}
+
+// legacy: model/interface.spice:20-23
+public type InterfaceInstance struct {
+    public DeclId decl
+    public TypeId typeId
+    public Vector<QualType> templateTypes
+    public Vector<FunctionInstanceId> methods // The substituted signatures, one per signature and arity, like legacy. The vtable slot is `FunctionInstance.vtableIndex`, all arities of a signature have the same
+    public bool isPreset
+}
+
+public type InterfaceInstanceId alias Id<InterfaceInstance>;
+
+public p InterfaceInstance.ctor() {
+    this.decl = noDeclId();
+    this.typeId = noTypeId();
+    this.isPreset = false;
+}
+
+// legacy: model/union.spice:20-24
+public type UnionInstance struct {
+    public DeclId decl
+    public TypeId typeId
+    public Vector<QualType> templateTypes
+    public Vector<QualType> fieldTypes
+    public unsigned long defaultFieldIndex // The first field with a default value, `ULONG_MAX_VALUE` if there is none
+    public bool isPreset
+}
+
+public type UnionInstanceId alias Id<UnionInstance>;
+
+public p UnionInstance.ctor() {
+    this.decl = noDeclId();
+    this.typeId = noTypeId();
+    this.defaultFieldIndex = ULONG_MAX_VALUE;
+    this.isPreset = false;
+}
+
+/**
+ * The instances of one declaration, in creation order. The entries index the table of the kind of the declaration
+ */
+public type InstanceList struct {
+    public Vector<unsigned int> indices
+}
+
+public p InstanceList.ctor() {}
+
+/**
+ * The arities of a function with optional parameters: a list of parameter counts, in the order of the instances. The first optional parameter gives an
+ * instance without it (with the mandatory parameters before it), and each optional parameter one more with it. Without an optional parameter there is one
+ * arity, with all parameters. A mandatory parameter behind the first optional one is counted in the later arities, but never gets an arity of its own.
+ * Real input cannot reach that: the type checker reports `INVALID_PARAM_ORDER` and drops such a parameter before the arities are made (type-checker.spice:2362-2368,
+ * `visitParamLst`), so the signature resolver (4.4) has to report the same soft error and drop the parameter
+ *
+ * @param params The parameters of the declaration
+ * @return The number of parameters of each instance
+ */
+// legacy: typechecker/function-manager.spice:128-166 (substantiateOptionalParams)
+public f<Vector<unsigned long>> getParamArities(const Vector<ParamDecl>& params) {
+    Vector<unsigned long> arities;
+    unsigned long included = 0ul;
+    bool metFirstOptionalParam = false;
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        if !params.get(i).isOptional {
+            included++;
+            continue;
+        }
+        if !metFirstOptionalParam {
+            arities.pushBack(included);
+            metFirstOptionalParam = true;
+        }
+        included++;
+        arities.pushBack(included);
+    }
+    if arities.isEmpty() {
+        arities.pushBack(params.getSize());
+    }
+    return arities;
+}
+
+/**
+ * All instances of a compilation
+ */
+public type InstanceTable struct {
+    public IdVec<FunctionInstance> functions
+    public IdVec<StructInstance> structs
+    public IdVec<InterfaceInstance> interfaces
+    public IdVec<UnionInstance> unions
+    Vector<InstanceList> byDecl // Indexed by the index of the DeclId, grown on demand
+    IdMap<TypeTag, unsigned int> byType // The instance of a struct, interface or union type, by the type id. The kind of the type says which table
+}
+
+public p InstanceTable.ctor() {}
+
+// The instance list of a declaration, for adding an instance. The lists are created when they are first needed
+// legacy: typechecker/function-manager.spice:81-111, struct-manager.spice:41-68 (the manifestation lists of a scope, keyed by name and code location)
+f<InstanceList&> InstanceTable.getList(DeclId decl) {
+    while this.byDecl.getSize() <= cast<unsigned long>(decl.index) {
+        this.byDecl.pushBack(InstanceList());
+    }
+    return this.byDecl[decl.index];
+}
+
+/**
+ * @param decl A declaration
+ * @return The number of instances of the declaration. A declaration that never got an instance has none, and the table does not grow for it
+ */
+public f<unsigned long> InstanceTable.getInstanceCount(DeclId decl) {
+    if cast<unsigned long>(decl.index) >= this.byDecl.getSize() {
+        return 0ul;
+    }
+    return this.byDecl[decl.index].indices.getSize();
+}
+
+/**
+ * @param decl A declaration
+ * @param position Position in the creation order
+ * @return The index of the instance in the table of the kind of the declaration
+ */
+public f<unsigned int> InstanceTable.getInstanceIndex(DeclId decl, unsigned long position) {
+    assert cast<unsigned long>(decl.index) < this.byDecl.getSize();
+    return this.byDecl[decl.index].indices.get(position);
+}
+
+/**
+ * Add an instance of a function. The instances of one declaration are in creation order
+ *
+ * @param decl The function declaration
+ * @param templateTypes The concrete template types
+ * @param arity The number of parameters of the instance, see `getParamArities`
+ * @return Id of the instance
+ */
+public f<FunctionInstanceId> InstanceTable.addFunction(DeclId decl, const Vector<QualType>& templateTypes, unsigned long arity) {
+    FunctionInstance instance;
+    instance.decl = decl;
+    instance.templateTypes = templateTypes;
+    instance.arity = arity;
+    const FunctionInstanceId id = this.functions.push(instance);
+    this.getList(decl).indices.pushBack(id.index);
+    return id;
+}
+
+/**
+ * Add the instances of a function declaration, one per arity of its optional parameters, in the order of increasing arity
+ *
+ * @param decl The function declaration
+ * @param params The parameters of the declaration
+ * @param templateTypes The concrete template types, the same for all instances
+ * @return The ids of the new instances, in creation order
+ */
+// legacy: typechecker/function-manager.spice:128-166
+public f<Vector<FunctionInstanceId>> InstanceTable.addFunctionArities(DeclId decl, const Vector<ParamDecl>& params, const Vector<QualType>& templateTypes) {
+    Vector<FunctionInstanceId> created;
+    const Vector<unsigned long> arities = getParamArities(params);
+    for unsigned long i = 0ul; i < arities.getSize(); i++ {
+        created.pushBack(this.addFunction(decl, templateTypes, arities.get(i)));
+    }
+    return created;
+}
+
+/**
+ * Add an instance of a struct. The type has to be in the type store already. Its key (kind, name, custom type id, template types) is unique per declaration
+ * and template types, so a type has at most one instance
+ *
+ * @param typeId The nominal type of the instance
+ */
+public f<StructInstanceId> InstanceTable.addStruct(DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, bool isPreset) {
+    StructInstance instance;
+    instance.decl = decl;
+    instance.typeId = typeId;
+    instance.templateTypes = templateTypes;
+    instance.isPreset = isPreset;
+    assert !this.byType.contains(typeId);
+    const StructInstanceId id = this.structs.push(instance);
+    this.getList(decl).indices.pushBack(id.index);
+    this.byType.upsert(typeId, id.index);
+    return id;
+}
+
+/**
+ * Add an instance of an interface, see `addStruct`
+ */
+public f<InterfaceInstanceId> InstanceTable.addInterface(DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, bool isPreset) {
+    InterfaceInstance instance;
+    instance.decl = decl;
+    instance.typeId = typeId;
+    instance.templateTypes = templateTypes;
+    instance.isPreset = isPreset;
+    assert !this.byType.contains(typeId);
+    const InterfaceInstanceId id = this.interfaces.push(instance);
+    this.getList(decl).indices.pushBack(id.index);
+    this.byType.upsert(typeId, id.index);
+    return id;
+}
+
+/**
+ * Add an instance of a union, see `addStruct`
+ */
+public f<UnionInstanceId> InstanceTable.addUnion(DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, bool isPreset) {
+    UnionInstance instance;
+    instance.decl = decl;
+    instance.typeId = typeId;
+    instance.templateTypes = templateTypes;
+    instance.isPreset = isPreset;
+    assert !this.byType.contains(typeId);
+    const UnionInstanceId id = this.unions.push(instance);
+    this.getList(decl).indices.pushBack(id.index);
+    this.byType.upsert(typeId, id.index);
+    return id;
+}
+
+/**
+ * @param typeId A struct type
+ * @param out Receives the instance
+ * @return Whether the table has an instance for the type
+ */
+public f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
+    if !this.byType.contains(typeId) {
+        return false;
+    }
+    // The map serves three tables: the instance has to be a struct of this type
+    const unsigned int index = this.byType.get(typeId);
+    if cast<unsigned long>(index) >= this.structs.size() || this.structs.get(Id<StructInstance>(index)).typeId != typeId {
+        return false;
+    }
+    out = Id<StructInstance>(index);
+    return true;
+}
+
+/**
+ * @param typeId An interface type
+ * @param out Receives the instance
+ * @return Whether the table has an interface instance for the type
+ */
+public f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& out) {
+    if !this.byType.contains(typeId) {
+        return false;
+    }
+    const unsigned int index = this.byType.get(typeId);
+    if cast<unsigned long>(index) >= this.interfaces.size() || this.interfaces.get(Id<InterfaceInstance>(index)).typeId != typeId {
+        return false;
+    }
+    out = Id<InterfaceInstance>(index);
+    return true;
+}
+
+/**
+ * @param typeId A union type
+ * @param out Receives the instance
+ * @return Whether the table has a union instance for the type
+ */
+public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
+    if !this.byType.contains(typeId) {
+        return false;
+    }
+    const unsigned int index = this.byType.get(typeId);
+    if cast<unsigned long>(index) >= this.unions.size() || this.unions.get(Id<UnionInstance>(index)).typeId != typeId {
+        return false;
+    }
+    out = Id<UnionInstance>(index);
+    return true;
+}

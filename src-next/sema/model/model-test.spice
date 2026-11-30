@@ -1,0 +1,269 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// Tests of the declarations and the instances. The legacy compiler has no builtin tests for its models: the facts come from the reading of model/*.spice and
+// typechecker/function-manager.spice, and they are compared with the corpus when the type checker lands (phase 5).
+
+f<ParamDecl> mandatory(Interner& interner, const string name) {
+    return ParamDecl(interner.intern(name), makeNodeId(1u));
+}
+
+f<ParamDecl> optional(Interner& interner, const string name) {
+    return ParamDecl(interner.intern(name), makeNodeId(1u), true, makeNodeId(2u));
+}
+
+#[test]
+f<bool> testDeclarationsOfEveryKind() {
+    Interner interner;
+    DeclTable decls;
+    const ModuleId module = makeModuleId(0u);
+
+    StructDecl structDecl;
+    structDecl.customTypeId = 5ul;
+    structDecl.emitVTable = true;
+    const DeclId structId = decls.addStruct(interner.intern("Box"), module, makeNodeId(10u), true, structDecl);
+    InterfaceDecl interfaceDecl;
+    const DeclId interfaceId = decls.addInterface(interner.intern("Shape"), module, makeNodeId(11u), false, interfaceDecl);
+    const DeclId unionId = decls.addUnion(interner.intern("U"), module, makeNodeId(12u), false, UnionDecl());
+    const DeclId enumId = decls.addEnum(interner.intern("Color"), module, makeNodeId(13u), true, EnumDecl());
+    const DeclId aliasId = decls.addAlias(interner.intern("Int"), module, makeNodeId(14u), true, AliasDecl());
+    GlobalVarDecl globalDecl;
+    globalDecl.isConst = true;
+    const DeclId globalId = decls.addGlobal(interner.intern("N"), module, makeNodeId(15u), true, globalDecl);
+    const DeclId extId = decls.addExt(interner.intern("puts"), module, makeNodeId(16u), true, ExtDecl());
+
+    assert decls.size() == 7ul;
+    assert decls.get(structId).kind == DeclKind::STRUCT && decls.get(structId).isPublic && decls.get(structId).node == makeNodeId(10u);
+    assert decls.get(interfaceId).kind == DeclKind::INTERFACE && !decls.get(interfaceId).isPublic;
+    assert decls.get(unionId).kind == DeclKind::UNION && decls.get(enumId).kind == DeclKind::ENUM && decls.get(aliasId).kind == DeclKind::ALIAS;
+    assert decls.get(globalId).kind == DeclKind::GLOBAL_VAR && decls.get(extId).kind == DeclKind::EXT;
+    assert decls.getStruct(structId).customTypeId == 5ul && decls.getStruct(structId).hasSynthesizedVTablePtr();
+    assert decls.getGlobal(globalId).isConst;
+    assert decls.get(structId).name == interner.intern("Box") && decls.get(structId).module == module;
+    return true;
+}
+
+#[test]
+f<bool> testSlotsOfInterleavedKindsAreThoseOfTheirTable() {
+    Interner interner;
+    DeclTable decls;
+    const ModuleId module = makeModuleId(0u);
+    StructDecl firstStruct;
+    firstStruct.customTypeId = 1ul;
+    StructDecl secondStruct;
+    secondStruct.customTypeId = 2ul;
+    EnumDecl enumDecl;
+    enumDecl.customTypeId = 3ul;
+    UnionDecl unionDecl;
+    ExtDecl extDecl;
+    extDecl.isVararg = true;
+    AliasDecl aliasDecl;
+    aliasDecl.aliasedTypeExpr = makeNodeId(9u);
+    const DeclId s1 = decls.addStruct(interner.intern("A"), module, makeNodeId(1u), true, firstStruct);
+    const DeclId e1 = decls.addEnum(interner.intern("E"), module, makeNodeId(2u), true, enumDecl);
+    const DeclId s2 = decls.addStruct(interner.intern("B"), module, makeNodeId(3u), true, secondStruct);
+    const DeclId u1 = decls.addUnion(interner.intern("U"), module, makeNodeId(4u), true, unionDecl);
+    const DeclId x1 = decls.addExt(interner.intern("puts"), module, makeNodeId(5u), true, extDecl);
+    const DeclId a1 = decls.addAlias(interner.intern("Al"), module, makeNodeId(6u), true, aliasDecl);
+    assert decls.get(s1).slot == 0u && decls.get(s2).slot == 1u && decls.get(e1).slot == 0u && decls.get(u1).slot == 0u;
+    assert decls.getStruct(s1).customTypeId == 1ul && decls.getStruct(s2).customTypeId == 2ul;
+    assert decls.getEnum(e1).customTypeId == 3ul && decls.getUnion(u1).customTypeId == 0ul;
+    assert decls.getExt(x1).isVararg && decls.getAlias(a1).aliasedTypeExpr == makeNodeId(9u);
+    return true;
+}
+
+#[test]
+f<bool> testStructWithInterfacesHasNoSynthesizedVTablePtr() {
+    StructDecl plain;
+    plain.emitVTable = true;
+    assert plain.hasSynthesizedVTablePtr() && !plain.hasInterfaces();
+    StructDecl implementing = plain;
+    implementing.interfaceExprs.pushBack(makeNodeId(3u));
+    assert implementing.hasInterfaces() && !implementing.hasSynthesizedVTablePtr();
+    StructDecl noVTable;
+    assert !noVTable.hasSynthesizedVTablePtr();
+    return true;
+}
+
+#[test]
+f<bool> testMethodsAreListedInTheOwnerInOrder() {
+    Interner interner;
+    DeclTable decls;
+    const ModuleId module = makeModuleId(0u);
+    const DeclId structId = decls.addStruct(interner.intern("S"), module, makeNodeId(1u), true, StructDecl());
+    const DeclId interfaceId = decls.addInterface(interner.intern("I"), module, makeNodeId(2u), true, InterfaceDecl());
+
+    FunctionDecl function;
+    function.returnTypeExpr = makeNodeId(5u);
+    function.owner = structId;
+    const DeclId first = decls.addFunction(interner.intern("get"), module, makeNodeId(3u), true, function);
+    FunctionDecl procedure;
+    procedure.owner = structId;
+    const DeclId second = decls.addFunction(interner.intern("set"), module, makeNodeId(4u), true, procedure);
+    FunctionDecl signature;
+    signature.owner = interfaceId;
+    const DeclId third = decls.addFunction(interner.intern("run"), module, makeNodeId(6u), true, signature);
+    FunctionDecl free;
+    free.returnTypeExpr = makeNodeId(7u);
+    const DeclId fourth = decls.addFunction(interner.intern("main"), module, makeNodeId(8u), true, free);
+
+    assert decls.get(first).kind == DeclKind::FUNCTION && decls.get(second).kind == DeclKind::PROCEDURE && decls.get(fourth).kind == DeclKind::FUNCTION;
+    const StructDecl& structDecl = decls.getStruct(structId);
+    assert structDecl.methods.getSize() == 2ul && structDecl.methods.get(0ul) == first && structDecl.methods.get(1ul) == second;
+    const InterfaceDecl& interfaceDecl = decls.getInterface(interfaceId);
+    assert interfaceDecl.methods.getSize() == 1ul && interfaceDecl.methods.get(0ul) == third;
+    assert decls.getFunction(first).isMethod() && !decls.getFunction(fourth).isMethod();
+    assert decls.getFunction(second).isProcedure() && !decls.getFunction(first).isProcedure();
+    return true;
+}
+
+#[test]
+f<bool> testFunctionFlagsDefaults() {
+    FunctionFlags flags;
+    assert flags.mangleFunctionName && !flags.isVararg && !flags.isNoReturn && !flags.isCold && !flags.isPanicHandler;
+    assert !flags.isAllocatorFunction && !flags.isInterfaceDefaultMethod && !flags.isTest && flags.predefinedMangledName == noSymbol();
+    return true;
+}
+
+#[test]
+f<bool> testParamAritiesOfOptionalParameters() {
+    Interner interner;
+    // No parameters: one arity with none
+    Vector<ParamDecl> none;
+    Vector<unsigned long> arities = getParamArities(none);
+    assert arities.getSize() == 1ul && arities.get(0ul) == 0ul;
+    // Only mandatory parameters: one arity with all
+    Vector<ParamDecl> allMandatory;
+    allMandatory.pushBack(mandatory(interner, "a"));
+    allMandatory.pushBack(mandatory(interner, "b"));
+    arities = getParamArities(allMandatory);
+    assert arities.getSize() == 1ul && arities.get(0ul) == 2ul;
+    // (a, b?, c?): the mandatory ones, then one more per optional parameter
+    Vector<ParamDecl> mixed;
+    mixed.pushBack(mandatory(interner, "a"));
+    mixed.pushBack(optional(interner, "b"));
+    mixed.pushBack(optional(interner, "c"));
+    arities = getParamArities(mixed);
+    assert arities.getSize() == 3ul && arities.get(0ul) == 1ul && arities.get(1ul) == 2ul && arities.get(2ul) == 3ul;
+    // (a?, b?): the first arity has no parameter
+    Vector<ParamDecl> onlyOptional;
+    onlyOptional.pushBack(optional(interner, "a"));
+    onlyOptional.pushBack(optional(interner, "b"));
+    arities = getParamArities(onlyOptional);
+    assert arities.getSize() == 3ul && arities.get(0ul) == 0ul && arities.get(1ul) == 1ul && arities.get(2ul) == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testMandatoryParameterBehindAnOptionalOneIsNotReachableInLegacy() {
+    // The function of legacy gives the arities 1 and 2 for (a, b?, c): the mandatory parameter c is counted by no arity. Real input cannot reach it, because the
+    // type checker drops such a parameter after INVALID_PARAM_ORDER (type-checker.spice:2362-2368). The test pins the function itself
+    Interner interner;
+    Vector<ParamDecl> params;
+    params.pushBack(mandatory(interner, "a"));
+    params.pushBack(optional(interner, "b"));
+    params.pushBack(mandatory(interner, "c"));
+    const Vector<unsigned long> arities = getParamArities(params);
+    assert arities.getSize() == 2ul && arities.get(0ul) == 1ul && arities.get(1ul) == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testFunctionInstancesAreKeptInCreationOrder() {
+    Interner interner;
+    DeclTable decls;
+    InstanceTable instances;
+    const ModuleId module = makeModuleId(0u);
+    FunctionDecl function;
+    function.returnTypeExpr = makeNodeId(1u);
+    function.params.pushBack(mandatory(interner, "a"));
+    function.params.pushBack(optional(interner, "b"));
+    const DeclId declId = decls.addFunction(interner.intern("f"), module, makeNodeId(2u), true, function);
+    const DeclId otherId = decls.addFunction(interner.intern("g"), module, makeNodeId(3u), true, FunctionDecl());
+
+    const Vector<QualType> noTemplateTypes;
+    const Vector<FunctionInstanceId> created = instances.addFunctionArities(declId, function.params, noTemplateTypes);
+    assert created.getSize() == 2ul;
+    // The instances of another declaration are interleaved, and the lists stay apart
+    const FunctionInstanceId other = instances.addFunction(otherId, noTemplateTypes, 0ul);
+    const FunctionInstanceId extra = instances.addFunction(declId, noTemplateTypes, 2ul);
+
+    assert instances.getInstanceCount(declId) == 3ul && instances.getInstanceCount(otherId) == 1ul;
+    // A declaration without instances has an empty list
+    assert instances.getInstanceCount(makeDeclId(50u)) == 0ul;
+    assert instances.getInstanceIndex(declId, 0ul) == created.get(0ul).index && instances.getInstanceIndex(declId, 1ul) == created.get(1ul).index;
+    assert instances.getInstanceIndex(declId, 2ul) == extra.index && instances.getInstanceIndex(otherId, 0ul) == other.index;
+    assert instances.functions.get(created.get(0ul)).arity == 1ul && instances.functions.get(created.get(1ul)).arity == 2ul;
+    assert instances.functions.get(created.get(0ul)).decl == declId;
+    const FunctionInstance& fresh = instances.functions.get(extra);
+    assert !isSirBodyId(fresh.body) && !isFunctionInstanceId(fresh.defaultMethod) && !fresh.isVirtual && !fresh.implicitDefault;
+    return true;
+}
+
+#[test]
+f<bool> testNominalInstancesAreFoundByTheirType() {
+    Interner interner;
+    TypeStore store;
+    DeclTable decls;
+    InstanceTable instances;
+    const ModuleId module = makeModuleId(0u);
+
+    StructDecl structDecl;
+    structDecl.customTypeId = 7ul;
+    const DeclId structId = decls.addStruct(interner.intern("Box"), module, makeNodeId(1u), true, structDecl);
+    const Symbol name = interner.intern("Box");
+    const QualType intType = QualType(store.getSimple(TypeKind::INT), getDefaultQualifiers(TypeKind::INT));
+    const QualType longType = QualType(store.getSimple(TypeKind::LONG), getDefaultQualifiers(TypeKind::LONG));
+    Vector<QualType> intArgs;
+    intArgs.pushBack(intType);
+    Vector<QualType> longArgs;
+    longArgs.pushBack(longType);
+    const TypeId intBox = store.getNominal(TypeKind::STRUCT, name, 7ul, intArgs);
+    const TypeId longBox = store.getNominal(TypeKind::STRUCT, name, 7ul, longArgs);
+    assert intBox != longBox;
+
+    const StructInstanceId first = instances.addStruct(structId, intBox, intArgs, false);
+    const StructInstanceId second = instances.addStruct(structId, longBox, longArgs, false);
+    StructInstanceId found;
+    assert instances.findStruct(intBox, found) && found == first;
+    assert instances.findStruct(longBox, found) && found == second;
+    assert instances.structs.get(found).decl == structId && instances.structs.get(found).typeId == longBox;
+    assert instances.getInstanceCount(structId) == 2ul && instances.getInstanceIndex(structId, 0ul) == first.index;
+    // The type of another declaration is not found
+    const TypeId otherBox = store.getNominal(TypeKind::STRUCT, name, 8ul, intArgs);
+    assert !instances.findStruct(otherBox, found);
+
+    // The map serves all three tables: a struct type is no interface and no union
+    InterfaceInstanceId wrongKind;
+    UnionInstanceId wrongUnion;
+    assert !instances.findInterface(intBox, wrongKind) && !instances.findUnion(intBox, wrongUnion);
+
+    // Interface and union instances live in tables of their own
+    const DeclId interfaceId = decls.addInterface(interner.intern("Shape"), module, makeNodeId(2u), true, InterfaceDecl());
+    const TypeId shape = store.getNominal(TypeKind::INTERFACE, interner.intern("Shape"), 9ul, Vector<QualType>());
+    const InterfaceInstanceId interfaceInstance = instances.addInterface(interfaceId, shape, Vector<QualType>(), true);
+    InterfaceInstanceId foundInterface;
+    assert instances.findInterface(shape, foundInterface) && foundInterface == interfaceInstance && instances.interfaces.get(foundInterface).isPreset;
+    const DeclId unionId = decls.addUnion(interner.intern("U"), module, makeNodeId(3u), true, UnionDecl());
+    const TypeId unionType = store.getNominal(TypeKind::UNION, interner.intern("U"), 10ul, Vector<QualType>());
+    const UnionInstanceId unionInstance = instances.addUnion(unionId, unionType, Vector<QualType>(), true);
+    UnionInstanceId foundUnion;
+    assert instances.findUnion(unionType, foundUnion) && foundUnion == unionInstance;
+    assert !instances.findStruct(shape, found) && !instances.findStruct(unionType, found) && !instances.findInterface(unionType, foundInterface);
+    assert instances.unions.get(foundUnion).defaultFieldIndex == ULONG_MAX_VALUE;
+    return true;
+}
