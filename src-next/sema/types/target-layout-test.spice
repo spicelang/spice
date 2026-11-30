@@ -36,12 +36,14 @@ type TestShapes struct : IAggregateShapes {
     Vector<TypeId> ids
     Vector<Vector<QualType>> elements
     Vector<bool> packed
+    Vector<bool> vtablePtr
 }
 
-p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked) {
+p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked, bool hasVTablePtr = false) {
     this.ids.pushBack(id);
     this.elements.pushBack(types);
     this.packed.pushBack(isPacked);
+    this.vtablePtr.pushBack(hasVTablePtr);
 }
 
 f<unsigned long> TestShapes.indexOf(TypeId id) {
@@ -55,6 +57,10 @@ f<unsigned long> TestShapes.indexOf(TypeId id) {
 
 f<Vector<QualType>> TestShapes.getStructElements(TypeId structType) {
     return this.elements.get(this.indexOf(structType));
+}
+
+f<bool> TestShapes.hasVTablePtr(TypeId structType) {
+    return this.vtablePtr.get(this.indexOf(structType));
 }
 
 f<bool> TestShapes.isPacked(TypeId structType) {
@@ -148,12 +154,11 @@ f<bool> testLayoutOfStructs() {
     shapes.add(packedStruct, elements, true);
     assert getAggregateLayout(target, shapePtr, store, packedStruct, aggregate);
     assert aggregate.offsets.get(1ul) == 4ul && aggregate.offsets.get(2ul) == 12ul && aggregate.size == 13ul && aggregate.align == 1ul;
-    // The synthesized vtable pointer is the first element
+    // The synthesized vtable pointer is the first element of the LLVM struct, the shapes only tell that it exists
     const TypeId withVtable = makeNominal(store, interner, TypeKind::STRUCT, "WithVtable", 3ul);
     Vector<QualType> vtableElements;
-    vtableElements.pushBack(QualType(store.getPtr(store.getSimple(TypeKind::BYTE)), getDefaultQualifiers(TypeKind::PTR)));
     vtableElements.pushBack(primitive(store, TypeKind::INT));
-    shapes.add(withVtable, vtableElements, false);
+    shapes.add(withVtable, vtableElements, false, true);
     assert getAggregateLayout(target, shapePtr, store, withVtable, aggregate);
     assert aggregate.offsets.get(1ul) == 8ul && aggregate.size == 16ul;
     // An empty struct has the size 0

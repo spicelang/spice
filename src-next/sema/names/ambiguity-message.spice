@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
 import "@/sema/names/import-table";
 import "@/sema/names/name-registry";
 import "@/sema/names/name-tables";

@@ -1,0 +1,291 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The results of analysis that change while the type checker runs (plan section 4.4: 'Mutable analysis results are kept in side tables owned by sema, not in the
+// declarations'). Legacy keeps them as fields of the models (`used`, `alreadyTypeChecked`, `isNewlyInserted`, `implicitDefaultMembersDecided`), of the symbol table
+// entries (the lifecycle state) and of the captures. The declarations and the instances stay as they are, and the tables are frozen before the back end starts.
+
+/**
+ * What analysis knows about a function instance
+ */
+// legacy: model/function.spice:26-54 (used, alreadyTypeChecked, isNewlyInserted)
+public type FunctionInstanceState struct {
+    public bool used
+    public bool alreadyTypeChecked
+    public bool isNewlyInserted // Created during the current round of the instantiation, so it is not a candidate yet (`matchFunction` skips it)
+}
+
+public p FunctionInstanceState.ctor() {
+    this.used = false;
+    this.alreadyTypeChecked = false;
+    this.isNewlyInserted = false;
+}
+
+/**
+ * What analysis knows about a struct, interface or union instance
+ */
+// legacy: model/struct-base.spice:28-43 (used, isNewlyInserted, implicitDefaultMembersDecided)
+public type NominalInstanceState struct {
+    public bool used
+    public bool isNewlyInserted
+    public bool implicitDefaultMembersDecided // The default constructor, copy constructor, move constructor and destructor are decided (plan 5c)
+}
+
+public p NominalInstanceState.ctor() {
+    this.used = false;
+    this.isNewlyInserted = false;
+    this.implicitDefaultMembersDecided = false;
+}
+
+/**
+ * The side tables of the instances. A state is created with its defaults when it is first written, and the tables are frozen before the back end, which only
+ * reads them
+ */
+public type AnalysisTables struct {
+    Vector<FunctionInstanceState> functions
+    Vector<NominalInstanceState> structs
+    Vector<NominalInstanceState> interfaces
+    Vector<NominalInstanceState> unions
+    bool frozen
+}
+
+public p AnalysisTables.ctor() {
+    this.frozen = false;
+}
+
+/**
+ * Stop the analysis: the tables can only be read from now on
+ */
+public p AnalysisTables.freeze() {
+    this.frozen = true;
+}
+
+public const f<bool> AnalysisTables.isFrozen() {
+    return this.frozen;
+}
+
+/**
+ * @param id Function instance
+ * @return The state to change. It is created with the defaults if the instance has none yet. Not allowed after `freeze`
+ */
+public f<FunctionInstanceState&> AnalysisTables.functionState(FunctionInstanceId id) {
+    assert !this.frozen;
+    while this.functions.getSize() <= cast<unsigned long>(id.index) {
+        this.functions.pushBack(FunctionInstanceState());
+    }
+    return this.functions[id.index];
+}
+
+public f<NominalInstanceState&> AnalysisTables.structState(StructInstanceId id) {
+    assert !this.frozen;
+    while this.structs.getSize() <= cast<unsigned long>(id.index) {
+        this.structs.pushBack(NominalInstanceState());
+    }
+    return this.structs[id.index];
+}
+
+public f<NominalInstanceState&> AnalysisTables.interfaceState(InterfaceInstanceId id) {
+    assert !this.frozen;
+    while this.interfaces.getSize() <= cast<unsigned long>(id.index) {
+        this.interfaces.pushBack(NominalInstanceState());
+    }
+    return this.interfaces[id.index];
+}
+
+public f<NominalInstanceState&> AnalysisTables.unionState(UnionInstanceId id) {
+    assert !this.frozen;
+    while this.unions.getSize() <= cast<unsigned long>(id.index) {
+        this.unions.pushBack(NominalInstanceState());
+    }
+    return this.unions[id.index];
+}
+
+/**
+ * @param id Function instance
+ * @return A copy of the state, the defaults if nothing was written. Reading never grows the table, also before `freeze`
+ */
+public f<FunctionInstanceState> AnalysisTables.getFunctionState(FunctionInstanceId id) {
+    if cast<unsigned long>(id.index) >= this.functions.getSize() {
+        return FunctionInstanceState();
+    }
+    return this.functions.get(id.index);
+}
+
+public f<NominalInstanceState> AnalysisTables.getStructState(StructInstanceId id) {
+    if cast<unsigned long>(id.index) >= this.structs.getSize() {
+        return NominalInstanceState();
+    }
+    return this.structs.get(id.index);
+}
+
+public f<NominalInstanceState> AnalysisTables.getInterfaceState(InterfaceInstanceId id) {
+    if cast<unsigned long>(id.index) >= this.interfaces.getSize() {
+        return NominalInstanceState();
+    }
+    return this.interfaces.get(id.index);
+}
+
+public f<NominalInstanceState> AnalysisTables.getUnionState(UnionInstanceId id) {
+    if cast<unsigned long>(id.index) >= this.unions.getSize() {
+        return NominalInstanceState();
+    }
+    return this.unions.get(id.index);
+}
+
+/**
+ * The state of a variable in time. The order is the one of legacy
+ */
+// legacy: symboltablebuilder/lifecycle.spice:7-12
+public type LifecycleState enum {
+    DEAD, // The symbol is not alive yet (e.g. not declared yet)
+    DECLARED, // The symbol is declared but has no value yet
+    INITIALIZED, // The symbol is initialized with a value
+    MOVED // The symbol was moved away: it can still be accessed, but does not own its memory anymore
+}
+
+/**
+ * What goes wrong with a change of the state. Legacy raises an internal compiler error for both
+ */
+public type LifecycleError enum {
+    NONE,
+    DESTROY_UNINITIALIZED, // `Cannot destroy uninitialized variable '<name>'`
+    DESTROY_DESTROYED // `Cannot destroy already destroyed variable '<name>'`
+}
+
+/**
+ * @param error An error of a change of state
+ * @param name Name of the variable
+ * @return The message of legacy
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice:81-96 (updateState)
+public f<String> getLifecycleErrorMessage(LifecycleError error, const String& name) {
+    if error == LifecycleError::DESTROY_UNINITIALIZED {
+        return String("Cannot destroy uninitialized variable '") + name + "'";
+    }
+    assert error == LifecycleError::DESTROY_DESTROYED;
+    return String("Cannot destroy already destroyed variable '") + name + "'";
+}
+
+/**
+ * The lifecycle of a variable. Legacy keeps the whole history of events, but only the current state is ever read (the dump prints its name), so this keeps only
+ * that. A variable without an event is dead
+ */
+// legacy: symboltablebuilder/lifecycle.spice:34-91 (Lifecycle)
+public type Lifecycle struct {
+    LifecycleState state
+}
+
+public p Lifecycle.ctor() {
+    this.state = LifecycleState::DEAD;
+}
+
+public const f<LifecycleState> Lifecycle.getCurrentState() {
+    return this.state;
+}
+
+public const f<string> Lifecycle.getCurrentStateName() {
+    switch this.state {
+        case LifecycleState::DECLARED: { return "declared"; }
+        case LifecycleState::INITIALIZED: { return "initialized"; }
+        case LifecycleState::MOVED: { return "moved"; }
+        default: { return "dead"; }
+    }
+}
+
+public const f<bool> Lifecycle.isDeclared() {
+    return this.state == LifecycleState::DECLARED;
+}
+
+public const f<bool> Lifecycle.isInitialized() {
+    return this.state == LifecycleState::INITIALIZED;
+}
+
+public const f<bool> Lifecycle.isInOwningState() {
+    return this.isDeclared() || this.isInitialized();
+}
+
+/**
+ * Change the state. Destroying a variable that is only declared or that is dead already is an error, and the state stays
+ *
+ * @param newState The new state
+ * @return `LifecycleError::NONE` if the state changed
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice:81-96 (updateState)
+public f<LifecycleError> Lifecycle.update(LifecycleState newState) {
+    if newState == LifecycleState::DEAD && this.state == LifecycleState::DECLARED {
+        return LifecycleError::DESTROY_UNINITIALIZED;
+    }
+    if newState == LifecycleState::DEAD && this.state == LifecycleState::DEAD {
+        return LifecycleError::DESTROY_DESTROYED;
+    }
+    this.state = newState;
+    return LifecycleError::NONE;
+}
+
+/**
+ * How a lambda gets a captured variable
+ */
+// legacy: symboltablebuilder/capture.spice:11-14
+public type CapturePassMode enum {
+    BY_VALUE,
+    BY_REFERENCE
+}
+
+// legacy: symboltablebuilder/capture.spice:16-19
+public type CaptureAccessType enum {
+    READ_ONLY,
+    READ_WRITE
+}
+
+/**
+ * A variable that a lambda captures. The lambda checker records it explicitly, it is no side effect of a lookup anymore (plan 4.4)
+ */
+// legacy: symboltablebuilder/capture.spice:21-90
+public type Capture struct {
+    public Symbol name // The name of the captured variable
+    public CaptureAccessType accessType
+    public CapturePassMode mode
+}
+
+public p Capture.ctor() {
+    this.name = noSymbol();
+    this.accessType = CaptureAccessType::READ_ONLY;
+    this.mode = CapturePassMode::BY_VALUE;
+}
+
+/**
+ * Capture a variable. Types that can be bigger than 64 bit (structs, interfaces and unions) are captured by reference, all others by value. The decision is taken
+ * for the type that the variable has when it is captured, and it is not looked at again
+ *
+ * @param store Type store
+ * @param name Name of the variable
+ * @param capturedType The type of the variable
+ */
+public p Capture.ctor(const TypeStore& store, Symbol name, const QualType& capturedType) {
+    this.name = name;
+    this.accessType = CaptureAccessType::READ_ONLY;
+    const TypeKind kind = getKind(store, capturedType.id);
+    const bool canBeOver64Bit = kind == TypeKind::STRUCT || kind == TypeKind::INTERFACE || kind == TypeKind::UNION;
+    this.mode = canBeOver64Bit ? CapturePassMode::BY_REFERENCE : CapturePassMode::BY_VALUE;
+}
+
+/**
+ * Set the access type. A write makes the capture a reference, and it never goes back
+ */
+// legacy: symboltablebuilder/capture.spice:52-58 (setAccessType)
+public p Capture.setAccessType(CaptureAccessType newAccessType) {
+    this.accessType = newAccessType;
+    if newAccessType == CaptureAccessType::READ_WRITE {
+        this.mode = CapturePassMode::BY_REFERENCE;
+    }
+}

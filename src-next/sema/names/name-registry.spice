@@ -16,9 +16,6 @@ import "@/sema/names/module-scope";
 // The name registry (plan section 4.4, 'Names'). Legacy finds an imported name only through the `exportedNameRegistry` of the file. It holds the names of the
 // file itself and the names of its imports. A name that two imports expose becomes ambiguous and is recorded for the message.
 
-// The separator of the import name and the name in a qualified name
-public const string SCOPE_ACCESS_TOKEN = "::"; // legacy: ast/ast-nodes.spice:36 (SCOPE_ACCESS_TOKEN)
-
 /**
  * What a name of the registry stands for
  */
