@@ -1,0 +1,592 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The relations between types (plan 4.4): matching, binding, the conversions that need no rule table and the unification of a generic type with a requested
+// type. Legacy has them in qual-type.spice, type-chain.spice, type-matcher.spice and op-rule-manager.spice. The identity of two types is the equality of
+// their ids. `matchesType` is the looser `Type.matches` of legacy, which is no identity: it ignores the qualifiers of nested types and the captures of a
+// function. What a relation needs from the model (the interfaces of a struct, the generic parameters of a candidate) comes through `IRelationsEnv`, so this
+// layer does not depend on `sema/model`.
+
+/**
+ * A generic parameter of a candidate: its generic type and the conditions that a type has to fulfill to replace it
+ */
+// legacy: model/generic-type.spice:11-30 (GenericType)
+public type GenericParam struct {
+    public QualType qualType
+    public Vector<QualType> typeConditions
+}
+
+public p GenericParam.ctor() {}
+
+/**
+ * The questions about declarations that the relations ask
+ */
+public type IRelationsEnv interface {
+    /**
+     * @param structType A struct type
+     * @return The interface types that the struct implements, in the order of the declaration
+     */
+    f<Vector<QualType>> getInterfaceTypes(TypeId structType);
+
+    /**
+     * @param structType A struct type
+     * @param out Receives the type of the first field, including its qualifiers (`compose`)
+     * @return Whether the struct has a field
+     */
+    f<bool> getFirstFieldType(TypeId structType, QualType& out);
+
+    /**
+     * @param name Name of a generic type
+     * @param genericOnly Skip the template types of the candidate, that are not generic (anymore)
+     * @param out Receives the generic parameter
+     * @return Whether the candidate has the generic parameter
+     */
+    f<bool> findGenericParam(Symbol name, bool genericOnly, GenericParam& out);
+
+    /**
+     * @param lhs A struct, interface or union type
+     * @param rhs A struct, interface or union type
+     * @return Whether both are declared in the same scope (legacy: `getBodyScope().parent`)
+     */
+    f<bool> isDeclaredInSameScope(TypeId lhs, TypeId rhs);
+}
+
+// ─── identity and matching ────────────────────────────────────────────────────
+
+f<bool> haveSameTypeIds(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
+    if lhs.getSize() != rhs.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.getSize(); i++ {
+        if lhs.get(i).id != rhs.get(i).id {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Compare two wrappers or bases without the types they wrap. The qualifiers of nested types do not count, and neither do the captures of a function
+ */
+// legacy: symboltablebuilder/type-chain.spice:75-132 (areQualTypeListsEqual, TypeChainElement ==). The enum compares the scope in legacy; an enum is unique per
+// custom type id here (4.2 and 4.3 guarantee that, see 4.1a)
+f<bool> haveSameElement(const TypeStore& store, TypeId lhs, TypeId rhs) {
+    const TypeNode& a = store.get(lhs);
+    const TypeNode& b = store.get(rhs);
+    if a.kind != b.kind {
+        return false;
+    }
+    switch a.kind {
+        case TypeKind::REF: { return a.flag == b.flag; }
+        case TypeKind::ARRAY: { return a.arraySize == b.arraySize; }
+        case TypeKind::STRUCT, TypeKind::UNION: { return a.typeId == b.typeId && haveSameTypeIds(a.templateTypes, b.templateTypes); }
+        case TypeKind::INTERFACE, TypeKind::ENUM: { return a.typeId == b.typeId; } // The template types of an interface do not count
+        case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return haveSameTypeIds(a.paramTypes, b.paramTypes); }
+        case TypeKind::GENERIC: { return a.name == b.name; }
+        default: { return true; } // Also an alias, whatever its name
+    }
+}
+
+/**
+ * Check two types for matching, without the qualifiers of the top type
+ *
+ * @param ignoreArraySize Skip the size of the arrays on the way down. The arrays inside of template types are compared with their size
+ */
+// legacy: symboltablebuilder/type.spice:315-334 (matches)
+public f<bool> matchesType(const TypeStore& store, TypeId lhs, TypeId rhs, bool ignoreArraySize) {
+    if !hasSameTypeChainDepth(store, lhs, rhs) {
+        return false;
+    }
+    TypeId l = lhs;
+    TypeId r = rhs;
+    while true {
+        const TypeKind kind = store.get(l).kind;
+        const bool skipArray = ignoreArraySize && kind == TypeKind::ARRAY && store.get(r).kind == TypeKind::ARRAY;
+        if !skipArray && !haveSameElement(store, l, r) {
+            return false;
+        }
+        if !isContainerKind(kind) {
+            return true;
+        }
+        l = store.get(l).inner;
+        r = store.get(r).inner;
+    }
+    return true;
+}
+
+/**
+ * Check two qualified types for matching. Useful for struct and function matching, assignments and the matching of arguments
+ *
+ * @param ignoreArraySize Ignore array sizes
+ * @param ignoreQualifiers Ignore the qualifiers
+ * @param allowConstify Match if the types are the same, but the lhs type is more const restrictive than the rhs type
+ */
+// legacy: symboltablebuilder/qual-type.spice:672-684 (matches). The special case of the string and `const char*` is dead in legacy, because `isConst` is
+// false for a pointer (qual-type.spice:1195-1197). It is ported as it is, so the behavior stays the same
+public f<bool> matchesQual(TypeStore& store, const QualType& lhs, const QualType& rhs, bool ignoreArraySize, bool ignoreQualifiers, bool allowConstify) {
+    if is(store, lhs, TypeKind::STRING) && isPtrTo(store, rhs, TypeKind::CHAR) && isConst(store, rhs) {
+        return true;
+    }
+    if isPtrTo(store, lhs, TypeKind::CHAR) && isConst(store, lhs) && is(store, rhs, TypeKind::STRING) {
+        return true;
+    }
+    if !matchesType(store, lhs.id, rhs.id, ignoreArraySize) {
+        return false;
+    }
+    Qualifiers lhsQuals = lhs.quals;
+    return ignoreQualifiers || lhsQuals.matches(rhs.quals, allowConstify);
+}
+
+// ─── binding ──────────────────────────────────────────────────────────────────
+
+/**
+ * @param valueType Type of the value
+ * @param isTemporary Whether the value is a temporary
+ * @return Whether the value is an rvalue: a temporary that is no reference (a literal, a struct instantiation, the result of a call), or the result of
+ * `move()`, which has an rvalue reference type
+ */
+// legacy: symboltablebuilder/qual-type.spice:658-660 (isRValueArg)
+public f<bool> isRValueArg(const TypeStore& store, const QualType& valueType, bool isTemporary) {
+    return isRValueRef(store, valueType) || (isTemporary && !isRef(store, valueType));
+}
+
+/**
+ * Whether a value can be bound to a variable or parameter of the type. A temporary can only be bound to a const reference or an rvalue reference, and an
+ * lvalue cannot be bound to an rvalue reference
+ *
+ * @param target Type of the variable or parameter
+ * @param input Type of the value
+ * @param isTemporary Whether the value is a temporary
+ */
+// legacy: symboltablebuilder/qual-type.spice:642-648 (canBind)
+public f<bool> canBind(const TypeStore& store, const QualType& target, const QualType& input, bool isTemporary) {
+    const bool isRValue = isRValueArg(store, input, isTemporary);
+    if isRValueRef(store, target) {
+        return isRValue;
+    }
+    return !isRValue || !isRef(store, target) || isConstRef(store, target);
+}
+
+// ─── structs and interfaces ───────────────────────────────────────────────────
+
+/**
+ * @return Whether the lhs is an interface and the struct implements it
+ */
+// legacy: symboltablebuilder/qual-type.spice:693-702 (matchesInterfaceImplementedByStruct)
+public f<bool> matchesInterfaceImplementedByStruct(TypeStore& store, IRelationsEnv* env, const QualType& interfaceType, const QualType& structType) {
+    if !is(store, interfaceType, TypeKind::INTERFACE) || !is(store, structType, TypeKind::STRUCT) {
+        return false;
+    }
+    const Vector<QualType> interfaceTypes = env.getInterfaceTypes(structType.id);
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        if matchesQual(store, interfaceType, interfaceTypes.get(i), false, false, true) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a value can be converted to the destination type, which refers to an interface that the struct implements. A pointer to a struct becomes a pointer
+ * to an interface by advancing it to the interface part of the struct. That works only for a pointer to an interface and a reference to an interface. Behind
+ * more levels of indirection, the pointer cannot be adjusted. It also works only for the first interface of the struct, which sits at offset 0
+ *
+ * @param dstType Destination type, e.g. `Interface*` or `Interface&`
+ * @param interfaceType The unwrapped interface type of the destination type
+ * @param structType The unwrapped struct type of the source type
+ */
+// legacy: symboltablebuilder/qual-type.spice:716-725 (isConvertibleToImplementedInterface)
+public f<bool> isConvertibleToImplementedInterface(TypeStore& store, IRelationsEnv* env, const QualType& dstType, const QualType& interfaceType, const QualType& structType) {
+    const QualType dstNonRefType = removeReferenceWrapper(store, dstType);
+    const bool isInterfacePtr = !isRef(store, dstType) && isPtr(store, dstType) && is(store, getContained(store, dstType), TypeKind::INTERFACE);
+    const bool isInterfaceRef = isRef(store, dstType) && is(store, dstNonRefType, TypeKind::INTERFACE);
+    if isInterfacePtr || isInterfaceRef {
+        return true;
+    }
+    const Vector<QualType> interfaceTypes = env.getInterfaceTypes(structType.id);
+    if interfaceTypes.isEmpty() {
+        return false;
+    }
+    return matchesQual(store, interfaceType, interfaceTypes.get(0ul), false, false, true);
+}
+
+/**
+ * @return Whether the type is a base of the struct, embedded by the `compose` qualifier. Only the first field counts, because only that one sits at offset 0.
+ * The chain of the first fields is followed
+ */
+// legacy: symboltablebuilder/qual-type.spice:733-746 (matchesComposedBaseOfStruct)
+public f<bool> matchesComposedBaseOfStruct(TypeStore& store, IRelationsEnv* env, const QualType& baseType, const QualType& structType) {
+    if !is(store, baseType, TypeKind::STRUCT) || !is(store, structType, TypeKind::STRUCT) {
+        return false;
+    }
+    QualType firstFieldType;
+    if !env.getFirstFieldType(structType.id, firstFieldType) || !firstFieldType.quals.isComposition() {
+        return false;
+    }
+    // The composed field matches the requested base directly. Qualifiers like `compose` are ignored
+    if matchesQual(store, baseType, firstFieldType, false, true, true) {
+        return true;
+    }
+    return matchesComposedBaseOfStruct(store, env, baseType, firstFieldType);
+}
+
+// ─── conversions without a rule table ─────────────────────────────────────────
+
+/**
+ * How a value is converted to the type of a variable, where no operator rule is needed
+ */
+// legacy: typechecker/op-rule-manager.spice:805-860 (getAssignResultTypeCommon)
+public type CommonConversion enum {
+    NONE,
+    BIND_REF,           // `T& = T`
+    STRING_TO_CHAR_PTR, // `char* = string`
+    ARRAY_TO_PTR,       // `T* = T[]`
+    INTERFACE_UPCAST,   // `Interface* = Struct*` and `Interface& = Struct`
+    HEAP_TO_PTR         // `T* = heap T*`
+}
+
+/**
+ * Why a conversion is rejected, with the message of legacy. Both are hard errors there
+ */
+public type ConversionError enum {
+    NONE,
+    TEMP_TO_NON_CONST_REF,
+    RETURN_OF_TEMPORARY_VALUE
+}
+
+public f<string> getConversionErrorMessage(ConversionError error) {
+    switch error {
+        case ConversionError::TEMP_TO_NON_CONST_REF: { return "Temporary values can only be bound to const reference variables/fields"; }
+        case ConversionError::RETURN_OF_TEMPORARY_VALUE: { return "Cannot return reference to temporary value"; }
+        default: { return ""; }
+    }
+}
+
+/**
+ * Check the conversions of an assignment that need no rule table. The checks run in the order of legacy, and a reference binding is the first one
+ *
+ * @param lhs Type of the target
+ * @param rhs Type of the value
+ * @param isTemporary Whether the value is a temporary
+ * @param isDecl Whether it is the declaration of a variable
+ * @param isReturn Whether it is a return statement
+ * @param error Receives the reason if the conversion is rejected. The conversion is NONE then
+ * @return The conversion, or NONE if the rules of the operator have to decide
+ */
+// legacy: typechecker/op-rule-manager.spice:805-860 (getAssignResultTypeCommon)
+public f<CommonConversion> getCommonConversion(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs, bool isTemporary, bool isDecl, bool isReturn, ConversionError& error) {
+    error = ConversionError::NONE;
+    const bool isDeclOrReturn = isDecl || isReturn;
+    // Allow type to ref type of the same contained type straight away
+    if isRef(store, lhs) && matchesQual(store, getContained(store, lhs), rhs, false, false, true) {
+        if isDeclOrReturn && !canBind(store, lhs, rhs, isTemporary) {
+            error = ConversionError::TEMP_TO_NON_CONST_REF;
+            return CommonConversion::NONE;
+        }
+        if isReturn && isTemporary {
+            error = ConversionError::RETURN_OF_TEMPORARY_VALUE;
+            return CommonConversion::NONE;
+        }
+        return CommonConversion::BIND_REF;
+    }
+    // Allow char* = string
+    if isPtrTo(store, lhs, TypeKind::CHAR) && is(store, rhs, TypeKind::STRING) && lhs.quals.equals(rhs.quals) {
+        return CommonConversion::STRING_TO_CHAR_PTR;
+    }
+    // Allow array to pointer
+    if isPtr(store, lhs) && isArray(store, rhs) && matchesQual(store, getContained(store, lhs), getContained(store, rhs), false, false, true) {
+        return CommonConversion::ARRAY_TO_PTR;
+    }
+    // Allow interface* = struct* or interface& = struct that implements this interface
+    const bool sameChainDepth = hasSameTypeChainDepth(store, lhs.id, rhs.id);
+    const bool typesCompatible = (isPtr(store, lhs) && isPtr(store, rhs) && sameChainDepth) || isRef(store, lhs);
+    if typesCompatible && isBase(store, lhs, TypeKind::INTERFACE) && isBase(store, rhs, TypeKind::STRUCT) {
+        QualType lhsCopy = lhs;
+        QualType rhsCopy = rhs;
+        unwrapBothWithReferenceWrappers(store, lhsCopy, rhsCopy);
+        if matchesInterfaceImplementedByStruct(store, env, lhsCopy, rhsCopy) && isConvertibleToImplementedInterface(store, env, lhs, lhsCopy, rhsCopy) {
+            return CommonConversion::INTERFACE_UPCAST;
+        }
+    }
+    // Allow type* = heap type* straight away. This is used for initializing non-owning pointers to heap allocations
+    if isPtr(store, lhs) && rhs.quals.isHeap() && matchesQual(store, lhs, rhs, false, true, true) {
+        Qualifiers rhsQuals = rhs.quals;
+        rhsQuals.set(QUAL_HEAP, false);
+        if lhs.quals.equals(rhsQuals) {
+            return CommonConversion::HEAP_TO_PTR;
+        }
+    }
+    return CommonConversion::NONE;
+}
+
+// ─── generic types ────────────────────────────────────────────────────────────
+
+/**
+ * The concrete types that the generic types of a candidate are replaced by, in the order of the first match
+ */
+// legacy: model/generic-type.spice:11 (TypeMapping)
+public type TypeMapping struct {
+    public Vector<Symbol> names
+    public Vector<QualType> types
+}
+
+public p TypeMapping.ctor() {}
+
+/**
+ * @return The index of the name in the mapping, or the size of the mapping if it is missing
+ */
+public f<unsigned long> TypeMapping.indexOf(Symbol name) {
+    for unsigned long i = 0ul; i < this.names.getSize(); i++ {
+        if this.names.get(i) == name {
+            return i;
+        }
+    }
+    return this.names.getSize();
+}
+
+public f<bool> TypeMapping.contains(Symbol name) {
+    return this.indexOf(name) < this.names.getSize();
+}
+
+public f<QualType> TypeMapping.get(Symbol name) {
+    const unsigned long index = this.indexOf(name);
+    assert index < this.names.getSize();
+    return this.types.get(index);
+}
+
+public p TypeMapping.upsert(Symbol name, const QualType& value) {
+    const unsigned long index = this.indexOf(name);
+    if index < this.names.getSize() {
+        this.types[index] = value;
+    } else {
+        this.names.pushBack(name);
+        this.types.pushBack(value);
+    }
+}
+
+/**
+ * Check whether a type fulfills the conditions of a generic type, and find the type that replaces the generic type
+ *
+ * @param param The generic parameter
+ * @param requested The requested type
+ * @param substitution Receives the requested type, or the condition that it fulfills
+ */
+// legacy: model/generic-type.spice:40-81 (checkConditionsOf, checkTypeConditionOf)
+public f<bool> checkTypeConditionOf(TypeStore& store, const GenericParam& param, const QualType& requested, QualType& substitution, bool ignoreArraySize, bool ignoreQualifiers) {
+    substitution = requested;
+    // Succeed if there are no type conditions
+    if param.typeConditions.isEmpty() {
+        return true;
+    }
+    // Succeed if the given type is generic and the one of the parameter
+    if hasAnyGenericParts(store, requested) && requested.id == param.qualType.id {
+        return true;
+    }
+    for unsigned long i = 0ul; i < param.typeConditions.getSize(); i++ {
+        const QualType condition = param.typeConditions.get(i);
+        // A dyn condition is fulfilled right away
+        if is(store, condition, TypeKind::DYN) {
+            return true;
+        }
+        // Unwrap, e.g. for the requested type `const int&` and the condition `int`
+        QualType conditionCopy = condition;
+        QualType requestedCopy = requested;
+        unwrapBothWithReferenceWrappers(store, conditionCopy, requestedCopy);
+        if matchesQual(store, conditionCopy, requestedCopy, ignoreArraySize, ignoreQualifiers, ignoreQualifiers) {
+            substitution = condition;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Match lists of requested types against lists of candidate types
+ */
+// legacy: typechecker/type-matcher.spice:55-71 (matchRequestedToCandidateTypes)
+public f<bool> unifyLists(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& candidateTypes, const Vector<QualType>& requestedTypes, TypeMapping& mapping, bool genericOnly, bool strictQualifiers) {
+    if requestedTypes.getSize() != candidateTypes.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < candidateTypes.getSize(); i++ {
+        if !unify(store, env, candidateTypes.get(i), requestedTypes.get(i), mapping, genericOnly, strictQualifiers) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Check if a requested type matches a candidate type, which may be generic. The mapping is extended with the generic types that this infers
+ *
+ * @param candidateIn The candidate type
+ * @param requestedIn The requested type
+ * @param genericOnly Only consider the template types of the candidate that are (still) generic when looking a generic type up by its name
+ * @param strictQualifiers Match the qualifiers strictly
+ */
+// legacy: typechecker/type-matcher.spice:84-215 (matchRequestedToCandidateType)
+public f<bool> unify(TypeStore& store, IRelationsEnv* env, const QualType& candidateIn, const QualType& requestedIn, TypeMapping& mapping, bool genericOnly, bool strictQualifiers) {
+    QualType candidate = candidateIn;
+    QualType requested = requestedIn;
+
+    // A reference or pointer candidate gives access to the requested value or pointee. If that is const, the candidate has to be const as well, even if the
+    // qualifiers are not matched strictly. The unwrapping below loses that information. A generic candidate (e.g. `T&`) is excluded, it might be
+    // substantiated with a const type
+    const QualType requestedNonRef = removeReferenceWrapper(store, requestedIn);
+    const bool sharesValue = isRef(store, candidateIn) || (isPtr(store, candidateIn) && isPtr(store, requestedNonRef));
+    if sharesValue && !isBase(store, candidateIn, TypeKind::GENERIC) && requestedIn.quals.isConst() && !candidateIn.quals.isConst() {
+        return false;
+    }
+
+    // Unwrap as far as possible and remove the reference wrappers if possible
+    unwrapBothWithReferenceWrappers(store, candidate, requested);
+
+    // If the candidate has no generic parts, it is a check for equality
+    if !hasAnyGenericParts(store, candidate) {
+        // The requested type may be a struct that implements the interface of the candidate
+        if matchesInterfaceImplementedByStruct(store, env, candidate, requested) {
+            return isConvertibleToImplementedInterface(store, env, candidateIn, candidate, requested);
+        }
+        return matchesQual(store, candidate, requested, true, !strictQualifiers, true);
+    }
+    if isBase(store, candidate, TypeKind::GENERIC) {
+        return unifyGenericBase(store, env, requestedIn, candidate, requested, sharesValue, mapping, genericOnly, strictQualifiers);
+    }
+    return unifyNested(store, env, candidate, requested, mapping, genericOnly, strictQualifiers);
+}
+
+/**
+ * The candidate itself is generic. `candidate` and `requested` are the unwrapped types
+ */
+// legacy: typechecker/type-matcher.spice:111-181 (matchRequestedToCandidateType, generic branch)
+f<bool> unifyGenericBase(TypeStore& store, IRelationsEnv* env, const QualType& requestedIn, const QualType& candidate, const QualType& requestedUnwrapped, bool sharesValue, TypeMapping& mapping, bool genericOnly, bool strictQualifiers) {
+    QualType requested = requestedUnwrapped;
+    const QualType candidateBase = getBase(store, candidate);
+    const Symbol name = store.get(candidateBase.id).name;
+    if mapping.contains(name) { // The concrete type of the generic type is known already
+        QualType known = mapping.get(name);
+        // Merge the qualifiers of the candidate and the known type
+        known.quals = known.quals.merge(candidate.quals);
+        // With the generic type known, a reference or pointer candidate (e.g. `T&`) can be checked like a non-generic one
+        if sharesValue && requestedIn.quals.isConst() && !known.quals.isConst() {
+            return false;
+        }
+        if !isRef(store, requested) {
+            known = removeReferenceWrapper(store, known);
+        }
+        if isRef(store, requested) && !isRef(store, known) {
+            requested = toNonConst(getContained(store, requested));
+        }
+        return matchesQual(store, known, requested, true, !strictQualifiers, true);
+    }
+    // The generic type is unknown
+    GenericParam param;
+    const bool found = env.findGenericParam(name, genericOnly, param);
+    assert found;
+    QualType newBase;
+    if !checkTypeConditionOf(store, param, requested, newBase, true, !strictQualifiers) {
+        return false;
+    }
+    // The generic type does not take over the constness that the candidate adds itself (e.g. T = int for a `const T&` candidate and a const int)
+    if candidate.quals.isConst() {
+        newBase.quals.set(QUAL_CONST, false);
+    }
+    QualType substantiated = replaceBaseType(store, candidate, newBase);
+    if !isRef(store, requested) {
+        substantiated = removeReferenceWrapper(store, substantiated);
+    }
+    if isRef(store, requested) && !isRef(store, substantiated) {
+        requested = toNonConst(getContained(store, requested));
+    }
+    if !matchesQual(store, substantiated, requested, true, !strictQualifiers, true) {
+        return false;
+    }
+    // Zero out all qualifiers of the requested type that the candidate has. What remains is what the generic type brings along
+    requested.quals.eraseWithMask(substantiated.quals);
+    mapping.upsert(name, hasAnyGenericParts(store, requested) ? candidateBase : newBase);
+    return true;
+}
+
+/**
+ * The candidate is no generic type, but its template types or its parameter types have generic parts
+ */
+// legacy: typechecker/type-matcher.spice:182-214 (matchRequestedToCandidateType, nested branch)
+f<bool> unifyNested(TypeStore& store, IRelationsEnv* env, const QualType& candidate, const QualType& requested, TypeMapping& mapping, bool genericOnly, bool strictQualifiers) {
+    // The kinds of the outermost elements have to be equal, like `getSuperType` in legacy. After the unwrapping, equal kinds are no wrappers, so they are the
+    // kinds of the bases
+    const TypeKind kind = store.get(candidate.id).kind;
+    if store.get(requested.id).kind != kind {
+        return false;
+    }
+    const TypeId candidateBase = getBaseType(store, candidate.id);
+    const TypeId requestedBase = getBaseType(store, requested.id);
+    // The lists are copied, because the matching adds types to the store
+    Vector<QualType> candidateTypes;
+    Vector<QualType> requestedTypes;
+    if kind == TypeKind::FUNCTION || kind == TypeKind::PROCEDURE {
+        candidateTypes = store.get(candidateBase).paramTypes;
+        requestedTypes = store.get(requestedBase).paramTypes;
+    } else {
+        if store.get(requestedBase).name != store.get(candidateBase).name || !env.isDeclaredInSameScope(requestedBase, candidateBase) {
+            return false;
+        }
+        candidateTypes = store.get(candidateBase).templateTypes;
+        requestedTypes = store.get(requestedBase).templateTypes;
+    }
+    return unifyLists(store, env, candidateTypes, requestedTypes, mapping, genericOnly, strictQualifiers);
+}
+
+/**
+ * Replace the generic types of a type by the types of the mapping. A struct, interface or union keeps its custom type id: finding the concrete
+ * manifestation of it is up to the instantiation (legacy attaches the scope of the manifestation here, type-matcher.spice:279-305)
+ *
+ * @param qualType A type with generic parts
+ * @param mapping The mapping, which has to contain every generic type of the type
+ */
+// legacy: typechecker/type-matcher.spice:224-307 (substantiateTypesWithTypeMapping, substantiateTypeWithTypeMapping), without the lookup of the manifestation
+public f<QualType> substituteType(TypeStore& store, const QualType& qualType, const TypeMapping& mapping) {
+    assert hasAnyGenericParts(store, qualType);
+    const QualType baseType = getBase(store, qualType);
+    const TypeKind baseKind = store.get(baseType.id).kind;
+    const Symbol baseName = store.get(baseType.id).name;
+    if baseKind == TypeKind::GENERIC {
+        assert mapping.contains(baseName);
+        return replaceBaseType(store, qualType, mapping.get(baseName));
+    }
+    Vector<QualType> types = baseKind == TypeKind::FUNCTION || baseKind == TypeKind::PROCEDURE ? store.get(baseType.id).paramTypes : store.get(baseType.id).templateTypes;
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if isTypeId(types.get(i).id) && hasAnyGenericParts(store, types.get(i)) {
+            types[i] = substituteType(store, types.get(i), mapping);
+        }
+    }
+    if baseKind == TypeKind::FUNCTION || baseKind == TypeKind::PROCEDURE {
+        return QualType(getWithFunctionParamAndReturnTypes(store, qualType.id, types), qualType.quals);
+    }
+    assert baseKind == TypeKind::STRUCT || baseKind == TypeKind::INTERFACE || baseKind == TypeKind::UNION;
+    return QualType(getWithBaseTemplateTypes(store, qualType.id, types), qualType.quals);
+}
+
+/**
+ * Replace the generic types of each type of a list by the types of the mapping. A type without generic parts stays
+ */
+// legacy: typechecker/type-matcher.spice:224-230 (substantiateTypesWithTypeMapping)
+public f<Vector<QualType>> substituteTypes(TypeStore& store, const Vector<QualType>& qualTypes, const TypeMapping& mapping) {
+    Vector<QualType> substituted;
+    for unsigned long i = 0ul; i < qualTypes.getSize(); i++ {
+        if hasAnyGenericParts(store, qualTypes.get(i)) {
+            substituted.pushBack(substituteType(store, qualTypes.get(i), mapping));
+        } else {
+            substituted.pushBack(qualTypes.get(i));
+        }
+    }
+    return substituted;
+}
