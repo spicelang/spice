@@ -41,17 +41,28 @@ public const string ATTR_TEST_SKIP = "test.skip";
 public const string ATTR_IGNORE_UNUSED_RETURN_VALUE = "ignoreUnusedReturnValue";
 
 /**
- * The kinds of nodes that carry attributes. A bit set, an attribute lists the targets that it accepts
+ * The kinds of nodes that carry attributes. The values are the bits of legacy, because an attribute accepts a set of targets (see `getTargetMask`). The main
+ * function has `INVALID`: it accepts no attribute
  */
-// legacy: ast/attributes.spice:34-43 (AttrTarget). The main function has `TARGET_INVALID`: it accepts no attribute
-public const unsigned int ATTR_TARGET_INVALID = 0u;
-public const unsigned int ATTR_TARGET_MODULE = 1u;
-public const unsigned int ATTR_TARGET_STRUCT = 2u;
-public const unsigned int ATTR_TARGET_INTERFACE = 4u;
-public const unsigned int ATTR_TARGET_FCT_PROC = 8u;
-public const unsigned int ATTR_TARGET_EXT_DECL = 16u;
-public const unsigned int ATTR_TARGET_LAMBDA = 32u;
-public const unsigned int ATTR_TARGET_UNION = 64u;
+// legacy: ast/attributes.spice:34-43 (AttrTarget)
+public type AttrTarget enum {
+    INVALID = 0,
+    MODULE = 1,
+    STRUCT = 2,
+    INTERFACE = 4,
+    FCT_PROC = 8,
+    EXT_DECL = 16,
+    LAMBDA = 32,
+    UNION = 64
+}
+
+/**
+ * @param target A target
+ * @return Its bit in the set of targets that an attribute accepts, none for `INVALID`
+ */
+public inline f<unsigned int> getTargetMask(AttrTarget target) {
+    return cast<unsigned int>(target);
+}
 
 // legacy: ast/attributes.spice:45-50 (AttrType)
 public type AttrType enum {
@@ -66,12 +77,12 @@ public type AttrType enum {
  */
 // legacy: ast/attributes.spice:53-56 (AttrConfigValue)
 public type AttrConfig struct {
-    public unsigned int targets
+    public unsigned int targets // The set of the targets that accept the attribute, the OR of their masks
     public AttrType attrType
 }
 
 public p AttrConfig.ctor() {
-    this.targets = ATTR_TARGET_INVALID;
+    this.targets = getTargetMask(AttrTarget::INVALID);
     this.attrType = AttrType::INVALID;
 }
 
@@ -89,28 +100,28 @@ public p AttrConfig.ctor(unsigned int targets, AttrType attrType) {
 public f<bool> getAttrConfig(const String& key, AttrConfig& out) {
     if key == ATTR_CORE_LINKER_FLAG || key == ATTR_CORE_LINUX_LINKER_FLAG || key == ATTR_CORE_DARWIN_LINKER_FLAG || key == ATTR_CORE_WINDOWS_LINKER_FLAG ||
         key == ATTR_CORE_LINKER_ADDITIONAL_SOURCE {
-        out = AttrConfig(ATTR_TARGET_MODULE, AttrType::STRING);
+        out = AttrConfig(getTargetMask(AttrTarget::MODULE), AttrType::STRING);
     } else if key == ATTR_ALWAYS_KEEP_ON_NAME_COLLISION || key == ATTR_WARNINGS_IGNORE || key == ATTR_REQUIRES_OS {
-        out = AttrConfig(ATTR_TARGET_MODULE, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::MODULE), AttrType::BOOL);
     } else if key == ATTR_CORE_COMPILER_FIXED_TYPE_ID {
-        out = AttrConfig(ATTR_TARGET_STRUCT | ATTR_TARGET_INTERFACE | ATTR_TARGET_UNION, AttrType::INT);
+        out = AttrConfig(getTargetMask(AttrTarget::STRUCT) | getTargetMask(AttrTarget::INTERFACE) | getTargetMask(AttrTarget::UNION), AttrType::INT);
     } else if key == ATTR_CORE_LINKER_DLL {
-        out = AttrConfig(ATTR_TARGET_EXT_DECL, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::EXT_DECL), AttrType::BOOL);
     } else if key == ATTR_CORE_COMPILER_MANGLE || key == ATTR_CORE_COMPILER_NO_RETURN || key == ATTR_CORE_COMPILER_COLD {
-        out = AttrConfig(ATTR_TARGET_FCT_PROC | ATTR_TARGET_EXT_DECL, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC) | getTargetMask(AttrTarget::EXT_DECL), AttrType::BOOL);
     } else if key == ATTR_CORE_COMPILER_RED_ZONE || key == ATTR_CORE_COMPILER_PANIC_HANDLER || key == ATTR_CORE_COMPILER_ALLOC_FUNCTION ||
         key == ATTR_CORE_COMPILER_REALLOC_FUNCTION || key == ATTR_CORE_COMPILER_DEALLOC_FUNCTION || key == ATTR_CORE_COMPILER_NO_BUILTINS {
-        out = AttrConfig(ATTR_TARGET_FCT_PROC, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::BOOL);
     } else if key == ATTR_CORE_COMPILER_MANGLED_NAME {
-        out = AttrConfig(ATTR_TARGET_FCT_PROC | ATTR_TARGET_EXT_DECL, AttrType::STRING);
+        out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC) | getTargetMask(AttrTarget::EXT_DECL), AttrType::STRING);
     } else if key == ATTR_CORE_COMPILER_ALWAYS_EMIT_VTABLE || key == ATTR_CORE_COMPILER_PACKED {
-        out = AttrConfig(ATTR_TARGET_STRUCT, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::STRUCT), AttrType::BOOL);
     } else if key == ATTR_TEST || key == ATTR_TEST_SKIP {
-        out = AttrConfig(ATTR_TARGET_FCT_PROC, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::BOOL);
     } else if key == ATTR_TEST_NAME {
-        out = AttrConfig(ATTR_TARGET_FCT_PROC, AttrType::STRING);
+        out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::STRING);
     } else if key == ATTR_IGNORE_UNUSED_RETURN_VALUE {
-        out = AttrConfig(ATTR_TARGET_FCT_PROC | ATTR_TARGET_LAMBDA, AttrType::BOOL);
+        out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC) | getTargetMask(AttrTarget::LAMBDA), AttrType::BOOL);
     } else {
         return false;
     }

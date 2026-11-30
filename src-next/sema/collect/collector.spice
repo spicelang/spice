@@ -221,10 +221,10 @@ f<bool> DeclCollector.checkParamNames(NodeId typeLst) {
  * has at most one error, and the first error of the compilation is the one that counts
  *
  * @param attrLst The list, or no node
- * @param target The kind of the node that has the attributes, one of the `ATTR_TARGET_` values
+ * @param target The kind of the node that has the attributes, one of the `AttrTarget` values
  */
 // legacy: symboltablebuilder/symbol-table-builder.spice:924-946 (visitAttr)
-p DeclCollector.checkAttrs(NodeId attrLst, unsigned int target) {
+p DeclCollector.checkAttrs(NodeId attrLst, AttrTarget target) {
     if !isNodeId(attrLst) {
         return;
     }
@@ -238,7 +238,7 @@ p DeclCollector.checkAttrs(NodeId attrLst, unsigned int target) {
             this.report(SemanticErrorType::UNKNOWN_ATTR, this.getSpan(attrId), String("Unknown attribute '") + key + "'");
             continue;
         }
-        if (target & config.targets) == 0u {
+        if (getTargetMask(target) & config.targets) == 0u {
             this.report(SemanticErrorType::INVALID_ATTR_TARGET, this.getSpan(attrId), String("Attribute '") + key + "' cannot be used on this target");
             continue;
         }
@@ -319,7 +319,7 @@ f<unsigned long> DeclCollector.takeTypeId(NodeId attrLst) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:860-922 (visitModAttr)
 p DeclCollector.collectModAttr(NodeId modAttrId) {
     const NodeId attrLst = this.store.getModAttr(modAttrId).attrLst;
-    this.checkAttrs(attrLst, ATTR_TARGET_MODULE);
+    this.checkAttrs(attrLst, AttrTarget::MODULE);
     if this.errorReported {
         return;
     }
@@ -408,7 +408,7 @@ p DeclCollector.collectMainFctDef(NodeId def) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
     // The main function takes no attribute (its target is invalid): any attribute that exists is the wrong target. 4.3c: the body is visited at the end, in place, not in a later pass,
     // because legacy interleaves it with the top-level definitions, and the first error of the compilation is the first one in that order
-    this.checkAttrs(this.getAttrLstOf(node.attrs), ATTR_TARGET_INVALID);
+    this.checkAttrs(this.getAttrLstOf(node.attrs), AttrTarget::INVALID);
     const Symbol mainName = this.interner.intern("main");
     if this.names().scope.contains(mainName) {
         this.report(SemanticErrorType::FUNCTION_DECLARED_TWICE, this.getSpan(def), String("Main function is declared twice"));
@@ -456,7 +456,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
     const string what) {
     // The attributes come first. 4.3c: the parameters and the body are visited behind the declaration is inserted (legacy: lines 192-209), in place
     const NodeId attrLst = this.getAttrLstOf(attrs);
-    this.checkAttrs(attrLst, ATTR_TARGET_FCT_PROC);
+    this.checkAttrs(attrLst, AttrTarget::FCT_PROC);
     if !this.checkQualifiers(qualifierLst, true, what) {
         return;
     }
@@ -510,7 +510,7 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
 p DeclCollector.collectStructDef(NodeId def) {
     const StructDefNode& node = this.store.getStructDef(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
-    this.checkAttrs(attrLst, ATTR_TARGET_STRUCT);
+    this.checkAttrs(attrLst, AttrTarget::STRUCT);
     if this.isDuplicate(node.structName, def) {
         return;
     }
@@ -550,7 +550,7 @@ p DeclCollector.collectStructDef(NodeId def) {
 p DeclCollector.collectInterfaceDef(NodeId def) {
     const InterfaceDefNode& node = this.store.getInterfaceDef(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
-    this.checkAttrs(attrLst, ATTR_TARGET_INTERFACE);
+    this.checkAttrs(attrLst, AttrTarget::INTERFACE);
     if this.isDuplicate(node.interfaceName, def) {
         return;
     }
@@ -592,7 +592,7 @@ p DeclCollector.collectSignature(NodeId signatureId, DeclId owner) {
 p DeclCollector.collectUnionDef(NodeId def) {
     const UnionDefNode& node = this.store.getUnionDef(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
-    this.checkAttrs(attrLst, ATTR_TARGET_UNION);
+    this.checkAttrs(attrLst, AttrTarget::UNION);
     if this.isDuplicate(node.unionName, def) {
         return;
     }
@@ -693,7 +693,7 @@ p DeclCollector.collectGlobalVarDef(NodeId def) {
 p DeclCollector.collectExtDecl(NodeId def) {
     const ExtDeclNode& node = this.store.getExtDecl(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
-    this.checkAttrs(attrLst, ATTR_TARGET_EXT_DECL);
+    this.checkAttrs(attrLst, AttrTarget::EXT_DECL);
     if this.isDuplicate(node.extFunctionName, def) {
         return;
     }
