@@ -1060,6 +1060,14 @@ public f<bool> SourceFile.isRuntimeModuleAvailable(RuntimeModule runtimeModule) 
 }
 
 public p SourceFile.addNameRegistryEntry(const String& symbolName, unsigned long typeId, SymbolTableEntry* entry, Scope* scope, bool keepNewOnCollision, SymbolTableEntry* importEntry) {
+    // A name, that two imports exposed before, is not in the registry anymore. Another import, that exposes it, must not register it again, because the
+    // name would resolve to that import. It joins the colliding imports instead
+    const bool collidedBefore = !keepNewOnCollision && importEntry != nil<SymbolTableEntry*> && this.ambiguousNameRegistry.contains(symbolName) &&
+        !this.exportedNameRegistry.contains(symbolName);
+    if collidedBefore {
+        this.ambiguousNameRegistry.get(symbolName).pushBack(importEntry);
+        return;
+    }
     if keepNewOnCollision || !this.exportedNameRegistry.contains(symbolName) { // Overwrite potential existing entry
         if this.exportedNameRegistry.contains(symbolName) {
             const SymbolTableEntry* oldTargetEntry = this.exportedNameRegistry.get(symbolName).targetEntry;

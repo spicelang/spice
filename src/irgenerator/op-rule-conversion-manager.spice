@@ -12,6 +12,7 @@ import "@/irgenerator/llvm-expr-result";
 import "@/irgenerator/std-function-manager";
 import "@/model/function" as model; // Aliased, because Function clashes with llvm::Function
 import "@/symboltablebuilder/qual-type";
+import "@/symboltablebuilder/scope";
 import "@/symboltablebuilder/super-type";
 import "@/symboltablebuilder/symbol-table-entry";
 
