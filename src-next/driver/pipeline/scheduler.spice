@@ -13,6 +13,7 @@ import "@/diag/diagnostic";
 import "@/driver/context/compile-context";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
+import "@/driver/pipeline/pipeline-hooks";
 import "@/driver/options/options-types";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/compile-stats";
@@ -123,9 +124,11 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
 
     IDiagnosticSink* sink = &this.context.engine;
     AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &this.context.sourceManager, &options, sink);
-    IFrontEndHooks* hooks = &dumpHooks;
+    PipelineHooks pipelineHooks = PipelineHooks(&dumpHooks, &this.context.sema, &this.context.interner, sink, &options);
+    IFrontEndHooks* hooks = &pipelineHooks;
     ModuleLoader loader = ModuleLoader(&this.context.sourceManager, &this.context.interner, sink, this.fileSystem, hooks, loaderOptions);
     dumpHooks.loader = &loader;
+    pipelineHooks.loader = &loader;
     IFrontEndObserver* observer = this;
     loader.observer = observer;
 
@@ -144,6 +147,8 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         return EXIT_CODE_SUCCESS;
     }
     this.context.progress.clear();
+    // All declarations are collected: the type names are ranked by their type ids from now on
+    this.context.sema.typeNames.finalize();
     if options.dump.dumpDependencyGraph {
         // Legacy runs the visualizer at the end of the middle end. The type checker is not there, so it runs behind the front end
         if !this.dumpDependencyGraph(loader) {

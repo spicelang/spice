@@ -1,0 +1,259 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic-engine";
+import "@/diag/render";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/names/import-table";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+import "@/sema/names/name-tables";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the declaration collector. The legacy compiler has no builtin tests for the symbol table builder: the expectations come from its code
+// (symbol-table-builder.spice) and from the cases of test/test-files/symboltablebuilder, that the ratchet runs through the binary. They check the
+// declarations, the names, the numbering of the type ids and the order of the checks.
+
+/**
+ * Everything a test needs: a text is parsed and collected as the one module of a compilation. It is built in place, the collector points into it
+ */
+type CollectRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    bool ok
+}
+
+p CollectRun.ctor(const string text, bool requireMain = false) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.requireMain = requireMain;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    this.ok = collector.collect();
+}
+
+f<Symbol> CollectRun.sym(const string name) {
+    return this.interner.intern(name);
+}
+
+f<String> CollectRun.error() {
+    return this.engine.renderStop(this.sourceManager);
+}
+
+// The entry of a name in the module scope, or a failed assertion
+f<ScopeEntry> CollectRun.scopeEntry(const string name) {
+    ScopeEntry entry;
+    const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
+    assert found;
+    return entry;
+}
+
+f<bool> CollectRun.inScope(const string name) {
+    return this.sema.names.get(this.module).scope.contains(this.sym(name));
+}
+
+f<bool> CollectRun.inRegistry(const string name, NameEntry& out) {
+    return this.sema.names.peek(this.module, this.sym(name), out);
+}
+
+#[test]
+f<bool> testTopLevelDeclarationsAreRegistered() {
+    CollectRun run = CollectRun("type Point struct {\n    int x\n    int y\n}\ntype Shape interface {\n    p draw();\n}\ntype Color enum {\n    RED,\n    GREEN\n}\ntype Alias alias double;\ntype T int|double;\nconst int LIMIT = 4;\next f<int> puts(string);\nf<int> main() {\n    return 0;\n}\n", true);
+    assert run.ok;
+    // Every kind is a name of the module scope and of the registry, except the generic type and the main function that has none
+    assert run.scopeEntry("Point").kind == DeclKind::STRUCT && run.scopeEntry("Shape").kind == DeclKind::INTERFACE && run.scopeEntry("Color").kind == DeclKind::ENUM;
+    assert run.scopeEntry("Alias").kind == DeclKind::ALIAS && run.scopeEntry("T").kind == DeclKind::GENERIC_PARAM && run.scopeEntry("LIMIT").kind == DeclKind::GLOBAL_VAR;
+    assert run.scopeEntry("puts").kind == DeclKind::EXT && run.scopeEntry("main").kind == DeclKind::FUNCTION;
+    NameEntry entry;
+    assert run.inRegistry("Point", entry) && entry.kind == DeclKind::STRUCT && entry.owner == run.module && !isImportId(entry.importId);
+    assert run.inRegistry("Color::RED", entry) && entry.kind == DeclKind::ENUM_ITEM && run.inRegistry("Color::GREEN", entry);
+    assert run.inRegistry("puts", entry) && run.inRegistry("LIMIT", entry) && run.inRegistry("Alias", entry);
+    assert !run.inRegistry("T", entry) && !run.inRegistry("main", entry);
+    // The alias has a second name for the container of its type
+    assert run.inScope("Alias.container");
+    return true;
+}
+
+#[test]
+f<bool> testStructMembersAndImplicitInterfaceFields() {
+    CollectRun run = CollectRun("type Shape interface {\n    p draw();\n}\ntype Circle struct : Shape {\n    int radius\n    string label\n}\n");
+    assert run.ok;
+    const DeclId circle = run.scopeEntry("Circle").decl;
+    const StructDecl& decl = run.sema.decls.getStruct(circle);
+    assert decl.fields.getSize() == 2ul && decl.fields.get(0ul).name == run.sym("radius") && decl.fields.get(1ul).name == run.sym("label");
+    assert decl.interfaceExprs.getSize() == 1ul && decl.hasInterfaces();
+    // The implicit field of the interface comes first, the fields follow in the order of declaration
+    MemberTable& members = run.sema.names.getMemberTable(circle);
+    assert members.getCount() == 3ul;
+    MemberEntry member;
+    assert members.lookupByIndex(0ul, member) && member.name == run.sym("this.Shape") && member.isImplicit;
+    assert members.lookupStrict(run.sym("radius"), member) && member.orderIndex == 1ul && !member.isImplicit;
+    assert members.lookupStrict(run.sym("label"), member) && member.orderIndex == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testCustomTypeIdsFollowTheDeclarationsInOrder() {
+    // Struct, interface, union, enum and alias take a number each, in the order of the source. A generic type, a function and a global take none
+    CollectRun run = CollectRun("type A struct {}\ntype T int|double;\ntype B interface {}\nconst int X = 1;\ntype C union {\n    int a\n}\ntype D enum {\n    ONE\n}\ntype E alias int;\ntype F struct {}\nf<int> main() {\n    return 0;\n}\n");
+    assert run.ok;
+    assert run.sema.decls.getStruct(run.scopeEntry("A").decl).customTypeId == FIRST_CUSTOM_TYPE_ID;
+    assert run.sema.decls.getInterface(run.scopeEntry("B").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 1ul;
+    assert run.sema.decls.getUnion(run.scopeEntry("C").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 2ul;
+    assert run.sema.decls.getEnum(run.scopeEntry("D").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 3ul;
+    assert run.sema.decls.getAlias(run.scopeEntry("E").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 4ul;
+    assert run.sema.decls.getStruct(run.scopeEntry("F").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 5ul;
+    assert run.sema.nextCustomTypeId == FIRST_CUSTOM_TYPE_ID + 6ul;
+    return true;
+}
+
+#[test]
+f<bool> testDuplicateNamesAreDuplicateSymbols() {
+    // A name that is taken is a duplicate, whatever the kind: here a global and a struct. The error is at the second declaration
+    CollectRun run = CollectRun("const int Item = 1;\ntype Item struct {\n    int a\n}\n");
+    assert !run.ok;
+    assert run.error().startsWith("[Error|Semantic] ./source.spice:2:1:\nDuplicate symbol: Duplicate symbol 'Item'");
+    // An import is a name as well
+    CollectRun imported = CollectRun("import \"lib\" as lib;\next f<int> lib();\n");
+    assert !imported.ok && imported.error().startsWith("[Error|Semantic] ./source.spice:2:1:\nDuplicate symbol: Duplicate symbol 'lib'");
+    // The first error stays: the second duplicate does not replace it
+    CollectRun twice = CollectRun("type A struct {}\ntype A struct {}\ntype B struct {}\ntype B struct {}\n");
+    assert !twice.ok && twice.error().startsWith("[Error|Semantic] ./source.spice:2:1:");
+    // Functions are no names of the scope: overloads and a struct of the same name are fine here
+    CollectRun overloads = CollectRun("f<int> run() {\n    return 0;\n}\nf<int> run(int a) {\n    return a;\n}\ntype Run struct {}\n");
+    assert overloads.ok;
+    return true;
+}
+
+#[test]
+f<bool> testDuplicateFieldsAndEnumItems() {
+    CollectRun fields = CollectRun("type Person struct {\n    string a\n    int a\n}\n");
+    assert !fields.ok && fields.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations of the same variable: The field 'a' was declared more than once");
+    CollectRun unionFields = CollectRun("type U union {\n    string a\n    int a\n}\n");
+    assert !unionFields.ok && unionFields.error().startsWith("[Error|Semantic] ./source.spice:3:5:");
+    CollectRun items = CollectRun("type Fruit enum {\n    APPLE,\n    APPLE\n}\n");
+    assert !items.ok && items.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations of the same variable: The enum item 'APPLE' was declared more than once");
+    return true;
+}
+
+#[test]
+f<bool> testIllegalQualifiers() {
+    // Only `public` is allowed on a type, `inline` and `const` on functions and signatures
+    CollectRun unionConst = CollectRun("const type U union {\n    int a\n}\n");
+    assert !unionConst.ok && unionConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on a union definition");
+    CollectRun structInline = CollectRun("inline type S struct {}\n");
+    assert !structInline.ok && structInline.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on a struct definition");
+    CollectRun publicStruct = CollectRun("public type S struct {}\n");
+    assert publicStruct.ok && publicStruct.sema.decls.get(publicStruct.scopeEntry("S").decl).isPublic;
+    CollectRun inlineFunction = CollectRun("public inline f<int> id(int a) {\n    return a;\n}\n");
+    assert inlineFunction.ok;
+    // A rejected declaration is no name
+    assert !structInline.inScope("S");
+    return true;
+}
+
+#[test]
+f<bool> testMethodsNeedTheirStructBefore() {
+    CollectRun before = CollectRun("public p Vec.print() {}\ntype Vec struct {}\n");
+    assert !before.ok && before.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nReferenced undefined struct: Struct 'Vec' could not be found");
+
+    CollectRun after = CollectRun("type Vec struct {\n    int size\n}\npublic p Vec.print() {}\npublic f<int> Vec.getSize() {\n    return 1;\n}\n");
+    assert after.ok;
+    const DeclId vec = after.scopeEntry("Vec").decl;
+    const StructDecl& decl = after.sema.decls.getStruct(vec);
+    assert decl.methods.getSize() == 2ul;
+    assert after.sema.decls.get(decl.methods.get(0ul)).kind == DeclKind::PROCEDURE && after.sema.decls.get(decl.methods.get(1ul)).kind == DeclKind::FUNCTION;
+    assert after.sema.decls.getFunction(decl.methods.get(0ul)).owner == vec;
+    // A method is a name of the registry as `Struct.method`
+    NameEntry entry;
+    assert after.inRegistry("Vec.print", entry) && entry.decl == decl.methods.get(0ul) && entry.kind == DeclKind::PROCEDURE;
+    // A method of an interface: the interface has to be declared before as well
+    CollectRun interfaceMethod = CollectRun("type Shape interface {\n    p draw();\n}\np Shape.describe() {}\n");
+    assert interfaceMethod.ok && interfaceMethod.sema.decls.getInterface(interfaceMethod.scopeEntry("Shape").decl).methods.getSize() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testNameRegistryHoldsTheLastOverload() {
+    // Legacy: the guard that should share an entry between the overloads never holds, so the last overload of a name wins
+    CollectRun run = CollectRun("f<int> run() {\n    return 0;\n}\nf<int> run(int a) {\n    return a;\n}\n");
+    assert run.ok;
+    NameEntry entry;
+    assert run.inRegistry("run", entry);
+    assert run.sema.decls.getFunction(entry.decl).params.getSize() == 1ul;
+    assert !run.inScope("run");
+    return true;
+}
+
+#[test]
+f<bool> testMainFunctionRules() {
+    CollectRun twice = CollectRun("f<int> main() {\n    return 0;\n}\nf<int> main() {\n    return 1;\n}\n", true);
+    assert !twice.ok && twice.error().startsWith("[Error|Semantic] ./source.spice:4:1:\nMultiple declarations of a function: Main function is declared twice");
+    // The main function takes arguments, and it returns an int without a return type
+    CollectRun args = CollectRun("f<int> main(int argc, string[] argv) {\n    return 0;\n}\n", true);
+    assert args.ok;
+    const FunctionDecl& mainDecl = args.sema.decls.getFunction(args.scopeEntry("main").decl);
+    assert mainDecl.isMain && mainDecl.params.getSize() == 2ul && !mainDecl.isProcedure();
+    // No main function: an error without a snippet, only if the module needs one
+    CollectRun missing = CollectRun("type S struct {}\n", true);
+    assert !missing.ok && missing.error() == "[Error|Semantic] ./source.spice:1:1:\nSpice executables must contain a main function: No main function found";
+    CollectRun library = CollectRun("type S struct {}\n", false);
+    assert library.ok;
+    return true;
+}
+
+#[test]
+f<bool> testExtDeclParameterNames() {
+    CollectRun partial = CollectRun("ext f<int> snprintf(char*, unsigned long, string buffer, ...);\n");
+    assert !partial.ok && partial.error().startsWith("[Error|Semantic] ./source.spice:1:");
+    assert partial.error().find("Partially named parameters: This parameter has no name, but others have one.") != -1l;
+    CollectRun duplicate = CollectRun("ext f<int> snprintf(char* buffer, unsigned long size, string buffer, ...);\n");
+    assert !duplicate.ok && duplicate.error().find("The parameter 'buffer' was declared more than once") != -1l;
+    CollectRun unnamed = CollectRun("ext f<int> printf(string, ...);\next f<heap byte*> malloc(unsigned long size);\n");
+    assert unnamed.ok;
+    const ExtDecl& printfDecl = unnamed.sema.decls.getExt(unnamed.scopeEntry("printf").decl);
+    assert printfDecl.isVararg && printfDecl.params.getSize() == 1ul;
+    // A signature of an interface has the same rules
+    CollectRun signature = CollectRun("type Car interface {\n    p drive(int speed, bool, long distance);\n}\n");
+    assert !signature.ok && signature.error().find("Partially named parameters") != -1l;
+    return true;
+}
+
+#[test]
+f<bool> testTypeNamesAreClaimedForTheDisambiguation() {
+    CollectRun run = CollectRun("type A struct {}\ntype B interface {}\ntype C union {\n    int a\n}\ntype D enum {\n    ONE\n}\ntype E alias int;\n");
+    assert run.ok;
+    run.sema.typeNames.finalize();
+    // Every name is alone, so no name gets a suffix
+    assert run.sema.typeNames.getSuffix(run.sym("A"), FIRST_CUSTOM_TYPE_ID) == "";
+    assert run.sema.typeNames.getSuffix(run.sym("D"), FIRST_CUSTOM_TYPE_ID + 3ul) == "";
+    return true;
+}

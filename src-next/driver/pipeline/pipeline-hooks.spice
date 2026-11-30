@@ -1,0 +1,53 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/driver/observers/ast-dump";
+import "@/driver/options/options-types";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+
+/**
+ * What the pipeline does where the front end of a module calls a hook: the AST dump behind the parser (legacy: `runASTVisualizer`) and the declaration
+ * collector behind the imports and the dependencies (legacy: `runSymbolTableBuilder`, which ends in `checkForHardError`)
+ */
+public type PipelineHooks struct : IFrontEndHooks {
+    public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
+    AstDumpHooks* dumpHooks
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const ResolvedOptions* options
+}
+
+public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options) {
+    this.loader = nil<ModuleLoader*>;
+    this.dumpHooks = dumpHooks;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.options = options;
+}
+
+public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
+    return this.dumpHooks.afterParse(module);
+}
+
+/**
+ * Collect the declarations of the module. Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function
+ */
+// legacy: source-file.spice:368-388 (runSymbolTableBuilder), symboltablebuilder/symbol-table-builder.spice:243-250
+public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    CollectInput input;
+    input.module = module;
+    input.entry = syntax.entry;
+    input.file = syntax.file;
+    input.requireMain = this.loader.graph.get(module).isMainFile && this.options.outputContainer == OutputContainer::EXECUTABLE && !this.options.noEntryFct &&
+        !this.options.freestanding;
+    DeclCollector collector = DeclCollector(&syntax.store, this.sema, this.interner, this.sink, input);
+    return collector.collect();
+}

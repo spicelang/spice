@@ -6,6 +6,7 @@ import "std/type/types";
 
 // Own imports
 import "@/base/id";
+import "@/base/id-map";
 import "@/base/id-vec";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
@@ -34,6 +35,8 @@ public p ModuleNames.ctor() {
 public type NameTables struct {
     public IdVec<ModuleNames> modules // Indexed by the id of the module
     public ImportTable imports
+    Vector<MemberTable> memberTables
+    IdMap<DeclTag, unsigned int> memberTableOf // The member table of a struct, union or enum declaration
 }
 
 public p NameTables.ctor() {}
@@ -50,6 +53,32 @@ public f<ModuleNames&> NameTables.get(ModuleId module) {
         this.modules.push(ModuleNames());
     }
     return this.modules.get(Id<ModuleNames>(module.index));
+}
+
+/**
+ * Attach the members of a struct, a union or an enum declaration. The collector builds the table while it visits the members, and attaches it when the
+ * declaration exists
+ *
+ * @param decl The declaration
+ * @param table Its members, in the order of declaration
+ */
+public p NameTables.setMemberTable(DeclId decl, const MemberTable& table) {
+    assert !this.memberTableOf.contains(decl);
+    this.memberTableOf.upsert(decl, cast<unsigned int>(this.memberTables.getSize()));
+    this.memberTables.pushBack(table);
+}
+
+/**
+ * @param decl A struct, union or enum declaration
+ * @return Its members. The collector attached them
+ */
+public f<MemberTable&> NameTables.getMemberTable(DeclId decl) {
+    assert this.memberTableOf.contains(decl);
+    return this.memberTables[this.memberTableOf.get(decl)];
+}
+
+public f<bool> NameTables.hasMemberTable(DeclId decl) {
+    return this.memberTableOf.contains(decl);
 }
 
 /**

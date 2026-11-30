@@ -75,7 +75,9 @@ public f<ParseHookResult> AstDumpHooks.afterParse(ModuleId module) {
     return this.options.dump.abortAfterDump ? ParseHookResult::ABORT : ParseHookResult::CONTINUE;
 }
 
-public p AstDumpHooks.afterFrontEnd(ModuleId module) {}
+public f<bool> AstDumpHooks.afterFrontEnd(ModuleId module) {
+    return true;
+}
 
 /**
  * Write the dot file of the AST into the output dir, and render it to SVG with Graphviz

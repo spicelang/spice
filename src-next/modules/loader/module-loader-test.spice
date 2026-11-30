@@ -51,11 +51,13 @@ type RecordingHooks struct : IFrontEndHooks {
     Vector<ModuleId> parsed // The modules in the order of afterParse
     bool abortAfterParse
     unsigned long failAfterParse // The number of the parse after which the hook fails, 0 for never
+    unsigned long failAfterFrontEnd // The number of the front end after which the stage reports an error, 0 for never
 }
 
 p RecordingHooks.ctor() {
     this.abortAfterParse = false;
     this.failAfterParse = 0ul;
+    this.failAfterFrontEnd = 0ul;
 }
 
 f<ParseHookResult> RecordingHooks.afterParse(ModuleId module) {
@@ -66,8 +68,9 @@ f<ParseHookResult> RecordingHooks.afterParse(ModuleId module) {
     return this.abortAfterParse ? ParseHookResult::ABORT : ParseHookResult::CONTINUE;
 }
 
-p RecordingHooks.afterFrontEnd(ModuleId module) {
+f<bool> RecordingHooks.afterFrontEnd(ModuleId module) {
     this.order.pushBack(module);
+    return this.failAfterFrontEnd == 0ul || this.order.getSize() != this.failAfterFrontEnd;
 }
 
 /**
@@ -462,6 +465,19 @@ f<bool> testFailingHookEndsTheFrontEndAtOnce() {
     run.fs.addFile("/proj/second.spice", "");
     run.start(false);
     assert !run.ok && run.hooks.parsed.getSize() == 2ul && !run.loader.aborted;
+    return true;
+}
+
+#[test]
+f<bool> testFailingStageAfterTheFrontEndEndsTheFrontEnd() {
+    // The stage behind the front end of a module (legacy: the symbol table builder, then checkForHardError) reports an error: the front end ends with it
+    // and the importer is not called
+    LoadRun run;
+    run.hooks.failAfterFrontEnd = 1ul;
+    run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\n");
+    run.fs.addFile("/proj/lib.spice", "");
+    run.start(false);
+    assert !run.ok && run.hooks.order.getSize() == 1ul && run.hooks.order.get(0ul) == makeModuleId(1u);
     return true;
 }
 
