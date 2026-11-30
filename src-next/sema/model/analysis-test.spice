@@ -1,0 +1,97 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/sema/model/analysis";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Tests of the side tables, the lifecycle and the captures. The legacy compiler has no builtin tests for them: the facts come from the reading of lifecycle.spice,
+// capture.spice and symbol-table-entry.spice.
+
+#[test]
+f<bool> testStatesStartWithTheDefaultsAndKeepWhatIsWritten() {
+    AnalysisTables tables;
+    const FunctionInstanceId first = Id<FunctionInstance>(0u);
+    const FunctionInstanceId third = Id<FunctionInstance>(2u);
+    const FunctionInstanceState fresh = tables.getFunctionState(third);
+    assert !fresh.used && !fresh.alreadyTypeChecked && !fresh.isNewlyInserted;
+    // Reading never grows the table, a write does and fills the instances before
+    assert tables.functions.getSize() == 0ul;
+    tables.functionState(third).used = true;
+    tables.functionState(third).isNewlyInserted = true;
+    assert tables.functions.getSize() == 3ul;
+    assert tables.getFunctionState(third).used && tables.getFunctionState(third).isNewlyInserted && !tables.getFunctionState(third).alreadyTypeChecked;
+    assert !tables.getFunctionState(first).used;
+
+    const StructInstanceId structId = Id<StructInstance>(1u);
+    assert !tables.getStructState(structId).implicitDefaultMembersDecided;
+    tables.structState(structId).implicitDefaultMembersDecided = true;
+    assert tables.getStructState(structId).implicitDefaultMembersDecided && !tables.getStructState(structId).used;
+    const InterfaceInstanceId interfaceId = Id<InterfaceInstance>(0u);
+    tables.interfaceState(interfaceId).used = true;
+    assert tables.getInterfaceState(interfaceId).used;
+    const UnionInstanceId unionId = Id<UnionInstance>(0u);
+    tables.unionState(unionId).used = true;
+    assert tables.getUnionState(unionId).used && !tables.getUnionState(Id<UnionInstance>(4u)).used;
+    return true;
+}
+
+#[test]
+f<bool> testFrozenTablesCanStillBeRead() {
+    AnalysisTables tables;
+    const FunctionInstanceId id = Id<FunctionInstance>(0u);
+    tables.functionState(id).used = true;
+    assert !tables.isFrozen();
+    tables.freeze();
+    assert tables.isFrozen() && tables.getFunctionState(id).used;
+    // A state that was never written reads as the defaults, without a write
+    assert !tables.getFunctionState(Id<FunctionInstance>(9u)).used && tables.functions.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testLifecycleTransitions() {
+    Lifecycle lifecycle;
+    // A variable without an event is dead, and cannot be destroyed again
+    assert lifecycle.getCurrentState() == LifecycleState::DEAD && lifecycle.getCurrentStateName() == "dead";
+    assert lifecycle.update(LifecycleState::DEAD) == LifecycleError::DESTROY_DESTROYED;
+    assert lifecycle.update(LifecycleState::DECLARED) == LifecycleError::NONE;
+    assert lifecycle.isDeclared() && lifecycle.isInOwningState() && !lifecycle.isInitialized() && lifecycle.getCurrentStateName() == "declared";
+    // A declared variable that has no value cannot be destroyed, and the state stays
+    assert lifecycle.update(LifecycleState::DEAD) == LifecycleError::DESTROY_UNINITIALIZED && lifecycle.isDeclared();
+    assert lifecycle.update(LifecycleState::INITIALIZED) == LifecycleError::NONE;
+    assert lifecycle.isInitialized() && lifecycle.isInOwningState() && lifecycle.getCurrentStateName() == "initialized";
+    assert lifecycle.update(LifecycleState::MOVED) == LifecycleError::NONE;
+    assert !lifecycle.isInOwningState() && lifecycle.getCurrentStateName() == "moved";
+    assert lifecycle.update(LifecycleState::DEAD) == LifecycleError::NONE && lifecycle.getCurrentState() == LifecycleState::DEAD;
+    assert getLifecycleErrorMessage(LifecycleError::DESTROY_UNINITIALIZED, String("x")) == "Cannot destroy uninitialized variable 'x'";
+    assert getLifecycleErrorMessage(LifecycleError::DESTROY_DESTROYED, String("x")) == "Cannot destroy already destroyed variable 'x'";
+    return true;
+}
+
+#[test]
+f<bool> testCaptureModeFollowsTheTypeAndWritesMakeAReference() {
+    TypeStore store;
+    Interner interner;
+    const Symbol name = interner.intern("counter");
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType structType = QualType(store.getNominal(TypeKind::STRUCT, interner.intern("S"), 1ul, Vector<QualType>()), getDefaultQualifiers(TypeKind::STRUCT));
+    // Types that can be bigger than 64 bit are captured by reference
+    Capture byValue = Capture(store, name, intType);
+    assert byValue.mode == CapturePassMode::BY_VALUE && byValue.accessType == CaptureAccessType::READ_ONLY && byValue.name == name;
+    assert Capture(store, name, structType).mode == CapturePassMode::BY_REFERENCE;
+    // A write needs the variable itself, and the capture never goes back to a copy
+    byValue.setAccessType(CaptureAccessType::READ_WRITE);
+    assert byValue.accessType == CaptureAccessType::READ_WRITE && byValue.mode == CapturePassMode::BY_REFERENCE;
+    byValue.setAccessType(CaptureAccessType::READ_ONLY);
+    assert byValue.mode == CapturePassMode::BY_REFERENCE;
+    return true;
+}

@@ -1,0 +1,232 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// Tests of the environment that the declarations and the instances give to the relations and the layout. The facts come from the reading of qual-type.spice,
+// type-matcher.spice and type.spice (toLLVMType) in legacy, and are compared with the corpus when the type checker lands (phase 5).
+
+/**
+ * The scalars of x86-64
+ */
+type EnvLayout struct : ITargetLayout {}
+
+f<ScalarLayout> EnvLayout.getScalarLayout(TypeKind kind) {
+    switch kind {
+        case TypeKind::DOUBLE, TypeKind::LONG, TypeKind::PTR: { return ScalarLayout(8ul, 8ul); }
+        case TypeKind::INT: { return ScalarLayout(4ul, 4ul); }
+        default: { return ScalarLayout(1ul, 1ul); }
+    }
+}
+
+/**
+ * The tables of a test. Built in place: the environment points into it
+ */
+type EnvRun struct {
+    TypeStore store
+    Interner interner
+    DeclTable decls
+    InstanceTable instances
+    ModelEnv env
+    unsigned long nextCustomId
+}
+
+p EnvRun.ctor() {
+    this.env = ModelEnv(&this.store, &this.decls, &this.instances);
+    this.nextCustomId = 1ul;
+}
+
+f<QualType> EnvRun.simple(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+// Add a struct declaration with one preset instance of the given members. The instance has no template types
+f<TypeId> EnvRun.addStruct(const string name, unsigned int module, const Vector<QualType>& fields, const Vector<QualType>& interfaces, bool emitVTable,
+    bool isPacked) {
+    StructDecl decl;
+    decl.customTypeId = this.nextCustomId++;
+    decl.emitVTable = emitVTable;
+    decl.isPacked = isPacked;
+    for unsigned long i = 0ul; i < interfaces.getSize(); i++ {
+        decl.interfaceExprs.pushBack(makeNodeId(1u));
+    }
+    const Symbol symbol = this.interner.intern(name);
+    const DeclId declId = this.decls.addStruct(symbol, makeModuleId(module), makeNodeId(1u), true, decl);
+    const TypeId typeId = this.store.getNominal(TypeKind::STRUCT, symbol, decl.customTypeId, Vector<QualType>());
+    const StructInstanceId id = this.instances.addStruct(declId, typeId, Vector<QualType>(), true);
+    this.instances.structs.get(id).fieldTypes = fields;
+    this.instances.structs.get(id).interfaceTypes = interfaces;
+    return typeId;
+}
+
+f<TypeId> EnvRun.addInterface(const string name, unsigned int module) {
+    InterfaceDecl decl;
+    decl.customTypeId = this.nextCustomId++;
+    const Symbol symbol = this.interner.intern(name);
+    const DeclId declId = this.decls.addInterface(symbol, makeModuleId(module), makeNodeId(1u), true, decl);
+    const TypeId typeId = this.store.getNominal(TypeKind::INTERFACE, symbol, decl.customTypeId, Vector<QualType>());
+    this.instances.addInterface(declId, typeId, Vector<QualType>(), true);
+    return typeId;
+}
+
+#[test]
+f<bool> testInterfaceTypesAndFirstField() {
+    EnvRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType longType = run.simple(TypeKind::LONG);
+    const TypeId shape = run.addInterface("Shape", 0u);
+    const TypeId named = run.addInterface("Named", 0u);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    fields.pushBack(longType);
+    Vector<QualType> interfaces;
+    interfaces.pushBack(QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE)));
+    interfaces.pushBack(QualType(named, getDefaultQualifiers(TypeKind::INTERFACE)));
+    const TypeId withMembers = run.addStruct("Circle", 0u, fields, interfaces, false, false);
+    const TypeId empty = run.addStruct("Empty", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
+
+    // The interfaces in the order of declaration
+    const Vector<QualType> found = run.env.getInterfaceTypes(withMembers);
+    assert found.getSize() == 2ul && found.get(0ul).id == shape && found.get(1ul).id == named;
+    assert run.env.getInterfaceTypes(empty).isEmpty();
+    // The first of the explicit fields, none for a struct without fields
+    QualType first;
+    assert run.env.getFirstFieldType(withMembers, first) && first.id == intType.id;
+    assert !run.env.getFirstFieldType(empty, first);
+    return true;
+}
+
+#[test]
+f<bool> testGenericParameterIsFoundByName() {
+    EnvRun run;
+    const Symbol tName = run.interner.intern("T");
+    const Symbol itemName = run.interner.intern("Item");
+    GenericParam generic;
+    generic.qualType = QualType(run.store.getNamed(TypeKind::GENERIC, tName), getDefaultQualifiers(TypeKind::GENERIC));
+    generic.typeConditions.pushBack(run.simple(TypeKind::INT));
+    // A template type that was replaced by a concrete struct that happens to have a name
+    GenericParam concrete;
+    concrete.qualType = QualType(run.store.getNominal(TypeKind::STRUCT, itemName, 9ul, Vector<QualType>()), getDefaultQualifiers(TypeKind::STRUCT));
+    Vector<GenericParam> params;
+    params.pushBack(concrete);
+    params.pushBack(generic);
+    run.env.setCandidateParams(params);
+
+    GenericParam out;
+    assert run.env.findGenericParam(tName, true, out) && out.qualType.id == generic.qualType.id && out.typeConditions.getSize() == 1ul;
+    assert run.env.findGenericParam(tName, false, out);
+    // With `genericOnly` the replaced template types are skipped, without it they are found by their name
+    assert !run.env.findGenericParam(itemName, true, out);
+    assert run.env.findGenericParam(itemName, false, out) && out.qualType.id == concrete.qualType.id;
+    assert !run.env.findGenericParam(run.interner.intern("U"), false, out);
+    return true;
+}
+
+#[test]
+f<bool> testDeclaredInSameScopeComparesTheModules() {
+    EnvRun run;
+    const TypeId a = run.addStruct("A", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
+    const TypeId b = run.addStruct("B", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
+    const TypeId other = run.addStruct("C", 1u, Vector<QualType>(), Vector<QualType>(), false, false);
+    const TypeId shape = run.addInterface("Shape", 0u);
+    assert run.env.isDeclaredInSameScope(a, b) && run.env.isDeclaredInSameScope(a, shape);
+    assert !run.env.isDeclaredInSameScope(a, other) && !run.env.isDeclaredInSameScope(other, shape);
+    // A type without a declaration has no scope
+    assert !run.env.isDeclaredInSameScope(a, run.store.getSimple(TypeKind::INT));
+    return true;
+}
+
+#[test]
+f<bool> testStructElementsAreTheLlvmElements() {
+    EnvRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const TypeId shape = run.addInterface("Shape", 0u);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    Vector<QualType> interfaces;
+    interfaces.pushBack(QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE)));
+
+    // A plain struct: the fields
+    const TypeId plain = run.addStruct("Plain", 0u, fields, Vector<QualType>(), false, false);
+    Vector<QualType> elements = run.env.getStructElements(plain);
+    assert elements.getSize() == 1ul && elements.get(0ul).id == intType.id;
+    // A struct with a vtable of its own: a pointer comes first
+    const TypeId withVTable = run.addStruct("VTable", 0u, fields, Vector<QualType>(), true, false);
+    elements = run.env.getStructElements(withVTable);
+    assert elements.getSize() == 2ul && getKind(run.store, elements.get(0ul).id) == TypeKind::PTR && elements.get(1ul).id == intType.id;
+    // A struct with interfaces: the interface fields come first, and no pointer of its own, also if the vtable is requested
+    const TypeId withInterface = run.addStruct("Circle", 0u, fields, interfaces, true, false);
+    elements = run.env.getStructElements(withInterface);
+    assert elements.getSize() == 2ul && elements.get(0ul).id == shape && elements.get(1ul).id == intType.id;
+    return true;
+}
+
+#[test]
+f<bool> testPackedFlagAndUnionFields() {
+    EnvRun run;
+    const TypeId packed = run.addStruct("Packed", 0u, Vector<QualType>(), Vector<QualType>(), false, true);
+    const TypeId loose = run.addStruct("Loose", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
+    assert run.env.isPacked(packed) && !run.env.isPacked(loose);
+
+    const DeclId unionDecl = run.decls.addUnion(run.interner.intern("U"), makeModuleId(0u), makeNodeId(1u), true, UnionDecl());
+    const TypeId unionType = run.store.getNominal(TypeKind::UNION, run.interner.intern("U"), 99ul, Vector<QualType>());
+    const UnionInstanceId unionId = run.instances.addUnion(unionDecl, unionType, Vector<QualType>(), true);
+    run.instances.unions.get(unionId).fieldTypes.pushBack(run.simple(TypeKind::INT));
+    run.instances.unions.get(unionId).fieldTypes.pushBack(run.simple(TypeKind::LONG));
+    const Vector<QualType> fields = run.env.getUnionFields(unionType);
+    assert fields.getSize() == 2ul && fields.get(1ul).id == run.simple(TypeKind::LONG).id;
+    return true;
+}
+
+#[test]
+f<bool> testLayoutThroughTheEnvironment() {
+    EnvRun run;
+    Vector<QualType> fields;
+    fields.pushBack(run.simple(TypeKind::INT));
+    const TypeId withVTable = run.addStruct("VTable", 0u, fields, Vector<QualType>(), true, false);
+    const TypeId plain = run.addStruct("Plain", 0u, fields, Vector<QualType>(), false, false);
+    EnvLayout x86;
+    ITargetLayout* target = &x86;
+    IAggregateShapes* shapes = &run.env;
+    ScalarLayout layout;
+    // { int }: 4 bytes. { ptr, int }: 8 + 4, padded to 16
+    assert getTypeLayout(target, shapes, run.store, plain, layout) && layout.size == 4ul && layout.align == 4ul;
+    assert getTypeLayout(target, shapes, run.store, withVTable, layout) && layout.size == 16ul && layout.align == 8ul;
+    unsigned long offset;
+    Vector<unsigned long> path;
+    path.pushBack(1ul);
+    assert getFieldOffset(target, shapes, run.store, withVTable, path, offset) && offset == 8ul;
+    return true;
+}
+
+#[test]
+f<bool> testRelationsAskTheEnvironmentForInterfaces() {
+    // The environment drives `matchesInterfaceImplementedByStruct` of the relations
+    EnvRun run;
+    const TypeId shape = run.addInterface("Shape", 0u);
+    const TypeId other = run.addInterface("Other", 0u);
+    Vector<QualType> interfaces;
+    interfaces.pushBack(QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE)));
+    const TypeId circle = run.addStruct("Circle", 0u, Vector<QualType>(), interfaces, false, false);
+    IRelationsEnv* env = &run.env;
+    const QualType circleType = QualType(circle, getDefaultQualifiers(TypeKind::STRUCT));
+    assert matchesInterfaceImplementedByStruct(run.store, env, QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE)), circleType);
+    assert !matchesInterfaceImplementedByStruct(run.store, env, QualType(other, getDefaultQualifiers(TypeKind::INTERFACE)), circleType);
+    return true;
+}

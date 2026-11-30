@@ -9,6 +9,11 @@ import "@/base/id";
 // The ids of the declarations (plan section 4.4). A declaration is immutable after collection, and everything else refers to it by its `DeclId`. The
 // declaration tables themselves come with the next part of WP 4.2: the layer of the names needs only the ids and the kinds.
 
+// The tokens of the names, shared by the model and the names. The separator of the import name and the name in a qualified name, and the one of a struct and
+// its method in the name of the method
+public const string SCOPE_ACCESS_TOKEN = "::"; // legacy: ast/ast-nodes.spice:36
+public const string MEMBER_ACCESS_TOKEN = "."; // legacy: ast/ast-nodes.spice:35
+
 // The tag of the ids: an `Id<DeclTag>` is not accepted where another id is expected
 public type DeclTag struct {}
 

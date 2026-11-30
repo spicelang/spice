@@ -1,0 +1,131 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/model/signatures";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+
+// Tests of the texts of signatures and scope names. The legacy compiler has no builtin tests for them: the expected texts are the examples of the doc comments
+// of model/function.spice and model/struct-base.spice and the spelling of the diagnostics of the corpus.
+
+/**
+ * The parts that a printer needs. It is built in place and never moved: the printer points into it
+ */
+type SigRun struct {
+    TypeStore store
+    Interner interner
+    NameDisambiguator names
+    TypePrinter printer
+}
+
+p SigRun.ctor() {
+    this.printer = TypePrinter(&this.store, &this.interner, &this.names);
+}
+
+f<QualType> SigRun.simple(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+f<QualType> SigRun.nominal(TypeKind kind, const string name, unsigned long typeId, const Vector<QualType>& args) {
+    return QualType(this.store.getNominal(kind, this.interner.intern(name), typeId, args), getDefaultQualifiers(kind));
+}
+
+#[test]
+f<bool> testFunctionSignatureOfAMethodWithTemplateTypes() {
+    SigRun run;
+    Vector<QualType> doubleArg;
+    doubleArg.pushBack(run.simple(TypeKind::DOUBLE));
+    const QualType vector = run.nominal(TypeKind::STRUCT, "Vector", 1ul, doubleArg);
+    Vector<QualType> params;
+    params.pushBack(run.simple(TypeKind::DOUBLE));
+    const Vector<bool> noOptional;
+    // The example of the doc comment of legacy: `string Vector<double>.setData<double>(double)`, with the `f<>` form of the return type
+    const String text = getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("setData"), vector, run.simple(TypeKind::STRING), params,
+        noOptional, doubleArg);
+    assert text == "f<string> Vector<double>.setData<double>(double)";
+    // Without the type of `this`, and without the return type
+    assert getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("setData"), vector, run.simple(TypeKind::STRING), params, noOptional,
+        doubleArg, true, false) == "f<string> setData<double>(double)";
+    assert getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("setData"), vector, run.simple(TypeKind::STRING), params, noOptional,
+        doubleArg, false, true) == "Vector<double>.setData<double>(double)";
+    return true;
+}
+
+#[test]
+f<bool> testProcedureAndOptionalParameters() {
+    SigRun run;
+    Vector<QualType> params;
+    params.pushBack(run.simple(TypeKind::INT));
+    params.pushBack(run.simple(TypeKind::INT));
+    Vector<bool> optional;
+    optional.pushBack(false);
+    optional.pushBack(true);
+    const Vector<QualType> noTemplateTypes;
+    const QualType none = QualType(noTypeId(), Qualifiers(0u));
+    // A procedure has `p ` and a function that is no method has no `this`
+    assert getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("run"), none, none, params, optional, noTemplateTypes) == "p run(int,int?)";
+    assert getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("run"), none, none, Vector<QualType>(), Vector<bool>(),
+        noTemplateTypes) == "p run()";
+    assert getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("run"), none, run.simple(TypeKind::INT), Vector<QualType>(),
+        Vector<bool>(), noTemplateTypes) == "f<int> run()";
+    return true;
+}
+
+#[test]
+f<bool> testSignatureOfAFunctionInstance() {
+    SigRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    Vector<QualType> intArg;
+    intArg.pushBack(intType);
+    const QualType box = run.nominal(TypeKind::STRUCT, "Box", 1ul, intArg);
+    FunctionInstance instance;
+    instance.thisType = box;
+    instance.returnType = intType;
+    instance.paramTypes.pushBack(intType);
+    instance.templateTypes = intArg;
+    const Symbol name = run.interner.intern("get");
+    assert getFunctionInstanceSignature(run.printer, run.store, run.interner, name, instance) == "f<int> Box<int>.get<int>(int)";
+    assert getFunctionInstanceSignature(run.printer, run.store, run.interner, name, instance, true, false) == "f<int> Box<int>.get(int)";
+    // The scope name has no `this`, keeps the template types and prints the array sizes
+    assert getFunctionInstanceScopeName(run.printer, run.store, run.interner, name, instance) == "f<int> get<int>(int)";
+    return true;
+}
+
+#[test]
+f<bool> testStructSignatureAndScopeNames() {
+    SigRun run;
+    Vector<QualType> args;
+    args.pushBack(run.simple(TypeKind::INT));
+    args.pushBack(run.simple(TypeKind::DOUBLE));
+    const Symbol pair = run.interner.intern("Pair");
+    // The example of the doc comment of legacy
+    assert getStructSignature(run.printer, run.interner, pair, args) == "Pair<int,double>";
+    assert getStructSignature(run.printer, run.interner, pair, Vector<QualType>()) == "Pair";
+    // Only the last fragment of a qualified name counts
+    assert getStructSignature(run.printer, run.interner, run.interner.intern("std::Pair"), args) == "Pair<int,double>";
+    assert getStructScopeName(run.printer, run.interner, pair, args) == "struct:Pair<int,double>";
+    assert getInterfaceScopeName(run.printer, run.interner, pair, args) == "interface:Pair<int,double>";
+    assert getUnionScopeName(run.printer, run.interner, pair, args) == "union:Pair<int,double>";
+    return true;
+}
+
+#[test]
+f<bool> testNominalScopeNameUsesTheFullNameOfAPreset() {
+    SigRun run;
+    Vector<QualType> args;
+    args.pushBack(run.simple(TypeKind::INT));
+    const Symbol name = run.interner.intern("std::Pair");
+    // A manifestation is named by its signature, the preset by its full name (legacy: `this.name`)
+    assert getNominalScopeName(run.printer, run.interner, "struct:", name, args, true) == "struct:Pair<int>";
+    assert getNominalScopeName(run.printer, run.interner, "struct:", name, args, false) == "struct:std::Pair";
+    return true;
+}

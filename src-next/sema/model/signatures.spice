@@ -1,0 +1,160 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/base/strings";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+
+// The texts of signatures and scope names (plan section 4.4). They are the texts of legacy, because they show up in diagnostics, in the dumps and in the names
+// of manifestations. Legacy needs the type mapping to print a template type, here the instance holds the concrete types, so the texts need none. The
+// printing of the types is the one of `TypePrinter`.
+
+// The scope prefixes of the models
+const string STRUCT_SCOPE_PREFIX = "struct:"; // legacy: model/struct.spice
+const string INTERFACE_SCOPE_PREFIX = "interface:"; // legacy: model/interface.spice
+const string UNION_SCOPE_PREFIX = "union:"; // legacy: model/union.spice
+
+// `<t1,t2>` for the template types of a name, nothing for none. The types print like template arguments, without `public`
+f<String> getTemplateArgList(TypePrinter& printer, const Vector<QualType>& templateTypes, bool withSize, bool ignorePublic, bool withTypeAliases) {
+    String text;
+    if templateTypes.isEmpty() {
+        return text;
+    }
+    text += "<";
+    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+        if i > 0ul {
+            text += ",";
+        }
+        text += printer.getTemplateArgName(templateTypes.get(i), withSize, ignorePublic, withTypeAliases);
+    }
+    text += ">";
+    return text;
+}
+
+/**
+ * The text of a function signature, e.g. `f<string> Vector<double>.setData<double>(double)` or `p Counter.reset()`. The return type is `p ` for a procedure, the
+ * type of `this` is left out for a function that is no method, and a parameter that is optional gets a `?`
+ *
+ * @param printer Type printer
+ * @param store Type store
+ * @param interner Interner of the symbols
+ * @param name Name of the function
+ * @param thisType Type of `this`, `noTypeId()` for a function
+ * @param returnType Return type, `noTypeId()` for a procedure
+ * @param paramTypes Types of the parameters
+ * @param optionalParams Whether each parameter is optional. May be empty, then none is
+ * @param templateTypes The concrete template types of the function
+ * @param withReturnType Whether the signature starts with the return type
+ * @param withThisType Whether the type of `this` is part of the signature
+ * @param ignorePublic Whether the `public` qualifier is left out
+ * @param withTypeAliases Whether aliases print as they are, and are not decomposed
+ * @param withSize Whether array sizes are printed
+ */
+// legacy: model/function.spice:123-176 (getFunctionSignature)
+public f<String> getFunctionSignature(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const QualType& thisType,
+    const QualType& returnType, const Vector<QualType>& paramTypes, const Vector<bool>& optionalParams, const Vector<QualType>& templateTypes,
+    bool withReturnType = true, bool withThisType = true, bool ignorePublic = true, bool withTypeAliases = true, bool withSize = false) {
+    String signature;
+    if withReturnType {
+        if !isTypeId(returnType.id) {
+            signature += "p ";
+        } else {
+            signature += String("f<") + printer.getName(returnType, withSize, ignorePublic, withTypeAliases) + "> ";
+        }
+    }
+
+    // The type of `this`: the name of the base type with its template types, and the member access token
+    if withThisType && isTypeId(thisType.id) {
+        const TypeNode& thisBase = store.get(getBaseType(store, thisType.id));
+        signature += interner.get(thisBase.name);
+        signature += getTemplateArgList(printer, thisBase.templateTypes, withSize, ignorePublic, withTypeAliases);
+        signature += MEMBER_ACCESS_TOKEN;
+    }
+
+    signature += interner.get(name);
+    signature += getTemplateArgList(printer, templateTypes, withSize, ignorePublic, withTypeAliases);
+
+    signature += "(";
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        if i > 0ul {
+            signature += ",";
+        }
+        signature += printer.getName(paramTypes.get(i), withSize, ignorePublic, withTypeAliases);
+        if i < optionalParams.getSize() && optionalParams.get(i) {
+            signature += "?";
+        }
+    }
+    signature += ")";
+    return signature;
+}
+
+/**
+ * The signature of a function instance, with its concrete template types. The parameters of an instance are all mandatory
+ *
+ * @param name Name of the function declaration
+ */
+// legacy: model/function.spice:90-106 (Function.getSignature)
+public f<String> getFunctionInstanceSignature(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance,
+    bool withThisType = true, bool withTemplateTypes = true, bool withTypeAliases = true, bool withSize = false) {
+    const Vector<bool> noOptionalParams;
+    const Vector<QualType> noTemplateTypes;
+    return getFunctionSignature(printer, store, interner, name, instance.thisType, instance.returnType, instance.paramTypes, noOptionalParams,
+        withTemplateTypes ? instance.templateTypes : noTemplateTypes, true, withThisType, true, withTypeAliases, withSize);
+}
+
+/**
+ * The name of the scope of a function instance, where its members and its body lived in legacy. Without the type of `this`, with the template types, the
+ * aliases as they are not and the array sizes. Here it only names the instance in dumps and diagnostics
+ */
+// legacy: model/function.spice:183-185 (Function.getScopeName)
+public f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance) {
+    return getFunctionInstanceSignature(printer, store, interner, name, instance, false, true, false, true);
+}
+
+/**
+ * The signature of a struct, interface or union from its name and its concrete template types: the last fragment of the name and `<t1,t2>`, e.g. `Pair<int,double>`
+ */
+// legacy: model/struct-base.spice:84-97 (getStructSignature)
+public f<String> getStructSignature(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return getLastFragment(String(interner.get(name)), SCOPE_ACCESS_TOKEN) + getTemplateArgList(printer, templateTypes, false, true, true);
+}
+
+/**
+ * The name of the scope of a struct, from its name and concrete template types. Legacy needs it to find the scope in the symbol table builder, before a model
+ * exists. The new collector needs no scope, the text is for dumps
+ */
+// legacy: model/struct.spice:59-70 (getStructScopeName)
+public f<String> getStructScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return String(STRUCT_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
+}
+
+// legacy: model/interface.spice:50-61 (getInterfaceScopeName)
+public f<String> getInterfaceScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return String(INTERFACE_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
+}
+
+// legacy: model/union.spice:51-62 (getUnionScopeName)
+public f<String> getUnionScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return String(UNION_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
+}
+
+/**
+ * The name of the scope of a struct, interface or union instance. The instance of generic types is named by its signature (with the template types), the
+ * preset of a declaration without template types by its full name, like legacy does (`this.name`, not the last fragment)
+ *
+ * @param prefix `STRUCT_SCOPE_PREFIX` and the like
+ * @param isManifestation Whether the instance has template types that were substituted: legacy `isGenericSubstantiation`
+ */
+// legacy: model/struct.spice:44-47, interface.spice:36-39, union.spice:37-40 (getScopeName)
+public f<String> getNominalScopeName(TypePrinter& printer, const Interner& interner, const string prefix, Symbol name, const Vector<QualType>& templateTypes,
+    bool isManifestation) {
+    return String(prefix) + (isManifestation ? getStructSignature(printer, interner, name, templateTypes) : String(interner.get(name)));
+}
