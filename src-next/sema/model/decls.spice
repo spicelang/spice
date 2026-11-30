@@ -83,8 +83,18 @@ public p ParamDecl.ctor(Symbol name, NodeId typeExpr, bool isOptional = false, N
 }
 
 /**
- * The flags of a function: the attributes that 4.3 (the collector) reads into them, and the properties of the declaration. The kind of an allocator function
- * (`ALLOC`, `REALLOC`, `DEALLOC`) and `core.compiler.redZone` join with the collector (4.3), which is the first user
+ * What a function does for the allocator of the program: it is the allocation, the reallocation or the deallocation function
+ */
+// legacy: model/function.spice (AllocatorFunctionKind)
+public type AllocatorKind enum {
+    NONE,
+    ALLOC,
+    REALLOC,
+    DEALLOC
+}
+
+/**
+ * The flags of a function: the attributes that the collector reads into them, and the properties of the declaration
  */
 // legacy: model/function.spice:26-54 (the flags), typechecker/type-checker.spice:1441-1502 (the attributes)
 public type FunctionFlags struct {
@@ -96,7 +106,14 @@ public type FunctionFlags struct {
     public bool mangleFunctionName // False: the name is the linker name (`core.compiler.mangle = false`)
     public bool isInterfaceDefaultMethod // An interface method with a body
     public bool isTest // `#[test]`
+    public bool testSkip // `#[test.skip]`
+    public Symbol testName // `#[test.name = "..."]`, `noSymbol()` if unset
     public Symbol predefinedMangledName // `core.compiler.mangledName`, `noSymbol()` if unset
+    public AllocatorKind allocatorKind // `core.compiler.allocFunction` and the like, `isAllocatorFunction` is `allocatorKind != NONE`
+    public bool redZone // `core.compiler.redZone`, true unless it is switched off
+    public bool noBuiltins // `core.compiler.noBuiltins`
+    public bool ignoreUnusedReturnValue // `ignoreUnusedReturnValue`
+    public bool isDll // `core.linker.dll`, external functions only
 }
 
 public p FunctionFlags.ctor() {
@@ -108,7 +125,14 @@ public p FunctionFlags.ctor() {
     this.mangleFunctionName = true;
     this.isInterfaceDefaultMethod = false;
     this.isTest = false;
+    this.testSkip = false;
+    this.testName = noSymbol();
     this.predefinedMangledName = noSymbol();
+    this.allocatorKind = AllocatorKind::NONE;
+    this.redZone = true;
+    this.noBuiltins = false;
+    this.ignoreUnusedReturnValue = false;
+    this.isDll = false;
 }
 
 /**
@@ -263,6 +287,7 @@ public type ExtDecl struct {
     public Vector<ParamDecl> params
     public NodeId returnTypeExpr // `noNodeId()`: a procedure
     public bool isVararg
+    public FunctionFlags flags // The attributes of an external function: mangle, mangledName, noReturn, cold and dll
 }
 
 public p ExtDecl.ctor() {

@@ -2,12 +2,16 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/types";
 
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic-engine";
 import "@/diag/render";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
+import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -41,10 +45,14 @@ type CollectRun struct {
     TokenStream stream
     NodeId root
     ModuleId module
+    FakeFileSystem fs
     bool ok
 }
 
-p CollectRun.ctor(const string text, bool requireMain = false) {
+p CollectRun.ctor(const string text, bool requireMain = false, const string existingFile = "", const string targetOs = "linux") {
+    if !String(existingFile).isEmpty() {
+        this.fs.addFile(existingFile);
+    }
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.engine);
@@ -56,6 +64,13 @@ p CollectRun.ctor(const string text, bool requireMain = false) {
     input.entry = this.root;
     input.file = this.file;
     input.requireMain = requireMain;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = targetOs == "linux";
+    input.isDarwin = targetOs == "darwin";
+    input.isWindows = targetOs == "windows";
     DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
     this.ok = collector.collect();
 }
@@ -284,5 +299,174 @@ f<bool> testTypeNamesAreClaimedForTheDisambiguation() {
     assert run.sema.typeNames.getSuffix(run.sym("C"), 9002ul) == ".1";
     assert run.sema.typeNames.getSuffix(run.sym("D"), 9003ul) == "";
     assert run.sema.typeNames.getSuffix(run.sym("E"), 9004ul) == "";
+    return true;
+}
+
+// Whether a list of flags has the flag
+f<bool> hasFlag(const Vector<String>& flags, const string flag) {
+    for unsigned long i = 0ul; i < flags.getSize(); i++ {
+        if flags.get(i) == flag {
+            return true;
+        }
+    }
+    return false;
+}
+
+#[test]
+f<bool> testUnknownAttributeTargetAndMissingValueErrors() {
+    CollectRun unknown = CollectRun("#[non.existing.attr = 321]\nf<int> main() {\n    return 0;\n}\n");
+    assert !unknown.ok && unknown.error().startsWith("[Error|Semantic] ./source.spice:1:3:\nUnknown attribute: Unknown attribute 'non.existing.attr'");
+    CollectRun target = CollectRun("#[core.linker.dll]\np run() {}\n");
+    assert !target.ok && target.error().startsWith("[Error|Semantic] ./source.spice:1:3:\nInvalid attribute target: Attribute 'core.linker.dll' cannot be used on this target");
+    CollectRun missing = CollectRun("#![core.linker.flag]\nf<int> main() {\n    return 0;\n}\n");
+    assert !missing.ok && missing.error().startsWith("[Error|Semantic] ./source.spice:1:4:\nMissing attribute value: Attribute 'core.linker.flag' requires a value");
+    // The main function accepts no attribute at all
+    CollectRun onMain = CollectRun("#[core.compiler.cold]\nf<int> main() {\n    return 0;\n}\n");
+    assert !onMain.ok && onMain.error().find("Attribute 'core.compiler.cold' cannot be used on this target") != -1l;
+    // A bool attribute needs no value, and the value type is not checked: a string for a bool is fine, like in legacy
+    CollectRun bools = CollectRun("#[core.compiler.cold, core.compiler.noReturn = \"yes\"]\np stop() {}\n");
+    assert bools.ok;
+    return true;
+}
+
+#[test]
+f<bool> testFunctionAttributesFillTheFlags() {
+    CollectRun run = CollectRun("#[core.compiler.mangle = false, core.compiler.mangledName = \"my_fn\", core.compiler.noReturn, core.compiler.cold = true, core.compiler.allocFunction, core.compiler.redZone = false, test.name = \"adds\", test]\nf<bool> testAdd() {\n    return true;\n}\nf<int> plain() {\n    return 0;\n}\n");
+    assert run.ok;
+    NameEntry entry;
+    assert run.inRegistry("testAdd", entry);
+    const FunctionFlags& flags = run.sema.decls.getFunction(entry.decl).flags;
+    assert !flags.mangleFunctionName && flags.predefinedMangledName == run.sym("my_fn") && flags.isNoReturn && flags.isCold;
+    assert flags.allocatorKind == AllocatorKind::ALLOC && flags.isAllocatorFunction && !flags.redZone && flags.isTest && flags.testName == run.sym("adds");
+    assert run.inRegistry("plain", entry);
+    const FunctionFlags& defaults = run.sema.decls.getFunction(entry.decl).flags;
+    assert defaults.mangleFunctionName && defaults.redZone && !defaults.isNoReturn && !defaults.isTest && defaults.allocatorKind == AllocatorKind::NONE;
+    return true;
+}
+
+#[test]
+f<bool> testStructAttributesAndFixedTypeIds() {
+    CollectRun run = CollectRun("#[core.compiler.packed, core.compiler.alwaysEmitVTable]\ntype A struct {}\n#[core.compiler.fixedTypeId = 777]\ntype B struct {}\ntype C struct {}\n");
+    assert run.ok;
+    const StructDecl& a = run.sema.decls.getStruct(run.scopeEntry("A").decl);
+    assert a.isPacked && a.emitVTable && a.hasSynthesizedVTablePtr();
+    // The fixed id replaces the number, which is taken all the same: the next struct has the number behind it
+    assert run.sema.decls.getStruct(run.scopeEntry("B").decl).customTypeId == 777ul;
+    assert run.sema.decls.getStruct(run.scopeEntry("A").decl).customTypeId == FIRST_CUSTOM_TYPE_ID;
+    assert run.sema.decls.getStruct(run.scopeEntry("C").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 2ul;
+    CollectRun wrong = CollectRun("#[core.compiler.packed]\ntype U union {\n    int a\n}\n");
+    assert !wrong.ok && wrong.error().find("Attribute 'core.compiler.packed' cannot be used on this target") != -1l;
+    return true;
+}
+
+#[test]
+f<bool> testExtDeclAttributes() {
+    CollectRun run = CollectRun("#[core.linker.dll, core.compiler.mangledName = \"puts\"]\next f<int> libputs(string);\n");
+    assert run.ok;
+    const ExtDecl& decl = run.sema.decls.getExt(run.scopeEntry("libputs").decl);
+    assert decl.flags.isDll && decl.flags.predefinedMangledName == run.sym("puts");
+    // An external function is not mangled, unless the attribute says so
+    assert !decl.flags.mangleFunctionName;
+    CollectRun mangled = CollectRun("#[core.compiler.mangle = true]\next f<int> hello();\next f<int> plain();\n");
+    assert mangled.ok && mangled.sema.decls.getExt(mangled.scopeEntry("hello").decl).flags.mangleFunctionName;
+    assert !mangled.sema.decls.getExt(mangled.scopeEntry("plain").decl).flags.mangleFunctionName;
+    return true;
+}
+
+#[test]
+f<bool> testModuleAttributesFillTheLinkInputs() {
+    CollectRun run = CollectRun("#![core.linker.flag = \"-lm\", core.linker.flag = \"-lz\", core.linux.linker.flag = \"-ldl\", core.windows.linker.flag = \"ws2_32.lib\"]\nf<int> main() {\n    return 0;\n}\n");
+    assert run.ok;
+    // On Linux the platform independent flags of a line are wrapped in a group and the flags of the platform come behind. The flags of another platform are left out
+    const Vector<String>& flags = run.sema.linkInputs.linkerFlags;
+    assert flags.getSize() == 5ul;
+    assert flags.get(0ul) == "-Wl,--start-group" && flags.get(1ul) == "-lm" && flags.get(2ul) == "-lz" && flags.get(3ul) == "-Wl,--end-group" && flags.get(4ul) == "-ldl";
+    assert !hasFlag(flags, "ws2_32.lib");
+    // Every line is a module attribute of its own, and gets its own group, like in legacy
+    CollectRun lines = CollectRun("#![core.linker.flag = \"-lm\"]\n#![core.linker.flag = \"-lz\"]\nf<int> main() {\n    return 0;\n}\n");
+    assert lines.ok && lines.sema.linkInputs.linkerFlags.getSize() == 6ul && lines.sema.linkInputs.linkerFlags.get(3ul) == "-Wl,--start-group";
+    return true;
+}
+
+#[test]
+f<bool> testAdditionalSourceHasToExist() {
+    // The path is relative to the directory of the file. A missing file ends the compilation with an I/O error that has no location
+    CollectRun missing = CollectRun("#![core.linker.additionalSource = \"extra.c\"]\nf<int> main() {\n    return 0;\n}\n");
+    assert !missing.ok && missing.error() == "[Error|Compiler]:\nI/O Error: The additional source file '/proj/extra.c' does not exist";
+    CollectRun present = CollectRun("#![core.linker.additionalSource = \"extra.c\"]\nf<int> main() {\n    return 0;\n}\n", false, "/proj/extra.c");
+    assert present.ok && present.sema.linkInputs.additionalSources.getSize() == 1ul && present.sema.linkInputs.additionalSources.get(0ul) == "/proj/extra.c";
+    // The lines are processed in order. A line that follows an invalid attribute does nothing, so the missing file is not looked for. Before it, it ends
+    // the compilation at once: the invalid attribute behind it is never seen
+    CollectRun invalidFirst = CollectRun("#![non.existing]\n#![core.linker.additionalSource = \"extra.c\"]\nf<int> main() {\n    return 0;\n}\n");
+    assert !invalidFirst.ok && invalidFirst.error().startsWith("[Error|Semantic] ./source.spice:1:4:") && invalidFirst.sema.linkInputs.additionalSources.isEmpty();
+    CollectRun missingFirst = CollectRun("#![core.linker.additionalSource = \"extra.c\"]\n#![non.existing]\nf<int> main() {\n    return 0;\n}\n");
+    assert !missingFirst.ok && missingFirst.error().startsWith("[Error|Compiler]:");
+    return true;
+}
+
+#[test]
+f<bool> testValuesAreDecodedLikeLegacy() {
+    // The escape sequences of a string are resolved and a number has its base. The parser takes no sign for the value of an attribute
+    CollectRun run = CollectRun("#[core.compiler.mangledName = \"a\\\\b\\x41\"]\nf<int> conv() {\n    return 0;\n}\n#[core.compiler.fixedTypeId = 0x10]\ntype A struct {}\n");
+    assert run.ok;
+    NameEntry entry;
+    assert run.inRegistry("conv", entry);
+    assert String(run.interner.get(run.sema.decls.getFunction(entry.decl).flags.predefinedMangledName)) == "a\\bA";
+    assert run.sema.decls.getStruct(run.scopeEntry("A").decl).customTypeId == 16ul;
+    return true;
+}
+
+#[test]
+f<bool> testBoolAttributeValues() {
+    // The last value wins, a number counts as true if it is not zero (legacy reads the low byte), and the other values read as false
+    CollectRun run = CollectRun("#[core.compiler.noReturn = true, core.compiler.noReturn = false]\np a() {}\n#[core.compiler.noReturn = 1]\np b() {}\n#[core.compiler.noReturn = 0]\np c() {}\n#[core.compiler.noReturn]\np d() {}\n");
+    assert run.ok;
+    NameEntry entry;
+    assert run.inRegistry("a", entry) && !run.sema.decls.getFunction(entry.decl).flags.isNoReturn;
+    assert run.inRegistry("b", entry) && run.sema.decls.getFunction(entry.decl).flags.isNoReturn;
+    assert run.inRegistry("c", entry) && !run.sema.decls.getFunction(entry.decl).flags.isNoReturn;
+    assert run.inRegistry("d", entry) && run.sema.decls.getFunction(entry.decl).flags.isNoReturn;
+    return true;
+}
+
+#[test]
+f<bool> testTestAndIgnoreFlagsOfFunctions() {
+    // Only a function is a test. The attribute `ignoreUnusedReturnValue` counts if it is there, whatever its value
+    CollectRun run = CollectRun("#[test, test.skip]\nf<bool> testFn() {\n    return true;\n}\n#[test]\np testProc() {}\n#[ignoreUnusedReturnValue = false]\nf<int> ignored() {\n    return 0;\n}\n#[core.compiler.reallocFunction]\nf<int> re() {\n    return 0;\n}\n#[core.compiler.deallocFunction, core.compiler.noBuiltins]\np de() {}\n");
+    assert run.ok;
+    NameEntry entry;
+    assert run.inRegistry("testFn", entry) && run.sema.decls.getFunction(entry.decl).flags.isTest && run.sema.decls.getFunction(entry.decl).flags.testSkip;
+    assert run.inRegistry("testProc", entry) && !run.sema.decls.getFunction(entry.decl).flags.isTest;
+    assert run.inRegistry("ignored", entry) && run.sema.decls.getFunction(entry.decl).flags.ignoreUnusedReturnValue;
+    assert run.inRegistry("re", entry) && run.sema.decls.getFunction(entry.decl).flags.allocatorKind == AllocatorKind::REALLOC;
+    assert run.inRegistry("de", entry) && run.sema.decls.getFunction(entry.decl).flags.allocatorKind == AllocatorKind::DEALLOC;
+    assert run.sema.decls.getFunction(entry.decl).flags.noBuiltins;
+    return true;
+}
+
+#[test]
+f<bool> testFixedTypeIdOfInterfacesAndUnions() {
+    CollectRun run = CollectRun("#[core.compiler.fixedTypeId = 900]\ntype I interface {}\n#[core.compiler.fixedTypeId = 901]\ntype U union {\n    int a\n}\ntype S struct {}\n");
+    assert run.ok;
+    assert run.sema.decls.getInterface(run.scopeEntry("I").decl).customTypeId == 900ul && run.sema.decls.getUnion(run.scopeEntry("U").decl).customTypeId == 901ul;
+    // The numbers were taken all the same
+    assert run.sema.decls.getStruct(run.scopeEntry("S").decl).customTypeId == FIRST_CUSTOM_TYPE_ID + 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testLinkerFlagsOfTheOtherPlatformsAndTheDuplicates() {
+    const string text = "#![core.linker.flag = \"-lm\", core.darwin.linker.flag = \"-framework\", core.windows.linker.flag = \"ws2_32.lib\"]\n#![core.linker.flag = \"-lm\"]\nf<int> main() {\n    return 0;\n}\n";
+    // All Apple systems are Darwin, Windows takes its own flags, and a flag that is there already is not added again. The group markers come in pairs
+    CollectRun darwin = CollectRun(text, false, "", "darwin");
+    assert darwin.ok && hasFlag(darwin.sema.linkInputs.linkerFlags, "-framework") && !hasFlag(darwin.sema.linkInputs.linkerFlags, "ws2_32.lib");
+    assert darwin.sema.linkInputs.linkerFlags.getSize() == 2ul;
+    CollectRun windows = CollectRun(text, false, "", "windows");
+    assert windows.ok && hasFlag(windows.sema.linkInputs.linkerFlags, "ws2_32.lib") && !hasFlag(windows.sema.linkInputs.linkerFlags, "-framework");
+    CollectRun linux = CollectRun(text, false, "", "linux");
+    assert linux.ok && linux.sema.linkInputs.linkerFlags.getSize() == 5ul && linux.sema.linkInputs.linkerFlags.get(0ul) == "-Wl,--start-group";
+    // The same additional source twice is added once
+    CollectRun twice = CollectRun("#![core.linker.additionalSource = \"extra.c\"]\n#![core.linker.additionalSource = \"extra.c\"]\nf<int> main() {\n    return 0;\n}\n", false, "/proj/extra.c");
+    assert twice.ok && twice.sema.linkInputs.additionalSources.getSize() == 1ul;
     return true;
 }

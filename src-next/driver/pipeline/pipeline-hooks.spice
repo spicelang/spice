@@ -5,10 +5,12 @@ import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/driver/observers/ast-dump";
 import "@/driver/options/options-types";
+import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/source/source-manager";
 
 /**
  * What the pipeline does where the front end of a module calls a hook: the AST dump behind the parser (legacy: `runASTVisualizer`) and the declaration
@@ -21,9 +23,14 @@ public type PipelineHooks struct : IFrontEndHooks {
     Interner* interner
     IDiagnosticSink* sink
     const ResolvedOptions* options
+    const SourceManager* sourceManager
+    IFileSystem* fs
 }
 
-public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options) {
+public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
+    const SourceManager* sourceManager, IFileSystem* fs) {
+    this.sourceManager = sourceManager;
+    this.fs = fs;
     this.loader = nil<ModuleLoader*>;
     this.dumpHooks = dumpHooks;
     this.sema = sema;
@@ -51,6 +58,12 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     input.file = syntax.file;
     input.requireMain = this.loader.graph.get(module).isMainFile && this.options.outputContainer == OutputContainer::EXECUTABLE && !this.options.noEntryFct &&
         !this.options.freestanding;
+    input.sourceManager = this.sourceManager;
+    input.fs = this.fs;
+    input.filePath = this.loader.graph.get(module).path;
+    input.isLinux = this.options.targetTriple.isOSLinux();
+    input.isDarwin = this.options.targetTriple.isOSDarwin();
+    input.isWindows = this.options.targetTriple.isOSWindows();
     DeclCollector collector = DeclCollector(&syntax.store, this.sema, this.interner, this.sink, input);
     return collector.collect();
 }

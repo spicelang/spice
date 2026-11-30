@@ -124,7 +124,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
 
     IDiagnosticSink* sink = &this.context.engine;
     AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &this.context.sourceManager, &options, sink);
-    PipelineHooks pipelineHooks = PipelineHooks(&dumpHooks, &this.context.sema, &this.context.interner, sink, &options);
+    PipelineHooks pipelineHooks = PipelineHooks(&dumpHooks, &this.context.sema, &this.context.interner, sink, &options, &this.context.sourceManager, this.fileSystem);
     IFrontEndHooks* hooks = &pipelineHooks;
     ModuleLoader loader = ModuleLoader(&this.context.sourceManager, &this.context.interner, sink, this.fileSystem, hooks, loaderOptions);
     dumpHooks.loader = &loader;
