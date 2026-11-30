@@ -15,6 +15,7 @@ import "@/sema/model/decls";
 import "@/sema/model/resolved";
 import "@/sema/resolve/aggregate-prepare";
 import "@/sema/resolve/constant-type";
+import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/resolve-util";
 import "@/sema/resolve/type-resolver";
 import "@/sema/types/qualifiers";
@@ -51,6 +52,8 @@ public type DeclPreparer struct {
     FileId file
     TypeResolver resolver
     bool aborted // The soft errors of an unresolved field end the stage
+    FunctionPrepareOptions functionOptions
+    Vector<PreparedSignature> signatures // The functions of the module, for the duplicate check
 }
 
 /**
@@ -109,6 +112,18 @@ p DeclPreparer.prepareAggregate(NodeId def) {
     this.aborted = this.aborted || aggregates.aborted;
 }
 
+// Function, procedure, method and main function
+p DeclPreparer.prepareFunction(NodeId def) {
+    AggregatePreparer aggregates = AggregatePreparer(this.store, this.sema, this.interner, this.sink, &this.resolver, this.module);
+    FunctionPreparer functions = FunctionPreparer(this.store, this.sema, this.interner, this.sink, this.sourceManager, &this.resolver, &aggregates,
+        &this.functionOptions, &this.signatures, this.module, this.file);
+    functions.prepare(def);
+}
+
+public p DeclPreparer.setFunctionOptions(const FunctionPrepareOptions& options) {
+    this.functionOptions = options;
+}
+
 p DeclPreparer.prepareTopLevelDef(NodeId def) {
     switch this.store.getKind(def) {
         case AstNodeKind::GENERIC_TYPE_DEF: { this.prepareGenericTypeDef(def); }
@@ -116,6 +131,7 @@ p DeclPreparer.prepareTopLevelDef(NodeId def) {
         case AstNodeKind::ALIAS_DEF: { this.prepareAliasDef(def); }
         case AstNodeKind::GLOBAL_VAR_DEF: { this.prepareGlobalVarDef(def); }
         case AstNodeKind::EXT_DECL: { this.prepareExtDecl(def); }
+        case AstNodeKind::FCT_DEF, AstNodeKind::PROC_DEF, AstNodeKind::MAIN_FCT_DEF: { this.prepareFunction(def); }
         case AstNodeKind::STRUCT_DEF, AstNodeKind::INTERFACE_DEF, AstNodeKind::UNION_DEF: { this.prepareAggregate(def); }
     }
 }

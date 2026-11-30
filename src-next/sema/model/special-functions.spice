@@ -1,0 +1,39 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/source/span";
+
+/**
+ * A function that the program has once: the panic handler or one of the allocator functions of a freestanding program. The definition is kept for the
+ * message of the second one
+ */
+public type SpecialFunction struct {
+    public bool isSet
+    public DeclId decl
+    public Span definedAt
+}
+
+public p SpecialFunction.ctor() {
+    this.isSet = false;
+    this.decl = noDeclId();
+}
+
+/**
+ * The functions of the program that the compiler treats on their own (plan section 5.7). Legacy keeps them in the `GlobalResourceManager`
+ * (`panicHandler`, `allocFunction`, `reallocFunction`, `deallocFunction`) and in `SourceFile.testFunctions`
+ */
+// legacy: global/global-resource-manager.spice (panicHandler, allocator functions), source-file.spice (testFunctions)
+public type SpecialFunctions struct {
+    public SpecialFunction panicHandler
+    public SpecialFunction allocFunction
+    public SpecialFunction reallocFunction
+    public SpecialFunction deallocFunction
+    public Vector<FunctionInstanceId> testFunctions // The first instance of every `#[test]` function, in the order of preparation
+}
+
+public p SpecialFunctions.ctor() {}

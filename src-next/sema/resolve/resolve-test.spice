@@ -426,3 +426,118 @@ f<bool> testInterfaceErrors() {
     assert ok.ok && ok.interfaceOf("I").methods.getSize() == 2ul;
     return true;
 }
+
+// The first function or procedure declaration of the name
+f<DeclId> ResolveRun.fctOf(const string name) {
+    const Symbol symbol = this.sym(name);
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader header = this.sema.decls.get(id);
+        if header.name == symbol && (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) {
+            return id;
+        }
+    }
+    assert false;
+    return noDeclId();
+}
+
+f<TypeKind> ResolveRun.fctTypeKind(const string name) {
+    return getKind(this.sema.types, this.sema.resolved.getDeclType(this.fctOf(name)).id);
+}
+
+#[test]
+f<bool> testFunctionInstancesPerArity() {
+    ResolveRun run = ResolveRun("f<int> add(int a, double b = 1.0, long c = 2l) {\n    return a;\n}\np noop() {}\n");
+    assert run.ok;
+    const DeclId add = run.fctOf("add");
+    assert run.sema.instances.getInstanceCount(add) == 3ul;
+    const FunctionInstance& first = run.sema.instances.functions.get(Id<FunctionInstance>(run.sema.instances.getInstanceIndex(add, 0ul)));
+    const FunctionInstance& last = run.sema.instances.functions.get(Id<FunctionInstance>(run.sema.instances.getInstanceIndex(add, 2ul)));
+    assert first.arity == 1ul && first.paramTypes.getSize() == 1ul && last.arity == 3ul && last.paramTypes.getSize() == 3ul;
+    assert getKind(run.sema.types, last.returnType.id) == TypeKind::INT && !isTypeId(last.thisType.id);
+    assert run.fctTypeKind("add") == TypeKind::FUNCTION && run.fctTypeKind("noop") == TypeKind::PROCEDURE;
+    return true;
+}
+
+#[test]
+f<bool> testMethodHasThisTypeAndIsRegistered() {
+    ResolveRun run = ResolveRun("type S struct {\n    int x\n}\nf<int> S.get() {\n    return this.x;\n}\n");
+    assert run.ok;
+    const StructInstance& instance = run.structOf("S");
+    assert instance.methods.getSize() == 1ul;
+    const FunctionInstance& get = run.sema.instances.functions.get(instance.methods.get(0ul));
+    assert getKind(run.sema.types, get.thisType.id) == TypeKind::STRUCT && get.thisType.id == instance.typeId;
+    return true;
+}
+
+#[test]
+f<bool> testMainFunctionType() {
+    ResolveRun run = ResolveRun("f<int> main(int argc) {\n    return 0;\n}\n");
+    assert run.ok;
+    const DeclId mainDecl = run.fctOf("main");
+    assert run.fctTypeKind("main") == TypeKind::FUNCTION && run.sema.instances.getInstanceCount(mainDecl) == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testParamsAreDropped() {
+    // A parameter of type dyn and a mandatory one behind an optional one are soft errors, and the parameter is dropped
+    ResolveRun dynParam = ResolveRun("p test(dyn a) {}\n");
+    assert !dynParam.ok && dynParam.sema.instances.getInstanceCount(dynParam.fctOf("test")) == 1ul;
+    ResolveRun order = ResolveRun("p test(int a = 1, int b) {}\n");
+    assert !order.ok;
+    const DeclId test = order.fctOf("test");
+    assert order.sema.instances.getInstanceCount(test) == 2ul; // The arities 0 and 1 of `a`, `b` is gone
+    return true;
+}
+
+#[test]
+f<bool> testFunctionErrors() {
+    assert ResolveRun("f<int> dtor() {\n    return 1;\n}\n").hasError("./source.spice:1:1:", "Destructors are not allowed to be of type function");
+    assert ResolveRun("type S struct {}\np S.dtor(int a) {}\n").hasError("./source.spice:2:1:", "It is not allowed to specify parameters for destructors");
+    assert ResolveRun("type T dyn;\np test(T a) {}\n").hasError("./source.spice:2:8:", "Generic param type not included in the template type list of the procedure");
+    assert ResolveRun("type T dyn;\nf<T> test() {}\n").hasError("./source.spice:2:3:", "Generic return type not included in the template type list of the function");
+    assert ResolveRun("p test<int>() {}\n").hasError("./source.spice:1:8:", "A template list can only contain generic types");
+    assert ResolveRun("p test(int a) {}\np test(int b) {}\n").hasError("./source.spice:2:1:", "'p test(int)' is declared twice");
+    assert ResolveRun("#[test]\nf<int> check() {\n    return 1;\n}\n").hasError("./source.spice:2:3:", "Test function must return a bool");
+    assert ResolveRun("#[test]\nf<bool> check(int a) {\n    return true;\n}\n").hasError("./source.spice:2:15:", "Test function may not have parameters");
+    return true;
+}
+
+#[test]
+f<bool> testTestFunctionsAreRegistered() {
+    ResolveRun run = ResolveRun("#[test]\nf<bool> check() {\n    return true;\n}\nf<bool> helper() {\n    return true;\n}\n");
+    assert run.ok && run.sema.special.testFunctions.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testDefaultMethodErrors() {
+    assert ResolveRun("type I interface {\n    p run();\n}\np I.dtor() {}\n").hasError("./source.spice:4:1:", "Interfaces cannot have constructors or destructors");
+    assert ResolveRun("type I interface {\n    p run();\n}\np I.run(int a = 1) {}\n").hasError("./source.spice:4:9:", "Default methods cannot have optional parameters");
+    return true;
+}
+
+#[test]
+f<bool> testParamDefaultValues() {
+    assert ResolveRun("p foo(int a = \"x\") {}\n").hasError("./source.spice:1:7:", "Cannot apply '=' operator on types int and string");
+    assert ResolveRun("p foo(const string& a = \"x\") {}\n").ok;
+    ResolveRun inferred = ResolveRun("p foo(dyn a = 5) {}\n");
+    assert inferred.ok && inferred.fctTypeKind("foo") == TypeKind::PROCEDURE;
+    return true;
+}
+
+#[test]
+f<bool> testInterfaceDefaultMethodIsFlagged() {
+    ResolveRun run = ResolveRun("type I interface {\n    p run();\n}\np I.run() {}\n");
+    assert run.ok;
+    bool flagged = false;
+    for unsigned long i = 0ul; i < run.sema.decls.size(); i++ {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        if run.sema.decls.get(id).kind == DeclKind::PROCEDURE && run.sema.decls.getFunction(id).isMethod() {
+            flagged = flagged || run.sema.decls.getFunction(id).flags.isInterfaceDefaultMethod;
+        }
+    }
+    assert flagged;
+    return true;
+}

@@ -1,0 +1,576 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collect-util";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/resolved";
+import "@/sema/model/signatures";
+import "@/sema/model/special-functions";
+import "@/sema/resolve/aggregate-prepare";
+import "@/sema/resolve/constant-type";
+import "@/sema/resolve/type-resolver";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/location";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-stmt";
+
+// The preparation of functions, procedures, methods and the main function (`visitMainFctDefPrepare`, `visitFctDefPrepare`, `visitProcDefPrepare` and
+// `prepareFctOrProcDef` of legacy): the template list, the type of `this`, the parameters and the return type, the checks on them, the duplicate check and
+// the checks of the attributes, in the order of legacy. The result is one function instance per arity of the optional parameters (`InstanceTable`), with the
+// function type of the declaration in `ResolvedTables.declTypes`.
+//
+// Hard errors end the compilation at once (`resolver.fatal`), soft errors go to the sink.
+//
+// Differences that the model implies:
+// - A body is no part of the preparation: legacy marks unreachable statements here, the body walk (phase 5) has no use for it.
+// - A default value of a parameter is typed if it is a constant. Other expressions need the expression checker (phase 5).
+// - The flags of the attributes were read by the collector, so the checks work on `FunctionFlags`.
+// - A scope is no part of the model, so the legacy quirk, that a failed preparation leaves `currentScope` at the body, has no counterpart.
+
+/**
+ * The options of the compilation that the checks of the attributes need
+ */
+public type FunctionPrepareOptions struct {
+    public bool freestanding
+    public bool tpdeBackend
+    public bool targetIsX86_64
+    public bool generateTestMain
+}
+
+public p FunctionPrepareOptions.ctor() {
+    this.freestanding = false;
+    this.tpdeBackend = false;
+    this.targetIsX86_64 = false;
+    this.generateTestMain = false;
+}
+
+// The signature of a function that was prepared, to find the second declaration of it
+public type PreparedSignature struct {
+    public DeclId owner
+    public String text
+}
+
+public p PreparedSignature.ctor(DeclId owner, const String& text) {
+    this.owner = owner;
+    this.text = text;
+}
+
+p PreparedSignature.ctor() {}
+
+// The parameters of a declaration that were kept, with their types
+type PreparedParams struct {
+    Vector<ParamDecl> decls
+    Vector<QualType> types
+}
+
+p PreparedParams.ctor() {}
+
+public type FunctionPreparer struct {
+    const AstStore* store
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const SourceManager* sourceManager
+    TypeResolver* resolver
+    AggregatePreparer* aggregates
+    const FunctionPrepareOptions* options
+    ModuleId module
+    FileId file
+    Vector<PreparedSignature>* signatures // The functions of this module so far, shared by all preparers of it
+}
+
+public p FunctionPreparer.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
+    TypeResolver* resolver, AggregatePreparer* aggregates, const FunctionPrepareOptions* options, Vector<PreparedSignature>* signatures, ModuleId module, FileId file) {
+    this.signatures = signatures;
+    this.store = store;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.sourceManager = sourceManager;
+    this.resolver = resolver;
+    this.aggregates = aggregates;
+    this.options = options;
+    this.module = module;
+    this.file = file;
+}
+
+f<Span> FunctionPreparer.getSpan(NodeId node) {
+    return getHeader(*this.store, node).span;
+}
+
+/**
+ * @param def A `FCT_DEF`, `PROC_DEF` or `MAIN_FCT_DEF` node
+ */
+public p FunctionPreparer.prepare(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    switch this.store.getKind(def) {
+        case AstNodeKind::MAIN_FCT_DEF: { this.prepareMain(def, decl); }
+        case AstNodeKind::FCT_DEF: {
+            const FctDefNode& node = this.store.getFctDef(def);
+            this.prepareFctOrProc(def, decl, node.paramLst, node.templateTypeLst, node.returnType, node.attrs, node.qualifierLst);
+        }
+        case AstNodeKind::PROC_DEF: {
+            const ProcDefNode& node = this.store.getProcDef(def);
+            this.prepareFctOrProc(def, decl, node.paramLst, node.templateTypeLst, noNodeId(), node.attrs, node.qualifierLst);
+        }
+    }
+}
+
+// ─── parameters ───────────────────────────────────────────────────────────────
+
+/**
+ * The type of a parameter: the declared type. A `dyn` type takes the type of the default value, if that is a constant
+ */
+// legacy: typechecker/type-checker.spice:2865-2955 (visitDeclStmt)
+f<QualType> FunctionPreparer.getParamType(const ParamDecl& param, NodeId paramNode) {
+    QualType paramType = this.resolver.resolveDataType(param.typeExpr);
+    if this.resolver.isUnresolved(paramType) || !param.isOptional {
+        return paramType;
+    }
+    const NodeId constant = getConstantOfExpr(*this.store, param.defaultValue);
+    if !isNodeId(constant) {
+        return paramType;
+    }
+    const QualType defaultType = getConstantType(*this.store, *this.resolver, constant);
+    if is(this.sema.types, paramType, TypeKind::DYN) {
+        return defaultType;
+    }
+    // A reference takes a value of its contained type, a `char*` takes a string
+    const QualType target = is(this.sema.types, paramType, TypeKind::REF) ? getContained(this.sema.types, paramType) : paramType;
+    const bool isCharPtr = isPtrTo(this.sema.types, target, TypeKind::CHAR) && is(this.sema.types, defaultType, TypeKind::STRING);
+    if !isCharPtr && !matchesQual(this.sema.types, target, defaultType, true, true, true) {
+        this.resolver.abortWithError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, this.getSpan(paramNode),
+            "Cannot apply '=' operator on types " + this.resolver.printer.getName(paramType, true) + " and " + this.resolver.printer.getName(defaultType, true));
+        return this.resolver.getUnresolved();
+    }
+    return paramType;
+}
+
+/**
+ * The parameters of a declaration: a parameter of type dyn and a mandatory one behind an optional one are reported and dropped
+ */
+// legacy: typechecker/type-checker.spice:2347-2384 (visitParamLst)
+f<PreparedParams> FunctionPreparer.prepareParams(const FunctionDecl& decl, NodeId paramLst) {
+    PreparedParams prepared;
+    bool metOptional = false;
+    for unsigned long i = 0ul; i < decl.params.getSize(); i++ {
+        const ParamDecl& param = decl.params.get(i);
+        const NodeId paramNode = this.store.getChild(this.store.getParamLst(paramLst).params, cast<unsigned int>(i));
+        const QualType paramType = this.getParamType(param, paramNode);
+        if this.resolver.fatal {
+            return prepared;
+        }
+        if is(this.sema.types, paramType, TypeKind::DYN) {
+            this.resolver.softError(SemanticErrorType::FCT_PARAM_IS_TYPE_DYN, this.getSpan(paramLst),
+                "Type of parameter '" + String(this.interner.get(param.name)) + "' is invalid");
+            continue;
+        }
+        if param.isOptional {
+            metOptional = true;
+        } else if metOptional {
+            this.resolver.softError(SemanticErrorType::INVALID_PARAM_ORDER, this.getSpan(paramNode), String("Mandatory parameters must go before any optional parameters"));
+            continue;
+        }
+        prepared.decls.pushBack(param);
+        prepared.types.pushBack(paramType);
+    }
+    return prepared;
+}
+
+// ─── main function ────────────────────────────────────────────────────────────
+
+/**
+ * The main function: its function type, `int` and the types of its parameters. No instance is made, the entry function has no callers
+ */
+// legacy: typechecker/type-checker.spice:1247-1289 (visitMainFctDefPrepare)
+p FunctionPreparer.prepareMain(NodeId def, DeclId decl) {
+    const MainFctDefNode& node = this.store.getMainFctDef(def);
+    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    Vector<QualType> signature;
+    signature.pushBack(this.resolver.getSimpleType(TypeKind::INT));
+    if isNodeId(node.paramLst) {
+        const PreparedParams params = this.prepareParams(fctDecl, node.paramLst);
+        for unsigned long i = 0ul; i < params.types.getSize(); i++ {
+            signature.pushBack(params.types.get(i));
+        }
+    }
+    this.sema.resolved.setDeclType(decl, QualType(this.sema.types.getFunction(TypeKind::FUNCTION, signature, false), getDefaultQualifiers(TypeKind::FUNCTION)));
+}
+
+// ─── functions and procedures ─────────────────────────────────────────────────
+
+/**
+ * The type of `this` of a method: the struct or interface of the owner. The owner failed to prepare if it has no instance
+ *
+ * @param thisType Receives the type
+ * @return Whether the owner has a preset instance
+ */
+f<bool> FunctionPreparer.getThisType(DeclId owner, QualType& thisType, Vector<QualType>& ownerTemplateTypes) {
+    if this.sema.instances.getInstanceCount(owner) == 0ul {
+        return false;
+    }
+    const unsigned int index = this.sema.instances.getInstanceIndex(owner, 0ul);
+    const DeclHeader header = this.sema.decls.get(owner);
+    if header.kind == DeclKind::INTERFACE {
+        const InterfaceInstance& instance = this.sema.instances.interfaces.get(Id<InterfaceInstance>(index));
+        thisType = QualType(instance.typeId, getDefaultQualifiers(TypeKind::INTERFACE));
+        ownerTemplateTypes = instance.templateTypes;
+    } else {
+        const StructInstance& instance = this.sema.instances.structs.get(Id<StructInstance>(index));
+        thisType = QualType(instance.typeId, getDefaultQualifiers(TypeKind::STRUCT));
+        ownerTemplateTypes = instance.templateTypes;
+        this.sema.analysis.structState(Id<StructInstance>(index)).used = true;
+    }
+    if header.kind == DeclKind::INTERFACE {
+        this.sema.analysis.interfaceState(Id<InterfaceInstance>(index)).used = true;
+    }
+    thisType.quals.set(QUAL_PUBLIC, header.isPublic);
+    return true;
+}
+
+/**
+ * The checks of a method of an interface (a default method)
+ *
+ * @return Whether the method is valid. The hard error ended the compilation otherwise
+ */
+// legacy: typechecker/type-checker.spice:948-967 (checkDefaultMethod)
+f<bool> FunctionPreparer.checkDefaultMethod(NodeId def, DeclId decl, NodeId paramLst, bool ownerIsGeneric) {
+    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    const string name = this.interner.get(this.sema.decls.get(decl).name);
+    if name == "ctor" || name == "dtor" {
+        this.resolver.abortWithError(SemanticErrorType::INVALID_DEFAULT_METHOD, this.getSpan(def), String("Interfaces cannot have constructors or destructors"));
+        return false;
+    }
+    if !fctDecl.templateParams.isEmpty() || ownerIsGeneric {
+        this.resolver.abortWithError(SemanticErrorType::INVALID_DEFAULT_METHOD, this.getSpan(def),
+            String("Default methods of generic interfaces are not supported yet"));
+        return false;
+    }
+    for unsigned long i = 0ul; i < fctDecl.params.getSize(); i++ {
+        if fctDecl.params.get(i).isOptional {
+            this.resolver.abortWithError(SemanticErrorType::INVALID_DEFAULT_METHOD, this.getSpan(paramLst), String("Default methods cannot have optional parameters"));
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A function, procedure or method
+ */
+// legacy: typechecker/type-checker.spice:1308-1518 (prepareFctOrProcDef)
+p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, NodeId templateTypeLst, NodeId returnTypeNode, NodeId attrs, NodeId qualifierLst) {
+    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    const DeclHeader header = this.sema.decls.get(decl);
+    const bool isFunction = isNodeId(returnTypeNode);
+    const String kind = isFunction ? String("function") : String("procedure");
+    const bool isDtor = this.interner.get(header.name) == "dtor";
+
+    // A destructor is a procedure without parameters
+    if isFunction && isDtor {
+        this.resolver.softError(SemanticErrorType::DTOR_MUST_BE_PROCEDURE, this.getSpan(def), String("Destructors are not allowed to be of type function"));
+        return;
+    }
+    if !isFunction && isDtor && !fctDecl.params.isEmpty() {
+        this.resolver.abortWithError(SemanticErrorType::DTOR_WITH_PARAMS, this.getSpan(def), String("It is not allowed to specify parameters for destructors"));
+        return;
+    }
+
+    // The template types of the function
+    Vector<Symbol> generics;
+    Vector<QualType> templateTypes;
+    if !this.aggregates.collectTemplateTypes(templateTypeLst, true, false, true, generics, templateTypes) {
+        return;
+    }
+
+    // The type of `this` and the template types of the owner
+    QualType thisType;
+    bool isInterfaceMethod = false;
+    bool ownerIsGeneric = false;
+    if fctDecl.isMethod() {
+        Vector<QualType> ownerTemplateTypes;
+        if !this.getThisType(fctDecl.owner, thisType, ownerTemplateTypes) {
+            return;
+        }
+        isInterfaceMethod = this.sema.decls.get(fctDecl.owner).kind == DeclKind::INTERFACE;
+        ownerIsGeneric = !ownerTemplateTypes.isEmpty();
+        this.aggregates.addInterfaceTemplateTypes(templateTypes, ownerTemplateTypes);
+        generics.clear();
+        for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+            generics.pushBack(this.sema.types.get(templateTypes.get(i).id).name);
+        }
+    }
+
+    // The parameters
+    const PreparedParams params = this.prepareParams(fctDecl, paramLst);
+    for unsigned long i = 0ul; i < params.types.getSize(); i++ {
+        if this.resolver.isUnresolved(params.types.get(i)) {
+            return;
+        }
+        if !this.aggregates.isCovered(params.types.get(i), generics) {
+            this.resolver.abortWithError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(paramLst),
+                "Generic param type not included in the template type list of the " + kind);
+            return;
+        }
+    }
+
+    // The return type
+    QualType returnType = this.resolver.getSimpleType(TypeKind::DYN);
+    if isFunction {
+        returnType = this.resolver.resolveDataType(returnTypeNode);
+        if this.resolver.isUnresolved(returnType) {
+            return;
+        }
+        if is(this.sema.types, returnType, TypeKind::DYN) {
+            this.resolver.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, this.getSpan(def), String("Dyn return types are not allowed"));
+            return;
+        }
+        if !this.aggregates.isCovered(returnType, generics) {
+            this.resolver.softError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(returnTypeNode),
+                String("Generic return type not included in the template type list of the function"));
+            return;
+        }
+    }
+
+    // A method of an interface has a body, so it is a default method
+    if isInterfaceMethod {
+        if !this.checkDefaultMethod(def, decl, paramLst, ownerIsGeneric) {
+            return;
+        }
+        this.sema.decls.getFunction(decl).flags.isInterfaceDefaultMethod = true;
+    }
+
+    // The instances, one per arity of the optional parameters
+    Qualifiers qualifiers = getDefaultQualifiers(isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE);
+    qualifiers.set(QUAL_PUBLIC, header.isPublic);
+    qualifiers.set(QUAL_INLINE, declHasQualifier(*this.store, qualifierLst, QualifierType::INLINE));
+    const Vector<FunctionInstanceId> instances = this.sema.instances.addFunctionArities(decl, params.decls, templateTypes);
+    for unsigned long i = 0ul; i < instances.getSize(); i++ {
+        FunctionInstance& instance = this.sema.instances.functions.get(instances.get(i));
+        instance.thisType = thisType;
+        instance.returnType = isFunction ? returnType : QualType();
+        for unsigned long j = 0ul; j < instance.arity; j++ {
+            instance.paramTypes.pushBack(params.types.get(j));
+        }
+        if !this.checkNotDeclaredTwice(def, decl, header.name, fctDecl.owner, instance, isFunction) {
+            return;
+        }
+        if fctDecl.isMethod() && !isInterfaceMethod {
+            this.addMethodToOwner(fctDecl.owner, instances.get(i));
+        }
+    }
+
+    // The type of the declaration has all parameters
+    Vector<QualType> signature;
+    signature.pushBack(returnType);
+    for unsigned long i = 0ul; i < params.types.getSize(); i++ {
+        signature.pushBack(params.types.get(i));
+    }
+    const TypeKind functionKind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    this.sema.resolved.setDeclType(decl, QualType(this.sema.types.getFunction(functionKind, signature, false), qualifiers));
+
+    this.checkAttributes(def, decl, paramLst, returnTypeNode, attrs, isFunction, instances.get(0ul));
+}
+
+p FunctionPreparer.addMethodToOwner(DeclId owner, FunctionInstanceId instance) {
+    const unsigned int index = this.sema.instances.getInstanceIndex(owner, 0ul);
+    this.sema.instances.structs.get(Id<StructInstance>(index)).methods.pushBack(instance);
+}
+
+/**
+ * A function may be declared once per scope: the signature with `this`, the template types and the array sizes, but without aliases. A different arity of
+ * the same declaration counts as well
+ *
+ * @return Whether the signature is new. The hard error ended the compilation otherwise
+ */
+// legacy: typechecker/function-manager.spice:81-111, 200-231 (insertFunction, insertSubstantiation)
+f<bool> FunctionPreparer.checkNotDeclaredTwice(NodeId def, DeclId decl, Symbol name, DeclId owner, const FunctionInstance& instance, bool isFunction) {
+    const String text = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, name, instance, true, true, false, true);
+    for unsigned long i = 0ul; i < this.signatures.getSize(); i++ {
+        const PreparedSignature& other = this.signatures.get(i);
+        if other.owner == owner && other.text == text {
+            const String shown = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, name, instance, true, false);
+            this.resolver.abortWithError(isFunction ? SemanticErrorType::FUNCTION_DECLARED_TWICE : SemanticErrorType::PROCEDURE_DECLARED_TWICE,
+                this.getSpan(def), "'" + shown + "' is declared twice");
+            return false;
+        }
+    }
+    this.signatures.pushBack(PreparedSignature(owner, text));
+    return true;
+}
+
+// ─── attributes ───────────────────────────────────────────────────────────────
+
+f<bool> FunctionPreparer.isBytePtrParam(const FunctionInstance& instance, unsigned long index) {
+    if instance.paramTypes.getSize() <= index {
+        return false;
+    }
+    return isPtrTo(this.sema.types, instance.paramTypes.get(index), TypeKind::BYTE);
+}
+
+f<bool> FunctionPreparer.isSizeParam(const FunctionInstance& instance, unsigned long index) {
+    if instance.paramTypes.getSize() <= index {
+        return false;
+    }
+    const QualType paramType = instance.paramTypes.get(index);
+    return is(this.sema.types, paramType, TypeKind::LONG) && paramType.quals.isUnsigned();
+}
+
+/**
+ * The checks of the attributes that need the types, and the registration of the functions that the program has once
+ */
+// legacy: typechecker/type-checker.spice:1437-1503
+p FunctionPreparer.checkAttributes(NodeId def, DeclId decl, NodeId paramLst, NodeId returnTypeNode, NodeId attrs, bool isFunction, FunctionInstanceId first) {
+    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    const FunctionFlags& flags = fctDecl.flags;
+    const FunctionInstance& instance = this.sema.instances.functions.get(first);
+    // The registrations report soft errors, the checks that follow still run
+    if flags.isPanicHandler {
+        this.registerPanicHandler(def, decl, first, isFunction);
+    }
+    if flags.allocatorKind != AllocatorKind::NONE {
+        this.registerAllocatorFunction(def, decl, first, isFunction);
+    }
+    if !flags.redZone && this.options.tpdeBackend && this.options.targetIsX86_64 {
+        this.resolver.abortWithError(SemanticErrorType::UNSUPPORTED_ATTR_VALUE, this.getSpan(attrs),
+            String("The TPDE backend does not support disabling the red zone on x86_64"));
+        return;
+    }
+    if isFunction && flags.isTest {
+        if !fctDecl.params.isEmpty() {
+            this.resolver.abortWithError(SemanticErrorType::TEST_FUNCTION_WITH_PARAMS, this.getSpan(paramLst), String("Test function may not have parameters"));
+            return;
+        }
+        if !is(this.sema.types, instance.returnType, TypeKind::BOOL) {
+            this.resolver.abortWithError(SemanticErrorType::TEST_FUNCTION_WRONG_RETURN_TYPE, this.getSpan(returnTypeNode), String("Test function must return a bool"));
+            return;
+        }
+        if this.options.generateTestMain {
+            this.sema.analysis.functionState(first).used = true;
+        }
+        this.sema.special.testFunctions.pushBack(first);
+    }
+}
+
+/**
+ * The panic handler: a procedure `p(string message, string file, unsigned int line)` that does not return, once per program, in freestanding mode
+ */
+// legacy: typechecker/type-checker.spice:1529-1569 (registerPanicHandler)
+f<bool> FunctionPreparer.registerPanicHandler(NodeId def, DeclId decl, FunctionInstanceId first, bool isFunction) {
+    const FunctionInstance& instance = this.sema.instances.functions.get(first);
+    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    if !this.options.freestanding {
+        this.resolver.softError(SemanticErrorType::INVALID_PANIC_HANDLER, this.getSpan(def), String("Panic handlers are only supported in freestanding mode"));
+        return false;
+    }
+    const bool signatureFits = !isFunction && !fctDecl.isMethod() && fctDecl.templateParams.isEmpty() && instance.paramTypes.getSize() == 3ul &&
+        is(this.sema.types, instance.paramTypes.get(0), TypeKind::STRING) && is(this.sema.types, instance.paramTypes.get(1), TypeKind::STRING) &&
+        is(this.sema.types, instance.paramTypes.get(2), TypeKind::INT) && instance.paramTypes.get(2).quals.isUnsigned() && instance.arity == 3ul &&
+        fctDecl.params.get(2).isOptional == false && fctDecl.params.get(0).isOptional == false && fctDecl.params.get(1).isOptional == false;
+    if !signatureFits {
+        this.resolver.softError(SemanticErrorType::INVALID_PANIC_HANDLER, this.getSpan(def),
+            String("A panic handler must be a procedure with the signature p(string message, string file, unsigned int line)"));
+        return false;
+    }
+    if !fctDecl.flags.isNoReturn {
+        this.resolver.softError(SemanticErrorType::INVALID_PANIC_HANDLER, this.getSpan(def), String("A panic handler must not return. Mark it with #[core.compiler.noReturn]"));
+        return false;
+    }
+    SpecialFunction& slot = this.sema.special.panicHandler;
+    if slot.isSet && slot.decl != decl {
+        this.resolver.softError(SemanticErrorType::MULTIPLE_PANIC_HANDLERS, this.getSpan(def),
+            "The program already has a panic handler, defined at " + formatPrettyLocation(*this.sourceManager, slot.definedAt));
+        return false;
+    }
+    slot.isSet = true;
+    slot.decl = decl;
+    slot.definedAt = this.getSpan(def);
+    this.sema.analysis.functionState(first).used = true;
+    return true;
+}
+
+/**
+ * An allocator function of a freestanding program: `alloc`, `realloc` or `dealloc`, once per program
+ */
+// legacy: typechecker/type-checker.spice:1600-1666 (registerAllocatorFunction, isBytePtrParam, isSizeParam)
+f<bool> FunctionPreparer.registerAllocatorFunction(NodeId def, DeclId decl, FunctionInstanceId first, bool isFunction) {
+    const FunctionInstance& instance = this.sema.instances.functions.get(first);
+    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    const AllocatorKind allocatorKind = fctDecl.flags.allocatorKind;
+    if !this.options.freestanding {
+        this.resolver.softError(SemanticErrorType::INVALID_ALLOCATOR_FUNCTION, this.getSpan(def), String("Allocator functions are only supported in freestanding mode"));
+        return false;
+    }
+    const bool plain = !fctDecl.isMethod() && fctDecl.templateParams.isEmpty() && instance.arity == fctDecl.params.getSize();
+    bool signatureFits = false;
+    String expected;
+    switch allocatorKind {
+        case AllocatorKind::ALLOC: {
+            expected = String("f<heap byte*> alloc(unsigned long size)");
+            signatureFits = plain && isFunction && instance.paramTypes.getSize() == 1ul && this.isSizeParam(instance, 0ul) &&
+                isPtrTo(this.sema.types, instance.returnType, TypeKind::BYTE);
+        }
+        case AllocatorKind::REALLOC: {
+            expected = String("f<heap byte*> realloc(heap byte* ptr, unsigned long size)");
+            signatureFits = plain && isFunction && instance.paramTypes.getSize() == 2ul && this.isBytePtrParam(instance, 0ul) && this.isSizeParam(instance, 1ul) &&
+                isPtrTo(this.sema.types, instance.returnType, TypeKind::BYTE);
+        }
+        case AllocatorKind::DEALLOC: {
+            expected = String("p dealloc(heap byte* ptr)");
+            signatureFits = plain && !isFunction && instance.paramTypes.getSize() == 1ul && this.isBytePtrParam(instance, 0ul);
+        }
+    }
+    for unsigned long i = 0ul; i < fctDecl.params.getSize(); i++ {
+        signatureFits = signatureFits && !fctDecl.params.get(i).isOptional;
+    }
+    if !signatureFits {
+        this.resolver.softError(SemanticErrorType::INVALID_ALLOCATOR_FUNCTION, this.getSpan(def), "This allocator function must have the signature " + expected);
+        return false;
+    }
+    SpecialFunction* slot = &this.sema.special.allocFunction;
+    string mangledName = "malloc";
+    if allocatorKind == AllocatorKind::REALLOC {
+        slot = &this.sema.special.reallocFunction;
+        mangledName = "realloc";
+    } else if allocatorKind == AllocatorKind::DEALLOC {
+        slot = &this.sema.special.deallocFunction;
+        mangledName = "free";
+    }
+    if slot.isSet && slot.decl != decl {
+        this.resolver.softError(SemanticErrorType::MULTIPLE_ALLOCATOR_FUNCTIONS, this.getSpan(def),
+            "The program already has this kind of allocator function, defined at " + formatPrettyLocation(*this.sourceManager, slot.definedAt));
+        return false;
+    }
+    slot.isSet = true;
+    slot.decl = decl;
+    slot.definedAt = this.getSpan(def);
+    this.sema.decls.getFunction(decl).flags.predefinedMangledName = this.interner.intern(mangledName);
+    this.sema.analysis.functionState(first).used = true;
+    return true;
+}

@@ -11,6 +11,7 @@ import "@/modules/loader/module-loader";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/resolve/decl-prepare";
+import "@/sema/resolve/function-prepare";
 import "@/source/source-manager";
 
 /**
@@ -71,6 +72,12 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     }
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end
     DeclPreparer preparer = DeclPreparer(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file);
+    FunctionPrepareOptions functionOptions;
+    functionOptions.freestanding = this.options.freestanding;
+    functionOptions.tpdeBackend = this.options.backend == Backend::TPDE;
+    functionOptions.targetIsX86_64 = this.options.targetTriple.getArchName() == "x86_64";
+    functionOptions.generateTestMain = this.options.generateTestMain;
+    preparer.setFunctionOptions(functionOptions);
     preparer.prepare(syntax.entry);
     return !preparer.isFatal();
 }
