@@ -1,0 +1,275 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+import "std/type/types";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/diag/render";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/resolved";
+import "@/sema/names/module-scope";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the type resolver and the preparation of the declarations. The legacy compiler has no builtin tests for them: the expectations come from its code
+// (type-checker.spice, `visitDataType` and the `Prepare` visitors) and from the cases of test/test-files/typechecker, that the ratchet runs through the binary.
+
+/**
+ * A text that is parsed, collected and prepared as the one module of a compilation. It is built in place, the passes point into it
+ */
+type ResolveRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    FakeFileSystem fs
+    bool ok
+}
+
+p ResolveRun.ctor(const string text) {
+    this.ctor(String(text));
+}
+
+p ResolveRun.ctor(const String& text) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), text);
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    this.ok = collector.collect();
+    assert this.ok;
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    this.ok = preparer.prepare(this.root);
+    this.engine.flushSoftErrors(this.sourceManager);
+}
+
+f<Symbol> ResolveRun.sym(const string name) {
+    return this.interner.intern(name);
+}
+
+f<String> ResolveRun.error() {
+    return this.engine.renderStop(this.sourceManager);
+}
+
+// Whether the error that stopped the compilation has this location and text
+f<bool> ResolveRun.hasError(const string location, const string text) {
+    const String message = this.error();
+    const bool matches = !this.ok && message.contains(location) && message.contains(text);
+    if !matches {
+        printf("Expected '%s' at %s, got:\n%s\n", text, location, message.getRaw());
+    }
+    return matches;
+}
+
+f<DeclId> ResolveRun.declOf(const string name) {
+    ScopeEntry entry;
+    const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
+    assert found;
+    return entry.decl;
+}
+
+f<TypeKind> ResolveRun.kindOfDecl(const string name) {
+    return getKind(this.sema.types, this.sema.resolved.getDeclType(this.declOf(name)).id);
+}
+
+#[test]
+f<bool> testEnumItemsGetTheNextFreeValue() {
+    ResolveRun run = ResolveRun("type E enum {\n    A,\n    B = 5,\n    C,\n    D = 1,\n    F\n}\n");
+    assert run.ok;
+    const EnumItemValues& values = run.sema.resolved.getEnumValues(run.declOf("E"));
+    assert values.values.getSize() == 5ul;
+    // The explicit values are taken first, the others count up from 0 and skip them
+    assert values.values.get(0ul) == 0u && values.values.get(1ul) == 5u && values.values.get(2ul) == 2u && values.values.get(3ul) == 1u && values.values.get(4ul) == 3u;
+    return true;
+}
+
+#[test]
+f<bool> testDuplicateEnumValueIsASoftError() {
+    ResolveRun run = ResolveRun("type E enum {\n    A = 1,\n    B = 1\n}\n");
+    assert run.hasError("./source.spice:3:5:", "Duplicate enum item value, please use another");
+    assert run.engine.hasSoftErrors();
+    return true;
+}
+
+#[test]
+f<bool> testGenericTypesWarnForUselessConditions() {
+    ResolveRun run = ResolveRun("type T int|double;\ntype U int;\ntype V dyn|int;\ntype W dyn;\n");
+    assert run.ok;
+    assert run.sema.resolved.genericTypes.getSize() == 4ul && run.sema.resolved.getGenericType(0ul).conditions.getSize() == 2ul;
+    // One condition that is not dyn locks the type, dyn next to others makes them superfluous, a lone dyn is fine
+    Vector<Diagnostic> warnings = run.engine.collectWarnings(run.sourceManager, run.file);
+    assert warnings.getSize() == 2ul;
+    assert warnings.get(0ul).message == "Generic type is locked to one type";
+    assert warnings.get(1ul).message == "One or several type conditions are superfluous, because the dyn type condition is given";
+    return true;
+}
+
+#[test]
+f<bool> testAliasesAreResolvedOnDemand() {
+    // An alias is prepared when it is used before its definition
+    ResolveRun run = ResolveRun("public Later* G;\ntype Later alias int*;\ntype Inner alias double;\ntype Outer alias Inner;\npublic Outer* H;\n");
+    assert run.ok;
+    assert run.kindOfDecl("Later") == TypeKind::PTR && run.kindOfDecl("Outer") == TypeKind::DOUBLE;
+    assert run.kindOfDecl("G") == TypeKind::PTR && run.kindOfDecl("H") == TypeKind::PTR;
+    return true;
+}
+
+#[test]
+f<bool> testAliasWithTemplateList() {
+    ResolveRun plain = ResolveRun("type Alias alias int;\npublic Alias<int>* G;\n");
+    assert plain.hasError("./source.spice:2:14:", "The aliased type 'int' does not take template types");
+    ResolveRun generic = ResolveRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype BoxInt alias Box<int>;\npublic BoxInt<int>* G;\n");
+    assert generic.hasError("./source.spice:6:15:", "The aliased type already has a template list");
+    return true;
+}
+
+#[test]
+f<bool> testGlobalVariablesGetTheirTypes() {
+    ResolveRun run = ResolveRun("int A = 1;\nconst string S = \"x\";\nconst dyn D = 3;\nlong* P;\n");
+    assert run.ok;
+    assert run.kindOfDecl("A") == TypeKind::INT && run.kindOfDecl("S") == TypeKind::STRING && run.kindOfDecl("P") == TypeKind::PTR;
+    // The inferred type is the one of the value, with the declared qualifiers
+    const QualType inferred = run.sema.resolved.getDeclType(run.declOf("D"));
+    assert getKind(run.sema.types, inferred.id) == TypeKind::INT && inferred.quals.isConst();
+    return true;
+}
+
+#[test]
+f<bool> testGlobalVariableErrors() {
+    assert ResolveRun("dyn X;\n").hasError("./source.spice:1:1:", "Global variables must have an explicit data type");
+    assert ResolveRun("type S struct {\n    int a\n}\nconst S T;\n").hasError("./source.spice:4:1:", "Spice does only support global variables of primitive or pointer type");
+    assert ResolveRun("const int C;\n").hasError("./source.spice:1:1:", "You must specify a value for constant global variables");
+    assert ResolveRun("int A = \"x\";\n").hasError("./source.spice:1:9:", "Expected int, but got string");
+    return true;
+}
+
+#[test]
+f<bool> testCustomTypeErrors() {
+    assert ResolveRun("public Unknown* G;\n").hasError("./source.spice:1:8:", "Unknown datatype 'Unknown'");
+    // The number of template types has to match
+    const string box = "type T dyn;\ntype Box<T> struct {\n    T value\n}\n";
+    assert ResolveRun(String(box) + "public Box* G;\n").hasError("./source.spice:5:8:", "Struct 'Box' requires 1 template type argument(s), but got 0");
+    assert ResolveRun(String(box) + "public Box<int, int>* G;\n").hasError("./source.spice:5:8:", "Struct 'Box' requires 1 template type argument(s), but got 2");
+    ResolveRun ok = ResolveRun(String(box) + "public Box<int>* G;\n");
+    assert ok.ok && ok.kindOfDecl("G") == TypeKind::PTR;
+    // A struct has to be defined before its use
+    assert ResolveRun("public Pt* G;\ntype Pt struct {\n    int x\n}\n").hasError("./source.spice:1:8:", "Structs must be defined before usage");
+    // A name that is no type
+    assert ResolveRun("int A = 1;\npublic A* G;\n").hasError("./source.spice:2:8:", "Expected type, but got int");
+    return true;
+}
+
+#[test]
+f<bool> testArraySizes() {
+    ResolveRun ok = ResolveRun("const int SIZE = 3;\nint[SIZE]* G;\nint[]* H;\n");
+    // `int[]*` has an unknown size, and a pointer to it is an incomplete array type
+    assert ok.hasError("./source.spice:3:1:", "Usage of incomplete array type. Only the outermost array type may have unknown size");
+    ResolveRun sized = ResolveRun("const int SIZE = 3;\nint[SIZE]* G;\n");
+    assert sized.ok && sized.kindOfDecl("G") == TypeKind::PTR;
+    assert ResolveRun("int[0]* G;\n").hasError("./source.spice:1:1:", "The size of an array must be > 0 and explicitly stated");
+    assert ResolveRun("int[NOPE]* G;\n").hasError("./source.spice:1:1:", "Could not find global variable 'NOPE' ");
+    assert ResolveRun("int N = 3;\nint[N]* G;\n").hasError("./source.spice:2:1:", "The size of the array must be known at compile time");
+    assert ResolveRun("const double DD = 1.0;\nint[DD]* G;\n").hasError("./source.spice:2:1:", "Expected variable of type int");
+    return true;
+}
+
+#[test]
+f<bool> testModifiersAndQualifiers() {
+    assert ResolveRun("int&& G;\n").hasError("./source.spice:1:1:", "RValue references are only allowed as parameter types");
+    // A pointer to a reference ends the compilation at once
+    ResolveRun refPtr = ResolveRun("int&* G;\n");
+    assert refPtr.engine.mustStop() && refPtr.error().contains("Pointers to references are not allowed. Use pointer instead");
+    assert ResolveRun("signed string* G;\n").hasError("./source.spice:1:1:", "Cannot use this qualifier on type string");
+    assert ResolveRun("heap int G;\n").hasError("./source.spice:1:1:", "The heap qualifier can only be applied to symbols of pointer type, you provided int");
+    assert ResolveRun("compose int G;\n").hasError("./source.spice:1:1:", "Cannot use this qualifier on a global variable definition");
+    ResolveRun ok = ResolveRun("public const int G = 1;\nunsigned long* P;\n");
+    assert ok.ok && ok.sema.resolved.getDeclType(ok.declOf("G")).quals.isPublic();
+    return true;
+}
+
+#[test]
+f<bool> testExternalFunctions() {
+    ResolveRun ok = ResolveRun("ext f<double> sq(double);\next p out(string, int);\n");
+    assert ok.ok && ok.kindOfDecl("sq") == TypeKind::FUNCTION && ok.kindOfDecl("out") == TypeKind::PROCEDURE;
+    const QualType sqType = ok.sema.resolved.getDeclType(ok.declOf("sq"));
+    assert ok.sema.types.get(sqType.id).paramTypes.getSize() == 2ul;
+    assert ResolveRun("ext f<int> a(dyn, int);\n").hasError("./source.spice:1:14:", "Dyn data type is not allowed as arg type for external functions");
+    assert ResolveRun("ext f<dyn> b();\n").hasError("./source.spice:1:7:", "dyn is not allowed as return type for external functions");
+    return true;
+}
+
+#[test]
+f<bool> testFunctionDataTypes() {
+    ResolveRun ok = ResolveRun("type Cb alias f<int>(int, double);\ntype Pr alias p(int);\n");
+    assert ok.ok && ok.kindOfDecl("Cb") == TypeKind::FUNCTION && ok.kindOfDecl("Pr") == TypeKind::PROCEDURE;
+    assert ok.sema.types.get(ok.sema.resolved.getDeclType(ok.declOf("Cb")).id).paramTypes.getSize() == 3ul;
+    assert ResolveRun("type Bad alias f<dyn>(int);\n").hasError("./source.spice:1:18:", "Function types cannot have return type dyn");
+    return true;
+}
+
+#[test]
+f<bool> testFailedAliasIsReportedOnce() {
+    // The alias reports its unknown type, a use of it adds nothing, before or behind the definition
+    ResolveRun behind = ResolveRun("type Bad alias Unknown;\npublic Bad* G;\n");
+    assert behind.hasError("./source.spice:1:16:", "Unknown datatype 'Unknown'");
+    assert !behind.error().contains("Used type before declared");
+    ResolveRun before = ResolveRun("public Bad* G;\ntype Bad alias Unknown;\n");
+    assert before.hasError("./source.spice:2:16:", "Unknown datatype 'Unknown'");
+    assert !before.error().contains("Used type before declared");
+    return true;
+}
+
+#[test]
+f<bool> testGenericTypeUsedBeforeItsDeclaration() {
+    // Legacy gives no forward declaration to a type with template types
+    const string generic = "type T dyn;\ntype Later<T> struct {\n    T v\n}\n";
+    assert ResolveRun("type T dyn;\npublic Later<int>* G;\ntype Later<T> struct {\n    T v\n}\n").hasError("./source.spice:2:8:", "Used type before declared");
+    assert ResolveRun("type T dyn;\npublic Later* G;\ntype Later<T> struct {\n    T v\n}\n").hasError("./source.spice:2:8:", "Used type before declared");
+    assert ResolveRun(String(generic) + "public Later<int>* G;\n").ok;
+    return true;
+}
+
+#[test]
+f<bool> testArraySizeOfAnInferredConstant() {
+    ResolveRun run = ResolveRun("const dyn SIZE = 3;\nint[SIZE]* G;\n");
+    assert run.ok && run.kindOfDecl("G") == TypeKind::PTR;
+    // A name that is no variable has no const type
+    assert ResolveRun("type S struct {\n    int a\n}\nint[S]* G;\n").hasError("./source.spice:4:1:", "The size of the array must be known at compile time");
+    return true;
+}

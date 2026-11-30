@@ -1,0 +1,362 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/resolved";
+import "@/sema/resolve/resolve-util";
+import "@/sema/resolve/type-resolver";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-expr";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-type";
+
+// The preparation of the declarations of a module (`TypeCheckerMode::PRE` of legacy, `SourceFile.runTypeCheckerPre`): the top-level definitions are visited in
+// the order of the source, and every one resolves its types. This part covers generic types, enums, aliases, global variables and external functions. The
+// aggregates and the functions follow in 4.4b and 4.4c, they are skipped here. The dependencies are prepared before a module, which the front end
+// guarantees by calling the stage in the order of the modules.
+//
+// Like legacy, errors are soft and the preparation goes on with the next definition, except for an error that ends the compilation at once.
+
+public type DeclPreparer struct {
+    const AstStore* store
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const SourceManager* sourceManager
+    ModuleId module
+    FileId file
+    TypeResolver resolver
+}
+
+/**
+ * @param store The syntax of the module
+ * @param sema State of the analysis
+ * @param interner Interner of the symbols
+ * @param sink Receives the diagnostics
+ * @param sourceManager Reads the text of the constants
+ * @param module The module that is prepared
+ * @param file File of the module, for the diagnostics
+ */
+public p DeclPreparer.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
+    ModuleId module, FileId file) {
+    this.store = store;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.sourceManager = sourceManager;
+    this.module = module;
+    this.file = file;
+    this.resolver = TypeResolver(store, sema, interner, sink, sourceManager, module, file);
+}
+
+public p DeclPreparer.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
+    this.resolver.setRuntimeHooks(hooks);
+}
+
+/**
+ * Prepare the declarations of the module
+ *
+ * @param entry The `ENTRY` node of the module
+ * @return Whether no error was reported. The errors went to the sink
+ */
+// legacy: typechecker/type-checker.spice:166-207 (visitEntry), source-file.spice:390-416 (runTypeCheckerPre)
+public f<bool> DeclPreparer.prepare(NodeId entry) {
+    const EntryNode& entryNode = this.store.getEntry(entry);
+    for unsigned int i = 0u; i < entryNode.topLevelDefs.count && !this.resolver.fatal; i++ {
+        this.prepareTopLevelDef(this.store.getChild(entryNode.topLevelDefs, i));
+    }
+    return !this.resolver.errorReported;
+}
+
+/**
+ * @return Whether an error ended the compilation at once
+ */
+public f<bool> DeclPreparer.isFatal() {
+    return this.resolver.fatal;
+}
+
+p DeclPreparer.prepareTopLevelDef(NodeId def) {
+    switch this.store.getKind(def) {
+        case AstNodeKind::GENERIC_TYPE_DEF: { this.prepareGenericTypeDef(def); }
+        case AstNodeKind::ENUM_DEF: { this.prepareEnumDef(def); }
+        case AstNodeKind::ALIAS_DEF: { this.prepareAliasDef(def); }
+        case AstNodeKind::GLOBAL_VAR_DEF: { this.prepareGlobalVarDef(def); }
+        case AstNodeKind::EXT_DECL: { this.prepareExtDecl(def); }
+    }
+}
+
+f<Span> DeclPreparer.getSpan(NodeId node) {
+    return getHeader(*this.store, node).span;
+}
+
+p DeclPreparer.reportWarning(CompilerWarningType code, const Span& span, const String& message) {
+    this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(code), span, message));
+}
+
+// ─── generic types ────────────────────────────────────────────────────────────
+
+/**
+ * A generic type: the types of its conditions, then two warnings for conditions that are useless
+ */
+// legacy: typechecker/type-checker.spice:2121-2157 (visitGenericTypeDefPrepare)
+p DeclPreparer.prepareGenericTypeDef(NodeId def) {
+    const GenericTypeDefNode& node = this.store.getGenericTypeDef(def);
+    const TypeAltsLstNode& alts = this.store.getTypeAltsLst(node.typeAltsLst);
+    Vector<QualType> conditions;
+    bool containsDynType = false;
+    for unsigned int i = 0u; i < alts.dataTypes.count; i++ {
+        const QualType condition = this.resolver.resolveDataType(this.store.getChild(alts.dataTypes, i));
+        if this.resolver.isUnresolved(condition) {
+            return;
+        }
+        containsDynType = containsDynType || is(this.sema.types, condition, TypeKind::DYN);
+        conditions.pushBack(condition);
+    }
+
+    // The collector rejected a second generic type of the same name already
+    if this.sema.resolved.findGenericType(this.module, node.typeName) < this.sema.resolved.genericTypes.getSize() {
+        return;
+    }
+    this.sema.resolved.addGenericType(this.module, node.typeName, conditions);
+
+    const Span altsSpan = this.getSpan(node.typeAltsLst);
+    // Check if only one type condition is set
+    if conditions.getSize() == 1ul && !containsDynType {
+        this.reportWarning(CompilerWarningType::SINGLE_GENERIC_TYPE_CONDITION, altsSpan, String("Generic type is locked to one type"));
+    }
+    // Check if the list contains the dyn type, along with other types
+    if containsDynType && conditions.getSize() > 1ul {
+        this.reportWarning(CompilerWarningType::INEFFECTIVE_GENERIC_TYPE_CONDITION, altsSpan,
+            String("One or several type conditions are superfluous, because the dyn type condition is given"));
+    }
+}
+
+// ─── enums ────────────────────────────────────────────────────────────────────
+
+f<bool> containsValue(const Vector<unsigned int>& values, unsigned int value) {
+    for unsigned long i = 0ul; i < values.getSize(); i++ {
+        if values.get(i) == value {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * An enum: the values of its items. An item without a value gets the next free one, counted from 0. The values go to the `ResolvedTables`, where legacy
+ * writes them into the AST
+ */
+// legacy: typechecker/type-checker.spice:2052-2106 (visitEnumDefPrepare)
+p DeclPreparer.prepareEnumDef(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    const EnumDefNode& node = this.store.getEnumDef(def);
+    const EnumItemLstNode& itemLst = this.store.getEnumItemLst(node.itemLst);
+
+    // The items with values: a value may be used once
+    Vector<unsigned int> values;
+    EnumItemValues itemValues;
+    for unsigned int i = 0u; i < itemLst.items.count; i++ {
+        const NodeId itemId = this.store.getChild(itemLst.items, i);
+        const EnumItemNode& item = this.store.getEnumItem(itemId);
+        unsigned int value = 0u;
+        if item.valueSpan.isValid() {
+            value = decodeIntText(this.sourceManager.getText(item.valueSpan), false);
+            if containsValue(values, value) {
+                this.resolver.softError(SemanticErrorType::DUPLICATE_ENUM_ITEM_VALUE, this.getSpan(itemId), String("Duplicate enum item value, please use another"));
+                itemValues.values.pushBack(value);
+                continue;
+            }
+            values.pushBack(value);
+        }
+        itemValues.values.pushBack(value);
+    }
+
+    // The items without values
+    unsigned int nextValue = 0u;
+    for unsigned int i = 0u; i < itemLst.items.count; i++ {
+        const EnumItemNode& item = this.store.getEnumItem(this.store.getChild(itemLst.items, i));
+        if !item.valueSpan.isValid() {
+            while containsValue(values, nextValue) {
+                nextValue++;
+            }
+            itemValues.values[i] = nextValue;
+            values.pushBack(nextValue);
+        }
+    }
+    this.sema.resolved.setEnumValues(decl, itemValues);
+}
+
+// ─── aliases ──────────────────────────────────────────────────────────────────
+
+/**
+ * An alias: its aliased type. An alias that was used before it is prepared has its type already
+ */
+// legacy: typechecker/type-checker.spice:2160-2192 (visitAliasDefPrepare)
+p DeclPreparer.prepareAliasDef(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    QualType aliased;
+    this.resolver.getAliasedType(decl, aliased);
+}
+
+// ─── global variables ─────────────────────────────────────────────────────────
+
+/**
+ * @param constant A `CONSTANT` node
+ * @return The type of the constant. Integer literals with an 'u' suffix are unsigned
+ */
+// legacy: typechecker/type-checker.spice:4945-4979 (visitConstant)
+f<QualType> DeclPreparer.getConstantType(NodeId constant) {
+    const ConstantNode& node = this.store.getConstant(constant);
+    TypeKind kind = TypeKind::DOUBLE;
+    switch node.primitiveValueType {
+        case PrimitiveValueType::TYPE_INT: { kind = TypeKind::INT; }
+        case PrimitiveValueType::TYPE_SHORT: { kind = TypeKind::SHORT; }
+        case PrimitiveValueType::TYPE_LONG: { kind = TypeKind::LONG; }
+        case PrimitiveValueType::TYPE_CHAR: { kind = TypeKind::CHAR; }
+        case PrimitiveValueType::TYPE_STRING: { kind = TypeKind::STRING; }
+        case PrimitiveValueType::TYPE_BOOL: { kind = TypeKind::BOOL; }
+    }
+    QualType constantType = this.resolver.getSimpleType(kind);
+    if node.isUnsigned {
+        constantType.quals.set(QUAL_UNSIGNED, true);
+        constantType.quals.set(QUAL_SIGNED, false);
+    }
+    return constantType;
+}
+
+/**
+ * A global variable: its type, from the declaration or the value. The checks come in the order of legacy
+ */
+// legacy: typechecker/type-checker.spice:2194-2247 (visitGlobalVarDefPrepare)
+p DeclPreparer.prepareGlobalVarDef(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    const GlobalVarDefNode& node = this.store.getGlobalVarDef(def);
+    QualType globalVarType = this.resolver.resolveDataType(node.dataType);
+    if this.resolver.isUnresolved(globalVarType) {
+        return;
+    }
+    const bool isInferred = is(this.sema.types, globalVarType, TypeKind::DYN);
+    const bool isDeclaredConst = globalVarType.quals.isConst();
+    const bool isDeclaredPublic = globalVarType.quals.isPublic();
+
+    if isNodeId(node.constant) { // The variable is initialized here
+        const QualType rhsType = this.getConstantType(node.constant);
+        if isInferred {
+            globalVarType = rhsType;
+        } else if !matchesQual(this.sema.types, globalVarType, rhsType, false, true, true) {
+            this.resolver.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, this.getSpan(node.constant),
+                "Expected " + this.resolver.printer.getName(globalVarType, false) + ", but got " + this.resolver.printer.getName(rhsType, false));
+            return;
+        }
+    }
+
+    // Check if the type is still missing
+    if is(this.sema.types, globalVarType, TypeKind::DYN) {
+        this.resolver.softError(SemanticErrorType::GLOBAL_OF_TYPE_DYN, this.getSpan(node.dataType), String("Global variables must have an explicit data type"));
+        return;
+    }
+
+    // Check if we would need to insert instructions in the global scope to initialize the variable
+    if !isPrimitive(this.sema.types, globalVarType) && !isPtr(this.sema.types, globalVarType) {
+        this.resolver.softError(SemanticErrorType::GLOBAL_OF_INVALID_TYPE, this.getSpan(node.dataType),
+            String("Spice does only support global variables of primitive or pointer type"));
+        return;
+    }
+
+    // The inferred type comes from the value, so it does not carry the declared qualifiers yet
+    if isInferred {
+        globalVarType.quals.set(QUAL_CONST, isDeclaredConst);
+        globalVarType.quals.set(QUAL_PUBLIC, isDeclaredPublic);
+    }
+    this.sema.resolved.setDeclType(decl, globalVarType);
+
+    // Check if a value is attached
+    if !isNodeId(node.constant) && globalVarType.quals.isConst() {
+        this.resolver.softError(SemanticErrorType::GLOBAL_CONST_WITHOUT_VALUE, this.getSpan(def), String("You must specify a value for constant global variables"));
+    }
+}
+
+// ─── external functions ───────────────────────────────────────────────────────
+
+/**
+ * An external function: the types of its arguments and its return type, as one function type. An argument of type dyn is reported and dropped
+ */
+// legacy: typechecker/type-checker.spice:2249-2332 (visitExtDeclPrepare)
+p DeclPreparer.prepareExtDecl(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    const ExtDeclNode& node = this.store.getExtDecl(def);
+    Vector<QualType> signature; // The return type, then the argument types
+    signature.pushBack(this.resolver.getSimpleType(TypeKind::DYN));
+
+    // Collect the argument types
+    if isNodeId(node.argTypeLst) {
+        const TypeLstWithEllipsisNode& args = this.store.getTypeLstWithEllipsis(node.argTypeLst);
+        if isNodeId(args.typeLst) {
+            const TypeLstNode& list = this.store.getTypeLst(args.typeLst);
+            for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+                const NodeId argId = this.store.getChild(list.dataTypes, i);
+                const QualType argType = this.resolver.resolveDataType(argId);
+                if this.resolver.isUnresolved(argType) {
+                    return;
+                }
+                if is(this.sema.types, argType, TypeKind::DYN) {
+                    this.resolver.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, this.getSpan(argId),
+                        String("Dyn data type is not allowed as arg type for external functions"));
+                    continue;
+                }
+                signature.pushBack(argType);
+            }
+        }
+    }
+
+    // Retrieve the return type
+    const bool isFunction = isNodeId(node.returnType);
+    if isFunction {
+        const QualType returnType = this.resolver.resolveDataType(node.returnType);
+        if this.resolver.isUnresolved(returnType) {
+            return;
+        }
+        if is(this.sema.types, returnType, TypeKind::DYN) {
+            this.resolver.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, this.getSpan(node.returnType), String("dyn is not allowed as return type for external functions"));
+            return;
+        }
+        signature[0] = returnType;
+    }
+
+    const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    this.sema.resolved.setDeclType(decl, QualType(this.sema.types.getFunction(kind, signature, false), getDefaultQualifiers(kind)));
+}

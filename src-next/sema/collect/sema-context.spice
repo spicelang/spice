@@ -7,6 +7,7 @@ import "std/data/vector";
 import "@/sema/model/analysis";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/resolved";
 import "@/sema/names/name-tables";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
@@ -63,6 +64,7 @@ public type SemaContext struct {
     public InstanceTable instances
     public NameTables names
     public AnalysisTables analysis
+    public ResolvedTables resolved
     public LinkInputs linkInputs
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }

@@ -1,0 +1,555 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/names/ambiguity-message";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+import "@/sema/resolve/qualifier-check";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-expr";
+import "@/syntax/ast/nodes-type";
+import "@/sema/resolve/resolve-util";
+
+// The type expression resolver (plan section 5.7): it turns the `DATA_TYPE` nodes of a module into `QualType`s. It is `visitDataType`, `visitBaseDataType`,
+// `visitCustomDataType` and `visitFunctionDataType` of the type checker of legacy, with the order of the checks and the texts of the messages. Every error
+// of the resolution is soft, so the result is the unresolved type and the caller bails out. The three that legacy raises in `Type.toPtr`, `toRef` and
+// `toArr` end the compilation at once (`immediate`).
+//
+// Differences that the model implies, none of which changes a diagnostic:
+// - A struct, interface or union is a nominal type of the store from the start, so there is no deferred opaque type (`assignDeferredOpaqueType`): the type of
+//   a declaration that is not prepared yet is the same interned type that its preparation uses. An alias is prepared on demand, as legacy does.
+// - The body scope is no part of a type, so `matchStruct`, `matchInterface` and `matchUnion` have nothing to deliver here.
+// - The result of a node is recorded in the `ResolvedTables` (`setEvaluatedSymbolType` of legacy).
+
+const string UNKNOWN_DATATYPE_PREFIX = "Unknown datatype '";
+
+/**
+ * Receiver of the request for a runtime module that a type name needs: `String`, `Result` and `Error` live in runtime modules that load on demand
+ */
+// legacy: global/runtime-module-manager.spice:41 (getRuntimeModuleForTypeName), typechecker/type-checker.spice:2652-2654 (ensureLoadedRuntimeForTypeName)
+public type ITypeRuntimeHooks interface {
+    public p ensureLoadedForTypeName(ModuleId parent, Symbol typeName);
+}
+
+public type TypeResolver struct {
+    const AstStore* store
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const SourceManager* sourceManager
+    ITypeRuntimeHooks* runtimeHooks // May be nil
+    ModuleId module
+    FileId file
+    public TypePrinter printer
+    public bool errorReported
+    public bool fatal // An error that ends the compilation at once
+    Vector<DeclId> aliasesInProgress // The aliases that are resolved right now, so a cycle of aliases ends
+}
+
+/**
+ * @param store The syntax of the module
+ * @param sema State of the analysis
+ * @param interner Interner of the symbols
+ * @param sink Receives the diagnostics
+ * @param sourceManager Reads the text of the constants of the array sizes
+ * @param module The module whose types are resolved
+ * @param file File of the module, for the diagnostics
+ */
+public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
+    ModuleId module, FileId file) {
+    this.store = store;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.sourceManager = sourceManager;
+    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.module = module;
+    this.file = file;
+    this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
+    this.errorReported = false;
+    this.fatal = false;
+}
+
+public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
+    this.runtimeHooks = hooks;
+}
+
+// ─── helpers ──────────────────────────────────────────────────────────────────
+
+f<Span> TypeResolver.getSpan(NodeId node) {
+    return getHeader(*this.store, node).span;
+}
+
+f<String> TypeResolver.text(Symbol symbol) {
+    return String(this.interner.get(symbol));
+}
+
+/**
+ * @return The type that stands for a failed resolution
+ */
+public f<QualType> TypeResolver.getUnresolved() {
+    return QualType(this.sema.types.getSimple(TypeKind::UNRESOLVED), Qualifiers(0u));
+}
+
+public f<bool> TypeResolver.isUnresolved(const QualType& qualType) {
+    return is(this.sema.types, qualType, TypeKind::UNRESOLVED);
+}
+
+/**
+ * @param kind A kind without data: a primitive or dyn
+ * @return The type with the default qualifiers of its kind
+ */
+public f<QualType> TypeResolver.getSimpleType(TypeKind kind) {
+    return QualType(this.sema.types.getSimple(kind), getDefaultQualifiers(kind));
+}
+
+/**
+ * Report a soft error at a node
+ *
+ * @return The unresolved type, which the caller returns
+ */
+// legacy: typechecker/type-checker.spice:149 (softErrorQT)
+public f<QualType> TypeResolver.softError(SemanticErrorType code, const Span& span, const String& message) {
+    this.errorReported = true;
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);
+    diagnostic.soft = true;
+    this.sink.report(this.file, diagnostic);
+    return this.getUnresolved();
+}
+
+// An error that ends the compilation at once. legacy: exception/semantic-error.spice:170 (abortWithSemanticError)
+p TypeResolver.abortWithError(SemanticErrorType code, const Span& span, const String& message) {
+    this.errorReported = true;
+    this.fatal = true;
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);
+    diagnostic.immediate = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+// The error of a derivation that legacy raises in `Type.toPtr`, `toRef` and `toArr`
+p TypeResolver.reportDerivationError(DerivationError error, const Span& span) {
+    SemanticErrorType code = SemanticErrorType::DYN_POINTERS_NOT_ALLOWED;
+    switch error {
+        case DerivationError::REF_POINTERS_ARE_NOT_ALLOWED: { code = SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED; }
+        case DerivationError::DYN_REFERENCES_NOT_ALLOWED: { code = SemanticErrorType::DYN_REFERENCES_NOT_ALLOWED; }
+        case DerivationError::MULTI_REF_NOT_ALLOWED: { code = SemanticErrorType::MULTI_REF_NOT_ALLOWED; }
+        case DerivationError::DYN_ARRAYS_NOT_ALLOWED: { code = SemanticErrorType::DYN_ARRAYS_NOT_ALLOWED; }
+    }
+    this.abortWithError(code, span, String(getDerivationErrorMessage(error)));
+}
+
+// ─── data types ───────────────────────────────────────────────────────────────
+
+/**
+ * Resolve a `DATA_TYPE` node: the base type, the modifiers (pointer, reference, array) and the qualifiers. The result is recorded for the node
+ *
+ * @param dataType A `DATA_TYPE` node
+ * @return The type, or the unresolved type if an error was reported
+ */
+// legacy: typechecker/type-checker.spice:2486-2599 (visitDataType)
+public f<QualType> TypeResolver.resolveDataType(NodeId dataType) {
+    const DataTypeNode& node = this.store.getDataType(dataType);
+    const Span span = this.getSpan(dataType);
+    QualType qualType = this.resolveBaseDataType(node.baseDataType);
+    if this.isUnresolved(qualType) {
+        return qualType;
+    }
+
+    for unsigned int i = 0u; i < node.tmQueue.size(); i++ {
+        const TypeModifier modifier = node.tmQueue.get(i);
+        // Only the outermost array can have an unknown size
+        if isArray(this.sema.types, qualType) && this.sema.types.get(qualType.id).arraySize == ARRAY_SIZE_UNKNOWN {
+            return this.softError(SemanticErrorType::ARRAY_SIZE_INVALID, span,
+                String("Usage of incomplete array type. Only the outermost array type may have unknown size"));
+        }
+        DerivationError derivationError = DerivationError::NONE;
+        switch modifier.kind {
+            case TypeModifierType::TYPE_PTR: { qualType = toPtr(this.sema.types, qualType, derivationError); }
+            case TypeModifierType::TYPE_REF: { qualType = toRef(this.sema.types, qualType, false, derivationError); }
+            case TypeModifierType::TYPE_RVALUE_REF: {
+                // RValue references only make sense for binding arguments, e.g. in move ctors and move assign operators
+                if !node.isParamType {
+                    return this.softError(SemanticErrorType::RVALUE_REF_NOT_ALLOWED, span, String("RValue references are only allowed as parameter types"));
+                }
+                qualType = toRef(this.sema.types, qualType, true, derivationError);
+            }
+            case TypeModifierType::TYPE_ARRAY: {
+                unsigned int size = modifier.hardcodedSize;
+                if modifier.sizeVarName != noSymbol() {
+                    if !this.readArraySizeOfGlobal(modifier.sizeVarName, span, size) {
+                        return this.getUnresolved();
+                    }
+                }
+                if modifier.hasSize && size == 0u {
+                    return this.softError(SemanticErrorType::ARRAY_SIZE_INVALID, span, String("The size of an array must be > 0 and explicitly stated"));
+                }
+                qualType = toArr(this.sema.types, qualType, cast<unsigned long>(size), false, derivationError);
+            }
+        }
+        if derivationError != DerivationError::NONE {
+            this.reportDerivationError(derivationError, span);
+            return this.getUnresolved();
+        }
+    }
+
+    if isNodeId(node.qualifierLst) {
+        qualType = this.applyQualifiers(node, qualType);
+        if this.isUnresolved(qualType) {
+            return qualType;
+        }
+    }
+    this.sema.resolved.setNodeType(dataType, qualType);
+    return qualType;
+}
+
+/**
+ * Read the size of an array that is given by a global constant (`int[SIZE]`)
+ *
+ * @param sizeVarName Name of the global
+ * @param span Location of the data type
+ * @param size Receives the size
+ * @return Whether the size was read. If not, an error was reported
+ */
+// legacy: typechecker/type-checker.spice:2517-2536
+f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span, unsigned int& size) {
+    ScopeEntry entry;
+    if !this.sema.names.get(this.module).scope.lookupStrict(sizeVarName, entry) {
+        this.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, span, "Could not find global variable '" + this.text(sizeVarName) + "' ");
+        return false;
+    }
+    // The global is prepared in the order of the source: a global behind the use has no type yet, which legacy reads as a type that is not const
+    // Another kind of name has no type of a variable, which legacy reads as a type that is not const
+    const bool prepared = entry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(entry.decl);
+    if !prepared || !this.sema.decls.getGlobal(entry.decl).isConst {
+        this.softError(SemanticErrorType::EXPECTED_CONST_VARIABLE, span, String("The size of the array must be known at compile time"));
+        return false;
+    }
+    if !is(this.sema.types, this.sema.resolved.getDeclType(entry.decl), TypeKind::INT) {
+        this.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, span, String("Expected variable of type int"));
+        return false;
+    }
+    size = this.readIntConstant(this.sema.decls.getGlobal(entry.decl).value);
+    return true;
+}
+
+/**
+ * @param constant A `CONSTANT` node of an int
+ * @return Its value, narrowed to an unsigned int like legacy does
+ */
+f<unsigned int> TypeResolver.readIntConstant(NodeId constant) {
+    if !isNodeId(constant) {
+        return 0u;
+    }
+    const ConstantNode& node = this.store.getConstant(constant);
+    return decodeIntText(this.sourceManager.getText(node.header.span), node.isNegative);
+}
+
+/**
+ * Attach the qualifiers of a data type to its type. The first illegal qualifier is an error
+ */
+// legacy: typechecker/type-checker.spice:2548-2595
+f<QualType> TypeResolver.applyQualifiers(const DataTypeNode& node, const QualType& typeIn) {
+    QualType qualType = typeIn;
+    const QualType baseType = getBase(this.sema.types, qualType);
+    const QualifierLstNode& list = this.store.getQualifierLst(node.qualifierLst);
+    for unsigned int i = 0u; i < list.qualifiers.count; i++ {
+        const NodeId qualifierId = this.store.getChild(list.qualifiers, i);
+        const Span span = this.getSpan(qualifierId);
+        const QualifierType kind = this.store.getQualifier(qualifierId).qualifierType;
+        const QualifierContext context = QualifierContext(node.isParamType, node.isGlobalType, node.isFieldType, node.isReturnType);
+        const QualifierVerdict verdict = checkTypeQualifier(this.sema.types, kind, qualType, baseType, context);
+        if verdict.rejected {
+            const String message = verdict.needsBaseName ? verdict.message + this.printer.getName(baseType, false) : verdict.message;
+            return this.softError(SemanticErrorType::QUALIFIER_AT_ILLEGAL_CONTEXT, span, message);
+        }
+        qualType.quals = verdict.apply(qualType.quals);
+    }
+    return qualType;
+}
+
+// ─── base data types ──────────────────────────────────────────────────────────
+
+/**
+ * @param baseDataType A `BASE_DATA_TYPE` node
+ */
+// legacy: typechecker/type-checker.spice:2601-2643 (visitBaseDataType)
+public f<QualType> TypeResolver.resolveBaseDataType(NodeId baseDataType) {
+    const BaseDataTypeNode& node = this.store.getBaseDataType(baseDataType);
+    QualType qualType = this.getSimpleType(TypeKind::DYN);
+    switch node.baseType {
+        case BaseDataTypeType::TYPE_DOUBLE: { qualType = this.getSimpleType(TypeKind::DOUBLE); }
+        case BaseDataTypeType::TYPE_INT: { qualType = this.getSimpleType(TypeKind::INT); }
+        case BaseDataTypeType::TYPE_SHORT: { qualType = this.getSimpleType(TypeKind::SHORT); }
+        case BaseDataTypeType::TYPE_LONG: { qualType = this.getSimpleType(TypeKind::LONG); }
+        case BaseDataTypeType::TYPE_BYTE: { qualType = this.getSimpleType(TypeKind::BYTE); }
+        case BaseDataTypeType::TYPE_CHAR: { qualType = this.getSimpleType(TypeKind::CHAR); }
+        case BaseDataTypeType::TYPE_STRING: { qualType = this.getSimpleType(TypeKind::STRING); }
+        case BaseDataTypeType::TYPE_BOOL: { qualType = this.getSimpleType(TypeKind::BOOL); }
+        case BaseDataTypeType::TYPE_CUSTOM: {
+            qualType = this.resolveCustomDataType(node.customDataType);
+            if this.isUnresolved(qualType) {
+                return qualType;
+            }
+        }
+        case BaseDataTypeType::TYPE_FUNCTION: {
+            qualType = this.resolveFunctionDataType(node.functionDataType);
+            if this.isUnresolved(qualType) {
+                return qualType;
+            }
+        }
+    }
+    this.sema.resolved.setNodeType(baseDataType, qualType);
+    return qualType;
+}
+
+/**
+ * @param functionDataType A `FUNCTION_DATA_TYPE` node
+ */
+// legacy: typechecker/type-checker.spice:2762-2793 (visitFunctionDataType)
+public f<QualType> TypeResolver.resolveFunctionDataType(NodeId functionDataType) {
+    const FunctionDataTypeNode& node = this.store.getFunctionDataType(functionDataType);
+    Vector<QualType> signature; // The return type, then the parameter types
+    QualType returnType = this.getSimpleType(TypeKind::DYN);
+    if node.isFunction {
+        returnType = this.resolveDataType(node.returnType);
+        if this.isUnresolved(returnType) {
+            return returnType;
+        }
+        if is(this.sema.types, returnType, TypeKind::DYN) {
+            return this.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, this.getSpan(node.returnType), String("Function types cannot have return type dyn"));
+        }
+    }
+    signature.pushBack(returnType);
+    if isNodeId(node.paramTypeLst) {
+        const TypeLstNode& list = this.store.getTypeLst(node.paramTypeLst);
+        for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+            const QualType paramType = this.resolveDataType(this.store.getChild(list.dataTypes, i));
+            if this.isUnresolved(paramType) {
+                return paramType;
+            }
+            signature.pushBack(paramType);
+        }
+    }
+    const TypeKind kind = node.isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    const TypeId id = this.sema.types.getFunction(kind, signature, false);
+    const QualType functionType = QualType(id, getDefaultQualifiers(kind));
+    this.sema.resolved.setNodeType(functionDataType, functionType);
+    return functionType;
+}
+
+// ─── custom data types ────────────────────────────────────────────────────────
+
+/**
+ * Resolve the name of a custom type: a generic type, an enum (it is an int), an alias, or a struct, interface or union with its template types
+ *
+ * @param customDataType A `CUSTOM_DATA_TYPE` node
+ */
+// legacy: typechecker/type-checker.spice:2645-2760 (visitCustomDataType)
+public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
+    const CustomDataTypeNode& node = this.store.getCustomDataType(customDataType);
+    const Span span = this.getSpan(customDataType);
+    const Symbol firstFragment = node.nameFragments.get(0u);
+
+    // Check that this type requires a runtime module
+    if node.nameFragments.size() == 1u && this.runtimeHooks != nil<ITypeRuntimeHooks*> {
+        this.runtimeHooks.ensureLoadedForTypeName(this.module, firstFragment);
+    }
+
+    // A generic type is a name of the whole file. It comes before the names of the registry
+    const unsigned long genericIndex = this.sema.resolved.findGenericType(this.module, firstFragment);
+    if genericIndex < this.sema.resolved.genericTypes.getSize() {
+        assert node.nameFragments.size() == 1u;
+        const QualType generic = QualType(this.sema.types.getNamed(TypeKind::GENERIC, firstFragment), getDefaultQualifiers(TypeKind::GENERIC));
+        this.sema.resolved.setNodeType(customDataType, generic);
+        return generic;
+    }
+
+    // Check if the type exists in the registry of the module
+    NameEntry entry;
+    if !this.sema.names.lookup(this.module, node.fqTypeName, entry) {
+        if this.sema.names.isAmbiguous(this.module, node.fqTypeName) {
+            return this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, span,
+                getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqTypeName));
+        }
+        return this.softError(SemanticErrorType::UNKNOWN_DATATYPE, span, String(UNKNOWN_DATATYPE_PREFIX) + this.text(node.fqTypeName) + "'");
+    }
+
+    // An enum is an int. Legacy returns before it records the type of the node, the base data type does it
+    if entry.kind == DeclKind::ENUM {
+        return this.getSimpleType(TypeKind::INT);
+    }
+    if entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::UNION {
+        return this.resolveAggregateType(customDataType, node, entry, span);
+    }
+    if entry.kind == DeclKind::ALIAS {
+        return this.resolveAliasUse(customDataType, node, entry);
+    }
+
+    // We tried everything to resolve it, but this type is still unknown
+    return this.reportNotAType(entry, span);
+}
+
+// legacy: typechecker/type-checker.spice:2757-2760
+f<QualType> TypeResolver.reportNotAType(const NameEntry& entry, const Span& span) {
+    if entry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(entry.decl) {
+        return this.softError(SemanticErrorType::EXPECTED_TYPE, span,
+            "Expected type, but got " + this.printer.getName(this.sema.resolved.getDeclType(entry.decl)));
+    }
+    return this.softError(SemanticErrorType::EXPECTED_TYPE, span, String("Used type before declared"));
+}
+
+// A struct, interface or union with its template types. legacy: typechecker/type-checker.spice:2707-2757
+f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const CustomDataTypeNode& node, const NameEntry& entry, const Span& span) {
+    const DeclHeader header = this.sema.decls.get(entry.decl);
+    unsigned long requiredCount = 0ul;
+    unsigned long customTypeId = 0ul;
+    TypeKind kind = TypeKind::STRUCT;
+    String kindName = String("Struct");
+    if entry.kind == DeclKind::STRUCT {
+        const StructDecl& decl = this.sema.decls.getStruct(entry.decl);
+        requiredCount = decl.templateParams.getSize();
+        customTypeId = decl.customTypeId;
+    } else if entry.kind == DeclKind::INTERFACE {
+        const InterfaceDecl& decl = this.sema.decls.getInterface(entry.decl);
+        requiredCount = decl.templateParams.getSize();
+        customTypeId = decl.customTypeId;
+        kind = TypeKind::INTERFACE;
+        kindName = String("Interface");
+    } else {
+        const UnionDecl& decl = this.sema.decls.getUnion(entry.decl);
+        requiredCount = decl.templateParams.getSize();
+        customTypeId = decl.customTypeId;
+        kind = TypeKind::UNION;
+        kindName = String("Union");
+    }
+
+    // A generic type that is declared behind its use has no type yet, legacy does not forward declare it (`assignDeferredOpaqueType` skips template types)
+    if requiredCount > 0ul && header.module == this.module && this.getSpan(header.node).isAfter(span) {
+        return this.softError(SemanticErrorType::EXPECTED_TYPE, span, String("Used type before declared"));
+    }
+
+    // Collect the template types
+    Vector<QualType> templateTypes;
+    if isNodeId(node.templateTypeLst) {
+        const TypeLstNode& list = this.store.getTypeLst(node.templateTypeLst);
+        for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+            const QualType templateType = this.resolveDataType(this.store.getChild(list.dataTypes, i));
+            if this.isUnresolved(templateType) {
+                return templateType;
+            }
+            templateTypes.pushBack(templateType);
+        }
+    }
+
+    // Reject usage with a wrong number of template type arguments (including none, if some are required)
+    if templateTypes.getSize() != requiredCount {
+        const String message = kindName + " '" + this.text(node.fqTypeName) + "' requires " + toString(requiredCount) + " template type argument(s), but got " +
+            toString(templateTypes.getSize());
+        return this.softError(SemanticErrorType::INVALID_TEMPLATE_TYPES, span, message);
+    }
+
+    // The declaration has to come before the use, if it is in the same file. Across files (circular imports) the order does not matter
+    if header.module == this.module && this.getSpan(header.node).isAfter(span) {
+        if kind == TypeKind::STRUCT {
+            return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, span, String("Structs must be defined before usage"));
+        }
+        if kind == TypeKind::INTERFACE {
+            return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_INTERFACE, span, String("Interfaces must be defined before usage"));
+        }
+        return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_UNION, span, String("Unions must be defined before usage"));
+    }
+
+    const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);
+    const QualType aggregateType = QualType(id, getDefaultQualifiers(kind));
+    this.sema.resolved.setNodeType(customDataType, aggregateType);
+    return aggregateType;
+}
+
+// The use of an alias: its aliased type. legacy: typechecker/type-checker.spice:2759-2766
+f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomDataTypeNode& node, const NameEntry& entry) {
+    QualType aliased;
+    if !this.getAliasedType(entry.decl, aliased) {
+        return this.softError(SemanticErrorType::EXPECTED_TYPE, this.getSpan(customDataType), String("Used type before declared"));
+    }
+    // The alias provides all template types itself, so the type usage may not specify any
+    if isNodeId(node.templateTypeLst) {
+        return this.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, this.getSpan(node.templateTypeLst), this.getAliasWithTemplateListMessage(aliased));
+    }
+    this.sema.resolved.setNodeType(customDataType, aliased);
+    return aliased;
+}
+
+/**
+ * @param aliased The aliased type
+ * @return The message for a template list on an alias
+ */
+// legacy: typechecker/type-checker.spice:165-178 (getAliasWithTemplateListMessage)
+f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& aliased) {
+    const TypeNode& base = this.sema.types.get(getBase(this.sema.types, aliased).id);
+    if base.templateTypes.isEmpty() {
+        return "The aliased type '" + this.printer.getName(aliased) + "' does not take template types";
+    }
+    return String("The aliased type already has a template list");
+}
+
+/**
+ * Get the aliased type of an alias. An alias that is not prepared yet is prepared now (`assignDeferredOpaqueType` of legacy does the same), if it is in this
+ * module
+ *
+ * @param aliasDecl The alias
+ * @param out Receives the aliased type
+ * @return Whether the alias has a type. A failed alias has the invalid type. It has none if it is in a cycle, or in a module that is not prepared yet
+ */
+// legacy: typechecker/type-checker.spice:728-735 (assignDeferredOpaqueType for an alias), symboltablebuilder/qual-type.spice (getAliased)
+public f<bool> TypeResolver.getAliasedType(DeclId aliasDecl, QualType& out) {
+    if this.sema.resolved.hasDeclType(aliasDecl) {
+        out = this.sema.resolved.getDeclType(aliasDecl);
+        return true;
+    }
+    if this.sema.decls.get(aliasDecl).module != this.module {
+        return false;
+    }
+    for unsigned long i = 0ul; i < this.aliasesInProgress.getSize(); i++ {
+        if this.aliasesInProgress.get(i) == aliasDecl {
+            return false;
+        }
+    }
+    this.aliasesInProgress.pushBack(aliasDecl);
+    const QualType aliased = this.resolveDataType(this.sema.decls.getAlias(aliasDecl).aliasedTypeExpr);
+    this.aliasesInProgress.popBack();
+    if this.isUnresolved(aliased) {
+        // The error is reported. Like in legacy, the alias has an invalid type from now on, and a use of it reports nothing
+        const QualType invalid = QualType(this.sema.types.getSimple(TypeKind::INVALID), Qualifiers(0u));
+        this.sema.resolved.setDeclType(aliasDecl, invalid);
+        out = invalid;
+        return true;
+    }
+    this.sema.resolved.setDeclType(aliasDecl, aliased);
+    out = aliased;
+    return true;
+}

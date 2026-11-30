@@ -141,6 +141,12 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         return this.failWithStop();
     }
     this.context.frontEndTimer.stop();
+    // The soft errors of the declarations are reported together, once all modules are prepared
+    this.context.engine.flushSoftErrors(this.context.sourceManager);
+    if this.context.engine.mustStop() {
+        this.context.progress.clear();
+        return this.failWithStop();
+    }
     if aborted {
         // The statistics are not written for an aborted compilation, like in legacy
         this.context.progress.clear();

@@ -1,0 +1,27 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/types";
+
+// Own imports
+import "@/syntax/literal/literal";
+
+/**
+ * Decode the text of an int literal as the parser of legacy does: a sign and the suffix are no part of the digits, and the value is narrowed to 32 bits
+ *
+ * @param literalText The text of the literal as it is written
+ * @param isNegative Whether the literal has a minus sign
+ * @return The value as an unsigned int, 0 if the text is no valid literal
+ */
+// legacy: parser/parser.spice:2720-2806 (parseNumeric)
+public f<unsigned int> decodeIntText(const String& literalText, bool isNegative) {
+    String digits = literalText;
+    if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
+        digits = digits.getSubstring(1ul);
+    }
+    while digits.getLength() > 0ul && (digits[digits.getLength() - 1ul] == 's' || digits[digits.getLength() - 1ul] == 'l') {
+        digits = digits.getSubstring(0ul, cast<long>(digits.getLength() - 1ul));
+    }
+    const IntLiteral literal = decodeInt(digits, isNegative, 32u);
+    return literal.error.failed ? 0u : cast<unsigned int>(cast<int>(literal.value));
+}
