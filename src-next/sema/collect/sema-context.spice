@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/sema/model/analysis";
 import "@/sema/model/decls";
@@ -7,6 +10,18 @@ import "@/sema/model/instances";
 import "@/sema/names/name-tables";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
+
+/**
+ * What the module attributes ask of the linker: the flags, in the order of legacy, and the additional source files that are compiled and linked in. The
+ * back end (phase 7) hands them to the linker
+ */
+// legacy: global/global-resource-manager.spice:196-201 (addLinkerFlag, addAdditionalSourcePath)
+public type LinkInputs struct {
+    public Vector<String> linkerFlags
+    public Vector<String> additionalSources // As the attribute spells them, resolved against the directory of the file: the file exists
+}
+
+public p LinkInputs.ctor() {}
 
 /**
  * The state of the analysis of one compilation (plan section 4.5): the type store, the declarations and instances, the names and the side tables. The
@@ -20,6 +35,7 @@ public type SemaContext struct {
     public InstanceTable instances
     public NameTables names
     public AnalysisTables analysis
+    public LinkInputs linkInputs
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 

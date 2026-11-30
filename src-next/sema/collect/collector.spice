@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/io/filepath";
 import "std/type/types";
 
 // Own imports
@@ -10,7 +11,9 @@ import "@/base/interner";
 import "@/base/strings";
 import "@/diag/codes";
 import "@/diag/diagnostic";
+import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
+import "@/sema/collect/attributes";
 import "@/sema/collect/collect-util";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -18,6 +21,7 @@ import "@/sema/model/decls";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-tables";
 import "@/source/source-file";
+import "@/source/source-manager";
 import "@/source/span";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
@@ -32,7 +36,7 @@ import "@/syntax/ast/nodes-type";
 // type ids and checks for duplicates and illegal qualifiers, in the order of legacy (`SymbolTableBuilder.visitEntry`). Like legacy, only the first error of
 // the compilation counts: the sink keeps it, the collector goes on and the front end ends after the stage.
 //
-// Not here: the attributes (4.3b) and the local variables of the bodies (4.3c).
+// Not here: the local variables and the lambda attributes of the bodies (4.3c).
 
 const string ALIAS_CONTAINER_SUFFIX = ".container"; // legacy: symboltablebuilder/qual-type.spice:35
 const string IMPLICIT_FIELD_PREFIX = "this."; // legacy: symboltablebuilder/symbol-table-builder.spice:335-347
@@ -45,6 +49,10 @@ public type CollectInput struct {
     public NodeId entry // The `ENTRY` node of the module
     public FileId file // For the diagnostics
     public bool requireMain // The module is the main file of an executable: legacy raises `MISSING_MAIN_FUNCTION` if it has no main function
+    public const SourceManager* sourceManager // Reads the values of the attributes
+    public IFileSystem* fs // Looks for the additional source files of the module attributes
+    public String filePath // The path of the file of the module: the additional sources are relative to its directory
+    public String targetOs // `linux`, `darwin` or `windows`: which platform linker flags count. Anything else has none
 }
 
 public p CollectInput.ctor() {
@@ -52,6 +60,8 @@ public p CollectInput.ctor() {
     this.entry = noNodeId();
     this.file = noFileId();
     this.requireMain = false;
+    this.sourceManager = nil<const SourceManager*>;
+    this.fs = nil<IFileSystem*>;
 }
 
 public type DeclCollector struct {
@@ -61,6 +71,7 @@ public type DeclCollector struct {
     IDiagnosticSink* sink
     CollectInput input
     bool errorReported
+    bool fatal // An error that ends the compilation at once, where legacy exits in `abortWithError`: nothing after it is visited
     bool hasMainFunction
 }
 
@@ -78,6 +89,7 @@ public p DeclCollector.ctor(const AstStore* store, SemaContext* sema, Interner* 
     this.sink = sink;
     this.input = input;
     this.errorReported = false;
+    this.fatal = false;
     this.hasMainFunction = false;
 }
 
@@ -89,9 +101,15 @@ public p DeclCollector.ctor(const AstStore* store, SemaContext* sema, Interner* 
 // legacy: symboltablebuilder/symbol-table-builder.spice:229-252 (visitEntry)
 public f<bool> DeclCollector.collect() {
     const EntryNode& entry = this.store.getEntry(this.input.entry);
+    for unsigned int i = 0u; i < entry.modAttrs.count && !this.fatal; i++ {
+        this.collectModAttr(this.store.getChild(entry.modAttrs, i));
+    }
     this.collectImports(entry);
-    for unsigned int i = 0u; i < entry.topLevelDefs.count; i++ {
+    for unsigned int i = 0u; i < entry.topLevelDefs.count && !this.fatal; i++ {
         this.collectTopLevelDef(this.store.getChild(entry.topLevelDefs, i));
+    }
+    if this.fatal {
+        return false;
     }
     if this.input.requireMain && !this.hasMainFunction {
         this.report(SemanticErrorType::MISSING_MAIN_FUNCTION, this.getSpan(this.input.entry), String("No main function found"), false);
@@ -196,6 +214,155 @@ f<bool> DeclCollector.checkParamNames(NodeId typeLst) {
     return true;
 }
 
+// ─── attributes ───────────────────────────────────────────────────────────────
+
+/**
+ * Check the attributes of one `ATTR_LST`: the name has to exist, the target has to accept it, and an attribute that is no bool has a value. Each attribute
+ * has at most one error, and the first error of the compilation is the one that counts
+ *
+ * @param attrLst The list, or no node
+ * @param target The kind of the node that has the attributes, one of the `ATTR_TARGET_` values
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:924-946 (visitAttr)
+p DeclCollector.checkAttrs(NodeId attrLst, unsigned int target) {
+    if !isNodeId(attrLst) {
+        return;
+    }
+    const AttrLstNode& list = this.store.getAttrLst(attrLst);
+    for unsigned int i = 0u; i < list.attributes.count; i++ {
+        const NodeId attrId = this.store.getChild(list.attributes, i);
+        const AttrNode& attr = this.store.getAttr(attrId);
+        const String key = this.text(attr.key);
+        AttrConfig config;
+        if !getAttrConfig(key, config) {
+            this.report(SemanticErrorType::UNKNOWN_ATTR, this.getSpan(attrId), String("Unknown attribute '") + key + "'");
+            continue;
+        }
+        if (target & config.targets) == 0u {
+            this.report(SemanticErrorType::INVALID_ATTR_TARGET, this.getSpan(attrId), String("Attribute '") + key + "' cannot be used on this target");
+            continue;
+        }
+        if !isNodeId(attr.constant) && config.attrType != AttrType::BOOL {
+            this.report(SemanticErrorType::MISSING_ATTR_VALUE, this.getSpan(attrId), String("Attribute '") + key + "' requires a value");
+        }
+    }
+}
+
+/**
+ * The attributes of a top-level definition: the `TOP_LEVEL_DEF_ATTR` node, or no node
+ *
+ * @return The list of attributes of the definition, or no node
+ */
+f<NodeId> DeclCollector.getAttrLstOf(NodeId topLevelDefAttr) {
+    if !isNodeId(topLevelDefAttr) {
+        return noNodeId();
+    }
+    return this.store.getTopLevelDefAttr(topLevelDefAttr).attrLst;
+}
+
+f<AttrReader> DeclCollector.reader(NodeId attrLst) {
+    return AttrReader(this.store, this.interner, this.input.sourceManager, attrLst);
+}
+
+/**
+ * Read the attributes of a function or an external function into its flags
+ */
+// legacy: typechecker/type-checker.spice:1437-1503 (prepareFctOrProcDef), 2302-2319 (visitExtDeclPrepare)
+f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst) {
+    FunctionFlags flags;
+    AttrReader attrs = this.reader(attrLst);
+    flags.mangleFunctionName = attrs.getBool(ATTR_CORE_COMPILER_MANGLE, true);
+    String mangledName;
+    if attrs.getString(ATTR_CORE_COMPILER_MANGLED_NAME, mangledName) {
+        flags.predefinedMangledName = this.interner.intern(mangledName);
+    }
+    flags.isNoReturn = attrs.getBool(ATTR_CORE_COMPILER_NO_RETURN);
+    flags.isCold = attrs.getBool(ATTR_CORE_COMPILER_COLD);
+    flags.isPanicHandler = attrs.getBool(ATTR_CORE_COMPILER_PANIC_HANDLER);
+    if attrs.getBool(ATTR_CORE_COMPILER_ALLOC_FUNCTION) {
+        flags.allocatorKind = AllocatorKind::ALLOC;
+    } else if attrs.getBool(ATTR_CORE_COMPILER_REALLOC_FUNCTION) {
+        flags.allocatorKind = AllocatorKind::REALLOC;
+    } else if attrs.getBool(ATTR_CORE_COMPILER_DEALLOC_FUNCTION) {
+        flags.allocatorKind = AllocatorKind::DEALLOC;
+    }
+    flags.isAllocatorFunction = flags.allocatorKind != AllocatorKind::NONE;
+    flags.redZone = attrs.getBool(ATTR_CORE_COMPILER_RED_ZONE, true);
+    flags.noBuiltins = attrs.getBool(ATTR_CORE_COMPILER_NO_BUILTINS);
+    flags.ignoreUnusedReturnValue = attrs.getBool(ATTR_IGNORE_UNUSED_RETURN_VALUE);
+    flags.isTest = attrs.getBool(ATTR_TEST);
+    flags.testSkip = attrs.getBool(ATTR_TEST_SKIP);
+    String testName;
+    if attrs.getString(ATTR_TEST_NAME, testName) {
+        flags.testName = this.interner.intern(testName);
+    }
+    flags.isDll = attrs.getBool(ATTR_CORE_LINKER_DLL);
+    return flags;
+}
+
+/**
+ * The type id of a struct, interface or union: the next number, or the one that `core.compiler.fixedTypeId` asks for. The number is taken in both cases,
+ * like legacy does
+ */
+// legacy: parser/parser.spice:889-896 (applyFixedTypeId)
+f<unsigned long> DeclCollector.takeTypeId(NodeId attrLst) {
+    const unsigned long next = this.sema.getNextCustomTypeId();
+    AttrReader attrs = this.reader(attrLst);
+    unsigned long fixed;
+    return attrs.getInt(ATTR_CORE_COMPILER_FIXED_TYPE_ID, fixed) ? fixed : next;
+}
+
+/**
+ * The module attributes: the linker flags and the additional source files. Everything is checked first, and nothing happens if the compilation has an error
+ * already. A source file that does not exist ends the compilation at once
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:860-922 (visitModAttr)
+p DeclCollector.collectModAttr(NodeId modAttrId) {
+    const NodeId attrLst = this.store.getModAttr(modAttrId).attrLst;
+    this.checkAttrs(attrLst, ATTR_TARGET_MODULE);
+    if this.errorReported {
+        return;
+    }
+    AttrReader attrs = this.reader(attrLst);
+    // The platform independent flags come first, in a group on Linux, so that the linker scans the archives of the group until all symbols are found
+    const bool isLinux = this.input.targetOs == "linux";
+    const Vector<String> coreFlags = attrs.getStrings(ATTR_CORE_LINKER_FLAG);
+    if isLinux && !coreFlags.isEmpty() {
+        this.sema.linkInputs.linkerFlags.pushBack(String("-Wl,--start-group"));
+    }
+    for unsigned long i = 0ul; i < coreFlags.getSize(); i++ {
+        this.sema.linkInputs.linkerFlags.pushBack(coreFlags.get(i));
+    }
+    if isLinux && !coreFlags.isEmpty() {
+        this.sema.linkInputs.linkerFlags.pushBack(String("-Wl,--end-group"));
+    }
+    // The flags of the platform come behind
+    Vector<String> platformFlags;
+    if isLinux {
+        platformFlags = attrs.getStrings(ATTR_CORE_LINUX_LINKER_FLAG);
+    } else if this.input.targetOs == "darwin" {
+        platformFlags = attrs.getStrings(ATTR_CORE_DARWIN_LINKER_FLAG);
+    } else if this.input.targetOs == "windows" {
+        platformFlags = attrs.getStrings(ATTR_CORE_WINDOWS_LINKER_FLAG);
+    }
+    for unsigned long i = 0ul; i < platformFlags.getSize(); i++ {
+        this.sema.linkInputs.linkerFlags.pushBack(platformFlags.get(i));
+    }
+    // The additional sources are relative to the directory of the file. A missing one is an I/O error and ends the compilation, like `abortWithError`
+    const Vector<String> sources = attrs.getStrings(ATTR_CORE_LINKER_ADDITIONAL_SOURCE);
+    for unsigned long i = 0ul; i < sources.getSize(); i++ {
+        const FilePath path = FilePath(FilePath(this.input.filePath).getParentDir()) / sources.get(i);
+        if !this.input.fs.exists(path) {
+            this.errorReported = true;
+            this.fatal = true;
+            this.sink.report(this.input.file, makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(),
+                String("The additional source file '") + path.toGenericString() + "' does not exist"));
+            return;
+        }
+        this.sema.linkInputs.additionalSources.pushBack(String(path.toGenericString()));
+    }
+}
+
 // ─── imports and the top level ────────────────────────────────────────────────
 
 // The imports are names of the module scope, like legacy inserts them in the import collector. A name that the module imported twice is reported there
@@ -239,8 +406,9 @@ p DeclCollector.registerName(Symbol name, DeclId decl, DeclKind kind) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:254-299 (visitMainFctDef)
 p DeclCollector.collectMainFctDef(NodeId def) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
-    // 4.3b: the attributes of the definition are visited here, before the duplicate check. 4.3c: the body is visited at the end, in place, not in a later pass,
+    // The main function takes no attribute (its target is invalid): any attribute that exists is the wrong target. 4.3c: the body is visited at the end, in place, not in a later pass,
     // because legacy interleaves it with the top-level definitions, and the first error of the compilation is the first one in that order
+    this.checkAttrs(this.getAttrLstOf(node.attrs), ATTR_TARGET_INVALID);
     const Symbol mainName = this.interner.intern("main");
     if this.names().scope.contains(mainName) {
         this.report(SemanticErrorType::FUNCTION_DECLARED_TWICE, this.getSpan(def), String("Main function is declared twice"));
@@ -269,12 +437,12 @@ f<bool> DeclCollector.findMethodOwner(Symbol structName, NodeId def, DeclId& own
 
 p DeclCollector.collectFctDef(NodeId def) {
     const FctDefNode& node = this.store.getFctDef(def);
-    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, "a function definition");
+    this.collectFunction(def, node.attrs, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, "a function definition");
 }
 
 p DeclCollector.collectProcDef(NodeId def) {
     const ProcDefNode& node = this.store.getProcDef(def);
-    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), "a procedure definition");
+    this.collectFunction(def, node.attrs, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), "a procedure definition");
 }
 
 /**
@@ -284,9 +452,11 @@ p DeclCollector.collectProcDef(NodeId def) {
  */
 // legacy: symboltablebuilder/symbol-table-builder.spice:146-225 (visitFctOrProcDef), 59-61, 210 (the entry name `name:codeLoc`), typechecker/function-manager.spice:83,
 // 92-103 (insertFunction: the key of the manifestation list, and the instances of the optional-parameter arities, which the instantiation creates, not the collector)
-p DeclCollector.collectFunction(NodeId def, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
+p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
     const string what) {
-    // 4.3b: the attributes, first. 4.3c: the parameters and the body are visited behind the declaration is inserted (legacy: lines 192-209), in place
+    // The attributes come first. 4.3c: the parameters and the body are visited behind the declaration is inserted (legacy: lines 192-209), in place
+    const NodeId attrLst = this.getAttrLstOf(attrs);
+    this.checkAttrs(attrLst, ATTR_TARGET_FCT_PROC);
     if !this.checkQualifiers(qualifierLst, true, what) {
         return;
     }
@@ -298,6 +468,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId qualifierLst, NodeId nameNode
     decl.templateParams = collectTemplateParamDecls(*this.store, templateTypeLst);
     decl.params = collectParamDecls(*this.store, paramLst);
     decl.returnTypeExpr = returnType;
+    decl.flags = this.readFunctionFlags(attrLst);
     const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
     this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);
@@ -338,11 +509,16 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
 // legacy: symboltablebuilder/symbol-table-builder.spice:313-368 (visitStructDef)
 p DeclCollector.collectStructDef(NodeId def) {
     const StructDefNode& node = this.store.getStructDef(def);
+    const NodeId attrLst = this.getAttrLstOf(node.attrs);
+    this.checkAttrs(attrLst, ATTR_TARGET_STRUCT);
     if this.isDuplicate(node.structName, def) {
         return;
     }
     StructDecl decl;
-    decl.customTypeId = this.sema.getNextCustomTypeId();
+    decl.customTypeId = this.takeTypeId(attrLst);
+    AttrReader attrs = this.reader(attrLst);
+    decl.emitVTable = attrs.getBool(ATTR_CORE_COMPILER_ALWAYS_EMIT_VTABLE);
+    decl.isPacked = attrs.getBool(ATTR_CORE_COMPILER_PACKED);
     MemberTable members;
     // The implicit field of each interface that the struct implements: `this.<Interface>`. It comes before the fields
     if isNodeId(node.interfaceTypeLst) {
@@ -373,11 +549,13 @@ p DeclCollector.collectStructDef(NodeId def) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:370-409 (visitInterfaceDef), 810-826 (visitSignature)
 p DeclCollector.collectInterfaceDef(NodeId def) {
     const InterfaceDefNode& node = this.store.getInterfaceDef(def);
+    const NodeId attrLst = this.getAttrLstOf(node.attrs);
+    this.checkAttrs(attrLst, ATTR_TARGET_INTERFACE);
     if this.isDuplicate(node.interfaceName, def) {
         return;
     }
     InterfaceDecl decl;
-    decl.customTypeId = this.sema.getNextCustomTypeId();
+    decl.customTypeId = this.takeTypeId(attrLst);
     decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
     const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
     // The interface exists before its signatures, because they are its methods. Nothing refers to it before the name is registered below
@@ -413,11 +591,13 @@ p DeclCollector.collectSignature(NodeId signatureId, DeclId owner) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:411-451 (visitUnionDef)
 p DeclCollector.collectUnionDef(NodeId def) {
     const UnionDefNode& node = this.store.getUnionDef(def);
+    const NodeId attrLst = this.getAttrLstOf(node.attrs);
+    this.checkAttrs(attrLst, ATTR_TARGET_UNION);
     if this.isDuplicate(node.unionName, def) {
         return;
     }
     UnionDecl decl;
-    decl.customTypeId = this.sema.getNextCustomTypeId();
+    decl.customTypeId = this.takeTypeId(attrLst);
     MemberTable members;
     this.collectFields(node.fields, members, decl.fields);
     if !this.checkQualifiers(node.qualifierLst, false, "a union definition") {
@@ -512,10 +692,13 @@ p DeclCollector.collectGlobalVarDef(NodeId def) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:544-573 (visitExtDecl)
 p DeclCollector.collectExtDecl(NodeId def) {
     const ExtDeclNode& node = this.store.getExtDecl(def);
+    const NodeId attrLst = this.getAttrLstOf(node.attrs);
+    this.checkAttrs(attrLst, ATTR_TARGET_EXT_DECL);
     if this.isDuplicate(node.extFunctionName, def) {
         return;
     }
     ExtDecl decl;
+    decl.flags = this.readFunctionFlags(attrLst);
     decl.returnTypeExpr = node.returnType;
     if isNodeId(node.argTypeLst) {
         const TypeLstWithEllipsisNode& args = this.store.getTypeLstWithEllipsis(node.argTypeLst);

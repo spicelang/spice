@@ -1,0 +1,231 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-misc";
+
+// The attributes (plan section 5.5, 5.7): the table of the known names with their targets and value types, and the reading of the values. Legacy validates
+// the attributes in the symbol table builder, so the collector does (`visitAttr`). The parser of legacy puts the target into each attribute node, here the
+// collector knows it from the node that owns the attribute.
+
+// The names of the attributes. The three module attributes that the loader reads are in `modules/graph/module-graph`
+public const string ATTR_CORE_LINKER_FLAG = "core.linker.flag"; // legacy: ast/attributes.spice:7-32
+public const string ATTR_CORE_LINUX_LINKER_FLAG = "core.linux.linker.flag";
+public const string ATTR_CORE_DARWIN_LINKER_FLAG = "core.darwin.linker.flag";
+public const string ATTR_CORE_WINDOWS_LINKER_FLAG = "core.windows.linker.flag";
+public const string ATTR_CORE_LINKER_ADDITIONAL_SOURCE = "core.linker.additionalSource";
+public const string ATTR_CORE_LINKER_DLL = "core.linker.dll";
+public const string ATTR_CORE_COMPILER_MANGLE = "core.compiler.mangle";
+public const string ATTR_CORE_COMPILER_MANGLED_NAME = "core.compiler.mangledName";
+public const string ATTR_CORE_COMPILER_FIXED_TYPE_ID = "core.compiler.fixedTypeId";
+public const string ATTR_CORE_COMPILER_ALWAYS_EMIT_VTABLE = "core.compiler.alwaysEmitVTable";
+public const string ATTR_CORE_COMPILER_PACKED = "core.compiler.packed";
+public const string ATTR_CORE_COMPILER_RED_ZONE = "core.compiler.redZone";
+public const string ATTR_CORE_COMPILER_NO_RETURN = "core.compiler.noReturn";
+public const string ATTR_CORE_COMPILER_COLD = "core.compiler.cold";
+public const string ATTR_CORE_COMPILER_PANIC_HANDLER = "core.compiler.panicHandler";
+public const string ATTR_CORE_COMPILER_ALLOC_FUNCTION = "core.compiler.allocFunction";
+public const string ATTR_CORE_COMPILER_REALLOC_FUNCTION = "core.compiler.reallocFunction";
+public const string ATTR_CORE_COMPILER_DEALLOC_FUNCTION = "core.compiler.deallocFunction";
+public const string ATTR_CORE_COMPILER_NO_BUILTINS = "core.compiler.noBuiltins";
+public const string ATTR_TEST = "test";
+public const string ATTR_TEST_NAME = "test.name";
+public const string ATTR_TEST_SKIP = "test.skip";
+public const string ATTR_IGNORE_UNUSED_RETURN_VALUE = "ignoreUnusedReturnValue";
+
+/**
+ * The kinds of nodes that carry attributes. A bit set, an attribute lists the targets that it accepts
+ */
+// legacy: ast/attributes.spice:34-43 (AttrTarget). The main function has `TARGET_INVALID`: it accepts no attribute
+public const unsigned int ATTR_TARGET_INVALID = 0u;
+public const unsigned int ATTR_TARGET_MODULE = 1u;
+public const unsigned int ATTR_TARGET_STRUCT = 2u;
+public const unsigned int ATTR_TARGET_INTERFACE = 4u;
+public const unsigned int ATTR_TARGET_FCT_PROC = 8u;
+public const unsigned int ATTR_TARGET_EXT_DECL = 16u;
+public const unsigned int ATTR_TARGET_LAMBDA = 32u;
+public const unsigned int ATTR_TARGET_UNION = 64u;
+
+// legacy: ast/attributes.spice:45-50 (AttrType)
+public type AttrType enum {
+    INVALID,
+    STRING,
+    BOOL,
+    INT
+}
+
+/**
+ * What an attribute accepts
+ */
+// legacy: ast/attributes.spice:53-56 (AttrConfigValue)
+public type AttrConfig struct {
+    public unsigned int targets
+    public AttrType attrType
+}
+
+public p AttrConfig.ctor() {
+    this.targets = ATTR_TARGET_INVALID;
+    this.attrType = AttrType::INVALID;
+}
+
+public p AttrConfig.ctor(unsigned int targets, AttrType attrType) {
+    this.targets = targets;
+    this.attrType = attrType;
+}
+
+/**
+ * @param key Name of an attribute
+ * @param out Receives its targets and its value type
+ * @return Whether the attribute exists
+ */
+// legacy: ast/attributes.spice:66-112 (getAttrConfig)
+public f<bool> getAttrConfig(const String& key, AttrConfig& out) {
+    if key == ATTR_CORE_LINKER_FLAG || key == ATTR_CORE_LINUX_LINKER_FLAG || key == ATTR_CORE_DARWIN_LINKER_FLAG || key == ATTR_CORE_WINDOWS_LINKER_FLAG ||
+        key == ATTR_CORE_LINKER_ADDITIONAL_SOURCE {
+        out = AttrConfig(ATTR_TARGET_MODULE, AttrType::STRING);
+    } else if key == ATTR_ALWAYS_KEEP_ON_NAME_COLLISION || key == ATTR_WARNINGS_IGNORE || key == ATTR_REQUIRES_OS {
+        out = AttrConfig(ATTR_TARGET_MODULE, AttrType::BOOL);
+    } else if key == ATTR_CORE_COMPILER_FIXED_TYPE_ID {
+        out = AttrConfig(ATTR_TARGET_STRUCT | ATTR_TARGET_INTERFACE | ATTR_TARGET_UNION, AttrType::INT);
+    } else if key == ATTR_CORE_LINKER_DLL {
+        out = AttrConfig(ATTR_TARGET_EXT_DECL, AttrType::BOOL);
+    } else if key == ATTR_CORE_COMPILER_MANGLE || key == ATTR_CORE_COMPILER_NO_RETURN || key == ATTR_CORE_COMPILER_COLD {
+        out = AttrConfig(ATTR_TARGET_FCT_PROC | ATTR_TARGET_EXT_DECL, AttrType::BOOL);
+    } else if key == ATTR_CORE_COMPILER_RED_ZONE || key == ATTR_CORE_COMPILER_PANIC_HANDLER || key == ATTR_CORE_COMPILER_ALLOC_FUNCTION ||
+        key == ATTR_CORE_COMPILER_REALLOC_FUNCTION || key == ATTR_CORE_COMPILER_DEALLOC_FUNCTION || key == ATTR_CORE_COMPILER_NO_BUILTINS {
+        out = AttrConfig(ATTR_TARGET_FCT_PROC, AttrType::BOOL);
+    } else if key == ATTR_CORE_COMPILER_MANGLED_NAME {
+        out = AttrConfig(ATTR_TARGET_FCT_PROC | ATTR_TARGET_EXT_DECL, AttrType::STRING);
+    } else if key == ATTR_CORE_COMPILER_ALWAYS_EMIT_VTABLE || key == ATTR_CORE_COMPILER_PACKED {
+        out = AttrConfig(ATTR_TARGET_STRUCT, AttrType::BOOL);
+    } else if key == ATTR_TEST || key == ATTR_TEST_SKIP {
+        out = AttrConfig(ATTR_TARGET_FCT_PROC, AttrType::BOOL);
+    } else if key == ATTR_TEST_NAME {
+        out = AttrConfig(ATTR_TARGET_FCT_PROC, AttrType::STRING);
+    } else if key == ATTR_IGNORE_UNUSED_RETURN_VALUE {
+        out = AttrConfig(ATTR_TARGET_FCT_PROC | ATTR_TARGET_LAMBDA, AttrType::BOOL);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Reads the values of the attributes of one `ATTR_LST`. The value of an attribute is the text of its constant in the source: legacy does not check the type
+ * of a value against the type of its attribute, so a value is read as the type that is asked for. An attribute without a value is `true`
+ */
+public type AttrReader struct {
+    const AstStore* store
+    const Interner* interner
+    const SourceManager* sourceManager
+    NodeId attrLst // `noNodeId()`: no attributes
+}
+
+public p AttrReader.ctor(const AstStore* store, const Interner* interner, const SourceManager* sourceManager, NodeId attrLst) {
+    this.store = store;
+    this.interner = interner;
+    this.sourceManager = sourceManager;
+    this.attrLst = attrLst;
+}
+
+// The attribute nodes of the list with the key, in source order
+f<Vector<NodeId>> AttrReader.find(const string key) {
+    Vector<NodeId> found;
+    if !isNodeId(this.attrLst) {
+        return found;
+    }
+    const AttrLstNode& list = this.store.getAttrLst(this.attrLst);
+    for unsigned int i = 0u; i < list.attributes.count; i++ {
+        const NodeId attrId = this.store.getChild(list.attributes, i);
+        if this.interner.get(this.store.getAttr(attrId).key) == key {
+            found.pushBack(attrId);
+        }
+    }
+    return found;
+}
+
+public f<bool> AttrReader.has(const string key) {
+    return !this.find(key).isEmpty();
+}
+
+// The text of the value of an attribute, without the quotes of a string
+f<String> AttrReader.valueText(NodeId attrId) {
+    const AttrNode& attr = this.store.getAttr(attrId);
+    assert isNodeId(attr.constant);
+    String text = this.sourceManager.getText(this.store.getConstant(attr.constant).header.span);
+    if text.getLength() >= 2ul && text[0] == '"' {
+        text = text.getSubstring(1ul, cast<long>(text.getLength() - 2ul));
+    }
+    return text;
+}
+
+/**
+ * @param key Name of the attribute
+ * @param defaultValue The value if no attribute has the name
+ * @return The value of the last attribute with the name. No value is `true`, `true` is `true` and everything else reads as `false`
+ */
+// legacy: ast/ast-nodes.spice:642-667 (getAttrValueByName)
+public f<bool> AttrReader.getBool(const string key, bool defaultValue = false) {
+    const Vector<NodeId> found = this.find(key);
+    if found.isEmpty() {
+        return defaultValue;
+    }
+    const NodeId last = found.get(found.getSize() - 1ul);
+    if !isNodeId(this.store.getAttr(last).constant) {
+        return true;
+    }
+    return this.valueText(last) == "true";
+}
+
+/**
+ * @return The string values of the attributes with the name, in source order. An attribute without a value is skipped (validation reports it)
+ */
+public f<Vector<String>> AttrReader.getStrings(const string key) {
+    Vector<String> values;
+    const Vector<NodeId> found = this.find(key);
+    for unsigned long i = 0ul; i < found.getSize(); i++ {
+        if isNodeId(this.store.getAttr(found.get(i)).constant) {
+            values.pushBack(this.valueText(found.get(i)));
+        }
+    }
+    return values;
+}
+
+/**
+ * @return The value of the last attribute with the name as a string, or false if there is none or it has no value
+ */
+public f<bool> AttrReader.getString(const string key, String& out) {
+    const Vector<String> values = this.getStrings(key);
+    if values.isEmpty() {
+        return false;
+    }
+    out = values.get(values.getSize() - 1ul);
+    return true;
+}
+
+/**
+ * @return The value of the last attribute with the name as a number, or false if there is none or it has no value. The digits at the start of the text
+ * count
+ */
+public f<bool> AttrReader.getInt(const string key, unsigned long& out) {
+    String text;
+    if !this.getString(key, text) {
+        return false;
+    }
+    out = 0ul;
+    for unsigned long i = 0ul; i < text.getLength(); i++ {
+        const char c = text[i];
+        if c < '0' || c > '9' {
+            break;
+        }
+        out = out * 10ul + cast<unsigned long>(cast<int>(c) - cast<int>('0'));
+    }
+    return true;
+}
