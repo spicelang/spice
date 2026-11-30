@@ -404,6 +404,24 @@ p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, No
     this.checkAttributes(def, decl, paramLst, returnTypeNode, attrs, isFunction, instances.get(0ul));
 }
 
+/**
+ * An external function takes part in the duplicate check of the functions of the module, like a definition. Legacy inserts it with `insertFunction`
+ *
+ * @param signature The return type (dyn for a procedure), then the argument types
+ * @return Whether the signature is new. The hard error ended the compilation otherwise
+ */
+// legacy: typechecker/type-checker.spice:2294-2296 (visitExtDeclPrepare)
+public f<bool> FunctionPreparer.checkExtNotDeclaredTwice(NodeId def, DeclId decl, const Vector<QualType>& signature, bool isFunction) {
+    FunctionInstance instance;
+    instance.decl = decl;
+    instance.returnType = isFunction ? signature.get(0ul) : QualType();
+    for unsigned long i = 1ul; i < signature.getSize(); i++ {
+        instance.paramTypes.pushBack(signature.get(i));
+    }
+    instance.arity = instance.paramTypes.getSize();
+    return this.checkNotDeclaredTwice(def, decl, this.sema.decls.get(decl).name, noDeclId(), instance, isFunction);
+}
+
 p FunctionPreparer.addMethodToOwner(DeclId owner, FunctionInstanceId instance) {
     const unsigned int index = this.sema.instances.getInstanceIndex(owner, 0ul);
     this.sema.instances.structs.get(Id<StructInstance>(index)).methods.pushBack(instance);

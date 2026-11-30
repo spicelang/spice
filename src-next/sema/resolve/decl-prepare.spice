@@ -120,6 +120,14 @@ p DeclPreparer.prepareFunction(NodeId def) {
     functions.prepare(def);
 }
 
+// The duplicate check of an external function, shared with the definitions
+f<bool> DeclPreparer.checkExtNotDeclaredTwice(NodeId def, DeclId decl, const Vector<QualType>& signature, bool isFunction) {
+    AggregatePreparer aggregates = AggregatePreparer(this.store, this.sema, this.interner, this.sink, &this.resolver, this.module);
+    FunctionPreparer functions = FunctionPreparer(this.store, this.sema, this.interner, this.sink, this.sourceManager, &this.resolver, &aggregates,
+        &this.functionOptions, &this.signatures, this.module, this.file);
+    return functions.checkExtNotDeclaredTwice(def, decl, signature, isFunction);
+}
+
 public p DeclPreparer.setFunctionOptions(const FunctionPrepareOptions& options) {
     this.functionOptions = options;
 }
@@ -362,6 +370,9 @@ p DeclPreparer.prepareExtDecl(NodeId def) {
         signature[0] = returnType;
     }
 
+    if !this.checkExtNotDeclaredTwice(def, decl, signature, isFunction) {
+        return;
+    }
     const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
     this.sema.resolved.setDeclType(decl, QualType(this.sema.types.getFunction(kind, signature, false), getDefaultQualifiers(kind)));
 }
