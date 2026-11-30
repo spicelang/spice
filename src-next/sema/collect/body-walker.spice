@@ -1,0 +1,379 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/base/strings";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/sema/collect/attr-check";
+import "@/sema/collect/attributes";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-tables";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-expr";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-stmt";
+
+// The walk over the bodies (plan section 5.7): the part of legacy's `SymbolTableBuilder` that visits the statements of a function, a procedure, a method and
+// the main function. It checks what legacy checks while it builds the scopes of the bodies: a variable that is declared twice in one scope or in the head of
+// the loop around it, the implicit `result` variable, and the attributes of lambdas. It gives the shadow warning of `SymbolTable.insert`.
+//
+// The lexical scopes of the bodies, with their symbols, are a matter of the type checker (phase 5), so the walker keeps no scope tree: a stack of frames with
+// the names that each scope has is enough to decide the checks. The frames are the scopes of legacy at the places where legacy creates them, because the
+// loop head rule and the shadow warning depend on which scope a name is in.
+//
+// Not walked, like in legacy: the iterator of a foreach loop, the initializers of the global variables and of the fields, the values of the enum items and
+// the types. A lambda there gets no scope in legacy.
+
+const string RESULT_NAME = "result"; // legacy: util/common-util.spice (RETURN_VARIABLE_NAME)
+const string THIS_NAME = "this"; // legacy: util/common-util.spice (THIS_VARIABLE_NAME)
+
+/**
+ * A name of a scope. An implicit one is the `this` or `result` variable that legacy inserts for the function node
+ */
+type WalkEntry struct {
+    Symbol name
+    bool implicit
+}
+
+p WalkEntry.ctor(Symbol name, bool implicit) {
+    this.name = name;
+    this.implicit = implicit;
+}
+
+/**
+ * A scope: its entries are `entries[start..next frame)`, or to the end for the innermost frame
+ */
+type WalkFrame struct {
+    unsigned long start
+    bool isLoopHead // `ScopeType::LOOP_HEAD`: the head of a for or foreach loop
+}
+
+p WalkFrame.ctor(unsigned long start, bool isLoopHead) {
+    this.start = start;
+    this.isLoopHead = isLoopHead;
+}
+
+public type BodyWalker struct {
+    const AstStore* store
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    ModuleId module
+    FileId file
+    Vector<WalkEntry> entries
+    Vector<WalkFrame> frames
+    DeclId owner // The struct or interface of the method that is walked, for the shadow warning: its fields are in the scope above the method
+    bool hasOwner
+    public bool errorReported // Whether the walk reported an error
+}
+
+/**
+ * @param store The syntax of the module
+ * @param sema State of the analysis
+ * @param interner Interner of the symbols
+ * @param sink Receives the diagnostics
+ * @param module The module that is collected
+ * @param file Its file, for the diagnostics
+ */
+public p BodyWalker.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, ModuleId module, FileId file) {
+    this.store = store;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.module = module;
+    this.file = file;
+    this.owner = noDeclId();
+    this.hasOwner = false;
+    this.errorReported = false;
+}
+
+/**
+ * Walk a function, a procedure, a method or the main function
+ *
+ * @param paramLst The `PARAM_LST` node, or no node
+ * @param body The `STMT_LST` node
+ * @param owner The struct or interface of a method, or no declaration
+ * @param isMethod Whether the function is a method: it has the implicit `this` variable
+ * @param hasResult Whether it is a function: it has the implicit `result` variable
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:146-227 (visitFctOrProcDef), 254-295 (visitMainFctDef)
+public p BodyWalker.walkFunction(NodeId paramLst, NodeId body, DeclId owner, bool isMethod, bool hasResult) {
+    this.owner = owner;
+    this.hasOwner = isMethod;
+    this.pushFrame(false);
+    if isMethod {
+        this.entries.pushBack(WalkEntry(this.interner.intern(THIS_NAME), true));
+    }
+    if hasResult {
+        this.entries.pushBack(WalkEntry(this.interner.intern(RESULT_NAME), true));
+    }
+    this.visitParams(paramLst);
+    this.visit(body);
+    this.popFrame();
+    this.hasOwner = false;
+}
+
+// ─── helpers ──────────────────────────────────────────────────────────────────
+
+p BodyWalker.report(SemanticErrorType code, NodeId node, const String& message) {
+    this.errorReported = true;
+    this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), getHeader(*this.store, node).span, message));
+}
+
+p BodyWalker.pushFrame(bool isLoopHead) {
+    this.frames.pushBack(WalkFrame(this.entries.getSize(), isLoopHead));
+}
+
+p BodyWalker.popFrame() {
+    const unsigned long start = this.frames.back().start;
+    while this.entries.getSize() > start {
+        this.entries.popBack();
+    }
+    this.frames.popBack();
+}
+
+/**
+ * @return The position of the name in the entries from `from` up to `to`, or `to` if it is not there
+ */
+f<unsigned long> BodyWalker.find(Symbol name, unsigned long from, unsigned long to) {
+    for unsigned long i = from; i < to; i++ {
+        if this.entries.get(i).name == name {
+            return i;
+        }
+    }
+    return to;
+}
+
+/**
+ * Whether a scope above the innermost one has the name: the enclosing scopes of the body, the fields of the struct of a method and the module scope
+ */
+// legacy: symboltablebuilder/symbol-table.spice:181-216 (lookup)
+f<bool> BodyWalker.isDeclaredAbove(Symbol name) {
+    const unsigned long innermost = this.frames.back().start;
+    if this.find(name, 0ul, innermost) < innermost {
+        return true;
+    }
+    if this.hasOwner && this.sema.names.hasMemberTable(this.owner) {
+        MemberEntry ignored;
+        if this.sema.names.getMemberTable(this.owner).lookupStrict(name, ignored) {
+            return true;
+        }
+    }
+    return this.sema.names.get(this.module).scope.contains(name);
+}
+
+// ─── declarations ─────────────────────────────────────────────────────────────
+
+p BodyWalker.visitParams(NodeId paramLst) {
+    if !isNodeId(paramLst) {
+        return;
+    }
+    const ParamLstNode& list = this.store.getParamLst(paramLst);
+    for unsigned int i = 0u; i < list.params.count; i++ {
+        this.visitDeclStmt(this.store.getChild(list.params, i));
+    }
+}
+
+/**
+ * A variable, a parameter or the variable of a loop: it is new in its scope, and in the head of the loop if the scope is the body of the loop. The
+ * initializer is visited before the name is inserted
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:829-858 (visitDeclStmt), symbol-table.spice:83-111 (insert: the shadow warning)
+p BodyWalker.visitDeclStmt(NodeId id) {
+    const DeclStmtNode& node = this.store.getDeclStmt(id);
+    const unsigned long count = this.frames.getSize();
+    const unsigned long start = this.frames.get(count - 1ul).start;
+    // The parent scope has to be the head of a loop, whatever the scope is: legacy asks for the type of the parent
+    const bool isLoopBody = count >= 2ul && this.frames.get(count - 2ul).isLoopHead;
+    const bool declaredInLoopHead = isLoopBody && this.find(node.varName, this.frames.get(count - 2ul).start, start) < start;
+    const unsigned long existing = this.find(node.varName, start, this.entries.getSize());
+    const bool exists = existing < this.entries.getSize();
+    if exists && this.entries.get(existing).implicit && node.varName == this.interner.intern(RESULT_NAME) {
+        this.report(SemanticErrorType::RESULT_VARIABLE_DECLARED, id,
+            String("'result' is the implicit return variable of functions and cannot be declared here. Assign to it directly or choose another name"));
+        return;
+    }
+    if exists || declaredInLoopHead {
+        this.report(SemanticErrorType::VARIABLE_DECLARED_TWICE, id,
+            String("The variable '") + String(this.interner.get(node.varName)) + "' was declared more than once");
+        return;
+    }
+    if isNodeId(node.assignExpr) {
+        this.visit(node.assignExpr);
+    }
+    // A parameter and the implicit result variable never shadow
+    if !node.isFctParam && node.varName != this.interner.intern(RESULT_NAME) && this.isDeclaredAbove(node.varName) {
+        this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::SHADOWED_VARIABLE),
+            getHeader(*this.store, id).span, String("Variable '") + String(this.interner.get(node.varName)) + "' shadows a variable in a parent scope"));
+    }
+    this.entries.pushBack(WalkEntry(node.varName, false));
+}
+
+// ─── statements and expressions ───────────────────────────────────────────────
+
+p BodyWalker.visitInScope(NodeId id, bool isLoopHead = false) {
+    this.pushFrame(isLoopHead);
+    this.visit(id);
+    this.popFrame();
+}
+
+p BodyWalker.visitChildNodes(NodeId id) {
+    Vector<NodeId> children;
+    collectChildren(*this.store, id, children);
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        this.visit(children.get(i));
+    }
+}
+
+p BodyWalker.visitRange(const ChildRange& range) {
+    for unsigned int i = 0u; i < range.count; i++ {
+        this.visit(this.store.getChild(range, i));
+    }
+}
+
+// Visit a node, if there is one. The default of legacy visits all children of a node, in the order of the parser
+p BodyWalker.visit(NodeId id) {
+    if !isNodeId(id) {
+        return;
+    }
+    switch this.store.getKind(id) {
+        case AstNodeKind::DECL_STMT: { this.visitDeclStmt(id); }
+        case AstNodeKind::STMT_LST: { this.visitRange(this.store.getStmtLst(id).statements); }
+        case AstNodeKind::UNSAFE_BLOCK: { this.visitInScope(this.store.getUnsafeBlock(id).body); }
+        case AstNodeKind::ANONYMOUS_BLOCK_STMT: { this.visitInScope(this.store.getAnonymousBlockStmt(id).body); }
+        case AstNodeKind::FOR_LOOP: { this.visitForLoop(id); }
+        case AstNodeKind::FOREACH_LOOP: { this.visitForeachLoop(id); }
+        case AstNodeKind::WHILE_LOOP: { this.visitWhileLoop(id); }
+        case AstNodeKind::DO_WHILE_LOOP: { this.visitDoWhileLoop(id); }
+        case AstNodeKind::IF_STMT: { this.visitIfStmt(id); }
+        case AstNodeKind::ELSE_STMT: { this.visitElseStmt(id); }
+        case AstNodeKind::CASE_BRANCH: { this.visitInScope(this.store.getCaseBranch(id).body); }
+        case AstNodeKind::DEFAULT_BRANCH: { this.visitInScope(this.store.getDefaultBranch(id).body); }
+        case AstNodeKind::TERNARY_EXPR: { this.visitTernaryExpr(id); }
+        case AstNodeKind::LOGICAL_OR_EXPR: { this.visitOperands(this.store.getLogicalOrExpr(id).operands); }
+        case AstNodeKind::LOGICAL_AND_EXPR: { this.visitOperands(this.store.getLogicalAndExpr(id).operands); }
+        case AstNodeKind::LAMBDA_FUNC: {
+            const LambdaFuncNode& node = this.store.getLambdaFunc(id);
+            this.visitLambda(node.lambdaAttr, node.paramLst, node.body, true);
+        }
+        case AstNodeKind::LAMBDA_PROC: {
+            const LambdaProcNode& node = this.store.getLambdaProc(id);
+            this.visitLambda(node.lambdaAttr, node.paramLst, node.body, false);
+        }
+        case AstNodeKind::LAMBDA_EXPR: {
+            const LambdaExprNode& node = this.store.getLambdaExpr(id);
+            this.visitLambda(noNodeId(), node.paramLst, node.body, false);
+        }
+        default: { this.visitChildNodes(id); }
+    }
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:590-618 (visitForLoop). The init declaration is in the head, the condition and the incrementer have a scope of their own
+p BodyWalker.visitForLoop(NodeId id) {
+    const ForLoopNode& node = this.store.getForLoop(id);
+    this.pushFrame(true);
+    this.visit(node.initDecl);
+    this.visitInScope(node.condAssign);
+    this.visitInScope(node.incAssign);
+    this.visitInScope(node.body);
+    this.popFrame();
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:620-647 (visitForeachLoop). The index is in the head, the item in the body. The iterator is not visited
+p BodyWalker.visitForeachLoop(NodeId id) {
+    const ForeachLoopNode& node = this.store.getForeachLoop(id);
+    this.pushFrame(true);
+    this.visit(node.idxVarDecl);
+    this.pushFrame(false);
+    this.visit(node.itemVarDecl);
+    this.visit(node.body);
+    this.popFrame();
+    this.popFrame();
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:649-683 (visitWhileLoop, visitDoWhileLoop). Both have the scope of a while body, the condition is in a scope of its own
+p BodyWalker.visitWhileLoop(NodeId id) {
+    const WhileLoopNode& node = this.store.getWhileLoop(id);
+    this.pushFrame(false);
+    this.visitInScope(node.condition);
+    this.visit(node.body);
+    this.popFrame();
+}
+
+p BodyWalker.visitDoWhileLoop(NodeId id) {
+    const DoWhileLoopNode& node = this.store.getDoWhileLoop(id);
+    this.pushFrame(false);
+    this.visitInScope(node.condition);
+    this.visit(node.body);
+    this.popFrame();
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:685-727 (visitIfStmt, visitElseStmt). The else branch is visited in the scope around the if
+p BodyWalker.visitIfStmt(NodeId id) {
+    const IfStmtNode& node = this.store.getIfStmt(id);
+    this.pushFrame(false);
+    this.visitInScope(node.condition);
+    this.visit(node.thenBody);
+    this.popFrame();
+    this.visit(node.elseStmt);
+}
+
+p BodyWalker.visitElseStmt(NodeId id) {
+    const ElseStmtNode& node = this.store.getElseStmt(id);
+    if isNodeId(node.ifStmt) {
+        this.visit(node.ifStmt);
+        return;
+    }
+    this.visitInScope(node.body);
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:1008-1023 (visitTernaryExpr). The condition has no scope of its own, the two branches have
+p BodyWalker.visitTernaryExpr(NodeId id) {
+    const TernaryExprNode& node = this.store.getTernaryExpr(id);
+    this.visit(node.condition);
+    this.visitInScope(node.trueExpr);
+    this.visitInScope(node.falseExpr);
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:1025-1048 (visitOperands, visitLogicalOrExpr, visitLogicalAndExpr). Every operand but the first has a scope
+p BodyWalker.visitOperands(const ChildRange& operands) {
+    for unsigned int i = 0u; i < operands.count; i++ {
+        if i == 0u {
+            this.visit(this.store.getChild(operands, i));
+        } else {
+            this.visitInScope(this.store.getChild(operands, i));
+        }
+    }
+}
+
+/**
+ * A lambda: the attributes are checked first, then it gets a scope with the implicit `result` (only a lambda function), the parameters and the body
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:959-1006 (visitLambda, visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
+p BodyWalker.visitLambda(NodeId lambdaAttr, NodeId paramLst, NodeId body, bool hasResult) {
+    if isNodeId(lambdaAttr) {
+        if checkAttrLst(*this.store, *this.interner, *this.sink, this.file, this.store.getLambdaAttr(lambdaAttr).attrLst, AttrTarget::LAMBDA) {
+            this.errorReported = true;
+        }
+    }
+    this.pushFrame(false);
+    if hasResult {
+        this.entries.pushBack(WalkEntry(this.interner.intern(RESULT_NAME), true));
+    }
+    this.visitParams(paramLst);
+    this.visit(body);
+    this.popFrame();
+}
