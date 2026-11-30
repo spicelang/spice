@@ -113,6 +113,8 @@ public f<unsigned long> NameRegistry.findAmbiguity(Symbol name) {
 
 /**
  * Add a name. The rules of legacy, in this order:
+ * - A name that imports collided on before is not in the registry. A further import that exposes it joins the colliding imports and does not register the
+ *   name again (issue #1939). An entry without an import (a late name) does not take this branch
  * - With `keepNewOnCollision`, or if the name is free, the new entry replaces an existing one. With `keepNewOnCollision`, the name is no longer ambiguous
  * - Otherwise the name collides: both imports are recorded, and the name is **removed** from the registry
  *
@@ -120,10 +122,17 @@ public f<unsigned long> NameRegistry.findAmbiguity(Symbol name) {
  * @param entry Entry to add
  * @param keepNewOnCollision Whether the new entry wins over an existing one
  */
-// legacy: source-file.spice:1062-1085 (addNameRegistryEntry)
+// legacy: source-file.spice:1062-1094 (addNameRegistryEntry)
 public p NameRegistry.add(Symbol name, const NameEntry& entry, bool keepNewOnCollision) {
     unsigned long pos = this.findSlot(name);
     const bool exists = pos < this.slots.getSize() && this.slots.get(pos).name == name;
+    if !keepNewOnCollision && !exists && isImportId(entry.importId) {
+        const unsigned long collidedPos = this.findAmbiguity(name);
+        if collidedPos < this.ambiguous.getSize() && this.ambiguous.get(collidedPos).name == name {
+            this.ambiguous[collidedPos].imports.pushBack(entry.importId);
+            return;
+        }
+    }
     if keepNewOnCollision || !exists {
         if exists {
             this.slots.removeAt(pos);
@@ -167,8 +176,8 @@ public f<bool> NameRegistry.peek(Symbol name, NameEntry& out) {
 
 /**
  * @param name The name, bare or qualified
- * @return Whether imports exposed the name, and it was removed from the registry. Legacy asks this only if the lookup found nothing, so a name that is
- * in the registry again after a third exposer still reads as ambiguous here (see the results of WP 4.2a in the plan and the deviations log)
+ * @return Whether imports exposed the name more than once and left an ambiguity record. Such a name is not in the registry, unless an own name or an import
+ * that keeps its names replaced it later, which clears the record
  */
 // legacy: source-file.spice:1103-1105 (isAmbiguousName)
 public f<bool> NameRegistry.isAmbiguous(Symbol name) {
