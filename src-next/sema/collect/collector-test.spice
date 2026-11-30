@@ -587,3 +587,31 @@ f<bool> testShadowedVariablesGiveAWarning() {
     assert none.ok && none.engine.collectWarnings(none.sourceManager, none.file).isEmpty();
     return true;
 }
+
+#[test]
+f<bool> testEveryKindOfScopeIsItsOwn() {
+    // Siblings and nested scopes of every statement kind may reuse a name, only the same scope may not
+    CollectRun scopes = CollectRun("f<int> main() {\n    int a = 1;\n    while a < 3 {\n        int b = 1;\n        a++;\n    }\n    do {\n        int b = 2;\n        a++;\n    } while a < 5;\n    if a == 1 {\n        int c = 1;\n    } else if a == 2 {\n        int c = 2;\n    } else {\n        int c = 3;\n    }\n    unsafe {\n        int d = 1;\n    }\n    return a;\n}\n");
+    assert scopes.ok;
+    assert scopes.engine.collectWarnings(scopes.sourceManager, scopes.file).isEmpty();
+    CollectRun inWhile = CollectRun("p test() {\n    while true {\n        int b = 1;\n        int b = 2;\n    }\n}\n");
+    assert !inWhile.ok && inWhile.error().startsWith("[Error|Semantic] ./source.spice:4:9:");
+    CollectRun inElse = CollectRun("p test(bool c) {\n    if c {\n    } else {\n        int b = 1;\n        int b = 2;\n    }\n}\n");
+    assert !inElse.ok && inElse.error().startsWith("[Error|Semantic] ./source.spice:5:9:");
+    return true;
+}
+
+#[test]
+f<bool> testTheMainFunctionCountsEvenIfItsBodyFails() {
+    CollectRun run = CollectRun("f<int> main() {\n    int a = 1;\n    int a = 2;\n}\n", true);
+    assert !run.ok && run.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations");
+    return true;
+}
+
+#[test]
+f<bool> testFieldsAndEnumItemsShadowNamesOfTheModule() {
+    CollectRun fields = CollectRun("import \"std/os/env\" as env;\nconst int LIMIT = 1;\ntype Line struct {\n    int env\n}\ntype Kind enum {\n    LIMIT,\n    OTHER\n}\n");
+    assert fields.ok;
+    assert fields.engine.collectWarnings(fields.sourceManager, fields.file).getSize() == 2ul;
+    return true;
+}

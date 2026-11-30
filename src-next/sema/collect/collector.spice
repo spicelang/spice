@@ -163,6 +163,17 @@ f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
 }
 
 /**
+ * A field or an enum item that has the name of a module-scope name (an import, a global, a type) shadows it, like the insert into the symbol table of legacy warns
+ */
+// legacy: symboltablebuilder/symbol-table.spice:106-110 (insert), symbol-table-builder.spice:785, 805 (visitEnumItem, visitField)
+p DeclCollector.warnIfShadowing(Symbol name, NodeId node) {
+    if this.names().scope.contains(name) {
+        this.sink.report(this.input.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::SHADOWED_VARIABLE), this.getSpan(node),
+            String("Variable '") + this.text(name) + "' shadows a variable in a parent scope"));
+    }
+}
+
+/**
  * Check the qualifiers of a declaration: only `public` is allowed everywhere, `inline` and `const` where the declaration allows them. The first illegal
  * qualifier is the error
  *
@@ -466,7 +477,7 @@ p DeclCollector.collectProcDef(NodeId def) {
 // 92-103 (insertFunction: the key of the manifestation list, and the instances of the optional-parameter arities, which the instantiation creates, not the collector)
 p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
     NodeId body, const string what) {
-    // The attributes come first. The parameters and the body are visited behind the declaration, in place (legacy: lines 192-209)
+    // The attributes come first. The body is walked at the end, in place (legacy: lines 192-209)
     const NodeId attrLst = this.getAttrLstOf(attrs);
     this.checkAttrs(attrLst, AttrTarget::FCT_PROC);
     if !this.checkQualifiers(qualifierLst, true, what) {
@@ -508,6 +519,7 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
             ok = false;
             continue;
         }
+        this.warnIfShadowing(field.fieldName, fieldId);
         FieldDecl decl;
         decl.name = field.fieldName;
         decl.typeExpr = field.dataType;
@@ -644,6 +656,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
                 String("The enum item '") + this.text(item.itemName) + "' was declared more than once");
             continue;
         }
+        this.warnIfShadowing(item.itemName, itemId);
         EnumItemDecl itemDecl;
         itemDecl.name = item.itemName;
         this.sema.decls.getEnum(id).items.pushBack(itemDecl);

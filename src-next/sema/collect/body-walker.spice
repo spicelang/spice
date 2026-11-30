@@ -8,9 +8,9 @@ import "@/base/interner";
 import "@/base/strings";
 import "@/diag/codes";
 import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
 import "@/sema/collect/attr-check";
 import "@/sema/collect/attributes";
-import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/names/module-scope";
@@ -37,8 +37,8 @@ import "@/syntax/ast/nodes-stmt";
 // Not walked, like in legacy: the iterator of a foreach loop, the initializers of the global variables and of the fields, the values of the enum items and
 // the types. A lambda there gets no scope in legacy.
 
-const string RESULT_NAME = "result"; // legacy: util/common-util.spice (RETURN_VARIABLE_NAME)
-const string THIS_NAME = "this"; // legacy: util/common-util.spice (THIS_VARIABLE_NAME)
+const string RESULT_NAME = "result"; // legacy: symboltablebuilder/symbol-table-entry.spice:24 (RETURN_VARIABLE_NAME)
+const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
 
 /**
  * A name of a scope. An implicit one is the `this` or `result` variable that legacy inserts for the function node
@@ -75,6 +75,8 @@ public type BodyWalker struct {
     FileId file
     Vector<WalkEntry> entries
     Vector<WalkFrame> frames
+    Symbol resultName // Interned once
+    Symbol thisName
     DeclId owner // The struct or interface of the method that is walked, for the shadow warning: its fields are in the scope above the method
     bool hasOwner
     public bool errorReported // Whether the walk reported an error
@@ -95,6 +97,8 @@ public p BodyWalker.ctor(const AstStore* store, SemaContext* sema, Interner* int
     this.sink = sink;
     this.module = module;
     this.file = file;
+    this.resultName = interner.intern(RESULT_NAME);
+    this.thisName = interner.intern(THIS_NAME);
     this.owner = noDeclId();
     this.hasOwner = false;
     this.errorReported = false;
@@ -115,10 +119,10 @@ public p BodyWalker.walkFunction(NodeId paramLst, NodeId body, DeclId owner, boo
     this.hasOwner = isMethod;
     this.pushFrame(false);
     if isMethod {
-        this.entries.pushBack(WalkEntry(this.interner.intern(THIS_NAME), true));
+        this.entries.pushBack(WalkEntry(this.thisName, true));
     }
     if hasResult {
-        this.entries.pushBack(WalkEntry(this.interner.intern(RESULT_NAME), true));
+        this.entries.pushBack(WalkEntry(this.resultName, true));
     }
     this.visitParams(paramLst);
     this.visit(body);
@@ -201,7 +205,7 @@ p BodyWalker.visitDeclStmt(NodeId id) {
     const bool declaredInLoopHead = isLoopBody && this.find(node.varName, this.frames.get(count - 2ul).start, start) < start;
     const unsigned long existing = this.find(node.varName, start, this.entries.getSize());
     const bool exists = existing < this.entries.getSize();
-    if exists && this.entries.get(existing).implicit && node.varName == this.interner.intern(RESULT_NAME) {
+    if exists && this.entries.get(existing).implicit && node.varName == this.resultName {
         this.report(SemanticErrorType::RESULT_VARIABLE_DECLARED, id,
             String("'result' is the implicit return variable of functions and cannot be declared here. Assign to it directly or choose another name"));
         return;
@@ -215,7 +219,7 @@ p BodyWalker.visitDeclStmt(NodeId id) {
         this.visit(node.assignExpr);
     }
     // A parameter and the implicit result variable never shadow
-    if !node.isFctParam && node.varName != this.interner.intern(RESULT_NAME) && this.isDeclaredAbove(node.varName) {
+    if !node.isFctParam && node.varName != this.resultName && this.isDeclaredAbove(node.varName) {
         this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::SHADOWED_VARIABLE),
             getHeader(*this.store, id).span, String("Variable '") + String(this.interner.get(node.varName)) + "' shadows a variable in a parent scope"));
     }
@@ -371,7 +375,7 @@ p BodyWalker.visitLambda(NodeId lambdaAttr, NodeId paramLst, NodeId body, bool h
     }
     this.pushFrame(false);
     if hasResult {
-        this.entries.pushBack(WalkEntry(this.interner.intern(RESULT_NAME), true));
+        this.entries.pushBack(WalkEntry(this.resultName, true));
     }
     this.visitParams(paramLst);
     this.visit(body);
