@@ -8,7 +8,6 @@ import "std/type/types";
 import "@/base/id";
 import "@/base/id-map";
 import "@/base/id-vec";
-import "@/base/interner";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/types/qualifiers";
@@ -98,7 +97,7 @@ public type InterfaceInstance struct {
     public DeclId decl
     public TypeId typeId
     public Vector<QualType> templateTypes
-    public Vector<FunctionInstanceId> methods // The substituted signatures, one per method of the declaration (per arity, like legacy), in the order of the slots
+    public Vector<FunctionInstanceId> methods // The substituted signatures, one per signature and arity, like legacy. The vtable slot is `FunctionInstance.vtableIndex`, all arities of a signature have the same
     public bool isPreset
 }
 
@@ -141,8 +140,9 @@ public p InstanceList.ctor() {}
 /**
  * The arities of a function with optional parameters: a list of parameter counts, in the order of the instances. The first optional parameter gives an
  * instance without it (with the mandatory parameters before it), and each optional parameter one more with it. Without an optional parameter there is one
- * arity, with all parameters. A mandatory parameter behind the first optional one is counted in the later arities, but never gets an arity of its own
- * (that is the legacy behavior, the parser may forbid the case)
+ * arity, with all parameters. A mandatory parameter behind the first optional one is counted in the later arities, but never gets an arity of its own.
+ * Real input cannot reach that: the type checker reports `INVALID_PARAM_ORDER` and drops such a parameter before the arities are made (type-checker.spice:2362-2368,
+ * `visitParamLst`), so the signature resolver (4.4) has to report the same soft error and drop the parameter
  *
  * @param params The parameters of the declaration
  * @return The number of parameters of each instance
@@ -184,7 +184,8 @@ public type InstanceTable struct {
 
 public p InstanceTable.ctor() {}
 
-// The instance list of a declaration. The lists are created when they are first needed
+// The instance list of a declaration. The lists are created when they are first needed, so a read of a declaration without instances grows the table
+// legacy: typechecker/function-manager.spice:81-111, struct-manager.spice:41-68 (the manifestation lists of a scope, keyed by name and code location)
 f<InstanceList&> InstanceTable.getList(DeclId decl) {
     while this.byDecl.getSize() <= cast<unsigned long>(decl.index) {
         this.byDecl.pushBack(InstanceList());
@@ -264,6 +265,9 @@ public f<StructInstanceId> InstanceTable.addStruct(DeclId decl, TypeId typeId, c
     return id;
 }
 
+/**
+ * Add an instance of an interface, see `addStruct`
+ */
 public f<InterfaceInstanceId> InstanceTable.addInterface(DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, bool isPreset) {
     InterfaceInstance instance;
     instance.decl = decl;
@@ -277,6 +281,9 @@ public f<InterfaceInstanceId> InstanceTable.addInterface(DeclId decl, TypeId typ
     return id;
 }
 
+/**
+ * Add an instance of a union, see `addStruct`
+ */
 public f<UnionInstanceId> InstanceTable.addUnion(DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, bool isPreset) {
     UnionInstance instance;
     instance.decl = decl;
@@ -299,22 +306,45 @@ public f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
     if !this.byType.contains(typeId) {
         return false;
     }
-    out = Id<StructInstance>(this.byType.get(typeId));
+    // The map serves three tables: the instance has to be a struct of this type
+    const unsigned int index = this.byType.get(typeId);
+    if cast<unsigned long>(index) >= this.structs.size() || this.structs.get(Id<StructInstance>(index)).typeId != typeId {
+        return false;
+    }
+    out = Id<StructInstance>(index);
     return true;
 }
 
+/**
+ * @param typeId An interface type
+ * @param out Receives the instance
+ * @return Whether the table has an interface instance for the type
+ */
 public f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& out) {
     if !this.byType.contains(typeId) {
         return false;
     }
-    out = Id<InterfaceInstance>(this.byType.get(typeId));
+    const unsigned int index = this.byType.get(typeId);
+    if cast<unsigned long>(index) >= this.interfaces.size() || this.interfaces.get(Id<InterfaceInstance>(index)).typeId != typeId {
+        return false;
+    }
+    out = Id<InterfaceInstance>(index);
     return true;
 }
 
+/**
+ * @param typeId A union type
+ * @param out Receives the instance
+ * @return Whether the table has a union instance for the type
+ */
 public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
     if !this.byType.contains(typeId) {
         return false;
     }
-    out = Id<UnionInstance>(this.byType.get(typeId));
+    const unsigned int index = this.byType.get(typeId);
+    if cast<unsigned long>(index) >= this.unions.size() || this.unions.get(Id<UnionInstance>(index)).typeId != typeId {
+        return false;
+    }
+    out = Id<UnionInstance>(index);
     return true;
 }
