@@ -201,9 +201,8 @@ f<bool> testFourExposersAreListedInOrder() {
 }
 
 #[test]
-f<bool> testThreeExposersQuirkOfLegacy() {
-    // Legacy bug, reproduced: the third exposer finds the name removed and registers it again, so the name resolves to the third import although two
-    // others collided before. The ambiguity record stays. Plan 8.8: it is fixed as a deviation after the parity gate (see the deviations log)
+f<bool> testThreeExposersAreAmbiguous() {
+    // Issue #1939: after two imports collided, the third exposer used to find the name free and register it again, so it resolved to the third import
     World world;
     const ModuleId m1 = addImport(world, "s1", "source1");
     const ModuleId m2 = addImport(world, "s2", "source2");
@@ -212,11 +211,28 @@ f<bool> testThreeExposersQuirkOfLegacy() {
     declare(world, m2, "Item", 2u, DeclKind::STRUCT);
     declare(world, m3, "Item", 3u, DeclKind::STRUCT);
     world.tables.mergeRecursive(world.interner, world.graph, world.root);
-    NameEntry entry;
     const Symbol item = world.interner.intern("Item");
-    assert world.tables.peek(world.root, item, entry);
-    assert entry.owner == m3;
+    assert !has(world, world.root, "Item");
     assert world.tables.isAmbiguous(world.root, item);
+    const String msg = getAmbiguousNameMessage(world.tables, world.interner, world.root, item);
+    assert msg == "'Item' is exposed by 'source1', 'source2' and 'source3'. Please qualify it, e.g. 's1::Item'";
+    return true;
+}
+
+#[test]
+f<bool> testLateNameOfAnAmbiguousNameKeepsTheLegacyBehavior() {
+    // Only an import joins the colliding ones. An entry without an import (the type checker teaching a struct name) registers the free name
+    Interner interner;
+    NameRegistry registry;
+    const Symbol name = interner.intern("n");
+    const ModuleId owner = makeModuleId(1u);
+    registry.add(name, NameEntry(makeDeclId(1u), DeclKind::STRUCT, owner, Id<ImportRecord>(0u)), false);
+    registry.add(name, NameEntry(makeDeclId(2u), DeclKind::STRUCT, owner, Id<ImportRecord>(1u)), false);
+    registry.add(name, NameEntry(makeDeclId(3u), DeclKind::STRUCT, owner, Id<ImportRecord>(2u)), false);
+    NameEntry entry;
+    assert !registry.peek(name, entry) && registry.ambiguous.get(registry.findAmbiguity(name)).imports.getSize() == 3ul;
+    registry.add(name, NameEntry(makeDeclId(4u), DeclKind::STRUCT, owner), false);
+    assert registry.peek(name, entry) && entry.decl == makeDeclId(4u);
     return true;
 }
 
