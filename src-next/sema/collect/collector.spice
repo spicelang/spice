@@ -13,7 +13,9 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
+import "@/sema/collect/attr-check";
 import "@/sema/collect/attributes";
+import "@/sema/collect/body-walker";
 import "@/sema/collect/collect-util";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -36,7 +38,7 @@ import "@/syntax/ast/nodes-type";
 // type ids and checks for duplicates and illegal qualifiers, in the order of legacy (`SymbolTableBuilder.visitEntry`). Like legacy, only the first error of
 // the compilation counts: the sink keeps it, the collector goes on and the front end ends after the stage.
 //
-// Not here: the local variables and the lambda attributes of the bodies (4.3c).
+// The bodies of the functions are walked in place by the `BodyWalker`: the local variables, the implicit result variable and the lambda attributes.
 
 const string ALIAS_CONTAINER_SUFFIX = ".container"; // legacy: symboltablebuilder/qual-type.spice:35
 const string IMPLICIT_FIELD_PREFIX = "this."; // legacy: symboltablebuilder/symbol-table-builder.spice:335-347
@@ -78,6 +80,7 @@ public type DeclCollector struct {
     bool errorReported
     bool fatal // An error that ends the compilation at once, where legacy exits in `abortWithError`: nothing after it is visited
     bool hasMainFunction
+    BodyWalker walker // Walks the body of a function behind its declaration
 }
 
 /**
@@ -96,6 +99,7 @@ public p DeclCollector.ctor(const AstStore* store, SemaContext* sema, Interner* 
     this.errorReported = false;
     this.fatal = false;
     this.hasMainFunction = false;
+    this.walker = BodyWalker(store, sema, interner, sink, input.module, input.file);
 }
 
 /**
@@ -156,6 +160,17 @@ f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
     }
     this.report(SemanticErrorType::DUPLICATE_SYMBOL, this.getSpan(node), String("Duplicate symbol '") + this.text(name) + "'");
     return true;
+}
+
+/**
+ * A field or an enum item that has the name of a module-scope name (an import, a global, a type) shadows it, like the insert into the symbol table of legacy warns
+ */
+// legacy: symboltablebuilder/symbol-table.spice:106-110 (insert), symbol-table-builder.spice:785, 805 (visitEnumItem, visitField)
+p DeclCollector.warnIfShadowing(Symbol name, NodeId node) {
+    if this.names().scope.contains(name) {
+        this.sink.report(this.input.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::SHADOWED_VARIABLE), this.getSpan(node),
+            String("Variable '") + this.text(name) + "' shadows a variable in a parent scope"));
+    }
 }
 
 /**
@@ -233,26 +248,8 @@ f<bool> DeclCollector.checkParamNames(NodeId typeLst) {
  */
 // legacy: symboltablebuilder/symbol-table-builder.spice:924-946 (visitAttr)
 p DeclCollector.checkAttrs(NodeId attrLst, AttrTarget target) {
-    if !isNodeId(attrLst) {
-        return;
-    }
-    const AttrLstNode& list = this.store.getAttrLst(attrLst);
-    for unsigned int i = 0u; i < list.attributes.count; i++ {
-        const NodeId attrId = this.store.getChild(list.attributes, i);
-        const AttrNode& attr = this.store.getAttr(attrId);
-        const String key = this.text(attr.key);
-        AttrConfig config;
-        if !getAttrConfig(key, config) {
-            this.report(SemanticErrorType::UNKNOWN_ATTR, this.getSpan(attrId), String("Unknown attribute '") + key + "'");
-            continue;
-        }
-        if (getTargetMask(target) & config.targets) == 0u {
-            this.report(SemanticErrorType::INVALID_ATTR_TARGET, this.getSpan(attrId), String("Attribute '") + key + "' cannot be used on this target");
-            continue;
-        }
-        if !isNodeId(attr.constant) && config.attrType != AttrType::BOOL {
-            this.report(SemanticErrorType::MISSING_ATTR_VALUE, this.getSpan(attrId), String("Attribute '") + key + "' requires a value");
-        }
+    if checkAttrLst(*this.store, *this.interner, *this.sink, this.input.file, attrLst, target) {
+        this.errorReported = true;
     }
 }
 
@@ -377,6 +374,18 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
     }
 }
 
+/**
+ * Walk the body of a function in place, like legacy: behind its declaration and before the next top-level definition, so the first error of the
+ * compilation is the first one in that order
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:146-227, 254-295
+p DeclCollector.walkBody(NodeId paramLst, NodeId body, DeclId owner, bool isMethod, bool hasResult) {
+    this.walker.walkFunction(paramLst, body, owner, isMethod, hasResult);
+    if this.walker.errorReported {
+        this.errorReported = true;
+    }
+}
+
 // ─── imports and the top level ────────────────────────────────────────────────
 
 // The imports are names of the module scope, like legacy inserts them in the import collector. A name that the module imported twice is reported there
@@ -420,8 +429,7 @@ p DeclCollector.registerName(Symbol name, DeclId decl, DeclKind kind) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:254-299 (visitMainFctDef)
 p DeclCollector.collectMainFctDef(NodeId def) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
-    // The main function takes no attribute (its target is invalid): any attribute that exists is the wrong target. 4.3c: the body is visited at the end, in place, not in a later pass,
-    // because legacy interleaves it with the top-level definitions, and the first error of the compilation is the first one in that order
+    // The main function takes no attribute (its target is invalid): any attribute that exists is the wrong target. The body is visited at the end, in place, not in a later pass
     this.checkAttrs(this.getAttrLstOf(node.attrs), AttrTarget::INVALID);
     const Symbol mainName = this.interner.intern("main");
     if this.names().scope.contains(mainName) {
@@ -434,6 +442,7 @@ p DeclCollector.collectMainFctDef(NodeId def) {
     const DeclId id = this.sema.decls.addFunction(mainName, this.input.module, def, false, decl);
     // The main function is a name of the scope, so nothing else can be called `main`. It has no name registry entry
     this.names().scope.insert(ScopeEntry(mainName, id, DeclKind::FUNCTION));
+    this.walkBody(node.paramLst, node.body, noDeclId(), false, true);
     this.hasMainFunction = true;
 }
 
@@ -451,12 +460,12 @@ f<bool> DeclCollector.findMethodOwner(Symbol structName, NodeId def, DeclId& own
 
 p DeclCollector.collectFctDef(NodeId def) {
     const FctDefNode& node = this.store.getFctDef(def);
-    this.collectFunction(def, node.attrs, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, "a function definition");
+    this.collectFunction(def, node.attrs, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, node.body, "a function definition");
 }
 
 p DeclCollector.collectProcDef(NodeId def) {
     const ProcDefNode& node = this.store.getProcDef(def);
-    this.collectFunction(def, node.attrs, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), "a procedure definition");
+    this.collectFunction(def, node.attrs, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), node.body, "a procedure definition");
 }
 
 /**
@@ -467,8 +476,8 @@ p DeclCollector.collectProcDef(NodeId def) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:146-225 (visitFctOrProcDef), 59-61, 210 (the entry name `name:codeLoc`), typechecker/function-manager.spice:83,
 // 92-103 (insertFunction: the key of the manifestation list, and the instances of the optional-parameter arities, which the instantiation creates, not the collector)
 p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
-    const string what) {
-    // The attributes come first. 4.3c: the parameters and the body are visited behind the declaration is inserted (legacy: lines 192-209), in place
+    NodeId body, const string what) {
+    // The attributes come first. The body is walked at the end, in place (legacy: lines 192-209)
     const NodeId attrLst = this.getAttrLstOf(attrs);
     this.checkAttrs(attrLst, AttrTarget::FCT_PROC);
     if !this.checkQualifiers(qualifierLst, true, what) {
@@ -486,6 +495,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
     const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
     this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);
+    this.walkBody(paramLst, body, decl.owner, isMethod, isNodeId(returnType));
 }
 
 // ─── structs, interfaces, unions and enums ────────────────────────────────────
@@ -509,6 +519,7 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
             ok = false;
             continue;
         }
+        this.warnIfShadowing(field.fieldName, fieldId);
         FieldDecl decl;
         decl.name = field.fieldName;
         decl.typeExpr = field.dataType;
@@ -645,6 +656,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
                 String("The enum item '") + this.text(item.itemName) + "' was declared more than once");
             continue;
         }
+        this.warnIfShadowing(item.itemName, itemId);
         EnumItemDecl itemDecl;
         itemDecl.name = item.itemName;
         this.sema.decls.getEnum(id).items.pushBack(itemDecl);

@@ -6,6 +6,7 @@ import "std/type/types";
 
 // Own imports
 import "@/base/interner";
+import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/diag/render";
 import "@/modules/fs/fake-file-system";
@@ -468,5 +469,149 @@ f<bool> testLinkerFlagsOfTheOtherPlatformsAndTheDuplicates() {
     // The same additional source twice is added once
     CollectRun twice = CollectRun("#![core.linker.additionalSource = \"extra.c\"]\n#![core.linker.additionalSource = \"extra.c\"]\nf<int> main() {\n    return 0;\n}\n", false, "/proj/extra.c");
     assert twice.ok && twice.sema.linkInputs.additionalSources.getSize() == 1ul;
+    return true;
+}
+
+// ─── the walk over the bodies (4.3c) ──────────────────────────────────────────
+
+#[test]
+f<bool> testVariablesAreNewInTheirScope() {
+    CollectRun twice = CollectRun("f<int> main() {\n    int i = 1;\n    int i = 2;\n}\n");
+    assert !twice.ok && twice.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations of the same variable: The variable 'i' was declared more than once");
+    // A nested scope may declare the name again (it only shadows), and so may a sibling scope
+    CollectRun nested = CollectRun("f<int> main() {\n    int i = 1;\n    if true {\n        int i = 2;\n    }\n    {\n        int j = 1;\n    }\n    {\n        int j = 2;\n    }\n    return i;\n}\n");
+    assert nested.ok;
+    // A duplicate parameter is reported as a variable, the parameter text is for signatures
+    CollectRun params = CollectRun("f<int> test(int a, int a) {\n    return a;\n}\n");
+    assert !params.ok && params.error().startsWith("[Error|Semantic] ./source.spice:1:20:\nMultiple declarations of the same variable: The variable 'a' was declared more than once");
+    // A variable of the body may not have the name of a parameter
+    CollectRun clash = CollectRun("p test(int a) {\n    int a = 1;\n}\n");
+    assert !clash.ok && clash.error().startsWith("[Error|Semantic] ./source.spice:2:5:\nMultiple declarations");
+    return true;
+}
+
+#[test]
+f<bool> testLoopBodiesMayNotRedeclareTheHead() {
+    CollectRun forLoop = CollectRun("p test() {\n    for int i = 0; i < 3; i++ {\n        int i = 2;\n    }\n}\n");
+    assert !forLoop.ok && forLoop.error().startsWith("[Error|Semantic] ./source.spice:3:9:\nMultiple declarations of the same variable");
+    CollectRun foreachLoop = CollectRun("p test(int[] values) {\n    foreach long value, int value : values {\n    }\n}\n");
+    assert !foreachLoop.ok && foreachLoop.error().startsWith("[Error|Semantic] ./source.spice:2:25:");
+    CollectRun foreachBody = CollectRun("p test(int[] values) {\n    foreach int index, int item : values {\n        int index = 1;\n    }\n}\n");
+    assert !foreachBody.ok && foreachBody.error().startsWith("[Error|Semantic] ./source.spice:3:9:");
+    // Only the body of the loop is checked: a block in the body is another scope, and a while loop has no head
+    CollectRun block = CollectRun("p test() {\n    for int i = 0; i < 3; i++ {\n        {\n            int i = 2;\n        }\n    }\n    while true {\n        int i = 1;\n    }\n}\n");
+    assert block.ok;
+    return true;
+}
+
+#[test]
+f<bool> testTheResultVariableIsImplicit() {
+    CollectRun local = CollectRun("f<int> main() {\n    int result = 5;\n}\n");
+    assert !local.ok && local.error().startsWith("[Error|Semantic] ./source.spice:2:5:\nDeclaration of the implicit result variable: 'result' is the implicit return variable of functions");
+    CollectRun param = CollectRun("f<int> test(int result) {\n    return 1;\n}\n");
+    assert !param.ok && param.error().startsWith("[Error|Semantic] ./source.spice:1:13:\nDeclaration of the implicit result variable");
+    // A procedure has no result variable, a nested scope may declare the name (it is checked in the scope of the function only), and so may a lambda procedure
+    CollectRun procedure = CollectRun("p test() {\n    int result = 5;\n}\n");
+    assert procedure.ok;
+    CollectRun nested = CollectRun("f<int> test() {\n    if true {\n        int result = 5;\n    }\n    return 1;\n}\n");
+    assert nested.ok;
+    CollectRun lambdaFunc = CollectRun("p test() {\n    f<int>(int) fn = f<int>(int result) {\n        return 1;\n    };\n}\n");
+    assert !lambdaFunc.ok && lambdaFunc.error().find("Declaration of the implicit result variable") != -1l;
+    CollectRun lambdaProc = CollectRun("p test() {\n    p(int) fn = p(int result) {\n    };\n}\n");
+    assert lambdaProc.ok;
+    return true;
+}
+
+#[test]
+f<bool> testMethodsHaveTheThisVariable() {
+    CollectRun twice = CollectRun("type S struct {\n    int x\n}\np S.run() {\n    int y = 1;\n    int y = 2;\n}\n");
+    assert !twice.ok && twice.error().startsWith("[Error|Semantic] ./source.spice:6:5:");
+    // The attributes and the checks of the method come before the walk: a method before its struct does not get to its body
+    CollectRun before = CollectRun("p S.run() {\n    int y = 1;\n    int y = 2;\n}\ntype S struct {}\n");
+    assert !before.ok && before.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nReferenced undefined struct");
+    return true;
+}
+
+#[test]
+f<bool> testBodiesAreWalkedBetweenTheTopLevelDefinitions() {
+    // The first error of the compilation is the first one in the order of the source: the body comes before the duplicate struct behind it
+    CollectRun bodyFirst = CollectRun("f<int> main() {\n    int a = 1;\n    int a = 2;\n}\ntype S struct {}\ntype S struct {}\n");
+    assert !bodyFirst.ok && bodyFirst.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations of the same variable");
+    CollectRun structFirst = CollectRun("type S struct {}\ntype S struct {}\nf<int> main() {\n    int a = 1;\n    int a = 2;\n}\n");
+    assert !structFirst.ok && structFirst.error().startsWith("[Error|Semantic] ./source.spice:2:1:\nDuplicate symbol");
+    // The second main function is not walked, and a function that fails its qualifier check neither
+    CollectRun mainTwice = CollectRun("f<int> main() {\n}\nf<int> main() {\n    int a = 1;\n    int a = 2;\n}\n");
+    assert !mainTwice.ok && mainTwice.error().startsWith("[Error|Semantic] ./source.spice:3:1:\nMultiple declarations of a function");
+    CollectRun qualifier = CollectRun("f<int> main() {\n    return 0;\n}\npublic compose f<int> test() {\n    int a = 1;\n    int a = 2;\n}\n");
+    assert !qualifier.ok && qualifier.error().find("Qualifier at illegal context") != -1l;
+    return true;
+}
+
+#[test]
+f<bool> testTheInitializerIsWalkedBeforeTheNameIsInserted() {
+    // A lambda in the initializer is visited first, so the variable is not there yet; a declaration that bails out does not walk its initializer
+    CollectRun lambda = CollectRun("p test() {\n    p() fn = p() {\n        int fn = 1;\n    };\n}\n");
+    assert lambda.ok;
+    CollectRun skipped = CollectRun("p test() {\n    int a = 1;\n    p(int, int) a = p(int x, int x) {};\n}\n");
+    assert !skipped.ok && skipped.error().startsWith("[Error|Semantic] ./source.spice:3:5:");
+    // The iterator of a foreach loop is not walked: a lambda there is never checked (legacy: the initializers of globals are no walk either, and a lambda cannot be one)
+    CollectRun iterator = CollectRun("p test() {\n    foreach int item : call(p() [[async]] {}) {\n    }\n}\n");
+    assert iterator.ok;
+    return true;
+}
+
+#[test]
+f<bool> testLambdaAttributesAreValidated() {
+    CollectRun unknown = CollectRun("f<int> main() {\n    p() routine = p() [[async]] {\n    };\n    routine();\n}\n");
+    assert !unknown.ok && unknown.error().startsWith("[Error|Semantic] ./source.spice:2:25:\nUnknown attribute: Unknown attribute 'async'");
+    // A known attribute that no lambda accepts is the wrong target, only `ignoreUnusedReturnValue` fits
+    CollectRun target = CollectRun("f<int> main() {\n    p() routine = p() [[core.compiler.cold]] {\n    };\n}\n");
+    assert !target.ok && target.error().find("Attribute 'core.compiler.cold' cannot be used on this target") != -1l;
+    CollectRun fine = CollectRun("f<int> main() {\n    f<int>() fn = f<int>() [[ignoreUnusedReturnValue]] {\n        return 1;\n    };\n}\n");
+    assert fine.ok;
+    return true;
+}
+
+#[test]
+f<bool> testShadowedVariablesGiveAWarning() {
+    CollectRun shadow = CollectRun("f<int> main() {\n    int a = 1;\n    if true {\n        int a = 2;\n    }\n    return a;\n}\n");
+    assert shadow.ok;
+    Vector<Diagnostic> warnings = shadow.engine.collectWarnings(shadow.sourceManager, shadow.file);
+    assert warnings.getSize() == 1ul && warnings.get(0ul).span.isValid();
+    // A field of the struct of a method counts as well, a parameter does not
+    CollectRun field = CollectRun("type S struct {\n    int x\n}\np S.run(int x) {\n    int y = 1;\n}\np S.walk() {\n    int x = 1;\n}\n");
+    assert field.ok;
+    Vector<Diagnostic> fieldWarnings = field.engine.collectWarnings(field.sourceManager, field.file);
+    assert fieldWarnings.getSize() == 1ul && fieldWarnings.get(0ul).span.isValid();
+    CollectRun none = CollectRun("f<int> main() {\n    int a = 1;\n    {\n        int b = 2;\n    }\n    {\n        int b = 3;\n    }\n    return a;\n}\n");
+    assert none.ok && none.engine.collectWarnings(none.sourceManager, none.file).isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testEveryKindOfScopeIsItsOwn() {
+    // Siblings and nested scopes of every statement kind may reuse a name, only the same scope may not
+    CollectRun scopes = CollectRun("f<int> main() {\n    int a = 1;\n    while a < 3 {\n        int b = 1;\n        a++;\n    }\n    do {\n        int b = 2;\n        a++;\n    } while a < 5;\n    if a == 1 {\n        int c = 1;\n    } else if a == 2 {\n        int c = 2;\n    } else {\n        int c = 3;\n    }\n    unsafe {\n        int d = 1;\n    }\n    return a;\n}\n");
+    assert scopes.ok;
+    assert scopes.engine.collectWarnings(scopes.sourceManager, scopes.file).isEmpty();
+    CollectRun inWhile = CollectRun("p test() {\n    while true {\n        int b = 1;\n        int b = 2;\n    }\n}\n");
+    assert !inWhile.ok && inWhile.error().startsWith("[Error|Semantic] ./source.spice:4:9:");
+    CollectRun inElse = CollectRun("p test(bool c) {\n    if c {\n    } else {\n        int b = 1;\n        int b = 2;\n    }\n}\n");
+    assert !inElse.ok && inElse.error().startsWith("[Error|Semantic] ./source.spice:5:9:");
+    return true;
+}
+
+#[test]
+f<bool> testTheMainFunctionCountsEvenIfItsBodyFails() {
+    CollectRun run = CollectRun("f<int> main() {\n    int a = 1;\n    int a = 2;\n}\n", true);
+    assert !run.ok && run.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations");
+    return true;
+}
+
+#[test]
+f<bool> testFieldsAndEnumItemsShadowNamesOfTheModule() {
+    CollectRun fields = CollectRun("import \"std/os/env\" as env;\nconst int LIMIT = 1;\ntype Line struct {\n    int env\n}\ntype Kind enum {\n    LIMIT,\n    OTHER\n}\n");
+    assert fields.ok;
+    assert fields.engine.collectWarnings(fields.sourceManager, fields.file).getSize() == 2ul;
     return true;
 }

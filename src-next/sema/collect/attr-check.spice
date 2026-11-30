@@ -1,0 +1,64 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/base/strings";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/sema/collect/attributes";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr";
+import "@/syntax/ast/nodes-misc";
+
+// The validation of an attribute list, shared by the declaration collector (the attributes of the declarations) and the body walker (the attributes of the
+// lambdas).
+
+/**
+ * Check the attributes of one `ATTR_LST`: the name has to exist, the target has to accept it, and an attribute that is no bool has a value. Each attribute
+ * has at most one error, and the first error of the compilation is the one that counts
+ *
+ * @param store The syntax of the module
+ * @param interner Interner of the symbols
+ * @param sink Receives the errors
+ * @param file The file of the module, for the diagnostics
+ * @param attrLst The list, or no node
+ * @param target The kind of the node that has the attributes, one of the `AttrTarget` values
+ * @return Whether an error was reported
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:924-946 (visitAttr)
+public f<bool> checkAttrLst(const AstStore& store, Interner& interner, IDiagnosticSink& sink, FileId file, NodeId attrLst, AttrTarget target) {
+    bool reported = false;
+    if !isNodeId(attrLst) {
+        return reported;
+    }
+    const AttrLstNode& list = store.getAttrLst(attrLst);
+    for unsigned int i = 0u; i < list.attributes.count; i++ {
+        const NodeId attrId = store.getChild(list.attributes, i);
+        const AttrNode& attr = store.getAttr(attrId);
+        const String key = String(interner.get(attr.key));
+        const Span span = getHeader(store, attrId).span;
+        AttrConfig config;
+        SemanticErrorType code;
+        String message;
+        if !getAttrConfig(key, config) {
+            code = SemanticErrorType::UNKNOWN_ATTR;
+            message = String("Unknown attribute '") + key + "'";
+        } else if (getTargetMask(target) & config.targets) == 0u {
+            code = SemanticErrorType::INVALID_ATTR_TARGET;
+            message = String("Attribute '") + key + "' cannot be used on this target";
+        } else if !isNodeId(attr.constant) && config.attrType != AttrType::BOOL {
+            code = SemanticErrorType::MISSING_ATTR_VALUE;
+            message = String("Attribute '") + key + "' requires a value";
+        } else {
+            continue;
+        }
+        reported = true;
+        sink.report(file, makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message));
+    }
+    return reported;
+}
