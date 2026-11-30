@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
@@ -48,7 +49,7 @@ public type EnumItemValues struct {
 public p EnumItemValues.ctor() {}
 
 public type ResolvedTables struct {
-    IdMap<AstNode, QualType> nodeTypes // The type of every resolved `DATA_TYPE`, `BASE_DATA_TYPE`, `CUSTOM_DATA_TYPE` and `FUNCTION_DATA_TYPE` node
+    UnorderedMap<unsigned long, QualType> nodeTypes // The type of every resolved `DATA_TYPE`, `BASE_DATA_TYPE`, `CUSTOM_DATA_TYPE` and `FUNCTION_DATA_TYPE` node, keyed by module and node: a node id is an index into the syntax of one module
     IdMap<DeclTag, QualType> declTypes // The aliased type of an alias, the type of a global variable
     IdMap<DeclTag, EnumItemValues> enumValues
     Vector<GenericTypeEntry> genericTypes
@@ -56,22 +57,29 @@ public type ResolvedTables struct {
 
 public p ResolvedTables.ctor() {}
 
-/**
- * Record the type of a node of a data type. Legacy: `setEvaluatedSymbolType`
- */
-public p ResolvedTables.setNodeType(NodeId node, const QualType& qualType) {
-    this.nodeTypes.upsert(node, qualType);
+// The key of a node: the ids of two modules overlap, so the module is part of it
+f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
+    return (cast<unsigned long>(module.index) << 32ul) | cast<unsigned long>(node.index);
 }
 
-public f<bool> ResolvedTables.hasNodeType(NodeId node) {
-    return this.nodeTypes.contains(node);
+/**
+ * Record the type of a node of a data type. Legacy: `setEvaluatedSymbolType`
+ *
+ * @param module The module whose syntax has the node
+ */
+public p ResolvedTables.setNodeType(ModuleId module, NodeId node, const QualType& qualType) {
+    this.nodeTypes.upsert(getNodeKey(module, node), qualType);
+}
+
+public f<bool> ResolvedTables.hasNodeType(ModuleId module, NodeId node) {
+    return this.nodeTypes.contains(getNodeKey(module, node));
 }
 
 /**
  * @return The type of the node. It was resolved before
  */
-public f<QualType> ResolvedTables.getNodeType(NodeId node) {
-    return this.nodeTypes.get(node);
+public f<QualType> ResolvedTables.getNodeType(ModuleId module, NodeId node) {
+    return this.nodeTypes.get(getNodeKey(module, node));
 }
 
 public p ResolvedTables.setDeclType(DeclId decl, const QualType& qualType) {

@@ -18,6 +18,10 @@ public f<unsigned int> decodeIntText(const String& literalText, bool isNegative)
     String digits = literalText;
     if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
         digits = digits.getSubstring(1ul);
+        // The sign and the number are two tokens, so there may be spaces between them
+        while digits.getLength() > 0ul && (digits[0] == ' ' || digits[0] == '\t' || digits[0] == '\n' || digits[0] == '\r') {
+            digits = digits.getSubstring(1ul);
+        }
     }
     while digits.getLength() > 0ul && (digits[digits.getLength() - 1ul] == 's' || digits[digits.getLength() - 1ul] == 'l') {
         digits = digits.getSubstring(0ul, cast<long>(digits.getLength() - 1ul));

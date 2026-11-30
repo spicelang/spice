@@ -49,6 +49,7 @@ type ResolveRun struct {
     ModuleId module
     FakeFileSystem fs
     bool ok
+    bool fatal // An error that ended the compilation at once, read before the soft errors are flushed
 }
 
 p ResolveRun.ctor(const string text) {
@@ -76,6 +77,7 @@ p ResolveRun.ctor(const String& text) {
     assert this.ok;
     DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
     this.ok = preparer.prepare(this.root);
+    this.fatal = preparer.isFatal();
     this.engine.flushSoftErrors(this.sourceManager);
 }
 
@@ -95,6 +97,18 @@ f<bool> ResolveRun.hasError(const string location, const string text) {
         printf("Expected '%s' at %s, got:\n%s\n", text, location, message.getRaw());
     }
     return matches;
+}
+
+// The number of errors in the rendered text of the stop
+f<unsigned long> ResolveRun.countErrors() {
+    const String message = this.error();
+    unsigned long count = 0ul;
+    long position = message.find("[Error|Semantic]");
+    while position >= 0l {
+        count++;
+        position = message.find("[Error|Semantic]", cast<unsigned long>(position) + 1ul);
+    }
+    return count;
 }
 
 f<DeclId> ResolveRun.declOf(const string name) {
@@ -214,7 +228,7 @@ f<bool> testModifiersAndQualifiers() {
     assert ResolveRun("int&& G;\n").hasError("./source.spice:1:1:", "RValue references are only allowed as parameter types");
     // A pointer to a reference ends the compilation at once
     ResolveRun refPtr = ResolveRun("int&* G;\n");
-    assert refPtr.engine.mustStop() && refPtr.error().contains("Pointers to references are not allowed. Use pointer instead");
+    assert refPtr.fatal && refPtr.error().contains("Pointers to references are not allowed. Use pointer instead");
     assert ResolveRun("signed string* G;\n").hasError("./source.spice:1:1:", "Cannot use this qualifier on type string");
     assert ResolveRun("heap int G;\n").hasError("./source.spice:1:1:", "The heap qualifier can only be applied to symbols of pointer type, you provided int");
     assert ResolveRun("compose int G;\n").hasError("./source.spice:1:1:", "Cannot use this qualifier on a global variable definition");
@@ -248,10 +262,10 @@ f<bool> testFailedAliasIsReportedOnce() {
     // The alias reports its unknown type, a use of it adds nothing, before or behind the definition
     ResolveRun behind = ResolveRun("type Bad alias Unknown;\npublic Bad* G;\n");
     assert behind.hasError("./source.spice:1:16:", "Unknown datatype 'Unknown'");
-    assert !behind.error().contains("Used type before declared");
+    assert behind.countErrors() == 1ul && !behind.error().contains("Used type before declared");
     ResolveRun before = ResolveRun("public Bad* G;\ntype Bad alias Unknown;\n");
     assert before.hasError("./source.spice:2:16:", "Unknown datatype 'Unknown'");
-    assert !before.error().contains("Used type before declared");
+    assert before.countErrors() == 1ul && !before.error().contains("Used type before declared");
     return true;
 }
 
@@ -271,5 +285,17 @@ f<bool> testArraySizeOfAnInferredConstant() {
     assert run.ok && run.kindOfDecl("G") == TypeKind::PTR;
     // A name that is no variable has no const type
     assert ResolveRun("type S struct {\n    int a\n}\nint[S]* G;\n").hasError("./source.spice:4:1:", "The size of the array must be known at compile time");
+    return true;
+}
+
+#[test]
+f<bool> testConstnessOfTheArraySizeComesFromTheType() {
+    // The const is in the alias, not on the declaration. A negative size with a space reads the number
+    ResolveRun aliased = ResolveRun("type Count alias const int;\nCount SIZE = 3;\nint[SIZE]* G;\n");
+    assert aliased.ok;
+    ResolveRun spaced = ResolveRun("const int SIZE = - 3;\nint[SIZE]* G;\n");
+    assert spaced.ok;
+    // An external function is no type, and its type is reported
+    assert ResolveRun("ext f<int> Read();\npublic Read* G;\n").hasError("./source.spice:2:8:", "Expected type, but got");
     return true;
 }

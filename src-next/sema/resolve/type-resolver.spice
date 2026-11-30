@@ -223,7 +223,7 @@ public f<QualType> TypeResolver.resolveDataType(NodeId dataType) {
             return qualType;
         }
     }
-    this.sema.resolved.setNodeType(dataType, qualType);
+    this.sema.resolved.setNodeType(this.module, dataType, qualType);
     return qualType;
 }
 
@@ -245,7 +245,7 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
     // The global is prepared in the order of the source: a global behind the use has no type yet, which legacy reads as a type that is not const
     // Another kind of name has no type of a variable, which legacy reads as a type that is not const
     const bool prepared = entry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(entry.decl);
-    if !prepared || !this.sema.decls.getGlobal(entry.decl).isConst {
+    if !prepared || !this.sema.resolved.getDeclType(entry.decl).quals.isConst() {
         this.softError(SemanticErrorType::EXPECTED_CONST_VARIABLE, span, String("The size of the array must be known at compile time"));
         return false;
     }
@@ -323,7 +323,7 @@ public f<QualType> TypeResolver.resolveBaseDataType(NodeId baseDataType) {
             }
         }
     }
-    this.sema.resolved.setNodeType(baseDataType, qualType);
+    this.sema.resolved.setNodeType(this.module, baseDataType, qualType);
     return qualType;
 }
 
@@ -358,7 +358,7 @@ public f<QualType> TypeResolver.resolveFunctionDataType(NodeId functionDataType)
     const TypeKind kind = node.isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
     const TypeId id = this.sema.types.getFunction(kind, signature, false);
     const QualType functionType = QualType(id, getDefaultQualifiers(kind));
-    this.sema.resolved.setNodeType(functionDataType, functionType);
+    this.sema.resolved.setNodeType(this.module, functionDataType, functionType);
     return functionType;
 }
 
@@ -385,7 +385,7 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
     if genericIndex < this.sema.resolved.genericTypes.getSize() {
         assert node.nameFragments.size() == 1u;
         const QualType generic = QualType(this.sema.types.getNamed(TypeKind::GENERIC, firstFragment), getDefaultQualifiers(TypeKind::GENERIC));
-        this.sema.resolved.setNodeType(customDataType, generic);
+        this.sema.resolved.setNodeType(this.module, customDataType, generic);
         return generic;
     }
 
@@ -416,7 +416,7 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
 
 // legacy: typechecker/type-checker.spice:2757-2760
 f<QualType> TypeResolver.reportNotAType(const NameEntry& entry, const Span& span) {
-    if entry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(entry.decl) {
+    if (entry.kind == DeclKind::GLOBAL_VAR || entry.kind == DeclKind::EXT) && this.sema.resolved.hasDeclType(entry.decl) {
         return this.softError(SemanticErrorType::EXPECTED_TYPE, span,
             "Expected type, but got " + this.printer.getName(this.sema.resolved.getDeclType(entry.decl)));
     }
@@ -486,7 +486,7 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
 
     const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);
     const QualType aggregateType = QualType(id, getDefaultQualifiers(kind));
-    this.sema.resolved.setNodeType(customDataType, aggregateType);
+    this.sema.resolved.setNodeType(this.module, customDataType, aggregateType);
     return aggregateType;
 }
 
@@ -496,11 +496,15 @@ f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomData
     if !this.getAliasedType(entry.decl, aliased) {
         return this.softError(SemanticErrorType::EXPECTED_TYPE, this.getSpan(customDataType), String("Used type before declared"));
     }
+    // A failed alias was reported where it is defined. Its use reports nothing and records no type
+    if is(this.sema.types, aliased, TypeKind::INVALID) {
+        return this.getUnresolved();
+    }
     // The alias provides all template types itself, so the type usage may not specify any
     if isNodeId(node.templateTypeLst) {
         return this.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, this.getSpan(node.templateTypeLst), this.getAliasWithTemplateListMessage(aliased));
     }
-    this.sema.resolved.setNodeType(customDataType, aliased);
+    this.sema.resolved.setNodeType(this.module, customDataType, aliased);
     return aliased;
 }
 
