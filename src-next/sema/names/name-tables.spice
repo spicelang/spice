@@ -1,0 +1,226 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/id-vec";
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-module-manager";
+import "@/sema/model/decl-id";
+import "@/sema/names/import-table";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+
+// The names of all modules of a compilation: per module the scope, the member tables and the registry, and the table of the imports. The collector
+// (WP 4.3) fills the scopes and registers the own names. The merge builds the registries of the importers from them, in the order of legacy.
+
+/**
+ * The names of one module
+ */
+public type ModuleNames struct {
+    public ModuleScope scope
+    public NameRegistry registry
+    public bool merged // `registriesMerged` of legacy
+}
+
+public p ModuleNames.ctor() {
+    this.merged = false;
+}
+
+public type NameTables struct {
+    public IdVec<ModuleNames> modules // Indexed by the id of the module
+    public ImportTable imports
+}
+
+public p NameTables.ctor() {}
+
+/**
+ * Make sure that the tables have a slot for the module. Ids are dense, so every module up to this one gets one
+ *
+ * @param module A module of the graph
+ * @return The names of the module
+ */
+public f<ModuleNames&> NameTables.get(ModuleId module) {
+    assert isModuleId(module);
+    while this.modules.size() <= cast<unsigned long>(module.index) {
+        this.modules.push(ModuleNames());
+    }
+    return this.modules.get(Id<ModuleNames>(module.index));
+}
+
+/**
+ * Register a name of the module itself. An own name replaces an existing one silently (`keepNewOnCollision`), which can only happen for the overloads
+ * of a function: they share one entry, and the collector registers it once
+ *
+ * @param module The module that declares the name
+ * @param name The name. A method is `Struct.method`, an enum item `Enum::item`
+ * @param decl The declaration
+ * @param kind Kind of the declaration
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:216, 365, 406, 448, 481, 519, 539, 570, 790 and typechecker/type-checker.spice:7300 (addNameRegistryEntry
+// with keepNewOnCollision=true). Functions, procedures and methods are in the registry (not in the module scope), under `name` and `Struct.method`
+public p NameTables.addOwnName(ModuleId module, Symbol name, DeclId decl, DeclKind kind) {
+    this.get(module).registry.add(name, NameEntry(decl, kind, module), true);
+}
+
+/**
+ * @param module Module whose registry is asked
+ * @param name The name
+ * @param decl A declaration
+ * @return Whether the name resolves to the declaration already. The collector uses it to register the overloads of a function once
+ */
+// legacy: source-file.spice:1031-1034 (hasNameRegistryTarget), without the used mark that legacy sets as a side effect
+public f<bool> NameTables.hasNameTarget(ModuleId module, Symbol name, DeclId decl) {
+    NameEntry entry;
+    return this.peek(module, name, entry) && entry.decl == decl;
+}
+
+/**
+ * Add a name after the merge, like the type checker does for the struct names that it meets (type-checker.spice:395, 444)
+ *
+ * @param module Module whose registry gets the name
+ * @param name The name
+ * @param entry Entry of the name
+ * @param keepNewOnCollision Whether the new entry wins over an existing one
+ */
+// legacy: source-file.spice:1062-1085
+public p NameTables.addLateName(ModuleId module, Symbol name, const NameEntry& entry, bool keepNewOnCollision = false) {
+    this.get(module).registry.add(name, entry, keepNewOnCollision);
+}
+
+/**
+ * Look a name up in the registry of a module. Like legacy, a lookup marks the import that the entry came through as used. Use `peek` for a test that
+ * must not
+ *
+ * @param module Module to look in
+ * @param name The name, bare or qualified (`import::name`)
+ * @param out Receives the entry
+ * @return Whether the registry has the name
+ */
+// legacy: source-file.spice:1087-1101 (getNameRegistryEntry)
+public f<bool> NameTables.lookup(ModuleId module, Symbol name, NameEntry& out) {
+    if !this.get(module).registry.peek(name, out) {
+        return false;
+    }
+    if isImportId(out.importId) {
+        this.imports.get(out.importId).used = true;
+    }
+    return true;
+}
+
+/**
+ * Like `lookup`, but without marking the import as used
+ */
+public f<bool> NameTables.peek(ModuleId module, Symbol name, NameEntry& out) {
+    return this.get(module).registry.peek(name, out);
+}
+
+/**
+ * @return Whether imports exposed the name more than once and left an ambiguity record. A caller asks it after a lookup that found nothing.
+ * The record can stay set after a third exposer resolves the name, as in the legacy compiler (issue #1939, see the deviations log)
+ */
+public f<bool> NameTables.isAmbiguous(ModuleId module, Symbol name) {
+    return this.get(module).registry.isAmbiguous(name);
+}
+
+/**
+ * Merge the registry of an imported module into the one of the importer. The names of the imported module itself, not the ones that it imported, are
+ * registered as `importName::name` (if that is free) and as `name` (unless the importer declares a name like that). What happens if two imports expose
+ * the same bare name is decided by `NameRegistry.add`. The flag `alwaysKeepOnNameCollision` is the one of the **imported** module.
+ *
+ * @param interner Interner of the symbols
+ * @param graph Module graph
+ * @param importer Module that imports
+ * @param imported Imported module
+ * @param importName Name of the import in the importer. A runtime module has one that starts with `__` and no import record
+ */
+// legacy: source-file.spice:1648-1678 (mergeNameRegistries)
+public p NameTables.merge(Interner& interner, ModuleGraph& graph, ModuleId importer, ModuleId imported, Symbol importName) {
+    const ImportId importId = this.imports.find(importer, importName);
+    // Only a runtime module has no import record, and its import name starts with `__`
+    const String importNameText = String(interner.get(importName));
+    assert isImportId(importId) || importNameText.getLength() >= 2ul && importNameText[0] == '_' && importNameText[1] == '_';
+    const bool keepNewOnCollision = graph.get(imported).alwaysKeepSymbolsOnNameCollision;
+
+    // Make sure that both modules have their slot before references into the table are held
+    this.get(importer);
+    this.get(imported);
+    NameRegistry& importedRegistry = this.modules.get(Id<ModuleNames>(imported.index)).registry;
+    NameRegistry& registry = this.modules.get(Id<ModuleNames>(importer.index)).registry;
+    for unsigned long i = 0ul; i < importedRegistry.slots.getSize(); i++ {
+        const NameSlot slot = importedRegistry.slots.get(i);
+        // Skip the names that the imported module has from its own imports: nothing is exported transitively
+        if slot.entry.owner != imported {
+            continue;
+        }
+        NameEntry entry = slot.entry;
+        entry.importId = importId;
+
+        // The qualified name: the first one wins
+        const String qualified = importNameText + SCOPE_ACCESS_TOKEN + interner.get(slot.name);
+        const Symbol qualifiedSymbol = interner.intern(qualified);
+        NameEntry existing;
+        if !registry.peek(qualifiedSymbol, existing) {
+            registry.add(qualifiedSymbol, entry, false);
+        }
+
+        // The bare name: the names of the importer itself win
+        if registry.peek(slot.name, existing) && existing.owner == importer {
+            continue;
+        }
+        registry.add(slot.name, entry, keepNewOnCollision);
+    }
+}
+
+/**
+ * Merge the registries of the dependencies of a module into its registry, then do the same for the dependencies. The registries of a module are merged
+ * once. A cycle of imports is cut where it comes back to a module that is being merged, so the registry of the module that closes the cycle is merged
+ * only partially when it is read
+ *
+ * @param interner Interner of the symbols
+ * @param graph Module graph
+ * @param module Module to start at
+ */
+// legacy: source-file.spice:1687-1706 (mergeNameRegistriesRecursive). The order of the steps is the one of `getRegistryMergeOrder`
+public p NameTables.mergeRecursive(Interner& interner, ModuleGraph& graph, ModuleId module) {
+    if this.get(module).merged {
+        return;
+    }
+    this.get(module).merged = true;
+    const Vector<ModuleDependency> dependencies = graph.getDependencies(module);
+    foreach const ModuleDependency& dependency : dependencies {
+        this.merge(interner, graph, module, dependency.module, interner.intern(dependency.name));
+    }
+    foreach const ModuleDependency& dependency : dependencies {
+        this.mergeRecursive(interner, graph, dependency.module);
+    }
+}
+
+/**
+ * The part of the hooks of the runtime module manager that is about names. A runtime module has an import name that the importer does not declare, so
+ * its registry is merged without an import record
+ */
+// legacy: global/runtime-module-manager.spice:96-115, 184-187
+public type NameMergeHooks struct : IRuntimeModuleHooks {
+    NameTables* tables
+    Interner* interner
+    ModuleGraph* graph
+}
+
+public p NameMergeHooks.ctor(NameTables* tables, Interner* interner, ModuleGraph* graph) {
+    this.tables = tables;
+    this.interner = interner;
+    this.graph = graph;
+}
+
+public p NameMergeHooks.afterLoad(ModuleId module) {
+    this.tables.mergeRecursive(*this.interner, *this.graph, module);
+}
+
+public p NameMergeHooks.afterRequest(ModuleId parent, ModuleId runtimeModule, const String& importName) {
+    this.tables.merge(*this.interner, *this.graph, parent, runtimeModule, this.interner.intern(importName));
+}

@@ -1,0 +1,96 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/id-vec";
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+
+// The imports of the modules as sema sees them. Legacy keeps an import as a symbol in the global scope of the importer, under the import name, and the
+// name registry entries that come through the import point to that symbol. It carries the `used` mark (for the warning of an unused import) and the
+// import node that the message of an ambiguity names. Here an import is a record with an id.
+
+/**
+ * One import of a module
+ */
+// legacy: importcollector/import-collector.spice:154 (the symbol of the import), ast/ast-nodes.spice (ASTImportDefNode: importName, importPath)
+public type ImportRecord struct {
+    public ModuleId importer
+    public Symbol name // The import name: the alias, or the name that the compiler derives from the path
+    public String path // The path as written in the import, for the diagnostics
+    public bool used // A name was resolved through the import. The warning for an unused import reads it
+}
+
+public p ImportRecord.ctor() {
+    this.importer = noModuleId();
+    this.name = noSymbol();
+    this.used = false;
+}
+
+public p ImportRecord.ctor(ModuleId importer, Symbol name, const String& path) {
+    this.importer = importer;
+    this.name = name;
+    this.path = path;
+    this.used = false;
+}
+
+public type ImportId alias Id<ImportRecord>;
+
+/**
+ * @return The id that stands for no import: the entries of a module itself and the ones of the runtime modules have it
+ */
+public inline f<ImportId> noImportId() {
+    return Id<ImportRecord>(UINT_MAX_VALUE);
+}
+
+public inline f<bool> isImportId(ImportId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+/**
+ * The records of all imports of the compilation, in the order in which the loader found them
+ */
+public type ImportTable struct {
+    IdVec<ImportRecord> records
+}
+
+public p ImportTable.ctor() {}
+
+/**
+ * Register an import. The caller (the collector, WP 4.3) has checked that the import name is free in the module scope
+ *
+ * @param importer Module that imports
+ * @param name Import name
+ * @param path Path of the import, as written
+ * @return Id of the import
+ */
+public f<ImportId> ImportTable.add(ModuleId importer, Symbol name, const String& path) {
+    return this.records.push(ImportRecord(importer, name, path));
+}
+
+public const f<ImportRecord&> ImportTable.get(ImportId id) {
+    return this.records.get(id);
+}
+
+/**
+ * @param importer Module that imports
+ * @param name Import name
+ * @return The import of the module under this name, or `noImportId()`
+ */
+public f<ImportId> ImportTable.find(ModuleId importer, Symbol name) {
+    for unsigned int i = 0u; i < this.records.size(); i++ {
+        const ImportRecord& record = this.records.get(Id<ImportRecord>(i));
+        if record.importer == importer && record.name == name {
+            return Id<ImportRecord>(i);
+        }
+    }
+    return noImportId();
+}
+
+public const f<unsigned long> ImportTable.size() {
+    return this.records.size();
+}
