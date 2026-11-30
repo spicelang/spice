@@ -1,0 +1,59 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+
+// The ids of the declarations (plan section 4.4). A declaration is immutable after collection, and everything else refers to it by its `DeclId`. The
+// declaration tables themselves come with the next part of WP 4.2: the layer of the names needs only the ids and the kinds.
+
+// The tag of the ids: an `Id<DeclTag>` is not accepted where another id is expected
+public type DeclTag struct {}
+
+public type DeclId alias Id<DeclTag>;
+
+public inline f<DeclId> makeDeclId(unsigned int index) {
+    return Id<DeclTag>(index);
+}
+
+/**
+ * @return The id that stands for no declaration, e.g. the declaration of an import
+ */
+public inline f<DeclId> noDeclId() {
+    return Id<DeclTag>(UINT_MAX_VALUE);
+}
+
+public inline f<bool> isDeclId(DeclId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+/**
+ * What a name stands for. The kinds of the symbol table entries of legacy that a lookup by name can find
+ */
+// legacy: ast/ast-nodes.spice (the definition nodes), symboltablebuilder/symbol-table-entry.spice:176-186 (isTypeDefinition)
+public type DeclKind enum {
+    FUNCTION,
+    PROCEDURE,
+    STRUCT,
+    INTERFACE,
+    UNION,
+    ENUM,
+    ENUM_ITEM,
+    ALIAS,
+    GLOBAL_VAR,
+    EXT,
+    GENERIC_PARAM,
+    IMPORT
+}
+
+/**
+ * @param kind Kind of a declaration
+ * @return Whether the declaration defines a type: a struct, an interface, a union, an enum, a generic parameter or an alias
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice:176-186
+public f<bool> isTypeDefinition(DeclKind kind) {
+    return kind == DeclKind::STRUCT || kind == DeclKind::INTERFACE || kind == DeclKind::UNION || kind == DeclKind::ENUM ||
+        kind == DeclKind::GENERIC_PARAM || kind == DeclKind::ALIAS;
+}

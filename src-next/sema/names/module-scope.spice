@@ -1,0 +1,206 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/decl-id";
+
+// The module scope and the member tables. Legacy keeps the top-level names of a file in the symbol table of its global scope, and the members of a
+// struct, an interface, a union or an enum in the symbol table of the scope of the declaration. Here they are flat tables of symbols.
+//
+// A function or a procedure is not in the module scope. Legacy inserts it under `name:codeLoc` (symbol-table-builder.spice:59-61), so it never
+// collides with another name. The overloads of a function are found through the candidate index (plan 5.8), and the methods through the owner.
+
+/**
+ * One top-level name of a module
+ */
+public type ScopeEntry struct {
+    public Symbol name
+    public DeclId decl // `noDeclId()` for an import
+    public DeclKind kind
+}
+
+public p ScopeEntry.ctor() {
+    this.name = noSymbol();
+    this.decl = noDeclId();
+    this.kind = DeclKind::IMPORT;
+}
+
+public p ScopeEntry.ctor(Symbol name, DeclId decl, DeclKind kind) {
+    this.name = name;
+    this.decl = decl;
+    this.kind = kind;
+}
+
+/**
+ * The top-level names of one module, in a table sorted by the symbol. Imports are in it too, under the import name, and share the namespace with the
+ * declarations (a struct named like an import is a duplicate symbol)
+ */
+// legacy: symboltablebuilder/scope.spice (the global scope), symbol-table.spice:83-113 (insert), 181-233 (lookup, lookupStrict)
+public type ModuleScope struct {
+    Vector<ScopeEntry> entries
+}
+
+public p ModuleScope.ctor() {}
+
+// Position of the first entry whose symbol is not smaller than the given one
+f<unsigned long> lowerBound(const Vector<ScopeEntry>& entries, Symbol name) {
+    unsigned long low = 0ul;
+    unsigned long high = entries.getSize();
+    while low < high {
+        const unsigned long mid = low + (high - low) / 2ul;
+        if entries.get(mid).name.index < name.index {
+            low = mid + 1ul;
+        } else {
+            high = mid;
+        }
+    }
+    return low;
+}
+
+/**
+ * Look a name up in this module only. A local scope is not part of the module scope
+ *
+ * @param name Name to look up
+ * @param out Receives the entry
+ * @return Whether the module has the name
+ */
+// legacy: symboltablebuilder/symbol-table.spice:218-233 (lookupStrict). The empty name gives no entry there: the symbol of an empty name is never inserted
+public f<bool> ModuleScope.lookupStrict(Symbol name, ScopeEntry& out) {
+    const unsigned long pos = lowerBound(this.entries, name);
+    if pos < this.entries.getSize() && this.entries.get(pos).name == name {
+        out = this.entries.get(pos);
+        return true;
+    }
+    return false;
+}
+
+public f<bool> ModuleScope.contains(Symbol name) {
+    ScopeEntry ignored;
+    return this.lookupStrict(name, ignored);
+}
+
+/**
+ * Insert a name. The collector checks for a duplicate beforehand and reports it: legacy asserts here (symbol-table.spice:97)
+ *
+ * @param entry Entry to insert
+ * @return False if the name exists, nothing is inserted then
+ */
+public f<bool> ModuleScope.insert(const ScopeEntry& entry) {
+    const unsigned long pos = lowerBound(this.entries, entry.name);
+    if pos < this.entries.getSize() && this.entries.get(pos).name == entry.name {
+        return false;
+    }
+    this.entries.insertAt(pos, entry);
+    return true;
+}
+
+public const f<unsigned long> ModuleScope.size() {
+    return this.entries.getSize();
+}
+
+/**
+ * @param index Position in the order of the symbols
+ * @return The entry at the position. The order is the one of the interning, not the source order
+ */
+public const f<ScopeEntry&> ModuleScope.at(unsigned long index) {
+    return this.entries.get(index);
+}
+
+/**
+ * One member of a struct, a union or an enum: a field or an enum item
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice:28-42 (orderIndex, isImplicitField)
+public type MemberEntry struct {
+    public Symbol name
+    public unsigned long orderIndex // The position among the members, in the order of the declaration. Implicit fields come first
+    public bool isImplicit // The implicit field `this.<Interface>` of a struct that implements the interface
+}
+
+public p MemberEntry.ctor() {
+    this.name = noSymbol();
+    this.orderIndex = 0ul;
+    this.isImplicit = false;
+}
+
+public p MemberEntry.ctor(Symbol name, unsigned long orderIndex, bool isImplicit) {
+    this.name = name;
+    this.orderIndex = orderIndex;
+    this.isImplicit = isImplicit;
+}
+
+/**
+ * The members of one struct, union or enum declaration. The members are in the order of the declaration (`byOrder`) and found by name (`byName`)
+ */
+// legacy: symboltablebuilder/symbol-table.spice:63-74 (getFieldCount), 83-113 (insert), 242-250 (lookupStrictByIndex), scope.spice:312-315 (lookupField)
+public type MemberTable struct {
+    Vector<MemberEntry> byOrder
+    Vector<unsigned long> byName // The positions in byOrder, sorted by the symbol of the member
+}
+
+public p MemberTable.ctor() {}
+
+// Position in `byName` of the first member whose symbol is not smaller than the given one
+f<unsigned long> MemberTable.findPosition(Symbol name) {
+    unsigned long low = 0ul;
+    unsigned long high = this.byName.getSize();
+    while low < high {
+        const unsigned long mid = low + (high - low) / 2ul;
+        if this.byOrder.get(this.byName.get(mid)).name.index < name.index {
+            low = mid + 1ul;
+        } else {
+            high = mid;
+        }
+    }
+    return low;
+}
+
+/**
+ * Insert a member after the existing ones. The order index is the number of members before it, like legacy counts the named symbols
+ *
+ * @param name Name of the member
+ * @param isImplicit Whether it is an implicit field
+ * @return False if the member exists (the field or enum item was declared twice, the collector reports it), nothing is inserted then
+ */
+public f<bool> MemberTable.insert(Symbol name, bool isImplicit = false) {
+    const unsigned long pos = this.findPosition(name);
+    if pos < this.byName.getSize() && this.byOrder.get(this.byName.get(pos)).name == name {
+        return false;
+    }
+    const unsigned long orderIndex = this.byOrder.getSize();
+    this.byOrder.pushBack(MemberEntry(name, orderIndex, isImplicit));
+    this.byName.insertAt(pos, orderIndex);
+    return true;
+}
+
+public f<bool> MemberTable.lookupStrict(Symbol name, MemberEntry& out) {
+    const unsigned long pos = this.findPosition(name);
+    if pos < this.byName.getSize() && this.byOrder.get(this.byName.get(pos)).name == name {
+        out = this.byOrder.get(this.byName.get(pos));
+        return true;
+    }
+    return false;
+}
+
+/**
+ * @param orderIndex Position in the order of the declaration
+ * @param out Receives the member
+ * @return Whether the table has so many members
+ */
+public f<bool> MemberTable.lookupByIndex(unsigned long orderIndex, MemberEntry& out) {
+    if orderIndex >= this.byOrder.getSize() {
+        return false;
+    }
+    out = this.byOrder.get(orderIndex);
+    return true;
+}
+
+/**
+ * @return The number of members, the implicit fields included
+ */
+public const f<unsigned long> MemberTable.getCount() {
+    return this.byOrder.getSize();
+}

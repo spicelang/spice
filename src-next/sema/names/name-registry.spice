@@ -1,0 +1,181 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/id-vec";
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/names/import-table";
+import "@/sema/names/module-scope";
+
+// The name registry (plan section 4.4, 'Names'). Legacy finds an imported name only through the `exportedNameRegistry` of the file. It holds the names of the
+// file itself and the names of its imports. A name that two imports expose becomes ambiguous and is recorded for the message.
+
+// The separator of the import name and the name in a qualified name
+public const string SCOPE_ACCESS_TOKEN = "::"; // legacy: util/compiler-types.spice (SCOPE_ACCESS_TOKEN)
+
+/**
+ * What a name of the registry stands for
+ */
+// legacy: source-file.spice:125-130 (NameRegistryEntry)
+public type NameEntry struct {
+    public DeclId decl // Declaration that the name resolves to. The overloads of a function share the entry of the first one
+    public DeclKind kind
+    public ModuleId owner // The module that declares it. It is the `targetScope.sourceFile` of legacy
+    public ImportId importId // The import that the entry came through, `noImportId()` for an own name and for a runtime module
+}
+
+public p NameEntry.ctor() {
+    this.decl = noDeclId();
+    this.kind = DeclKind::GLOBAL_VAR;
+    this.owner = noModuleId();
+    this.importId = noImportId();
+}
+
+public p NameEntry.ctor(DeclId decl, DeclKind kind, ModuleId owner, ImportId importId = noImportId()) {
+    this.decl = decl;
+    this.kind = kind;
+    this.owner = owner;
+    this.importId = importId;
+}
+
+public type NameSlot struct {
+    public Symbol name
+    public NameEntry entry
+}
+
+public p NameSlot.ctor() {
+    this.name = noSymbol();
+}
+
+public p NameSlot.ctor(Symbol name, const NameEntry& entry) {
+    this.name = name;
+    this.entry = entry;
+}
+
+/**
+ * The imports that expose one name, which has become ambiguous
+ */
+public type AmbiguityRecord struct {
+    public Symbol name
+    public Vector<ImportId> imports // In the order of the collisions. An own entry or one of a runtime module has no import and adds `noImportId()`
+}
+
+public p AmbiguityRecord.ctor() {
+    this.name = noSymbol();
+}
+
+/**
+ * The registry of one module: a table sorted by the symbol, and the ambiguous names
+ */
+// legacy: source-file.spice:208-218 (exportedNameRegistry, ambiguousNameRegistry)
+public type NameRegistry struct {
+    public Vector<NameSlot> slots
+    public Vector<AmbiguityRecord> ambiguous // Sorted by the symbol
+}
+
+public p NameRegistry.ctor() {}
+
+// Position of the first slot whose symbol is not smaller than the given one
+public f<unsigned long> NameRegistry.findSlot(Symbol name) {
+    unsigned long low = 0ul;
+    unsigned long high = this.slots.getSize();
+    while low < high {
+        const unsigned long mid = low + (high - low) / 2ul;
+        if this.slots.get(mid).name.index < name.index {
+            low = mid + 1ul;
+        } else {
+            high = mid;
+        }
+    }
+    return low;
+}
+
+// Position of the first ambiguity record whose symbol is not smaller than the given one
+public f<unsigned long> NameRegistry.findAmbiguity(Symbol name) {
+    unsigned long low = 0ul;
+    unsigned long high = this.ambiguous.getSize();
+    while low < high {
+        const unsigned long mid = low + (high - low) / 2ul;
+        if this.ambiguous.get(mid).name.index < name.index {
+            low = mid + 1ul;
+        } else {
+            high = mid;
+        }
+    }
+    return low;
+}
+
+/**
+ * Add a name. The rules of legacy, in this order:
+ * - With `keepNewOnCollision`, or if the name is free, the new entry replaces an existing one. With `keepNewOnCollision`, the name is no longer ambiguous
+ * - Otherwise the name collides: both imports are recorded, and the name is **removed** from the registry
+ *
+ * @param name The name, bare or qualified
+ * @param entry Entry to add
+ * @param keepNewOnCollision Whether the new entry wins over an existing one
+ */
+// legacy: source-file.spice:1062-1085 (addNameRegistryEntry)
+public p NameRegistry.add(Symbol name, const NameEntry& entry, bool keepNewOnCollision) {
+    unsigned long pos = this.findSlot(name);
+    const bool exists = pos < this.slots.getSize() && this.slots.get(pos).name == name;
+    if keepNewOnCollision || !exists {
+        if exists {
+            this.slots.removeAt(pos);
+        }
+        this.slots.insertAt(pos, NameSlot(name, entry));
+        if keepNewOnCollision {
+            const unsigned long ambiguityPos = this.findAmbiguity(name);
+            if ambiguityPos < this.ambiguous.getSize() && this.ambiguous.get(ambiguityPos).name == name {
+                this.ambiguous.removeAt(ambiguityPos);
+            }
+        }
+    } else {
+        // A name collision. The existing entry has to go, and the colliding imports are remembered to report the ambiguity later
+        unsigned long ambiguityPos = this.findAmbiguity(name);
+        if ambiguityPos >= this.ambiguous.getSize() || this.ambiguous.get(ambiguityPos).name != name {
+            AmbiguityRecord record;
+            record.name = name;
+            this.ambiguous.insertAt(ambiguityPos, record);
+        }
+        this.ambiguous[ambiguityPos].imports.pushBack(this.slots.get(pos).entry.importId);
+        this.ambiguous[ambiguityPos].imports.pushBack(entry.importId);
+        this.slots.removeAt(pos);
+    }
+}
+
+/**
+ * Look a name up, without the side effects that `NameTables.lookup` has
+ *
+ * @param name The name, bare or qualified
+ * @param out Receives the entry
+ * @return Whether the registry has the name
+ */
+public f<bool> NameRegistry.peek(Symbol name, NameEntry& out) {
+    const unsigned long pos = this.findSlot(name);
+    if pos < this.slots.getSize() && this.slots.get(pos).name == name {
+        out = this.slots.get(pos).entry;
+        return true;
+    }
+    return false;
+}
+
+/**
+ * @param name The name, bare or qualified
+ * @return Whether imports exposed the name, and it was removed from the registry. Legacy asks this only if the lookup found nothing, so a name that is
+ * in the registry again after a third exposer still reads as ambiguous here (see the port log of WP 4.2a)
+ */
+// legacy: source-file.spice:1103-1105 (isAmbiguousName)
+public f<bool> NameRegistry.isAmbiguous(Symbol name) {
+    const unsigned long pos = this.findAmbiguity(name);
+    return pos < this.ambiguous.getSize() && this.ambiguous.get(pos).name == name;
+}
+
+public const f<unsigned long> NameRegistry.size() {
+    return this.slots.getSize();
+}

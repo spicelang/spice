@@ -1,0 +1,93 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/names/import-table";
+import "@/sema/names/name-registry";
+import "@/sema/names/name-tables";
+
+/**
+ * Whether an import name can be written in source code to qualify a name, i.e. whether it is a valid identifier that starts with a lower case letter or `_`
+ *
+ * @param importName Import name
+ */
+// legacy: source-file.spice:1256-1270 (isQualifiableImportName)
+public f<bool> isQualifiableImportName(const string importName) {
+    const String name = String(importName);
+    if name.isEmpty() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < name.getLength(); i++ {
+        const char c = name[i];
+        const bool isLowerLetter = c >= 'a' && c <= 'z';
+        const bool isIdentifierChar = isLowerLetter || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        if !isIdentifierChar || (i == 0ul && !isLowerLetter && c != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * The message of the soft error for a name that two or more imports expose. It names the imports by their path and suggests how to qualify the name
+ *
+ * @param tables Name tables
+ * @param interner Interner of the symbols
+ * @param module Module whose registry holds the ambiguity
+ * @param name The ambiguous name
+ * @return Message, e.g. `'COUNTER' is exposed by both 'source1' and 'source2'. Please qualify it, e.g. 's1::COUNTER'`
+ */
+// legacy: source-file.spice:1199-1248 (getAmbiguousNameMessage)
+public f<String> getAmbiguousNameMessage(NameTables& tables, Interner& interner, ModuleId module, Symbol name) {
+    NameRegistry& registry = tables.get(module).registry;
+    assert registry.isAmbiguous(name);
+
+    // The distinct imports that expose the name. A runtime import has no record and is skipped
+    Vector<ImportId> imports;
+    const Vector<ImportId>& colliding = registry.ambiguous.get(registry.findAmbiguity(name)).imports;
+    for unsigned long i = 0ul; i < colliding.getSize(); i++ {
+        const ImportId id = colliding.get(i);
+        if !isImportId(id) {
+            continue;
+        }
+        bool alreadyCollected = false;
+        for unsigned long j = 0ul; j < imports.getSize(); j++ {
+            if imports.get(j) == id {
+                alreadyCollected = true;
+            }
+        }
+        if !alreadyCollected {
+            imports.pushBack(id);
+        }
+    }
+
+    String msg = String("'") + interner.get(name) + "' is exposed by ";
+    if imports.getSize() < 2ul {
+        msg += "multiple imports";
+    } else {
+        if imports.getSize() == 2ul {
+            msg += "both ";
+        }
+        for unsigned long i = 0ul; i < imports.getSize(); i++ {
+            if i > 0ul {
+                msg += i == imports.getSize() - 1ul ? " and " : ", ";
+            }
+            msg += String("'") + tables.imports.get(imports.get(i)).path + "'";
+        }
+    }
+
+    // Suggest to qualify the name with the first import name that can be written in source code
+    for unsigned long i = 0ul; i < imports.getSize(); i++ {
+        const string importName = interner.get(tables.imports.get(imports.get(i)).name);
+        if isQualifiableImportName(importName) {
+            msg += String(". Please qualify it, e.g. '") + importName + SCOPE_ACCESS_TOKEN + interner.get(name) + "'";
+            return msg;
+        }
+    }
+    msg += String(". Please import one of them with an alias and qualify it, e.g. 'alias") + SCOPE_ACCESS_TOKEN + interner.get(name) + "'";
+    return msg;
+}

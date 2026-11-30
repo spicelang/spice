@@ -1,0 +1,331 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/sema/model/decl-id";
+import "@/sema/names/ambiguity-message";
+import "@/sema/names/import-table";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+import "@/sema/names/name-tables";
+
+// Tests of the module scope, the member tables and the name registry. The legacy compiler has no builtin tests for them: the facts come from the reading of
+// source-file.spice, symbol-table.spice and symbol-table-builder.spice, and from the corpus cases typechecker/imports/*ambiguous*, that the type checker
+// work packages compare.
+
+// The world of a test: a module graph with a root that imports modules, and the name tables
+type World struct {
+    Interner interner
+    ModuleGraph graph
+    NameTables tables
+    ModuleId root
+}
+
+p World.ctor() {
+    this.root = this.graph.addRoot(String("root"), String("main.spice"), String("/main.spice"));
+}
+
+// Add a module that the root imports under the name, with the import path as written
+f<ModuleId> addImport(World& world, const string importName, const string path, bool alwaysKeep = false) {
+    const ModuleId id = world.graph.addModule(String(importName), String(path), String(path), world.root, false);
+    world.graph.get(id).alwaysKeepSymbolsOnNameCollision = alwaysKeep;
+    world.graph.addDependency(world.root, id, String(importName));
+    world.tables.imports.add(world.root, world.interner.intern(importName), String(path));
+    return id;
+}
+
+f<DeclId> declare(World& world, ModuleId module, const string name, unsigned int declIdx, DeclKind kind = DeclKind::GLOBAL_VAR) {
+    const DeclId decl = makeDeclId(declIdx);
+    world.tables.addOwnName(module, world.interner.intern(name), decl, kind);
+    return decl;
+}
+
+f<bool> has(World& world, ModuleId module, const string name) {
+    NameEntry entry;
+    return world.tables.peek(module, world.interner.intern(name), entry);
+}
+
+#[test]
+f<bool> testModuleScopeInsertAndLookup() {
+    Interner interner;
+    ModuleScope scope;
+    const Symbol b = interner.intern("b");
+    const Symbol a = interner.intern("a");
+    assert scope.insert(ScopeEntry(b, makeDeclId(1u), DeclKind::STRUCT));
+    assert scope.insert(ScopeEntry(a, noDeclId(), DeclKind::IMPORT));
+    // A duplicate is not inserted, the first stays
+    assert !scope.insert(ScopeEntry(b, makeDeclId(2u), DeclKind::ENUM));
+    assert scope.size() == 2ul;
+    ScopeEntry entry;
+    assert scope.lookupStrict(b, entry) && entry.decl == makeDeclId(1u) && entry.kind == DeclKind::STRUCT;
+    assert scope.lookupStrict(a, entry) && !isDeclId(entry.decl) && entry.kind == DeclKind::IMPORT;
+    assert !scope.contains(interner.intern("c"));
+    // The empty name is never found
+    assert !scope.contains(interner.intern(""));
+    assert isTypeDefinition(DeclKind::ALIAS) && isTypeDefinition(DeclKind::GENERIC_PARAM) && !isTypeDefinition(DeclKind::GLOBAL_VAR);
+    return true;
+}
+
+#[test]
+f<bool> testMemberTableKeepsDeclarationOrder() {
+    Interner interner;
+    MemberTable table;
+    const Symbol z = interner.intern("z");
+    const Symbol a = interner.intern("a");
+    // The implicit interface field comes first
+    assert table.insert(interner.intern("this.Iface"), true);
+    assert table.insert(z);
+    assert table.insert(a);
+    assert !table.insert(z);
+    assert table.getCount() == 3ul;
+    MemberEntry member;
+    assert table.lookupStrict(a, member) && member.orderIndex == 2ul && !member.isImplicit;
+    assert table.lookupStrict(z, member) && member.orderIndex == 1ul;
+    assert table.lookupByIndex(0ul, member) && member.isImplicit;
+    assert table.lookupByIndex(2ul, member) && member.name == a;
+    assert !table.lookupByIndex(3ul, member);
+    assert !table.lookupStrict(interner.intern("missing"), member);
+    return true;
+}
+
+#[test]
+f<bool> testMergeRegistersQualifiedAndBareName() {
+    World world;
+    const ModuleId lib = addImport(world, "lib", "lib");
+    const DeclId decl = declare(world, lib, "value", 7u);
+    const DeclId own = declare(world, world.root, "mine", 1u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    NameEntry entry;
+    assert world.tables.lookup(world.root, world.interner.intern("lib::value"), entry);
+    assert entry.decl == decl && entry.owner == lib && isImportId(entry.importId);
+    assert world.tables.lookup(world.root, world.interner.intern("value"), entry) && entry.decl == decl;
+    assert world.tables.lookup(world.root, world.interner.intern("mine"), entry) && entry.decl == own && !isImportId(entry.importId);
+    assert !has(world, world.root, "lib::mine");
+    // The imported module has its own names only
+    assert !has(world, lib, "mine");
+    return true;
+}
+
+#[test]
+f<bool> testLookupMarksTheImportAsUsedButPeekDoesNot() {
+    World world;
+    const ModuleId lib = addImport(world, "lib", "lib");
+    declare(world, lib, "value", 1u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    NameEntry entry;
+    const Symbol value = world.interner.intern("value");
+    assert world.tables.peek(world.root, value, entry);
+    assert !world.tables.imports.get(entry.importId).used;
+    assert world.tables.lookup(world.root, value, entry);
+    assert world.tables.imports.get(entry.importId).used;
+    return true;
+}
+
+#[test]
+f<bool> testOwnNamesWinOverImports() {
+    World world;
+    const ModuleId lib = addImport(world, "lib", "lib");
+    declare(world, lib, "value", 1u);
+    const DeclId own = declare(world, world.root, "value", 2u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    NameEntry entry;
+    assert world.tables.peek(world.root, world.interner.intern("value"), entry) && entry.decl == own;
+    // The qualified name still reaches the import
+    assert world.tables.peek(world.root, world.interner.intern("lib::value"), entry) && entry.owner == lib;
+    assert !world.tables.isAmbiguous(world.root, world.interner.intern("value"));
+    // An imported name that the own module declares is not even a collision, with the keep flag as well
+    World keep;
+    const ModuleId rt = addImport(keep, "rt", "rt", true);
+    declare(keep, rt, "value", 1u);
+    const DeclId mine = declare(keep, keep.root, "value", 2u);
+    keep.tables.mergeRecursive(keep.interner, keep.graph, keep.root);
+    assert keep.tables.peek(keep.root, keep.interner.intern("value"), entry) && entry.decl == mine;
+    return true;
+}
+
+#[test]
+f<bool> testNothingIsExportedTransitively() {
+    World world;
+    const ModuleId a = addImport(world, "a", "a");
+    // a imports b under the name "b"
+    const ModuleId b = world.graph.addModule(String("b"), String("b"), String("b"), a, false);
+    world.graph.addDependency(a, b, String("b"));
+    world.tables.imports.add(a, world.interner.intern("b"), String("b"));
+    declare(world, b, "deep", 1u);
+    declare(world, a, "shallow", 2u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    assert has(world, a, "b::deep") && has(world, a, "deep");
+    assert has(world, world.root, "a::shallow") && has(world, world.root, "shallow");
+    assert !has(world, world.root, "deep") && !has(world, world.root, "a::deep") && !has(world, world.root, "a::b::deep");
+    return true;
+}
+
+#[test]
+f<bool> testTwoExposersMakeTheNameAmbiguous() {
+    World world;
+    const ModuleId first = addImport(world, "s1", "source1");
+    const ModuleId second = addImport(world, "s2", "source2");
+    declare(world, first, "COUNTER", 1u);
+    declare(world, second, "COUNTER", 2u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    const Symbol counter = world.interner.intern("COUNTER");
+    assert !has(world, world.root, "COUNTER");
+    assert world.tables.isAmbiguous(world.root, counter);
+    // Both can still be reached with the qualified name
+    assert has(world, world.root, "s1::COUNTER") && has(world, world.root, "s2::COUNTER");
+    const String msg = getAmbiguousNameMessage(world.tables, world.interner, world.root, counter);
+    assert msg == "'COUNTER' is exposed by both 'source1' and 'source2'. Please qualify it, e.g. 's1::COUNTER'";
+    return true;
+}
+
+#[test]
+f<bool> testFourExposersAreListedInOrder() {
+    World world;
+    const ModuleId m1 = addImport(world, "s1", "source1");
+    const ModuleId m2 = addImport(world, "s2", "source2");
+    const ModuleId m3 = addImport(world, "s3", "source3");
+    const ModuleId m4 = addImport(world, "s4", "source4");
+    declare(world, m1, "getValue", 1u, DeclKind::FUNCTION);
+    declare(world, m2, "getValue", 2u, DeclKind::FUNCTION);
+    declare(world, m3, "getValue", 3u, DeclKind::FUNCTION);
+    declare(world, m4, "getValue", 4u, DeclKind::FUNCTION);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    const Symbol name = world.interner.intern("getValue");
+    assert !has(world, world.root, "getValue") && world.tables.isAmbiguous(world.root, name);
+    const String msg = getAmbiguousNameMessage(world.tables, world.interner, world.root, name);
+    assert msg == "'getValue' is exposed by 'source1', 'source2', 'source3' and 'source4'. Please qualify it, e.g. 's1::getValue'";
+    return true;
+}
+
+#[test]
+f<bool> testThreeExposersQuirkOfLegacy() {
+    // Legacy bug, reproduced: the third exposer finds the name removed and registers it again, so the name resolves to the third import although two
+    // others collided before. The ambiguity record stays. Plan 8.8: it is fixed as a deviation after the parity gate (see the port log of WP 4.2a)
+    World world;
+    const ModuleId m1 = addImport(world, "s1", "source1");
+    const ModuleId m2 = addImport(world, "s2", "source2");
+    const ModuleId m3 = addImport(world, "s3", "source3");
+    declare(world, m1, "Item", 1u, DeclKind::STRUCT);
+    declare(world, m2, "Item", 2u, DeclKind::STRUCT);
+    declare(world, m3, "Item", 3u, DeclKind::STRUCT);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    NameEntry entry;
+    const Symbol item = world.interner.intern("Item");
+    assert world.tables.peek(world.root, item, entry);
+    assert entry.owner == m3;
+    assert world.tables.isAmbiguous(world.root, item);
+    return true;
+}
+
+#[test]
+f<bool> testKeepOnCollisionOfTheImportedModule() {
+    // A runtime module keeps its names: it replaces an earlier import and clears the ambiguity of the name
+    World world;
+    const ModuleId first = addImport(world, "a", "a");
+    const ModuleId second = addImport(world, "b", "b");
+    const ModuleId runtime = addImport(world, "c", "c", true);
+    declare(world, first, "x", 1u);
+    declare(world, second, "x", 2u);
+    declare(world, runtime, "x", 3u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    NameEntry entry;
+    const Symbol x = world.interner.intern("x");
+    assert world.tables.peek(world.root, x, entry) && entry.owner == runtime;
+    assert !world.tables.isAmbiguous(world.root, x);
+    // The flag is the one of the imported module: if the keeping module comes first, the others collide with it
+    World reversed;
+    const ModuleId keeper = addImport(reversed, "a", "a", true);
+    const ModuleId plain = addImport(reversed, "b", "b");
+    declare(reversed, keeper, "x", 1u);
+    declare(reversed, plain, "x", 2u);
+    reversed.tables.mergeRecursive(reversed.interner, reversed.graph, reversed.root);
+    assert !has(reversed, reversed.root, "x") && reversed.tables.isAmbiguous(reversed.root, reversed.interner.intern("x"));
+    return true;
+}
+
+#[test]
+f<bool> testAmbiguityMessageSuggestsAnAliasForUnqualifiableImportNames() {
+    World world;
+    const ModuleId a = addImport(world, "lib-a", "lib-a");
+    const ModuleId b = addImport(world, "lib-b", "lib-b");
+    declare(world, a, "run", 1u);
+    declare(world, b, "run", 2u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    const String msg = getAmbiguousNameMessage(world.tables, world.interner, world.root, world.interner.intern("run"));
+    assert msg == "'run' is exposed by both 'lib-a' and 'lib-b'. Please import one of them with an alias and qualify it, e.g. 'alias::run'";
+    assert isQualifiableImportName("_x1") && isQualifiableImportName("s1") && !isQualifiableImportName("S1") && !isQualifiableImportName("1s");
+    assert !isQualifiableImportName("") && !isQualifiableImportName("lib-a");
+    return true;
+}
+
+#[test]
+f<bool> testMergeIsDoneOnceAndFollowsTheOrderOfTheGraph() {
+    World world;
+    const ModuleId a = addImport(world, "a", "a");
+    const ModuleId b = addImport(world, "b", "b");
+    declare(world, a, "x", 1u);
+    declare(world, b, "y", 2u);
+    // The steps are the ones of getRegistryMergeOrder: all direct dependencies of the module first
+    const Vector<RegistryMergeStep> steps = getRegistryMergeOrder(world.graph, world.root);
+    assert steps.getSize() == 2ul && steps.get(0ul).imported == a && steps.get(1ul).imported == b;
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    const unsigned long sizeAfterFirstMerge = world.tables.get(world.root).registry.size();
+    assert sizeAfterFirstMerge == 4ul;
+    // A second call does nothing, also for a name that was added to an imported module since
+    declare(world, a, "late", 3u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    assert world.tables.get(world.root).registry.size() == sizeAfterFirstMerge;
+    return true;
+}
+
+#[test]
+f<bool> testCircularImportsMergeWhatIsThereWhenTheStepRuns() {
+    // root -> a -> root. The registry of a is merged while root is not merged yet: a gets the names that root registered itself
+    World world;
+    const ModuleId a = addImport(world, "a", "a");
+    world.graph.addDependency(a, world.root, String("main"));
+    world.tables.imports.add(a, world.interner.intern("main"), String("main"));
+    declare(world, world.root, "fromRoot", 1u);
+    declare(world, a, "fromA", 2u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    assert has(world, world.root, "a::fromA") && has(world, world.root, "fromA");
+    assert has(world, a, "main::fromRoot") && has(world, a, "fromRoot");
+    return true;
+}
+
+#[test]
+f<bool> testRuntimeModuleHooksMergeWithoutAnImportRecord() {
+    World world;
+    const ModuleId runtime = world.graph.addModule(String("__rt"), String("rt"), String("rt"), world.root, true);
+    world.graph.get(runtime).alwaysKeepSymbolsOnNameCollision = true;
+    declare(world, runtime, "panic", 1u);
+    world.graph.addDependency(world.root, runtime, String("__rt"));
+    NameMergeHooks hooks = NameMergeHooks(&world.tables, &world.interner, &world.graph);
+    hooks.afterRequest(world.root, runtime);
+    NameEntry entry;
+    assert world.tables.lookup(world.root, world.interner.intern("panic"), entry);
+    assert entry.owner == runtime && !isImportId(entry.importId);
+    assert has(world, world.root, "__rt::panic");
+    return true;
+}
+
+#[test]
+f<bool> testLateNamesAreAddedAfterTheMerge() {
+    World world;
+    const ModuleId lib = addImport(world, "lib", "lib");
+    declare(world, lib, "Thing", 1u, DeclKind::STRUCT);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    // A late name that is free is added, a taken one collides and makes the name ambiguous (keepNewOnCollision is false)
+    const Symbol other = world.interner.intern("Other");
+    world.tables.addLateName(world.root, other, NameEntry(makeDeclId(5u), DeclKind::STRUCT, lib));
+    assert has(world, world.root, "Other");
+    const Symbol thing = world.interner.intern("Thing");
+    world.tables.addLateName(world.root, thing, NameEntry(makeDeclId(6u), DeclKind::STRUCT, lib));
+    assert !has(world, world.root, "Thing") && world.tables.isAmbiguous(world.root, thing);
+    return true;
+}
