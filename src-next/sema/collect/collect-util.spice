@@ -22,7 +22,7 @@ import "@/syntax/ast/nodes-type";
  * @param kind The qualifier to look for
  * @return Whether the list has the qualifier
  */
-public f<bool> hasQualifier(const AstStore& store, NodeId qualifierLst, QualifierType kind) {
+public f<bool> declHasQualifier(const AstStore& store, NodeId qualifierLst, QualifierType kind) {
     if !isNodeId(qualifierLst) {
         return false;
     }
@@ -45,7 +45,7 @@ public f<bool> dataTypeHasQualifier(const AstStore& store, NodeId dataType, Qual
     if !isNodeId(dataType) {
         return false;
     }
-    return hasQualifier(store, store.getDataType(dataType).qualifierLst, kind);
+    return declHasQualifier(store, store.getDataType(dataType).qualifierLst, kind);
 }
 
 /**
@@ -55,7 +55,7 @@ public f<bool> dataTypeHasQualifier(const AstStore& store, NodeId dataType, Qual
  * @param store The syntax of the module
  * @param templateTypeLst A `TYPE_LST` node, or no node
  */
-public f<Vector<GenericParamDecl>> collectTemplateParams(const AstStore& store, NodeId templateTypeLst) {
+public f<Vector<GenericParamDecl>> collectTemplateParamDecls(const AstStore& store, NodeId templateTypeLst) {
     Vector<GenericParamDecl> params;
     if !isNodeId(templateTypeLst) {
         return params;
@@ -77,7 +77,7 @@ public f<Vector<GenericParamDecl>> collectTemplateParams(const AstStore& store, 
  * @param store The syntax of the module
  * @param paramLst A `PARAM_LST` node, or no node
  */
-public f<Vector<ParamDecl>> collectParams(const AstStore& store, NodeId paramLst) {
+public f<Vector<ParamDecl>> collectParamDecls(const AstStore& store, NodeId paramLst) {
     Vector<ParamDecl> params;
     if !isNodeId(paramLst) {
         return params;
@@ -96,7 +96,7 @@ public f<Vector<ParamDecl>> collectParams(const AstStore& store, NodeId paramLst
  * @param store The syntax of the module
  * @param typeLst A `TYPE_LST` node, or no node
  */
-public f<Vector<ParamDecl>> collectTypeLstParams(const AstStore& store, NodeId typeLst) {
+public f<Vector<ParamDecl>> collectTypeLstParamDecls(const AstStore& store, NodeId typeLst) {
     Vector<ParamDecl> params;
     if !isNodeId(typeLst) {
         return params;

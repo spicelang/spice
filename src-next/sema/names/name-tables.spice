@@ -82,8 +82,8 @@ public f<bool> NameTables.hasMemberTable(DeclId decl) {
 }
 
 /**
- * Register a name of the module itself. An own name replaces an existing one silently (`keepNewOnCollision`), which can only happen for the overloads
- * of a function: they share one entry, and the collector registers it once
+ * Register a name of the module itself. An own name replaces an existing one silently (`keepNewOnCollision`): the overloads of a function are registered one
+ * after the other under the same name, and the last one stays
  *
  * @param module The module that declares the name
  * @param name The name. A method is `Struct.method`, an enum item `Enum::item`
@@ -100,7 +100,8 @@ public p NameTables.addOwnName(ModuleId module, Symbol name, DeclId decl, DeclKi
  * @param module Module whose registry is asked
  * @param name The name
  * @param decl A declaration
- * @return Whether the name resolves to the declaration already. The collector uses it to register the overloads of a function once
+ * @return Whether the name resolves to the declaration already. The collector does not use it: the guard of legacy that this is the port of never holds there,
+ * so the last overload of a name stays in the registry
  */
 // legacy: source-file.spice:1031-1034 (hasNameRegistryTarget), without the used mark that legacy sets as a side effect
 public f<bool> NameTables.hasNameTarget(ModuleId module, Symbol name, DeclId decl) {

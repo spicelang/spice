@@ -136,7 +136,7 @@ f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
  * Check the qualifiers of a declaration: only `public` is allowed everywhere, `inline` and `const` where the declaration allows them. The first illegal
  * qualifier is the error
  *
- * @param what The declaration for the message, e.g. `struct definition`
+ * @param what The declaration for the message with its article, e.g. `a struct definition`
  * @return Whether the qualifiers are legal
  */
 // legacy: symboltablebuilder/symbol-table-builder.spice:68-85 (buildQualifiers)
@@ -150,7 +150,7 @@ f<bool> DeclCollector.checkQualifiers(NodeId qualifierLst, bool allowInlineAndCo
         const QualifierType kind = this.store.getQualifier(qualifier).qualifierType;
         const bool allowed = kind == QualifierType::PUBLIC || (allowInlineAndConst && (kind == QualifierType::INLINE || kind == QualifierType::CONST));
         if !allowed {
-            this.report(SemanticErrorType::QUALIFIER_AT_ILLEGAL_CONTEXT, this.getSpan(qualifier), String("Cannot use this qualifier on a ") + what);
+            this.report(SemanticErrorType::QUALIFIER_AT_ILLEGAL_CONTEXT, this.getSpan(qualifier), String("Cannot use this qualifier on ") + what);
             return false;
         }
     }
@@ -222,7 +222,7 @@ p DeclCollector.collectTopLevelDef(NodeId def) {
         case AstNodeKind::ALIAS_DEF: { this.collectAliasDef(def); }
         case AstNodeKind::GLOBAL_VAR_DEF: { this.collectGlobalVarDef(def); }
         case AstNodeKind::EXT_DECL: { this.collectExtDecl(def); }
-        default: {}
+        default: { assert false; } // The parser only puts these kinds below the entry
     }
 }
 
@@ -239,6 +239,8 @@ p DeclCollector.registerName(Symbol name, DeclId decl, DeclKind kind) {
 // legacy: symboltablebuilder/symbol-table-builder.spice:254-299 (visitMainFctDef)
 p DeclCollector.collectMainFctDef(NodeId def) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
+    // 4.3b: the attributes of the definition are visited here, before the duplicate check. 4.3c: the body is visited at the end, in place, not in a later pass,
+    // because legacy interleaves it with the top-level definitions, and the first error of the compilation is the first one in that order
     const Symbol mainName = this.interner.intern("main");
     if this.names().scope.contains(mainName) {
         this.report(SemanticErrorType::FUNCTION_DECLARED_TWICE, this.getSpan(def), String("Main function is declared twice"));
@@ -246,7 +248,7 @@ p DeclCollector.collectMainFctDef(NodeId def) {
     }
     FunctionDecl decl;
     decl.isMain = true;
-    decl.params = collectParams(*this.store, node.paramLst);
+    decl.params = collectParamDecls(*this.store, node.paramLst);
     const DeclId id = this.sema.decls.addFunction(mainName, this.input.module, def, false, decl);
     // The main function is a name of the scope, so nothing else can be called `main`. It has no name registry entry
     this.names().scope.insert(ScopeEntry(mainName, id, DeclKind::FUNCTION));
@@ -267,12 +269,12 @@ f<bool> DeclCollector.findMethodOwner(Symbol structName, NodeId def, DeclId& own
 
 p DeclCollector.collectFctDef(NodeId def) {
     const FctDefNode& node = this.store.getFctDef(def);
-    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, "function definition");
+    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, "a function definition");
 }
 
 p DeclCollector.collectProcDef(NodeId def) {
     const ProcDefNode& node = this.store.getProcDef(def);
-    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), "procedure definition");
+    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), "a procedure definition");
 }
 
 /**
@@ -280,9 +282,11 @@ p DeclCollector.collectProcDef(NodeId def) {
  * declaration of the same signature is found when the signatures are resolved (4.4). The name registry holds the last overload of a name, because the guard that
  * should share one entry between the overloads never holds in legacy
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:146-225 (visitFctOrProcDef)
+// legacy: symboltablebuilder/symbol-table-builder.spice:146-225 (visitFctOrProcDef), 59-61, 210 (the entry name `name:codeLoc`), typechecker/function-manager.spice:83,
+// 92-103 (insertFunction: the key of the manifestation list, and the instances of the optional-parameter arities, which the instantiation creates, not the collector)
 p DeclCollector.collectFunction(NodeId def, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
     const string what) {
+    // 4.3b: the attributes, first. 4.3c: the parameters and the body are visited behind the declaration is inserted (legacy: lines 192-209), in place
     if !this.checkQualifiers(qualifierLst, true, what) {
         return;
     }
@@ -291,10 +295,10 @@ p DeclCollector.collectFunction(NodeId def, NodeId qualifierLst, NodeId nameNode
     if isMethod && !this.findMethodOwner(name.structName, def, decl.owner) {
         return;
     }
-    decl.templateParams = collectTemplateParams(*this.store, templateTypeLst);
-    decl.params = collectParams(*this.store, paramLst);
+    decl.templateParams = collectTemplateParamDecls(*this.store, templateTypeLst);
+    decl.params = collectParamDecls(*this.store, paramLst);
     decl.returnTypeExpr = returnType;
-    const bool isPublic = hasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
+    const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
     this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);
 }
@@ -338,6 +342,7 @@ p DeclCollector.collectStructDef(NodeId def) {
         return;
     }
     StructDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
     MemberTable members;
     // The implicit field of each interface that the struct implements: `this.<Interface>`. It comes before the fields
     if isNodeId(node.interfaceTypeLst) {
@@ -348,18 +353,18 @@ p DeclCollector.collectStructDef(NodeId def) {
             const BaseDataTypeNode& base = this.store.getBaseDataType(this.store.getDataType(interfaceType).baseDataType);
             if isNodeId(base.customDataType) {
                 const CustomDataTypeNode& custom = this.store.getCustomDataType(base.customDataType);
-                const String interfaceName = getLastFragment(this.text(custom.fqTypeName), SCOPE_ACCESS_TOKEN);
+                // The last fragment of the name of the interface, `Shape` for `lib::Shape`
+                const String interfaceName = this.text(custom.nameFragments.get(custom.nameFragments.size() - 1u));
                 members.insert(this.interner.intern(String(IMPLICIT_FIELD_PREFIX) + interfaceName), true);
             }
         }
     }
     this.collectFields(node.fields, members, decl.fields);
-    if !this.checkQualifiers(node.qualifierLst, false, "struct definition") {
+    if !this.checkQualifiers(node.qualifierLst, false, "a struct definition") {
         return;
     }
-    decl.customTypeId = this.sema.getNextCustomTypeId();
-    decl.templateParams = collectTemplateParams(*this.store, node.templateTypeLst);
-    const DeclId id = this.sema.decls.addStruct(node.structName, this.input.module, def, hasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    const DeclId id = this.sema.decls.addStruct(node.structName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
     this.sema.names.setMemberTable(id, members);
     this.sema.typeNames.claim(node.structName, decl.customTypeId);
     this.registerName(node.structName, id, DeclKind::STRUCT);
@@ -373,14 +378,15 @@ p DeclCollector.collectInterfaceDef(NodeId def) {
     }
     InterfaceDecl decl;
     decl.customTypeId = this.sema.getNextCustomTypeId();
-    decl.templateParams = collectTemplateParams(*this.store, node.templateTypeLst);
-    const bool isPublic = hasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
     // The interface exists before its signatures, because they are its methods. Nothing refers to it before the name is registered below
+    // After a qualifier error the declaration stays in the table with its methods: the compilation ends with that error, so nothing reads it
     const DeclId id = this.sema.decls.addInterface(node.interfaceName, this.input.module, def, isPublic, decl);
     for unsigned int i = 0u; i < node.signatures.count; i++ {
         this.collectSignature(this.store.getChild(node.signatures, i), id);
     }
-    if !this.checkQualifiers(node.qualifierLst, false, "interface definition") {
+    if !this.checkQualifiers(node.qualifierLst, false, "an interface definition") {
         return;
     }
     this.sema.typeNames.claim(node.interfaceName, decl.customTypeId);
@@ -389,7 +395,7 @@ p DeclCollector.collectInterfaceDef(NodeId def) {
 
 p DeclCollector.collectSignature(NodeId signatureId, DeclId owner) {
     const SignatureNode& node = this.store.getSignature(signatureId);
-    if !this.checkQualifiers(node.qualifierLst, true, "signature definition") {
+    if !this.checkQualifiers(node.qualifierLst, true, "a signature definition") {
         return;
     }
     if isNodeId(node.paramTypeLst) && !this.checkParamNames(node.paramTypeLst) {
@@ -397,10 +403,10 @@ p DeclCollector.collectSignature(NodeId signatureId, DeclId owner) {
     }
     FunctionDecl decl;
     decl.owner = owner;
-    decl.templateParams = collectTemplateParams(*this.store, node.templateTypeLst);
-    decl.params = collectTypeLstParams(*this.store, node.paramTypeLst);
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    decl.params = collectTypeLstParamDecls(*this.store, node.paramTypeLst);
     decl.returnTypeExpr = node.returnType;
-    const bool isPublic = hasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
+    const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
     this.sema.decls.addFunction(node.methodName, this.input.module, signatureId, isPublic, decl);
 }
 
@@ -411,14 +417,14 @@ p DeclCollector.collectUnionDef(NodeId def) {
         return;
     }
     UnionDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
     MemberTable members;
     this.collectFields(node.fields, members, decl.fields);
-    if !this.checkQualifiers(node.qualifierLst, false, "union definition") {
+    if !this.checkQualifiers(node.qualifierLst, false, "a union definition") {
         return;
     }
-    decl.customTypeId = this.sema.getNextCustomTypeId();
-    decl.templateParams = collectTemplateParams(*this.store, node.templateTypeLst);
-    const DeclId id = this.sema.decls.addUnion(node.unionName, this.input.module, def, hasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    const DeclId id = this.sema.decls.addUnion(node.unionName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
     this.sema.names.setMemberTable(id, members);
     this.sema.typeNames.claim(node.unionName, decl.customTypeId);
     this.registerName(node.unionName, id, DeclKind::UNION);
@@ -432,7 +438,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
     }
     EnumDecl decl;
     decl.customTypeId = this.sema.getNextCustomTypeId();
-    const bool isPublic = hasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
+    const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
     // The enum exists before its items: the name registry knows each item as `Enum::item`, which points to it
     const DeclId id = this.sema.decls.addEnum(node.enumName, this.input.module, def, isPublic, decl);
     MemberTable members;
@@ -451,7 +457,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
         const Symbol qualified = this.interner.intern(this.text(node.enumName) + SCOPE_ACCESS_TOKEN + this.text(item.itemName));
         this.sema.names.addOwnName(this.input.module, qualified, id, DeclKind::ENUM_ITEM);
     }
-    if !this.checkQualifiers(node.qualifierLst, false, "enum definition") {
+    if !this.checkQualifiers(node.qualifierLst, false, "an enum definition") {
         return;
     }
     this.sema.names.setMemberTable(id, members);
@@ -476,13 +482,13 @@ p DeclCollector.collectAliasDef(NodeId def) {
     if this.isDuplicate(node.aliasName, def) {
         return;
     }
-    if !this.checkQualifiers(node.qualifierLst, false, "alias definition") {
-        return;
-    }
     AliasDecl decl;
     decl.customTypeId = this.sema.getNextCustomTypeId();
+    if !this.checkQualifiers(node.qualifierLst, false, "an alias definition") {
+        return;
+    }
     decl.aliasedTypeExpr = node.dataType;
-    const DeclId id = this.sema.decls.addAlias(node.aliasName, this.input.module, def, hasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    const DeclId id = this.sema.decls.addAlias(node.aliasName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
     this.registerName(node.aliasName, id, DeclKind::ALIAS);
     // The container of the aliased type, that legacy looks up to resolve an alias
     this.names().scope.insert(ScopeEntry(this.interner.intern(this.text(node.aliasName) + ALIAS_CONTAINER_SUFFIX), id, DeclKind::ALIAS));
@@ -516,7 +522,7 @@ p DeclCollector.collectExtDecl(NodeId def) {
         if isNodeId(args.typeLst) && !this.checkParamNames(args.typeLst) {
             return;
         }
-        decl.params = collectTypeLstParams(*this.store, args.typeLst);
+        decl.params = collectTypeLstParamDecls(*this.store, args.typeLst);
         decl.isVararg = args.hasEllipsis;
     }
     const DeclId id = this.sema.decls.addExt(node.extFunctionName, this.input.module, def, false, decl);

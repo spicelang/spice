@@ -41,6 +41,9 @@ public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
  */
 // legacy: source-file.spice:368-388 (runSymbolTableBuilder), symboltablebuilder/symbol-table-builder.spice:243-250
 public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
+    if !this.dumpHooks.afterFrontEnd(module) {
+        return false;
+    }
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
     CollectInput input;
     input.module = module;

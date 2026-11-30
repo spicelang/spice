@@ -154,6 +154,20 @@ f<bool> testDuplicateNamesAreDuplicateSymbols() {
 }
 
 #[test]
+f<bool> testCollectorGoesOnAfterAnError() {
+    // Like legacy, the later declarations are collected, and only the first error of the compilation is kept. A struct with a duplicate field is not a name
+    CollectRun run = CollectRun("type A struct {\n    int a\n    int a\n}\ntype B struct {}\ntype B struct {}\n");
+    assert !run.ok && run.error().startsWith("[Error|Semantic] ./source.spice:3:5:");
+    assert run.inScope("A") && run.inScope("B");
+    // A duplicate generic type and a duplicate external function are duplicate symbols as well
+    CollectRun generic = CollectRun("type T int|double;\ntype T int|long;\n");
+    assert !generic.ok && generic.error().startsWith("[Error|Semantic] ./source.spice:2:1:\nDuplicate symbol: Duplicate symbol 'T'");
+    CollectRun externs = CollectRun("ext f<int> puts(string);\next f<int> puts(string);\n");
+    assert !externs.ok && externs.error().startsWith("[Error|Semantic] ./source.spice:2:1:\nDuplicate symbol: Duplicate symbol 'puts'");
+    return true;
+}
+
+#[test]
 f<bool> testDuplicateFieldsAndEnumItems() {
     CollectRun fields = CollectRun("type Person struct {\n    string a\n    int a\n}\n");
     assert !fields.ok && fields.error().startsWith("[Error|Semantic] ./source.spice:3:5:\nMultiple declarations of the same variable: The field 'a' was declared more than once");
@@ -171,6 +185,13 @@ f<bool> testIllegalQualifiers() {
     assert !unionConst.ok && unionConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on a union definition");
     CollectRun structInline = CollectRun("inline type S struct {}\n");
     assert !structInline.ok && structInline.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on a struct definition");
+    // The article of the message is the one of the legacy text: "an interface", "an enum" and "an alias"
+    CollectRun interfaceConst = CollectRun("const type I interface {}\n");
+    assert !interfaceConst.ok && interfaceConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on an interface definition");
+    CollectRun enumConst = CollectRun("const type E enum {\n    A\n}\n");
+    assert !enumConst.ok && enumConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on an enum definition");
+    CollectRun aliasConst = CollectRun("const type A alias int;\n");
+    assert !aliasConst.ok && aliasConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on an alias definition");
     CollectRun publicStruct = CollectRun("public type S struct {}\n");
     assert publicStruct.ok && publicStruct.sema.decls.get(publicStruct.scopeEntry("S").decl).isPublic;
     CollectRun inlineFunction = CollectRun("public inline f<int> id(int a) {\n    return a;\n}\n");
