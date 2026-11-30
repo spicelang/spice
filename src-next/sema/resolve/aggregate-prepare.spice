@@ -353,7 +353,7 @@ f<bool> AggregatePreparer.hasMethodBefore(const StructDecl& structDecl, ModuleId
  * Whether a union may hold the type: it must be constructible, copyable and destructible without calls
  */
 // legacy: symboltablebuilder/qual-type.spice:509-614 (isTriviallyConstructible, isTriviallyCopyable, isTriviallyDestructible)
-f<bool> AggregatePreparer.isTrivial(const QualType& fieldType, const Span& position) {
+f<bool> AggregatePreparer.isTrivial(const QualType& fieldType, const Span& position, Vector<TypeId>& visiting) {
     QualType qt = fieldType;
     while is(this.sema.types, qt, TypeKind::ARRAY) {
         qt = getContained(this.sema.types, qt);
@@ -361,9 +361,29 @@ f<bool> AggregatePreparer.isTrivial(const QualType& fieldType, const Span& posit
     if !is(this.sema.types, qt, TypeKind::STRUCT) {
         return true;
     }
+    // A struct that holds itself behind an array of unknown size is on the way already, and adds nothing
+    for unsigned long i = 0ul; i < visiting.getSize(); i++ {
+        if visiting.get(i) == qt.id {
+            return true;
+        }
+    }
+    visiting.pushBack(qt.id);
+
+    // A concrete instantiation (`Box<int>`) has no instance before the instantiation (5d). The declaration decides then, through the preset instance
     StructInstanceId instanceId;
     if !this.sema.instances.findStruct(qt.id, instanceId) {
-        return true;
+        const unsigned long customTypeId = this.sema.types.get(qt.id).typeId;
+        bool found = false;
+        for unsigned long i = 0ul; i < this.sema.instances.structs.size() && !found; i++ {
+            const Id<StructInstance> candidate = Id<StructInstance>(cast<unsigned int>(i));
+            if this.sema.types.get(this.sema.instances.structs.get(candidate).typeId).typeId == customTypeId {
+                instanceId = candidate;
+                found = true;
+            }
+        }
+        if !found {
+            return true;
+        }
     }
     const StructInstance& instance = this.sema.instances.structs.get(instanceId);
     const StructDecl& structDecl = this.sema.decls.getStruct(instance.decl);
@@ -381,7 +401,7 @@ f<bool> AggregatePreparer.isTrivial(const QualType& fieldType, const Span& posit
         }
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        if !this.isTrivial(instance.fieldTypes.get(i), position) {
+        if !this.isTrivial(instance.fieldTypes.get(i), position, visiting) {
             return false;
         }
     }
@@ -425,10 +445,11 @@ p AggregatePreparer.prepareUnion(NodeId def) {
         }
 
         // A union field is a plain value
+        Vector<TypeId> visiting;
         const bool isReference = is(this.sema.types, fieldType, TypeKind::REF);
         if isReference {
             this.resolver.softError(SemanticErrorType::UNION_FIELD_MUST_NOT_BE_REFERENCE, this.getSpan(fieldId), String("A union field must not be a reference"));
-        } else if !this.isTrivial(fieldType, this.getSpan(def)) {
+        } else if !this.isTrivial(fieldType, this.getSpan(def), visiting) {
             this.resolver.softError(SemanticErrorType::UNION_FIELD_TYPE_NOT_TRIVIAL, this.getSpan(fieldId),
                 "The type of the union field '" + String(this.interner.get(fieldNode.fieldName)) + "' is not trivial. Only trivial types are allowed as union fields");
         }
