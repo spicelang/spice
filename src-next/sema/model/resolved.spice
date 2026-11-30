@@ -1,0 +1,134 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/id-map";
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The results of the resolution of the declarations (plan section 5.7). Legacy writes them into the AST (`setEvaluatedSymbolType`, the item values of the
+// enums) and into the symbol table entries (`updateType`). Here they are side tables: the declarations stay immutable.
+
+/**
+ * A generic type of a module (`type T int|double;`), with the types of its conditions. Generic types are names of the whole file, not of one declaration
+ */
+// legacy: model/generic-type.spice:13-30 (GenericType), symboltablebuilder/scope.spice:323-337 (insertGenericType, lookupGenericTypeStrict)
+public type GenericTypeEntry struct {
+    public ModuleId module
+    public Symbol name
+    public Vector<QualType> conditions // Empty: any type fits
+    public bool used // Set when a declaration lists the generic type (`isCoveredByGenericTypeList`)
+}
+
+public p GenericTypeEntry.ctor() {
+    this.module = noModuleId();
+    this.name = noSymbol();
+    this.used = false;
+}
+
+public p GenericTypeEntry.ctor(ModuleId module, Symbol name, const Vector<QualType>& conditions) {
+    this.module = module;
+    this.name = name;
+    this.conditions = conditions;
+    this.used = false;
+}
+
+/**
+ * The values of the items of an enum, in the order of the items
+ */
+public type EnumItemValues struct {
+    public Vector<unsigned int> values
+}
+
+public p EnumItemValues.ctor() {}
+
+public type ResolvedTables struct {
+    UnorderedMap<unsigned long, QualType> nodeTypes // The type of every resolved `DATA_TYPE`, `BASE_DATA_TYPE`, `CUSTOM_DATA_TYPE` and `FUNCTION_DATA_TYPE` node, keyed by module and node: a node id is an index into the syntax of one module
+    IdMap<DeclTag, QualType> declTypes // The aliased type of an alias, the type of a global variable
+    IdMap<DeclTag, EnumItemValues> enumValues
+    Vector<GenericTypeEntry> genericTypes
+}
+
+public p ResolvedTables.ctor() {}
+
+// The key of a node: the ids of two modules overlap, so the module is part of it
+f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
+    return (cast<unsigned long>(module.index) << 32ul) | cast<unsigned long>(node.index);
+}
+
+/**
+ * Record the type of a node of a data type. Legacy: `setEvaluatedSymbolType`
+ *
+ * @param module The module whose syntax has the node
+ */
+public p ResolvedTables.setNodeType(ModuleId module, NodeId node, const QualType& qualType) {
+    this.nodeTypes.upsert(getNodeKey(module, node), qualType);
+}
+
+public f<bool> ResolvedTables.hasNodeType(ModuleId module, NodeId node) {
+    return this.nodeTypes.contains(getNodeKey(module, node));
+}
+
+/**
+ * @return The type of the node. It was resolved before
+ */
+public f<QualType> ResolvedTables.getNodeType(ModuleId module, NodeId node) {
+    return this.nodeTypes.get(getNodeKey(module, node));
+}
+
+public p ResolvedTables.setDeclType(DeclId decl, const QualType& qualType) {
+    this.declTypes.upsert(decl, qualType);
+}
+
+public f<bool> ResolvedTables.hasDeclType(DeclId decl) {
+    return this.declTypes.contains(decl);
+}
+
+public f<QualType> ResolvedTables.getDeclType(DeclId decl) {
+    return this.declTypes.get(decl);
+}
+
+public p ResolvedTables.setEnumValues(DeclId decl, const EnumItemValues& values) {
+    this.enumValues.upsert(decl, values);
+}
+
+public f<bool> ResolvedTables.hasEnumValues(DeclId decl) {
+    return this.enumValues.contains(decl);
+}
+
+public f<EnumItemValues&> ResolvedTables.getEnumValues(DeclId decl) {
+    return this.enumValues.get(decl);
+}
+
+/**
+ * Add a generic type of a module. The collector rejected a second one of the same name already
+ */
+public p ResolvedTables.addGenericType(ModuleId module, Symbol name, const Vector<QualType>& conditions) {
+    this.genericTypes.pushBack(GenericTypeEntry(module, name, conditions));
+}
+
+/**
+ * @param module The module that declares the generic type
+ * @param name Name of the generic type
+ * @return The index of the generic type in `genericTypes`, or the size of the list if there is none
+ */
+// legacy: symboltablebuilder/scope.spice:334-339 (lookupGenericTypeStrict)
+public f<unsigned long> ResolvedTables.findGenericType(ModuleId module, Symbol name) {
+    for unsigned long i = 0ul; i < this.genericTypes.getSize(); i++ {
+        const GenericTypeEntry& entry = this.genericTypes.get(i);
+        if entry.module == module && entry.name == name {
+            return i;
+        }
+    }
+    return this.genericTypes.getSize();
+}
+
+public f<GenericTypeEntry&> ResolvedTables.getGenericType(unsigned long index) {
+    return this.genericTypes[index];
+}

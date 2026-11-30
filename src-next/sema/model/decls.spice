@@ -6,6 +6,7 @@ import "std/type/types";
 
 // Own imports
 import "@/base/id";
+import "@/base/id-map";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
@@ -309,6 +310,7 @@ public type DeclTable struct {
     public Vector<AliasDecl> aliases
     public Vector<GlobalVarDecl> globals
     public Vector<ExtDecl> exts
+    IdMap<AstNode, DeclId> byNode // The declaration of a definition node, for the passes that walk the syntax
 }
 
 public p DeclTable.ctor() {}
@@ -322,7 +324,11 @@ f<DeclId> DeclTable.addHeader(DeclKind kind, unsigned long slot, Symbol name, Mo
     header.node = node;
     header.isPublic = isPublic;
     this.headers.pushBack(header);
-    return makeDeclId(cast<unsigned int>(this.headers.getSize() - 1ul));
+    const DeclId id = makeDeclId(cast<unsigned int>(this.headers.getSize() - 1ul));
+    if isNodeId(node) {
+        this.byNode.upsert(node, id);
+    }
+    return id;
 }
 
 /**
@@ -394,6 +400,17 @@ public f<DeclId> DeclTable.addExt(Symbol name, ModuleId module, NodeId node, boo
     const unsigned long slot = this.exts.getSize();
     this.exts.pushBack(decl);
     return this.addHeader(DeclKind::EXT, slot, name, module, node, isPublic);
+}
+
+/**
+ * @param node A definition node of the syntax
+ * @return The declaration that the collector made of the node, or `noDeclId()` if it made none (a duplicate, a generic type definition)
+ */
+public f<DeclId> DeclTable.findByNode(NodeId node) {
+    if !this.byNode.contains(node) {
+        return noDeclId();
+    }
+    return this.byNode.get(node);
 }
 
 public const f<unsigned long> DeclTable.size() {

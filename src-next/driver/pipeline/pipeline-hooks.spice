@@ -10,6 +10,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/resolve/decl-prepare";
 import "@/source/source-manager";
 
 /**
@@ -44,7 +45,7 @@ public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
 }
 
 /**
- * Collect the declarations of the module. Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function
+ * Collect the declarations of the module, then prepare them (resolve their types). Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function
  */
 // legacy: source-file.spice:368-388 (runSymbolTableBuilder), symboltablebuilder/symbol-table-builder.spice:243-250
 public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
@@ -65,5 +66,11 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     input.isDarwin = this.options.targetTriple.isOSDarwin();
     input.isWindows = this.options.targetTriple.isOSWindows();
     DeclCollector collector = DeclCollector(&syntax.store, this.sema, this.interner, this.sink, input);
-    return collector.collect();
+    if !collector.collect() {
+        return false;
+    }
+    // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end
+    DeclPreparer preparer = DeclPreparer(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file);
+    preparer.prepare(syntax.entry);
+    return !preparer.isFatal();
 }

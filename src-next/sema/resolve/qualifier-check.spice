@@ -1,0 +1,131 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-enums";
+
+// The rules for the qualifiers of a data type (plan section 5.7), the second half of `visitDataType`. The resolver asks for a verdict per qualifier and
+// applies the first one that is allowed. The rules depend on the context of the data type (parameter, global, field, return type).
+
+/**
+ * Where a data type stands. A data type of none of these is the one of a local variable
+ */
+public type QualifierContext struct {
+    public bool isParam
+    public bool isGlobal
+    public bool isField
+    public bool isReturn
+}
+
+public p QualifierContext.ctor() {
+    this.isParam = false;
+    this.isGlobal = false;
+    this.isField = false;
+    this.isReturn = false;
+}
+
+public p QualifierContext.ctor(bool isParam, bool isGlobal, bool isField, bool isReturn) {
+    this.isParam = isParam;
+    this.isGlobal = isGlobal;
+    this.isField = isField;
+    this.isReturn = isReturn;
+}
+
+/**
+ * The decision about one qualifier: rejected with a message, or applied to the qualifiers of the type
+ */
+public type QualifierVerdict struct {
+    public bool rejected
+    public bool needsBaseName // The message is followed by the name of the base type
+    public String message
+    public unsigned int setBits
+    public unsigned int clearBits
+}
+
+public p QualifierVerdict.ctor() {
+    this.rejected = false;
+    this.needsBaseName = false;
+    this.setBits = 0u;
+    this.clearBits = 0u;
+}
+
+/**
+ * @param quals The qualifiers of the type
+ * @return The qualifiers with the qualifier of the verdict applied
+ */
+public f<Qualifiers> QualifierVerdict.apply(const Qualifiers& quals) {
+    return Qualifiers((quals.bits | this.setBits) & ~this.clearBits);
+}
+
+f<bool> isSignableKind(TypeKind kind) {
+    return kind == TypeKind::INT || kind == TypeKind::LONG || kind == TypeKind::SHORT || kind == TypeKind::BYTE || kind == TypeKind::CHAR ||
+        kind == TypeKind::GENERIC;
+}
+
+// The name of what the data type belongs to. legacy: typechecker/type-checker.spice:2578-2590
+f<String> getDefinitionName(const QualifierContext& context) {
+    if context.isGlobal {
+        return String("global variable");
+    } else if context.isField {
+        return String("field");
+    } else if context.isParam {
+        return String("param");
+    } else if context.isReturn {
+        return String("return variable");
+    }
+    return String("local variable");
+}
+
+/**
+ * Decide whether a qualifier is allowed on a type
+ *
+ * @param store The type store
+ * @param kind The qualifier
+ * @param qualType The type that gets the qualifier, with the modifiers applied
+ * @param baseType The base type of `qualType`
+ * @param context Where the data type stands
+ * @return The verdict
+ */
+// legacy: typechecker/type-checker.spice:2548-2595 (visitDataType, the qualifier loop)
+public f<QualifierVerdict> checkTypeQualifier(TypeStore& store, QualifierType kind, const QualType& qualType, const QualType& baseType,
+    const QualifierContext& context) {
+    QualifierVerdict verdict;
+    if kind == QualifierType::CONST {
+        verdict.setBits = QUAL_CONST;
+    } else if kind == QualifierType::SIGNED || kind == QualifierType::UNSIGNED {
+        if !isSignableKind(getKind(store, baseType.id)) {
+            verdict.rejected = true;
+            verdict.needsBaseName = true;
+            verdict.message = String("Cannot use this qualifier on type ");
+            return verdict;
+        }
+        verdict.setBits = kind == QualifierType::SIGNED ? QUAL_SIGNED : QUAL_UNSIGNED;
+        verdict.clearBits = kind == QualifierType::SIGNED ? QUAL_UNSIGNED : QUAL_SIGNED;
+    } else if kind == QualifierType::HEAP {
+        // Heap variables can only be pointers
+        const TypeKind unwrapped = getKind(store, removeReferenceWrapper(store, qualType).id);
+        if unwrapped != TypeKind::PTR && unwrapped != TypeKind::ARRAY && unwrapped != TypeKind::STRING {
+            verdict.rejected = true;
+            verdict.needsBaseName = true;
+            verdict.message = String("The heap qualifier can only be applied to symbols of pointer type, you provided ");
+            return verdict;
+        }
+        verdict.setBits = QUAL_HEAP;
+    } else if kind == QualifierType::COMPOSE && context.isField {
+        if getKind(store, qualType.id) != TypeKind::STRUCT {
+            verdict.rejected = true;
+            verdict.message = String("The compose qualifier can only be used on plain struct fields");
+            return verdict;
+        }
+        verdict.setBits = QUAL_COMPOSITION;
+    } else if kind == QualifierType::PUBLIC && (context.isField || context.isGlobal) {
+        verdict.setBits = QUAL_PUBLIC;
+    } else {
+        verdict.rejected = true;
+        verdict.message = "Cannot use this qualifier on a " + getDefinitionName(context) + " definition";
+    }
+    return verdict;
+}
