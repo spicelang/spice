@@ -101,6 +101,25 @@ f<bool> testSignatureOfAFunctionInstance() {
 }
 
 #[test]
+f<bool> testSizesAndAliasesFollowTheFlags() {
+    SigRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType array = QualType(run.store.getArray(intType.id, 3ul), intType.quals);
+    FunctionInstance instance;
+    instance.returnType = intType;
+    instance.paramTypes.pushBack(array);
+    instance.paramTypes.pushBack(run.simple(TypeKind::STRING));
+    const Symbol name = run.interner.intern("f");
+    // The signature has no array sizes, the scope name has them
+    assert getFunctionInstanceSignature(run.printer, run.store, run.interner, name, instance) == "f<int> f(int[],string)";
+    assert getFunctionInstanceSignature(run.printer, run.store, run.interner, name, instance, true, true, true, true) == "f<int> f(int[3],string)";
+    // The scope name does not print aliases: `string` is `const char*`
+    assert getFunctionInstanceScopeName(run.printer, run.store, run.interner, name, instance) == "f<int> f(int[3],const char*)";
+    assert getFunctionInstanceSignature(run.printer, run.store, run.interner, name, instance, true, true, false) == "f<int> f(int[],const char*)";
+    return true;
+}
+
+#[test]
 f<bool> testStructSignatureAndScopeNames() {
     SigRun run;
     Vector<QualType> args;

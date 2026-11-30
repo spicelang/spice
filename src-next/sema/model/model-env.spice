@@ -12,7 +12,6 @@ import "@/sema/model/instances";
 import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
-import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
@@ -22,22 +21,24 @@ import "@/sema/types/type-store";
  * environment holds pointers to the tables, which belong to the compilation
  */
 public type ModelEnv struct : IRelationsEnv, IAggregateShapes {
-    TypeStore* store
+    const TypeStore* store
     const DeclTable* decls
     const InstanceTable* instances
-    Vector<GenericParam> candidateParams // The generic parameters of the candidate that is being matched, set by the instantiation (plan 5d)
+    const Vector<GenericParam>* candidateParams // The generic parameters of the candidate that is being matched, set by the instantiation (plan 5d). It owns them
 }
 
-public p ModelEnv.ctor(TypeStore* store, const DeclTable* decls, const InstanceTable* instances) {
+public p ModelEnv.ctor(const TypeStore* store, const DeclTable* decls, const InstanceTable* instances) {
     this.store = store;
     this.decls = decls;
     this.instances = instances;
+    this.candidateParams = nil<const Vector<GenericParam>*>;
 }
 
 /**
- * Set the generic parameters of the candidate that is being matched. `findGenericParam` searches them. The instantiation sets them for each candidate
+ * Set the generic parameters of the candidate that is being matched. `findGenericParam` searches them. The instantiation sets them for each candidate, and
+ * keeps them alive while it matches
  */
-public p ModelEnv.setCandidateParams(const Vector<GenericParam>& params) {
+public p ModelEnv.setCandidateParams(const Vector<GenericParam>* params) {
     this.candidateParams = params;
 }
 
@@ -49,14 +50,19 @@ f<StructInstanceId> ModelEnv.getStructInstance(TypeId structType) {
     return id;
 }
 
-// legacy: symboltablebuilder/qual-type.spice:696-698, 721-724 (the interface types of the struct, `getStruct`)
+// legacy: symboltablebuilder/qual-type.spice:693-702, 716-725 (the interface types of the struct, `getStruct`)
 public f<Vector<QualType>> ModelEnv.getInterfaceTypes(TypeId structType) {
     return this.instances.structs.get(this.getStructInstance(structType)).interfaceTypes;
 }
 
 // legacy: symboltablebuilder/qual-type.spice:737-741. The first of the explicit fields, not the first element of the LLVM struct
 public f<bool> ModelEnv.getFirstFieldType(TypeId structType, QualType& out) {
-    const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
+    // Legacy: no struct and no field both answer false (qual-type.spice:736-737)
+    StructInstanceId id;
+    if !this.instances.findStruct(structType, id) {
+        return false;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
     if instance.fieldTypes.isEmpty() {
         return false;
     }
@@ -64,8 +70,12 @@ public f<bool> ModelEnv.getFirstFieldType(TypeId structType, QualType& out) {
     return true;
 }
 
-// legacy: symboltablebuilder/qual-type.spice (matchRequestedToCandidateType): a candidate holds its template types, and the generic type is looked up by name
+// legacy: typechecker/type-matcher.spice:32-42 (resolveGenericTypeByName), called at :142: a candidate holds its template types, and the generic type is looked
+// up by name
 public f<bool> ModelEnv.findGenericParam(Symbol name, bool genericOnly, GenericParam& out) {
+    if this.candidateParams == nil<const Vector<GenericParam>*> {
+        return false;
+    }
     for unsigned long i = 0ul; i < this.candidateParams.getSize(); i++ {
         const GenericParam& param = this.candidateParams.get(i);
         const TypeNode& node = this.store.get(param.qualType.id);
@@ -104,7 +114,8 @@ f<bool> ModelEnv.getDeclModule(TypeId typeId, ModuleId& out) {
 }
 
 // legacy: typechecker/type-matcher.spice:201 (`getBodyScope().parent`). Every struct, interface and union is declared at the top level of its module, so the
-// scope that holds it is the one of the module
+// scope that holds it is the one of the module. Both types need an instance (the collector creates the preset of every declaration, 4.3), legacy reads the scope
+// of the type itself
 public f<bool> ModelEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
     ModuleId lhsModule;
     ModuleId rhsModule;
@@ -114,16 +125,11 @@ public f<bool> ModelEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
     return lhsModule == rhsModule;
 }
 
-// legacy: symboltablebuilder/type.spice:636-692 (toLLVMType, the elements of a struct)
+// legacy: symboltablebuilder/type.spice:636-692 (toLLVMType, the elements of a struct behind the vtable pointer)
 public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
     const StructInstanceId id = this.getStructInstance(structType);
     const StructInstance& instance = this.instances.structs.get(id);
     Vector<QualType> elements;
-    // The vtable pointer of a struct without interfaces. A struct with interfaces has the pointers of its interfaces instead
-    if this.decls.structs.get(this.decls.get(instance.decl).slot).hasSynthesizedVTablePtr() {
-        const QualType byteType = makeSimpleQualType(*this.store, TypeKind::BYTE);
-        elements.pushBack(QualType(this.store.getPtr(byteType.id), getDefaultQualifiers(TypeKind::PTR)));
-    }
     // The implicit fields of the interfaces, one per interface in the order of declaration, then the explicit fields
     for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
         elements.pushBack(instance.interfaceTypes.get(i));
@@ -134,13 +140,20 @@ public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
     return elements;
 }
 
+// The vtable pointer of a struct without interfaces. A struct with interfaces has the pointers of its interfaces instead
+// legacy: model/struct.spice:95-99 (hasSynthesizedVTablePtr), symboltablebuilder/type.spice:661-663
+public f<bool> ModelEnv.hasVTablePtr(TypeId structType) {
+    const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
+    return this.decls.structs.get(this.decls.get(instance.decl).slot).hasSynthesizedVTablePtr();
+}
+
 // legacy: symboltablebuilder/type.spice:673-681 (`core.compiler.packed`)
 public f<bool> ModelEnv.isPacked(TypeId structType) {
     const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
     return this.decls.structs.get(this.decls.get(instance.decl).slot).isPacked;
 }
 
-// legacy: symboltablebuilder/type.spice (the fields of the union)
+// legacy: symboltablebuilder/type.spice:694-739 (the fields of the union)
 public f<Vector<QualType>> ModelEnv.getUnionFields(TypeId unionType) {
     UnionInstanceId id;
     const bool found = this.instances.findUnion(unionType, id);

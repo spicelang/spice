@@ -109,6 +109,8 @@ f<bool> testInterfaceTypesAndFirstField() {
     QualType first;
     assert run.env.getFirstFieldType(withMembers, first) && first.id == intType.id;
     assert !run.env.getFirstFieldType(empty, first);
+    // A type without an instance has no first field (legacy answers false, it asserts only for the interfaces)
+    assert !run.env.getFirstFieldType(run.store.getSimple(TypeKind::INT), first);
     return true;
 }
 
@@ -126,7 +128,7 @@ f<bool> testGenericParameterIsFoundByName() {
     Vector<GenericParam> params;
     params.pushBack(concrete);
     params.pushBack(generic);
-    run.env.setCandidateParams(params);
+    run.env.setCandidateParams(&params);
 
     GenericParam out;
     assert run.env.findGenericParam(tName, true, out) && out.qualType.id == generic.qualType.id && out.typeConditions.getSize() == 1ul;
@@ -145,8 +147,11 @@ f<bool> testDeclaredInSameScopeComparesTheModules() {
     const TypeId b = run.addStruct("B", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
     const TypeId other = run.addStruct("C", 1u, Vector<QualType>(), Vector<QualType>(), false, false);
     const TypeId shape = run.addInterface("Shape", 0u);
-    assert run.env.isDeclaredInSameScope(a, b) && run.env.isDeclaredInSameScope(a, shape);
-    assert !run.env.isDeclaredInSameScope(a, other) && !run.env.isDeclaredInSameScope(other, shape);
+    const DeclId unionDecl = run.decls.addUnion(run.interner.intern("U"), makeModuleId(0u), makeNodeId(1u), true, UnionDecl());
+    const TypeId unionType = run.store.getNominal(TypeKind::UNION, run.interner.intern("U"), 77ul, Vector<QualType>());
+    run.instances.addUnion(unionDecl, unionType, Vector<QualType>(), true);
+    assert run.env.isDeclaredInSameScope(a, b) && run.env.isDeclaredInSameScope(a, shape) && run.env.isDeclaredInSameScope(unionType, b);
+    assert !run.env.isDeclaredInSameScope(a, other) && !run.env.isDeclaredInSameScope(other, shape) && !run.env.isDeclaredInSameScope(other, unionType);
     // A type without a declaration has no scope
     assert !run.env.isDeclaredInSameScope(a, run.store.getSimple(TypeKind::INT));
     return true;
@@ -157,23 +162,33 @@ f<bool> testStructElementsAreTheLlvmElements() {
     EnvRun run;
     const QualType intType = run.simple(TypeKind::INT);
     const TypeId shape = run.addInterface("Shape", 0u);
+    const TypeId named = run.addInterface("Named", 0u);
     Vector<QualType> fields;
     fields.pushBack(intType);
     Vector<QualType> interfaces;
     interfaces.pushBack(QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE)));
+    Vector<QualType> twoInterfaces = interfaces;
+    twoInterfaces.pushBack(QualType(named, getDefaultQualifiers(TypeKind::INTERFACE)));
+    const unsigned long typeCount = run.store.getTypeCount();
 
-    // A plain struct: the fields
+    // A plain struct: the fields, no vtable pointer
     const TypeId plain = run.addStruct("Plain", 0u, fields, Vector<QualType>(), false, false);
     Vector<QualType> elements = run.env.getStructElements(plain);
-    assert elements.getSize() == 1ul && elements.get(0ul).id == intType.id;
-    // A struct with a vtable of its own: a pointer comes first
+    assert elements.getSize() == 1ul && elements.get(0ul).id == intType.id && !run.env.hasVTablePtr(plain);
+    // A struct with a vtable of its own: the layout adds the pointer, the elements are the fields
     const TypeId withVTable = run.addStruct("VTable", 0u, fields, Vector<QualType>(), true, false);
     elements = run.env.getStructElements(withVTable);
-    assert elements.getSize() == 2ul && getKind(run.store, elements.get(0ul).id) == TypeKind::PTR && elements.get(1ul).id == intType.id;
-    // A struct with interfaces: the interface fields come first, and no pointer of its own, also if the vtable is requested
-    const TypeId withInterface = run.addStruct("Circle", 0u, fields, interfaces, true, false);
+    assert elements.getSize() == 1ul && elements.get(0ul).id == intType.id && run.env.hasVTablePtr(withVTable);
+    // A struct with interfaces: the interface fields come first in the order of declaration, and no pointer of its own, also if the vtable is requested
+    const TypeId withInterface = run.addStruct("Circle", 0u, fields, twoInterfaces, true, false);
     elements = run.env.getStructElements(withInterface);
-    assert elements.getSize() == 2ul && elements.get(0ul).id == shape && elements.get(1ul).id == intType.id;
+    assert elements.getSize() == 3ul && elements.get(0ul).id == shape && elements.get(1ul).id == named && elements.get(2ul).id == intType.id;
+    assert !run.env.hasVTablePtr(withInterface);
+    // The questions register no type
+    const unsigned long afterQueries = run.store.getTypeCount();
+    run.env.getStructElements(withVTable);
+    run.env.hasVTablePtr(withVTable);
+    assert run.store.getTypeCount() == afterQueries && afterQueries >= typeCount;
     return true;
 }
 

@@ -18,9 +18,9 @@ import "@/sema/types/type-store";
 // printing of the types is the one of `TypePrinter`.
 
 // The scope prefixes of the models
-const string STRUCT_SCOPE_PREFIX = "struct:"; // legacy: model/struct.spice
-const string INTERFACE_SCOPE_PREFIX = "interface:"; // legacy: model/interface.spice
-const string UNION_SCOPE_PREFIX = "union:"; // legacy: model/union.spice
+public const string STRUCT_SCOPE_PREFIX = "struct:"; // legacy: model/struct.spice:19
+public const string INTERFACE_SCOPE_PREFIX = "interface:"; // legacy: model/interface.spice:18
+public const string UNION_SCOPE_PREFIX = "union:"; // legacy: model/union.spice:18
 
 // `<t1,t2>` for the template types of a name, nothing for none. The types print like template arguments, without `public`
 f<String> getTemplateArgList(TypePrinter& printer, const Vector<QualType>& templateTypes, bool withSize, bool ignorePublic, bool withTypeAliases) {

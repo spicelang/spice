@@ -47,9 +47,16 @@ public type ITargetLayout interface {
 public type IAggregateShapes interface {
     /**
      * @param structType A struct type
-     * @return The elements in the order of the LLVM struct: the synthesized vtable pointer (if the struct has one), the implicit interface fields and the fields
+     * @return The elements in the order of the LLVM struct after the vtable pointer: the implicit interface fields and the fields
      */
     f<Vector<QualType>> getStructElements(TypeId structType);
+
+    /**
+     * @param structType A struct type
+     * @return Whether the struct has a vtable pointer of its own, which is the first element of the LLVM struct (a struct without interfaces that emits a
+     * vtable). The layout adds the pointer itself: legacy asks LLVM for a pointer type and registers no type for it
+     */
+    f<bool> hasVTablePtr(TypeId structType);
 
     /**
      * @param structType A struct type
@@ -231,6 +238,9 @@ public f<bool> getAggregateLayout(ITargetLayout* target, IAggregateShapes* shape
     if kind != TypeKind::STRUCT && kind != TypeKind::UNION {
         return false;
     }
+    if kind == TypeKind::STRUCT && shapes.hasVTablePtr(id) {
+        elements.pushBack(pointer);
+    }
     const Vector<QualType> members = kind == TypeKind::STRUCT ? shapes.getStructElements(id) : shapes.getUnionFields(id);
     for unsigned long i = 0ul; i < members.getSize(); i++ {
         ScalarLayout element;
@@ -251,7 +261,8 @@ public f<bool> getAggregateLayout(ITargetLayout* target, IAggregateShapes* shape
  * Compute the offset of a (nested) field of a struct: the offsets of the elements along the index path add up
  *
  * @param structType The struct
- * @param indexPath Indices into the element lists of the structs on the way: the struct, then the struct of the field and so on
+ * @param indexPath Indices into the elements of the LLVM structs on the way (the vtable pointer, if there is one, is element 0): the struct, then the struct of
+ * the field and so on
  * @param out Receives the offset in bytes
  * @return Whether the path is valid
  */
@@ -267,13 +278,19 @@ public f<bool> getFieldOffset(ITargetLayout* target, IAggregateShapes* shapes, c
         if !getAggregateLayout(target, shapes, store, current, layout) {
             return false;
         }
+        // An index is the position among the elements of the LLVM struct, which starts with the vtable pointer if the struct has one
         const unsigned long index = indexPath.get(i);
-        const Vector<QualType> members = shapes.getStructElements(current);
-        if index >= members.getSize() {
+        const unsigned long skip = shapes.hasVTablePtr(current) ? 1ul : 0ul;
+        if index >= layout.offsets.getSize() {
             return false;
         }
         out += layout.offsets.get(index);
-        current = members.get(index).id;
+        if index < skip {
+            // The vtable pointer is no struct, so no index can follow it
+            return i + 1ul == indexPath.getSize();
+        }
+        const Vector<QualType> members = shapes.getStructElements(current);
+        current = members.get(index - skip).id;
     }
     return true;
 }

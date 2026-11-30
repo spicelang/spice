@@ -4,8 +4,6 @@
 import "std/data/vector";
 
 // Own imports
-import "@/base/id";
-import "@/base/id-vec";
 import "@/base/interner";
 import "@/sema/model/instances";
 import "@/sema/types/qualifiers";
