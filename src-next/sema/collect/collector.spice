@@ -1,0 +1,530 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/base/strings";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collect-util";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-tables";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-type";
+
+// The declaration collector (plan section 5.7). It is the symbol table builder of legacy as far as it is about declarations: it registers every top-level
+// declaration of a module in the module scope and the name registry, builds the member tables, creates the declarations of the model, assigns the custom
+// type ids and checks for duplicates and illegal qualifiers, in the order of legacy (`SymbolTableBuilder.visitEntry`). Like legacy, only the first error of
+// the compilation counts: the sink keeps it, the collector goes on and the front end ends after the stage.
+//
+// Not here: the attributes (4.3b) and the local variables of the bodies (4.3c).
+
+const string ALIAS_CONTAINER_SUFFIX = ".container"; // legacy: symboltablebuilder/qual-type.spice:35
+const string IMPLICIT_FIELD_PREFIX = "this."; // legacy: symboltablebuilder/symbol-table-builder.spice:335-347
+
+/**
+ * What the collector needs to know about the module that it collects
+ */
+public type CollectInput struct {
+    public ModuleId module
+    public NodeId entry // The `ENTRY` node of the module
+    public FileId file // For the diagnostics
+    public bool requireMain // The module is the main file of an executable: legacy raises `MISSING_MAIN_FUNCTION` if it has no main function
+}
+
+public p CollectInput.ctor() {
+    this.module = noModuleId();
+    this.entry = noNodeId();
+    this.file = noFileId();
+    this.requireMain = false;
+}
+
+public type DeclCollector struct {
+    const AstStore* store
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    CollectInput input
+    bool errorReported
+    bool hasMainFunction
+}
+
+/**
+ * @param store The syntax of the module. The collector reads it during `collect` only
+ * @param sema State of the analysis
+ * @param interner Interner of the symbols
+ * @param sink Receives the diagnostics
+ * @param input The module
+ */
+public p DeclCollector.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const CollectInput& input) {
+    this.store = store;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.input = input;
+    this.errorReported = false;
+    this.hasMainFunction = false;
+}
+
+/**
+ * Collect the declarations of the module
+ *
+ * @return Whether the stage went through. If not, an error was reported to the sink
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:229-252 (visitEntry)
+public f<bool> DeclCollector.collect() {
+    const EntryNode& entry = this.store.getEntry(this.input.entry);
+    this.collectImports(entry);
+    for unsigned int i = 0u; i < entry.topLevelDefs.count; i++ {
+        this.collectTopLevelDef(this.store.getChild(entry.topLevelDefs, i));
+    }
+    if this.input.requireMain && !this.hasMainFunction {
+        this.report(SemanticErrorType::MISSING_MAIN_FUNCTION, this.getSpan(this.input.entry), String("No main function found"), false);
+    }
+    return !this.errorReported;
+}
+
+// ─── helpers ──────────────────────────────────────────────────────────────────
+
+p DeclCollector.report(SemanticErrorType code, const Span& span, const String& message, bool withSnippet = true) {
+    this.errorReported = true;
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);
+    diagnostic.withSnippet = withSnippet;
+    this.sink.report(this.input.file, diagnostic);
+}
+
+f<Span> DeclCollector.getSpan(NodeId id) {
+    return getHeader(*this.store, id).span;
+}
+
+f<String> DeclCollector.text(Symbol symbol) {
+    return String(this.interner.get(symbol));
+}
+
+f<ModuleNames&> DeclCollector.names() {
+    return this.sema.names.get(this.input.module);
+}
+
+/**
+ * A name that the module declares already is a duplicate symbol. The imports are in the scope as well
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:322, 379, 420, 457, 490, 506, 531, 553 (`rootScope.lookupStrict`, `DUPLICATE_SYMBOL`)
+f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
+    if !this.names().scope.contains(name) {
+        return false;
+    }
+    this.report(SemanticErrorType::DUPLICATE_SYMBOL, this.getSpan(node), String("Duplicate symbol '") + this.text(name) + "'");
+    return true;
+}
+
+/**
+ * Check the qualifiers of a declaration: only `public` is allowed everywhere, `inline` and `const` where the declaration allows them. The first illegal
+ * qualifier is the error
+ *
+ * @param what The declaration for the message with its article, e.g. `a struct definition`
+ * @return Whether the qualifiers are legal
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:68-85 (buildQualifiers)
+f<bool> DeclCollector.checkQualifiers(NodeId qualifierLst, bool allowInlineAndConst, const string what) {
+    if !isNodeId(qualifierLst) {
+        return true;
+    }
+    const QualifierLstNode& list = this.store.getQualifierLst(qualifierLst);
+    for unsigned int i = 0u; i < list.qualifiers.count; i++ {
+        const NodeId qualifier = this.store.getChild(list.qualifiers, i);
+        const QualifierType kind = this.store.getQualifier(qualifier).qualifierType;
+        const bool allowed = kind == QualifierType::PUBLIC || (allowInlineAndConst && (kind == QualifierType::INLINE || kind == QualifierType::CONST));
+        if !allowed {
+            this.report(SemanticErrorType::QUALIFIER_AT_ILLEGAL_CONTEXT, this.getSpan(qualifier), String("Cannot use this qualifier on ") + what);
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Check the names of the parameters of an external function or a signature: either all or none have a name, and no name is used twice
+ *
+ * @return Whether the names are fine
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:93-123 (checkParamNames)
+f<bool> DeclCollector.checkParamNames(NodeId typeLst) {
+    const TypeLstNode& list = this.store.getTypeLst(typeLst);
+    const unsigned int count = list.dataTypes.count;
+    if count == 0u || list.paramNames.size() < count {
+        return true;
+    }
+    const bool isFirstNamed = this.interner.getLength(list.paramNames.get(0u)) != 0ul;
+    for unsigned int i = 1u; i < count; i++ {
+        const bool isNamed = this.interner.getLength(list.paramNames.get(i)) != 0ul;
+        if isNamed != isFirstNamed {
+            // The first parameter that differs from the first one, or the first one if the others differ
+            const NodeId node = this.store.getChild(list.dataTypes, isFirstNamed ? i : 0u);
+            this.report(SemanticErrorType::PARTIALLY_NAMED_PARAMS, this.getSpan(node),
+                String("This parameter has no name, but others have one. Either all or none of the parameters have to be named"));
+            return false;
+        }
+    }
+    if !isFirstNamed {
+        return true;
+    }
+    for unsigned int i = 1u; i < count; i++ {
+        for unsigned int j = 0u; j < i; j++ {
+            if list.paramNames.get(i) == list.paramNames.get(j) {
+                const Span span = i < list.paramSpans.getSize() ? list.paramSpans.get(i) : this.getSpan(this.store.getChild(list.dataTypes, i));
+                this.report(SemanticErrorType::VARIABLE_DECLARED_TWICE, span,
+                    String("The parameter '") + this.text(list.paramNames.get(i)) + "' was declared more than once");
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// ─── imports and the top level ────────────────────────────────────────────────
+
+// The imports are names of the module scope, like legacy inserts them in the import collector. A name that the module imported twice is reported there
+// legacy: importcollector/import-collector.spice:148-154
+p DeclCollector.collectImports(const EntryNode& entry) {
+    for unsigned int i = 0u; i < entry.importDefs.count; i++ {
+        const ImportDefNode& importDef = this.store.getImportDef(this.store.getChild(entry.importDefs, i));
+        if this.names().scope.insert(ScopeEntry(importDef.importName, noDeclId(), DeclKind::IMPORT)) {
+            this.sema.names.imports.add(this.input.module, importDef.importName, this.text(importDef.importPath));
+        }
+    }
+}
+
+p DeclCollector.collectTopLevelDef(NodeId def) {
+    switch this.store.getKind(def) {
+        case AstNodeKind::MAIN_FCT_DEF: { this.collectMainFctDef(def); }
+        case AstNodeKind::FCT_DEF: { this.collectFctDef(def); }
+        case AstNodeKind::PROC_DEF: { this.collectProcDef(def); }
+        case AstNodeKind::STRUCT_DEF: { this.collectStructDef(def); }
+        case AstNodeKind::INTERFACE_DEF: { this.collectInterfaceDef(def); }
+        case AstNodeKind::UNION_DEF: { this.collectUnionDef(def); }
+        case AstNodeKind::ENUM_DEF: { this.collectEnumDef(def); }
+        case AstNodeKind::GENERIC_TYPE_DEF: { this.collectGenericTypeDef(def); }
+        case AstNodeKind::ALIAS_DEF: { this.collectAliasDef(def); }
+        case AstNodeKind::GLOBAL_VAR_DEF: { this.collectGlobalVarDef(def); }
+        case AstNodeKind::EXT_DECL: { this.collectExtDecl(def); }
+        default: { assert false; } // The parser only puts these kinds below the entry
+    }
+}
+
+/**
+ * Register a name of the module in its scope and its name registry. An own name replaces an existing registry entry, like in legacy
+ */
+p DeclCollector.registerName(Symbol name, DeclId decl, DeclKind kind) {
+    this.names().scope.insert(ScopeEntry(name, decl, kind));
+    this.sema.names.addOwnName(this.input.module, name, decl, kind);
+}
+
+// ─── functions ────────────────────────────────────────────────────────────────
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:254-299 (visitMainFctDef)
+p DeclCollector.collectMainFctDef(NodeId def) {
+    const MainFctDefNode& node = this.store.getMainFctDef(def);
+    // 4.3b: the attributes of the definition are visited here, before the duplicate check. 4.3c: the body is visited at the end, in place, not in a later pass,
+    // because legacy interleaves it with the top-level definitions, and the first error of the compilation is the first one in that order
+    const Symbol mainName = this.interner.intern("main");
+    if this.names().scope.contains(mainName) {
+        this.report(SemanticErrorType::FUNCTION_DECLARED_TWICE, this.getSpan(def), String("Main function is declared twice"));
+        return;
+    }
+    FunctionDecl decl;
+    decl.isMain = true;
+    decl.params = collectParamDecls(*this.store, node.paramLst);
+    const DeclId id = this.sema.decls.addFunction(mainName, this.input.module, def, false, decl);
+    // The main function is a name of the scope, so nothing else can be called `main`. It has no name registry entry
+    this.names().scope.insert(ScopeEntry(mainName, id, DeclKind::FUNCTION));
+    this.hasMainFunction = true;
+}
+
+// The owner of a method: the struct or interface of this module that the name of the method starts with. It has to be declared before the method
+// legacy: symboltablebuilder/symbol-table-builder.spice:160-175
+f<bool> DeclCollector.findMethodOwner(Symbol structName, NodeId def, DeclId& owner) {
+    ScopeEntry entry;
+    if this.names().scope.lookupStrict(structName, entry) && (entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE) {
+        owner = entry.decl;
+        return true;
+    }
+    this.report(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, this.getSpan(def), String("Struct '") + this.text(structName) + "' could not be found");
+    return false;
+}
+
+p DeclCollector.collectFctDef(NodeId def) {
+    const FctDefNode& node = this.store.getFctDef(def);
+    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, node.returnType, "a function definition");
+}
+
+p DeclCollector.collectProcDef(NodeId def) {
+    const ProcDefNode& node = this.store.getProcDef(def);
+    this.collectFunction(def, node.qualifierLst, node.name, node.isMethod, node.templateTypeLst, node.paramLst, noNodeId(), "a procedure definition");
+}
+
+/**
+ * A function, procedure or method. It is no name of the module scope: legacy inserts it as `name:codeLoc`, so it never collides with another name. A second
+ * declaration of the same signature is found when the signatures are resolved (4.4). The name registry holds the last overload of a name, because the guard that
+ * should share one entry between the overloads never holds in legacy
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:146-225 (visitFctOrProcDef), 59-61, 210 (the entry name `name:codeLoc`), typechecker/function-manager.spice:83,
+// 92-103 (insertFunction: the key of the manifestation list, and the instances of the optional-parameter arities, which the instantiation creates, not the collector)
+p DeclCollector.collectFunction(NodeId def, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
+    const string what) {
+    // 4.3b: the attributes, first. 4.3c: the parameters and the body are visited behind the declaration is inserted (legacy: lines 192-209), in place
+    if !this.checkQualifiers(qualifierLst, true, what) {
+        return;
+    }
+    const FctNameNode& name = this.store.getFctName(nameNode);
+    FunctionDecl decl;
+    if isMethod && !this.findMethodOwner(name.structName, def, decl.owner) {
+        return;
+    }
+    decl.templateParams = collectTemplateParamDecls(*this.store, templateTypeLst);
+    decl.params = collectParamDecls(*this.store, paramLst);
+    decl.returnTypeExpr = returnType;
+    const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
+    const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
+    this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);
+}
+
+// ─── structs, interfaces, unions and enums ────────────────────────────────────
+
+/**
+ * The fields of a struct or a union, in the order of declaration. A name that the type has already is a field declared twice
+ *
+ * @param members Receives the names
+ * @param fields Receives the declarations of the fields
+ * @return Whether every field is new
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:795-808 (visitField). The default value is not visited
+f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& members, Vector<FieldDecl>& fields) {
+    bool ok = true;
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId fieldId = this.store.getChild(range, i);
+        const FieldNode& field = this.store.getField(fieldId);
+        if !members.insert(field.fieldName) {
+            this.report(SemanticErrorType::VARIABLE_DECLARED_TWICE, this.getSpan(fieldId),
+                String("The field '") + this.text(field.fieldName) + "' was declared more than once");
+            ok = false;
+            continue;
+        }
+        FieldDecl decl;
+        decl.name = field.fieldName;
+        decl.typeExpr = field.dataType;
+        decl.defaultValue = field.defaultValue;
+        decl.isPublic = dataTypeHasQualifier(*this.store, field.dataType, QualifierType::PUBLIC);
+        decl.isComposition = dataTypeHasQualifier(*this.store, field.dataType, QualifierType::COMPOSE);
+        fields.pushBack(decl);
+    }
+    return ok;
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:313-368 (visitStructDef)
+p DeclCollector.collectStructDef(NodeId def) {
+    const StructDefNode& node = this.store.getStructDef(def);
+    if this.isDuplicate(node.structName, def) {
+        return;
+    }
+    StructDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
+    MemberTable members;
+    // The implicit field of each interface that the struct implements: `this.<Interface>`. It comes before the fields
+    if isNodeId(node.interfaceTypeLst) {
+        const TypeLstNode& interfaces = this.store.getTypeLst(node.interfaceTypeLst);
+        for unsigned int i = 0u; i < interfaces.dataTypes.count; i++ {
+            const NodeId interfaceType = this.store.getChild(interfaces.dataTypes, i);
+            decl.interfaceExprs.pushBack(interfaceType);
+            const BaseDataTypeNode& base = this.store.getBaseDataType(this.store.getDataType(interfaceType).baseDataType);
+            if isNodeId(base.customDataType) {
+                const CustomDataTypeNode& custom = this.store.getCustomDataType(base.customDataType);
+                // The last fragment of the name of the interface, `Shape` for `lib::Shape`
+                const String interfaceName = this.text(custom.nameFragments.get(custom.nameFragments.size() - 1u));
+                members.insert(this.interner.intern(String(IMPLICIT_FIELD_PREFIX) + interfaceName), true);
+            }
+        }
+    }
+    this.collectFields(node.fields, members, decl.fields);
+    if !this.checkQualifiers(node.qualifierLst, false, "a struct definition") {
+        return;
+    }
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    const DeclId id = this.sema.decls.addStruct(node.structName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    this.sema.names.setMemberTable(id, members);
+    this.sema.typeNames.claim(node.structName, decl.customTypeId);
+    this.registerName(node.structName, id, DeclKind::STRUCT);
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:370-409 (visitInterfaceDef), 810-826 (visitSignature)
+p DeclCollector.collectInterfaceDef(NodeId def) {
+    const InterfaceDefNode& node = this.store.getInterfaceDef(def);
+    if this.isDuplicate(node.interfaceName, def) {
+        return;
+    }
+    InterfaceDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
+    // The interface exists before its signatures, because they are its methods. Nothing refers to it before the name is registered below
+    // After a qualifier error the declaration stays in the table with its methods: the compilation ends with that error, so nothing reads it
+    const DeclId id = this.sema.decls.addInterface(node.interfaceName, this.input.module, def, isPublic, decl);
+    for unsigned int i = 0u; i < node.signatures.count; i++ {
+        this.collectSignature(this.store.getChild(node.signatures, i), id);
+    }
+    if !this.checkQualifiers(node.qualifierLst, false, "an interface definition") {
+        return;
+    }
+    this.sema.typeNames.claim(node.interfaceName, decl.customTypeId);
+    this.registerName(node.interfaceName, id, DeclKind::INTERFACE);
+}
+
+p DeclCollector.collectSignature(NodeId signatureId, DeclId owner) {
+    const SignatureNode& node = this.store.getSignature(signatureId);
+    if !this.checkQualifiers(node.qualifierLst, true, "a signature definition") {
+        return;
+    }
+    if isNodeId(node.paramTypeLst) && !this.checkParamNames(node.paramTypeLst) {
+        return;
+    }
+    FunctionDecl decl;
+    decl.owner = owner;
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    decl.params = collectTypeLstParamDecls(*this.store, node.paramTypeLst);
+    decl.returnTypeExpr = node.returnType;
+    const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
+    this.sema.decls.addFunction(node.methodName, this.input.module, signatureId, isPublic, decl);
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:411-451 (visitUnionDef)
+p DeclCollector.collectUnionDef(NodeId def) {
+    const UnionDefNode& node = this.store.getUnionDef(def);
+    if this.isDuplicate(node.unionName, def) {
+        return;
+    }
+    UnionDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
+    MemberTable members;
+    this.collectFields(node.fields, members, decl.fields);
+    if !this.checkQualifiers(node.qualifierLst, false, "a union definition") {
+        return;
+    }
+    decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
+    const DeclId id = this.sema.decls.addUnion(node.unionName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    this.sema.names.setMemberTable(id, members);
+    this.sema.typeNames.claim(node.unionName, decl.customTypeId);
+    this.registerName(node.unionName, id, DeclKind::UNION);
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:453-484 (visitEnumDef), 775-793 (visitEnumItem)
+p DeclCollector.collectEnumDef(NodeId def) {
+    const EnumDefNode& node = this.store.getEnumDef(def);
+    if this.isDuplicate(node.enumName, def) {
+        return;
+    }
+    EnumDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
+    const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
+    // The enum exists before its items: the name registry knows each item as `Enum::item`, which points to it
+    const DeclId id = this.sema.decls.addEnum(node.enumName, this.input.module, def, isPublic, decl);
+    MemberTable members;
+    const EnumItemLstNode& items = this.store.getEnumItemLst(node.itemLst);
+    for unsigned int i = 0u; i < items.items.count; i++ {
+        const NodeId itemId = this.store.getChild(items.items, i);
+        const EnumItemNode& item = this.store.getEnumItem(itemId);
+        if !members.insert(item.itemName) {
+            this.report(SemanticErrorType::VARIABLE_DECLARED_TWICE, this.getSpan(itemId),
+                String("The enum item '") + this.text(item.itemName) + "' was declared more than once");
+            continue;
+        }
+        EnumItemDecl itemDecl;
+        itemDecl.name = item.itemName;
+        this.sema.decls.getEnum(id).items.pushBack(itemDecl);
+        const Symbol qualified = this.interner.intern(this.text(node.enumName) + SCOPE_ACCESS_TOKEN + this.text(item.itemName));
+        this.sema.names.addOwnName(this.input.module, qualified, id, DeclKind::ENUM_ITEM);
+    }
+    if !this.checkQualifiers(node.qualifierLst, false, "an enum definition") {
+        return;
+    }
+    this.sema.names.setMemberTable(id, members);
+    // No claim for the name: legacy disambiguates structs, interfaces and unions only, an enum never prints a suffix
+    this.registerName(node.enumName, id, DeclKind::ENUM);
+}
+
+// ─── generics, aliases, globals and external functions ────────────────────────
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:486-500 (visitGenericTypeDef). A generic type is no name of the registry
+p DeclCollector.collectGenericTypeDef(NodeId def) {
+    const GenericTypeDefNode& node = this.store.getGenericTypeDef(def);
+    if this.isDuplicate(node.typeName, def) {
+        return;
+    }
+    this.names().scope.insert(ScopeEntry(node.typeName, noDeclId(), DeclKind::GENERIC_PARAM));
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:502-525 (visitAliasDef)
+p DeclCollector.collectAliasDef(NodeId def) {
+    const AliasDefNode& node = this.store.getAliasDef(def);
+    if this.isDuplicate(node.aliasName, def) {
+        return;
+    }
+    AliasDecl decl;
+    decl.customTypeId = this.sema.getNextCustomTypeId();
+    if !this.checkQualifiers(node.qualifierLst, false, "an alias definition") {
+        return;
+    }
+    decl.aliasedTypeExpr = node.dataType;
+    const DeclId id = this.sema.decls.addAlias(node.aliasName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    this.registerName(node.aliasName, id, DeclKind::ALIAS);
+    // The container of the aliased type, that legacy looks up to resolve an alias
+    this.names().scope.insert(ScopeEntry(this.interner.intern(this.text(node.aliasName) + ALIAS_CONTAINER_SUFFIX), id, DeclKind::ALIAS));
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:527-542 (visitGlobalVarDef)
+p DeclCollector.collectGlobalVarDef(NodeId def) {
+    const GlobalVarDefNode& node = this.store.getGlobalVarDef(def);
+    if this.isDuplicate(node.varName, def) {
+        return;
+    }
+    GlobalVarDecl decl;
+    decl.typeExpr = node.dataType;
+    decl.value = node.constant;
+    decl.isConst = dataTypeHasQualifier(*this.store, node.dataType, QualifierType::CONST);
+    const bool isPublic = dataTypeHasQualifier(*this.store, node.dataType, QualifierType::PUBLIC);
+    const DeclId id = this.sema.decls.addGlobal(node.varName, this.input.module, def, isPublic, decl);
+    this.registerName(node.varName, id, DeclKind::GLOBAL_VAR);
+}
+
+// legacy: symboltablebuilder/symbol-table-builder.spice:544-573 (visitExtDecl)
+p DeclCollector.collectExtDecl(NodeId def) {
+    const ExtDeclNode& node = this.store.getExtDecl(def);
+    if this.isDuplicate(node.extFunctionName, def) {
+        return;
+    }
+    ExtDecl decl;
+    decl.returnTypeExpr = node.returnType;
+    if isNodeId(node.argTypeLst) {
+        const TypeLstWithEllipsisNode& args = this.store.getTypeLstWithEllipsis(node.argTypeLst);
+        if isNodeId(args.typeLst) && !this.checkParamNames(args.typeLst) {
+            return;
+        }
+        decl.params = collectTypeLstParamDecls(*this.store, args.typeLst);
+        decl.isVararg = args.hasEllipsis;
+    }
+    const DeclId id = this.sema.decls.addExt(node.extFunctionName, this.input.module, def, false, decl);
+    this.registerName(node.extFunctionName, id, DeclKind::EXT);
+}

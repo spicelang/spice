@@ -7,6 +7,7 @@ import "@/driver/context/object-file-stems";
 import "@/driver/options/options-types";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/stage-timers";
+import "@/sema/collect/sema-context";
 import "@/source/source-manager";
 
 /**
@@ -30,6 +31,7 @@ public type CompileContext struct {
     public WallTimer linkerTimer
     public CompileProgress progress
     public ObjectFileStems objectFileStems
+    public SemaContext sema
 }
 
 /**

@@ -32,6 +32,7 @@ const int STAGE_NONE = 0;
 const int STAGE_PARSED = 1;
 const int STAGE_IMPORTS = 2; // The imports are collected, their front ends ran and the check for imports that need an OS is done
 const int STAGE_DONE = 3; // The hook ran
+const int STAGE_FAILED = 4; // The hook reported an error: the module is incomplete, and a later request for it fails as well
 
 /**
  * What the loader needs to know about the compilation
@@ -66,8 +67,11 @@ public type IFrontEndHooks interface {
      * Called after the imports of a module were collected, its dependencies went through their front ends and the check for imports that need an OS
      * (legacy: the symbol table builder). In a cycle of imports the module that was reached first is called inside the front end of its dependency,
      * before that one, as legacy does. Each module is called once.
+     *
+     * @return Whether the stage went through. False means that it reported an error to the sink, and the front end ends with that error right away, where
+     * legacy calls `checkForHardError` behind the symbol table builder
      */
-    public p afterFrontEnd(ModuleId module);
+    public f<bool> afterFrontEnd(ModuleId module);
 }
 
 /**
@@ -246,6 +250,9 @@ p ModuleLoader.reportHardError(ModuleId module, const Span& span, SemanticErrorT
  */
 // legacy: source-file.spice:792-812 (runFrontEnd), 339-366 (runImportCollector), 275-305 (runParser)
 f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
+    if this.stages.get(id.index) == STAGE_FAILED {
+        return false;
+    }
     if this.stages.get(id.index) < STAGE_PARSED {
         this.startStage(id, FrontEndStage::LEXER_AND_PARSER);
         const bool parsed = this.parseModule(id);
@@ -281,10 +288,15 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
     if this.stages.get(id.index) < STAGE_DONE {
         this.stages[id.index] = STAGE_DONE;
         this.startStage(id, FrontEndStage::SYMBOL_TABLE_BUILDER);
+        bool collected = true;
         if this.hooks != nil<IFrontEndHooks*> {
-            this.hooks.afterFrontEnd(id);
+            collected = this.hooks.afterFrontEnd(id);
         }
         this.stopStage(id, FrontEndStage::SYMBOL_TABLE_BUILDER);
+        if !collected {
+            this.stages[id.index] = STAGE_FAILED;
+            return false;
+        }
     }
     return true;
 }

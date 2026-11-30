@@ -1,0 +1,39 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/model/analysis";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/names/name-tables";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+
+/**
+ * The state of the analysis of one compilation (plan section 4.5): the type store, the declarations and instances, the names and the side tables. The
+ * collector fills the declarations and the names, the later passes the instances and the analysis results. It must not be moved or copied while a
+ * compilation runs: the environments and the printers hold pointers into it.
+ */
+public type SemaContext struct {
+    public TypeStore types
+    public NameDisambiguator typeNames
+    public DeclTable decls
+    public InstanceTable instances
+    public NameTables names
+    public AnalysisTables analysis
+    public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
+}
+
+// The first custom type id: the ids of the primitive kinds come before it. legacy: global/global-resource-manager.spice:107 (BYTE_MAX_VALUE + 1)
+public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
+
+public p SemaContext.ctor() {
+    this.nextCustomTypeId = FIRST_CUSTOM_TYPE_ID;
+}
+
+/**
+ * @return The next custom type id. An id is unique per declaration, the type store keys the nominal types with it
+ */
+// legacy: global/global-resource-manager.spice:286-288 (getNextCustomTypeId)
+public f<unsigned long> SemaContext.getNextCustomTypeId() {
+    return this.nextCustomTypeId++;
+}

@@ -1,0 +1,110 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/decls";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-type";
+
+// Reading the syntax for the collector: the qualifiers of a declaration, the names of its template parameters and the parameters of a function, an external
+// function or a signature. The syntax is read only, and the nodes stay where they are: the declarations refer to them by id.
+
+/**
+ * @param store The syntax of the module
+ * @param qualifierLst A `QUALIFIER_LST` node, or no node
+ * @param kind The qualifier to look for
+ * @return Whether the list has the qualifier
+ */
+public f<bool> declHasQualifier(const AstStore& store, NodeId qualifierLst, QualifierType kind) {
+    if !isNodeId(qualifierLst) {
+        return false;
+    }
+    const QualifierLstNode& list = store.getQualifierLst(qualifierLst);
+    for unsigned int i = 0u; i < list.qualifiers.count; i++ {
+        if store.getQualifier(store.getChild(list.qualifiers, i)).qualifierType == kind {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @param store The syntax of the module
+ * @param dataType A `DATA_TYPE` node, or no node
+ * @param kind The qualifier to look for
+ * @return Whether the qualifiers of the data type have it
+ */
+public f<bool> dataTypeHasQualifier(const AstStore& store, NodeId dataType, QualifierType kind) {
+    if !isNodeId(dataType) {
+        return false;
+    }
+    return declHasQualifier(store, store.getDataType(dataType).qualifierLst, kind);
+}
+
+/**
+ * The template parameters of a declaration: the names that its `TYPE_LST` lists, as `Box<T>` or `f<T> id<T>(T x)`. The conditions of a parameter are in the
+ * `GENERIC_TYPE_DEF` nodes of the module, the signature resolver (4.4) reads them
+ *
+ * @param store The syntax of the module
+ * @param templateTypeLst A `TYPE_LST` node, or no node
+ */
+public f<Vector<GenericParamDecl>> collectTemplateParamDecls(const AstStore& store, NodeId templateTypeLst) {
+    Vector<GenericParamDecl> params;
+    if !isNodeId(templateTypeLst) {
+        return params;
+    }
+    const TypeLstNode& list = store.getTypeLst(templateTypeLst);
+    for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+        const DataTypeNode& dataType = store.getDataType(store.getChild(list.dataTypes, i));
+        const BaseDataTypeNode& base = store.getBaseDataType(dataType.baseDataType);
+        if isNodeId(base.customDataType) {
+            params.pushBack(GenericParamDecl(store.getCustomDataType(base.customDataType).fqTypeName));
+        }
+    }
+    return params;
+}
+
+/**
+ * The parameters of a function, a procedure or the main function, from a `PARAM_LST` of declarations. A parameter with a default value is optional
+ *
+ * @param store The syntax of the module
+ * @param paramLst A `PARAM_LST` node, or no node
+ */
+public f<Vector<ParamDecl>> collectParamDecls(const AstStore& store, NodeId paramLst) {
+    Vector<ParamDecl> params;
+    if !isNodeId(paramLst) {
+        return params;
+    }
+    const ParamLstNode& list = store.getParamLst(paramLst);
+    for unsigned int i = 0u; i < list.params.count; i++ {
+        const DeclStmtNode& param = store.getDeclStmt(store.getChild(list.params, i));
+        params.pushBack(ParamDecl(param.varName, param.dataType, isNodeId(param.assignExpr), param.assignExpr));
+    }
+    return params;
+}
+
+/**
+ * The parameters of an external function or a signature, from a `TYPE_LST` whose entries may have names
+ *
+ * @param store The syntax of the module
+ * @param typeLst A `TYPE_LST` node, or no node
+ */
+public f<Vector<ParamDecl>> collectTypeLstParamDecls(const AstStore& store, NodeId typeLst) {
+    Vector<ParamDecl> params;
+    if !isNodeId(typeLst) {
+        return params;
+    }
+    const TypeLstNode& list = store.getTypeLst(typeLst);
+    for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+        const Symbol name = i < list.paramNames.size() ? list.paramNames.get(i) : noSymbol();
+        params.pushBack(ParamDecl(name, store.getChild(list.dataTypes, i)));
+    }
+    return params;
+}

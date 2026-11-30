@@ -121,11 +121,13 @@ public type FunctionDecl struct {
     public Vector<ParamDecl> params
     public NodeId returnTypeExpr // `noNodeId()` for a procedure
     public FunctionFlags flags
+    public bool isMain // The main function: a function that returns `int`, without a return type expression
 }
 
 public p FunctionDecl.ctor() {
     this.owner = noDeclId();
     this.returnTypeExpr = noNodeId();
+    this.isMain = false;
 }
 
 public const f<bool> FunctionDecl.isMethod() {
@@ -133,7 +135,7 @@ public const f<bool> FunctionDecl.isMethod() {
 }
 
 public const f<bool> FunctionDecl.isProcedure() {
-    return !isNodeId(this.returnTypeExpr);
+    return !this.isMain && !isNodeId(this.returnTypeExpr);
 }
 
 /**
@@ -234,10 +236,12 @@ public p EnumDecl.ctor() {
 
 // legacy: ast/ast-nodes.spice (ASTAliasDefNode)
 public type AliasDecl struct {
+    public unsigned long customTypeId // Legacy gives an alias a type id as well. No type is keyed with it, but the numbering of the other ids depends on it
     public NodeId aliasedTypeExpr
 }
 
 public p AliasDecl.ctor() {
+    this.customTypeId = 0ul;
     this.aliasedTypeExpr = noNodeId();
 }
 
