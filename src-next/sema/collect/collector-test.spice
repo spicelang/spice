@@ -275,6 +275,14 @@ f<bool> testTypeNamesAreClaimedForTheDisambiguation() {
     run.sema.typeNames.finalize();
     // Every name is alone, so no name gets a suffix
     assert run.sema.typeNames.getSuffix(run.sym("A"), FIRST_CUSTOM_TYPE_ID) == "";
-    assert run.sema.typeNames.getSuffix(run.sym("D"), FIRST_CUSTOM_TYPE_ID + 3ul) == "";
+    assert run.sema.typeNames.getSuffix(run.sym("B"), FIRST_CUSTOM_TYPE_ID + 1ul) == "";
+    assert run.sema.typeNames.getSuffix(run.sym("C"), FIRST_CUSTOM_TYPE_ID + 2ul) == "";
+    // Those queries would claim the names on the spot, so they say nothing. A foreign id of a name comes behind the claim of the collector and gets a suffix,
+    // where it would be the first without the claim. Legacy disambiguates structs, interfaces and unions only: an enum or an alias name is not claimed
+    assert run.sema.typeNames.getSuffix(run.sym("A"), 9000ul) == ".1";
+    assert run.sema.typeNames.getSuffix(run.sym("B"), 9001ul) == ".1";
+    assert run.sema.typeNames.getSuffix(run.sym("C"), 9002ul) == ".1";
+    assert run.sema.typeNames.getSuffix(run.sym("D"), 9003ul) == "";
+    assert run.sema.typeNames.getSuffix(run.sym("E"), 9004ul) == "";
     return true;
 }

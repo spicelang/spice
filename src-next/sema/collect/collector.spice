@@ -461,7 +461,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
         return;
     }
     this.sema.names.setMemberTable(id, members);
-    this.sema.typeNames.claim(node.enumName, this.sema.decls.getEnum(id).customTypeId);
+    // No claim for the name: legacy disambiguates structs, interfaces and unions only, an enum never prints a suffix
     this.registerName(node.enumName, id, DeclKind::ENUM);
 }
 

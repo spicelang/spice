@@ -478,6 +478,8 @@ f<bool> testFailingStageAfterTheFrontEndEndsTheFrontEnd() {
     run.fs.addFile("/proj/lib.spice", "");
     run.start(false);
     assert !run.ok && run.hooks.order.getSize() == 1ul && run.hooks.order.get(0ul) == makeModuleId(1u);
+    // The module stays failed: another request for it fails again, and the hook does not run twice
+    assert !isModuleId(run.loader.loadRuntimeModule(makeModuleId(0u), String("lib"), FilePath("/proj/lib.spice"))) && run.hooks.order.getSize() == 1ul;
     return true;
 }
 

@@ -32,6 +32,7 @@ const int STAGE_NONE = 0;
 const int STAGE_PARSED = 1;
 const int STAGE_IMPORTS = 2; // The imports are collected, their front ends ran and the check for imports that need an OS is done
 const int STAGE_DONE = 3; // The hook ran
+const int STAGE_FAILED = 4; // The hook reported an error: the module is incomplete, and a later request for it fails as well
 
 /**
  * What the loader needs to know about the compilation
@@ -249,6 +250,9 @@ p ModuleLoader.reportHardError(ModuleId module, const Span& span, SemanticErrorT
  */
 // legacy: source-file.spice:792-812 (runFrontEnd), 339-366 (runImportCollector), 275-305 (runParser)
 f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
+    if this.stages.get(id.index) == STAGE_FAILED {
+        return false;
+    }
     if this.stages.get(id.index) < STAGE_PARSED {
         this.startStage(id, FrontEndStage::LEXER_AND_PARSER);
         const bool parsed = this.parseModule(id);
@@ -290,6 +294,7 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
         }
         this.stopStage(id, FrontEndStage::SYMBOL_TABLE_BUILDER);
         if !collected {
+            this.stages[id.index] = STAGE_FAILED;
             return false;
         }
     }

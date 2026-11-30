@@ -35,7 +35,7 @@ public type NameDisambiguator struct {
 public p NameDisambiguator.ctor() {}
 
 /**
- * Claim the name for a struct, interface, union or enum type id. A second claim of the same type id changes nothing
+ * Claim the name for a struct, interface or union type id. A second claim of the same type id changes nothing
  *
  * @param name The name of the type
  * @param typeId The custom type id of the type
