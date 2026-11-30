@@ -95,7 +95,7 @@ f<Span> AggregatePreparer.getSpan(NodeId node) {
  * @return Whether the collection went through
  */
 // legacy: typechecker/type-checker.spice:589-607 (collectTemplateTypes), 1860-1880 (interface), 2411-2430 (signature)
-f<bool> AggregatePreparer.collectTemplateTypes(NodeId templateTypeLst, bool hardError, bool bailOnUnresolved, bool bailOnNonGeneric, Vector<Symbol>& names,
+public f<bool> AggregatePreparer.collectTemplateTypes(NodeId templateTypeLst, bool hardError, bool bailOnUnresolved, bool bailOnNonGeneric, Vector<Symbol>& names,
     Vector<QualType>& types) {
     if !isNodeId(templateTypeLst) {
         return true;
@@ -139,7 +139,7 @@ p AggregatePreparer.markGenericUsed(Symbol name) {
  * Whether every generic type in the type is one of the list. The generic types that are found are marked as used
  */
 // legacy: symboltablebuilder/qual-type.spice:794-830 (isCoveredByGenericTypeList)
-f<bool> AggregatePreparer.isCovered(const QualType& qt, const Vector<Symbol>& generics) {
+public f<bool> AggregatePreparer.isCovered(const QualType& qt, const Vector<Symbol>& generics) {
     const QualType base = getBase(this.sema.types, qt);
     const TypeNode& node = this.sema.types.get(base.id);
     // Check if the type itself is generic
@@ -517,7 +517,7 @@ p AggregatePreparer.prepareInterface(NodeId def) {
  * The template types of a method: its own, then those of the interface that are missing. Every one marks the last generic type of the list as used
  */
 // legacy: typechecker/type-checker.spice:616-630 (addUsedTemplateType): it marks the last generic type, also if the one that is added was there before
-p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTemplateTypes, const Vector<QualType>& interfaceTemplateTypes) {
+public p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTemplateTypes, const Vector<QualType>& interfaceTemplateTypes) {
     for unsigned long i = 0ul; i < interfaceTemplateTypes.getSize(); i++ {
         bool contained = false;
         for unsigned long j = 0ul; j < methodTemplateTypes.getSize(); j++ {
