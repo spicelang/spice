@@ -61,7 +61,9 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     input.sourceManager = this.sourceManager;
     input.fs = this.fs;
     input.filePath = this.loader.graph.get(module).path;
-    input.targetOs = this.options.targetTriple.getOSTypeName();
+    input.isLinux = this.options.targetTriple.isOSLinux();
+    input.isDarwin = this.options.targetTriple.isOSDarwin();
+    input.isWindows = this.options.targetTriple.isOSWindows();
     DeclCollector collector = DeclCollector(&syntax.store, this.sema, this.interner, this.sink, input);
     return collector.collect();
 }

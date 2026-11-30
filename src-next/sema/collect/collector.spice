@@ -52,7 +52,9 @@ public type CollectInput struct {
     public const SourceManager* sourceManager // Reads the values of the attributes
     public IFileSystem* fs // Looks for the additional source files of the module attributes
     public String filePath // The path of the file of the module: the additional sources are relative to its directory
-    public String targetOs // `linux`, `darwin` or `windows`: which platform linker flags count. Anything else has none
+    public bool isLinux // The target platform decides which `core.<os>.linker.flag` counts. All Apple systems are Darwin
+    public bool isDarwin
+    public bool isWindows
 }
 
 public p CollectInput.ctor() {
@@ -62,6 +64,9 @@ public p CollectInput.ctor() {
     this.requireMain = false;
     this.sourceManager = nil<const SourceManager*>;
     this.fs = nil<IFileSystem*>;
+    this.isLinux = false;
+    this.isDarwin = false;
+    this.isWindows = false;
 }
 
 public type DeclCollector struct {
@@ -103,6 +108,9 @@ public f<bool> DeclCollector.collect() {
     const EntryNode& entry = this.store.getEntry(this.input.entry);
     for unsigned int i = 0u; i < entry.modAttrs.count && !this.fatal; i++ {
         this.collectModAttr(this.store.getChild(entry.modAttrs, i));
+    }
+    if this.fatal {
+        return false;
     }
     this.collectImports(entry);
     for unsigned int i = 0u; i < entry.topLevelDefs.count && !this.fatal; i++ {
@@ -268,10 +276,10 @@ f<AttrReader> DeclCollector.reader(NodeId attrLst) {
  * Read the attributes of a function or an external function into its flags
  */
 // legacy: typechecker/type-checker.spice:1437-1503 (prepareFctOrProcDef), 2302-2319 (visitExtDeclPrepare)
-f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst) {
+f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedure, bool mangleByDefault) {
     FunctionFlags flags;
     AttrReader attrs = this.reader(attrLst);
-    flags.mangleFunctionName = attrs.getBool(ATTR_CORE_COMPILER_MANGLE, true);
+    flags.mangleFunctionName = attrs.getBool(ATTR_CORE_COMPILER_MANGLE, mangleByDefault);
     String mangledName;
     if attrs.getString(ATTR_CORE_COMPILER_MANGLED_NAME, mangledName) {
         flags.predefinedMangledName = this.interner.intern(mangledName);
@@ -279,18 +287,23 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst) {
     flags.isNoReturn = attrs.getBool(ATTR_CORE_COMPILER_NO_RETURN);
     flags.isCold = attrs.getBool(ATTR_CORE_COMPILER_COLD);
     flags.isPanicHandler = attrs.getBool(ATTR_CORE_COMPILER_PANIC_HANDLER);
+    // Legacy registers each kind that is set. A function has one kind here, the last one wins: only a program that sets several differs
     if attrs.getBool(ATTR_CORE_COMPILER_ALLOC_FUNCTION) {
         flags.allocatorKind = AllocatorKind::ALLOC;
-    } else if attrs.getBool(ATTR_CORE_COMPILER_REALLOC_FUNCTION) {
+    }
+    if attrs.getBool(ATTR_CORE_COMPILER_REALLOC_FUNCTION) {
         flags.allocatorKind = AllocatorKind::REALLOC;
-    } else if attrs.getBool(ATTR_CORE_COMPILER_DEALLOC_FUNCTION) {
+    }
+    if attrs.getBool(ATTR_CORE_COMPILER_DEALLOC_FUNCTION) {
         flags.allocatorKind = AllocatorKind::DEALLOC;
     }
     flags.isAllocatorFunction = flags.allocatorKind != AllocatorKind::NONE;
     flags.redZone = attrs.getBool(ATTR_CORE_COMPILER_RED_ZONE, true);
     flags.noBuiltins = attrs.getBool(ATTR_CORE_COMPILER_NO_BUILTINS);
-    flags.ignoreUnusedReturnValue = attrs.getBool(ATTR_IGNORE_UNUSED_RETURN_VALUE);
-    flags.isTest = attrs.getBool(ATTR_TEST);
+    // Legacy asks whether the attribute is there, not for its value (type-checker.spice:5348)
+    flags.ignoreUnusedReturnValue = attrs.has(ATTR_IGNORE_UNUSED_RETURN_VALUE);
+    // Only a function can be a test: a procedure with the attribute is left alone, like in legacy (type-checker.spice:1481)
+    flags.isTest = !isProcedure && attrs.getBool(ATTR_TEST);
     flags.testSkip = attrs.getBool(ATTR_TEST_SKIP);
     String testName;
     if attrs.getString(ATTR_TEST_NAME, testName) {
@@ -325,28 +338,28 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
     }
     AttrReader attrs = this.reader(attrLst);
     // The platform independent flags come first, in a group on Linux, so that the linker scans the archives of the group until all symbols are found
-    const bool isLinux = this.input.targetOs == "linux";
+    const bool isLinux = this.input.isLinux;
     const Vector<String> coreFlags = attrs.getStrings(ATTR_CORE_LINKER_FLAG);
     if isLinux && !coreFlags.isEmpty() {
-        this.sema.linkInputs.linkerFlags.pushBack(String("-Wl,--start-group"));
+        this.sema.linkInputs.addLinkerFlag(String("-Wl,--start-group"));
     }
     for unsigned long i = 0ul; i < coreFlags.getSize(); i++ {
-        this.sema.linkInputs.linkerFlags.pushBack(coreFlags.get(i));
+        this.sema.linkInputs.addLinkerFlag(coreFlags.get(i));
     }
     if isLinux && !coreFlags.isEmpty() {
-        this.sema.linkInputs.linkerFlags.pushBack(String("-Wl,--end-group"));
+        this.sema.linkInputs.addLinkerFlag(String("-Wl,--end-group"));
     }
     // The flags of the platform come behind
     Vector<String> platformFlags;
     if isLinux {
         platformFlags = attrs.getStrings(ATTR_CORE_LINUX_LINKER_FLAG);
-    } else if this.input.targetOs == "darwin" {
+    } else if this.input.isDarwin {
         platformFlags = attrs.getStrings(ATTR_CORE_DARWIN_LINKER_FLAG);
-    } else if this.input.targetOs == "windows" {
+    } else if this.input.isWindows {
         platformFlags = attrs.getStrings(ATTR_CORE_WINDOWS_LINKER_FLAG);
     }
     for unsigned long i = 0ul; i < platformFlags.getSize(); i++ {
-        this.sema.linkInputs.linkerFlags.pushBack(platformFlags.get(i));
+        this.sema.linkInputs.addLinkerFlag(platformFlags.get(i));
     }
     // The additional sources are relative to the directory of the file. A missing one is an I/O error and ends the compilation, like `abortWithError`
     const Vector<String> sources = attrs.getStrings(ATTR_CORE_LINKER_ADDITIONAL_SOURCE);
@@ -355,11 +368,12 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
         if !this.input.fs.exists(path) {
             this.errorReported = true;
             this.fatal = true;
-            this.sink.report(this.input.file, makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(),
+            this.sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(),
                 String("The additional source file '") + path.toGenericString() + "' does not exist"));
             return;
         }
-        this.sema.linkInputs.additionalSources.pushBack(String(path.toGenericString()));
+        const FilePath canonicalPath = this.input.fs.canonical(path);
+        this.sema.linkInputs.addAdditionalSource(String((canonicalPath.isEmpty() ? path : canonicalPath).toGenericString()));
     }
 }
 
@@ -468,7 +482,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
     decl.templateParams = collectTemplateParamDecls(*this.store, templateTypeLst);
     decl.params = collectParamDecls(*this.store, paramLst);
     decl.returnTypeExpr = returnType;
-    decl.flags = this.readFunctionFlags(attrLst);
+    decl.flags = this.readFunctionFlags(attrLst, !isNodeId(returnType), true);
     const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
     this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);
@@ -698,7 +712,8 @@ p DeclCollector.collectExtDecl(NodeId def) {
         return;
     }
     ExtDecl decl;
-    decl.flags = this.readFunctionFlags(attrLst);
+    // An external function is not mangled unless the attribute says so (legacy: type-checker.spice:2296)
+    decl.flags = this.readFunctionFlags(attrLst, !isNodeId(node.returnType), false);
     decl.returnTypeExpr = node.returnType;
     if isNodeId(node.argTypeLst) {
         const TypeLstWithEllipsisNode& args = this.store.getTypeLstWithEllipsis(node.argTypeLst);

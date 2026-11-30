@@ -7,9 +7,12 @@ import "std/data/vector";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/source/source-manager";
+import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
+import "@/syntax/literal/literal";
 
 // The attributes (plan section 5.5, 5.7): the table of the known names with their targets and value types, and the reading of the values. Legacy validates
 // the attributes in the symbol table builder, so the collector does (`visitAttr`). The parser of legacy puts the target into each attribute node, here the
@@ -162,19 +165,50 @@ f<Vector<NodeId>> AttrReader.find(const string key) {
     return found;
 }
 
+// legacy: ast/ast-nodes.spice:631 (hasAttr)
 public f<bool> AttrReader.has(const string key) {
     return !this.find(key).isEmpty();
 }
 
-// The text of the value of an attribute, without the quotes of a string
-f<String> AttrReader.valueText(NodeId attrId) {
+// The text of the constant of an attribute, as it is written, with a sign and a suffix
+f<String> AttrReader.rawText(NodeId attrId) {
     const AttrNode& attr = this.store.getAttr(attrId);
     assert isNodeId(attr.constant);
-    String text = this.sourceManager.getText(this.store.getConstant(attr.constant).header.span);
+    return this.sourceManager.getText(this.store.getConstant(attr.constant).header.span);
+}
+
+// The number of a constant, narrowed to an int like legacy does. A suffix and a sign are not part of the text that `decodeInt` takes
+// legacy: parser/parser.spice:2720-2806 (parseNumeric)
+f<bool> AttrReader.decodeNumber(NodeId attrId, long& out) {
+    const ConstantNode& constant = this.store.getConstant(this.store.getAttr(attrId).constant);
+    if constant.primitiveValueType != PrimitiveValueType::TYPE_INT && constant.primitiveValueType != PrimitiveValueType::TYPE_SHORT &&
+        constant.primitiveValueType != PrimitiveValueType::TYPE_LONG {
+        return false;
+    }
+    String text = this.rawText(attrId);
+    if constant.isNegative && text.getLength() > 0ul && text[0] == '-' {
+        text = text.getSubstring(1ul);
+    }
+    while text.getLength() > 0ul && (text[text.getLength() - 1ul] == 's' || text[text.getLength() - 1ul] == 'l') {
+        text = text.getSubstring(0ul, cast<long>(text.getLength() - 1ul));
+    }
+    const IntLiteral literal = decodeInt(text, constant.isNegative, 32u);
+    if literal.error.failed {
+        return false;
+    }
+    out = cast<long>(cast<int>(literal.value));
+    return true;
+}
+
+// The text of the value of a string constant: the escape sequences are resolved, the quotes are not part of it
+// legacy: parser/parser.spice:2839-2853 (parseString)
+f<String> AttrReader.valueText(NodeId attrId) {
+    String text = this.rawText(attrId);
     if text.getLength() >= 2ul && text[0] == '"' {
         text = text.getSubstring(1ul, cast<long>(text.getLength() - 2ul));
     }
-    return text;
+    const StringLiteral literal = decodeString(text);
+    return literal.error.failed ? text : literal.value;
 }
 
 /**
@@ -192,12 +226,19 @@ public f<bool> AttrReader.getBool(const string key, bool defaultValue = false) {
     if !isNodeId(this.store.getAttr(last).constant) {
         return true;
     }
-    return this.valueText(last) == "true";
+    // Legacy reads the low byte of the value, whatever its type: a number counts as true if its low byte is not zero. A string, a char and a double are
+    // read as false here, where legacy reads (the low byte of) an index or the bits of the value. That is a known gap of the port
+    long number;
+    if this.decodeNumber(last, number) {
+        return (number & 255l) != 0l;
+    }
+    return this.rawText(last) == "true";
 }
 
 /**
  * @return The string values of the attributes with the name, in source order. An attribute without a value is skipped (validation reports it)
  */
+// legacy: ast/ast-nodes.spice:642-660 (getAttrValuesByName)
 public f<Vector<String>> AttrReader.getStrings(const string key) {
     Vector<String> values;
     const Vector<NodeId> found = this.find(key);
@@ -212,6 +253,7 @@ public f<Vector<String>> AttrReader.getStrings(const string key) {
 /**
  * @return The value of the last attribute with the name as a string, or false if there is none or it has no value
  */
+// legacy: ast/ast-nodes.spice:663-667 (getAttrValueByName)
 public f<bool> AttrReader.getString(const string key, String& out) {
     const Vector<String> values = this.getStrings(key);
     if values.isEmpty() {
@@ -222,21 +264,19 @@ public f<bool> AttrReader.getString(const string key, String& out) {
 }
 
 /**
- * @return The value of the last attribute with the name as a number, or false if there is none or it has no value. The digits at the start of the text
- * count
+ * @return The value of the last attribute with the name as a number (an int, with sign, base and the narrowing of legacy), or false if there is none, it
+ * has no value or it is no integer
  */
+// legacy: parser/parser.spice:889-896 (applyFixedTypeId)
 public f<bool> AttrReader.getInt(const string key, unsigned long& out) {
-    String text;
-    if !this.getString(key, text) {
+    const Vector<NodeId> found = this.find(key);
+    if found.isEmpty() || !isNodeId(this.store.getAttr(found.get(found.getSize() - 1ul)).constant) {
         return false;
     }
-    out = 0ul;
-    for unsigned long i = 0ul; i < text.getLength(); i++ {
-        const char c = text[i];
-        if c < '0' || c > '9' {
-            break;
-        }
-        out = out * 10ul + cast<unsigned long>(cast<int>(c) - cast<int>('0'));
+    long number;
+    if !this.decodeNumber(found.get(found.getSize() - 1ul), number) {
+        return false;
     }
+    out = cast<unsigned long>(number);
     return true;
 }

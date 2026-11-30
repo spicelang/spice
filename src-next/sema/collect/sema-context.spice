@@ -15,13 +15,41 @@ import "@/sema/types/type-store";
  * What the module attributes ask of the linker: the flags, in the order of legacy, and the additional source files that are compiled and linked in. The
  * back end (phase 7) hands them to the linker
  */
-// legacy: global/global-resource-manager.spice:196-201 (addLinkerFlag, addAdditionalSourcePath)
+// legacy: global/global-resource-manager.spice:196-201 (addLinkerFlag, addAdditionalSourcePath). The duplicates are dropped here, the linker of legacy does it
 public type LinkInputs struct {
     public Vector<String> linkerFlags
-    public Vector<String> additionalSources // As the attribute spells them, resolved against the directory of the file: the file exists
+    public Vector<String> additionalSources // The canonical paths of the files that exist, each once
 }
 
 public p LinkInputs.ctor() {}
+
+/**
+ * Add a linker flag. A flag is added once, except the markers of a link group, which come in pairs
+ */
+// legacy: linker/external-linker-interface.spice:730-741 (addLinkerFlag)
+public p LinkInputs.addLinkerFlag(const String& flag) {
+    if flag != "-Wl,--start-group" && flag != "-Wl,--end-group" {
+        for unsigned long i = 0ul; i < this.linkerFlags.getSize(); i++ {
+            if this.linkerFlags.get(i) == flag {
+                return;
+            }
+        }
+    }
+    this.linkerFlags.pushBack(flag);
+}
+
+/**
+ * Add an additional source file once. The path is the canonical one
+ */
+// legacy: linker/external-linker-interface.spice:748-762 (addAdditionalSourcePath)
+public p LinkInputs.addAdditionalSource(const String& canonicalPath) {
+    for unsigned long i = 0ul; i < this.additionalSources.getSize(); i++ {
+        if this.additionalSources.get(i) == canonicalPath {
+            return;
+        }
+    }
+    this.additionalSources.pushBack(canonicalPath);
+}
 
 /**
  * The state of the analysis of one compilation (plan section 4.5): the type store, the declarations and instances, the names and the side tables. The
