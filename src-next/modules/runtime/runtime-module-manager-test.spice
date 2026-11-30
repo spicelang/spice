@@ -51,7 +51,7 @@ p Recorder.afterLoad(ModuleId module) {
     this.availableAtLoad.pushBack(mask);
 }
 
-p Recorder.afterRequest(ModuleId parent, ModuleId runtimeModule) {
+p Recorder.afterRequest(ModuleId parent, ModuleId runtimeModule, const String& importName) {
     this.requestedFor.pushBack(parent);
     this.requested.pushBack(runtimeModule);
     this.parentMarkedAtRequest.pushBack(this.graph.get(parent).importedRuntimeModules != 0u);

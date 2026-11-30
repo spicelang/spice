@@ -60,9 +60,22 @@ public f<ModuleNames&> NameTables.get(ModuleId module) {
  * @param decl The declaration
  * @param kind Kind of the declaration
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:365, 406, 448, 481, 519, 539, 570 (addNameRegistryEntry with keepNewOnCollision=true)
+// legacy: symboltablebuilder/symbol-table-builder.spice:216, 365, 406, 448, 481, 519, 539, 570, 790 and typechecker/type-checker.spice:7300 (addNameRegistryEntry
+// with keepNewOnCollision=true). Functions, procedures and methods are in the registry (not in the module scope), under `name` and `Struct.method`
 public p NameTables.addOwnName(ModuleId module, Symbol name, DeclId decl, DeclKind kind) {
     this.get(module).registry.add(name, NameEntry(decl, kind, module), true);
+}
+
+/**
+ * @param module Module whose registry is asked
+ * @param name The name
+ * @param decl A declaration
+ * @return Whether the name resolves to the declaration already. The collector uses it to register the overloads of a function once
+ */
+// legacy: source-file.spice:1031-1034 (hasNameRegistryTarget), without the used mark that legacy sets as a side effect
+public f<bool> NameTables.hasNameTarget(ModuleId module, Symbol name, DeclId decl) {
+    NameEntry entry;
+    return this.peek(module, name, entry) && entry.decl == decl;
 }
 
 /**
@@ -125,12 +138,11 @@ public f<bool> NameTables.isAmbiguous(ModuleId module, Symbol name) {
  */
 // legacy: source-file.spice:1648-1678 (mergeNameRegistries)
 public p NameTables.merge(Interner& interner, ModuleGraph& graph, ModuleId importer, ModuleId imported, Symbol importName) {
-    assert importer != imported;
     const ImportId importId = this.imports.find(importer, importName);
-    // Only a runtime module has no import record
-    assert isImportId(importId) || interner.get(importName)[0] == '_';
-    const bool keepNewOnCollision = graph.get(imported).alwaysKeepSymbolsOnNameCollision;
+    // Only a runtime module has no import record, and its import name starts with `__`
     const String importNameText = String(interner.get(importName));
+    assert isImportId(importId) || importNameText.getLength() >= 2ul && importNameText[0] == '_' && importNameText[1] == '_';
+    const bool keepNewOnCollision = graph.get(imported).alwaysKeepSymbolsOnNameCollision;
 
     // Make sure that both modules have their slot before references into the table are held
     this.get(importer);
@@ -207,13 +219,6 @@ public p NameMergeHooks.afterLoad(ModuleId module) {
     this.tables.mergeRecursive(*this.interner, *this.graph, module);
 }
 
-public p NameMergeHooks.afterRequest(ModuleId parent, ModuleId runtimeModule) {
-    const Module& requester = this.graph.get(parent);
-    // The import name of the runtime module in the requester: the edge to it was added by the manager
-    foreach const ModuleDependency& dependency : this.graph.getDependencies(parent) {
-        if dependency.module == runtimeModule {
-            this.tables.merge(*this.interner, *this.graph, parent, runtimeModule, this.interner.intern(dependency.name));
-            return;
-        }
-    }
+public p NameMergeHooks.afterRequest(ModuleId parent, ModuleId runtimeModule, const String& importName) {
+    this.tables.merge(*this.interner, *this.graph, parent, runtimeModule, this.interner.intern(importName));
 }

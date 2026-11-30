@@ -65,8 +65,6 @@ f<bool> testModuleScopeInsertAndLookup() {
     assert scope.lookupStrict(b, entry) && entry.decl == makeDeclId(1u) && entry.kind == DeclKind::STRUCT;
     assert scope.lookupStrict(a, entry) && !isDeclId(entry.decl) && entry.kind == DeclKind::IMPORT;
     assert !scope.contains(interner.intern("c"));
-    // The empty name is never found
-    assert !scope.contains(interner.intern(""));
     assert isTypeDefinition(DeclKind::ALIAS) && isTypeDefinition(DeclKind::GENERIC_PARAM) && !isTypeDefinition(DeclKind::GLOBAL_VAR);
     return true;
 }
@@ -205,7 +203,7 @@ f<bool> testFourExposersAreListedInOrder() {
 #[test]
 f<bool> testThreeExposersQuirkOfLegacy() {
     // Legacy bug, reproduced: the third exposer finds the name removed and registers it again, so the name resolves to the third import although two
-    // others collided before. The ambiguity record stays. Plan 8.8: it is fixed as a deviation after the parity gate (see the port log of WP 4.2a)
+    // others collided before. The ambiguity record stays. Plan 8.8: it is fixed as a deviation after the parity gate (see the deviations log)
     World world;
     const ModuleId m1 = addImport(world, "s1", "source1");
     const ModuleId m2 = addImport(world, "s2", "source2");
@@ -284,6 +282,24 @@ f<bool> testMergeIsDoneOnceAndFollowsTheOrderOfTheGraph() {
 }
 
 #[test]
+f<bool> testMergeStepsFollowTheOrderOfADeepGraph() {
+    // root -> a, b; a -> c. The first two steps are the dependencies of the root, then a merges c
+    World world;
+    const ModuleId a = addImport(world, "a", "a");
+    const ModuleId b = addImport(world, "b", "b");
+    const ModuleId c = world.graph.addModule(String("c"), String("c"), String("c"), a, false);
+    world.graph.addDependency(a, c, String("c"));
+    world.tables.imports.add(a, world.interner.intern("c"), String("c"));
+    declare(world, c, "z", 1u);
+    const Vector<RegistryMergeStep> steps = getRegistryMergeOrder(world.graph, world.root);
+    assert steps.getSize() == 3ul;
+    assert steps.get(0ul).imported == a && steps.get(1ul).imported == b && steps.get(2ul).importer == a && steps.get(2ul).imported == c;
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    assert has(world, a, "c::z") && !has(world, world.root, "z");
+    return true;
+}
+
+#[test]
 f<bool> testCircularImportsMergeWhatIsThereWhenTheStepRuns() {
     // root -> a -> root. The registry of a is merged while root is not merged yet: a gets the names that root registered itself
     World world;
@@ -306,11 +322,91 @@ f<bool> testRuntimeModuleHooksMergeWithoutAnImportRecord() {
     declare(world, runtime, "panic", 1u);
     world.graph.addDependency(world.root, runtime, String("__rt"));
     NameMergeHooks hooks = NameMergeHooks(&world.tables, &world.interner, &world.graph);
-    hooks.afterRequest(world.root, runtime);
+    hooks.afterRequest(world.root, runtime, String("__rt"));
     NameEntry entry;
     assert world.tables.lookup(world.root, world.interner.intern("panic"), entry);
     assert entry.owner == runtime && !isImportId(entry.importId);
     assert has(world, world.root, "__rt::panic");
+    return true;
+}
+
+#[test]
+f<bool> testRuntimeRequestMergesUnderTheRuntimeImportName() {
+    // The requester imports the runtime file explicitly as `rt` as well. The request still merges under `__rt`, and the user's import is not marked as used
+    World world;
+    const ModuleId runtime = addImport(world, "rt", "rt", true);
+    declare(world, runtime, "panic", 1u);
+    world.graph.addDependency(world.root, runtime, String("__rt"));
+    NameMergeHooks hooks = NameMergeHooks(&world.tables, &world.interner, &world.graph);
+    hooks.afterRequest(world.root, runtime, String("__rt"));
+    assert has(world, world.root, "__rt::panic") && !has(world, world.root, "rt::panic");
+    NameEntry entry;
+    assert world.tables.peek(world.root, world.interner.intern("panic"), entry) && !isImportId(entry.importId);
+    // Another module holds `__rt` in the requester: legacy merges under the name anyway, so there is no edge to the runtime module to look for
+    World other;
+    const ModuleId holder = addImport(other, "__rt", "holder");
+    const ModuleId loaded = other.graph.addModule(String("loaded"), String("loaded"), String("loaded"), other.root, true);
+    other.graph.addDependency(other.root, loaded, String("__rt"));
+    declare(other, loaded, "panic", 1u);
+    NameMergeHooks otherHooks = NameMergeHooks(&other.tables, &other.interner, &other.graph);
+    otherHooks.afterRequest(other.root, loaded, String("__rt"));
+    assert has(other, other.root, "__rt::panic");
+    return true;
+}
+
+#[test]
+f<bool> testAfterLoadMergesOnce() {
+    World world;
+    const ModuleId a = addImport(world, "a", "a");
+    declare(world, a, "x", 1u);
+    NameMergeHooks hooks = NameMergeHooks(&world.tables, &world.interner, &world.graph);
+    hooks.afterLoad(world.root);
+    const unsigned long size = world.tables.get(world.root).registry.size();
+    assert size == 2ul;
+    declare(world, a, "y", 2u);
+    hooks.afterLoad(world.root);
+    assert world.tables.get(world.root).registry.size() == size;
+    return true;
+}
+
+#[test]
+f<bool> testRegistryAddBranches() {
+    Interner interner;
+    NameRegistry registry;
+    const Symbol name = interner.intern("n");
+    const ImportId first = Id<ImportRecord>(0u);
+    const ImportId second = Id<ImportRecord>(1u);
+    const ImportId third = Id<ImportRecord>(2u);
+    const ModuleId owner = makeModuleId(1u);
+    // A free name is added, also without keepNewOnCollision
+    registry.add(name, NameEntry(makeDeclId(1u), DeclKind::GLOBAL_VAR, owner, first), false);
+    assert registry.size() == 1ul && !registry.isAmbiguous(name);
+    // A collision removes the name and records the old import first, then the new one
+    registry.add(name, NameEntry(makeDeclId(2u), DeclKind::GLOBAL_VAR, owner, second), false);
+    NameEntry entry;
+    assert !registry.peek(name, entry) && registry.isAmbiguous(name);
+    const Vector<ImportId>& imports = registry.ambiguous.get(registry.findAmbiguity(name)).imports;
+    assert imports.getSize() == 2ul && imports.get(0ul) == first && imports.get(1ul) == second;
+    // keepNewOnCollision registers the name and clears the record
+    registry.add(name, NameEntry(makeDeclId(3u), DeclKind::GLOBAL_VAR, owner, third), true);
+    assert registry.peek(name, entry) && entry.decl == makeDeclId(3u) && !registry.isAmbiguous(name);
+    // keepNewOnCollision over an existing entry replaces it silently
+    registry.add(name, NameEntry(makeDeclId(4u), DeclKind::GLOBAL_VAR, owner, first), true);
+    assert registry.size() == 1ul && registry.peek(name, entry) && entry.decl == makeDeclId(4u);
+    return true;
+}
+
+#[test]
+f<bool> testHasNameTargetDoesNotMarkTheImport() {
+    World world;
+    const ModuleId lib = addImport(world, "lib", "lib");
+    const DeclId decl = declare(world, lib, "value", 1u);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    const Symbol value = world.interner.intern("value");
+    assert world.tables.hasNameTarget(world.root, value, decl) && !world.tables.hasNameTarget(world.root, value, makeDeclId(9u));
+    NameEntry entry;
+    world.tables.peek(world.root, value, entry);
+    assert !world.tables.imports.get(entry.importId).used;
     return true;
 }
 

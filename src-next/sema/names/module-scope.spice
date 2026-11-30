@@ -47,7 +47,7 @@ public type ModuleScope struct {
 public p ModuleScope.ctor() {}
 
 // Position of the first entry whose symbol is not smaller than the given one
-f<unsigned long> lowerBound(const Vector<ScopeEntry>& entries, Symbol name) {
+f<unsigned long> findScopeEntry(const Vector<ScopeEntry>& entries, Symbol name) {
     unsigned long low = 0ul;
     unsigned long high = entries.getSize();
     while low < high {
@@ -70,7 +70,7 @@ f<unsigned long> lowerBound(const Vector<ScopeEntry>& entries, Symbol name) {
  */
 // legacy: symboltablebuilder/symbol-table.spice:218-233 (lookupStrict). The empty name gives no entry there: the symbol of an empty name is never inserted
 public f<bool> ModuleScope.lookupStrict(Symbol name, ScopeEntry& out) {
-    const unsigned long pos = lowerBound(this.entries, name);
+    const unsigned long pos = findScopeEntry(this.entries, name);
     if pos < this.entries.getSize() && this.entries.get(pos).name == name {
         out = this.entries.get(pos);
         return true;
@@ -90,7 +90,7 @@ public f<bool> ModuleScope.contains(Symbol name) {
  * @return False if the name exists, nothing is inserted then
  */
 public f<bool> ModuleScope.insert(const ScopeEntry& entry) {
-    const unsigned long pos = lowerBound(this.entries, entry.name);
+    const unsigned long pos = findScopeEntry(this.entries, entry.name);
     if pos < this.entries.getSize() && this.entries.get(pos).name == entry.name {
         return false;
     }

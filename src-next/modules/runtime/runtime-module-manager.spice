@@ -32,9 +32,10 @@ public type IRuntimeModuleHooks interface {
     /**
      * Called by `requestModule` after the edge was added and the module was remembered, and before the requester is marked as having imported it.
      * Legacy merges the name registry of the runtime module (the loaded one, also if the user holds the import name with another module) into the one
-     * of the requester here, for every request, also if the module was loaded for another requester.
+     * of the requester here, for every request, also if the module was loaded for another requester. The merge is done under the import name of the
+     * runtime module (`__rt_...`), also if the requester or another module holds that name for a different module.
      */
-    public p afterRequest(ModuleId parent, ModuleId runtimeModule);
+    public p afterRequest(ModuleId parent, ModuleId runtimeModule, const String& importName);
 }
 
 public type RuntimeModuleManager struct {
@@ -103,7 +104,7 @@ public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeMo
 
     // Merge the name registry of the runtime module into the one of the parent (sema)
     if this.hooks != nil<IRuntimeModuleHooks*> {
-        this.hooks.afterRequest(parent, runtimeModule);
+        this.hooks.afterRequest(parent, runtimeModule, importName);
     }
 
     // Tell the module that the requested runtime has been imported

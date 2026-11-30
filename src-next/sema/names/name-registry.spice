@@ -17,7 +17,7 @@ import "@/sema/names/module-scope";
 // file itself and the names of its imports. A name that two imports expose becomes ambiguous and is recorded for the message.
 
 // The separator of the import name and the name in a qualified name
-public const string SCOPE_ACCESS_TOKEN = "::"; // legacy: util/compiler-types.spice (SCOPE_ACCESS_TOKEN)
+public const string SCOPE_ACCESS_TOKEN = "::"; // legacy: ast/ast-nodes.spice:36 (SCOPE_ACCESS_TOKEN)
 
 /**
  * What a name of the registry stands for
@@ -168,7 +168,7 @@ public f<bool> NameRegistry.peek(Symbol name, NameEntry& out) {
 /**
  * @param name The name, bare or qualified
  * @return Whether imports exposed the name, and it was removed from the registry. Legacy asks this only if the lookup found nothing, so a name that is
- * in the registry again after a third exposer still reads as ambiguous here (see the port log of WP 4.2a)
+ * in the registry again after a third exposer still reads as ambiguous here (see the results of WP 4.2a in the plan and the deviations log)
  */
 // legacy: source-file.spice:1103-1105 (isAmbiguousName)
 public f<bool> NameRegistry.isAmbiguous(Symbol name) {
