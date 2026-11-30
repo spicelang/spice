@@ -11,6 +11,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -54,6 +55,7 @@ const string UNKNOWN_DATATYPE_PREFIX = "Unknown datatype '";
 // legacy: global/runtime-module-manager.spice:41 (getRuntimeModuleForTypeName), typechecker/type-checker.spice:2652-2654 (ensureLoadedRuntimeForTypeName)
 public type ITypeRuntimeHooks interface {
     public p ensureLoadedForTypeName(ModuleId parent, Symbol typeName);
+    public p requestRuntimeModule(ModuleId parent, RuntimeModule module);
 }
 
 public type TypeResolver struct {
@@ -97,6 +99,16 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
 
 public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
     this.runtimeHooks = hooks;
+}
+
+/**
+ * Ask for a runtime module of the module that is resolved (`requestRuntimeModule` of legacy). Nothing happens without hooks. The hooks decide whether the module
+ * itself is the one that is requested
+ */
+public p TypeResolver.requestRuntimeModule(RuntimeModule module) {
+    if this.runtimeHooks != nil<ITypeRuntimeHooks*> {
+        this.runtimeHooks.requestRuntimeModule(this.module, module);
+    }
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -143,7 +155,7 @@ public f<QualType> TypeResolver.softError(SemanticErrorType code, const Span& sp
 }
 
 // An error that ends the compilation at once. legacy: exception/semantic-error.spice:170 (abortWithSemanticError)
-p TypeResolver.abortWithError(SemanticErrorType code, const Span& span, const String& message) {
+public p TypeResolver.abortWithError(SemanticErrorType code, const Span& span, const String& message) {
     this.errorReported = true;
     this.fatal = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);

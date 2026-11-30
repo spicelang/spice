@@ -13,6 +13,8 @@ import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/resolved";
+import "@/sema/resolve/aggregate-prepare";
+import "@/sema/resolve/constant-type";
 import "@/sema/resolve/resolve-util";
 import "@/sema/resolve/type-resolver";
 import "@/sema/types/qualifiers";
@@ -48,6 +50,7 @@ public type DeclPreparer struct {
     ModuleId module
     FileId file
     TypeResolver resolver
+    bool aborted // The soft errors of an unresolved field end the stage
 }
 
 /**
@@ -69,6 +72,7 @@ public p DeclPreparer.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.module = module;
     this.file = file;
     this.resolver = TypeResolver(store, sema, interner, sink, sourceManager, module, file);
+    this.aborted = false;
 }
 
 public p DeclPreparer.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
@@ -84,7 +88,7 @@ public p DeclPreparer.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
 // legacy: typechecker/type-checker.spice:166-207 (visitEntry), source-file.spice:390-416 (runTypeCheckerPre)
 public f<bool> DeclPreparer.prepare(NodeId entry) {
     const EntryNode& entryNode = this.store.getEntry(entry);
-    for unsigned int i = 0u; i < entryNode.topLevelDefs.count && !this.resolver.fatal; i++ {
+    for unsigned int i = 0u; i < entryNode.topLevelDefs.count && !this.resolver.fatal && !this.aborted; i++ {
         this.prepareTopLevelDef(this.store.getChild(entryNode.topLevelDefs, i));
     }
     return !this.resolver.errorReported;
@@ -97,6 +101,14 @@ public f<bool> DeclPreparer.isFatal() {
     return this.resolver.fatal;
 }
 
+// Struct, interface and union. An unresolved field ends the stage of the module, like `checkForSoftErrors` of legacy. The soft errors are flushed behind the
+// load, so a module that is prepared later can add errors (legacy stops at once)
+p DeclPreparer.prepareAggregate(NodeId def) {
+    AggregatePreparer aggregates = AggregatePreparer(this.store, this.sema, this.interner, this.sink, &this.resolver, this.module);
+    aggregates.prepare(def);
+    this.aborted = this.aborted || aggregates.aborted;
+}
+
 p DeclPreparer.prepareTopLevelDef(NodeId def) {
     switch this.store.getKind(def) {
         case AstNodeKind::GENERIC_TYPE_DEF: { this.prepareGenericTypeDef(def); }
@@ -104,6 +116,7 @@ p DeclPreparer.prepareTopLevelDef(NodeId def) {
         case AstNodeKind::ALIAS_DEF: { this.prepareAliasDef(def); }
         case AstNodeKind::GLOBAL_VAR_DEF: { this.prepareGlobalVarDef(def); }
         case AstNodeKind::EXT_DECL: { this.prepareExtDecl(def); }
+        case AstNodeKind::STRUCT_DEF, AstNodeKind::INTERFACE_DEF, AstNodeKind::UNION_DEF: { this.prepareAggregate(def); }
     }
 }
 
@@ -229,30 +242,6 @@ p DeclPreparer.prepareAliasDef(NodeId def) {
 // ─── global variables ─────────────────────────────────────────────────────────
 
 /**
- * @param constant A `CONSTANT` node
- * @return The type of the constant. Integer literals with an 'u' suffix are unsigned
- */
-// legacy: typechecker/type-checker.spice:4945-4979 (visitConstant)
-f<QualType> DeclPreparer.getConstantType(NodeId constant) {
-    const ConstantNode& node = this.store.getConstant(constant);
-    TypeKind kind = TypeKind::DOUBLE;
-    switch node.primitiveValueType {
-        case PrimitiveValueType::TYPE_INT: { kind = TypeKind::INT; }
-        case PrimitiveValueType::TYPE_SHORT: { kind = TypeKind::SHORT; }
-        case PrimitiveValueType::TYPE_LONG: { kind = TypeKind::LONG; }
-        case PrimitiveValueType::TYPE_CHAR: { kind = TypeKind::CHAR; }
-        case PrimitiveValueType::TYPE_STRING: { kind = TypeKind::STRING; }
-        case PrimitiveValueType::TYPE_BOOL: { kind = TypeKind::BOOL; }
-    }
-    QualType constantType = this.resolver.getSimpleType(kind);
-    if node.isUnsigned {
-        constantType.quals.set(QUAL_UNSIGNED, true);
-        constantType.quals.set(QUAL_SIGNED, false);
-    }
-    return constantType;
-}
-
-/**
  * A global variable: its type, from the declaration or the value. The checks come in the order of legacy
  */
 // legacy: typechecker/type-checker.spice:2194-2247 (visitGlobalVarDefPrepare)
@@ -271,7 +260,7 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
     const bool isDeclaredPublic = globalVarType.quals.isPublic();
 
     if isNodeId(node.constant) { // The variable is initialized here
-        const QualType rhsType = this.getConstantType(node.constant);
+        const QualType rhsType = getConstantType(*this.store, this.resolver, node.constant);
         if isInferred {
             globalVarType = rhsType;
         } else if !matchesQual(this.sema.types, globalVarType, rhsType, false, true, true) {

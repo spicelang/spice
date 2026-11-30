@@ -1,0 +1,617 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/resolved";
+import "@/sema/model/signatures";
+import "@/sema/resolve/constant-type";
+import "@/sema/resolve/type-resolver";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-type";
+
+// The preparation of structs, interfaces and unions (`visitStructDefPrepare`, `visitInterfaceDefPrepare`, `visitUnionDefPrepare` of legacy): the template
+// list, the interfaces, the types of the fields or signatures, and the checks on them, in the order of legacy. The result is the instance of the
+// declaration (the preset, `InstanceTable`). A declaration that fails has no instance, which the resolver treats as "not manifested".
+//
+// Hard errors end the compilation at once (`resolver.fatal`), soft errors go to the sink. An unresolved field sets `aborted`, which is the
+// `checkForSoftErrors` of legacy: the stage ends and the soft errors are flushed.
+//
+// Differences that the model implies:
+// - The by-value check compares nominal types, where legacy compares body scopes.
+// - Struct and union types are interned before the fields, but their instance is only added once all fields succeeded.
+// - A default value of a field is typed if it is a constant. Other expressions need the expression checker (phase 5).
+// - The triviality of a struct for a union field reads the declared methods, the prepared function instances come with 4.4c.
+
+public type AggregatePreparer struct {
+    const AstStore* store
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    TypeResolver* resolver
+    ModuleId module
+    public bool aborted
+}
+
+public p AggregatePreparer.ctor(const AstStore* store, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, TypeResolver* resolver, ModuleId module) {
+    this.store = store;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.resolver = resolver;
+    this.module = module;
+    this.aborted = false;
+}
+
+/**
+ * @param def A `STRUCT_DEF`, `INTERFACE_DEF` or `UNION_DEF` node
+ */
+public p AggregatePreparer.prepare(NodeId def) {
+    switch this.store.getKind(def) {
+        case AstNodeKind::STRUCT_DEF: { this.prepareStruct(def); }
+        case AstNodeKind::INTERFACE_DEF: { this.prepareInterface(def); }
+        case AstNodeKind::UNION_DEF: { this.prepareUnion(def); }
+    }
+}
+
+f<Span> AggregatePreparer.getSpan(NodeId node) {
+    return getHeader(*this.store, node).span;
+}
+
+// ─── shared parts ─────────────────────────────────────────────────────────────
+
+/**
+ * Collect the generic types of a template list
+ *
+ * @param templateTypeLst A `TYPE_LST` node, may be missing
+ * @param hardError Whether a type that is no generic type ends the compilation. Otherwise the error is soft
+ * @param bailOnUnresolved Whether an unresolved type ends the collection. Otherwise it is skipped
+ * @param bailOnNonGeneric Whether a soft error for a type that is no generic type ends the collection. Otherwise it is skipped
+ * @param names Receives the names of the generic types
+ * @param types Receives the generic types
+ * @return Whether the collection went through
+ */
+// legacy: typechecker/type-checker.spice:589-607 (collectTemplateTypes), 1860-1880 (interface), 2411-2430 (signature)
+f<bool> AggregatePreparer.collectTemplateTypes(NodeId templateTypeLst, bool hardError, bool bailOnUnresolved, bool bailOnNonGeneric, Vector<Symbol>& names,
+    Vector<QualType>& types) {
+    if !isNodeId(templateTypeLst) {
+        return true;
+    }
+    const TypeLstNode& list = this.store.getTypeLst(templateTypeLst);
+    for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+        const NodeId dataType = this.store.getChild(list.dataTypes, i);
+        const QualType qt = this.resolver.resolveDataType(dataType);
+        if this.resolver.isUnresolved(qt) {
+            if bailOnUnresolved {
+                return false;
+            }
+            continue;
+        }
+        if !is(this.sema.types, qt, TypeKind::GENERIC) {
+            const String message = String("A template list can only contain generic types");
+            if hardError {
+                this.resolver.abortWithError(SemanticErrorType::EXPECTED_GENERIC_TYPE, this.getSpan(dataType), message);
+                return false;
+            }
+            this.resolver.softError(SemanticErrorType::EXPECTED_GENERIC_TYPE, this.getSpan(dataType), message);
+            if bailOnNonGeneric {
+                return false;
+            }
+            continue;
+        }
+        names.pushBack(this.sema.types.get(qt.id).name);
+        types.pushBack(qt);
+    }
+    return true;
+}
+
+p AggregatePreparer.markGenericUsed(Symbol name) {
+    const unsigned long index = this.sema.resolved.findGenericType(this.module, name);
+    if index < this.sema.resolved.genericTypes.getSize() {
+        this.sema.resolved.getGenericType(index).used = true;
+    }
+}
+
+/**
+ * Whether every generic type in the type is one of the list. The generic types that are found are marked as used
+ */
+// legacy: symboltablebuilder/qual-type.spice:794-830 (isCoveredByGenericTypeList)
+f<bool> AggregatePreparer.isCovered(const QualType& qt, const Vector<Symbol>& generics) {
+    const QualType base = getBase(this.sema.types, qt);
+    const TypeNode& node = this.sema.types.get(base.id);
+    // Check if the type itself is generic
+    if node.kind == TypeKind::GENERIC {
+        for unsigned long i = 0ul; i < generics.getSize(); i++ {
+            if generics.get(i) == node.name {
+                this.markGenericUsed(node.name);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // If the type is non-generic, check the template types
+    bool covered = true;
+    for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
+        if !this.isCovered(node.templateTypes.get(i), generics) {
+            covered = false;
+            break;
+        }
+    }
+    // If function or procedure, check the param and return types
+    if node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE {
+        for unsigned long i = 0ul; i < node.paramTypes.getSize(); i++ {
+            if !this.isCovered(node.paramTypes.get(i), generics) {
+                covered = false;
+                break;
+            }
+        }
+    }
+    return covered;
+}
+
+/**
+ * The type of a field. A default value is typed if it is a constant, and has to match
+ *
+ * @return The type of the field, the unresolved type on an error
+ */
+// legacy: typechecker/type-checker.spice:2385-2403 (visitField)
+f<QualType> AggregatePreparer.prepareField(NodeId field) {
+    const FieldNode& node = this.store.getField(field);
+    const QualType fieldType = this.resolver.resolveDataType(node.dataType);
+    if this.resolver.isUnresolved(fieldType) {
+        return fieldType;
+    }
+    if isNodeId(node.defaultValue) {
+        const NodeId constant = getConstantOfExpr(*this.store, node.defaultValue);
+        if isNodeId(constant) {
+            const QualType defaultType = getConstantType(*this.store, *this.resolver, constant);
+            if !matchesQual(this.sema.types, fieldType, defaultType, false, true, true) {
+                return this.resolver.softError(SemanticErrorType::FIELD_TYPE_NOT_MATCHING, this.getSpan(field),
+                    String("Type of the default values does not match the field type"));
+            }
+        }
+    }
+    return fieldType;
+}
+
+/**
+ * Whether a field type has the aggregate, that is prepared, by value somewhere inside. A fixed-size array counts as its item. The visited types are shared by
+ * all fields of one declaration
+ */
+// legacy: typechecker/type-checker.spice:1668-1728 (fieldContainsAggregateByValue)
+f<bool> AggregatePreparer.containsAggregateByValue(const QualType& fieldType, TypeId origin, Vector<TypeId>& visited) {
+    QualType qt = fieldType;
+    while is(this.sema.types, qt, TypeKind::ARRAY) {
+        if this.sema.types.get(qt.id).arraySize == ARRAY_SIZE_UNKNOWN {
+            return false;
+        }
+        qt = getContained(this.sema.types, qt);
+    }
+    if !is(this.sema.types, qt, TypeKind::STRUCT) && !is(this.sema.types, qt, TypeKind::UNION) {
+        return false;
+    }
+    if qt.id == origin {
+        return true;
+    }
+    for unsigned long i = 0ul; i < visited.getSize(); i++ {
+        if visited.get(i) == qt.id {
+            return false;
+        }
+    }
+    visited.pushBack(qt.id);
+
+    // A type without an instance is not manifested yet, so nothing is known about its members
+    const Vector<QualType>* members = nil<const Vector<QualType>*>;
+    StructInstanceId structInstance;
+    UnionInstanceId unionInstance;
+    if is(this.sema.types, qt, TypeKind::STRUCT) && this.sema.instances.findStruct(qt.id, structInstance) {
+        members = &this.sema.instances.structs.get(structInstance).fieldTypes;
+    } else if is(this.sema.types, qt, TypeKind::UNION) && this.sema.instances.findUnion(qt.id, unionInstance) {
+        members = &this.sema.instances.unions.get(unionInstance).fieldTypes;
+    }
+    if members == nil<const Vector<QualType>*> {
+        return false;
+    }
+    for unsigned long i = 0ul; i < members.getSize(); i++ {
+        if this.containsAggregateByValue(members.get(i), origin, visited) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ─── struct ───────────────────────────────────────────────────────────────────
+
+/**
+ * A struct: its template list, interfaces and fields, then its instance
+ */
+// legacy: typechecker/type-checker.spice:1730-1854 (visitStructDefPrepare)
+p AggregatePreparer.prepareStruct(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    const StructDefNode& node = this.store.getStructDef(def);
+    const StructDecl& structDecl = this.sema.decls.getStruct(decl);
+    const DeclHeader header = this.sema.decls.get(decl);
+
+    // Template types
+    Vector<Symbol> generics;
+    Vector<QualType> templateTypes;
+    if !this.collectTemplateTypes(node.templateTypeLst, true, false, false, generics, templateTypes) {
+        return;
+    }
+
+    // Interfaces
+    Vector<QualType> interfaceTypes;
+    if isNodeId(node.interfaceTypeLst) {
+        const TypeLstNode& list = this.store.getTypeLst(node.interfaceTypeLst);
+        for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+            const NodeId interfaceNode = this.store.getChild(list.dataTypes, i);
+            const QualType interfaceType = this.resolver.resolveDataType(interfaceNode);
+            if this.resolver.isUnresolved(interfaceType) {
+                continue;
+            }
+            if !is(this.sema.types, interfaceType, TypeKind::INTERFACE) {
+                this.resolver.abortWithError(SemanticErrorType::EXPECTED_INTERFACE_TYPE, this.getSpan(interfaceNode),
+                    "Expected interface type, got " + this.resolver.printer.getName(interfaceType, false));
+                return;
+            }
+            // An interface of another module has to be public
+            InterfaceInstanceId interfaceInstance;
+            if this.sema.instances.findInterface(interfaceType.id, interfaceInstance) {
+                const DeclId interfaceDecl = this.sema.instances.interfaces.get(interfaceInstance).decl;
+                const DeclHeader interfaceHeader = this.sema.decls.get(interfaceDecl);
+                if interfaceHeader.module != this.module && !interfaceHeader.isPublic {
+                    this.resolver.abortWithError(SemanticErrorType::INSUFFICIENT_VISIBILITY, this.getSpan(def),
+                        "Cannot access interface '" + String(this.interner.get(interfaceHeader.name)) + "' due to its private visibility");
+                    return;
+                }
+            }
+            interfaceTypes.pushBack(interfaceType);
+        }
+    }
+
+    // The type of the struct is known before the fields, so a field can have a pointer to it
+    const TypeId typeId = this.sema.types.getNominal(TypeKind::STRUCT, header.name, structDecl.customTypeId, templateTypes);
+
+    // Fields
+    Vector<QualType> fieldTypes;
+    Vector<TypeId> visited;
+    for unsigned int i = 0u; i < node.fields.count; i++ {
+        const NodeId fieldId = this.store.getChild(node.fields, i);
+        const QualType fieldType = this.prepareField(fieldId);
+        if this.resolver.isUnresolved(fieldType) {
+            this.aborted = true;
+            return;
+        }
+        if this.containsAggregateByValue(fieldType, typeId, visited) {
+            this.resolver.abortWithError(SemanticErrorType::STRUCT_INFINITE_SIZE, this.getSpan(fieldId), String("Struct with infinite size detected"));
+            return;
+        }
+        fieldTypes.pushBack(fieldType);
+        if !this.isCovered(fieldType, generics) {
+            this.resolver.abortWithError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(this.store.getField(fieldId).dataType),
+                String("Generic field type not included in struct template"));
+            return;
+        }
+    }
+
+    const StructInstanceId instanceId = this.sema.instances.addStruct(decl, typeId, templateTypes, true);
+    StructInstance& instance = this.sema.instances.structs.get(instanceId);
+    instance.fieldTypes = fieldTypes;
+    instance.interfaceTypes = interfaceTypes;
+
+    // A struct with a vtable needs the type information of the runtime
+    if structDecl.emitVTable || structDecl.hasInterfaces() {
+        this.resolver.requestRuntimeModule(RuntimeModule::RTTI_RT);
+    }
+}
+
+// ─── union ────────────────────────────────────────────────────────────────────
+
+// Whether the struct has a method of this name, that comes before the position in its module (legacy sees the methods that are prepared by then)
+f<bool> AggregatePreparer.hasMethodBefore(const StructDecl& structDecl, ModuleId structModule, const string name, const Span& position) {
+    const Symbol symbol = this.interner.intern(name);
+    for unsigned long i = 0ul; i < structDecl.methods.getSize(); i++ {
+        const DeclHeader method = this.sema.decls.get(structDecl.methods.get(i));
+        if method.name != symbol {
+            continue;
+        }
+        if structModule != this.module || this.getSpan(method.node).isBefore(position) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether a union may hold the type: it must be constructible, copyable and destructible without calls
+ */
+// legacy: symboltablebuilder/qual-type.spice:509-614 (isTriviallyConstructible, isTriviallyCopyable, isTriviallyDestructible)
+f<bool> AggregatePreparer.isTrivial(const QualType& fieldType, const Span& position, Vector<TypeId>& visiting) {
+    QualType qt = fieldType;
+    while is(this.sema.types, qt, TypeKind::ARRAY) {
+        qt = getContained(this.sema.types, qt);
+    }
+    if !is(this.sema.types, qt, TypeKind::STRUCT) {
+        return true;
+    }
+    // A struct that holds itself behind an array of unknown size is on the way already, and adds nothing
+    for unsigned long i = 0ul; i < visiting.getSize(); i++ {
+        if visiting.get(i) == qt.id {
+            return true;
+        }
+    }
+    visiting.pushBack(qt.id);
+
+    // A concrete instantiation (`Box<int>`) has no instance before the instantiation (5d). The declaration decides then, through the preset instance
+    StructInstanceId instanceId;
+    if !this.sema.instances.findStruct(qt.id, instanceId) {
+        const unsigned long customTypeId = this.sema.types.get(qt.id).typeId;
+        bool found = false;
+        for unsigned long i = 0ul; i < this.sema.instances.structs.size() && !found; i++ {
+            const Id<StructInstance> candidate = Id<StructInstance>(cast<unsigned int>(i));
+            if this.sema.types.get(this.sema.instances.structs.get(candidate).typeId).typeId == customTypeId {
+                instanceId = candidate;
+                found = true;
+            }
+        }
+        if !found {
+            return true;
+        }
+    }
+    const StructInstance& instance = this.sema.instances.structs.get(instanceId);
+    const StructDecl& structDecl = this.sema.decls.getStruct(instance.decl);
+    const ModuleId structModule = this.sema.decls.get(instance.decl).module;
+    if this.hasMethodBefore(structDecl, structModule, "ctor", position) || this.hasMethodBefore(structDecl, structModule, "dtor", position) {
+        return false;
+    }
+    // A vtable has to be initialized in a constructor, and so does a default value
+    if structDecl.emitVTable || structDecl.hasInterfaces() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < structDecl.fields.getSize(); i++ {
+        if isNodeId(structDecl.fields.get(i).defaultValue) {
+            return false;
+        }
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if !this.isTrivial(instance.fieldTypes.get(i), position, visiting) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * A union: its template list and fields, then its instance
+ */
+// legacy: typechecker/type-checker.spice:1949-2050 (visitUnionDefPrepare)
+p AggregatePreparer.prepareUnion(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    const UnionDefNode& node = this.store.getUnionDef(def);
+    const UnionDecl& unionDecl = this.sema.decls.getUnion(decl);
+    const DeclHeader header = this.sema.decls.get(decl);
+
+    Vector<Symbol> generics;
+    Vector<QualType> templateTypes;
+    if !this.collectTemplateTypes(node.templateTypeLst, true, false, false, generics, templateTypes) {
+        return;
+    }
+    const TypeId typeId = this.sema.types.getNominal(TypeKind::UNION, header.name, unionDecl.customTypeId, templateTypes);
+
+    Vector<QualType> fieldTypes;
+    Vector<TypeId> visited;
+    unsigned long defaultFieldIndex = ULONG_MAX_VALUE;
+    for unsigned int i = 0u; i < node.fields.count; i++ {
+        const NodeId fieldId = this.store.getChild(node.fields, i);
+        const FieldNode& fieldNode = this.store.getField(fieldId);
+        const QualType fieldType = this.prepareField(fieldId);
+        if this.resolver.isUnresolved(fieldType) {
+            this.aborted = true;
+            return;
+        }
+        if this.containsAggregateByValue(fieldType, typeId, visited) {
+            this.resolver.abortWithError(SemanticErrorType::UNION_INFINITE_SIZE, this.getSpan(fieldId), String("Union with infinite size detected"));
+            return;
+        }
+
+        // A union field is a plain value
+        Vector<TypeId> visiting;
+        const bool isReference = is(this.sema.types, fieldType, TypeKind::REF);
+        if isReference {
+            this.resolver.softError(SemanticErrorType::UNION_FIELD_MUST_NOT_BE_REFERENCE, this.getSpan(fieldId), String("A union field must not be a reference"));
+        } else if !this.isTrivial(fieldType, this.getSpan(def), visiting) {
+            this.resolver.softError(SemanticErrorType::UNION_FIELD_TYPE_NOT_TRIVIAL, this.getSpan(fieldId),
+                "The type of the union field '" + String(this.interner.get(fieldNode.fieldName)) + "' is not trivial. Only trivial types are allowed as union fields");
+        }
+
+        // Only one field may have a default value
+        if isNodeId(fieldNode.defaultValue) {
+            if defaultFieldIndex != ULONG_MAX_VALUE {
+                this.resolver.softError(SemanticErrorType::DUPLICATE_UNION_DEFAULT_VALUE, this.getSpan(fieldId), String("A union may only have one field with a default value"));
+            } else {
+                defaultFieldIndex = cast<unsigned long>(i);
+            }
+        }
+        fieldTypes.pushBack(fieldType);
+        if !this.isCovered(fieldType, generics) {
+            this.resolver.abortWithError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(fieldNode.dataType),
+                String("Generic field type not included in union template"));
+            return;
+        }
+    }
+
+    const UnionInstanceId instanceId = this.sema.instances.addUnion(decl, typeId, templateTypes, true);
+    UnionInstance& instance = this.sema.instances.unions.get(instanceId);
+    instance.fieldTypes = fieldTypes;
+    instance.defaultFieldIndex = defaultFieldIndex;
+}
+
+// ─── interface ────────────────────────────────────────────────────────────────
+
+/**
+ * An interface: its template list and signatures, then its instance. A signature is a virtual method with the slot of its position
+ */
+// legacy: typechecker/type-checker.spice:1856-1947 (visitInterfaceDefPrepare)
+p AggregatePreparer.prepareInterface(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(def);
+    if !isDeclId(decl) {
+        return;
+    }
+    const InterfaceDefNode& node = this.store.getInterfaceDef(def);
+    const InterfaceDecl& interfaceDecl = this.sema.decls.getInterface(decl);
+    const DeclHeader header = this.sema.decls.get(decl);
+
+    Vector<Symbol> generics;
+    Vector<QualType> templateTypes;
+    if !this.collectTemplateTypes(node.templateTypeLst, false, true, false, generics, templateTypes) {
+        return;
+    }
+    const TypeId typeId = this.sema.types.getNominal(TypeKind::INTERFACE, header.name, interfaceDecl.customTypeId, templateTypes);
+    QualType interfaceType = QualType(typeId, getDefaultQualifiers(TypeKind::INTERFACE));
+    interfaceType.quals.set(QUAL_PUBLIC, header.isPublic);
+
+    Vector<FunctionInstanceId> methods;
+    Vector<String> signatureTexts;
+    for unsigned int i = 0u; i < node.signatures.count; i++ {
+        if !this.prepareSignature(this.store.getChild(node.signatures, i), interfaceType, templateTypes, cast<unsigned long>(i), methods, signatureTexts) {
+            return;
+        }
+    }
+
+    const InterfaceInstanceId instanceId = this.sema.instances.addInterface(decl, typeId, templateTypes, true);
+    this.sema.instances.interfaces.get(instanceId).methods = methods;
+    this.resolver.requestRuntimeModule(RuntimeModule::RTTI_RT);
+}
+
+/**
+ * The template types of a method: its own, then those of the interface that are missing. Every one marks the last generic type of the list as used
+ */
+// legacy: typechecker/type-checker.spice:616-630 (addUsedTemplateType): it marks the last generic type, also if the one that is added was there before
+p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTemplateTypes, const Vector<QualType>& interfaceTemplateTypes) {
+    for unsigned long i = 0ul; i < interfaceTemplateTypes.getSize(); i++ {
+        bool contained = false;
+        for unsigned long j = 0ul; j < methodTemplateTypes.getSize(); j++ {
+            contained = contained || methodTemplateTypes.get(j).id == interfaceTemplateTypes.get(i).id;
+        }
+        if !contained {
+            methodTemplateTypes.pushBack(interfaceTemplateTypes.get(i));
+        }
+        this.markGenericUsed(this.sema.types.get(methodTemplateTypes.get(methodTemplateTypes.getSize() - 1ul).id).name);
+    }
+}
+
+/**
+ * A signature of an interface: the types of its return value and parameters, as a virtual method instance
+ *
+ * @param methods The methods of the interface so far. The new instance is added
+ * @param signatureTexts The signatures of the methods so far, as legacy compares them
+ * @return Whether the signature was prepared, false ends the preparation of the interface
+ */
+// legacy: typechecker/type-checker.spice:2405-2484 (visitSignature), function-manager.spice:81-111, 210-234 (insertFunction, insertSubstantiation)
+f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& interfaceType, const Vector<QualType>& interfaceTemplateTypes, unsigned long vtableIndex,
+    Vector<FunctionInstanceId>& methods, Vector<String>& signatureTexts) {
+    const SignatureNode& node = this.store.getSignature(signature);
+    Vector<Symbol> generics;
+    Vector<QualType> templateTypes;
+    if !this.collectTemplateTypes(node.templateTypeLst, false, true, true, generics, templateTypes) {
+        return false;
+    }
+
+    // The return type. A procedure has dyn in its function type
+    const bool isFunction = isNodeId(node.returnType);
+    QualType returnType = this.resolver.getSimpleType(TypeKind::DYN);
+    if isFunction {
+        returnType = this.resolver.resolveDataType(node.returnType);
+        if this.resolver.isUnresolved(returnType) {
+            return false;
+        }
+        if !this.isCovered(returnType, generics) {
+            this.resolver.softError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(node.returnType),
+                String("Generic return type not included in the template type list of the function"));
+        }
+    }
+
+    // The parameters. One that has a generic type outside of the list is dropped
+    Vector<QualType> paramTypes;
+    if isNodeId(node.paramTypeLst) {
+        const TypeLstNode& list = this.store.getTypeLst(node.paramTypeLst);
+        for unsigned int i = 0u; i < list.dataTypes.count; i++ {
+            const QualType paramType = this.resolver.resolveDataType(this.store.getChild(list.dataTypes, i));
+            if this.resolver.isUnresolved(paramType) {
+                return false;
+            }
+            if !this.isCovered(paramType, generics) {
+                this.resolver.softError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(node.paramTypeLst),
+                    String("Generic param type not included in the template type list of the function"));
+                continue;
+            }
+            paramTypes.pushBack(paramType);
+        }
+    }
+
+    // A signature may be declared once per interface. Legacy checks it as the signature is inserted: `this` is dyn and the template types of the interface are
+    // not merged yet
+    const DeclId signatureDecl = this.sema.decls.findByNode(signature);
+    const FunctionInstanceId instanceId = this.sema.instances.addFunction(signatureDecl, templateTypes, paramTypes.getSize());
+    FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
+    instance.returnType = isFunction ? returnType : QualType();
+    instance.paramTypes = paramTypes;
+    instance.isVirtual = true;
+    instance.vtableIndex = vtableIndex;
+    const String text = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, node.methodName, instance, false, true, false, true);
+    for unsigned long i = 0ul; i < signatureTexts.getSize(); i++ {
+        if signatureTexts.get(i) == text {
+            const String shown = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, node.methodName, instance, false, false);
+            this.resolver.abortWithError(isFunction ? SemanticErrorType::FUNCTION_DECLARED_TWICE : SemanticErrorType::PROCEDURE_DECLARED_TWICE,
+                this.getSpan(signature), "'" + shown + "' is declared twice");
+            return false;
+        }
+    }
+    signatureTexts.pushBack(text);
+
+    // Then the method gets the interface as `this` and its template types
+    this.addInterfaceTemplateTypes(instance.templateTypes, interfaceTemplateTypes);
+    instance.thisType = interfaceType;
+    methods.pushBack(instanceId);
+    this.sema.analysis.functionState(instanceId).used = true;
+
+    // The type of the signature
+    Vector<QualType> functionTypes;
+    functionTypes.pushBack(returnType);
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        functionTypes.pushBack(paramTypes.get(i));
+    }
+    const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    this.sema.resolved.setDeclType(signatureDecl, QualType(this.sema.types.getFunction(kind, functionTypes, false), getDefaultQualifiers(kind)));
+    return true;
+}
