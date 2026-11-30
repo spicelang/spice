@@ -193,7 +193,7 @@ public const f<bool> StructDecl.hasSynthesizedVTablePtr() {
 public type InterfaceDecl struct {
     public unsigned long customTypeId
     public Vector<GenericParamDecl> templateParams
-    public Vector<DeclId> methods // The signatures, in the order of declaration. The slot in the vtable segment is `FunctionInstance.vtableIndex`: it counts the signatures, not the arities
+    public Vector<DeclId> methods // The signatures, in the order of declaration. This is no vtable slot: the instances get theirs (`FunctionInstance.vtableIndex`, see `InterfaceInstance.methods`)
 }
 
 public p InterfaceDecl.ctor() {
@@ -297,14 +297,19 @@ f<DeclId> DeclTable.addHeader(DeclKind kind, unsigned long slot, Symbol name, Mo
 }
 
 /**
- * Add a function, procedure or method. The collector registers a method with `addMethod`, which also puts it into the method list of its owner
+ * Add a function, procedure or method. For a method, register the owning struct or interface first and set `decl.owner` to its id: `addFunction` then
+ * appends the method to the method list of the owner
  */
 public f<DeclId> DeclTable.addFunction(Symbol name, ModuleId module, NodeId node, bool isPublic, const FunctionDecl& decl) {
+    // Read what is needed before the push: the argument may be an element of `functions`, which a growing push moves
+    const bool isProcedure = decl.isProcedure();
+    const bool isMethod = decl.isMethod();
+    const DeclId owner = decl.owner;
     const unsigned long slot = this.functions.getSize();
     this.functions.pushBack(decl);
-    const DeclId id = this.addHeader(decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION, slot, name, module, node, isPublic);
-    if decl.isMethod() {
-        this.addMethodToOwner(decl.owner, id);
+    const DeclId id = this.addHeader(isProcedure ? DeclKind::PROCEDURE : DeclKind::FUNCTION, slot, name, module, node, isPublic);
+    if isMethod {
+        this.addMethodToOwner(owner, id);
     }
     return id;
 }

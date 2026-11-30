@@ -13,8 +13,9 @@ import "@/sema/model/decls";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-store";
 
-// The instances (plan section 4.4, 'Declarations and instances'). A declaration without template parameters has one instance, a generic one has an instance per
-// list of template types, and the instances are created on demand. Each declaration keeps its instances in creation order, and codegen emits them in this order
+// The instances (plan section 4.4, 'Declarations and instances'). A struct, interface or union has an instance per list of template types (one, if it has no template
+// parameters), a function one per list of template types and arity (the optional parameters make arities). They are created on demand. Each declaration keeps its
+// instances in creation order, and codegen emits them in this order
 // (plan 8.3). The instances replace the `Function`, `Struct`, `Interface` and `Union` models of legacy, but not their copied scopes: the body of an instance is
 // checked into its own SIR (plan 4.4), so no scope is copied for it.
 
@@ -184,7 +185,7 @@ public type InstanceTable struct {
 
 public p InstanceTable.ctor() {}
 
-// The instance list of a declaration. The lists are created when they are first needed, so a read of a declaration without instances grows the table
+// The instance list of a declaration, for adding an instance. The lists are created when they are first needed
 // legacy: typechecker/function-manager.spice:81-111, struct-manager.spice:41-68 (the manifestation lists of a scope, keyed by name and code location)
 f<InstanceList&> InstanceTable.getList(DeclId decl) {
     while this.byDecl.getSize() <= cast<unsigned long>(decl.index) {
@@ -195,10 +196,13 @@ f<InstanceList&> InstanceTable.getList(DeclId decl) {
 
 /**
  * @param decl A declaration
- * @return The number of instances of the declaration
+ * @return The number of instances of the declaration. A declaration that never got an instance has none, and the table does not grow for it
  */
 public f<unsigned long> InstanceTable.getInstanceCount(DeclId decl) {
-    return this.getList(decl).indices.getSize();
+    if cast<unsigned long>(decl.index) >= this.byDecl.getSize() {
+        return 0ul;
+    }
+    return this.byDecl[decl.index].indices.getSize();
 }
 
 /**
@@ -207,7 +211,8 @@ public f<unsigned long> InstanceTable.getInstanceCount(DeclId decl) {
  * @return The index of the instance in the table of the kind of the declaration
  */
 public f<unsigned int> InstanceTable.getInstanceIndex(DeclId decl, unsigned long position) {
-    return this.getList(decl).indices.get(position);
+    assert cast<unsigned long>(decl.index) < this.byDecl.getSize();
+    return this.byDecl[decl.index].indices.get(position);
 }
 
 /**
