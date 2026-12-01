@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/text/stringstream";
 
 // Own imports
 import "@/sema/model/body-ids";
@@ -111,5 +112,34 @@ f<bool> testTextForm() {
     assert String(printSirNode(body.store, body.returnStmt)) == "Return(value=-, cleanups=[], mode=DIRECT)";
     assert String(printSirNode(body.store, body.block)) == "Block(statements=[#5, #6], exitCleanups=[], locals=[0, 1], isUnsafe=false)";
     assert String(printSirNode(body.store, body.localRef)) == "LocalRef(local=-)";
+    return true;
+}
+
+#[test]
+f<bool> testInterleavedInsertionsOfTheSameKind() {
+    // A, B, A: the two nodes of the same kind get distinct per-kind entries and keep their own payload
+    SirStore store;
+    LocalRefNode first;
+    first.local = Id<LocalTag>(5u);
+    const SirId a1 = store.addLocalRef(first, QualType(), Span());
+    const SirId b = store.addConst(ConstNode(), QualType(), Span());
+    LocalRefNode second;
+    second.local = Id<LocalTag>(7u);
+    const SirId a2 = store.addLocalRef(second, QualType(), Span());
+    assert a1 != a2 && a1 != b && a2 != b;
+    assert store.getLocalRef(a1).local.index == 5u && store.getLocalRef(a2).local.index == 7u;
+    assert store.getLocalRef(a1).header.id == a1 && store.getLocalRef(a2).header.id == a2;
+    assert store.getKind(b) == SirKind::CONST;
+    return true;
+}
+
+#[test]
+f<bool> testNodesAreWrittenToOneStream() {
+    TestBody body;
+    StringStream out;
+    printSirNodeTo(out, body.store, body.constant);
+    out << '\n';
+    printSirNodeTo(out, body.store, body.returnStmt);
+    assert out.str() == "Const(value=-)\nReturn(value=-, cleanups=[], mode=DIRECT)";
     return true;
 }

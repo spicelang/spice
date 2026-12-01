@@ -321,54 +321,59 @@ def emit_children(d: Definition) -> str:
 
 
 def print_member(d: Definition, m: Member) -> str:
-    """The Spice expression (a String) that prints the value of one member"""
+    """The Spice statement that writes the value of one member to the stream `out`"""
     ref = f"node.{m.name}"
     if m.form == "child":
-        return f"formatSirIndex({ref}.index)"
+        return f"writeSirIndex(out, {ref}.index);"
     if m.form == "list":
-        return f"formatSirChildren(store, {ref})"
+        return f"writeSirChildren(out, store, {ref});"
     if m.form == "ids":
-        return f"formatSirIds(store, {ref})"
+        return f"writeSirIds(out, store, {ref});"
     if m.type == "bool":
-        return f"formatSirBool({ref})"
-    if m.type in ("unsigned int",):
-        return f"String(toString(cast<long>({ref})))"
-    if m.type == "unsigned long":
-        return f"String(toString(cast<long>({ref})))"
+        return f"writeSirBool(out, {ref});"
+    if m.type in ("unsigned int", "unsigned long"):
+        return f"out << toString(cast<long>({ref}));"
     if m.type == "Span":
-        return f"String(toString(cast<long>({ref}.start)))"
+        return f"out << toString(cast<long>({ref}.start));"
     if m.type == "QualType":
-        return f"formatSirQualType({ref})"
+        return f"writeSirQualType(out, {ref});"
     if m.type in ID_TYPES:
-        return f"formatSirIndex({ref}.index)"
-    return f"String(get{m.type}Name({ref}))"
+        return f"writeSirIndex(out, {ref}.index);"
+    return f"out << get{m.type}Name({ref});"
 
 
 def emit_printer(d: Definition) -> str:
-    out = file_start(['"std/data/vector"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")]
+    out = file_start(['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")]
                      + [own(f"sir-nodes-{g}") for g in GROUPS] + [own("sir-store"), own("sir-children")])
-    out += ["f<String> formatSirBool(bool value) {", "    if value {", '        return String("true");', "    }", '    return String("false");', "}", "",
-            "// A missing id (the invalid index) is printed as a dash", "f<String> formatSirIndex(unsigned int index) {",
-            "    if index == UINT_MAX_VALUE {", '        return String("-");', "    }", '    return "#" + String(toString(cast<long>(index)));', "}", "",
-            "// The type and the qualifier bits of a QualType", "f<String> formatSirQualType(const QualType& qualType) {", '    return formatSirIndex(qualType.id.index) + "/" + String(toString(cast<long>(qualType.quals.bits)));', "}", "",
-            "f<String> formatSirChildren(const SirStore& store, const SirRange& range) {", '    String out = String("[");',
-            "    for unsigned int i = 0u; i < range.count; i++ {", "        if i > 0u {", '            out += ", ";', "        }",
-            "        out += formatSirIndex(store.getChild(range, i).index);", "    }", '    out += "]";', "    return out;", "}", "",
-            "f<String> formatSirIds(const SirStore& store, const IdRange& range) {", '    String out = String("[");',
-            "    for unsigned int i = 0u; i < range.count; i++ {", "        if i > 0u {", '            out += ", ";', "        }",
-            "        out += String(toString(cast<long>(store.getIdIndex(range, i))));", "    }", '    out += "]";', "    return out;", "}", ""]
+    out += ["p writeSirBool(StringStream& out, bool value) {", "    if value {", '        out << "true";', "    } else {", '        out << "false";', "    }", "}", "",
+            "// A missing id (the invalid index) is written as a dash", "p writeSirIndex(StringStream& out, unsigned int index) {",
+            "    if index == UINT_MAX_VALUE {", '        out << "-";', "    } else {", '        out << "#" << toString(cast<long>(index));', "    }", "}", "",
+            "// The type and the qualifier bits of a QualType", "p writeSirQualType(StringStream& out, const QualType& qualType) {",
+            '    writeSirIndex(out, qualType.id.index);', '    out << "/" << toString(cast<long>(qualType.quals.bits));', "}", "",
+            "p writeSirChildren(StringStream& out, const SirStore& store, const SirRange& range) {", '    out << "[";',
+            "    for unsigned int i = 0u; i < range.count; i++ {", "        if i > 0u {", '            out << ", ";', "        }",
+            "        writeSirIndex(out, store.getChild(range, i).index);", "    }", '    out << "]";', "}", "",
+            "p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {", '    out << "[";',
+            "    for unsigned int i = 0u; i < range.count; i++ {", "        if i > 0u {", '            out << ", ";', "        }",
+            "        out << toString(cast<long>(store.getIdIndex(range, i)));", "    }", '    out << "]";', "}", ""]
     for n in d.nodes:
-        out += [f"f<String> print{n.name}(const SirStore& store, SirId id) {{", f"    const {n.struct}& node = store.get{n.name}(id);",
-                f'    String out = String("{n.name}(");']
+        out += [f"p write{n.name}(StringStream& out, const SirStore& store, SirId id) {{"]
+        if n.members:
+            out.append(f"    const {n.struct}& node = store.get{n.name}(id);")
+        out.append(f'    out << "{n.name}(";')
         for i, m in enumerate(n.members):
-            out.append(f'    out += "{", " if i else ""}{m.name}=" + {print_member(d, m)};')
-        out += ['    out += ")";', "    return out;", "}", ""]
-    out += ["/**", " * Text form of a node on one line, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=3, rhsFirst=false)`. A child is printed as `#<id>`, a",
-            " * missing optional child or id as `-`. The type of the node is not part of it, the dump of a body prints it next to the node.", " *",
-            " * @param store Store of the node", " * @param id Id of the node", " * @return Text form", " */",
-            "public f<String> printSirNode(const SirStore& store, SirId id) {", "    switch store.getKind(id) {"]
-    out += [f"        case SirKind::{n.kind}: {{ return print{n.name}(store, id); }}" for n in d.nodes]
-    out += ['        default: { panic(Error("Unknown SIR node kind")); }', "    }", "}"]
+            out += [f'    out << "{", " if i else ""}{m.name}=";', f"    {print_member(d, m)}"]
+        out += ['    out << ")";', "}", ""]
+    out += ["/**", " * Write the text form of a node on one line to a stream, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=#3, rhsFirst=false)`. A child is",
+            " * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it, the dump of a body prints it next to",
+            " * the node. The dump of a body writes all its nodes to one stream.", " *",
+            " * @param out Stream to write to", " * @param store Store of the node", " * @param id Id of the node", " */",
+            "public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {", "    switch store.getKind(id) {"]
+    out += [f"        case SirKind::{n.kind}: {{ write{n.name}(out, store, id); }}" for n in d.nodes]
+    out += ['        default: { panic(Error("Unknown SIR node kind")); }', "    }", "}", "",
+            "/**", " * Text form of a node on one line, see `printSirNodeTo`", " *", " * @param store Store of the node", " * @param id Id of the node",
+            " * @return Text form", " */", "public f<String> printSirNode(const SirStore& store, SirId id) {", "    StringStream out;",
+            "    printSirNodeTo(out, store, id);", "    return out.str();", "}"]
     return "\n".join(out) + "\n"
 
 

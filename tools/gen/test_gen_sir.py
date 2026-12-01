@@ -80,7 +80,10 @@ class GenSirTest(unittest.TestCase):
         self.assertIn("public f<SirId> SirStore.addSecondNode(", store)
         self.assertIn("pushChildRange(store, out, node.items);", files["src-next/sema/sir/sir-children.spice"])
         self.assertIn('"SecondNode"', files["src-next/sema/sir/sir-enums.spice"])
-        self.assertIn('out += ", mode=" + String(getModeName(node.mode));', files["src-next/sema/sir/sir-printer.spice"])
+        printer = files["src-next/sema/sir/sir-printer.spice"]
+        self.assertIn('out << ", mode=";', printer)
+        self.assertIn("out << getModeName(node.mode);", printer)
+        self.assertIn("public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {", printer)
 
     def test_children_keep_the_order_of_the_definition(self):
         children = generate(GOOD)["src-next/sema/sir/sir-children.spice"]
