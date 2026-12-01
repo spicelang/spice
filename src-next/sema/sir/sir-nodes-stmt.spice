@@ -176,12 +176,14 @@ public p SwitchNode.ctor() {
 public type BreakNode struct {
     public SirHeader header
     public SirRange cleanups // DROP or FREE or LIFETIME_END
+    public unsigned int times
     public SirId target
 }
 
 public p BreakNode.ctor() {
     this.header = SirHeader(SirKind::BREAK);
     this.cleanups = SirRange();
+    this.times = 1u;
     this.target = noSirId();
 }
 
@@ -191,12 +193,14 @@ public p BreakNode.ctor() {
 public type ContinueNode struct {
     public SirHeader header
     public SirRange cleanups // DROP or FREE or LIFETIME_END
+    public unsigned int times
     public SirId target
 }
 
 public p ContinueNode.ctor() {
     this.header = SirHeader(SirKind::CONTINUE);
     this.cleanups = SirRange();
+    this.times = 1u;
     this.target = noSirId();
 }
 

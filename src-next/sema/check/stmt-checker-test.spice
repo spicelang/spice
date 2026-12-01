@@ -1,0 +1,627 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/sema/check/control-flow";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/stmt-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the statement checker. A body is parsed, and a scripted expression checker stands in for the one of 5a.5: it types an expression by its text. The
+// expectations are the visit order, the diagnostics and the texts of legacy (TC:2848-3417), also where it looks wrong. Those cases are marked `legacy quirk`.
+
+/**
+ * Collects what the checkers report
+ */
+type StmtSink struct : IDiagnosticSink {
+    Vector<String> messages
+    Vector<unsigned int> codes
+    Vector<bool> warnings
+}
+
+public p StmtSink.report(FileId file, const Diagnostic& diagnostic) {
+    this.messages.pushBack(diagnostic.message);
+    this.codes.pushBack(diagnostic.code);
+    this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
+}
+
+// The function with the instance index 9 does not return
+type StmtTargets struct : ICallTargets {}
+
+f<bool> StmtTargets.isNoReturn(FunctionInstanceId callee) {
+    return callee.index == 9u;
+}
+
+/**
+ * Types an expression by its text: `true`, `false`, the digits, `1.5`, a string literal, the names `x y b c d` of the variables, `stop()`, `panic("x")`,
+ * `result = 1`, `b = true`, `1 == 1` and `unresolved`. The data types are `int`, `bool`, `double`, `dyn`, `long`, `int&`, `int&&`, `int*`, `const int` and `const dyn`. It logs what it is asked
+ */
+type StmtFake struct : IExprChecker {
+    FnCheckContext* ctx
+    const SourceManager* sources
+    Interner* interner
+    Vector<String> log
+}
+
+f<TypedExpr> StmtFake.constant(const ConstValue& value, TypeKind kind) {
+    TypedExpr expr;
+    ConstNode node;
+    node.value = this.ctx.consts.add(value);
+    expr.valueType = makeSimpleQualType(*this.ctx.types, kind);
+    expr.node = this.ctx.sir.addConst(node, expr.valueType, Span());
+    expr.isConstant = true;
+    expr.constant = node.value;
+    return expr;
+}
+
+f<bool> StmtFake.lookup(const String& text, LocalId& out) {
+    if text == "x" || text == "y" || text == "b" || text == "c" || text == "d" {
+        return this.ctx.lookupLocal(this.interner.intern(text.getRaw()), out);
+    }
+    return false;
+}
+
+public f<TypedExpr> StmtFake.checkExpr(NodeId expr) {
+    return this.typeExpr(expr, "e:");
+}
+
+f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
+    TypeStore& types = *this.ctx.types;
+    const String text = this.sources.getText(this.ctx.getSpan(expr));
+    String entry = String(tag) + text;
+    if this.ctx.doesAllowUnsafeOperations() {
+        entry += "(unsafe)";
+    }
+    this.log.pushBack(entry);
+    if text == "true" || text == "false" {
+        return this.constant(makeConstBool(text == "true"), TypeKind::BOOL);
+    }
+    if text == "0" || text == "1" || text == "2" {
+        return this.constant(makeConstInt(1), TypeKind::INT);
+    }
+    LocalId local;
+    if this.lookup(text, local) {
+        TypedExpr named;
+        LocalRefNode node;
+        node.local = local;
+        named.valueType = this.ctx.getLocal(local).valueType;
+        named.node = this.ctx.sir.addLocalRef(node, named.valueType, Span());
+        return named;
+    }
+    TypedExpr other;
+    if text == "stop()" {
+        CallNode node;
+        node.callee = Id<FunctionInstance>(9u);
+        other.valueType = makeSimpleQualType(types, TypeKind::INT);
+        other.node = this.ctx.sir.addCall(node, other.valueType, Span());
+        other.isTemporary = true;
+        return other;
+    }
+    if text == "panic(\"x\")" {
+        BuiltinNode node;
+        node.kind = BuiltinKind::PANIC;
+        other.valueType = makeSimpleQualType(types, TypeKind::INT);
+        other.node = this.ctx.sir.addBuiltin(node, other.valueType, Span());
+        return other;
+    }
+    if text == "result = 1" || text == "b = true" {
+        AssignNode node;
+        LocalId target = this.ctx.lookupResultVar();
+        if text == "b = true" {
+            const bool found = this.lookup(String("b"), target);
+        } else {
+            this.ctx.getLocal(target).lifecycle.update(LifecycleState::INITIALIZED);
+        }
+        LocalRefNode place;
+        place.local = target;
+        node.lhs = this.ctx.sir.addLocalRef(place, this.ctx.getLocal(target).valueType, Span());
+        node.rhs = noSirId();
+        other.valueType = this.ctx.getLocal(target).valueType;
+        other.node = this.ctx.sir.addAssign(node, other.valueType, Span());
+        return other;
+    }
+    if text == "1 == 1" {
+        // A condition that folds, but is no literal: its node is no constant node
+        TypedExpr folded = this.constant(makeConstBool(true), TypeKind::BOOL);
+        folded.node = this.ctx.sir.addNil(NilNode(), folded.valueType, Span());
+        return folded;
+    }
+    if text == "1.5" {
+        return this.constant(makeConstDouble(1.5), TypeKind::DOUBLE);
+    }
+    other.valueType = makeSimpleQualType(types, text == "\"s\"" ? TypeKind::STRING : TypeKind::UNRESOLVED);
+    return other;
+}
+
+public f<TypedExpr> StmtFake.checkConditionExpr(NodeId expr) {
+    return this.typeExpr(expr, "c:");
+}
+
+public f<QualType> StmtFake.resolveDataType(NodeId dataType) {
+    TypeStore& types = *this.ctx.types;
+    const String text = this.sources.getText(this.ctx.getSpan(dataType));
+    this.log.pushBack(String("t:") + text);
+    DerivationError error;
+    if text == "int" { return makeSimpleQualType(types, TypeKind::INT); }
+    if text == "long" { return makeSimpleQualType(types, TypeKind::LONG); }
+    if text == "bool" { return makeSimpleQualType(types, TypeKind::BOOL); }
+    if text == "double" { return makeSimpleQualType(types, TypeKind::DOUBLE); }
+    if text == "dyn" { return makeSimpleQualType(types, TypeKind::DYN); }
+    if text == "int&" { return toRef(types, makeSimpleQualType(types, TypeKind::INT), false, error); }
+    if text == "int&&" { return toRef(types, makeSimpleQualType(types, TypeKind::INT), true, error); }
+    if text == "const dyn" {
+        QualType constDyn = makeSimpleQualType(types, TypeKind::DYN);
+        constDyn.quals.set(QUAL_CONST, true);
+        return constDyn;
+    }
+    if text == "int*" { return toPtr(types, makeSimpleQualType(types, TypeKind::INT), error); }
+    if text == "const int" {
+        QualType constInt = makeSimpleQualType(types, TypeKind::INT);
+        constInt.quals.set(QUAL_CONST, true);
+        return constInt;
+    }
+    return makeSimpleQualType(types, TypeKind::UNRESOLVED);
+}
+
+public f<QualType> StmtFake.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value) {
+    TypeStore& types = *this.ctx.types;
+    this.log.pushBack(mode == AssignmentMode::DECLARATION ? String("a:decl") : String("a:return"));
+    const TypeKind targetKind = getKind(types, target.id);
+    if targetKind == TypeKind::DYN {
+        return value.valueType;
+    }
+    if targetKind == getKind(types, value.valueType.id) || targetKind == TypeKind::REF || targetKind == TypeKind::PTR {
+        return target;
+    }
+    this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, String("Cannot apply '=' operator on these types"));
+    return makeSimpleQualType(types, TypeKind::UNRESOLVED);
+}
+
+/**
+ * A parsed function or procedure with everything to check its body. It is built in place: the context points into it
+ */
+type StmtRun struct {
+    SourceManager sourceManager
+    Interner interner
+    AstStore ast
+    StmtSink sink
+    TypeStore types
+    SirStore sir
+    ConstPool consts
+    StmtTargets targets
+    StmtFake fake
+    FnCheckContext ctx
+    StmtChecker checker
+    NodeId body
+    FileId file
+}
+
+p StmtRun.ctor(const string text, bool isFunction) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    TokenStream stream = lex(this.sourceManager, this.file, this.sink);
+    const NodeId root = parse(this.sourceManager, stream, this.interner, this.ast, this.sink, true);
+    assert isNodeId(root);
+    const NodeId def = this.ast.getChild(this.ast.getEntry(root).topLevelDefs, 0u);
+    this.body = isFunction ? this.ast.getFctDef(def).body : this.ast.getProcDef(def).body;
+    ICallTargets* targetsPtr = &this.targets;
+    IExprChecker* exprsPtr = &this.fake;
+    IDiagnosticSink* sinkPtr = &this.sink;
+    this.ctx = FnCheckContext(&this.types, &this.ast, &this.sir, &this.consts, sinkPtr, this.file, exprsPtr, targetsPtr);
+    this.fake.ctx = &this.ctx;
+    this.fake.sources = &this.sourceManager;
+    this.fake.interner = &this.interner;
+    this.checker = StmtChecker(&this.ctx);
+    this.ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    if isFunction {
+        const LocalId resultLocal = this.ctx.declareResult(this.interner.intern("result"), makeSimpleQualType(this.types, TypeKind::INT));
+    }
+    this.sink.messages.clear();
+    this.sink.codes.clear();
+    this.sink.warnings.clear();
+}
+
+f<SirId> StmtRun.check() {
+    return this.checker.checkStmtLst(this.body);
+}
+
+f<bool> StmtRun.saw(const string message) {
+    for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+        if this.sink.messages.get(i) == message {
+            return true;
+        }
+    }
+    return false;
+}
+
+f<unsigned long> StmtRun.count() {
+    return this.sink.messages.getSize();
+}
+
+f<unsigned int> StmtRun.statementCount(SirId block) {
+    return this.sir.getBlock(block).statements.count;
+}
+
+f<SirKind> StmtRun.statementKind(SirId block, unsigned int index) {
+    return this.sir.getKind(this.sir.getChild(this.sir.getBlock(block).statements, index));
+}
+
+f<LocalInfo&> StmtRun.local(const string name) {
+    LocalId id;
+    const bool found = this.ctx.lookupLocal(this.interner.intern(name), id);
+    assert found;
+    return this.ctx.getLocal(id);
+}
+
+f<bool> StmtRun.logIs(const string expected) {
+    String joined;
+    for unsigned long i = 0ul; i < this.fake.log.getSize(); i++ {
+        if i > 0ul {
+            joined += " ";
+        }
+        joined += this.fake.log.get(i);
+    }
+    return joined == expected;
+}
+
+f<bool> StmtRun.kindOf(const QualType& qt, TypeKind kind) {
+    return getKind(this.types, qt.id) == kind;
+}
+
+#[test]
+f<bool> testDeclarations() {
+    StmtRun run = StmtRun("p test() {\n    int a = 1;\n    const int c = 2;\n    dyn d = c;\n    int e;\n}\n", false);
+    const SirId block = run.check();
+    assert run.count() == 0ul && run.statementCount(block) == 4u && run.statementKind(block, 0u) == SirKind::DECL;
+    assert run.kindOf(run.local("a").valueType, TypeKind::INT) && !run.local("a").valueType.quals.isConst();
+    assert run.local("c").valueType.quals.isConst();
+    // A `dyn` variable takes the type of the value, but a copy is not const
+    assert run.kindOf(run.local("d").valueType, TypeKind::INT) && !run.local("d").valueType.quals.isConst();
+    // legacy quirk: a variable is initialized as soon as it is declared, also without a value
+    assert run.local("e").lifecycle.getCurrentState() == LifecycleState::INITIALIZED && run.local("a").lifecycle.getCurrentState() == LifecycleState::INITIALIZED;
+    const DeclNode& withValue = run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 0u));
+    assert withValue.kind == InitKind::DIRECT && isSirId(withValue.init);
+    const DeclNode& withoutValue = run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 3u));
+    assert withoutValue.kind == InitKind::ZERO && !isSirId(withoutValue.init);
+    assert run.sir.getBlock(block).locals.count == 4u;
+    // The value is checked before the data type, and then comes the assignment check
+    assert run.logIs("e:1 t:int a:decl e:2 t:const int a:decl e:c t:dyn a:decl t:int");
+    return true;
+}
+
+#[test]
+f<bool> testDeclarationErrors() {
+    StmtRun run = StmtRun("p test() {\n    int& r;\n    int a = true;\n    int b = unresolved;\n}\n", false);
+    const SirId block = run.check();
+    assert run.count() == 2ul && run.saw("References must always be initialized directly") && run.saw("Cannot apply '=' operator on these types");
+    assert run.sink.codes.get(0ul) == cast<unsigned int>(SemanticErrorType::REFERENCE_WITHOUT_INITIALIZER);
+    // The variables are declared anyway, with an unresolved type after an error. An initializer that could not be typed is not in the SIR
+    assert run.statementCount(block) == 3u && run.sir.getBlock(block).locals.count == 3u;
+    assert run.kindOf(run.local("a").valueType, TypeKind::UNRESOLVED) && run.kindOf(run.local("b").valueType, TypeKind::UNRESOLVED);
+    assert run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 1u)).kind == InitKind::DIRECT;
+    assert run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 2u)).kind == InitKind::ZERO;
+    return true;
+}
+
+#[test]
+f<bool> testReturnStatement() {
+    StmtRun ok = StmtRun("f<int> test() {\n    return 1;\n}\n", true);
+    const SirId okBlock = ok.check();
+    assert ok.count() == 0ul && ok.statementKind(okBlock, 0u) == SirKind::RETURN && isSirId(ok.sir.getReturn(ok.sir.getChild(ok.sir.getBlock(okBlock).statements, 0u)).value);
+    assert ok.logIs("e:1 a:return");
+
+    // A return that failed stays in the block as a return without value, so that the flow analysis sees it
+    StmtRun procedure = StmtRun("p test() {\n    return 1;\n}\n", false);
+    assert procedure.statementCount(procedure.check()) == 1u && procedure.saw("Return with value in procedure is not allowed");
+    StmtRun bare = StmtRun("p test() {\n    return;\n}\n", false);
+    assert bare.statementKind(bare.check(), 0u) == SirKind::RETURN && bare.count() == 0ul;
+
+    StmtRun uninitialized = StmtRun("f<int> test() {\n    return;\n}\n", true);
+    assert uninitialized.statementCount(uninitialized.check()) == 1u && uninitialized.saw("Return without value, but result variable is not initialized yet");
+    StmtRun initialized = StmtRun("f<int> test() {\n    result = 1;\n    return;\n}\n", true);
+    assert initialized.statementCount(initialized.check()) == 2u && initialized.count() == 0ul;
+
+    StmtRun mismatch = StmtRun("f<int> test() {\n    return true;\n}\n", true);
+    assert mismatch.statementCount(mismatch.check()) == 1u && mismatch.saw("Cannot apply '=' operator on these types");
+    StmtRun unresolved = StmtRun("f<int> test() {\n    return unresolved;\n}\n", true);
+    assert unresolved.statementCount(unresolved.check()) == 1u && unresolved.count() == 0ul; // No error of its own
+    return true;
+}
+
+#[test]
+f<bool> testBreakAndContinueCounts() {
+    StmtRun outside = StmtRun("p test() {\n    break;\n}\n", false);
+    assert outside.statementCount(outside.check()) == 0u && outside.saw("We can only break 0 time(s) here");
+    StmtRun zero = StmtRun("p test() {\n    while true {\n        break 0;\n    }\n}\n", false);
+    zero.check();
+    assert zero.saw("Break count must be >= 1, you provided 0");
+    StmtRun tooMany = StmtRun("p test() {\n    while true {\n        break 4;\n    }\n}\n", false);
+    tooMany.check();
+    assert tooMany.saw("We can only break 1 time(s) here");
+    StmtRun continueZero = StmtRun("p test() {\n    while true {\n        continue 0;\n    }\n}\n", false);
+    continueZero.check();
+    assert continueZero.saw("Continue count must be >= 1, you provided 0");
+    StmtRun continueTooMany = StmtRun("p test() {\n    while true {\n        continue 3;\n    }\n}\n", false);
+    continueTooMany.check();
+    assert continueTooMany.saw("We can only continue 1 time(s) here");
+    // The head of a for loop is no loop body, so `break 2` in the body of the inner loop is the outer loop. The count is kept in the SIR
+    StmtRun nested = StmtRun("p test() {\n    bool b;\n    while b {\n        for int i = 0; b; b {\n            if b {\n                break 2;\n            }\n            continue 2;\n        }\n    }\n}\n", false);
+    nested.check();
+    assert nested.count() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testAssertCondition() {
+    StmtRun ok = StmtRun("p test() {\n    assert true;\n}\n", false);
+    assert ok.statementKind(ok.check(), 0u) == SirKind::ASSERT && ok.count() == 0ul;
+    StmtRun bad = StmtRun("p test() {\n    assert 1;\n}\n", false);
+    assert bad.statementCount(bad.check()) == 0u && bad.saw("The asserted condition must be of type bool");
+    return true;
+}
+
+#[test]
+f<bool> testIfStatement() {
+    StmtRun wrong = StmtRun("p test() {\n    if 1 {\n        int a = true;\n    }\n}\n", false);
+    assert wrong.statementCount(wrong.check()) == 0u && wrong.saw("If condition must be of type bool");
+    assert wrong.count() == 1ul; // The bodies are not checked
+
+    StmtRun assignment = StmtRun("p test() {\n    bool b;\n    if b = true {\n    }\n}\n", false);
+    const SirId assignmentBlock = assignment.check();
+    assert assignment.statementCount(assignmentBlock) == 2u && assignment.count() == 1ul && assignment.saw("If you want to compare the values, use '=='");
+    assert assignment.sink.warnings.get(0ul) && assignment.sink.codes.get(0ul) == cast<unsigned int>(CompilerWarningType::BOOL_ASSIGN_AS_CONDITION);
+
+    // A constant true prunes the else branch: it is not checked, and the if has no else body
+    StmtRun foldedThen = StmtRun("p test() {\n    if true {\n        int a;\n    } else {\n        bool z = 1;\n    }\n}\n", false);
+    const SirId thenBlock = foldedThen.check();
+    const IfNode& thenIf = foldedThen.sir.getIf(foldedThen.sir.getChild(foldedThen.sir.getBlock(thenBlock).statements, 0u));
+    assert foldedThen.count() == 0ul && thenIf.foldedBranch == FoldedBranch::THEN && !isSirId(thenIf.elseBody);
+    assert foldedThen.sir.getBlock(thenIf.thenBody).statements.count == 1u;
+    // A constant false prunes the then branch: an empty block stands in for it
+    StmtRun foldedElse = StmtRun("p test() {\n    if false {\n        bool z = 1;\n    } else {\n        int a;\n    }\n}\n", false);
+    const SirId elseBlock = foldedElse.check();
+    const IfNode& elseIf = foldedElse.sir.getIf(foldedElse.sir.getChild(foldedElse.sir.getBlock(elseBlock).statements, 0u));
+    assert foldedElse.count() == 0ul && elseIf.foldedBranch == FoldedBranch::ELSE && foldedElse.sir.getBlock(elseIf.thenBody).statements.count == 0u;
+    assert isSirId(elseIf.elseBody) && foldedElse.sir.getKind(elseIf.elseBody) == SirKind::BLOCK;
+
+    // An else-if chain: the else body is the next if
+    StmtRun chain = StmtRun("p test() {\n    bool b;\n    if b {\n    } else if b {\n    } else {\n    }\n}\n", false);
+    const SirId chainBlock = chain.check();
+    const IfNode& first = chain.sir.getIf(chain.sir.getChild(chain.sir.getBlock(chainBlock).statements, 1u));
+    assert chain.count() == 0ul && first.foldedBranch == FoldedBranch::NONE && chain.sir.getKind(first.elseBody) == SirKind::IF;
+    return true;
+}
+
+#[test]
+f<bool> testLoopsAndTheirScopes() {
+    StmtRun wrong = StmtRun("p test() {\n    while 1 {\n    }\n    do {\n    } while 1;\n    for int i = 0; 1; true {\n    }\n}\n", false);
+    assert wrong.statementCount(wrong.check()) == 0u && wrong.count() == 3ul;
+    assert wrong.saw("While loop condition must be of type bool") && wrong.saw("Do-While loop condition must be of type bool") && wrong.saw("For loop condition must be of type bool");
+
+    StmtRun loops = StmtRun("p test() {\n    bool b;\n    while b {\n        int w;\n    }\n    do {\n        int v;\n    } while b;\n    for int i = 0; b; b {\n        int u;\n    }\n}\n", false);
+    const SirId block = loops.check();
+    assert loops.count() == 0ul && loops.statementCount(block) == 4u;
+    assert loops.statementKind(block, 1u) == SirKind::WHILE && loops.statementKind(block, 2u) == SirKind::DO_WHILE && loops.statementKind(block, 3u) == SirKind::FOR;
+    // The scopes of the loops are closed: only `b` is visible, but the body block of the while loop has `w`
+    LocalId unused;
+    assert loops.ctx.lookupLocal(loops.interner.intern("b"), unused) && !loops.ctx.lookupLocal(loops.interner.intern("w"), unused);
+    assert !loops.ctx.lookupLocal(loops.interner.intern("i"), unused);
+    const WhileNode& whileNode = loops.sir.getWhile(loops.sir.getChild(loops.sir.getBlock(block).statements, 1u));
+    assert loops.sir.getBlock(whileNode.body).locals.count == 1u;
+    // legacy quirk: the do-while loop checks its body before its condition, the for loop its step before its body
+    assert loops.logIs("t:bool c:b t:int t:int c:b e:0 t:int a:decl c:b c:b t:int");
+    return true;
+}
+
+#[test]
+f<bool> testForLoopOrder() {
+    StmtRun run = StmtRun("p test() {\n    bool b;\n    for int i = 0; b; b {\n        y;\n    }\n}\n", false);
+    run.check();
+    assert run.logIs("t:bool e:0 t:int a:decl c:b c:b e:y");
+    return true;
+}
+
+#[test]
+f<bool> testUnreachableStatements() {
+    // A statement behind a return is not checked: no error for it, only the warning
+    StmtRun afterReturn = StmtRun("f<int> test() {\n    return 1;\n    int a = true;\n    int b;\n}\n", true);
+    const SirId returnBlock = afterReturn.check();
+    assert afterReturn.statementCount(returnBlock) == 1u && afterReturn.count() == 2ul;
+    assert afterReturn.sink.warnings.get(0ul) && afterReturn.sink.codes.get(0ul) == cast<unsigned int>(CompilerWarningType::UNREACHABLE_CODE);
+    assert afterReturn.saw("This statement is unreachable");
+
+    // After an assignment of `result` nothing is marked, the flag of legacy stays set
+    StmtRun afterResult = StmtRun("f<int> test() {\n    result = 1;\n    int a;\n}\n", true);
+    assert afterResult.statementCount(afterResult.check()) == 2u && afterResult.count() == 0ul;
+
+    // A loop that runs forever and returns, an if with two returning branches and a call that does not return end the path
+    StmtRun afterLoop = StmtRun("p test() {\n    while true {\n        return;\n    }\n    int a;\n}\n", false);
+    assert afterLoop.statementCount(afterLoop.check()) == 1u && afterLoop.count() == 1ul;
+    StmtRun afterIf = StmtRun("p test() {\n    bool b;\n    if b {\n        return;\n    } else {\n        return;\n    }\n    int a;\n}\n", false);
+    assert afterIf.statementCount(afterIf.check()) == 2u && afterIf.count() == 1ul;
+    // Deviation from legacy (5a.4 decision): a call of a noReturn function and a folded condition end the path here, where legacy marks only after panic and literals
+    StmtRun afterStop = StmtRun("p test() {\n    stop();\n    int a;\n}\n", false);
+    assert afterStop.statementCount(afterStop.check()) == 1u && afterStop.count() == 1ul;
+    StmtRun afterFolded = StmtRun("p test() {\n    if true {\n        return;\n    }\n    int a;\n}\n", false);
+    assert afterFolded.statementCount(afterFolded.check()) == 1u && afterFolded.count() == 1ul;
+    StmtRun afterPanic = StmtRun("p test() {\n    panic(\"x\");\n    int a;\n}\n", false);
+    assert afterPanic.statementCount(afterPanic.check()) == 1u && afterPanic.count() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testMissingReturn() {
+    StmtRun missing = StmtRun("f<int> test() {\n    int a;\n}\n", true);
+    const SirId missingBlock = missing.check();
+    missing.checker.checkMissingReturn(missingBlock, getHeader(missing.ast, missing.body).parent);
+    assert missing.count() == 1ul && missing.saw("Not all control paths of this function have a return statement");
+    assert missing.sink.codes.get(0ul) == cast<unsigned int>(SemanticErrorType::MISSING_RETURN_STMT);
+    StmtRun returning = StmtRun("f<int> test() {\n    return 1;\n}\n", true);
+    returning.checker.checkMissingReturn(returning.check(), getHeader(returning.ast, returning.body).parent);
+    assert returning.count() == 0ul;
+    // Assigning `result` is enough, and a call that does not return as well
+    StmtRun assigned = StmtRun("f<int> test() {\n    result = 1;\n}\n", true);
+    assigned.checker.checkMissingReturn(assigned.check(), getHeader(assigned.ast, assigned.body).parent);
+    assert assigned.count() == 0ul;
+    StmtRun stopped = StmtRun("f<int> test() {\n    stop();\n}\n", true);
+    stopped.checker.checkMissingReturn(stopped.check(), getHeader(stopped.ast, stopped.body).parent);
+    assert stopped.count() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testUnsafeBlockAndFallthrough() {
+    StmtRun unsafeRun = StmtRun("p test() {\n    unsafe {\n        x;\n    }\n    y;\n}\n", false);
+    // The scripted checker does not know `x` and `y`: it only logs how it was asked
+    unsafeRun.check();
+    assert unsafeRun.logIs("e:x(unsafe) e:y");
+    StmtRun block = StmtRun("p test() {\n    unsafe {\n        bool b;\n    }\n}\n", false);
+    const SirId outer = block.check();
+    const SirId inner = block.sir.getChild(block.sir.getBlock(outer).statements, 0u);
+    assert block.sir.getBlock(inner).isUnsafe && !block.sir.getBlock(outer).isUnsafe && !block.ctx.doesAllowUnsafeOperations();
+
+    StmtRun fall = StmtRun("p test() {\n    fallthrough;\n}\n", false);
+    assert fall.statementCount(fall.check()) == 0u && fall.saw("Fallthrough is only allowed in case branches");
+    return true;
+}
+
+#[test]
+f<bool> testScopeQueries() {
+    StmtRun run = StmtRun("p test() {\n}\n", false);
+    assert run.ctx.getLoopNestingDepth() == 0u && !run.ctx.isInCaseBranch() && !run.ctx.doesAllowUnsafeOperations();
+    run.ctx.enterScope(ScopeKind::WHILE_BODY);
+    run.ctx.enterScope(ScopeKind::IF_ELSE_BODY);
+    run.ctx.enterScope(ScopeKind::FOR_BODY);
+    assert run.ctx.getLoopNestingDepth() == 2u;
+    run.ctx.enterScope(ScopeKind::CASE_BODY);
+    run.ctx.enterScope(ScopeKind::UNSAFE_BODY);
+    assert run.ctx.isInCaseBranch() && run.ctx.doesAllowUnsafeOperations();
+    const LocalId inner = run.ctx.declareLocal(run.interner.intern("n"), makeSimpleQualType(run.types, TypeKind::INT), noNodeId(), false);
+    assert run.ctx.getScopeLocals().getSize() == 1ul;
+    run.ctx.leaveScope();
+    run.ctx.leaveScope();
+    run.ctx.leaveScope();
+    run.ctx.leaveScope();
+    run.ctx.leaveScope();
+    assert run.ctx.getLoopNestingDepth() == 0u && !run.ctx.doesAllowUnsafeOperations();
+    LocalId found;
+    assert !run.ctx.lookupLocal(run.interner.intern("n"), found); // Left with its scope
+    assert run.ctx.lookupResultVar() == noLocalId();
+    return true;
+}
+
+#[test]
+f<bool> testFailedReturnStaysInTheFlow() {
+    // legacy decides on the AST: a return ends the path, whatever its expression is. So the statements behind are not checked, and there is no missing
+    // return error on top of the error of the return
+    StmtRun run = StmtRun("f<int> test() {\n    return unresolved;\n    int a = true;\n}\n", true);
+    const SirId block = run.check();
+    assert run.statementCount(block) == 1u && run.statementKind(block, 0u) == SirKind::RETURN;
+    run.checker.checkMissingReturn(block, getHeader(run.ast, run.body).parent);
+    assert run.count() == 1ul && run.sink.warnings.get(0ul) && run.sink.codes.get(0ul) == cast<unsigned int>(CompilerWarningType::UNREACHABLE_CODE);
+    StmtRun mismatch = StmtRun("f<int> test() {\n    return true;\n}\n", true);
+    const SirId mismatchBlock = mismatch.check();
+    mismatch.checker.checkMissingReturn(mismatchBlock, getHeader(mismatch.ast, mismatch.body).parent);
+    assert mismatch.count() == 1ul && mismatch.saw("Cannot apply '=' operator on these types");
+    StmtRun procedure = StmtRun("p test() {\n    return 1;\n    int a;\n}\n", false);
+    assert procedure.statementCount(procedure.check()) == 1u && procedure.count() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testLoopConditionThatFoldsButIsNoLiteral() {
+    // The checker stores a folded loop condition as a constant node, so the loop counts as running forever, like in legacy
+    StmtRun run = StmtRun("p test() {\n    while 1 == 1 {\n        return;\n    }\n    int a;\n}\n", false);
+    const SirId block = run.check();
+    assert run.statementCount(block) == 1u && run.count() == 1ul && run.saw("This statement is unreachable");
+    const WhileNode& loop = run.sir.getWhile(run.sir.getChild(run.sir.getBlock(block).statements, 0u));
+    assert run.sir.getKind(loop.cond) == SirKind::CONST;
+    return true;
+}
+
+// The first node of a kind, or a failed assertion
+f<NodeId> findNode(const AstStore& ast, AstNodeKind kind, unsigned int skip) {
+    unsigned int seen = 0u;
+    for unsigned int i = 0u; i < ast.getNodeCount(); i++ {
+        const NodeId id = makeNodeId(i);
+        if ast.getKind(id) == kind {
+            if seen == skip {
+                return id;
+            }
+            seen++;
+        }
+    }
+    assert false;
+    return noNodeId();
+}
+
+#[test]
+f<bool> testFallthroughInACaseBranch() {
+    // The switch itself is not checked yet: the fallthrough statements are checked in the scope of a case branch
+    StmtRun withoutDefault = StmtRun("p test() {\n    int i = 1;\n    switch i {\n        case 0: {\n            fallthrough;\n        }\n        case 1: {\n            fallthrough;\n        }\n    }\n}\n", false);
+    withoutDefault.ctx.enterScope(ScopeKind::CASE_BODY);
+    assert isSirId(withoutDefault.checker.checkStatement(findNode(withoutDefault.ast, AstNodeKind::FALLTHROUGH_STMT, 0u)));
+    assert withoutDefault.count() == 0ul;
+    assert !isSirId(withoutDefault.checker.checkStatement(findNode(withoutDefault.ast, AstNodeKind::FALLTHROUGH_STMT, 1u)));
+    assert withoutDefault.saw("There is no branch to fall through to from the last case branch of a switch without default branch");
+    // With a default branch, the last case may fall through
+    StmtRun withDefault = StmtRun("p test() {\n    int i = 1;\n    switch i {\n        case 0: {\n            fallthrough;\n        }\n        default: {\n        }\n    }\n}\n", false);
+    withDefault.ctx.enterScope(ScopeKind::CASE_BODY);
+    assert isSirId(withDefault.checker.checkStatement(findNode(withDefault.ast, AstNodeKind::FALLTHROUGH_STMT, 0u))) && withDefault.count() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testDeclaredConstnessAndReferences() {
+    StmtRun run = StmtRun("p test() {\n    int x = 1;\n    const dyn k = 1;\n    int& r = x;\n}\n", false);
+    run.check();
+    assert run.count() == 0ul;
+    // A const `dyn` variable is const, although the value is not. A reference keeps its type, and the copy rule leaves it alone
+    assert run.kindOf(run.local("k").valueType, TypeKind::INT) && run.local("k").valueType.quals.isConst();
+    assert isRef(run.types, run.local("r").valueType) && !run.local("r").valueType.quals.isConst();
+    return true;
+}
+
+#[test]
+f<bool> testParameters() {
+    StmtRun run = StmtRun("p test(int& r, int&& q) {\n}\n", false);
+    // A reference parameter needs no initializer, and an rvalue reference is an lvalue reference in the body
+    assert isSirId(run.checker.checkStatement(findNode(run.ast, AstNodeKind::DECL_STMT, 0u))) && isSirId(run.checker.checkStatement(findNode(run.ast, AstNodeKind::DECL_STMT, 1u)));
+    assert run.count() == 0ul;
+    assert isRef(run.types, run.local("r").valueType) && run.local("r").isParam;
+    assert isRef(run.types, run.local("q").valueType) && !isRValueRef(run.types, run.local("q").valueType) && run.local("q").isParam;
+    return true;
+}
