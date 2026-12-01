@@ -1,0 +1,163 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/consteval/const-pool";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-store";
+
+/**
+ * Which calls do not return. The checker answers it from the attributes of the callee (`core.compiler.noReturn`)
+ */
+// legacy: model/function.spice (isNoReturn)
+public type ICallTargets interface {
+    public f<bool> isNoReturn(FunctionInstanceId callee);
+}
+
+/**
+ * The control flow analysis on checked SIR (plan section 5.10): does a statement return on all of its paths? It ports `returnsOnAllControlPaths` of legacy,
+ * quirks included, and replaces both of its uses: the marking of unreachable statements (the checker asks after each statement of a list) and the check
+ * for a missing return.
+ *
+ * Deviation from legacy (decision of WP 5a.4, deviations log): legacy marks on the AST in the prepare stage, where only literals, the builtin `panic` and
+ * the loops decide, and checks the missing return after the body. Here both run on the checked SIR, so a folded condition and a call of a `noReturn`
+ * function end a path in both.
+ *
+ * Quirks that are kept: a `break` in a loop that runs forever does not end the path, an `if` looks at its else branch only if the then branch returns, a
+ * switch stops at the first case that does not return, an assignment to `result` ends the path and stops the marking for the rest of the body (the
+ * sticky flag `resultAssigned`), and `assert(f())` returns if `f()` does.
+ */
+// legacy: AST:3053-3214 (returnsOnAllControlPaths)
+public type ControlFlowAnalyzer struct {
+    const SirStore* sir
+    const ConstPool* consts
+    ICallTargets* calls
+    LocalId resultLocal
+    bool resultAssigned
+}
+
+public p ControlFlowAnalyzer.ctor(const SirStore* sir, const ConstPool* consts, ICallTargets* calls) {
+    this.sir = sir;
+    this.consts = consts;
+    this.calls = calls;
+    this.resultLocal = noLocalId();
+    this.resultAssigned = false;
+}
+
+public p ControlFlowAnalyzer.setResultLocal(LocalId local) {
+    this.resultLocal = local;
+}
+
+/**
+ * @return Whether an assignment to the result variable was seen. From then on nothing is marked unreachable (the flag of legacy is never set back)
+ */
+public f<bool> ControlFlowAnalyzer.hasResultAssignment() {
+    return this.resultAssigned;
+}
+
+// legacy: AST:3217-3224 (isAlwaysTrue). A condition is constant if the checker folded it to a CONST node
+f<bool> ControlFlowAnalyzer.isAlwaysTrue(SirId cond) {
+    if !isSirId(cond) || this.sir.getKind(cond) != SirKind::CONST {
+        return false;
+    }
+    return this.consts.get(this.sir.getConst(cond).value).asBool();
+}
+
+// The root of a place: `result`, `result.field` and `result[0]` assign the result (legacy: getLhsAtomicNode)
+f<bool> ControlFlowAnalyzer.isResultPlace(SirId place) {
+    SirId current = place;
+    while isSirId(current) {
+        switch this.sir.getKind(current) {
+            case SirKind::LOCAL_REF: { return this.sir.getLocalRef(current).local == this.resultLocal; }
+            case SirKind::FIELD_ACCESS: { current = this.sir.getFieldAccess(current).base; }
+            case SirKind::UNION_FIELD_ACCESS: { current = this.sir.getUnionFieldAccess(current).base; }
+            case SirKind::INDEX: { current = this.sir.getIndex(current).base; }
+            default: { return false; }
+        }
+    }
+    return false;
+}
+
+// legacy: AST:3130-3153 (STMT_LST). Every statement is looked at, also after one that returns, because the flag can change
+f<bool> ControlFlowAnalyzer.blockReturns(SirId node) {
+    const BlockNode& block = this.sir.getBlock(node);
+    bool returns = false;
+    for unsigned int i = 0u; i < block.statements.count; i++ {
+        if this.returnsOnAllPaths(this.sir.getChild(block.statements, i)) {
+            returns = true;
+        }
+    }
+    return returns;
+}
+
+// legacy: AST:3086-3100 (IF_STMT). A folded condition decides by one branch. Otherwise the else branch is only looked at if the then branch returns
+f<bool> ControlFlowAnalyzer.ifReturns(SirId node) {
+    const IfNode& ifNode = this.sir.getIf(node);
+    const bool hasElse = isSirId(ifNode.elseBody);
+    if ifNode.foldedBranch == FoldedBranch::THEN {
+        return this.returnsOnAllPaths(ifNode.thenBody);
+    }
+    if ifNode.foldedBranch == FoldedBranch::ELSE {
+        return hasElse && this.returnsOnAllPaths(ifNode.elseBody);
+    }
+    return this.returnsOnAllPaths(ifNode.thenBody) && hasElse && this.returnsOnAllPaths(ifNode.elseBody);
+}
+
+// legacy: AST:3108-3121 (SWITCH_STMT). The cases are looked at up to the first one that does not return
+f<bool> ControlFlowAnalyzer.switchReturns(SirId node) {
+    const SwitchNode& switchNode = this.sir.getSwitch(node);
+    for unsigned int i = 0u; i < switchNode.cases.count; i++ {
+        if !this.returnsOnAllPaths(this.sir.getChild(switchNode.cases, i)) {
+            return false;
+        }
+    }
+    if isSirId(switchNode.defaultBody) {
+        return this.returnsOnAllPaths(switchNode.defaultBody);
+    }
+    return switchNode.coversAllEnumItems;
+}
+
+/**
+ * @param node A SIR node, normally a statement
+ * @return Whether every path through the node returns, calls a function that does not return, or assigns the result variable
+ */
+// legacy: AST:3053-3214 (returnsOnAllControlPaths)
+public f<bool> ControlFlowAnalyzer.returnsOnAllPaths(SirId node) {
+    if !isSirId(node) {
+        return false;
+    }
+    switch this.sir.getKind(node) {
+        case SirKind::BLOCK: { return this.blockReturns(node); }
+        case SirKind::EXPR_STMT: { return this.returnsOnAllPaths(this.sir.getExprStmt(node).expr); }
+        case SirKind::IF: { return this.ifReturns(node); }
+        case SirKind::WHILE: {
+            const WhileNode& whileNode = this.sir.getWhile(node);
+            return this.isAlwaysTrue(whileNode.cond) && this.returnsOnAllPaths(whileNode.body);
+        }
+        case SirKind::DO_WHILE: { return this.returnsOnAllPaths(this.sir.getDoWhile(node).body); }
+        case SirKind::FOR: {
+            const ForNode& forNode = this.sir.getFor(node);
+            return this.isAlwaysTrue(forNode.cond) && this.returnsOnAllPaths(forNode.body);
+        }
+        case SirKind::SWITCH: { return this.switchReturns(node); }
+        case SirKind::CASE: { return this.returnsOnAllPaths(this.sir.getCase(node).body); }
+        case SirKind::RETURN: { return true; }
+        case SirKind::ASSERT: { return this.returnsOnAllPaths(this.sir.getAssert(node).cond); }
+        case SirKind::ASSIGN: {
+            if this.isResultPlace(this.sir.getAssign(node).lhs) {
+                this.resultAssigned = true;
+                return true;
+            }
+            return false;
+        }
+        case SirKind::BUILTIN: { return this.sir.getBuiltin(node).kind == BuiltinKind::PANIC; }
+        case SirKind::CALL: { return this.calls != nil<ICallTargets*> && this.calls.isNoReturn(this.sir.getCall(node).callee); }
+        default: { return false; }
+    }
+}

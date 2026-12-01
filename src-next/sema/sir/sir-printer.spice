@@ -622,6 +622,8 @@ p writeBreak(StringStream& out, const SirStore& store, SirId id) {
     out << "Break(";
     out << "cleanups=";
     writeSirChildren(out, store, node.cleanups);
+    out << ", times=";
+    out << toString(cast<long>(node.times));
     out << ", target=";
     writeSirIndex(out, node.target.index);
     out << ")";
@@ -632,6 +634,8 @@ p writeContinue(StringStream& out, const SirStore& store, SirId id) {
     out << "Continue(";
     out << "cleanups=";
     writeSirChildren(out, store, node.cleanups);
+    out << ", times=";
+    out << toString(cast<long>(node.times));
     out << ", target=";
     writeSirIndex(out, node.target.index);
     out << ")";

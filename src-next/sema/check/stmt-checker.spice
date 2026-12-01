@@ -1,0 +1,427 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-stmt" as sirn;
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/nodes-stmt" as astn;
+
+/**
+ * The checks of the statements of a body (plan section 5.10): it visits the AST statements in the order of legacy, reports the diagnostics at the same points
+ * and builds the SIR statements. It asks the expression checker for everything inside an expression. A statement that bails out returns `noSirId()`, and the
+ * list around it leaves it out. The SIR of a body with an error is not used.
+ *
+ * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the struct no-args constructor and the unknown struct type of a
+ * declaration, the copy and move constructors and the temporaries that a declaration or a return takes over, the return value optimization and the
+ * checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
+ * scope ends (`sema/lower`) and the statements foreach and switch.
+ */
+// legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
+public type StmtChecker struct {
+    FnCheckContext* ctx
+}
+
+public p StmtChecker.ctor(FnCheckContext* ctx) {
+    this.ctx = ctx;
+}
+
+f<bool> StmtChecker.isUnresolved(const QualType& qualType) {
+    return isUnresolvedType(*this.ctx.types, qualType);
+}
+
+// The condition of a statement has to be a bool (legacy: visitIfStmt, visitWhileLoop, visitDoWhileLoop and visitForLoop, after visitInExprScope)
+f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedExpr& out) {
+    out = this.ctx.exprs.checkConditionExpr(condNode);
+    if isUnresolvedExpr(*this.ctx.types, out) {
+        return false;
+    }
+    if !is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, out.valueType), TypeKind::BOOL) {
+        this.ctx.softError(SemanticErrorType::CONDITION_MUST_BE_BOOL, condNode, String(message));
+        return false;
+    }
+    return true;
+}
+
+// A block that holds the statements of one scope: its locals are the ones that the caller's scope has declared
+f<SirId> StmtChecker.makeBlock(const Vector<SirId>& items, NodeId node, bool isUnsafe) {
+    sirn::BlockNode block;
+    block.statements = this.ctx.sir.addChildren(items);
+    block.locals = this.ctx.sir.addIds(this.ctx.getScopeLocals());
+    block.isUnsafe = isUnsafe;
+    return this.ctx.sir.addBlock(block, QualType(), this.ctx.getSpan(node));
+}
+
+/**
+ * Check the statements of a list in the current scope, which the caller opened. A statement behind one that returns on all paths is not checked: it only
+ * gets the warning (legacy marks them in the prepare stage, see `ControlFlowAnalyzer`).
+ *
+ * @param list A statement list node
+ * @param isUnsafe Whether the list is the body of an unsafe block
+ * @return The block
+ */
+// legacy: TC:2848-2868 (visitStmtLst), without the scope cleanup
+public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
+    const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
+    Vector<SirId> items;
+    bool unreachable = false;
+    for unsigned int i = 0u; i < node.statements.count; i++ {
+        const NodeId stmt = this.ctx.ast.getChild(node.statements, i);
+        if !isNodeId(stmt) {
+            continue;
+        }
+        if unreachable {
+            this.ctx.addWarning(CompilerWarningType::UNREACHABLE_CODE, stmt, String("This statement is unreachable"));
+            continue;
+        }
+        const SirId checked = this.checkStatement(stmt);
+        if !isSirId(checked) {
+            continue;
+        }
+        items.pushBack(checked);
+        if this.ctx.flow.returnsOnAllPaths(checked) && !this.ctx.flow.hasResultAssignment() {
+            unreachable = true;
+        }
+    }
+    return this.makeBlock(items, list, isUnsafe);
+}
+
+/**
+ * @param stmt A statement node
+ * @return The SIR statement, or `noSirId()` if the check stopped
+ */
+public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
+    switch this.ctx.ast.getKind(stmt) {
+        case AstNodeKind::DECL_STMT: { return this.checkDeclStmt(stmt); }
+        case AstNodeKind::EXPR_STMT: { return this.checkExprStmt(stmt); }
+        case AstNodeKind::RETURN_STMT: { return this.checkReturnStmt(stmt); }
+        case AstNodeKind::BREAK_STMT: { return this.checkBreakStmt(stmt); }
+        case AstNodeKind::CONTINUE_STMT: { return this.checkContinueStmt(stmt); }
+        case AstNodeKind::FALLTHROUGH_STMT: { return this.checkFallthroughStmt(stmt); }
+        case AstNodeKind::ASSERT_STMT: { return this.checkAssertStmt(stmt); }
+        case AstNodeKind::UNSAFE_BLOCK: { return this.checkUnsafeBlock(stmt); }
+        case AstNodeKind::IF_STMT: { return this.checkIfStmt(stmt); }
+        case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
+        case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
+        case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
+        default: { panic(Error("This statement is not checked yet")); }
+    }
+}
+
+// An expression statement: the visit of its expression (legacy: visitChildren)
+f<SirId> StmtChecker.checkExprStmt(NodeId id) {
+    const TypedExpr expr = this.ctx.exprs.checkExpr(this.ctx.ast.getExprStmt(id).expr);
+    if isUnresolvedExpr(*this.ctx.types, expr) {
+        return noSirId();
+    }
+    sirn::ExprStmtNode node;
+    node.expr = expr.node;
+    return this.ctx.sir.addExprStmt(node, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * A declaration of a variable or a parameter. The initializer is checked before the data type. The variable is declared and initialized in every case,
+ * also without an initializer and with an unresolved type, like legacy does (a declared struct without initializer is initialized for the destructor)
+ */
+// legacy: TC:2870-2973 (visitDeclStmt)
+f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
+    const astn::DeclStmtNode& node = this.ctx.ast.getDeclStmt(id);
+    TypeStore& types = *this.ctx.types;
+    const bool hasInit = isNodeId(node.assignExpr);
+    TypedExpr rhs;
+    QualType localType;
+    if hasInit {
+        rhs = this.ctx.exprs.checkExpr(node.assignExpr);
+        localType = this.ctx.exprs.resolveDataType(node.dataType);
+        if !this.isUnresolved(localType) && !isUnresolvedExpr(types, rhs) {
+            const bool isDeclaredConst = localType.quals.isConst();
+            localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, id, localType, rhs);
+            if !this.isUnresolved(localType) {
+                // The variable is const if it was declared const. A copy of a value is not const, but a pointer or reference keeps its qualifiers
+                if isDeclaredConst {
+                    localType.quals.set(QUAL_CONST, true);
+                } else if !isPtr(types, localType) && !isRef(types, localType) {
+                    localType.quals.set(QUAL_CONST, false);
+                }
+            }
+        } else {
+            localType = makeSimpleQualType(types, TypeKind::UNRESOLVED);
+        }
+    } else {
+        localType = this.ctx.exprs.resolveDataType(node.dataType);
+        if !this.isUnresolved(localType) && isRef(types, localType) && !node.isFctParam && !node.isForEachItem {
+            this.ctx.softError(SemanticErrorType::REFERENCE_WITHOUT_INITIALIZER, id, String("References must always be initialized directly"));
+        }
+    }
+    // The type of a parameter in the body: an rvalue reference is an lvalue reference there
+    QualType entryType = localType;
+    if node.isFctParam && !this.isUnresolved(localType) {
+        entryType = toLValueRef(types, localType);
+    }
+    const LocalId local = this.ctx.declareLocal(node.varName, entryType, id, node.isFctParam);
+    this.ctx.getLocal(local).lifecycle.update(LifecycleState::INITIALIZED);
+    DeclNode decl;
+    decl.local = local;
+    if hasInit && !isUnresolvedExpr(types, rhs) {
+        decl.init = rhs.node;
+        decl.kind = InitKind::DIRECT;
+    } else {
+        decl.kind = InitKind::ZERO;
+    }
+    return this.ctx.sir.addDecl(decl, entryType, this.ctx.getSpan(id));
+}
+
+/**
+ * A return statement. A function returns into its `result` variable, a procedure returns nothing. A return without a value needs an initialized `result`
+ */
+// legacy: TC:2975-3055 (visitReturnStmt), without the checks that need the lifetimes (steps 6, 7, 9 and 10 of the legacy order)
+f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
+    const astn::ReturnStmtNode& node = this.ctx.ast.getReturnStmt(id);
+    TypeStore& types = *this.ctx.types;
+    const bool hasValue = isNodeId(node.assignExpr);
+    const LocalId resultLocal = this.ctx.lookupResultVar();
+    sirn::ReturnNode ret;
+    if resultLocal == noLocalId() {
+        if hasValue {
+            this.ctx.softError(SemanticErrorType::RETURN_WITH_VALUE_IN_PROCEDURE, node.assignExpr, String("Return with value in procedure is not allowed"));
+            return noSirId();
+        }
+        return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
+    }
+    const LocalInfo& resultInfo = this.ctx.getLocal(resultLocal);
+    if !hasValue && resultInfo.lifecycle.getCurrentState() != LifecycleState::INITIALIZED {
+        this.ctx.softError(SemanticErrorType::RETURN_WITHOUT_VALUE_RESULT, id, String("Return without value, but result variable is not initialized yet"));
+        return noSirId();
+    }
+    if !hasValue {
+        return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
+    }
+    const TypedExpr rhs = this.ctx.exprs.checkExpr(node.assignExpr);
+    if isUnresolvedExpr(types, rhs) {
+        return noSirId();
+    }
+    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs);
+    if this.isUnresolved(assigned) {
+        return noSirId();
+    }
+    ret.value = rhs.node;
+    return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
+}
+
+// legacy: TC:3057-3072 (visitBreakStmt)
+f<SirId> StmtChecker.checkBreakStmt(NodeId id) {
+    const int times = this.ctx.ast.getBreakStmt(id).breakTimes;
+    if times < 1 {
+        this.ctx.softError(SemanticErrorType::INVALID_BREAK_NUMBER, id, String("Break count must be >= 1, you provided ") + toString(times));
+        return noSirId();
+    }
+    const unsigned int maxBreaks = this.ctx.getLoopNestingDepth();
+    if cast<unsigned int>(times) > maxBreaks {
+        this.ctx.softError(SemanticErrorType::INVALID_BREAK_NUMBER, id, String("We can only break ") + toString(cast<long>(maxBreaks)) + " time(s) here");
+        return noSirId();
+    }
+    sirn::BreakNode node;
+    node.times = cast<unsigned int>(times);
+    return this.ctx.sir.addBreak(node, QualType(), this.ctx.getSpan(id));
+}
+
+// legacy: TC:3074-3089 (visitContinueStmt)
+f<SirId> StmtChecker.checkContinueStmt(NodeId id) {
+    const int times = this.ctx.ast.getContinueStmt(id).continueTimes;
+    if times < 1 {
+        this.ctx.softError(SemanticErrorType::INVALID_CONTINUE_NUMBER, id, String("Continue count must be >= 1, you provided ") + toString(times));
+        return noSirId();
+    }
+    const unsigned int maxContinues = this.ctx.getLoopNestingDepth();
+    if cast<unsigned int>(times) > maxContinues {
+        this.ctx.softError(SemanticErrorType::INVALID_CONTINUE_NUMBER, id, String("We can only continue ") + toString(cast<long>(maxContinues)) + " time(s) here");
+        return noSirId();
+    }
+    sirn::ContinueNode node;
+    node.times = cast<unsigned int>(times);
+    return this.ctx.sir.addContinue(node, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * A fallthrough is allowed in a case branch, also in a loop or an if inside of it, but not in the last case of a switch without default branch
+ */
+// legacy: TC:3091-3109 (visitFallthroughStmt)
+f<SirId> StmtChecker.checkFallthroughStmt(NodeId id) {
+    if !this.ctx.isInCaseBranch() {
+        this.ctx.softError(SemanticErrorType::FALLTHROUGH_NOT_ALLOWED, id, String("Fallthrough is only allowed in case branches"));
+        return noSirId();
+    }
+    NodeId caseBranch = id;
+    while this.ctx.ast.getKind(caseBranch) != AstNodeKind::CASE_BRANCH {
+        caseBranch = getHeader(*this.ctx.ast, caseBranch).parent;
+    }
+    const NodeId switchStmt = getHeader(*this.ctx.ast, caseBranch).parent;
+    const astn::SwitchStmtNode& switchNode = this.ctx.ast.getSwitchStmt(switchStmt);
+    const unsigned int caseCount = switchNode.caseBranches.count;
+    if !isNodeId(switchNode.defaultBranch) && caseCount > 0u && this.ctx.ast.getChild(switchNode.caseBranches, caseCount - 1u) == caseBranch {
+        this.ctx.softError(SemanticErrorType::FALLTHROUGH_NOT_ALLOWED, id,
+            String("There is no branch to fall through to from the last case branch of a switch without default branch"));
+        return noSirId();
+    }
+    return this.ctx.sir.addFallthrough(sirn::FallthroughNode(), QualType(), this.ctx.getSpan(id));
+}
+
+// legacy: TC:3111-3129 (visitAssertStmt), without the request of the stack trace runtime module
+f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
+    const NodeId condNode = this.ctx.ast.getAssertStmt(id).assignExpr;
+    const TypedExpr cond = this.ctx.exprs.checkExpr(condNode);
+    if isUnresolvedExpr(*this.ctx.types, cond) {
+        return noSirId();
+    }
+    if !is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, cond.valueType), TypeKind::BOOL) {
+        this.ctx.softError(SemanticErrorType::ASSERTION_CONDITION_BOOL, condNode, String("The asserted condition must be of type bool"));
+        return noSirId();
+    }
+    sirn::AssertNode node;
+    node.cond = cond.node;
+    return this.ctx.sir.addAssert(node, QualType(), this.ctx.getSpan(id));
+}
+
+// An unsafe block is a scope of its own around a statement list (legacy: visitUnsafeBlock)
+// legacy: TC:3133-3141
+f<SirId> StmtChecker.checkUnsafeBlock(NodeId id) {
+    this.ctx.enterScope(ScopeKind::UNSAFE_BODY);
+    const SirId body = this.checkStmtLst(this.ctx.ast.getUnsafeBlock(id).body, true);
+    this.ctx.leaveScope();
+    return body;
+}
+
+/**
+ * An if statement. The condition lives in the scope of the then branch. A condition that folds to a constant prunes the other branch, which is not checked
+ * at all. A condition that is no bool, or unresolved, stops the check of both branches
+ */
+// legacy: TC:3350-3401 (visitIfStmt)
+f<SirId> StmtChecker.checkIfStmt(NodeId id) {
+    const astn::IfStmtNode& node = this.ctx.ast.getIfStmt(id);
+    this.ctx.enterScope(ScopeKind::IF_ELSE_BODY);
+    TypedExpr cond;
+    if !this.checkCondition(node.condition, "If condition must be of type bool", cond) {
+        this.ctx.leaveScope();
+        return noSirId();
+    }
+    if this.ctx.ast.getKind(node.condition) == AstNodeKind::ASSIGN_EXPR && this.ctx.ast.getAssignExpr(node.condition).op == AssignOp::OP_ASSIGN {
+        this.ctx.addWarning(CompilerWarningType::BOOL_ASSIGN_AS_CONDITION, node.condition, String("If you want to compare the values, use '=='"));
+    }
+    sirn::IfNode ifNode;
+    ifNode.cond = cond.node;
+    ifNode.foldedBranch = FoldedBranch::NONE;
+    if cond.isConstant {
+        ifNode.foldedBranch = this.ctx.consts.get(cond.constant).asBool() ? FoldedBranch::THEN : FoldedBranch::ELSE;
+    }
+    if ifNode.foldedBranch != FoldedBranch::ELSE {
+        ifNode.thenBody = this.checkStmtLst(node.thenBody);
+    } else {
+        ifNode.thenBody = this.makeBlock(Vector<SirId>(), node.thenBody, false);
+    }
+    this.ctx.leaveScope();
+    if ifNode.foldedBranch != FoldedBranch::THEN && isNodeId(node.elseStmt) {
+        ifNode.elseBody = this.checkElseStmt(node.elseStmt);
+    }
+    return this.ctx.sir.addIf(ifNode, QualType(), this.ctx.getSpan(id));
+}
+
+// legacy: TC:3403-3417 (visitElseStmt)
+f<SirId> StmtChecker.checkElseStmt(NodeId id) {
+    const astn::ElseStmtNode& node = this.ctx.ast.getElseStmt(id);
+    if isNodeId(node.ifStmt) {
+        return this.checkIfStmt(node.ifStmt);
+    }
+    this.ctx.enterScope(ScopeKind::IF_ELSE_BODY);
+    const SirId body = this.checkStmtLst(node.body);
+    this.ctx.leaveScope();
+    return body;
+}
+
+// The condition and the body share one scope (legacy: visitWhileLoop)
+// legacy: TC:3312-3329
+f<SirId> StmtChecker.checkWhileLoop(NodeId id) {
+    const astn::WhileLoopNode& node = this.ctx.ast.getWhileLoop(id);
+    this.ctx.enterScope(ScopeKind::WHILE_BODY);
+    TypedExpr cond;
+    if !this.checkCondition(node.condition, "While loop condition must be of type bool", cond) {
+        this.ctx.leaveScope();
+        return noSirId();
+    }
+    sirn::WhileNode loop;
+    loop.cond = cond.node;
+    loop.body = this.checkStmtLst(node.body);
+    this.ctx.leaveScope();
+    return this.ctx.sir.addWhile(loop, QualType(), this.ctx.getSpan(id));
+}
+
+// The body is checked before the condition, in the same scope (legacy: visitDoWhileLoop, the order of the symbol table builder is the opposite)
+// legacy: TC:3331-3348
+f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
+    const astn::DoWhileLoopNode& node = this.ctx.ast.getDoWhileLoop(id);
+    this.ctx.enterScope(ScopeKind::WHILE_BODY);
+    sirn::DoWhileNode loop;
+    loop.body = this.checkStmtLst(node.body);
+    TypedExpr cond;
+    if !this.checkCondition(node.condition, "Do-While loop condition must be of type bool", cond) {
+        this.ctx.leaveScope();
+        return noSirId();
+    }
+    loop.cond = cond.node;
+    this.ctx.leaveScope();
+    return this.ctx.sir.addDoWhile(loop, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * A for loop. The variable lives in the head scope, the body has a scope of its own. The step is checked before the body, though it runs after it. A
+ * condition that is unresolved or no bool stops the check of the step and the body
+ */
+// legacy: TC:3143-3171 (visitForLoop), without the cleanup of the head
+f<SirId> StmtChecker.checkForLoop(NodeId id) {
+    const astn::ForLoopNode& node = this.ctx.ast.getForLoop(id);
+    this.ctx.enterScope(ScopeKind::LOOP_HEAD);
+    sirn::ForNode loop;
+    loop.init = this.checkStatement(node.initDecl);
+    TypedExpr cond;
+    if !this.checkCondition(node.condAssign, "For loop condition must be of type bool", cond) {
+        this.ctx.leaveScope();
+        return noSirId();
+    }
+    loop.cond = cond.node;
+    loop.step = this.ctx.exprs.checkConditionExpr(node.incAssign).node;
+    this.ctx.enterScope(ScopeKind::FOR_BODY);
+    loop.body = this.checkStmtLst(node.body);
+    this.ctx.leaveScope();
+    this.ctx.leaveScope();
+    return this.ctx.sir.addFor(loop, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * The check for a missing return of a function, after its body was checked. A procedure has none
+ *
+ * @param body The block of the body
+ * @param defNode The definition of the function: the error is reported there
+ */
+// legacy: TC:907-915 (checkReturnsOnAllControlPaths)
+public p StmtChecker.checkMissingReturn(SirId body, NodeId defNode) {
+    if !this.ctx.flow.returnsOnAllPaths(body) {
+        this.ctx.softError(SemanticErrorType::MISSING_RETURN_STMT, defNode, String("Not all control paths of this function have a return statement"));
+    }
+}

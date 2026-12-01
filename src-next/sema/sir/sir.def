@@ -263,10 +263,12 @@ node SWITCH stmt
 
 node BREAK stmt
   list cleanups: DROP|FREE|LIFETIME_END
+  field times: unsigned int = 1u
   field target: SirId
 
 node CONTINUE stmt
   list cleanups: DROP|FREE|LIFETIME_END
+  field times: unsigned int = 1u
   field target: SirId
 
 node FALLTHROUGH stmt

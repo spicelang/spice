@@ -1,0 +1,92 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The result of checking an expression (plan section 5.10): the SIR node, its type and what the statements ask about it. It replaces the `ExprResult` of
+ * legacy, which was returned through `Any`. The symbol table entry of legacy is not part of it yet: the temporaries and the lifetimes come with `sema/lifetime`.
+ */
+// legacy: typechecker/expr-result.spice
+public type TypedExpr struct {
+    public SirId node // The SIR node of the expression, `noSirId()` if it has none
+    public QualType valueType // An unresolved type (`TypeKind::UNRESOLVED`) means a revisit or an error that was reported
+    public bool isTemporary // The value has no place of its own (legacy: `ExprResult.isTemporary()`)
+    public bool isConstant // The expression folds to a constant, that `constant` holds
+    public ConstId constant
+}
+
+public p TypedExpr.ctor() {
+    this.node = noSirId();
+    this.isTemporary = false;
+    this.isConstant = false;
+    this.constant = noConstId();
+}
+
+/**
+ * @param store The type store
+ * @return The result of an expression that could not be typed. The error was reported already
+ */
+public f<TypedExpr> makeUnresolvedExpr(TypeStore& store) {
+    TypedExpr expr;
+    expr.valueType = makeSimpleQualType(store, TypeKind::UNRESOLVED);
+    return expr;
+}
+
+/**
+ * @return Whether the type is the unresolved one (or none)
+ */
+// legacy: `is(TY_UNRESOLVED)`
+public f<bool> isUnresolvedType(const TypeStore& store, const QualType& qualType) {
+    return qualType.id == noTypeId() || getKind(store, qualType.id) == TypeKind::UNRESOLVED;
+}
+
+public f<bool> isUnresolvedExpr(const TypeStore& store, const TypedExpr& expr) {
+    return isUnresolvedType(store, expr.valueType);
+}
+
+/**
+ * Where an assignment check comes from. A declaration and a return statement use the assignment rules with their own flags and error message prefix
+ */
+// legacy: OR:631-734 (getAssignResultType: isDecl, isReturn, errMsgPrefix)
+public type AssignmentMode enum {
+    DECLARATION,
+    RETURN
+}
+
+/**
+ * What the statement checker asks the expression checker (5a.5). The statements only know the order in which they ask
+ */
+public type IExprChecker interface {
+    /**
+     * @param expr An expression node
+     * @return The checked expression (legacy: `visitExpr`)
+     */
+    public f<TypedExpr> checkExpr(NodeId expr);
+
+    /**
+     * @param expr The condition of an if, while, do-while or for statement
+     * @return The checked expression, in the expression scope that the condition has (legacy: `visitInExprScope`)
+     */
+    public f<TypedExpr> checkConditionExpr(NodeId expr);
+
+    /**
+     * @param dataType A data type node
+     * @return The type, with the qualifiers of the node. An unresolved type if it could not be resolved (legacy: `getDataType`)
+     */
+    public f<QualType> resolveDataType(NodeId dataType);
+
+    /**
+     * @param mode Whether the value initializes a variable or is returned
+     * @param node The node of the error: the declaration, or the returned expression
+     * @param target The declared type, or the return type
+     * @param value The value to assign
+     * @return The type of the variable after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error that was reported
+     */
+    public f<QualType> checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value);
+}

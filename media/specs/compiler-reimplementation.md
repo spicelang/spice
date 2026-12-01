@@ -778,8 +778,24 @@ the loop and switch targets, and handles to the services.
   reference until cutover.
 - Expression results are a concrete `TypedExpr { SirId node; QualType type; ValueCategory cat; flags }`, returned
   directly instead of through `Any`.
-- `returnsOnAllControlPaths` moves to `check/control-flow.spice`. It works on SIR, so it can use resolved `noreturn`
-  callees.
+- `returnsOnAllControlPaths` moves to `check/control-flow.spice` (WP 5a.4, `ControlFlowAnalyzer`). It works on the checked SIR, so
+  it can use resolved `noreturn` callees and folded conditions, and it serves both of its legacy uses: after each statement of a
+  list the checker asks it, and a statement behind one that returns is not checked and gets the `Unreachable code` warning. The
+  check for a missing return asks it for the whole body. **Deviation from legacy (decision of 5a.4):** legacy marks the
+  statements on the AST in the prepare stage, where only literals, the builtin `panic` and the loops count, so code behind a call
+  of a user `noReturn` function or behind an `if` with a folded condition is still checked and generated there. The legacy
+  quirks of the analysis are kept (a `break` does not end the path, an `if` looks at its else branch only if the then branch
+  returns, an assignment of `result` ends the path and stops the marking). See the deviations log.
+- **The seam to the expression checker.** `StmtChecker` asks an `IExprChecker` (`check/typed-expr`): `checkExpr`,
+  `checkConditionExpr` (the expression scope of a condition), `resolveDataType` and `checkAssignment` (`getAssignResultType` for
+  a declaration and a return). The checker of 5a.5 implements it, and the tests of 5a.4 use a scripted one.
+- **`FnCheckContext`** (`check/fn-check-context`) holds the scope stack (the scope kinds that decide a check: loop nesting
+  depth, case branch, unsafe block, the function of a `return`), the locals of the body with their lifecycle state, the services
+  and the diagnostics helpers. A scope is closed with its block: `Block.locals` lists the locals that the scope declared.
+- **Left to later work packages**, with the legacy order kept in `StmtChecker`: the struct no-args constructor and the unknown
+  struct type of a declaration (5b, 5c), copy and move constructors and temporary stealing (5c), the return value optimization
+  and the dangling return checks (5c, 5h), the capturing lambda that is returned (5f), the runtime module of an assert (5g), the
+  cleanups at scope ends (5i), and foreach, switch and the anonymous block (5e, 5g).
 
 ### 5.11 `sema/lower`
 
@@ -1949,7 +1965,7 @@ milestone has its own gate.
 
 | Milestone | Content                                                                                                                                                                                                                 |
 |-----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 5a        | **Split in five PRs (10.2).** **5a.1** `sema/sir`: `sir.def` with the full catalog of appendix B, its generator (`SirStore`, builders, child traversal, text printer), done. **5a.2** `sema/consteval`: `ConstValue` (a kind and the raw bits, so that the cross-member reads of legacy are masks and truncations), `ConstPool` (folded values and non-interned strings), and the operator folding as pure functions that port `getCompileTimeValue` including its bugs (negative narrow values compare as unsigned, doubles fold as bit patterns, strings as offsets, casts do not convert), done. The structural walks, the consumers (`if` pruning, array size and index, syscall number, builtins) and the division by zero diagnostics are checker work in 5a.4 and 5a.5. **5a.3** `sema/ops`: `ops.def` (the rows of every operator of `op-rule-manager.spice` and the lowering of `op-rule-conversion-manager.spice`, with the legacy row counts as a test), its generator (`gen_ops.py`: enums, `OpRuleTable` and the key lookup, a round-trip test), and the pure part of `OpRuleManager` (`lookupOpRule`, `computeOpResult`, `applyIntegerSignedness`, the messages, `checkCast`), done. The checks with side effects stay checker work: the operator overload lookup, `ensureNoConstAssign`, `ensureUnsafeAllowed`, the lifecycle marking and `performStructAssign`. **5a.4** `FnCheckContext`, `StmtChecker`, `check/control-flow`. **5a.5** `ExprChecker` for primitives and the body driver hook. Content of 5a: `sir.def` and builder, `FnCheckContext`, `StmtChecker` and `ExprChecker` for primitives: declarations, assignments, operators through `ops.def`, control flow, `consteval`, unsafe, asserts |
+| 5a        | **Split in five PRs (10.2).** **5a.1** `sema/sir`: `sir.def` with the full catalog of appendix B, its generator (`SirStore`, builders, child traversal, text printer), done. **5a.2** `sema/consteval`: `ConstValue` (a kind and the raw bits, so that the cross-member reads of legacy are masks and truncations), `ConstPool` (folded values and non-interned strings), and the operator folding as pure functions that port `getCompileTimeValue` including its bugs (negative narrow values compare as unsigned, doubles fold as bit patterns, strings as offsets, casts do not convert), done. The structural walks, the consumers (`if` pruning, array size and index, syscall number, builtins) and the division by zero diagnostics are checker work in 5a.4 and 5a.5. **5a.3** `sema/ops`: `ops.def` (the rows of every operator of `op-rule-manager.spice` and the lowering of `op-rule-conversion-manager.spice`, with the legacy row counts as a test), its generator (`gen_ops.py`: enums, `OpRuleTable` and the key lookup, a round-trip test), and the pure part of `OpRuleManager` (`lookupOpRule`, `computeOpResult`, `applyIntegerSignedness`, the messages, `checkCast`), done. The checks with side effects stay checker work: the operator overload lookup, `ensureNoConstAssign`, `ensureUnsafeAllowed`, the lifecycle marking and `performStructAssign`. **5a.4** `sema/check`: `FnCheckContext` (scope stack, locals, unsafe, loop and case state), `TypedExpr` with the `IExprChecker` seam, `StmtChecker` (declarations, return, break, continue, fallthrough, assert, unsafe, if, while, do-while, for, unreachable statements) and `check/control-flow` (`ControlFlowAnalyzer` on SIR, also for the missing return), done in one PR of about 1,800 lines with the tests, over the budget of 10.2. The dependent parts and foreach, switch are left to the later packages (5.10). **5a.5** `ExprChecker` for primitives and the body driver hook. Content of 5a: `sir.def` and builder, `FnCheckContext`, `StmtChecker` and `ExprChecker` for primitives: declarations, assignments, operators through `ops.def`, control flow, `consteval`, unsafe, asserts |
 | 5b        | `CallChecker` and `sema/overload` for non-generic functions, procedures and methods, `BuiltinChecker`, `AsmChecker` (port the 3 tests)                                                                                   |
 | 5c        | structs: instantiation, field access, `compose`, ctor and dtor calls, `sema/members` (default members with the legacy timing), `LifetimeTracker` (init and move state, temporaries)                                       |
 | 5d        | generics: `sema/instantiate` with the round-based worklist, generic inference and constraints, optional-parameter arities. Add `--dump-instances` to both compilers, and the corpus diff of instance order is zero.      |
@@ -2217,6 +2233,7 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 - `Arg`, `FieldInit` and `CaptureInit` are nodes of their own, and a `Case` node holds the values and the body of a switch case.
 - `Foreach` carries the protocol as the fields `isValid`, `get`, `getIdx`, `next` and `itemBinding`.
 - `Break`, `Continue` and `Fallthrough` refer to their target through a field that is no child, so the traversal has no cycle.
+- `Break` and `Continue` have the field `times` (the count of `break 2`), because the loop that is meant does not exist when the statement is checked. The target is set by `sema/lower`.
 - The ids of the entities of a body (`LocalId`, `TempId`, `FieldIndex`, `ConstId`, `StringId`, `OpRuleId`) live in `sema/model/body-ids`, because the
   tiers below `sema/sir` have to name them.
 - The first member of an enum is the default of its field. The `SirVerifier` of 5i reports a required child or enum field that is unset.

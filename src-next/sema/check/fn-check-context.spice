@@ -1,0 +1,252 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/check/control-flow";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+
+/**
+ * The kinds of lexical scopes of a body. They are the scope types of legacy that decide a check: the loop nesting depth, the case branch, the unsafe block and
+ * the function that a `return` belongs to. The scopes live as long as the check of the body (plan section 4.4), not in a global tree
+ */
+// legacy: symboltablebuilder/scope.spice (ScopeType)
+public type ScopeKind enum {
+    FUNC_PROC_BODY,
+    LAMBDA_BODY,
+    UNSAFE_BODY,
+    IF_ELSE_BODY,
+    WHILE_BODY,
+    FOR_BODY,
+    FOREACH_BODY,
+    LOOP_HEAD,
+    CASE_BODY,
+    EXPR_BODY
+}
+
+/**
+ * A local variable of a body: a parameter, the `result` variable or a declared variable. The id is the index in the table of the body
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice
+public type LocalInfo struct {
+    public Symbol name
+    public QualType valueType
+    public NodeId declNode // The declaration, `noNodeId()` for the `result` variable
+    public bool isParam
+    public bool isResult
+    public Lifecycle lifecycle
+}
+
+public p LocalInfo.ctor() {
+    this.name = noSymbol();
+    this.declNode = noNodeId();
+    this.isParam = false;
+    this.isResult = false;
+}
+
+/**
+ * The state that the checkers of a body share (plan section 5.10): the scope stack with the locals, the unsafe, loop and case state that the scopes imply,
+ * the services (types, AST, SIR, constants, diagnostics) and the expression checker that the statements ask. One context checks one body.
+ *
+ * The first scope is the one of the function, procedure or lambda. Its locals are the parameters, `result` and what the body declares in it.
+ */
+// legacy: compiler-pass.spice (scope tracking), typechecker/type-checker.spice (currentScope)
+public type FnCheckContext struct {
+    public TypeStore* types
+    public const AstStore* ast
+    public SirStore* sir
+    public ConstPool* consts
+    public IDiagnosticSink* sink
+    public FileId file
+    public IExprChecker* exprs
+    public ControlFlowAnalyzer flow
+    Vector<LocalInfo> locals
+    Vector<ScopeKind> frameKinds // The open scopes, outermost first
+    Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`
+    Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
+    LocalId resultLocal
+}
+
+public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* sir, ConstPool* consts, IDiagnosticSink* sink, FileId file, IExprChecker* exprs,
+    ICallTargets* calls) {
+    this.types = types;
+    this.ast = ast;
+    this.sir = sir;
+    this.consts = consts;
+    this.sink = sink;
+    this.file = file;
+    this.exprs = exprs;
+    this.flow = ControlFlowAnalyzer(sir, consts, calls);
+    this.resultLocal = noLocalId();
+}
+
+/**
+ * Open a scope
+ */
+public p FnCheckContext.enterScope(ScopeKind kind) {
+    this.frameKinds.pushBack(kind);
+    this.frameStarts.pushBack(this.visible.getSize());
+}
+
+/**
+ * Close the innermost scope. Its locals stay in the table of the body, but their names are not visible any more
+ */
+public p FnCheckContext.leaveScope() {
+    assert !this.frameKinds.isEmpty();
+    const unsigned long start = this.frameStarts.back();
+    while this.visible.getSize() > start {
+        const LocalId dropped = this.visible.popBack();
+    }
+    const unsigned long droppedStart = this.frameStarts.popBack();
+    const ScopeKind droppedKind = this.frameKinds.popBack();
+}
+
+/**
+ * @return The ids of the locals that the innermost scope has declared so far, as the indices that a block stores
+ */
+public f<Vector<unsigned int>> FnCheckContext.getScopeLocals() {
+    Vector<unsigned int> indices;
+    for unsigned long i = this.frameStarts.back(); i < this.visible.getSize(); i++ {
+        indices.pushBack(this.visible.get(i).index);
+    }
+    return indices;
+}
+
+/**
+ * Declare a local in the innermost scope. A new local starts as declared, the checker sets the state when the variable gets its value
+ *
+ * @return The id of the local
+ */
+public f<LocalId> FnCheckContext.declareLocal(Symbol name, const QualType& localType, NodeId declNode, bool isParam) {
+    assert !this.frameKinds.isEmpty();
+    LocalInfo info;
+    info.name = name;
+    info.valueType = localType;
+    info.declNode = declNode;
+    info.isParam = isParam;
+    info.lifecycle.update(LifecycleState::DECLARED);
+    const LocalId id = Id<LocalTag>(cast<unsigned int>(this.locals.getSize()));
+    this.locals.pushBack(info);
+    this.visible.pushBack(id);
+    return id;
+}
+
+/**
+ * Declare the `result` variable of a function in the scope of the function
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice (the implicit `result` variable)
+public f<LocalId> FnCheckContext.declareResult(Symbol name, const QualType& resultType) {
+    const LocalId id = this.declareLocal(name, resultType, noNodeId(), false);
+    this.locals.get(id.index).isResult = true;
+    this.resultLocal = id;
+    this.flow.setResultLocal(id);
+    return id;
+}
+
+public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {
+    assert id.index < this.locals.getSize();
+    return this.locals.get(id.index);
+}
+
+/**
+ * @param name Name of a variable
+ * @param out Receives the innermost visible local of the name
+ * @return Whether there is one
+ */
+// legacy: Scope.lookup
+public f<bool> FnCheckContext.lookupLocal(Symbol name, LocalId& out) {
+    unsigned long i = this.visible.getSize();
+    while i > 0ul {
+        i--;
+        if this.locals.get(this.visible.get(i).index).name == name {
+            out = this.visible.get(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return The `result` variable of the function that is checked, or `noLocalId()` for a procedure
+ */
+// legacy: scope.spice:437-450 (lookupResultVar)
+public f<LocalId> FnCheckContext.lookupResultVar() {
+    return this.resultLocal;
+}
+
+/**
+ * @return The number of loops around the current scope: the bodies of while, do-while, for and foreach loops. The function scope counts none
+ */
+// legacy: scope.spice:482-492 (getLoopNestingDepth)
+public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
+    unsigned int depth = 0u;
+    for unsigned long i = 1ul; i < this.frameKinds.getSize(); i++ {
+        const ScopeKind kind = this.frameKinds.get(i);
+        if kind == ScopeKind::WHILE_BODY || kind == ScopeKind::FOR_BODY || kind == ScopeKind::FOREACH_BODY {
+            depth++;
+        }
+    }
+    return depth;
+}
+
+/**
+ * @return Whether a case branch is among the scopes around the current one
+ */
+// legacy: scope.spice:499-508 (isInCaseBranch)
+public f<bool> FnCheckContext.isInCaseBranch() {
+    for unsigned long i = 1ul; i < this.frameKinds.getSize(); i++ {
+        if this.frameKinds.get(i) == ScopeKind::CASE_BODY {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return Whether an unsafe block is among the scopes around the current one
+ */
+// legacy: scope.spice:515-520 (doesAllowUnsafeOperations)
+public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
+    for unsigned long i = 0ul; i < this.frameKinds.getSize(); i++ {
+        if this.frameKinds.get(i) == ScopeKind::UNSAFE_BODY {
+            return true;
+        }
+    }
+    return false;
+}
+
+public f<Span> FnCheckContext.getSpan(NodeId node) {
+    return getHeader(*this.ast, node).span;
+}
+
+/**
+ * Report a soft error: the check goes on, the compilation fails at the next flush
+ */
+// legacy: TC:501-504 (softError)
+public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, const String& message) {
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
+    diagnostic.soft = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+/**
+ * Report a compiler warning
+ */
+// legacy: TC:558-560 (addWarning)
+public p FnCheckContext.addWarning(CompilerWarningType warningType, NodeId node, const String& message) {
+    this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(warningType), this.getSpan(node), message));
+}

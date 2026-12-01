@@ -1,0 +1,280 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/control-flow";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+// Tests of the control flow analysis. The expectations are `returnsOnAllControlPaths` of legacy (AST:3053-3214), also where it looks wrong: the plan reproduces
+// a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`.
+
+// The function that does not return in these tests is the one with the instance index 9
+type FakeTargets struct : ICallTargets {}
+
+f<bool> FakeTargets.isNoReturn(FunctionInstanceId callee) {
+    return callee.index == 9u;
+}
+
+type FlowRun struct {
+    SirStore sir
+    ConstPool consts
+    FakeTargets targets
+    ControlFlowAnalyzer flow
+}
+
+p FlowRun.ctor() {
+    ICallTargets* targetsPtr = &this.targets;
+    this.flow = ControlFlowAnalyzer(&this.sir, &this.consts, targetsPtr);
+    this.flow.setResultLocal(Id<LocalTag>(0u));
+}
+
+f<SirId> FlowRun.constant(bool value) {
+    ConstNode node;
+    node.value = this.consts.add(makeConstBool(value));
+    return this.sir.addConst(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.opaque() {
+    return this.sir.addNil(NilNode(), QualType(), Span());
+}
+
+f<SirId> FlowRun.ret() {
+    return this.sir.addReturn(ReturnNode(), QualType(), Span());
+}
+
+f<SirId> FlowRun.breakStmt() {
+    return this.sir.addBreak(BreakNode(), QualType(), Span());
+}
+
+f<SirId> FlowRun.exprStmt(SirId expr) {
+    ExprStmtNode node;
+    node.expr = expr;
+    return this.sir.addExprStmt(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.block(const Vector<SirId>& items) {
+    BlockNode node;
+    node.statements = this.sir.addChildren(items);
+    return this.sir.addBlock(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.blockOf(SirId item) {
+    Vector<SirId> items;
+    items.pushBack(item);
+    return this.block(items);
+}
+
+f<SirId> FlowRun.ifStmt(SirId cond, SirId thenBody, SirId elseBody, FoldedBranch folded) {
+    IfNode node;
+    node.cond = cond;
+    node.thenBody = thenBody;
+    node.elseBody = elseBody;
+    node.foldedBranch = folded;
+    return this.sir.addIf(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.whileStmt(SirId cond, SirId body) {
+    WhileNode node;
+    node.cond = cond;
+    node.body = body;
+    return this.sir.addWhile(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.panicCall() {
+    BuiltinNode node;
+    node.kind = BuiltinKind::PANIC;
+    return this.sir.addBuiltin(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.call(unsigned int instance) {
+    CallNode node;
+    node.callee = Id<FunctionInstance>(instance);
+    return this.sir.addCall(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.local(unsigned int index) {
+    LocalRefNode node;
+    node.local = Id<LocalTag>(index);
+    return this.sir.addLocalRef(node, QualType(), Span());
+}
+
+f<SirId> FlowRun.assign(SirId lhs) {
+    AssignNode node;
+    node.lhs = lhs;
+    node.rhs = this.opaque();
+    return this.sir.addAssign(node, QualType(), Span());
+}
+
+#[test]
+f<bool> testBlockReturnsIfAnyStatementReturns() {
+    FlowRun run;
+    assert !run.flow.returnsOnAllPaths(noSirId());
+    assert !run.flow.returnsOnAllPaths(run.block(Vector<SirId>())); // An empty list
+    Vector<SirId> items;
+    items.pushBack(run.exprStmt(run.opaque()));
+    assert !run.flow.returnsOnAllPaths(run.block(items));
+    items.pushBack(run.ret());
+    items.pushBack(run.exprStmt(run.opaque()));
+    assert run.flow.returnsOnAllPaths(run.block(items)); // The statement behind the return does not matter
+    return true;
+}
+
+#[test]
+f<bool> testIfReturnsOnBothBranches() {
+    FlowRun run;
+    const SirId cond = run.opaque();
+    const SirId returning = run.blockOf(run.ret());
+    const SirId plain = run.blockOf(run.exprStmt(run.opaque()));
+    assert !run.flow.returnsOnAllPaths(run.ifStmt(cond, returning, noSirId(), FoldedBranch::NONE)); // No else branch
+    assert run.flow.returnsOnAllPaths(run.ifStmt(cond, returning, returning, FoldedBranch::NONE));
+    assert !run.flow.returnsOnAllPaths(run.ifStmt(cond, returning, plain, FoldedBranch::NONE));
+    assert !run.flow.returnsOnAllPaths(run.ifStmt(cond, plain, returning, FoldedBranch::NONE));
+    // An else-if chain: the else branch is an if
+    const SirId inner = run.ifStmt(cond, returning, returning, FoldedBranch::NONE);
+    assert run.flow.returnsOnAllPaths(run.ifStmt(cond, returning, inner, FoldedBranch::NONE));
+    return true;
+}
+
+#[test]
+f<bool> testFoldedIfDecidesByOneBranch() {
+    FlowRun run;
+    const SirId cond = run.constant(true);
+    const SirId returning = run.blockOf(run.ret());
+    const SirId plain = run.blockOf(run.exprStmt(run.opaque()));
+    assert run.flow.returnsOnAllPaths(run.ifStmt(cond, returning, noSirId(), FoldedBranch::THEN));
+    assert !run.flow.returnsOnAllPaths(run.ifStmt(cond, plain, returning, FoldedBranch::THEN)); // The else branch is pruned
+    assert !run.flow.returnsOnAllPaths(run.ifStmt(cond, returning, noSirId(), FoldedBranch::ELSE)); // Pruned then branch, no else branch
+    assert run.flow.returnsOnAllPaths(run.ifStmt(cond, plain, returning, FoldedBranch::ELSE));
+    return true;
+}
+
+#[test]
+f<bool> testElseBranchIsOnlyLookedAtIfTheThenBranchReturns() {
+    // legacy quirk: the `&&` chain stops at a then branch that does not return, so an assignment of `result` in the else branch is not seen
+    FlowRun run;
+    const SirId cond = run.opaque();
+    const SirId assigning = run.blockOf(run.exprStmt(run.assign(run.local(0u))));
+    const SirId plain = run.blockOf(run.exprStmt(run.opaque()));
+    assert !run.flow.returnsOnAllPaths(run.ifStmt(cond, plain, assigning, FoldedBranch::NONE));
+    assert !run.flow.hasResultAssignment();
+    assert run.flow.returnsOnAllPaths(run.ifStmt(cond, run.blockOf(run.ret()), assigning, FoldedBranch::NONE));
+    assert run.flow.hasResultAssignment();
+    return true;
+}
+
+#[test]
+f<bool> testLoops() {
+    FlowRun run;
+    const SirId returning = run.blockOf(run.ret());
+    const SirId plain = run.blockOf(run.exprStmt(run.opaque()));
+    // A while loop returns if it runs forever and its body returns
+    assert run.flow.returnsOnAllPaths(run.whileStmt(run.constant(true), returning));
+    assert !run.flow.returnsOnAllPaths(run.whileStmt(run.constant(false), returning));
+    assert !run.flow.returnsOnAllPaths(run.whileStmt(run.opaque(), returning));
+    assert !run.flow.returnsOnAllPaths(run.whileStmt(run.constant(true), plain));
+    // legacy quirk: a break does not end the path. This function can fall off its end after the break, but it counts as returning
+    Vector<SirId> items;
+    items.pushBack(run.ifStmt(run.opaque(), run.blockOf(run.breakStmt()), noSirId(), FoldedBranch::NONE));
+    items.pushBack(run.ret());
+    assert run.flow.returnsOnAllPaths(run.whileStmt(run.constant(true), run.block(items)));
+    // A do-while loop runs its body once, so the condition does not matter
+    DoWhileNode doWhile;
+    doWhile.body = returning;
+    doWhile.cond = run.opaque();
+    assert run.flow.returnsOnAllPaths(run.sir.addDoWhile(doWhile, QualType(), Span()));
+    doWhile.body = plain;
+    assert !run.flow.returnsOnAllPaths(run.sir.addDoWhile(doWhile, QualType(), Span()));
+    // A for loop is like a while loop
+    ForNode forNode;
+    forNode.cond = run.constant(true);
+    forNode.body = returning;
+    assert run.flow.returnsOnAllPaths(run.sir.addFor(forNode, QualType(), Span()));
+    forNode.cond = run.opaque();
+    assert !run.flow.returnsOnAllPaths(run.sir.addFor(forNode, QualType(), Span()));
+    return true;
+}
+
+#[test]
+f<bool> testCallsThatDoNotReturn() {
+    FlowRun run;
+    assert run.flow.returnsOnAllPaths(run.exprStmt(run.panicCall()));
+    assert run.flow.returnsOnAllPaths(run.exprStmt(run.call(9u)));
+    assert !run.flow.returnsOnAllPaths(run.exprStmt(run.call(3u)));
+    BuiltinNode printf;
+    printf.kind = BuiltinKind::PRINTF;
+    assert !run.flow.returnsOnAllPaths(run.exprStmt(run.sir.addBuiltin(printf, QualType(), Span())));
+    // An assertion looks at its condition like at any statement with one child (legacy quirk): `assert(stop())` returns, `assert(false)` does not
+    AssertNode asserted;
+    asserted.cond = run.call(9u);
+    assert run.flow.returnsOnAllPaths(run.sir.addAssert(asserted, QualType(), Span()));
+    asserted.cond = run.constant(false);
+    assert !run.flow.returnsOnAllPaths(run.sir.addAssert(asserted, QualType(), Span()));
+    return true;
+}
+
+#[test]
+f<bool> testAssignmentOfResultEndsThePath() {
+    FlowRun run;
+    assert !run.flow.returnsOnAllPaths(run.exprStmt(run.assign(run.local(1u)))); // Another variable
+    assert !run.flow.hasResultAssignment();
+    assert run.flow.returnsOnAllPaths(run.exprStmt(run.assign(run.local(0u))));
+    assert run.flow.hasResultAssignment(); // The flag stays: nothing is marked unreachable from now on
+    // The field and the element of the result count as well (legacy: the atomic expression names `result`)
+    FlowRun other;
+    FieldAccessNode field;
+    field.base = other.local(0u);
+    assert other.flow.returnsOnAllPaths(other.exprStmt(other.assign(other.sir.addFieldAccess(field, QualType(), Span()))));
+    FlowRun indexed;
+    IndexNode index;
+    index.base = indexed.local(0u);
+    index.index = indexed.opaque();
+    assert indexed.flow.returnsOnAllPaths(indexed.exprStmt(indexed.assign(indexed.sir.addIndex(index, QualType(), Span()))));
+    return true;
+}
+
+#[test]
+f<bool> testSwitch() {
+    FlowRun run;
+    CaseNode returningCase;
+    returningCase.body = run.blockOf(run.ret());
+    CaseNode plainCase;
+    plainCase.body = run.blockOf(run.exprStmt(run.opaque()));
+    Vector<SirId> cases;
+    cases.pushBack(run.sir.addCase(returningCase, QualType(), Span()));
+    cases.pushBack(run.sir.addCase(returningCase, QualType(), Span()));
+    SwitchNode switchNode;
+    switchNode.expr = run.opaque();
+    switchNode.cases = run.sir.addChildren(cases);
+    // Without default branch the switch returns only if it covers all enum items
+    assert !run.flow.returnsOnAllPaths(run.sir.addSwitch(switchNode, QualType(), Span()));
+    switchNode.coversAllEnumItems = true;
+    assert run.flow.returnsOnAllPaths(run.sir.addSwitch(switchNode, QualType(), Span()));
+    // With a default branch, it decides
+    switchNode.coversAllEnumItems = false;
+    switchNode.defaultBody = run.blockOf(run.ret());
+    assert run.flow.returnsOnAllPaths(run.sir.addSwitch(switchNode, QualType(), Span()));
+    switchNode.defaultBody = run.blockOf(run.exprStmt(run.opaque()));
+    assert !run.flow.returnsOnAllPaths(run.sir.addSwitch(switchNode, QualType(), Span()));
+    // One case that does not return is enough
+    cases.pushBack(run.sir.addCase(plainCase, QualType(), Span()));
+    switchNode.cases = run.sir.addChildren(cases);
+    switchNode.defaultBody = run.blockOf(run.ret());
+    assert !run.flow.returnsOnAllPaths(run.sir.addSwitch(switchNode, QualType(), Span()));
+    return true;
+}
