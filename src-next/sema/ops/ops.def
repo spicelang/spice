@@ -1,0 +1,309 @@
+# Definition of the operator rules of the compiler re-implementation (media/specs/compiler-reimplementation.md, section 5.8).
+# tools/gen/gen_ops.py generates the enums, the rule table and its lookup, and a self-check test from it.
+#
+# It replaces the rule tables of `typechecker/op-rule-manager.spice` (OpRuleManager.initRules, L:110-604) and the `isComb` chains of
+# `irgenerator/op-rule-conversion-manager.spice` (IR:225-1107). A row is keyed by the operator and the kinds of the two operands (the legacy
+# `SuperType`s, after the removal of reference wrappers). The id of a row, its index in the order of this file, is the `OpRuleId` that the SIR stores.
+#
+#   enum LoweringKind: <NAME> ...      the recipes that codegen switches over
+#   enum OperandPrep: <NAME> ...       how codegen prepares the operands of a row: the conversion and the order of evaluation
+#   flags <NAME> ...                   the flags of a row, bit 0 first
+#   op <NAME> "<symbol>" <binary|unary> <options>
+#     option overload=<name>           the name of the operator function of an overload (`op.plus`), none if the operator is not overloadable
+#     option result=<lhs|bool>         the result kind of a row without an explicit one: the lhs kind or bool
+#     option quals=<fresh|preserve>    the result has the default qualifiers of its kind or the ones of the lhs
+#     option sign=<none|lhs|both>      `applyIntegerSignedness` of legacy: the result is unsigned if the lhs (and the rhs, with `both`) of the kind of
+#                                      the result is unsigned. A result that is no int, short or long is not changed
+#     option lower=<key>:<kind>,...    the lowering of a row by its class: `float` (an operand is a double), `int`, `ptr` (both operands are pointers),
+#                                      `string` (lhs is a string), `fn` (lhs is a function or procedure). `lower=NONE` is no lowering (assignments,
+#                                      casts, `&&` and `||` have their own nodes). A class that is missing is an error, except `ptr`, which falls back to `int`
+#     option prep=<none|widen|rhs-to-lhs>
+#                                      the conversion of the operands of an int row: `widen` converts the narrower operand to the wider one, `rhs-to-lhs`
+#                                      converts the rhs to the type of the lhs (compound assignments and shifts). A double and an int meet by
+#                                      converting the int to the double (`RHS_TO_FP`, `LHS_TO_FP`)
+#     option mixed=lhs                 the rows with two different kinds take the signedness of the lhs only (`/=` and `%=` of legacy, IR:364 and 393)
+#     row <LHS>: <RHS>[>RESULT] ...    rows of one lhs kind: the rhs kinds, each with an optional explicit result kind (default: the `result` option)
+#     row <LHS> ...                    the same for a unary operator
+#     special <LHS>: <RHS> -> <RESULT> [<FLAG> ...] lower=<kind> prep=<kind>
+#                                      a row with its own result, flags, lowering and preparation. The result is a kind, `bool`, or `lhs-type` and
+#                                      `rhs-type`, which are the whole type of the operand (a pointer keeps its element type). A unary special has no rhs
+#     override <LHS>: <RHS> lower=<kind>
+#                                      changes the lowering of an existing row (a legacy bug that is reproduced)
+#
+# The kinds: D double, I int, S short, L long, B byte, C char, STR string, Z bool, FN function, PR procedure, P pointer (TypeKind names work too).
+# The flags: UNSAFE the use needs an unsafe block; KEEP_LHS_ENTRY the result is the expression of the lhs (its symbol table entry and its reference
+# wrapper), not a fresh value; RHS_UNSIGNED only an unsigned rhs matches; POINTS_TO_CHAR the pointer operand has to point to char; SIGN_FROM_LHS see `mixed`.
+# The row counts of the legacy tables are in the test of the generator.
+
+enum LoweringKind: NONE FADD FSUB FMUL FDIV FREM IADD ISUB IMUL IDIV IREM SHL ASHR_OR_LSHR LSHR AND OR XOR ICMP_EQ ICMP_NE ICMP_LT ICMP_GT ICMP_LE ICMP_GE FCMP_EQ FCMP_NE FCMP_LT FCMP_GT FCMP_LE FCMP_GE PTR_CMP_LT PTR_CMP_GT PTR_CMP_LE PTR_CMP_GE STRING_EQ STRING_NE FN_EQ FN_NE PTR_INT_EQ PTR_INT_NE PTR_ADD PTR_SUB INT_PTR_ADD PTR_ADD_ASSIGN PTR_SUB_ASSIGN FNEG INEG NOT BIT_NOT INC DEC PTR_INC PTR_DEC
+enum OperandPrep: NONE RHS_TO_LHS LHS_TO_RHS RHS_TO_FP LHS_TO_FP RHS_TO_I64 LHS_TO_I64 LHS_TO_INT
+flags UNSAFE KEEP_LHS_ENTRY RHS_UNSIGNED POINTS_TO_CHAR SIGN_FROM_LHS
+
+# Assignments (L:112-119). The result keeps the qualifiers of the lhs. The assignment has its own SIR nodes
+op ASSIGN "=" binary quals=preserve sign=none lower=NONE
+  row D: D
+  row I: I
+  row S: S
+  row L: L
+  row B: B
+  row C: C
+  row STR: STR
+  row Z: Z
+
+# Compound assignments (L:122-243, IR:225-472)
+op PLUS_EQUAL "+=" binary overload=op.plusequal sign=lhs lower=float:FADD,int:IADD prep=rhs-to-lhs
+  row D: D
+  row I: I S L
+  row S: I S L
+  row L: I S L
+  row C: I
+  special P: I S L -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_ADD_ASSIGN prep=RHS_TO_I64
+
+op MINUS_EQUAL "-=" binary overload=op.minusequal sign=lhs lower=float:FSUB,int:ISUB prep=rhs-to-lhs
+  row D: D
+  row I: I S L
+  row S: I S L
+  row L: I S L
+  row C: I
+  special P: I S L -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_SUB_ASSIGN prep=RHS_TO_I64
+
+op MUL_EQUAL "*=" binary overload=op.mulequal sign=lhs lower=float:FMUL,int:IMUL prep=rhs-to-lhs
+  row D: D
+  row I: I S L
+  row S: I S L
+  row L: I S L
+
+op DIV_EQUAL "/=" binary overload=op.divequal sign=lhs lower=float:FDIV,int:IDIV prep=rhs-to-lhs mixed=lhs
+  row D: D
+  row I: I S L
+  row S: I S L
+  row L: I S L
+
+op REM_EQUAL "%=" binary sign=lhs lower=float:FREM,int:IREM prep=rhs-to-lhs mixed=lhs
+  row D: D
+  row I: I S L
+  row S: I S L
+  row L: I S L
+  row B: B
+
+# `int <<= long` is a long, where the comment of legacy says int (L:187). The shifts and the other tables give the lhs type. Reproduced
+op SHL_EQUAL "<<=" binary sign=lhs lower=int:SHL prep=rhs-to-lhs
+  row I: I S L>L
+  row S: I S L>L
+  row L: I S L
+  row B: B
+
+# `short >>= short` is a logical shift in every case, where `short >> short` and `int >>= int` follow the sign (IR:438). Reproduced
+op SHR_EQUAL ">>=" binary sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
+  row I: I S L>L
+  row S: I S L>L
+  row L: I S L
+  row B: B
+  override S: S lower=LSHR
+
+op AND_EQUAL "&=" binary sign=lhs lower=int:AND prep=rhs-to-lhs
+  row I: I S L>L
+  row S: I S L>L
+  row L: I S L
+  row B: B
+
+op OR_EQUAL "|=" binary sign=lhs lower=int:OR prep=rhs-to-lhs
+  row I: I S L>L
+  row S: I S L>L
+  row L: I S L
+  row B: B
+
+op XOR_EQUAL "^=" binary sign=lhs lower=int:XOR prep=rhs-to-lhs
+  row I: I S L>L
+  row S: I S L>L
+  row L: I S L
+  row B: B
+  row C: C
+
+# Logical and bitwise operators (L:246-270, IR:477-496)
+op LOGICAL_OR "||" binary sign=both lower=NONE
+  row Z: Z
+
+op LOGICAL_AND "&&" binary sign=both lower=NONE
+  row Z: Z
+
+op BITWISE_OR "|" binary overload=op.bitwiseor sign=both lower=int:OR
+  row I: I
+  row S: S
+  row L: L
+  row B: B
+  row Z: Z
+
+op BITWISE_XOR "^" binary overload=op.bitwisexor sign=both lower=int:XOR
+  row I: I
+  row S: S
+  row L: L
+  row B: B
+  row Z: Z
+
+op BITWISE_AND "&" binary overload=op.bitwiseand sign=both lower=int:AND
+  row I: I
+  row S: S
+  row L: L
+  row B: B
+  row Z: Z
+
+# Equality (L:273-332, 1028-1051, IR:513-603). A pointer equals an unsigned long, and a string equals a pointer to char
+op EQUAL "==" binary overload=op.equal result=bool sign=none lower=float:FCMP_EQ,int:ICMP_EQ,string:STRING_EQ,fn:FN_EQ prep=widen
+  row D: D I S L
+  row I: D I S L C
+  row S: D I S L C
+  row L: D I S L C
+  row B: B
+  row C: I S L C
+  row STR: STR
+  row Z: Z
+  row FN: FN
+  row PR: PR
+  row P: P
+  special P: L -> bool RHS_UNSIGNED lower=PTR_INT_EQ prep=LHS_TO_INT
+  special STR: P -> bool POINTS_TO_CHAR lower=STRING_EQ prep=NONE
+  special P: STR -> bool POINTS_TO_CHAR lower=STRING_EQ prep=NONE
+
+op NOT_EQUAL "!=" binary overload=op.notequal result=bool sign=none lower=float:FCMP_NE,int:ICMP_NE,string:STRING_NE,fn:FN_NE prep=widen
+  row D: D I S L
+  row I: D I S L C
+  row S: D I S L C
+  row L: D I S L C
+  row B: B
+  row C: I S L C
+  row STR: STR
+  row Z: Z
+  row FN: FN
+  row PR: PR
+  row P: P
+  special P: L -> bool RHS_UNSIGNED lower=PTR_INT_NE prep=LHS_TO_INT
+  special STR: P -> bool POINTS_TO_CHAR lower=STRING_NE prep=NONE
+  special P: STR -> bool POINTS_TO_CHAR lower=STRING_NE prep=NONE
+
+# Relational operators (L:335-416, 1062-1100, IR:651-704)
+op LESS "<" binary overload=op.less result=bool sign=none lower=float:FCMP_LT,int:ICMP_LT,ptr:PTR_CMP_LT prep=widen
+  row D: D I S L
+  row I: D I S L
+  row S: D I S L
+  row L: D I S L
+  row B: B
+  row C: C
+  row P: P
+
+op GREATER ">" binary overload=op.greater result=bool sign=none lower=float:FCMP_GT,int:ICMP_GT,ptr:PTR_CMP_GT prep=widen
+  row D: D I S L
+  row I: D I S L
+  row S: D I S L
+  row L: D I S L
+  row B: B
+  row C: C
+  row P: P
+
+op LESS_EQUAL "<=" binary overload=op.lessequal result=bool sign=none lower=float:FCMP_LE,int:ICMP_LE,ptr:PTR_CMP_LE prep=widen
+  row D: D I S L
+  row I: D I S L
+  row S: D I S L
+  row L: D I S L
+  row B: B
+  row C: C
+  row P: P
+
+op GREATER_EQUAL ">=" binary overload=op.greaterequal result=bool sign=none lower=float:FCMP_GE,int:ICMP_GE,ptr:PTR_CMP_GE prep=widen
+  row D: D I S L
+  row I: D I S L
+  row S: D I S L
+  row L: D I S L
+  row B: B
+  row C: C
+  row P: P
+
+# Shifts (L:419-446, 1102-1108, IR:725-750). The rhs is converted to the lhs type
+op SHIFT_LEFT "<<" binary overload=op.shl sign=lhs lower=int:SHL prep=rhs-to-lhs
+  row I: I S L
+  row S: I S L
+  row L: I S L
+  row B: I S L B
+
+op SHIFT_RIGHT ">>" binary overload=op.shr sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
+  row I: I S L
+  row S: I S L
+  row L: I S L
+  row B: I S L B
+
+# Arithmetic (L:449-534, 1110-1169, IR:789-913). A double rhs makes a double. An int and a long, a short and a long give a long, and a short and an int an int
+op PLUS "+" binary overload=op.plus sign=both lower=float:FADD,int:IADD prep=widen
+  row D: D I S L
+  row I: D>D I S L>L
+  row S: D>D I>I S L>L
+  row L: D>D I S L
+  row B: B
+  special P: I S L -> lhs-type UNSAFE lower=PTR_ADD prep=RHS_TO_I64
+  special I S L: P -> rhs-type UNSAFE lower=INT_PTR_ADD prep=LHS_TO_I64
+
+# There is no `int - ptr` and no `ptr - ptr`
+op MINUS "-" binary overload=op.minus sign=both lower=float:FSUB,int:ISUB prep=widen
+  row D: D I S L
+  row I: D>D I S L>L
+  row S: D>D I>I S L>L
+  row L: D>D I S L
+  row B: B
+  special P: I S L -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_SUB prep=RHS_TO_I64
+
+op MUL "*" binary overload=op.mul sign=both lower=float:FMUL,int:IMUL prep=widen
+  row D: D I S L
+  row I: D>D I S L>L
+  row S: D>D I>I S L>L
+  row L: D>D I S L
+  row B: B
+
+op DIV "/" binary overload=op.div sign=both lower=float:FDIV,int:IDIV prep=widen
+  row D: D I S L
+  row I: D>D I S L>L
+  row S: D>D I>I S L>L
+  row L: D>D I S L
+  row B: B
+
+# No overload, and no byte (`%=` has one)
+op REM "%" binary sign=both lower=float:FREM,int:IREM prep=widen
+  row D: D
+  row I: I S L>L
+  row S: I>I S L>L
+  row L: I S L
+
+# Unary operators (L:537-569, IR:917-1027). The prefix `++` and `--` have no overload
+op PREFIX_MINUS "-" unary sign=lhs lower=float:FNEG,int:INEG
+  row D I S L
+
+op PREFIX_PLUS_PLUS "++" unary sign=lhs lower=int:INC
+  row I S L
+  special P -> lhs-type UNSAFE lower=PTR_INC prep=NONE
+
+op PREFIX_MINUS_MINUS "--" unary sign=lhs lower=int:DEC
+  row I S L
+  special P -> lhs-type UNSAFE lower=PTR_DEC prep=NONE
+
+op PREFIX_NOT "!" unary sign=lhs lower=int:NOT
+  row Z
+
+op PREFIX_BITWISE_NOT "~" unary overload=op.bitwisenot sign=lhs lower=int:BIT_NOT
+  row I S L B
+
+op POSTFIX_PLUS_PLUS "++" unary overload=op.plusplus.post sign=lhs lower=int:INC
+  row I S L
+  special P -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_INC prep=NONE
+
+op POSTFIX_MINUS_MINUS "--" unary overload=op.minusminus.post sign=lhs lower=int:DEC
+  row I S L
+  special P -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_DEC prep=NONE
+
+# The casts that are no pointer or string casts (L:572-603). The rest of `getCastResultType` is `checkCast`. The lowering is a `ConvKind` of the SIR
+op CAST "(cast)" binary quals=preserve sign=none lower=NONE
+  row D: D I S L
+  row I: D I S L B C Z
+  row S: D I S L Z
+  row L: D I S L Z
+  row B: I B C Z
+  row C: I S L B C
+  row STR: STR
+  row Z: Z

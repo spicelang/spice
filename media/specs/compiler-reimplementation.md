@@ -681,14 +681,24 @@ that matter for compatibility or performance. A complete file mapping is in
 
 ### 5.8 `sema/ops`, `sema/overload`, `sema/instantiate`, `sema/consteval`
 
-- **ops.** One rule table, `ops.def`, generated into Spice. Each row has this shape:
-  `operator × lhs kind × rhs kind → result kind, LoweringKind, flags (needs unsafe, signedness fix-up, …)`.
-  - The checker uses the result kind and flags.
-  - The SIR stores an `OpRuleId`.
-  - Codegen switches over the `LoweringKind`: int add, FP add, pointer GEP, int compare signed or unsigned, FP
-    compare, string compare, cast int to FP, …
-  - The table is built once per process. It replaces `typechecker/op-rule-manager.spice` and the `isComb` chains of
-    `irgenerator/op-rule-conversion-manager.spice`.
+- **ops.** One rule table, `ops.def`, generated into Spice (WP 5a.3). A row is keyed by `operator × lhs kind × rhs kind` (the
+  `TypeKind`s after the removal of reference wrappers, `INVALID` as rhs of a unary operator) and has this shape:
+  `result (a kind, or the whole type of an operand), flags, LoweringKind, OperandPrep`.
+  - The checker uses the result and the flags (`UNSAFE`, `KEEP_LHS_ENTRY`, `RHS_UNSIGNED`, `POINTS_TO_CHAR`,
+    `SIGN_FROM_LHS`). The sign policy of the operator is `applyIntegerSignedness` of legacy.
+  - The SIR stores an `OpRuleId`, the index of the row in the order of `ops.def`.
+  - Codegen switches over the `LoweringKind` (int add, FP add, pointer GEP, int compare, FP compare, string compare, ...). The
+    signedness of a row (`nsw`, `sdiv`/`udiv`, `ashr`/`lshr`, the predicates) stays with the operand types, as in legacy.
+    `OperandPrep` says how the operands are prepared: which one is converted and which one is evaluated first.
+  - The table is a value (`OpRuleTable`), built once per compilation. It replaces `typechecker/op-rule-manager.spice` and the
+    `isComb` chains of `irgenerator/op-rule-conversion-manager.spice`. The special cases that legacy checks before its table
+    (pointer arithmetic, `ptr == unsigned long`, `string == char*`) are rows of their own with flags, so a key never has two rows.
+  - Not table-driven: the casts. `getCastResultType` is `checkCast` (a verdict `OK`, `NEEDS_UNSAFE` or `REJECTED`, in the order
+    of legacy), the table holds only its primitive part (`CAST` rows, result only). A cast is lowered by its `ConvKind` in the SIR,
+    not by an `OpRuleId`. The assignment and the logical operators have rows for the type check only (`LoweringKind::NONE`).
+  - Legacy quirks that the rows reproduce, to be filed as issues: `int <<= long` (and `&=`, `|=`, `^=`, `>>=`, and the same for
+    `short`) is a `long`; `short >>= short` is always a logical shift; `/=` and `%=` with two kinds take the signedness of the lhs
+    for both; `ptr -= int` negates after the conversion to `i64`, `ptr - int` before.
   - Operator overload lookup uses an index `opName → [FunctionDeclId]` that is built after collection. It replaces the
     scan over all source files.
 - **overload.**
@@ -1937,7 +1947,7 @@ milestone has its own gate.
 
 | Milestone | Content                                                                                                                                                                                                                 |
 |-----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 5a        | **Split in five PRs (10.2).** **5a.1** `sema/sir`: `sir.def` with the full catalog of appendix B, its generator (`SirStore`, builders, child traversal, text printer), done. **5a.2** `sema/consteval`: `ConstValue` (a kind and the raw bits, so that the cross-member reads of legacy are masks and truncations), `ConstPool` (folded values and non-interned strings), and the operator folding as pure functions that port `getCompileTimeValue` including its bugs (negative narrow values compare as unsigned, doubles fold as bit patterns, strings as offsets, casts do not convert), done. The structural walks, the consumers (`if` pruning, array size and index, syscall number, builtins) and the division by zero diagnostics are checker work in 5a.4 and 5a.5. **5a.3** `sema/ops` (`ops.def`). **5a.4** `FnCheckContext`, `StmtChecker`, `check/control-flow`. **5a.5** `ExprChecker` for primitives and the body driver hook. Content of 5a: `sir.def` and builder, `FnCheckContext`, `StmtChecker` and `ExprChecker` for primitives: declarations, assignments, operators through `ops.def`, control flow, `consteval`, unsafe, asserts |
+| 5a        | **Split in five PRs (10.2).** **5a.1** `sema/sir`: `sir.def` with the full catalog of appendix B, its generator (`SirStore`, builders, child traversal, text printer), done. **5a.2** `sema/consteval`: `ConstValue` (a kind and the raw bits, so that the cross-member reads of legacy are masks and truncations), `ConstPool` (folded values and non-interned strings), and the operator folding as pure functions that port `getCompileTimeValue` including its bugs (negative narrow values compare as unsigned, doubles fold as bit patterns, strings as offsets, casts do not convert), done. The structural walks, the consumers (`if` pruning, array size and index, syscall number, builtins) and the division by zero diagnostics are checker work in 5a.4 and 5a.5. **5a.3** `sema/ops`: `ops.def` (the rows of every operator of `op-rule-manager.spice` and the lowering of `op-rule-conversion-manager.spice`, with the legacy row counts as a test), its generator (`gen_ops.py`: enums, `OpRuleTable` and the key lookup, a round-trip test), and the pure part of `OpRuleManager` (`lookupOpRule`, `computeOpResult`, `applyIntegerSignedness`, the messages, `checkCast`), done. The checks with side effects stay checker work: the operator overload lookup, `ensureNoConstAssign`, `ensureUnsafeAllowed`, the lifecycle marking and `performStructAssign`. **5a.4** `FnCheckContext`, `StmtChecker`, `check/control-flow`. **5a.5** `ExprChecker` for primitives and the body driver hook. Content of 5a: `sir.def` and builder, `FnCheckContext`, `StmtChecker` and `ExprChecker` for primitives: declarations, assignments, operators through `ops.def`, control flow, `consteval`, unsafe, asserts |
 | 5b        | `CallChecker` and `sema/overload` for non-generic functions, procedures and methods, `BuiltinChecker`, `AsmChecker` (port the 3 tests)                                                                                   |
 | 5c        | structs: instantiation, field access, `compose`, ctor and dtor calls, `sema/members` (default members with the legacy timing), `LifetimeTracker` (init and move state, temporaries)                                       |
 | 5d        | generics: `sema/instantiate` with the round-based worklist, generic inference and constraints, optional-parameter arities. Add `--dump-instances` to both compilers, and the corpus diff of instance order is zero.      |
