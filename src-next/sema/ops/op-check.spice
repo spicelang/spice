@@ -1,0 +1,274 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/ops/ops-enums";
+import "@/sema/ops/ops-rule";
+import "@/sema/ops/ops-rules";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+/**
+ * The pure part of the operator checks of legacy (`OpRuleManager`, plan section 5.8): the lookup in the rule table, the result type of a row, the
+ * messages and the rules of the casts. The checker (5a.4 and 5a.5) calls them and does the rest of `OpRuleManager`: the operator overload lookup, the
+ * constness and unsafe checks, the lifecycle side effects and the raising of the diagnostics. Every operand is a type without reference wrapper.
+ */
+
+/**
+ * `applyIntegerSignedness` of legacy: the result of an int, short or long operation is unsigned, if the lhs (and the rhs with `considerRhs`) has the
+ * kind of the result and is unsigned. So `unsigned int + long` is a signed long, and `int + unsigned long` an unsigned long.
+ *
+ * @param resultType The result type of the rule
+ * @param lhs Type of the lhs operand
+ * @param rhs Type of the rhs operand
+ * @param considerRhs Whether the rhs counts as well
+ * @return The result type, made unsigned if needed. A result of another kind is returned unchanged
+ */
+// legacy: OR:1455-1468 (applyIntegerSignedness)
+public f<QualType> applyIntegerSignedness(const TypeStore& store, const QualType& resultType, const QualType& lhs, const QualType& rhs, bool considerRhs) {
+    const TypeKind resultKind = getKind(store, resultType.id);
+    if resultKind != TypeKind::INT && resultKind != TypeKind::SHORT && resultKind != TypeKind::LONG {
+        return resultType;
+    }
+    const bool isLhsUnsigned = getKind(store, lhs.id) == resultKind && lhs.quals.isUnsigned();
+    const bool isRhsUnsigned = considerRhs && getKind(store, rhs.id) == resultKind && rhs.quals.isUnsigned();
+    QualType unsignedType = resultType;
+    if isLhsUnsigned || isRhsUnsigned {
+        unsignedType.quals.set(QUAL_UNSIGNED, true);
+        unsignedType.quals.set(QUAL_SIGNED, false);
+    }
+    return unsignedType;
+}
+
+/**
+ * @param store The type store
+ * @param table The rule table
+ * @param op The operator
+ * @param lhs Type of the lhs operand (the only one of a unary operator)
+ * @param rhs Type of the rhs operand. Ignored for a unary operator
+ * @return The id of the row, or `noOpRuleId()` if the operator does not apply to the types. The conditions of the row hold: an `RHS_UNSIGNED` row needs an
+ * unsigned rhs, and a `POINTS_TO_CHAR` row a pointer operand to char. The legacy order of the special cases before the table does not matter, because
+ * a pointer and a string never meet a row of the table
+ */
+// legacy: OR:1028-1051, 1110-1157, 1179-1262 (the special cases before validateBinaryOperation), OR:1470-1494 (validate*Operation)
+public f<OpRuleId> lookupOpRule(TypeStore& store, const OpRuleTable& table, OpKind op, const QualType& lhs, const QualType& rhs) {
+    const bool isUnary = getOpInfo(op).isUnary;
+    const TypeKind lhsKind = getKind(store, lhs.id);
+    const TypeKind rhsKind = isUnary ? TypeKind::INVALID : getKind(store, rhs.id);
+    const OpRuleId id = table.find(op, lhsKind, rhsKind);
+    if id == noOpRuleId() {
+        return id;
+    }
+    const OpRule& rule = table.get(id);
+    if rule.hasFlag(OPF_RHS_UNSIGNED) && !rhs.quals.isUnsigned() {
+        return noOpRuleId();
+    }
+    if rule.hasFlag(OPF_POINTS_TO_CHAR) {
+        const QualType pointer = lhsKind == TypeKind::PTR ? lhs : rhs;
+        if !isPtrTo(store, pointer, TypeKind::CHAR) {
+            return noOpRuleId();
+        }
+    }
+    return id;
+}
+
+/**
+ * @param store The type store
+ * @param table The rule table
+ * @param id A row that `lookupOpRule` returned
+ * @param lhs Type of the lhs operand
+ * @param rhs Type of the rhs operand (the lhs again for a unary operator)
+ * @return The result type of the operation: the type of an operand for a pointer row, or the type of the kind of the row with the default qualifiers (the
+ * qualifiers of the lhs for the operators that preserve them), made unsigned as the sign policy of the operator says
+ */
+// legacy: OR:1470-1494 (validate*Operation), OR:1455-1468
+public f<QualType> computeOpResult(TypeStore& store, const OpRuleTable& table, OpRuleId id, const QualType& lhs, const QualType& rhs) {
+    const OpRule& rule = table.get(id);
+    if rule.resultSel == ResultSel::LHS_TYPE {
+        return lhs;
+    }
+    if rule.resultSel == ResultSel::RHS_TYPE {
+        return rhs;
+    }
+    const OpInfo info = getOpInfo(rule.op);
+    QualType resultType = makeSimpleQualType(store, rule.resultKind);
+    if info.preserveQuals {
+        resultType.quals = lhs.quals;
+    }
+    if info.sign == SignPolicy::NONE {
+        return resultType;
+    }
+    return applyIntegerSignedness(store, resultType, lhs, rhs, info.sign == SignPolicy::BOTH);
+}
+
+/**
+ * @return The message of a unary operator that does not apply to the type
+ */
+// legacy: OR:1497-1499 (getUnaryErrorMessage)
+public f<String> getUnaryOpErrorMessage(TypePrinter& printer, string name, const QualType& lhs) {
+    String text = String("Cannot apply '");
+    text += name;
+    text += "' operator on type ";
+    text += printer.getName(lhs, true);
+    return text;
+}
+
+/**
+ * @param customPrefix The prefix of an assignment-like check (`Passed wrong data type to return statement`), or an empty string
+ * @return The message of a binary operator that does not apply to the types
+ */
+// legacy: OR:1502-1511 (getBinaryErrorMessage)
+public f<String> getBinaryOpErrorMessage(TypePrinter& printer, string name, const QualType& lhs, const QualType& rhs, string customPrefix) {
+    String text;
+    if customPrefix[0] != '\0' {
+        text += customPrefix;
+        text += ". Expected ";
+        text += printer.getName(lhs, true);
+        text += " but got ";
+        text += printer.getName(rhs, true);
+        return text;
+    }
+    text = String("Cannot apply '");
+    text += name;
+    text += "' operator on types ";
+    text += printer.getName(lhs, true);
+    text += " and ";
+    text += printer.getName(rhs, true);
+    return text;
+}
+
+// The end of the messages of an operator that needs an unsafe block
+const string UNSAFE_OP_HINT = " as this is an unsafe operation. Please use unsafe blocks if you know what you are doing.";
+
+/**
+ * @return The message of a unary operator that needs an unsafe block
+ */
+// legacy: OR:1513-1520 (ensureUnsafeAllowed)
+public f<String> getUnsafeUnaryOpMessage(TypePrinter& printer, string name, const QualType& lhs) {
+    String text = String("Cannot apply '");
+    text += name;
+    text += "' operator on type ";
+    text += printer.getName(lhs, true);
+    text += UNSAFE_OP_HINT;
+    return text;
+}
+
+/**
+ * @return The message of a binary operator that needs an unsafe block
+ */
+// legacy: OR:1522-1532 (ensureUnsafeAllowed)
+public f<String> getUnsafeBinaryOpMessage(TypePrinter& printer, string name, const QualType& lhs, const QualType& rhs) {
+    String text = String("Cannot apply '");
+    text += name;
+    text += "' operator on types ";
+    text += printer.getName(lhs, true);
+    text += " and ";
+    text += printer.getName(rhs, true);
+    text += UNSAFE_OP_HINT;
+    return text;
+}
+
+/**
+ * The verdict of a cast
+ */
+public type CastVerdict enum {
+    OK,
+    NEEDS_UNSAFE,
+    REJECTED
+}
+
+/**
+ * The result of `checkCast`. `heapMismatch` asks for the unsafe check of the heap qualifier, which is independent of the verdict: legacy reports it and
+ * goes on with the rules. `result` is the target type without reference wrapper, and invalid if the cast is rejected
+ */
+public type CastCheck struct {
+    public CastVerdict verdict
+    public bool heapMismatch
+    public QualType result
+}
+
+public p CastCheck.ctor() {
+    this.verdict = CastVerdict::REJECTED;
+    this.heapMismatch = false;
+}
+
+f<bool> isPtrOrString(TypeKind kind) {
+    return kind == TypeKind::PTR || kind == TypeKind::STRING;
+}
+
+f<bool> isPtrOrArray(TypeKind kind) {
+    return kind == TypeKind::PTR || kind == TypeKind::ARRAY;
+}
+
+f<CastCheck> makeCastCheck(CastVerdict verdict, bool heapMismatch, const QualType& castType) {
+    CastCheck check;
+    check.verdict = verdict;
+    check.heapMismatch = heapMismatch;
+    check.result = castType;
+    return check;
+}
+
+/**
+ * The rules of `getCastResultType`, in the order of legacy: the identity (ignoring the qualifiers), a string and a pointer or array of char, the upcast of a
+ * struct pointer to an interface or a composed base (safe), then the casts that need an unsafe block (pointer and string to each other, long to and from
+ * a pointer or string, a function or procedure to a pointer to byte), and the table of the primitives.
+ *
+ * @param store The type store
+ * @param table The rule table
+ * @param env The declarations, for the interfaces and composed bases of structs
+ * @param origLhs The target type
+ * @param origRhs The type of the operand
+ * @return The verdict. The checker raises the unsafe soft error for `NEEDS_UNSAFE` and for the heap mismatch, and the hard error `Cannot apply '(cast)' operator
+ * on types ...` for `REJECTED`
+ */
+// legacy: OR:1272-1338 (getCastResultType)
+public f<CastCheck> checkCast(TypeStore& store, const OpRuleTable& table, IRelationsEnv* env, const QualType& origLhs, const QualType& origRhs) {
+    const QualType lhs = removeReferenceWrapper(store, origLhs);
+    const QualType rhs = removeReferenceWrapper(store, origRhs);
+    const TypeKind lhsKind = getKind(store, lhs.id);
+    const TypeKind rhsKind = getKind(store, rhs.id);
+    const bool heapMismatch = lhs.quals.isHeap() != rhs.quals.isHeap();
+    // The identity: the same type, or a cast that changes only qualifiers. The string to `const char*` special case of `matches` is dead in legacy, so a
+    // string to `char*` is the rule below
+    if matchesQual(store, lhs, rhs, false, true, true) {
+        return makeCastCheck(CastVerdict::OK, heapMismatch, lhs);
+    }
+    // string -> char* and char[]
+    if isPtrOrArray(lhsKind) && rhsKind == TypeKind::STRING && is(store, getContained(store, lhs), TypeKind::CHAR) {
+        return makeCastCheck(CastVerdict::OK, heapMismatch, lhs);
+    }
+    // char* and char[] -> string
+    if lhsKind == TypeKind::STRING && isPtrOrArray(rhsKind) && is(store, getContained(store, rhs), TypeKind::CHAR) {
+        return makeCastCheck(CastVerdict::OK, heapMismatch, lhs);
+    }
+    // The upcast of a struct pointer to an interface or a composed base is safe
+    if lhsKind == TypeKind::PTR && rhsKind == TypeKind::PTR {
+        const QualType lhsContained = getContained(store, lhs);
+        const QualType rhsContained = getContained(store, rhs);
+        if matchesInterfaceImplementedByStruct(store, env, lhsContained, rhsContained) || matchesComposedBaseOfStruct(store, env, lhsContained, rhsContained) {
+            return makeCastCheck(CastVerdict::OK, heapMismatch, lhs);
+        }
+    }
+    if isPtrOrString(lhsKind) && isPtrOrString(rhsKind) {
+        return makeCastCheck(CastVerdict::NEEDS_UNSAFE, heapMismatch, lhs);
+    }
+    if lhsKind == TypeKind::LONG && isPtrOrString(rhsKind) {
+        return makeCastCheck(CastVerdict::NEEDS_UNSAFE, heapMismatch, lhs);
+    }
+    if isPtrOrString(lhsKind) && rhsKind == TypeKind::LONG {
+        return makeCastCheck(CastVerdict::NEEDS_UNSAFE, heapMismatch, lhs);
+    }
+    // A function or procedure to a pointer to byte
+    if isPtrTo(store, lhs, TypeKind::BYTE) && (rhsKind == TypeKind::FUNCTION || rhsKind == TypeKind::PROCEDURE) {
+        return makeCastCheck(CastVerdict::NEEDS_UNSAFE, heapMismatch, lhs);
+    }
+    const OpRuleId id = lookupOpRule(store, table, OpKind::CAST, lhs, rhs);
+    if id == noOpRuleId() {
+        return makeCastCheck(CastVerdict::REJECTED, heapMismatch, QualType());
+    }
+    return makeCastCheck(CastVerdict::OK, heapMismatch, computeOpResult(store, table, id, lhs, rhs));
+}

@@ -1,0 +1,339 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/body-ids";
+import "@/sema/ops/op-check";
+import "@/sema/ops/ops-enums";
+import "@/sema/ops/ops-rule";
+import "@/sema/ops/ops-rules";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// Tests of the operator rules. The expectations are the behavior of legacy (`OpRuleManager`, `OpRuleConversionManager`), also where it looks wrong: the plan
+// reproduces a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`. The row counts of the legacy
+// tables and the round trip of every row are tested by the generated `ops-rules-test`.
+
+/**
+ * The parts of the tests. It is built in place and never moved: the printer points into it
+ */
+type OpsRun struct {
+    TypeStore store
+    Interner interner
+    NameDisambiguator names
+    TypePrinter printer
+    OpRuleTable table
+}
+
+p OpsRun.ctor() {
+    this.printer = TypePrinter(&this.store, &this.interner, &this.names);
+}
+
+f<QualType> OpsRun.t(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+f<QualType> OpsRun.unsignedOf(TypeKind kind) {
+    QualType qt = makeSimpleQualType(this.store, kind);
+    qt.quals.set(QUAL_UNSIGNED, true);
+    qt.quals.set(QUAL_SIGNED, false);
+    return qt;
+}
+
+f<QualType> OpsRun.ptrTo(const QualType& element) {
+    DerivationError error;
+    return toPtr(this.store, element, error);
+}
+
+f<OpRuleId> OpsRun.find(OpKind op, const QualType& lhs, const QualType& rhs) {
+    return lookupOpRule(this.store, this.table, op, lhs, rhs);
+}
+
+f<bool> OpsRun.has(OpKind op, const QualType& lhs, const QualType& rhs) {
+    return this.find(op, lhs, rhs) != noOpRuleId();
+}
+
+f<const OpRule&> OpsRun.rule(OpKind op, const QualType& lhs, const QualType& rhs) {
+    const OpRuleId id = this.find(op, lhs, rhs);
+    assert id != noOpRuleId();
+    return this.table.get(id);
+}
+
+f<QualType> OpsRun.result(OpKind op, const QualType& lhs, const QualType& rhs) {
+    const OpRuleId id = this.find(op, lhs, rhs);
+    assert id != noOpRuleId();
+    return computeOpResult(this.store, this.table, id, lhs, rhs);
+}
+
+f<bool> isKindOf(const OpsRun& run, const QualType& qt, TypeKind kind) {
+    return getKind(run.store, qt.id) == kind;
+}
+
+#[test]
+f<bool> testArithmeticResultKinds() {
+    OpsRun run;
+    // short + int is an int, int + long and short + long are longs, a double wins
+    assert isKindOf(run, run.result(OpKind::PLUS, run.t(TypeKind::SHORT), run.t(TypeKind::INT)), TypeKind::INT);
+    assert isKindOf(run, run.result(OpKind::PLUS, run.t(TypeKind::INT), run.t(TypeKind::LONG)), TypeKind::LONG);
+    assert isKindOf(run, run.result(OpKind::MUL, run.t(TypeKind::SHORT), run.t(TypeKind::LONG)), TypeKind::LONG);
+    assert isKindOf(run, run.result(OpKind::DIV, run.t(TypeKind::INT), run.t(TypeKind::DOUBLE)), TypeKind::DOUBLE);
+    assert isKindOf(run, run.result(OpKind::MINUS, run.t(TypeKind::DOUBLE), run.t(TypeKind::SHORT)), TypeKind::DOUBLE);
+    assert isKindOf(run, run.result(OpKind::PLUS, run.t(TypeKind::BYTE), run.t(TypeKind::BYTE)), TypeKind::BYTE);
+    // `%` has no byte, `%=` has
+    assert !run.has(OpKind::REM, run.t(TypeKind::BYTE), run.t(TypeKind::BYTE));
+    assert run.has(OpKind::REM_EQUAL, run.t(TypeKind::BYTE), run.t(TypeKind::BYTE));
+    assert isKindOf(run, run.result(OpKind::REM, run.t(TypeKind::INT), run.t(TypeKind::LONG)), TypeKind::LONG);
+    // No arithmetic on strings, chars and bools
+    assert !run.has(OpKind::PLUS, run.t(TypeKind::STRING), run.t(TypeKind::STRING));
+    assert !run.has(OpKind::PLUS, run.t(TypeKind::CHAR), run.t(TypeKind::CHAR));
+    assert !run.has(OpKind::MUL, run.t(TypeKind::BOOL), run.t(TypeKind::BOOL));
+    return true;
+}
+
+#[test]
+f<bool> testSignednessOfTheResult() {
+    OpsRun run;
+    const QualType unsignedInt = run.unsignedOf(TypeKind::INT);
+    const QualType unsignedLong = run.unsignedOf(TypeKind::LONG);
+    // An unsigned operand of the kind of the result makes it unsigned, on either side: unsigned int + long is a signed long, int + unsigned long is an unsigned long
+    assert run.result(OpKind::PLUS, unsignedInt, unsignedInt).quals.isUnsigned();
+    assert run.result(OpKind::PLUS, unsignedInt, run.t(TypeKind::INT)).quals.isUnsigned();
+    assert run.result(OpKind::PLUS, run.t(TypeKind::INT), unsignedInt).quals.isUnsigned();
+    assert run.result(OpKind::PLUS, unsignedInt, run.t(TypeKind::LONG)).quals.isSigned();
+    assert run.result(OpKind::PLUS, run.t(TypeKind::INT), unsignedLong).quals.isUnsigned();
+    // A shift and a compound assignment look at the lhs only
+    assert run.result(OpKind::SHIFT_LEFT, run.t(TypeKind::INT), unsignedInt).quals.isSigned();
+    assert run.result(OpKind::PLUS_EQUAL, run.t(TypeKind::LONG), unsignedLong).quals.isSigned();
+    assert run.result(OpKind::PLUS_EQUAL, unsignedLong, run.t(TypeKind::INT)).quals.isUnsigned();
+    // The unary operators look at the operand
+    assert run.result(OpKind::PREFIX_MINUS, unsignedLong, unsignedLong).quals.isUnsigned();
+    // Only int, short and long are made unsigned. A char result is a fresh type with the defaults of its kind, and char is unsigned by default
+    assert run.result(OpKind::PLUS_EQUAL, run.t(TypeKind::CHAR), run.t(TypeKind::INT)).quals.isUnsigned();
+    // A comparison is a plain bool, whatever the operands are
+    assert isKindOf(run, run.result(OpKind::LESS, unsignedLong, unsignedLong), TypeKind::BOOL);
+    assert run.result(OpKind::LESS, unsignedLong, unsignedLong).quals.bits == getDefaultQualifiers(TypeKind::BOOL).bits;
+    return true;
+}
+
+#[test]
+f<bool> testAssignAndCastKeepTheQualifiersOfTheLhs() {
+    OpsRun run;
+    QualType constInt = run.t(TypeKind::INT);
+    constInt.quals.set(QUAL_CONST, true);
+    const QualType assigned = run.result(OpKind::ASSIGN, constInt, run.t(TypeKind::INT));
+    assert isKindOf(run, assigned, TypeKind::INT) && assigned.quals.isConst();
+    // There is no implicit widening in an assignment
+    assert !run.has(OpKind::ASSIGN, run.t(TypeKind::LONG), run.t(TypeKind::INT));
+    assert !run.has(OpKind::ASSIGN, run.t(TypeKind::DOUBLE), run.t(TypeKind::INT));
+    // Casts: bool is only castable from bool and the integers, never to a narrower type from byte or char
+    assert run.has(OpKind::CAST, run.t(TypeKind::INT), run.t(TypeKind::BOOL));
+    assert !run.has(OpKind::CAST, run.t(TypeKind::BOOL), run.t(TypeKind::INT));
+    assert !run.has(OpKind::CAST, run.t(TypeKind::SHORT), run.t(TypeKind::BYTE));
+    assert !run.has(OpKind::CAST, run.t(TypeKind::DOUBLE), run.t(TypeKind::CHAR));
+    return true;
+}
+
+#[test]
+f<bool> testShiftAndBitwiseCompoundAssignReproduceTheLegacyResultKind() {
+    OpsRun run;
+    // legacy quirk: `int <<= long` and `short &= long` are longs (the comments of legacy say int and short), a plain shift gives the lhs type
+    assert isKindOf(run, run.result(OpKind::SHL_EQUAL, run.t(TypeKind::INT), run.t(TypeKind::LONG)), TypeKind::LONG);
+    assert isKindOf(run, run.result(OpKind::AND_EQUAL, run.t(TypeKind::SHORT), run.t(TypeKind::LONG)), TypeKind::LONG);
+    assert isKindOf(run, run.result(OpKind::SHL_EQUAL, run.t(TypeKind::LONG), run.t(TypeKind::INT)), TypeKind::LONG);
+    assert isKindOf(run, run.result(OpKind::SHIFT_LEFT, run.t(TypeKind::INT), run.t(TypeKind::LONG)), TypeKind::INT);
+    assert isKindOf(run, run.result(OpKind::SHIFT_RIGHT, run.t(TypeKind::BYTE), run.t(TypeKind::LONG)), TypeKind::BYTE);
+    // `^=` has char, the other bit operators not
+    assert run.has(OpKind::XOR_EQUAL, run.t(TypeKind::CHAR), run.t(TypeKind::CHAR));
+    assert !run.has(OpKind::OR_EQUAL, run.t(TypeKind::CHAR), run.t(TypeKind::CHAR));
+    // The bitwise operators take the same type on both sides, and bool
+    assert run.has(OpKind::BITWISE_AND, run.t(TypeKind::BOOL), run.t(TypeKind::BOOL));
+    assert !run.has(OpKind::BITWISE_AND, run.t(TypeKind::INT), run.t(TypeKind::LONG));
+    return true;
+}
+
+#[test]
+f<bool> testPointerArithmetic() {
+    OpsRun run;
+    const QualType intPtr = run.ptrTo(run.t(TypeKind::INT));
+    const QualType longType = run.t(TypeKind::LONG);
+    // ptr + int and int + ptr give the pointer and need an unsafe block, ptr - int too, but there is no int - ptr and no ptr - ptr
+    const OpRule& plus = run.rule(OpKind::PLUS, intPtr, longType);
+    assert plus.hasFlag(OPF_UNSAFE) && !plus.hasFlag(OPF_KEEP_LHS_ENTRY) && plus.lowering == LoweringKind::PTR_ADD && plus.prep == OperandPrep::RHS_TO_I64;
+    assert run.result(OpKind::PLUS, intPtr, longType).id == intPtr.id;
+    const OpRule& intPlusPtr = run.rule(OpKind::PLUS, longType, intPtr);
+    assert intPlusPtr.hasFlag(OPF_UNSAFE) && intPlusPtr.lowering == LoweringKind::INT_PTR_ADD && intPlusPtr.prep == OperandPrep::LHS_TO_I64;
+    assert run.result(OpKind::PLUS, longType, intPtr).id == intPtr.id;
+    const OpRule& minus = run.rule(OpKind::MINUS, intPtr, run.t(TypeKind::SHORT));
+    assert minus.hasFlag(OPF_UNSAFE) && minus.hasFlag(OPF_KEEP_LHS_ENTRY) && minus.lowering == LoweringKind::PTR_SUB;
+    assert !run.has(OpKind::MINUS, longType, intPtr);
+    assert !run.has(OpKind::MINUS, intPtr, intPtr);
+    assert !run.has(OpKind::PLUS, intPtr, intPtr);
+    // `+=` and `-=` keep the expression of the lhs, with the other order of the negation than `-` (IR:294, 848)
+    assert run.rule(OpKind::PLUS_EQUAL, intPtr, longType).hasFlag(OPF_KEEP_LHS_ENTRY);
+    assert run.rule(OpKind::MINUS_EQUAL, intPtr, longType).lowering == LoweringKind::PTR_SUB_ASSIGN;
+    assert !run.has(OpKind::MUL_EQUAL, intPtr, longType);
+    // The prefix `++` returns the unwrapped type, the postfix one the expression of the operand
+    assert !run.rule(OpKind::PREFIX_PLUS_PLUS, intPtr, intPtr).hasFlag(OPF_KEEP_LHS_ENTRY);
+    assert run.rule(OpKind::POSTFIX_PLUS_PLUS, intPtr, intPtr).hasFlag(OPF_KEEP_LHS_ENTRY);
+    assert run.rule(OpKind::PREFIX_MINUS_MINUS, intPtr, intPtr).lowering == LoweringKind::PTR_DEC;
+    assert run.result(OpKind::PREFIX_PLUS_PLUS, intPtr, intPtr).id == intPtr.id;
+    return true;
+}
+
+#[test]
+f<bool> testEqualityOfPointersAndStrings() {
+    OpsRun run;
+    const QualType charPtr = run.ptrTo(run.t(TypeKind::CHAR));
+    const QualType intPtr = run.ptrTo(run.t(TypeKind::INT));
+    const QualType stringType = run.t(TypeKind::STRING);
+    // A pointer equals an unsigned long, but not a signed one, and only as the lhs
+    assert run.has(OpKind::EQUAL, intPtr, run.unsignedOf(TypeKind::LONG));
+    assert !run.has(OpKind::EQUAL, intPtr, run.t(TypeKind::LONG));
+    assert !run.has(OpKind::EQUAL, run.unsignedOf(TypeKind::LONG), intPtr);
+    assert run.rule(OpKind::NOT_EQUAL, intPtr, run.unsignedOf(TypeKind::LONG)).lowering == LoweringKind::PTR_INT_NE;
+    // A string equals a pointer to char in both orders, but not another pointer
+    assert run.has(OpKind::EQUAL, stringType, charPtr) && run.has(OpKind::EQUAL, charPtr, stringType);
+    assert !run.has(OpKind::EQUAL, stringType, intPtr) && !run.has(OpKind::NOT_EQUAL, intPtr, stringType);
+    assert run.rule(OpKind::EQUAL, stringType, charPtr).lowering == LoweringKind::STRING_EQ;
+    assert run.rule(OpKind::NOT_EQUAL, charPtr, stringType).lowering == LoweringKind::STRING_NE;
+    // Two pointers compare by their address, with the unsigned predicates
+    assert run.rule(OpKind::EQUAL, intPtr, intPtr).lowering == LoweringKind::ICMP_EQ;
+    assert run.rule(OpKind::LESS, intPtr, intPtr).lowering == LoweringKind::PTR_CMP_LT;
+    assert run.rule(OpKind::GREATER_EQUAL, intPtr, intPtr).lowering == LoweringKind::PTR_CMP_GE;
+    // Bool and the integers, a string and a char do not compare
+    assert !run.has(OpKind::EQUAL, run.t(TypeKind::BOOL), run.t(TypeKind::INT));
+    assert !run.has(OpKind::EQUAL, run.t(TypeKind::BYTE), run.t(TypeKind::INT));
+    assert !run.has(OpKind::LESS, stringType, stringType) && !run.has(OpKind::LESS, run.t(TypeKind::BOOL), run.t(TypeKind::BOOL));
+    return true;
+}
+
+#[test]
+f<bool> testLoweringAndOperandPreparation() {
+    OpsRun run;
+    const QualType intType = run.t(TypeKind::INT);
+    const QualType longType = run.t(TypeKind::LONG);
+    const QualType shortType = run.t(TypeKind::SHORT);
+    const QualType doubleType = run.t(TypeKind::DOUBLE);
+    // The narrower operand is converted to the wider one, and the rhs is evaluated first unless the lhs is converted
+    assert run.rule(OpKind::PLUS, intType, shortType).prep == OperandPrep::RHS_TO_LHS;
+    assert run.rule(OpKind::PLUS, intType, longType).prep == OperandPrep::LHS_TO_RHS;
+    assert run.rule(OpKind::LESS, longType, intType).prep == OperandPrep::RHS_TO_LHS;
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::CHAR), longType).prep == OperandPrep::LHS_TO_RHS;
+    assert run.rule(OpKind::PLUS, intType, intType).prep == OperandPrep::NONE;
+    assert run.rule(OpKind::PLUS, intType, intType).lowering == LoweringKind::IADD;
+    // The rows of a string and of a function evaluate the lhs first, without a conversion (IR:573-610)
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::STRING), run.t(TypeKind::STRING)).prep == OperandPrep::LHS_FIRST;
+    assert run.rule(OpKind::NOT_EQUAL, run.t(TypeKind::PROCEDURE), run.t(TypeKind::PROCEDURE)).prep == OperandPrep::LHS_FIRST;
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::FUNCTION), run.t(TypeKind::FUNCTION)).lowering == LoweringKind::FN_EQ;
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::STRING), run.ptrTo(run.t(TypeKind::CHAR))).prep == OperandPrep::LHS_FIRST;
+    assert run.rule(OpKind::NOT_EQUAL, run.ptrTo(run.t(TypeKind::CHAR)), run.t(TypeKind::STRING)).prep == OperandPrep::LHS_FIRST;
+    // A double meets an integer by converting the integer
+    assert run.rule(OpKind::PLUS, doubleType, intType).prep == OperandPrep::RHS_TO_FP;
+    assert run.rule(OpKind::PLUS, doubleType, intType).lowering == LoweringKind::FADD;
+    assert run.rule(OpKind::EQUAL, intType, doubleType).prep == OperandPrep::LHS_TO_FP;
+    assert run.rule(OpKind::EQUAL, intType, doubleType).lowering == LoweringKind::FCMP_EQ;
+    // A compound assignment and a shift convert the rhs to the lhs type, even if that narrows it
+    assert run.rule(OpKind::PLUS_EQUAL, intType, longType).prep == OperandPrep::RHS_TO_LHS;
+    assert run.rule(OpKind::SHIFT_LEFT, shortType, longType).prep == OperandPrep::RHS_TO_LHS;
+    assert run.rule(OpKind::PLUS_EQUAL, run.t(TypeKind::CHAR), intType).prep == OperandPrep::RHS_TO_LHS;
+    // legacy quirk: `/=` and `%=` with two kinds take the signedness of the lhs for both, `/` and `%` do not (IR:364, 393, 904)
+    assert run.rule(OpKind::DIV_EQUAL, intType, longType).hasFlag(OPF_SIGN_FROM_LHS);
+    assert run.rule(OpKind::REM_EQUAL, longType, shortType).hasFlag(OPF_SIGN_FROM_LHS);
+    assert !run.rule(OpKind::DIV_EQUAL, intType, intType).hasFlag(OPF_SIGN_FROM_LHS);
+    assert !run.rule(OpKind::DIV, intType, longType).hasFlag(OPF_SIGN_FROM_LHS);
+    // legacy quirk: `short >>= short` is always a logical shift, `short >> short` and `int >>= int` follow the sign (IR:438)
+    assert run.rule(OpKind::SHR_EQUAL, shortType, shortType).lowering == LoweringKind::LSHR;
+    assert run.rule(OpKind::SHR_EQUAL, intType, intType).lowering == LoweringKind::ASHR_OR_LSHR;
+    assert run.rule(OpKind::SHIFT_RIGHT, shortType, shortType).lowering == LoweringKind::ASHR_OR_LSHR;
+    // Functions compare by their bytes, the unary operators have their own recipes
+    assert run.rule(OpKind::NOT_EQUAL, run.t(TypeKind::PROCEDURE), run.t(TypeKind::PROCEDURE)).lowering == LoweringKind::FN_NE;
+    assert run.rule(OpKind::PREFIX_MINUS, doubleType, doubleType).lowering == LoweringKind::FNEG;
+    assert run.rule(OpKind::PREFIX_MINUS, longType, longType).lowering == LoweringKind::INEG;
+    assert run.rule(OpKind::PREFIX_NOT, run.t(TypeKind::BOOL), run.t(TypeKind::BOOL)).lowering == LoweringKind::NOT;
+    assert run.rule(OpKind::PREFIX_BITWISE_NOT, run.t(TypeKind::BYTE), run.t(TypeKind::BYTE)).lowering == LoweringKind::BIT_NOT;
+    assert run.rule(OpKind::POSTFIX_MINUS_MINUS, intType, intType).lowering == LoweringKind::DEC;
+    assert !run.has(OpKind::PREFIX_NOT, intType, intType) && !run.has(OpKind::PREFIX_MINUS, run.t(TypeKind::BYTE), run.t(TypeKind::BYTE));
+    return true;
+}
+
+#[test]
+f<bool> testOperatorProperties() {
+    // The names of the overload functions of legacy. The prefix `++` and `--` and `%` are not overloadable
+    assert String(getOpInfo(OpKind::PLUS).overloadName) == "op.plus";
+    assert String(getOpInfo(OpKind::PLUS_EQUAL).overloadName) == "op.plusequal";
+    assert String(getOpInfo(OpKind::POSTFIX_PLUS_PLUS).overloadName) == "op.plusplus.post";
+    assert String(getOpInfo(OpKind::PREFIX_BITWISE_NOT).overloadName) == "op.bitwisenot";
+    assert String(getOpInfo(OpKind::GREATER_EQUAL).overloadName) == "op.greaterequal";
+    assert String(getOpInfo(OpKind::REM).overloadName) == "" && String(getOpInfo(OpKind::PREFIX_PLUS_PLUS).overloadName) == "";
+    assert String(getOpInfo(OpKind::REM_EQUAL).overloadName) == "" && String(getOpInfo(OpKind::LOGICAL_AND).overloadName) == "";
+    assert String(getOpInfo(OpKind::SHR_EQUAL).symbol) == ">>=" && String(getOpInfo(OpKind::CAST).symbol) == "(cast)";
+    assert getOpInfo(OpKind::PREFIX_NOT).isUnary && !getOpInfo(OpKind::EQUAL).isUnary;
+    assert getOpInfo(OpKind::ASSIGN).preserveQuals && getOpInfo(OpKind::CAST).preserveQuals && !getOpInfo(OpKind::PLUS_EQUAL).preserveQuals;
+    assert String(getLoweringKindName(LoweringKind::PTR_SUB_ASSIGN)) == "PTR_SUB_ASSIGN" && String(getOpKindName(OpKind::CAST)) == "CAST";
+    return true;
+}
+
+#[test]
+f<bool> testMessages() {
+    OpsRun run;
+    const QualType stringType = run.t(TypeKind::STRING);
+    const QualType intPtr = run.ptrTo(run.t(TypeKind::INT));
+    assert getUnaryOpErrorMessage(run.printer, "-", stringType) == "Cannot apply '-' operator on type string";
+    assert getBinaryOpErrorMessage(run.printer, "+", stringType, run.unsignedOf(TypeKind::INT), "") == "Cannot apply '+' operator on types string and unsigned int";
+    assert getBinaryOpErrorMessage(run.printer, "=", run.t(TypeKind::INT), stringType, "Passed wrong data type to return statement")
+        == "Passed wrong data type to return statement. Expected int but got string";
+    assert getUnsafeUnaryOpMessage(run.printer, "++", intPtr)
+        == "Cannot apply '++' operator on type int* as this is an unsafe operation. Please use unsafe blocks if you know what you are doing.";
+    assert getUnsafeBinaryOpMessage(run.printer, "+", intPtr, run.t(TypeKind::LONG))
+        == "Cannot apply '+' operator on types int* and long as this is an unsafe operation. Please use unsafe blocks if you know what you are doing.";
+    return true;
+}
+
+#[test]
+f<bool> testCastRules() {
+    OpsRun run;
+    const QualType charPtr = run.ptrTo(run.t(TypeKind::CHAR));
+    const QualType intPtr = run.ptrTo(run.t(TypeKind::INT));
+    const QualType stringType = run.t(TypeKind::STRING);
+    // The identity ignores the qualifiers, so `cast<unsigned int>(int)` is the lhs
+    const CastCheck identity = checkCast(run.store, run.table, nil<IRelationsEnv*>, run.unsignedOf(TypeKind::INT), run.t(TypeKind::INT));
+    assert identity.verdict == CastVerdict::OK && !identity.heapMismatch && identity.result.quals.isUnsigned();
+    // The primitives of the table
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::DOUBLE), run.t(TypeKind::INT)).verdict == CastVerdict::OK;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::INT), run.t(TypeKind::BOOL)).verdict == CastVerdict::OK;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::BOOL), run.t(TypeKind::INT)).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::INT), run.t(TypeKind::STRING)).verdict == CastVerdict::REJECTED;
+    // A string and a pointer to char are safe, another pointer is unsafe
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, charPtr, stringType).verdict == CastVerdict::OK;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, stringType, charPtr).verdict == CastVerdict::OK;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, stringType).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, charPtr).verdict == CastVerdict::NEEDS_UNSAFE;
+    // A string and a char array are safe, in both directions
+    DerivationError error;
+    const QualType charArray = toArr(run.store, run.t(TypeKind::CHAR), 4ul, false, error);
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, charArray, stringType).verdict == CastVerdict::OK;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, stringType, charArray).verdict == CastVerdict::OK;
+    const QualType intArray = toArr(run.store, run.t(TypeKind::INT), 4ul, false, error);
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intArray, stringType).verdict == CastVerdict::REJECTED;
+    // A pointer and a long are unsafe, only a long: an int cannot be a pointer
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::LONG), intPtr).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::LONG)).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::LONG), stringType).verdict == CastVerdict::NEEDS_UNSAFE;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::INT), intPtr).verdict == CastVerdict::REJECTED;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::INT)).verdict == CastVerdict::REJECTED;
+    // A heap qualifier that changes is reported, whatever the verdict is
+    QualType heapIntPtr = intPtr;
+    heapIntPtr.quals.set(QUAL_HEAP, true);
+    const CastCheck heapCast = checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, heapIntPtr);
+    assert heapCast.verdict == CastVerdict::OK && heapCast.heapMismatch;
+    const CastCheck rejected = checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::BOOL), heapIntPtr);
+    assert rejected.verdict == CastVerdict::REJECTED && rejected.heapMismatch;
+    return true;
+}
