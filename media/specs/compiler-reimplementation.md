@@ -942,7 +942,7 @@ Outputs must be below `src-next/` and start with the generated header. The CI jo
 | Definition                      | Generates                                                                                                                                   |
 |---------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------|
 | `syntax/ast/ast.def`            | `AstNodeKind` and its names, node structs with typed child fields and child ranges, `AstStore` (`add<Kind>`, `get<Kind>`), `collectChildren`, `acceptAstNode`, `IAstVisitor` with defaults. The dot printer is written by hand; there is no destruct switch (WP 2.1) |
-| `sema/sir/sir.def`              | `SirKind`, node structs, builders, `forEachChild`, the printer, verifier skeletons                                                         |
+| `sema/sir/sir.def`              | `SirKind`, node structs, the `SirStore` with `add<Kind>`/`get<Kind>`, `collectSirChildren`, the one-line text printer (WP 5a.1). The header field is `valueType`, because `type` is a keyword. The verifier skeletons follow with 5i |
 | `diag/diagnostics.def`          | error and warning enums, their prefixes, the code counts and a test that visits every code                                                  |
 | `sema/ops/ops.def`              | the operator rule tables for sema (result kind and flags) and the `LoweringKind` mapping for codegen                                        |
 
@@ -1935,7 +1935,7 @@ milestone has its own gate.
 
 | Milestone | Content                                                                                                                                                                                                                 |
 |-----------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 5a        | `sir.def` and builder, `FnCheckContext`, `StmtChecker` and `ExprChecker` for primitives: declarations, assignments, operators through `ops.def`, control flow, `consteval`, unsafe, asserts                              |
+| 5a        | **Split in five PRs (10.2).** **5a.1** `sema/sir`: `sir.def` with the full catalog of appendix B, its generator (`SirStore`, builders, child traversal, text printer), done. **5a.2** `sema/consteval` (`ConstValue`). **5a.3** `sema/ops` (`ops.def`). **5a.4** `FnCheckContext`, `StmtChecker`, `check/control-flow`. **5a.5** `ExprChecker` for primitives and the body driver hook. Content of 5a: `sir.def` and builder, `FnCheckContext`, `StmtChecker` and `ExprChecker` for primitives: declarations, assignments, operators through `ops.def`, control flow, `consteval`, unsafe, asserts |
 | 5b        | `CallChecker` and `sema/overload` for non-generic functions, procedures and methods, `BuiltinChecker`, `AsmChecker` (port the 3 tests)                                                                                   |
 | 5c        | structs: instantiation, field access, `compose`, ctor and dtor calls, `sema/members` (default members with the legacy timing), `LifetimeTracker` (init and move state, temporaries)                                       |
 | 5d        | generics: `sema/instantiate` with the round-based worklist, generic inference and constraints, optional-parameter arities. Add `--dump-instances` to both compilers, and the corpus diff of instance order is zero.      |
@@ -2193,8 +2193,19 @@ the third column.
 
 ## Appendix B: SIR node catalog
 
-Every node has a header `{SirKind kind; QualType type; Span span; flags}`. The children are SIR ids. The complete
+Every node has a header `{SirKind kind; SirId id; QualType valueType; Span span; flags}`. The children are SIR ids. The complete
 definition lives in `sema/sir/sir.def`.
+
+Differences of the implemented definition (WP 5a.1) from the list below:
+
+- The header has the node `id`, and `type` is called `valueType`, because `type` is a keyword.
+- `Const` holds a `ConstId` into the constant table that `sema/consteval` fills, and `ErrPropagate` holds the `resultType`.
+- `Arg`, `FieldInit` and `CaptureInit` are nodes of their own, and a `Case` node holds the values and the body of a switch case.
+- `Foreach` carries the protocol as the fields `isValid`, `get`, `getIdx`, `next` and `itemBinding`.
+- `Break`, `Continue` and `Fallthrough` refer to their target through a field that is no child, so the traversal has no cycle.
+- The ids of the entities of a body (`LocalId`, `TempId`, `FieldIndex`, `ConstId`, `StringId`, `OpRuleId`) live in `sema/model/body-ids`, because the
+  tiers below `sema/sir` have to name them.
+- The first member of an enum is the default of its field. The `SirVerifier` of 5i reports a required child or enum field that is unset.
 
 **Places and values**
 

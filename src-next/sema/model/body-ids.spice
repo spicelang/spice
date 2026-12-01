@@ -1,0 +1,66 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+
+/**
+ * The ids of the entities of a body (media/specs/compiler-reimplementation.md, section 4.4). They live in `sema/model`, like `SirBodyId`, because
+ * the tiers below `sema/sir` (`consteval`, `ops`, `members`, `lifetime`) have to name them and may not import `sema/sir`.
+ */
+
+// A local variable, parameter or capture slot of a body
+public type LocalTag struct {}
+
+public type LocalId alias Id<LocalTag>;
+
+public inline f<LocalId> noLocalId() {
+    return Id<LocalTag>(UINT_MAX_VALUE);
+}
+
+// A temporary of an expression, with its own destruction point
+public type TempTag struct {}
+
+public type TempId alias Id<TempTag>;
+
+public inline f<TempId> noTempId() {
+    return Id<TempTag>(UINT_MAX_VALUE);
+}
+
+// An index into the field list of a struct or union, composed fields included. `sema/members` and `sema/model` define the list
+public type FieldTag struct {}
+
+public type FieldIndex alias Id<FieldTag>;
+
+public inline f<FieldIndex> noFieldIndex() {
+    return Id<FieldTag>(UINT_MAX_VALUE);
+}
+
+// A folded constant of the constant table of the module, filled by `sema/consteval`
+public type ConstTag struct {}
+
+public type ConstId alias Id<ConstTag>;
+
+public inline f<ConstId> noConstId() {
+    return Id<ConstTag>(UINT_MAX_VALUE);
+}
+
+// An interned string literal of the module
+public type StringTag struct {}
+
+public type StringId alias Id<StringTag>;
+
+public inline f<StringId> noStringId() {
+    return Id<StringTag>(UINT_MAX_VALUE);
+}
+
+// A row of the operator rule table of `sema/ops`
+public type OpRuleTag struct {}
+
+public type OpRuleId alias Id<OpRuleTag>;
+
+public inline f<OpRuleId> noOpRuleId() {
+    return Id<OpRuleTag>(UINT_MAX_VALUE);
+}

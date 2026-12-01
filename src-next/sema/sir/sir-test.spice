@@ -1,0 +1,145 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/stringstream";
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-node";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-printer";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+// Tests of the hand-written parts of the SIR: the ids, the ranges of the store, the child order and the text form. The generated
+// parts have tests of their own (sir-store-test).
+
+/**
+ * Builds `{ local0 = 1 + local1; return; }`: BLOCK(locals: [0, 1], statements: [EXPR_STMT(ASSIGN(LOCAL_REF, PRIM_BINARY(CONST, LOCAL_REF))), RETURN])
+ */
+type TestBody struct {
+    SirStore store
+    SirId constant
+    SirId localRef
+    SirId binary
+    SirId target
+    SirId assign
+    SirId exprStmt
+    SirId returnStmt
+    SirId block
+}
+
+p TestBody.ctor() {
+    this.constant = this.store.addConst(ConstNode(), QualType(), Span());
+    this.localRef = this.store.addLocalRef(LocalRefNode(), QualType(), Span());
+    PrimBinaryNode binaryNode;
+    binaryNode.lhs = this.constant;
+    binaryNode.rhs = this.localRef;
+    binaryNode.rhsFirst = true;
+    this.binary = this.store.addPrimBinary(binaryNode, QualType(), Span());
+    this.target = this.store.addLocalRef(LocalRefNode(), QualType(), Span());
+    AssignNode assignNode;
+    assignNode.lhs = this.target;
+    assignNode.rhs = this.binary;
+    this.assign = this.store.addAssign(assignNode, QualType(), Span());
+    ExprStmtNode exprStmtNode;
+    exprStmtNode.expr = this.assign;
+    this.exprStmt = this.store.addExprStmt(exprStmtNode, QualType(), Span());
+    this.returnStmt = this.store.addReturn(ReturnNode(), QualType(), Span());
+    BlockNode blockNode;
+    Vector<SirId> statements;
+    statements.pushBack(this.exprStmt);
+    statements.pushBack(this.returnStmt);
+    blockNode.statements = this.store.addChildren(statements);
+    Vector<unsigned int> locals;
+    locals.pushBack(0u);
+    locals.pushBack(1u);
+    blockNode.locals = this.store.addIds(locals);
+    this.block = this.store.addBlock(blockNode, QualType(), Span());
+}
+
+#[test]
+f<bool> testIdsAreDenseAndTyped() {
+    assert sizeof<SirId>() == 4l && sizeof<LocalId>() == 4l;
+    assert !isSirId(noSirId()) && isSirId(makeSirId(0u));
+    TestBody body;
+    assert body.store.getNodeCount() == 8u;
+    assert body.constant.index == 0u && body.block.index == 7u;
+    assert body.store.getKind(body.binary) == SirKind::PRIM_BINARY;
+    assert getSirHeader(body.store, body.block).id == body.block;
+    return true;
+}
+
+#[test]
+f<bool> testChildrenKeepTheOrderAndSkipMissingOnes() {
+    TestBody body;
+    Vector<SirId> children;
+    collectSirChildren(body.store, body.assign, children);
+    assert children.getSize() == 2l && children.get(0) == body.target && children.get(1) == body.binary;
+    Vector<SirId> blockChildren;
+    collectSirChildren(body.store, body.block, blockChildren);
+    assert blockChildren.getSize() == 2l && blockChildren.get(0) == body.exprStmt && blockChildren.get(1) == body.returnStmt;
+    // The return has no value and no cleanups, the constant has no children at all
+    Vector<SirId> none;
+    collectSirChildren(body.store, body.returnStmt, none);
+    collectSirChildren(body.store, body.constant, none);
+    assert none.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testRangesOfTheStore() {
+    TestBody body;
+    const BlockNode& block = body.store.getBlock(body.block);
+    assert block.statements.count == 2u && block.locals.count == 2u;
+    assert body.store.getChild(block.statements, 1u) == body.returnStmt;
+    assert body.store.getLocalId(block.locals, 0u).index == 0u && body.store.getLocalId(block.locals, 1u).index == 1u;
+    return true;
+}
+
+#[test]
+f<bool> testTextForm() {
+    TestBody body;
+    assert String(printSirNode(body.store, body.binary)) == "PrimBinary(lhs=#0, rhs=#1, opRule=-, rhsFirst=true)";
+    assert String(printSirNode(body.store, body.returnStmt)) == "Return(value=-, cleanups=[], mode=DIRECT)";
+    assert String(printSirNode(body.store, body.block)) == "Block(statements=[#5, #6], exitCleanups=[], locals=[0, 1], isUnsafe=false)";
+    assert String(printSirNode(body.store, body.localRef)) == "LocalRef(local=-)";
+    return true;
+}
+
+#[test]
+f<bool> testInterleavedInsertionsOfTheSameKind() {
+    // A, B, A: the two nodes of the same kind get distinct per-kind entries and keep their own payload
+    SirStore store;
+    LocalRefNode first;
+    first.local = Id<LocalTag>(5u);
+    const SirId a1 = store.addLocalRef(first, QualType(), Span());
+    const SirId b = store.addConst(ConstNode(), QualType(), Span());
+    LocalRefNode second;
+    second.local = Id<LocalTag>(7u);
+    const SirId a2 = store.addLocalRef(second, QualType(), Span());
+    assert a1 != a2 && a1 != b && a2 != b;
+    assert store.getLocalRef(a1).local.index == 5u && store.getLocalRef(a2).local.index == 7u;
+    assert store.getLocalRef(a1).header.id == a1 && store.getLocalRef(a2).header.id == a2;
+    assert store.getKind(b) == SirKind::CONST;
+    return true;
+}
+
+#[test]
+f<bool> testNodesAreWrittenToOneStream() {
+    TestBody body;
+    StringStream out;
+    printSirNodeTo(out, body.store, body.constant);
+    out << '\n';
+    printSirNodeTo(out, body.store, body.returnStmt);
+    assert out.str() == "Const(value=-)\nReturn(value=-, cleanups=[], mode=DIRECT)";
+    return true;
+}

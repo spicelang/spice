@@ -1,0 +1,50 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+/**
+ * Entry of the node table of a SirStore. It tells where the node of a SirId lives: the kind selects the per-kind vector and the index
+ * the element in it. A SirId is the index of the entry, so ids are dense per store and follow the creation order.
+ */
+public type SirNodeEntry struct {
+    public SirKind kind = SirKind::INVALID
+    public unsigned int index = 0u
+}
+
+public p SirNodeEntry.ctor() {
+    this.kind = SirKind::INVALID;
+    this.index = 0u;
+}
+
+public p SirNodeEntry.ctor(SirKind kind, unsigned int index) {
+    this.kind = kind;
+    this.index = index;
+}
+
+/**
+ * Header of every node: `{kind, id, valueType, span, flags}` (plan appendix B). The SirStore sets the id and the span. The type is the type
+ * of the value of an expression node and `noTypeId()` for a statement. The span is the one of the AST origin of the node.
+ */
+public type SirHeader struct {
+    public SirKind kind = SirKind::INVALID
+    public SirId id = noSirId()
+    public QualType valueType
+    public Span span
+    public unsigned int flags = 0u
+}
+
+public p SirHeader.ctor() {
+    this.kind = SirKind::INVALID;
+    this.id = noSirId();
+    this.flags = 0u;
+}
+
+public p SirHeader.ctor(SirKind kind) {
+    this.kind = kind;
+    this.id = noSirId();
+    this.flags = 0u;
+}
