@@ -1,0 +1,52 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/model/instances";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+
+/**
+ * The checked body of a function instance (plan section 4.4): its own SIR store and the block that is the body. The body is checked into its own SIR, so no
+ * scope is copied for an instance, like legacy does.
+ */
+public type SirBody struct {
+    public SirStore store
+    public SirId root // The block of the body, `noSirId()` if the check failed
+    public bool hasErrors // The check reported an error: the SIR is incomplete and no later phase uses it
+}
+
+public p SirBody.ctor() {
+    this.root = noSirId();
+    this.hasErrors = false;
+}
+
+/**
+ * The bodies of a compilation, by `SirBodyId`. `FunctionInstance.body` refers to an entry
+ */
+public type SirBodyTable struct {
+    Vector<SirBody> bodies
+}
+
+public p SirBodyTable.ctor() {}
+
+/**
+ * @param body The checked body, which the table copies
+ * @return Its id
+ */
+public f<SirBodyId> SirBodyTable.add(const SirBody& body) {
+    const SirBodyId id = Id<SirBodyTag>(cast<unsigned int>(this.bodies.getSize()));
+    this.bodies.pushBack(body);
+    return id;
+}
+
+public f<SirBody&> SirBodyTable.get(SirBodyId id) {
+    assert id.index < this.bodies.getSize();
+    return this.bodies.get(id.index);
+}
+
+public const f<unsigned long> SirBodyTable.getCount() {
+    return this.bodies.getSize();
+}

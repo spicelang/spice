@@ -1,0 +1,340 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/op-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-fold";
+import "@/sema/consteval/const-pool";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/ops/op-check";
+import "@/sema/ops/ops-enums";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/nodes-expr" as astn;
+
+/**
+ * The checks of the casts and of the prefix and postfix operators (plan section 5.10): the cast, `-`, `++`, `--`, `!`, `~`, the dereference and the address of,
+ * the subscript, and the postfix `++` and `--`. Member access and `!` are checked by the checkers of the structs and results (5c, 5g).
+ *
+ * The result of an operator is a temporary: legacy lets `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
+ * a temporary (5a.5 decision, see the deviations log). A dereference and a subscript are places.
+ */
+// legacy: typechecker/type-checker.spice:4420-4779
+public type UnaryChecker struct {
+    FnCheckContext* ctx
+    OpChecker* ops
+    TypePrinter* printer
+    IRelationsEnv* env
+}
+
+public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* printer, IRelationsEnv* env) {
+    this.ctx = ctx;
+    this.ops = ops;
+    this.printer = printer;
+    this.env = env;
+}
+
+f<bool> UnaryChecker.isUnresolved(const TypedExpr& expr) {
+    return isUnresolvedExpr(*this.ctx.types, expr);
+}
+
+f<TypedExpr> UnaryChecker.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+f<bool> isIntegerOrBoolKind(TypeKind kind) {
+    return kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE || kind == TypeKind::CHAR ||
+        kind == TypeKind::BOOL;
+}
+
+/**
+ * @return The kind of conversion of an explicit cast. The classification serves the lowering (5i) and the code generation, which refine it
+ */
+// legacy: IR:visitCastExpr (the conversion that the code generator picks from the types)
+f<ConvKind> UnaryChecker.getCastKind(const QualType& dst, const QualType& src) {
+    TypeStore& store = *this.ctx.types;
+    const TypeKind dstKind = getKind(store, dst.id);
+    const TypeKind srcKind = getKind(store, src.id);
+    if isIntegerOrBoolKind(dstKind) && isIntegerOrBoolKind(srcKind) {
+        return dstKind == srcKind ? ConvKind::INT_SIGN : ConvKind::INT_RESIZE;
+    }
+    if dstKind == TypeKind::DOUBLE && isIntegerOrBoolKind(srcKind) {
+        return ConvKind::INT_TO_FP;
+    }
+    if isIntegerOrBoolKind(dstKind) && srcKind == TypeKind::DOUBLE {
+        return ConvKind::FP_TO_INT;
+    }
+    if dstKind == TypeKind::DOUBLE && srcKind == TypeKind::DOUBLE {
+        return ConvKind::FP_RESIZE;
+    }
+    if dstKind == TypeKind::STRING && srcKind == TypeKind::PTR {
+        return ConvKind::CHAR_PTR_TO_STRING;
+    }
+    if dstKind == TypeKind::PTR && srcKind == TypeKind::STRING {
+        return ConvKind::STRING_TO_CHAR_PTR;
+    }
+    if dstKind == TypeKind::PTR && srcKind == TypeKind::ARRAY {
+        return ConvKind::ARRAY_DECAY;
+    }
+    if dstKind == srcKind && dstKind != TypeKind::PTR {
+        return ConvKind::CONSTIFY;
+    }
+    return ConvKind::PTR_TO_PTR;
+}
+
+/**
+ * A cast `cast<T>(expr)`. The target type is resolved before the operand. A cast to the same type is a warning. The heap qualifier that changes, and the casts
+ * between pointers, strings and long need an unsafe block
+ */
+// legacy: TC:4420-4447 (visitCastExpr), OR:1272-1338 (getCastResultType)
+public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
+    IExprChecker* exprs = this.ctx.exprs;
+    TypeStore& store = *this.ctx.types;
+    const astn::CastExprNode& node = this.ctx.ast.getCastExpr(id);
+    const QualType dstType = exprs.resolveDataType(node.dataType);
+    if isUnresolvedType(store, dstType) {
+        return this.unresolved();
+    }
+    const TypedExpr src = exprs.checkExpr(node.assignExpr);
+    if this.isUnresolved(src) {
+        return src;
+    }
+    if src.valueType.id == dstType.id && src.valueType.quals.equals(dstType.quals) {
+        this.ctx.addWarning(CompilerWarningType::IDENTITY_CAST, id, String("You cast from a type to itself. Thus, this can be simplified."));
+    }
+    const CastCheck check = checkCast(store, *this.ops.table, this.env, dstType, src.valueType);
+    const QualType dstNoRef = removeReferenceWrapper(store, dstType);
+    const QualType srcNoRef = removeReferenceWrapper(store, src.valueType);
+    if check.heapMismatch {
+        this.ops.ensureUnsafeAllowedBinary(id, "(cast)", dstNoRef, srcNoRef);
+    }
+    if check.verdict == CastVerdict::NEEDS_UNSAFE {
+        this.ops.ensureUnsafeAllowedBinary(id, "(cast)", dstNoRef, srcNoRef);
+    } else if check.verdict == CastVerdict::REJECTED {
+        this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, id, getBinaryOpErrorMessage(*this.printer, "(cast)", dstNoRef, srcNoRef, ""));
+        return this.unresolved();
+    }
+    CastNode castNode;
+    castNode.expr = src.node;
+    castNode.kind = this.getCastKind(dstNoRef, srcNoRef);
+    TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addCast(castNode, check.result, this.ctx.getSpan(id)), check.result);
+    // A cast does not convert the value of a constant (legacy folds the operand unchanged)
+    outExpr.isConstant = src.isConstant;
+    outExpr.constant = src.constant;
+    outExpr.containsDouble = src.containsDouble;
+    return outExpr;
+}
+
+// The operand of `++` and `--` was written, so it is initialized from now on
+p UnaryChecker.markWritten(const TypedExpr& operand) {
+    if operand.local != noLocalId() {
+        this.ctx.getLocal(operand.local).lifecycle.update(LifecycleState::INITIALIZED);
+    }
+}
+
+/**
+ * The prefix operators `-`, `++`, `--`, `!`, `~`, `*` and `&`
+ */
+// legacy: TC:4449-4514 (visitPrefixUnaryExpr), OR:1171-1239
+public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::PrefixUnaryExprNode& node = this.ctx.ast.getPrefixUnaryExpr(id);
+    const TypedExpr operand = this.ctx.exprs.checkExpr(node.operand);
+    if this.isUnresolved(operand) {
+        return operand;
+    }
+    if isBase(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `~`, 5c: struct operands
+        this.ctx.markUnsupported();
+        return this.unresolved();
+    }
+    const Span span = this.ctx.getSpan(id);
+    OpRuleId rule;
+    switch node.op {
+        case PrefixUnaryOp::OP_DEREFERENCE: {
+            const QualType unwrapped = removeReferenceWrapper(store, operand.valueType);
+            if !isPtr(store, unwrapped) {
+                this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, id,
+                    String("Cannot apply de-referencing operator on type ") + this.printer.getName(unwrapped, true));
+                return this.unresolved();
+            }
+            const QualType contained = getContained(store, unwrapped);
+            DerefNode deref;
+            deref.ptr = operand.node;
+            TypedExpr outExpr;
+            outExpr.node = this.ctx.sir.addDeref(deref, contained, span);
+            outExpr.valueType = contained;
+            return outExpr;
+        }
+        case PrefixUnaryOp::OP_ADDRESS_OF: {
+            DerivationError derivationError = DerivationError::NONE;
+            const QualType pointer = toPtr(store, removeReferenceWrapper(store, operand.valueType), derivationError);
+            if derivationError != DerivationError::NONE {
+                this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, id, String(getDerivationErrorMessage(derivationError)));
+                return this.unresolved();
+            }
+            AddrOfNode addr;
+            addr.place = operand.node;
+            return makeTemporaryExpr(this.ctx.sir.addAddrOf(addr, pointer, span), pointer);
+        }
+        case PrefixUnaryOp::OP_PLUS_PLUS, PrefixUnaryOp::OP_MINUS_MINUS: {
+            this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
+            const bool isIncrement = node.op == PrefixUnaryOp::OP_PLUS_PLUS;
+            const QualType resultType = this.ops.checkUnary(id, isIncrement ? OpKind::PREFIX_PLUS_PLUS : OpKind::PREFIX_MINUS_MINUS, operand.valueType, rule);
+            this.markWritten(operand);
+            if isUnresolvedType(store, resultType) {
+                return this.unresolved();
+            }
+            IncDecNode incDec;
+            incDec.place = operand.node;
+            incDec.opRule = rule;
+            incDec.prefix = true;
+            TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
+            if operand.isConstant {
+                outExpr.isConstant = true;
+                outExpr.containsDouble = operand.containsDouble;
+                outExpr.constant = this.ctx.consts.add(foldUnary(isIncrement ? FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT, this.ctx.consts.get(operand.constant)));
+            }
+            return outExpr;
+        }
+        case PrefixUnaryOp::OP_MINUS, PrefixUnaryOp::OP_NOT, PrefixUnaryOp::OP_BITWISE_NOT: {
+            OpKind kind = OpKind::PREFIX_MINUS;
+            FoldUnaryOp foldKind = FoldUnaryOp::NEGATE;
+            if node.op == PrefixUnaryOp::OP_NOT {
+                kind = OpKind::PREFIX_NOT;
+                foldKind = FoldUnaryOp::NOT;
+            } else if node.op == PrefixUnaryOp::OP_BITWISE_NOT {
+                kind = OpKind::PREFIX_BITWISE_NOT;
+                foldKind = FoldUnaryOp::BITWISE_NOT;
+            }
+            const QualType resultType = this.ops.checkUnary(id, kind, operand.valueType, rule);
+            if isUnresolvedType(store, resultType) {
+                return this.unresolved();
+            }
+            PrimUnaryNode unary;
+            unary.operand = operand.node;
+            unary.opRule = rule;
+            TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addPrimUnary(unary, resultType, span), resultType);
+            if operand.isConstant {
+                outExpr.isConstant = true;
+                outExpr.containsDouble = operand.containsDouble;
+                outExpr.constant = this.ctx.consts.add(foldUnary(foldKind, this.ctx.consts.get(operand.constant)));
+            }
+            return outExpr;
+        }
+        default: { panic(Error("PrefixUnaryExpr fall-through")); } // The operator none is passed on by the dispatch
+    }
+}
+
+/**
+ * The postfix operators `[index]`, `++` and `--`. The subscript checks, in the order of legacy: the index type, the type of the operand, the unsafe block for a
+ * pointer and the compile-time bounds of an array. Each of them ends the visit
+ */
+// legacy: TC:4516-4779 (visitPostfixUnaryExpr), without the member access and the error propagation
+public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::PostfixUnaryExprNode& node = this.ctx.ast.getPostfixUnaryExpr(id);
+    const TypedExpr operand = this.ctx.exprs.checkExpr(node.operand);
+    if this.isUnresolved(operand) {
+        return operand;
+    }
+    const Span span = this.ctx.getSpan(id);
+    switch node.op {
+        case PostfixUnaryOp::OP_SUBSCRIPT: { return this.checkSubscript(id, node, operand); }
+        case PostfixUnaryOp::OP_PLUS_PLUS, PostfixUnaryOp::OP_MINUS_MINUS: {
+            if isBase(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overloads of `++` and `--`
+                this.ctx.markUnsupported();
+                return this.unresolved();
+            }
+            const bool isIncrement = node.op == PostfixUnaryOp::OP_PLUS_PLUS;
+            this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
+            OpRuleId rule;
+            const QualType resultType = this.ops.checkUnary(id, isIncrement ? OpKind::POSTFIX_PLUS_PLUS : OpKind::POSTFIX_MINUS_MINUS, operand.valueType, rule);
+            this.markWritten(operand);
+            if isUnresolvedType(store, resultType) {
+                return this.unresolved();
+            }
+            IncDecNode incDec;
+            incDec.place = operand.node;
+            incDec.opRule = rule;
+            incDec.prefix = false;
+            TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
+            // The postfix `++` and `--` of a constant give the operand unchanged
+            outExpr.isConstant = operand.isConstant;
+            outExpr.constant = operand.constant;
+            outExpr.containsDouble = operand.containsDouble;
+            return outExpr;
+        }
+        default: { // Member access: 5c, error propagation: 5g
+            this.ctx.markUnsupported();
+            return this.unresolved();
+        }
+    }
+}
+
+f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand) {
+    TypeStore& store = *this.ctx.types;
+    const TypedExpr index = this.ctx.exprs.checkExpr(node.subscriptIndexExpr);
+    if this.isUnresolved(index) {
+        return index;
+    }
+    if isBase(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `[]`
+        this.ctx.markUnsupported();
+        return this.unresolved();
+    }
+    const QualType operandType = removeReferenceWrapper(store, operand.valueType);
+    // The index is not unwrapped from its reference (legacy quirk)
+    const TypeKind indexKind = getKind(store, index.valueType.id);
+    if indexKind != TypeKind::INT && indexKind != TypeKind::LONG {
+        this.ctx.softError(SemanticErrorType::ARRAY_INDEX_NOT_INT_OR_LONG, id, String("Array index must be of type int or long"));
+        return this.unresolved();
+    }
+    const TypeKind operandKind = getKind(store, operandType.id);
+    if operandKind != TypeKind::ARRAY && operandKind != TypeKind::PTR && operandKind != TypeKind::STRING {
+        this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, id,
+            String("Can only apply subscript operator on array type, got ") + this.printer.getName(operandType, true));
+        return this.unresolved();
+    }
+    if operandKind == TypeKind::PTR && !this.ctx.doesAllowUnsafeOperations() {
+        this.ctx.softError(SemanticErrorType::UNSAFE_OPERATION_IN_SAFE_CONTEXT, id,
+            String("The subscript operator on pointers is an unsafe operation. Use unsafe blocks if you know what you are doing."));
+        return this.unresolved();
+    }
+    // The index of an array of known size is checked at compile time if it is a constant. A negative index is not checked
+    if operandKind == TypeKind::ARRAY && index.isConstant {
+        const unsigned long size = store.get(operandType.id).arraySize;
+        const int constIndex = this.ctx.consts.get(index.constant).asInt();
+        if size != ARRAY_SIZE_UNKNOWN && constIndex >= cast<int>(size) {
+            this.ctx.softError(SemanticErrorType::ARRAY_INDEX_OUT_OF_BOUNDS, id,
+                String("You are trying to access element with index ") + toString(constIndex) + " of an array with size " + toString(cast<long>(size)));
+            return this.unresolved();
+        }
+    }
+    QualType itemType = getContained(store, operandType);
+    itemType.quals.set(QUAL_HEAP, false);
+    IndexNode indexNode;
+    indexNode.base = operand.node;
+    indexNode.index = index.node;
+    indexNode.boundsCheck = operandKind == TypeKind::ARRAY;
+    TypedExpr outExpr;
+    outExpr.node = this.ctx.sir.addIndex(indexNode, itemType, this.ctx.getSpan(id));
+    outExpr.valueType = itemType;
+    return outExpr;
+}

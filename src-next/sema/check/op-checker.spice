@@ -1,0 +1,122 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/model/body-ids";
+import "@/sema/ops/op-check";
+import "@/sema/ops/ops-enums";
+import "@/sema/ops/ops-rule";
+import "@/sema/ops/ops-rules";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The checks of the operators that have side effects and the raising of the diagnostics (plan section 5.8): the part of `OpRuleManager` that 5a.3 left to the
+ * checker. The pure part, the lookup in the rule table and the result of a row, is in `sema/ops/op-check`.
+ *
+ * Every operand is unwrapped from its reference wrapper here, like legacy does before it asks for a rule. A hard error does not unwind the check: the caller
+ * gets the unresolved type and goes on (legacy `throwSemanticError`).
+ */
+// legacy: typechecker/op-rule-manager.spice:982-1270, 1470-1541
+public type OpChecker struct {
+    FnCheckContext* ctx
+    TypePrinter* printer
+    const OpRuleTable* table
+}
+
+public p OpChecker.ctor(FnCheckContext* ctx, TypePrinter* printer, const OpRuleTable* table) {
+    this.ctx = ctx;
+    this.printer = printer;
+    this.table = table;
+}
+
+public f<QualType> OpChecker.getUnresolved() {
+    return makeSimpleQualType(*this.ctx.types, TypeKind::UNRESOLVED);
+}
+
+/**
+ * A write to a const variable is a soft error. A declaration and a return statement initialize, so they may write a const. The check does not bail out
+ */
+// legacy: OR:1534-1541 (ensureNoConstAssign)
+public p OpChecker.ensureNoConstAssign(NodeId node, const QualType& lhs, bool isDecl, bool isReturn) {
+    if isDecl || isReturn {
+        return;
+    }
+    if !removeReferenceWrapper(*this.ctx.types, lhs).quals.isConst() {
+        return;
+    }
+    String message = String("Trying to assign value to an immutable variable of type ");
+    message += this.printer.getName(lhs, true);
+    this.ctx.softError(SemanticErrorType::REASSIGN_CONST_VARIABLE, node, message);
+}
+
+/**
+ * An unsafe operator outside an unsafe block is a soft error at the operator. The check does not bail out
+ */
+// legacy: OR:1513-1520 (ensureUnsafeAllowed, unary)
+public p OpChecker.ensureUnsafeAllowedUnary(NodeId node, string name, const QualType& lhs) {
+    if this.ctx.doesAllowUnsafeOperations() {
+        return;
+    }
+    this.ctx.softError(SemanticErrorType::UNSAFE_OPERATION_IN_SAFE_CONTEXT, node, getUnsafeUnaryOpMessage(*this.printer, name, lhs));
+}
+
+// legacy: OR:1522-1532 (ensureUnsafeAllowed, binary)
+public p OpChecker.ensureUnsafeAllowedBinary(NodeId node, string name, const QualType& lhs, const QualType& rhs) {
+    if this.ctx.doesAllowUnsafeOperations() {
+        return;
+    }
+    this.ctx.softError(SemanticErrorType::UNSAFE_OPERATION_IN_SAFE_CONTEXT, node, getUnsafeBinaryOpMessage(*this.printer, name, lhs, rhs));
+}
+
+/**
+ * The rule of a binary operator: the unwrapped operands are looked up in the table. A pointer row asks for an unsafe block. No row is a hard error
+ *
+ * @param node The node of the diagnostics
+ * @param op The operator
+ * @param lhsIn Type of the lhs operand, with its reference wrapper
+ * @param rhsIn Type of the rhs operand, with its reference wrapper
+ * @param customPrefix The prefix of the message of an assignment-like check, or an empty string
+ * @param rule Receives the row, `noOpRuleId()` after an error
+ * @return The result type, or the unresolved type after the hard error
+ */
+// legacy: OR:1470-1494 (validateBinaryOperation), OR:1028-1262 (the special cases before it, which the rows of ops.def cover)
+public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType& lhsIn, const QualType& rhsIn, string customPrefix, OpRuleId& rule) {
+    TypeStore& store = *this.ctx.types;
+    const QualType lhs = removeReferenceWrapper(store, lhsIn);
+    const QualType rhs = removeReferenceWrapper(store, rhsIn);
+    const OpInfo info = getOpInfo(op);
+    rule = lookupOpRule(store, *this.table, op, lhs, rhs);
+    if rule == noOpRuleId() {
+        this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getBinaryOpErrorMessage(*this.printer, info.symbol, lhs, rhs, customPrefix));
+        return this.getUnresolved();
+    }
+    if this.table.get(rule).hasFlag(OPF_UNSAFE) {
+        this.ensureUnsafeAllowedBinary(node, info.symbol, lhs, rhs);
+    }
+    return computeOpResult(store, *this.table, rule, lhs, rhs);
+}
+
+/**
+ * The rule of a unary operator
+ */
+// legacy: OR:1470-1479 (validateUnaryOperation)
+public f<QualType> OpChecker.checkUnary(NodeId node, OpKind op, const QualType& operandIn, OpRuleId& rule) {
+    TypeStore& store = *this.ctx.types;
+    const QualType operand = removeReferenceWrapper(store, operandIn);
+    const OpInfo info = getOpInfo(op);
+    rule = lookupOpRule(store, *this.table, op, operand, operand);
+    if rule == noOpRuleId() {
+        this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getUnaryOpErrorMessage(*this.printer, info.symbol, operand));
+        return this.getUnresolved();
+    }
+    if this.table.get(rule).hasFlag(OPF_UNSAFE) {
+        this.ensureUnsafeAllowedUnary(node, info.symbol, operand);
+    }
+    return computeOpResult(store, *this.table, rule, operand, operand);
+}

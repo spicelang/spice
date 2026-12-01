@@ -82,6 +82,7 @@ public type FnCheckContext struct {
     Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`
     Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
     LocalId resultLocal
+    public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
 }
 
 public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* sir, ConstPool* consts, IDiagnosticSink* sink, FileId file, IExprChecker* exprs,
@@ -95,6 +96,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.exprs = exprs;
     this.flow = ControlFlowAnalyzer(sir, consts, calls);
     this.resultLocal = noLocalId();
+    this.unsupported = false;
 }
 
 /**
@@ -237,12 +239,31 @@ public f<Span> FnCheckContext.getSpan(NodeId node) {
 }
 
 /**
+ * Note that a construct was met that is not checked yet (calls, structs, lambdas, foreach, switch). The check of the body goes on with an unresolved result, so the
+ * diagnostics of the rest of the body stay valid, and the checks that need the whole body (the missing return) are skipped. The work packages that implement
+ * the constructs remove the places that call this
+ */
+public p FnCheckContext.markUnsupported() {
+    this.unsupported = true;
+}
+
+/**
  * Report a soft error: the check goes on, the compilation fails at the next flush
  */
 // legacy: TC:501-504 (softError)
 public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, const String& message) {
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
     diagnostic.soft = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+/**
+ * Report a hard error: it is reported like a soft one, but the engine keeps only the first one. The check does not unwind: legacy goes on with an unresolved
+ * result (plan section 8.8, quirk of `throwSemanticError`)
+ */
+// legacy: TC:496-499 (throwSemanticError), error-manager.spice:66-75 (addHardError)
+public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, const String& message) {
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
     this.sink.report(this.file, diagnostic);
 }
 

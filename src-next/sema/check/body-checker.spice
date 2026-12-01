@@ -1,0 +1,198 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/check/control-flow";
+import "@/sema/check/expr-checker";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/stmt-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/ops/ops-rules";
+import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+
+/**
+ * Which callees do not return: the `noReturn` functions of the declarations
+ */
+// legacy: model/function.spice (isNoReturn)
+type SemaCallTargets struct : ICallTargets {
+    const SemaContext* sema
+}
+
+p SemaCallTargets.ctor(const SemaContext* sema) {
+    this.sema = sema;
+}
+
+public f<bool> SemaCallTargets.isNoReturn(FunctionInstanceId callee) {
+    const DeclId decl = this.sema.instances.functions.get(callee).decl;
+    return this.sema.decls.getFunction(decl).flags.isNoReturn;
+}
+
+/**
+ * The driver of the body check of one module (plan section 5.10): it checks the body of every function, procedure and main function that has instances,
+ * in the order of the declarations, into a SIR body of its own. The sequence per instance is the one of legacy `checkFctOrProcDef`: the `result` variable, the
+ * parameters, the body and, for a function, the check for a missing return.
+ *
+ * Not in 5a.5: methods (5c), generic functions and the instances that the calls create (5d), and the statements that are not checked yet.
+ */
+// legacy: typechecker/type-checker.spice:783-802 (visitMainFctDefCheck), 804-897 (visitFctDefCheck, visitProcDefCheck, checkFctOrProcDef)
+public type BodyChecker struct {
+    const AstStore* ast
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const SourceManager* sources
+    ModuleId module
+    FileId file
+    const OpRuleTable* ops
+    SirBodyTable* bodies
+    ConstPool consts
+}
+
+public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sources, ModuleId module,
+    FileId file, const OpRuleTable* ops, SirBodyTable* bodies) {
+    this.ast = ast;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.sources = sources;
+    this.module = module;
+    this.file = file;
+    this.ops = ops;
+    this.bodies = bodies;
+}
+
+/**
+ * Check the bodies of the functions of the module
+ *
+ * @param entry The entry node of the module
+ */
+public p BodyChecker.checkModule(NodeId entry) {
+    const ChildRange defs = this.ast.getEntry(entry).topLevelDefs;
+    for unsigned int i = 0u; i < defs.count; i++ {
+        const NodeId def = this.ast.getChild(defs, i);
+        const AstNodeKind kind = this.ast.getKind(def);
+        if kind != AstNodeKind::FCT_DEF && kind != AstNodeKind::PROC_DEF && kind != AstNodeKind::MAIN_FCT_DEF {
+            continue;
+        }
+        const DeclId decl = this.sema.decls.findByNode(def);
+        if !isDeclId(decl) {
+            continue;
+        }
+        const FunctionDecl& function = this.sema.decls.getFunction(decl);
+        if function.isMethod() || !function.templateParams.isEmpty() {
+            continue; // 5c: methods, 5d: generic functions
+        }
+        if kind == AstNodeKind::MAIN_FCT_DEF {
+            this.checkMain(def, decl);
+            continue;
+        }
+        const unsigned long count = this.sema.instances.getInstanceCount(decl);
+        for unsigned long position = 0ul; position < count; position++ {
+            const FunctionInstanceId instance = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, position));
+            if this.sema.analysis.functionState(instance).alreadyTypeChecked {
+                continue;
+            }
+            this.checkInstance(def, kind, decl, instance);
+            this.sema.analysis.functionState(instance).alreadyTypeChecked = true;
+        }
+    }
+}
+
+// The parameters of an instance are the first `arity` parameters of the declaration. An rvalue reference is an lvalue reference in the body
+p BodyChecker.declareParams(FnCheckContext& ctx, const FunctionDecl& function, const Vector<QualType>& paramTypes, unsigned long arity) {
+    for unsigned long i = 0ul; i < arity; i++ {
+        QualType paramType = paramTypes.get(i);
+        if !isUnresolvedType(this.sema.types, paramType) {
+            paramType = toLValueRef(this.sema.types, paramType);
+        }
+        const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, noNodeId(), true);
+        ctx.getLocal(local).lifecycle.update(LifecycleState::INITIALIZED);
+    }
+}
+
+p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
+    const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
+    const SirBodyId body = this.checkBody(def, kind, decl, instance.returnType, instance.paramTypes, instance.arity);
+    this.sema.instances.functions.get(instanceId).body = body;
+}
+
+/**
+ * The main function has no instance: it returns an int, and its parameters are the ones of its function type, behind the return type
+ */
+// legacy: TC:783-802 (visitMainFctDefCheck)
+p BodyChecker.checkMain(NodeId def, DeclId decl) {
+    // The preparation failed with an error, so the function has no type
+    if !this.sema.resolved.hasDeclType(decl) {
+        return;
+    }
+    const QualType declType = this.sema.resolved.getDeclType(decl);
+    const Vector<QualType> signature = this.sema.types.get(declType.id).paramTypes;
+    Vector<QualType> paramTypes;
+    for unsigned long i = 1ul; i < signature.getSize(); i++ {
+        paramTypes.pushBack(signature.get(i));
+    }
+    const SirBodyId body = this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, signature.get(0ul), paramTypes, paramTypes.getSize());
+}
+
+f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& returnType, const Vector<QualType>& paramTypes, unsigned long arity) {
+    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    NodeId body = noNodeId();
+    switch kind {
+        case AstNodeKind::FCT_DEF: { body = this.ast.getFctDef(def).body; }
+        case AstNodeKind::PROC_DEF: { body = this.ast.getProcDef(def).body; }
+        default: { body = this.ast.getMainFctDef(def).body; }
+    }
+    SirBody checked;
+    ConstPool* constsPtr = &this.consts;
+    SemaCallTargets targets = SemaCallTargets(this.sema);
+    ICallTargets* targetsPtr = &targets;
+    TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IRelationsEnv* envPtr = &env;
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, constsPtr, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr);
+    IExprChecker* exprsPtr = &exprs;
+    ctx.exprs = exprsPtr;
+    StmtChecker stmts = StmtChecker(&ctx);
+    ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    const bool isFunction = kind == AstNodeKind::FCT_DEF || kind == AstNodeKind::MAIN_FCT_DEF;
+    if isFunction {
+        const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
+    }
+    this.declareParams(ctx, function, paramTypes, arity);
+    checked.root = stmts.checkStmtLst(body);
+    if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
+        stmts.checkMissingReturn(checked.root, def);
+    }
+    checked.hasErrors = !isSirId(checked.root) || ctx.unsupported;
+    return this.bodies.add(checked);
+}

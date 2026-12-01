@@ -134,8 +134,11 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
         case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
         case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
-        // Foreach, switch and the anonymous block come with 5e and 5g. The body driver must not reach them before
-        default: { panic(Error("This statement is not checked yet")); }
+        // Foreach, switch and the anonymous block come with 5e and 5g: the check of the body is incomplete until then
+        default: {
+            this.ctx.markUnsupported();
+            return noSirId();
+        }
     }
 }
 
