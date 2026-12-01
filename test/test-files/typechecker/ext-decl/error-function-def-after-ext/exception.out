@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:3:1:
+Multiple declarations of a function: 'f<int> abs(int)' is declared twice
+
+3  f<int> abs(int x) {
+   ^^^^^^^^^^^^^^^^^^^

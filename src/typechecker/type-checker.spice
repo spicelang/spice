@@ -2293,6 +2293,11 @@ f<Any> TypeChecker.visitExtDeclPrepare(ASTExtDeclNode* node) {
     const Vector<GenericType> noTemplateTypes;
     const Function spiceFunc = Function(node.extFunctionName, node.entry, QualType(SuperType::TY_DYN), returnType, argList, noTemplateTypes, baseNode);
     node.extFunction = insertFunction(this.currentScope, spiceFunc, &node.extFunctionManifestations);
+    // Stop at a duplicate declaration, the compilation is aborted after this stage
+    const ErrorManager& errorManager = this.resourceManager.getErrorManager();
+    if errorManager.hasHardError {
+        return Any();
+    }
     node.extFunction.mangleFunctionName = false;
     node.extFunction.alreadyTypeChecked = true;
     node.extFunction.isVararg = argTypeLst != nil<ASTTypeLstWithEllipsisNode*> && argTypeLst.hasEllipsis;

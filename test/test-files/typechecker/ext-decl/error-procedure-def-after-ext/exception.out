@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:3:1:
+Multiple declarations of a procedure: 'p exit(int)' is declared twice
+
+3  p exit(int code) {}
+   ^^^^^^^^^^^^^^^^^^^
