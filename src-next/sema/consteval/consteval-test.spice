@@ -1,0 +1,171 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/consteval/const-fold";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+
+// Tests of the constant values and their folding. The expectations are the behavior of legacy (AST:3404-3659), also where it looks wrong:
+// the plan reproduces a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`.
+
+f<ConstValue> fold(FoldOp op, const ConstValue& lhs, const ConstValue& rhs) {
+    const FoldResult folded = foldBinary(op, lhs, rhs);
+    assert !folded.divisionByZero;
+    return folded.value;
+}
+
+#[test]
+f<bool> testNarrowValuesAreZeroExtendedWhenReadAsLong() {
+    // The conversion table of the cross-member reads: a narrow value stores zero-extended bits
+    assert makeConstInt(-1).asLong() == 4294967295l;
+    assert makeConstShort(-1s).asLong() == 65535l;
+    assert makeConstChar('\xFF').asLong() == 255l;
+    assert makeConstByte(cast<byte>(200)).asLong() == 200l;
+    assert makeConstBool(true).asLong() == 1l && makeConstBool(false).asLong() == 0l;
+    assert makeConstLong(-1l).asLong() == -1l;
+    return true;
+}
+
+#[test]
+f<bool> testReadsOfAnotherWidthTruncate() {
+    assert makeConstLong(4294967297l).asInt() == 1;
+    assert makeConstLong(65537l).asShort() == 1s;
+    assert makeConstLong(257l).asChar() == cast<char>(1);
+    assert makeConstInt(-1).asInt() == -1 && makeConstInt(-1).asShort() == -1s;
+    assert makeConstLong(256l).asBool() == false && makeConstLong(257l).asBool() == true;
+    assert makeConstInt(7).asBool() && !makeConstInt(0).asBool();
+    return true;
+}
+
+#[test]
+f<bool> testDoubleKeepsItsBitPattern() {
+    assert makeConstDouble(1.5).asDouble() == 1.5;
+    assert makeConstDouble(-2.25).asDouble() == -2.25;
+    assert makeConstDouble(0.0).asLong() == 0l;
+    // The sign bit of -0.0 is the only bit that is set
+    assert makeConstDouble(-0.0).asLong() == -9223372036854775807l - 1l;
+    assert makeConstDouble(1.0).kind == ConstKind::DOUBLE;
+    return true;
+}
+
+#[test]
+f<bool> testArithmeticAndBitwiseFoldToLongs() {
+    assert fold(FoldOp::ADD, makeConstInt(1), makeConstInt(2)).asLong() == 3l;
+    assert fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2)).asLong() == -1l;
+    assert fold(FoldOp::MUL, makeConstLong(6l), makeConstShort(7s)).asLong() == 42l;
+    assert fold(FoldOp::DIV, makeConstInt(7), makeConstInt(2)).asLong() == 3l;
+    assert fold(FoldOp::REM, makeConstInt(7), makeConstInt(2)).asLong() == 1l;
+    assert fold(FoldOp::BIT_OR, makeConstInt(3), makeConstInt(8)).asLong() == 11l;
+    assert fold(FoldOp::BIT_XOR, makeConstInt(6), makeConstInt(3)).asLong() == 5l;
+    assert fold(FoldOp::BIT_AND, makeConstInt(6), makeConstInt(3)).asLong() == 2l;
+    assert fold(FoldOp::ADD, makeConstInt(1), makeConstInt(2)).kind == ConstKind::LONG;
+    // A left-associative chain: 1 + 14 + 321 - 3
+    ConstValue acc = fold(FoldOp::ADD, makeConstInt(1), makeConstInt(14));
+    acc = fold(FoldOp::ADD, acc, makeConstInt(321));
+    acc = fold(FoldOp::SUB, acc, makeConstInt(3));
+    assert acc.asLong() == 333l;
+    return true;
+}
+
+#[test]
+f<bool> testComparisonsAndLogicalOperatorsFoldToBools() {
+    assert fold(FoldOp::EQUAL, makeConstInt(4), makeConstInt(4)).asBool();
+    assert fold(FoldOp::NOT_EQUAL, makeConstInt(90), makeConstInt(-23)).asBool();
+    assert fold(FoldOp::LESS, makeConstInt(1), makeConstInt(2)).asBool();
+    assert fold(FoldOp::GREATER_EQUAL, makeConstInt(2), makeConstInt(2)).asBool();
+    assert !fold(FoldOp::GREATER, makeConstInt(2), makeConstInt(2)).asBool();
+    assert fold(FoldOp::LESS_EQUAL, makeConstInt(2), makeConstInt(2)).asBool();
+    assert fold(FoldOp::LOGICAL_OR, makeConstBool(false), makeConstBool(true)).asBool();
+    assert !fold(FoldOp::LOGICAL_AND, makeConstBool(true), makeConstBool(false)).asBool();
+    assert fold(FoldOp::EQUAL, makeConstInt(4), makeConstInt(4)).kind == ConstKind::BOOL;
+    return true;
+}
+
+#[test]
+f<bool> testShiftsMaskTheCountToSixBits() {
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(4)).asLong() == 16l;
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstLong(-16l), makeConstInt(2)).asLong() == -4l;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(64)).asLong() == 1l;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstLong(-1l)).asLong() == -9223372036854775807l - 1l;
+    return true;
+}
+
+#[test]
+f<bool> testDivisionByZeroHasNoValue() {
+    assert foldBinary(FoldOp::DIV, makeConstInt(1), makeConstInt(0)).divisionByZero;
+    assert foldBinary(FoldOp::REM, makeConstInt(7), makeConstLong(0l)).divisionByZero;
+    // The divisor is read as a long: a double 0.0 has all bits zero, and -0.0 does not
+    assert foldBinary(FoldOp::DIV, makeConstInt(1), makeConstDouble(0.0)).divisionByZero;
+    assert !foldBinary(FoldOp::DIV, makeConstInt(1), makeConstDouble(-0.0)).divisionByZero;
+    assert !foldBinary(FoldOp::ADD, makeConstInt(1), makeConstInt(0)).divisionByZero;
+    return true;
+}
+
+#[test]
+f<bool> testMinDividedByMinusOneDoesNotTrap() {
+    const long min = -9223372036854775807l - 1l;
+    assert fold(FoldOp::DIV, makeConstLong(min), makeConstLong(-1l)).asLong() == min;
+    assert fold(FoldOp::REM, makeConstLong(min), makeConstLong(-1l)).asLong() == 0l;
+    assert fold(FoldOp::DIV, makeConstInt(7), makeConstLong(-1l)).asLong() == -7l;
+    return true;
+}
+
+#[test]
+f<bool> testUnaryOperators() {
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(5)).asLong() == -5l;
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(5)).asLong() == 6l;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstInt(5)).asLong() == 4l;
+    assert foldUnary(FoldUnaryOp::NOT, makeConstBool(false)).asBool();
+    assert foldUnary(FoldUnaryOp::BITWISE_NOT, makeConstLong(0l)).asLong() == -1l;
+    assert foldUnary(FoldUnaryOp::NOT, makeConstBool(true)).kind == ConstKind::BOOL;
+    return true;
+}
+
+#[test]
+f<bool> testLegacyQuirkNegativeNarrowValuesCompareAsUnsigned() {
+    // legacy quirk B1: the int -1 reads as 4294967295, so -1 < 0 folds to false and a folded 1 - 2 is not equal to the literal -1
+    assert !fold(FoldOp::LESS, makeConstInt(-1), makeConstInt(0)).asBool();
+    assert fold(FoldOp::GREATER, makeConstInt(-1), makeConstInt(0)).asBool();
+    const ConstValue difference = fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2));
+    assert !fold(FoldOp::EQUAL, difference, makeConstInt(-1)).asBool();
+    assert fold(FoldOp::EQUAL, difference, makeConstLong(-1l)).asBool();
+    // The shift of a negative int shifts the zero-extended bits
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstInt(-8), makeConstInt(1)).asLong() == 2147483644l;
+    return true;
+}
+
+#[test]
+f<bool> testLegacyQuirkDoublesFoldAsIntegerBits() {
+    // legacy quirk B2: identical doubles are equal, but the comparison is one of the bit patterns
+    assert fold(FoldOp::EQUAL, makeConstDouble(1.34), makeConstDouble(1.34)).asBool();
+    assert !fold(FoldOp::EQUAL, makeConstDouble(0.0), makeConstDouble(-0.0)).asBool();
+    assert !fold(FoldOp::LESS, makeConstDouble(-2.0), makeConstDouble(-1.0)).asBool();
+    assert fold(FoldOp::LESS, makeConstDouble(1.0), makeConstDouble(2.0)).asBool();
+    return true;
+}
+
+#[test]
+f<bool> testStringsAreNeverInterned() {
+    ConstPool pool;
+    const StringId first = pool.addString(String("a"));
+    const StringId second = pool.addString(String("a"));
+    assert first != second && pool.getStringCount() == 2ul;
+    assert pool.getString(first) == "a" && pool.getString(second) == "a";
+    // legacy quirk B3: equal literals compare unequal, because the fold compares the offsets
+    assert !fold(FoldOp::EQUAL, makeConstString(first), makeConstString(second)).asBool();
+    assert fold(FoldOp::EQUAL, makeConstString(first), makeConstString(first)).asBool();
+    assert makeConstString(second).asStringId() == second;
+    return true;
+}
+
+#[test]
+f<bool> testPoolStoresValuesByConstId() {
+    ConstPool pool;
+    const ConstId five = pool.add(makeConstInt(5));
+    const ConstId yes = pool.add(makeConstBool(true));
+    assert five != yes;
+    assert pool.get(five).asInt() == 5 && pool.get(five).kind == ConstKind::INT;
+    assert pool.get(yes).asBool() && pool.get(yes).kind == ConstKind::BOOL;
+    return true;
+}
