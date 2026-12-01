@@ -1,0 +1,9 @@
+f<int> abs(int x) {
+    return x;
+}
+
+ext f<int> abs(int);
+
+f<int> main() {
+    return 0;
+}

@@ -1,0 +1,7 @@
+ext p exit(int);
+
+p exit(int code) {}
+
+f<int> main() {
+    return 0;
+}

@@ -550,6 +550,8 @@ f<bool> testInterfaceDefaultMethodIsFlagged() {
 f<bool> testExtDeclTakesPartInTheDuplicateCheck() {
     assert ResolveRun("ext f<int> abs(int);\nf<int> abs(int x) {\n    return x;\n}\n").hasError("./source.spice:2:1:", "'f<int> abs(int)' is declared twice");
     assert ResolveRun("ext p exit(int);\np exit(int code) {}\n").hasError("./source.spice:2:1:", "'p exit(int)' is declared twice");
+    assert ResolveRun("f<int> abs(int x) {\n    return x;\n}\next f<int> abs(int);\n").hasError("./source.spice:4:1:", "'f<int> abs(int)' is declared twice");
+    assert ResolveRun("p exit(int code) {}\next p exit(int);\n").hasError("./source.spice:2:1:", "'p exit(int)' is declared twice");
     assert ResolveRun("ext f<int> abs(int);\nf<int> abs(long x) {\n    return 1;\n}\n").ok;
     return true;
 }
