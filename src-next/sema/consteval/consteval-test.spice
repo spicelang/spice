@@ -235,3 +235,15 @@ f<bool> testStringIdIsTheOffsetOfTheString() {
     assert makeConstString(id).kind == ConstKind::STRING && makeConstString(id).asLong() == cast<long>(id.index);
     return true;
 }
+
+#[test]
+f<bool> testArithmeticWrapsWithoutSignedOverflow() {
+    assert fold(FoldOp::ADD, makeConstLong(MAX_VALUE), makeConstLong(1l)).asLong() == MIN_VALUE;
+    assert fold(FoldOp::SUB, makeConstLong(MIN_VALUE), makeConstLong(1l)).asLong() == MAX_VALUE;
+    assert fold(FoldOp::MUL, makeConstLong(MAX_VALUE), makeConstLong(2l)).asLong() == -2l;
+    assert fold(FoldOp::MUL, makeConstLong(MIN_VALUE), makeConstLong(-1l)).asLong() == MIN_VALUE;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstLong(MIN_VALUE)).asLong() == MIN_VALUE;
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstLong(MAX_VALUE)).asLong() == MIN_VALUE;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstLong(MIN_VALUE)).asLong() == MAX_VALUE;
+    return true;
+}

@@ -66,13 +66,28 @@ public p FoldResult.ctor() {
     this.divisionByZero = false;
 }
 
+// Signed `+`, `-` and `*` of Spice lower to `add nsw`, `sub nsw` and `mul nsw` (legacy: OpRuleConversionManager.isNSW), so a signed overflow
+// is poison. The fold wraps, so it computes on `unsigned long`, whose operations have no such flag, and casts back.
+f<long> wrapAdd(long a, long b) {
+    return cast<long>(cast<unsigned long>(a) + cast<unsigned long>(b));
+}
+
+f<long> wrapSub(long a, long b) {
+    return cast<long>(cast<unsigned long>(a) - cast<unsigned long>(b));
+}
+
+f<long> wrapMul(long a, long b) {
+    return cast<long>(cast<unsigned long>(a) * cast<unsigned long>(b));
+}
+
 // The shift count is masked to six bits, like the x86 shift that the legacy compiler ran on. Legacy has no range check
 const long SHIFT_COUNT_MASK = 63l;
 
 /**
  * Fold a binary operator
  *
- * Arithmetic wraps. `MIN / -1` is MIN and `MIN % -1` is 0, where the legacy compiler would trap.
+ * Arithmetic wraps (two's complement), without relying on signed overflow, see `wrapAdd`. `MIN / -1` is MIN and `MIN % -1` is 0, where the
+ * legacy compiler would trap.
  *
  * @param op Operator
  * @param lhs Left operand (the accumulator of a chain)
@@ -98,14 +113,14 @@ public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const ConstVal
         case FoldOp::GREATER_EQUAL: { out.value = makeConstBool(a >= b); }
         case FoldOp::SHIFT_LEFT: { out.value = makeConstLong(a << (b & SHIFT_COUNT_MASK)); }
         case FoldOp::SHIFT_RIGHT: { out.value = makeConstLong(a >> (b & SHIFT_COUNT_MASK)); }
-        case FoldOp::ADD: { out.value = makeConstLong(a + b); }
-        case FoldOp::SUB: { out.value = makeConstLong(a - b); }
-        case FoldOp::MUL: { out.value = makeConstLong(a * b); }
+        case FoldOp::ADD: { out.value = makeConstLong(wrapAdd(a, b)); }
+        case FoldOp::SUB: { out.value = makeConstLong(wrapSub(a, b)); }
+        case FoldOp::MUL: { out.value = makeConstLong(wrapMul(a, b)); }
         case FoldOp::DIV: {
             if b == 0l {
                 out.divisionByZero = true;
             } else if b == -1l {
-                out.value = makeConstLong(0l - a);
+                out.value = makeConstLong(wrapSub(0l, a));
             } else {
                 out.value = makeConstLong(a / b);
             }
@@ -169,9 +184,9 @@ public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {
 public f<ConstValue> foldUnary(FoldUnaryOp op, const ConstValue& operand) {
     const long a = operand.asLong();
     switch op {
-        case FoldUnaryOp::NEGATE: { return makeConstLong(0l - a); }
-        case FoldUnaryOp::INCREMENT: { return makeConstLong(a + 1l); }
-        case FoldUnaryOp::DECREMENT: { return makeConstLong(a - 1l); }
+        case FoldUnaryOp::NEGATE: { return makeConstLong(wrapSub(0l, a)); }
+        case FoldUnaryOp::INCREMENT: { return makeConstLong(wrapAdd(a, 1l)); }
+        case FoldUnaryOp::DECREMENT: { return makeConstLong(wrapSub(a, 1l)); }
         case FoldUnaryOp::NOT: { return makeConstBool(!operand.asBool()); }
         case FoldUnaryOp::BITWISE_NOT: { return makeConstLong(~a); }
     }
