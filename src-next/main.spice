@@ -98,6 +98,7 @@ import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rows-1";
 import "@/sema/ops/ops-rows-2";
 import "@/sema/ops/ops-rows-3";
+import "@/sema/ops/ops-rows-4";
 import "@/sema/ops/ops-rule";
 import "@/sema/ops/ops-rules";
 import "@/sema/ops/ops-rules-test";

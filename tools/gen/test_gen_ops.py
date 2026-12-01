@@ -104,6 +104,10 @@ class RealDefinition(unittest.TestCase):
         self.assertEqual(rule(self.d, "MINUS", "PTR", "INT").flags, ["UNSAFE", "KEEP_LHS_ENTRY"])
         self.assertEqual(rule(self.d, "PREFIX_PLUS_PLUS", "PTR", "INVALID").flags, ["UNSAFE"])
 
+    def test_every_operator_has_a_legacy_reference(self):
+        for op in self.d.ops:
+            self.assertRegex(op.legacy, r"^OR:\d", op.name)
+
     def test_the_rows_are_split_into_files_of_the_size_budget(self):
         files = generate((REPO_ROOT / gen.DEF_PATH).read_text(encoding="utf-8"))
         rows = [path for path in files if "ops-rows-" in path]
@@ -117,7 +121,7 @@ class RealDefinition(unittest.TestCase):
 
 
 class Parser(unittest.TestCase):
-    GOOD = PRELUDE + """op PLUS "+" binary overload=op.plus sign=both lower=float:FADD,int:IADD prep=widen
+    GOOD = PRELUDE + """op PLUS "+" binary legacy=OR:1 overload=op.plus sign=both lower=float:FADD,int:IADD prep=widen
   row D: D I
   row I: D I
   special P: I -> lhs-type UNSAFE lower=IADD prep=NONE
@@ -138,7 +142,7 @@ class Parser(unittest.TestCase):
         self.assertIn("assert table.getCount() == 5ul;", files["src-next/sema/ops/ops-rules-test.spice"])
 
     def test_result_options(self):
-        d = gen.parse(PRELUDE + 'op LESS "<" binary result=bool lower=float:FADD,int:IADD prep=widen\n  row I: L>I\n  row D: D\n')
+        d = gen.parse(PRELUDE + 'op LESS "<" binary legacy=OR:1 result=bool lower=float:FADD,int:IADD prep=widen\n  row I: L>I\n  row D: D\n')
         self.assertEqual([r.result_kind for r in d.ops[0].rules], ["INT", "BOOL"])
 
     def test_rejects_errors(self):
@@ -151,8 +155,8 @@ class Parser(unittest.TestCase):
         self.assertTrue(rejects(self.GOOD.replace("lower=IADD prep=NONE", "lower=NOPE prep=NONE"), "unknown lowering"))
         self.assertTrue(rejects(self.GOOD + "  override I: L lower=FADD\n", "no row INT:LONG to override"))
         self.assertTrue(rejects(self.GOOD.replace("sign=both", "sign=wrong"), "invalid option"))
-        self.assertTrue(rejects(self.GOOD + 'op PLUS "+" binary lower=int:IADD\n  row I: I\n', "defined twice"))
-        self.assertTrue(rejects(PRELUDE + 'op X "x" binary lower=int:IADD\n', "has no rows"))
+        self.assertTrue(rejects(self.GOOD + 'op PLUS "+" binary legacy=OR:1 lower=int:IADD\n  row I: I\n', "defined twice"))
+        self.assertTrue(rejects(PRELUDE + 'op X "x" binary legacy=OR:1 lower=int:IADD\n', "has no rows"))
         self.assertTrue(rejects(PRELUDE + "  row I: I\n", "a row outside of an operator"))
         self.assertTrue(rejects("enum LoweringKind: IADD\nenum OperandPrep: NONE\n", "does not start with NONE"))
 

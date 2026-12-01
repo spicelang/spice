@@ -7,6 +7,13 @@ import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rule";
 import "@/sema/types/type-kind";
 
+/**
+ * Append the rows of the operator ASSIGN (8), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:112-119, 631-734
 public p addAssignRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::ASSIGN, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::NONE, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::ASSIGN, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::NONE, OperandPrep::NONE));
@@ -18,6 +25,12 @@ public p addAssignRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::ASSIGN, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::NONE, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of ASSIGN
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:112-119, 631-734
 public f<unsigned int> findAssignRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -73,6 +86,13 @@ public f<unsigned int> findAssignRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator PLUS_EQUAL (14), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:122-132, 928; IR:225-261
 public p addPlusEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PLUS_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FADD, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::PLUS_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::IADD, OperandPrep::NONE));
@@ -90,6 +110,12 @@ public p addPlusEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PLUS_EQUAL, TypeKind::PTR, TypeKind::LONG, ResultSel::LHS_TYPE, TypeKind::INVALID, OPF_UNSAFE | OPF_KEEP_LHS_ENTRY, LoweringKind::PTR_ADD_ASSIGN, OperandPrep::RHS_TO_I64));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of PLUS_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:122-132, 928; IR:225-261
 public f<unsigned int> findPlusEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -141,6 +167,13 @@ public f<unsigned int> findPlusEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator MINUS_EQUAL (14), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:135-145, 932; IR:263-300
 public p addMinusEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::MINUS_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FSUB, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::MINUS_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::ISUB, OperandPrep::NONE));
@@ -158,6 +191,12 @@ public p addMinusEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::MINUS_EQUAL, TypeKind::PTR, TypeKind::LONG, ResultSel::LHS_TYPE, TypeKind::INVALID, OPF_UNSAFE | OPF_KEEP_LHS_ENTRY, LoweringKind::PTR_SUB_ASSIGN, OperandPrep::RHS_TO_I64));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of MINUS_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:135-145, 932; IR:263-300
 public f<unsigned int> findMinusEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -209,6 +248,13 @@ public f<unsigned int> findMinusEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator MUL_EQUAL (10), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:148-157, 936; IR:302-331
 public p addMulEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::MUL_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FMUL, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::MUL_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::IMUL, OperandPrep::NONE));
@@ -222,6 +268,12 @@ public p addMulEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::MUL_EQUAL, TypeKind::LONG, TypeKind::LONG, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::IMUL, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of MUL_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:148-157, 936; IR:302-331
 public f<unsigned int> findMulEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -259,6 +311,13 @@ public f<unsigned int> findMulEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator DIV_EQUAL (10), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:160-169, 940; IR:333-367
 public p addDivEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::DIV_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FDIV, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::DIV_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::IDIV, OperandPrep::NONE));
@@ -272,6 +331,12 @@ public p addDivEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::DIV_EQUAL, TypeKind::LONG, TypeKind::LONG, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::IDIV, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of DIV_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:160-169, 940; IR:333-367
 public f<unsigned int> findDivEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -309,6 +374,13 @@ public f<unsigned int> findDivEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator REM_EQUAL (11), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:172-182, 957; IR:369-406
 public p addRemEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::REM_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FREM, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::REM_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::IREM, OperandPrep::NONE));
@@ -323,6 +395,12 @@ public p addRemEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::REM_EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BYTE, 0u, LoweringKind::IREM, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of REM_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:172-182, 957; IR:369-406
 public f<unsigned int> findRemEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -366,6 +444,13 @@ public f<unsigned int> findRemEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator SHL_EQUAL (10), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:185-194, 961; IR:428-454
 public p addShlEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::SHL_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::SHL, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::SHL_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::SHL, OperandPrep::RHS_TO_LHS));
@@ -379,6 +464,12 @@ public p addShlEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::SHL_EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BYTE, 0u, LoweringKind::SHL, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of SHL_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:185-194, 961; IR:428-454
 public f<unsigned int> findShlEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -416,6 +507,13 @@ public f<unsigned int> findShlEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator SHR_EQUAL (10), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:197-206, 965; IR:428-452
 public p addShrEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::RHS_TO_LHS));
@@ -429,6 +527,12 @@ public p addShrEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::SHR_EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BYTE, 0u, LoweringKind::ASHR_OR_LSHR, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of SHR_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:197-206, 965; IR:428-452
 public f<unsigned int> findShrEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -466,6 +570,13 @@ public f<unsigned int> findShrEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator AND_EQUAL (10), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:209-218, 969; IR:428-472
 public p addAndEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::AND_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::AND, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::AND_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::AND, OperandPrep::RHS_TO_LHS));
@@ -479,6 +590,12 @@ public p addAndEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::AND_EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BYTE, 0u, LoweringKind::AND, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of AND_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:209-218, 969; IR:428-472
 public f<unsigned int> findAndEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -516,6 +633,13 @@ public f<unsigned int> findAndEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator OR_EQUAL (10), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:221-230, 973; IR:428-472
 public p addOrEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::OR_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::OR, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::OR_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::OR, OperandPrep::RHS_TO_LHS));
@@ -529,6 +653,12 @@ public p addOrEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::OR_EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BYTE, 0u, LoweringKind::OR, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of OR_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:221-230, 973; IR:428-472
 public f<unsigned int> findOrEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -566,6 +696,13 @@ public f<unsigned int> findOrEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator XOR_EQUAL (11), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:233-243, 977; IR:428-472
 public p addXorEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::XOR_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::XOR, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::XOR_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::XOR, OperandPrep::RHS_TO_LHS));
@@ -580,6 +717,12 @@ public p addXorEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::XOR_EQUAL, TypeKind::CHAR, TypeKind::CHAR, ResultSel::KIND, TypeKind::CHAR, 0u, LoweringKind::XOR, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of XOR_EQUAL
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:233-243, 977; IR:428-472
 public f<unsigned int> findXorEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -623,10 +766,23 @@ public f<unsigned int> findXorEqualRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator LOGICAL_OR (1), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:249, 991
 public p addLogicalOrRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::LOGICAL_OR, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::NONE, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of LOGICAL_OR
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:249, 991
 public f<unsigned int> findLogicalOrRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::BOOL: {
@@ -640,10 +796,23 @@ public f<unsigned int> findLogicalOrRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator LOGICAL_AND (1), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:246, 995
 public p addLogicalAndRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::LOGICAL_AND, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::NONE, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of LOGICAL_AND
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:246, 995
 public f<unsigned int> findLogicalAndRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::BOOL: {
@@ -657,6 +826,13 @@ public f<unsigned int> findLogicalAndRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator BITWISE_OR (5), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:252-256, 1015; IR:477-508
 public p addBitwiseOrRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::BITWISE_OR, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::OR, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::BITWISE_OR, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::OR, OperandPrep::NONE));
@@ -665,6 +841,12 @@ public p addBitwiseOrRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::BITWISE_OR, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::OR, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of BITWISE_OR
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:252-256, 1015; IR:477-508
 public f<unsigned int> findBitwiseOrRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -702,6 +884,13 @@ public f<unsigned int> findBitwiseOrRule(TypeKind lhs, TypeKind rhs) {
     return UINT_MAX_VALUE;
 }
 
+/**
+ * Append the rows of the operator BITWISE_XOR (5), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: OR:259-263, 1019; IR:477-508
 public p addBitwiseXorRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::BITWISE_XOR, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::XOR, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::BITWISE_XOR, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::XOR, OperandPrep::NONE));
@@ -710,6 +899,12 @@ public p addBitwiseXorRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::BITWISE_XOR, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::XOR, OperandPrep::NONE));
 }
 
+/**
+ * @param lhs Kind of the lhs operand of BITWISE_XOR
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: OR:259-263, 1019; IR:477-508
 public f<unsigned int> findBitwiseXorRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -739,309 +934,6 @@ public f<unsigned int> findBitwiseXorRule(TypeKind lhs, TypeKind rhs) {
         case TypeKind::BOOL: {
             switch rhs {
                 case TypeKind::BOOL: { return 129u; }
-                default: {}
-            }
-        }
-        default: {}
-    }
-    return UINT_MAX_VALUE;
-}
-
-public p addBitwiseAndRules(Vector<OpRule>& rules) {
-    rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::AND, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::AND, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::LONG, TypeKind::LONG, ResultSel::KIND, TypeKind::LONG, 0u, LoweringKind::AND, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BYTE, 0u, LoweringKind::AND, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::AND, OperandPrep::NONE));
-}
-
-public f<unsigned int> findBitwiseAndRule(TypeKind lhs, TypeKind rhs) {
-    switch lhs {
-        case TypeKind::INT: {
-            switch rhs {
-                case TypeKind::INT: { return 130u; }
-                default: {}
-            }
-        }
-        case TypeKind::SHORT: {
-            switch rhs {
-                case TypeKind::SHORT: { return 131u; }
-                default: {}
-            }
-        }
-        case TypeKind::LONG: {
-            switch rhs {
-                case TypeKind::LONG: { return 132u; }
-                default: {}
-            }
-        }
-        case TypeKind::BYTE: {
-            switch rhs {
-                case TypeKind::BYTE: { return 133u; }
-                default: {}
-            }
-        }
-        case TypeKind::BOOL: {
-            switch rhs {
-                case TypeKind::BOOL: { return 134u; }
-                default: {}
-            }
-        }
-        default: {}
-    }
-    return UINT_MAX_VALUE;
-}
-
-public p addEqualRules(Vector<OpRule>& rules) {
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::RHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::DOUBLE, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::RHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::DOUBLE, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::RHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::INT, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::LHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::INT, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::INT, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::SHORT, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::LHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::SHORT, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::SHORT, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::SHORT, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::LONG, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::LHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::LONG, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::LONG, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::LONG, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::LONG, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::STRING, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::STRING_EQ, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::FUNCTION, TypeKind::FUNCTION, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_EQ, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PROCEDURE, TypeKind::PROCEDURE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_EQ, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, OPF_RHS_UNSIGNED, LoweringKind::PTR_INT_EQ, OperandPrep::LHS_TO_INT));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::STRING, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_EQ, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_EQ, OperandPrep::LHS_FIRST));
-}
-
-public f<unsigned int> findEqualRule(TypeKind lhs, TypeKind rhs) {
-    switch lhs {
-        case TypeKind::DOUBLE: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 135u; }
-                case TypeKind::INT: { return 136u; }
-                case TypeKind::SHORT: { return 137u; }
-                case TypeKind::LONG: { return 138u; }
-                default: {}
-            }
-        }
-        case TypeKind::INT: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 139u; }
-                case TypeKind::INT: { return 140u; }
-                case TypeKind::SHORT: { return 141u; }
-                case TypeKind::LONG: { return 142u; }
-                case TypeKind::CHAR: { return 143u; }
-                default: {}
-            }
-        }
-        case TypeKind::SHORT: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 144u; }
-                case TypeKind::INT: { return 145u; }
-                case TypeKind::SHORT: { return 146u; }
-                case TypeKind::LONG: { return 147u; }
-                case TypeKind::CHAR: { return 148u; }
-                default: {}
-            }
-        }
-        case TypeKind::LONG: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 149u; }
-                case TypeKind::INT: { return 150u; }
-                case TypeKind::SHORT: { return 151u; }
-                case TypeKind::LONG: { return 152u; }
-                case TypeKind::CHAR: { return 153u; }
-                default: {}
-            }
-        }
-        case TypeKind::BYTE: {
-            switch rhs {
-                case TypeKind::BYTE: { return 154u; }
-                default: {}
-            }
-        }
-        case TypeKind::CHAR: {
-            switch rhs {
-                case TypeKind::INT: { return 155u; }
-                case TypeKind::SHORT: { return 156u; }
-                case TypeKind::LONG: { return 157u; }
-                case TypeKind::CHAR: { return 158u; }
-                default: {}
-            }
-        }
-        case TypeKind::STRING: {
-            switch rhs {
-                case TypeKind::STRING: { return 159u; }
-                case TypeKind::PTR: { return 165u; }
-                default: {}
-            }
-        }
-        case TypeKind::BOOL: {
-            switch rhs {
-                case TypeKind::BOOL: { return 160u; }
-                default: {}
-            }
-        }
-        case TypeKind::FUNCTION: {
-            switch rhs {
-                case TypeKind::FUNCTION: { return 161u; }
-                default: {}
-            }
-        }
-        case TypeKind::PROCEDURE: {
-            switch rhs {
-                case TypeKind::PROCEDURE: { return 162u; }
-                default: {}
-            }
-        }
-        case TypeKind::PTR: {
-            switch rhs {
-                case TypeKind::PTR: { return 163u; }
-                case TypeKind::LONG: { return 164u; }
-                case TypeKind::STRING: { return 166u; }
-                default: {}
-            }
-        }
-        default: {}
-    }
-    return UINT_MAX_VALUE;
-}
-
-public p addNotEqualRules(Vector<OpRule>& rules) {
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::RHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::DOUBLE, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::RHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::DOUBLE, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::RHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::INT, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::LHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::INT, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::INT, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::INT, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::SHORT, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::LHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::SHORT, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::SHORT, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::SHORT, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::LONG, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::LHS_TO_FP));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::LONG, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::LONG, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::LONG, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::LONG, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::RHS_TO_LHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::BYTE, TypeKind::BYTE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::STRING, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::STRING_NE, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::FUNCTION, TypeKind::FUNCTION, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_NE, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PROCEDURE, TypeKind::PROCEDURE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_NE, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, OPF_RHS_UNSIGNED, LoweringKind::PTR_INT_NE, OperandPrep::LHS_TO_INT));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::STRING, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_NE, OperandPrep::LHS_FIRST));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_NE, OperandPrep::LHS_FIRST));
-}
-
-public f<unsigned int> findNotEqualRule(TypeKind lhs, TypeKind rhs) {
-    switch lhs {
-        case TypeKind::DOUBLE: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 167u; }
-                case TypeKind::INT: { return 168u; }
-                case TypeKind::SHORT: { return 169u; }
-                case TypeKind::LONG: { return 170u; }
-                default: {}
-            }
-        }
-        case TypeKind::INT: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 171u; }
-                case TypeKind::INT: { return 172u; }
-                case TypeKind::SHORT: { return 173u; }
-                case TypeKind::LONG: { return 174u; }
-                case TypeKind::CHAR: { return 175u; }
-                default: {}
-            }
-        }
-        case TypeKind::SHORT: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 176u; }
-                case TypeKind::INT: { return 177u; }
-                case TypeKind::SHORT: { return 178u; }
-                case TypeKind::LONG: { return 179u; }
-                case TypeKind::CHAR: { return 180u; }
-                default: {}
-            }
-        }
-        case TypeKind::LONG: {
-            switch rhs {
-                case TypeKind::DOUBLE: { return 181u; }
-                case TypeKind::INT: { return 182u; }
-                case TypeKind::SHORT: { return 183u; }
-                case TypeKind::LONG: { return 184u; }
-                case TypeKind::CHAR: { return 185u; }
-                default: {}
-            }
-        }
-        case TypeKind::BYTE: {
-            switch rhs {
-                case TypeKind::BYTE: { return 186u; }
-                default: {}
-            }
-        }
-        case TypeKind::CHAR: {
-            switch rhs {
-                case TypeKind::INT: { return 187u; }
-                case TypeKind::SHORT: { return 188u; }
-                case TypeKind::LONG: { return 189u; }
-                case TypeKind::CHAR: { return 190u; }
-                default: {}
-            }
-        }
-        case TypeKind::STRING: {
-            switch rhs {
-                case TypeKind::STRING: { return 191u; }
-                case TypeKind::PTR: { return 197u; }
-                default: {}
-            }
-        }
-        case TypeKind::BOOL: {
-            switch rhs {
-                case TypeKind::BOOL: { return 192u; }
-                default: {}
-            }
-        }
-        case TypeKind::FUNCTION: {
-            switch rhs {
-                case TypeKind::FUNCTION: { return 193u; }
-                default: {}
-            }
-        }
-        case TypeKind::PROCEDURE: {
-            switch rhs {
-                case TypeKind::PROCEDURE: { return 194u; }
-                default: {}
-            }
-        }
-        case TypeKind::PTR: {
-            switch rhs {
-                case TypeKind::PTR: { return 195u; }
-                case TypeKind::LONG: { return 196u; }
-                case TypeKind::STRING: { return 198u; }
                 default: {}
             }
         }

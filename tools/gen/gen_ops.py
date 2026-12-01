@@ -20,7 +20,7 @@ DEF_PATH = "src-next/sema/ops/ops.def"
 OUT_DIR = "src-next/sema/ops/"
 GENERATOR = "tools/gen/gen_ops.py"
 COPYRIGHT = "// Copyright (c) 2021-2026 ChilliBits. All rights reserved."
-ROWS_PER_FILE = 200
+ROWS_PER_FILE = 130
 
 KINDS = {"D": "DOUBLE", "I": "INT", "S": "SHORT", "L": "LONG", "B": "BYTE", "C": "CHAR", "STR": "STRING", "Z": "BOOL", "FN": "FUNCTION",
          "PR": "PROCEDURE", "P": "PTR"}
@@ -51,6 +51,7 @@ class Op:
     symbol: str
     unary: bool
     overload: str = ""
+    legacy: str = ""
     result: str = "lhs"
     preserve: bool = False
     sign: str = "lhs"
@@ -96,6 +97,8 @@ def parse_op(match: re.Match, number: int) -> Op:
     for key, value in split_options(match.group(4), number).items():
         if key == "overload":
             op.overload = value
+        elif key == "legacy":
+            op.legacy = value.replace(";", "; ").replace(",", ", ")
         elif key == "result" and value in ("lhs", "bool"):
             op.result = value
         elif key == "quals" and value in ("fresh", "preserve"):
@@ -112,6 +115,8 @@ def parse_op(match: re.Match, number: int) -> Op:
             fail(number, f"invalid option '{key}={value}'")
     if not op.lower:
         fail(number, f"operator {op.name} has no lower option")
+    if not op.legacy:
+        fail(number, f"operator {op.name} has no legacy option")
     return op
 
 
@@ -372,9 +377,14 @@ def emit_rows(d: Definition, number: int) -> str:
     first = sum(len(o.rules) for o in d.ops[:d.ops.index(group[0])])
     out = file_start(["std/data/vector", "std/type/types", "@/sema/ops/ops-enums", "@/sema/ops/ops-rule", "@/sema/types/type-kind"])
     for op in group:
-        out += [f"public p add{camel(op.name)}Rules(Vector<OpRule>& rules) {{"]
+        out += ["/**", f" * Append the rows of the operator {op.name} ({len(op.rules)}), in the order of `ops.def`. The order is the id of a row, so the table",
+                " * constructor has to call the functions in the order of the operators", " *", " * @param rules The rows of the table so far", " */",
+                f"// legacy: {op.legacy}", f"public p add{camel(op.name)}Rules(Vector<OpRule>& rules) {{"]
         out += [f"    rules.pushBack({rule_expr(r)});" for r in op.rules] + ["}", ""]
-        out += [f"public f<unsigned int> find{camel(op.name)}Rule(TypeKind lhs, TypeKind rhs) {{"] + finder_body(op, first) + ["}", ""]
+        out += ["/**", f" * @param lhs Kind of the lhs operand of {op.name}", " * @param rhs Kind of the rhs operand, INVALID for a unary operator",
+                " * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none",
+                " */", f"// legacy: {op.legacy}",
+                f"public f<unsigned int> find{camel(op.name)}Rule(TypeKind lhs, TypeKind rhs) {{"] + finder_body(op, first) + ["}", ""]
         first += len(op.rules)
     return "\n".join(out).rstrip("\n") + "\n"
 

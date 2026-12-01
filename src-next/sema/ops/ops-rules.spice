@@ -10,6 +10,7 @@ import "@/sema/types/type-kind";
 import "@/sema/ops/ops-rows-1";
 import "@/sema/ops/ops-rows-2";
 import "@/sema/ops/ops-rows-3";
+import "@/sema/ops/ops-rows-4";
 
 /**
  * The rule table: every row of `ops.def` in its order, so the index of a row is its `OpRuleId`. Build it once per compilation

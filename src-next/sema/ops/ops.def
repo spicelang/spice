@@ -5,10 +5,15 @@
 # `irgenerator/op-rule-conversion-manager.spice` (IR:225-1107). A row is keyed by the operator and the kinds of the two operands (the legacy
 # `SuperType`s, after the removal of reference wrappers). The id of a row, its index in the order of this file, is the `OpRuleId` that the SIR stores.
 #
-#   enum LoweringKind: <NAME> ...      the recipes that codegen switches over
+#   # PTR_SUB and PTR_SUB_ASSIGN differ in the order of the negation of the offset, which `OperandPrep` does not express: `ptr - n` negates the rhs
+# at its own width and then widens it to i64 (IR:848-852), `ptr -= n` widens first and then negates (IR:294-295). With an unsigned rhs the
+# offsets differ. Both use RHS_TO_I64 for the widening, and the lowering says where the negation goes.
+enum LoweringKind: <NAME> ...      the recipes that codegen switches over
 #   enum OperandPrep: <NAME> ...       how codegen prepares the operands of a row: the conversion and the order of evaluation
 #   flags <NAME> ...                   the flags of a row, bit 0 first
 #   op <NAME> "<symbol>" <binary|unary> <options>
+#     option legacy=<refs>             the legacy sources of the operator for the `// legacy:` comments: `OR` is typechecker/op-rule-manager.spice
+#                                      and `IR` irgenerator/op-rule-conversion-manager.spice, `;` separates the files and `,` the line ranges
 #     option overload=<name>           the name of the operator function of an overload (`op.plus`), none if the operator is not overloadable
 #     option result=<lhs|bool>         the result kind of a row without an explicit one: the lhs kind or bool
 #     option quals=<fresh|preserve>    the result has the default qualifiers of its kind or the ones of the lhs
@@ -41,7 +46,7 @@ enum OperandPrep: NONE LHS_FIRST RHS_TO_LHS LHS_TO_RHS RHS_TO_FP LHS_TO_FP RHS_T
 flags UNSAFE KEEP_LHS_ENTRY RHS_UNSIGNED POINTS_TO_CHAR SIGN_FROM_LHS
 
 # Assignments (L:112-119). The result keeps the qualifiers of the lhs. The assignment has its own SIR nodes
-op ASSIGN "=" binary quals=preserve sign=none lower=NONE
+op ASSIGN "=" binary legacy=OR:112-119,631-734 quals=preserve sign=none lower=NONE
   row D: D
   row I: I
   row S: S
@@ -52,7 +57,7 @@ op ASSIGN "=" binary quals=preserve sign=none lower=NONE
   row Z: Z
 
 # Compound assignments (L:122-243, IR:225-472)
-op PLUS_EQUAL "+=" binary overload=op.plusequal sign=lhs lower=float:FADD,int:IADD prep=rhs-to-lhs
+op PLUS_EQUAL "+=" binary legacy=OR:122-132,928;IR:225-261 overload=op.plusequal sign=lhs lower=float:FADD,int:IADD prep=rhs-to-lhs
   row D: D
   row I: I S L
   row S: I S L
@@ -60,7 +65,7 @@ op PLUS_EQUAL "+=" binary overload=op.plusequal sign=lhs lower=float:FADD,int:IA
   row C: I
   special P: I S L -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_ADD_ASSIGN prep=RHS_TO_I64
 
-op MINUS_EQUAL "-=" binary overload=op.minusequal sign=lhs lower=float:FSUB,int:ISUB prep=rhs-to-lhs
+op MINUS_EQUAL "-=" binary legacy=OR:135-145,932;IR:263-300 overload=op.minusequal sign=lhs lower=float:FSUB,int:ISUB prep=rhs-to-lhs
   row D: D
   row I: I S L
   row S: I S L
@@ -68,19 +73,19 @@ op MINUS_EQUAL "-=" binary overload=op.minusequal sign=lhs lower=float:FSUB,int:
   row C: I
   special P: I S L -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_SUB_ASSIGN prep=RHS_TO_I64
 
-op MUL_EQUAL "*=" binary overload=op.mulequal sign=lhs lower=float:FMUL,int:IMUL prep=rhs-to-lhs
+op MUL_EQUAL "*=" binary legacy=OR:148-157,936;IR:302-331 overload=op.mulequal sign=lhs lower=float:FMUL,int:IMUL prep=rhs-to-lhs
   row D: D
   row I: I S L
   row S: I S L
   row L: I S L
 
-op DIV_EQUAL "/=" binary overload=op.divequal sign=lhs lower=float:FDIV,int:IDIV prep=rhs-to-lhs mixed=lhs
+op DIV_EQUAL "/=" binary legacy=OR:160-169,940;IR:333-367 overload=op.divequal sign=lhs lower=float:FDIV,int:IDIV prep=rhs-to-lhs mixed=lhs
   row D: D
   row I: I S L
   row S: I S L
   row L: I S L
 
-op REM_EQUAL "%=" binary sign=lhs lower=float:FREM,int:IREM prep=rhs-to-lhs mixed=lhs
+op REM_EQUAL "%=" binary legacy=OR:172-182,957;IR:369-406 sign=lhs lower=float:FREM,int:IREM prep=rhs-to-lhs mixed=lhs
   row D: D
   row I: I S L
   row S: I S L
@@ -88,33 +93,33 @@ op REM_EQUAL "%=" binary sign=lhs lower=float:FREM,int:IREM prep=rhs-to-lhs mixe
   row B: B
 
 # `int <<= long` is a long, where the comment of legacy says int (L:187). The shifts and the other tables give the lhs type. Reproduced
-op SHL_EQUAL "<<=" binary sign=lhs lower=int:SHL prep=rhs-to-lhs
+op SHL_EQUAL "<<=" binary legacy=OR:185-194,961;IR:428-454 sign=lhs lower=int:SHL prep=rhs-to-lhs
   row I: I S L>L
   row S: I S L>L
   row L: I S L
   row B: B
 
 # `short >>= short` is a logical shift in every case, where `short >> short` and `int >>= int` follow the sign (IR:438). Reproduced
-op SHR_EQUAL ">>=" binary sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
+op SHR_EQUAL ">>=" binary legacy=OR:197-206,965;IR:428-452 sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
   row I: I S L>L
   row S: I S L>L
   row L: I S L
   row B: B
   override S: S lower=LSHR
 
-op AND_EQUAL "&=" binary sign=lhs lower=int:AND prep=rhs-to-lhs
+op AND_EQUAL "&=" binary legacy=OR:209-218,969;IR:428-472 sign=lhs lower=int:AND prep=rhs-to-lhs
   row I: I S L>L
   row S: I S L>L
   row L: I S L
   row B: B
 
-op OR_EQUAL "|=" binary sign=lhs lower=int:OR prep=rhs-to-lhs
+op OR_EQUAL "|=" binary legacy=OR:221-230,973;IR:428-472 sign=lhs lower=int:OR prep=rhs-to-lhs
   row I: I S L>L
   row S: I S L>L
   row L: I S L
   row B: B
 
-op XOR_EQUAL "^=" binary sign=lhs lower=int:XOR prep=rhs-to-lhs
+op XOR_EQUAL "^=" binary legacy=OR:233-243,977;IR:428-472 sign=lhs lower=int:XOR prep=rhs-to-lhs
   row I: I S L>L
   row S: I S L>L
   row L: I S L
@@ -122,27 +127,27 @@ op XOR_EQUAL "^=" binary sign=lhs lower=int:XOR prep=rhs-to-lhs
   row C: C
 
 # Logical and bitwise operators (L:246-270, IR:477-496)
-op LOGICAL_OR "||" binary sign=both lower=NONE
+op LOGICAL_OR "||" binary legacy=OR:249,991 sign=both lower=NONE
   row Z: Z
 
-op LOGICAL_AND "&&" binary sign=both lower=NONE
+op LOGICAL_AND "&&" binary legacy=OR:246,995 sign=both lower=NONE
   row Z: Z
 
-op BITWISE_OR "|" binary overload=op.bitwiseor sign=both lower=int:OR
+op BITWISE_OR "|" binary legacy=OR:252-256,1015;IR:477-508 overload=op.bitwiseor sign=both lower=int:OR
   row I: I
   row S: S
   row L: L
   row B: B
   row Z: Z
 
-op BITWISE_XOR "^" binary overload=op.bitwisexor sign=both lower=int:XOR
+op BITWISE_XOR "^" binary legacy=OR:259-263,1019;IR:477-508 overload=op.bitwisexor sign=both lower=int:XOR
   row I: I
   row S: S
   row L: L
   row B: B
   row Z: Z
 
-op BITWISE_AND "&" binary overload=op.bitwiseand sign=both lower=int:AND
+op BITWISE_AND "&" binary legacy=OR:266-270,1023;IR:477-508 overload=op.bitwiseand sign=both lower=int:AND
   row I: I
   row S: S
   row L: L
@@ -150,7 +155,7 @@ op BITWISE_AND "&" binary overload=op.bitwiseand sign=both lower=int:AND
   row Z: Z
 
 # Equality (L:273-332, 1028-1051, IR:513-603). A pointer equals an unsigned long, and a string equals a pointer to char
-op EQUAL "==" binary overload=op.equal result=bool sign=none lower=float:FCMP_EQ,int:ICMP_EQ,string:STRING_EQ,fn:FN_EQ prep=widen
+op EQUAL "==" binary legacy=OR:273-301,1028-1057;IR:513-603 overload=op.equal result=bool sign=none lower=float:FCMP_EQ,int:ICMP_EQ,string:STRING_EQ,fn:FN_EQ prep=widen
   row D: D I S L
   row I: D I S L C
   row S: D I S L C
@@ -166,7 +171,7 @@ op EQUAL "==" binary overload=op.equal result=bool sign=none lower=float:FCMP_EQ
   special STR: P -> bool POINTS_TO_CHAR lower=STRING_EQ prep=LHS_FIRST
   special P: STR -> bool POINTS_TO_CHAR lower=STRING_EQ prep=LHS_FIRST
 
-op NOT_EQUAL "!=" binary overload=op.notequal result=bool sign=none lower=float:FCMP_NE,int:ICMP_NE,string:STRING_NE,fn:FN_NE prep=widen
+op NOT_EQUAL "!=" binary legacy=OR:304-332,1028-1057;IR:513-603 overload=op.notequal result=bool sign=none lower=float:FCMP_NE,int:ICMP_NE,string:STRING_NE,fn:FN_NE prep=widen
   row D: D I S L
   row I: D I S L C
   row S: D I S L C
@@ -183,7 +188,7 @@ op NOT_EQUAL "!=" binary overload=op.notequal result=bool sign=none lower=float:
   special P: STR -> bool POINTS_TO_CHAR lower=STRING_NE prep=LHS_FIRST
 
 # Relational operators (L:335-416, 1062-1100, IR:651-704)
-op LESS "<" binary overload=op.less result=bool sign=none lower=float:FCMP_LT,int:ICMP_LT,ptr:PTR_CMP_LT prep=widen
+op LESS "<" binary legacy=OR:335-353,1062-1075;IR:651-704 overload=op.less result=bool sign=none lower=float:FCMP_LT,int:ICMP_LT,ptr:PTR_CMP_LT prep=widen
   row D: D I S L
   row I: D I S L
   row S: D I S L
@@ -192,7 +197,7 @@ op LESS "<" binary overload=op.less result=bool sign=none lower=float:FCMP_LT,in
   row C: C
   row P: P
 
-op GREATER ">" binary overload=op.greater result=bool sign=none lower=float:FCMP_GT,int:ICMP_GT,ptr:PTR_CMP_GT prep=widen
+op GREATER ">" binary legacy=OR:356-374,1062-1075;IR:651-704 overload=op.greater result=bool sign=none lower=float:FCMP_GT,int:ICMP_GT,ptr:PTR_CMP_GT prep=widen
   row D: D I S L
   row I: D I S L
   row S: D I S L
@@ -201,7 +206,7 @@ op GREATER ">" binary overload=op.greater result=bool sign=none lower=float:FCMP
   row C: C
   row P: P
 
-op LESS_EQUAL "<=" binary overload=op.lessequal result=bool sign=none lower=float:FCMP_LE,int:ICMP_LE,ptr:PTR_CMP_LE prep=widen
+op LESS_EQUAL "<=" binary legacy=OR:377-395,1062-1079;IR:651-704 overload=op.lessequal result=bool sign=none lower=float:FCMP_LE,int:ICMP_LE,ptr:PTR_CMP_LE prep=widen
   row D: D I S L
   row I: D I S L
   row S: D I S L
@@ -210,7 +215,7 @@ op LESS_EQUAL "<=" binary overload=op.lessequal result=bool sign=none lower=floa
   row C: C
   row P: P
 
-op GREATER_EQUAL ">=" binary overload=op.greaterequal result=bool sign=none lower=float:FCMP_GE,int:ICMP_GE,ptr:PTR_CMP_GE prep=widen
+op GREATER_EQUAL ">=" binary legacy=OR:398-416,1083-1100;IR:651-704 overload=op.greaterequal result=bool sign=none lower=float:FCMP_GE,int:ICMP_GE,ptr:PTR_CMP_GE prep=widen
   row D: D I S L
   row I: D I S L
   row S: D I S L
@@ -220,20 +225,20 @@ op GREATER_EQUAL ">=" binary overload=op.greaterequal result=bool sign=none lowe
   row P: P
 
 # Shifts (L:419-446, 1102-1108, IR:725-750). The rhs is converted to the lhs type
-op SHIFT_LEFT "<<" binary overload=op.shl sign=lhs lower=int:SHL prep=rhs-to-lhs
+op SHIFT_LEFT "<<" binary legacy=OR:419-431,1102;IR:725-758 overload=op.shl sign=lhs lower=int:SHL prep=rhs-to-lhs
   row I: I S L
   row S: I S L
   row L: I S L
   row B: I S L B
 
-op SHIFT_RIGHT ">>" binary overload=op.shr sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
+op SHIFT_RIGHT ">>" binary legacy=OR:434-446,1106;IR:725-758 overload=op.shr sign=lhs lower=int:ASHR_OR_LSHR prep=rhs-to-lhs
   row I: I S L
   row S: I S L
   row L: I S L
   row B: I S L B
 
 # Arithmetic (L:449-534, 1110-1169, IR:789-913). A double rhs makes a double. An int and a long, a short and a long give a long, and a short and an int an int
-op PLUS "+" binary overload=op.plus sign=both lower=float:FADD,int:IADD prep=widen
+op PLUS "+" binary legacy=OR:449-465,1110-1135;IR:789-876 overload=op.plus sign=both lower=float:FADD,int:IADD prep=widen
   row D: D I S L
   row I: D>D I S L>L
   row S: D>D I>I S L>L
@@ -243,7 +248,7 @@ op PLUS "+" binary overload=op.plus sign=both lower=float:FADD,int:IADD prep=wid
   special I S L: P -> rhs-type UNSAFE lower=INT_PTR_ADD prep=LHS_TO_I64
 
 # There is no `int - ptr` and no `ptr - ptr`
-op MINUS "-" binary overload=op.minus sign=both lower=float:FSUB,int:ISUB prep=widen
+op MINUS "-" binary legacy=OR:468-484,1137-1157;IR:789-876 overload=op.minus sign=both lower=float:FSUB,int:ISUB prep=widen
   row D: D I S L
   row I: D>D I S L>L
   row S: D>D I>I S L>L
@@ -251,14 +256,14 @@ op MINUS "-" binary overload=op.minus sign=both lower=float:FSUB,int:ISUB prep=w
   row B: B
   special P: I S L -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_SUB prep=RHS_TO_I64
 
-op MUL "*" binary overload=op.mul sign=both lower=float:FMUL,int:IMUL prep=widen
+op MUL "*" binary legacy=OR:487-503,1159;IR:789-876 overload=op.mul sign=both lower=float:FMUL,int:IMUL prep=widen
   row D: D I S L
   row I: D>D I S L>L
   row S: D>D I>I S L>L
   row L: D>D I S L
   row B: B
 
-op DIV "/" binary overload=op.div sign=both lower=float:FDIV,int:IDIV prep=widen
+op DIV "/" binary legacy=OR:506-522,1163;IR:789-876 overload=op.div sign=both lower=float:FDIV,int:IDIV prep=widen
   row D: D I S L
   row I: D>D I S L>L
   row S: D>D I>I S L>L
@@ -266,40 +271,40 @@ op DIV "/" binary overload=op.div sign=both lower=float:FDIV,int:IDIV prep=widen
   row B: B
 
 # No overload, and no byte (`%=` has one)
-op REM "%" binary sign=both lower=float:FREM,int:IREM prep=widen
+op REM "%" binary legacy=OR:525-534,1167;IR:878-913 sign=both lower=float:FREM,int:IREM prep=widen
   row D: D
   row I: I S L>L
   row S: I>I S L>L
   row L: I S L
 
 # Unary operators (L:537-569, IR:917-1027). The prefix `++` and `--` have no overload
-op PREFIX_MINUS "-" unary sign=lhs lower=float:FNEG,int:INEG
+op PREFIX_MINUS "-" unary legacy=OR:537-540,1171;IR:917-932 sign=lhs lower=float:FNEG,int:INEG
   row D I S L
 
-op PREFIX_PLUS_PLUS "++" unary sign=lhs lower=int:INC
+op PREFIX_PLUS_PLUS "++" unary legacy=OR:543-545,1179-1195;IR:935-975 sign=lhs lower=int:INC
   row I S L
   special P -> lhs-type UNSAFE lower=PTR_INC prep=NONE
 
-op PREFIX_MINUS_MINUS "--" unary sign=lhs lower=int:DEC
+op PREFIX_MINUS_MINUS "--" unary legacy=OR:548-550,1179-1199;IR:935-975 sign=lhs lower=int:DEC
   row I S L
   special P -> lhs-type UNSAFE lower=PTR_DEC prep=NONE
 
-op PREFIX_NOT "!" unary sign=lhs lower=int:NOT
+op PREFIX_NOT "!" unary legacy=OR:553,1203;IR:977-985 sign=lhs lower=int:NOT
   row Z
 
-op PREFIX_BITWISE_NOT "~" unary overload=op.bitwisenot sign=lhs lower=int:BIT_NOT
+op PREFIX_BITWISE_NOT "~" unary legacy=OR:556-559,1210;IR:987-1005 overload=op.bitwisenot sign=lhs lower=int:BIT_NOT
   row I S L B
 
-op POSTFIX_PLUS_PLUS "++" unary overload=op.plusplus.post sign=lhs lower=int:INC
+op POSTFIX_PLUS_PLUS "++" unary legacy=OR:562-564,1242-1264;IR:1007-1027 overload=op.plusplus.post sign=lhs lower=int:INC
   row I S L
   special P -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_INC prep=NONE
 
-op POSTFIX_MINUS_MINUS "--" unary overload=op.minusminus.post sign=lhs lower=int:DEC
+op POSTFIX_MINUS_MINUS "--" unary legacy=OR:567-569,1242-1268;IR:1007-1027 overload=op.minusminus.post sign=lhs lower=int:DEC
   row I S L
   special P -> lhs-type UNSAFE KEEP_LHS_ENTRY lower=PTR_DEC prep=NONE
 
 # The casts that are no pointer or string casts (L:572-603). The rest of `getCastResultType` is `checkCast`. The lowering is a `ConvKind` of the SIR
-op CAST "(cast)" binary quals=preserve sign=none lower=NONE
+op CAST "(cast)" binary legacy=OR:572-603,1272-1338 quals=preserve sign=none lower=NONE
   row D: D I S L
   row I: D I S L B C Z
   row S: D I S L Z
