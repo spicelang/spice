@@ -684,12 +684,14 @@ that matter for compatibility or performance. A complete file mapping is in
 - **ops.** One rule table, `ops.def`, generated into Spice (WP 5a.3). A row is keyed by `operator × lhs kind × rhs kind` (the
   `TypeKind`s after the removal of reference wrappers, `INVALID` as rhs of a unary operator) and has this shape:
   `result (a kind, or the whole type of an operand), flags, LoweringKind, OperandPrep`.
-  - The checker uses the result and the flags (`UNSAFE`, `KEEP_LHS_ENTRY`, `RHS_UNSIGNED`, `POINTS_TO_CHAR`,
-    `SIGN_FROM_LHS`). The sign policy of the operator is `applyIntegerSignedness` of legacy.
+  - The checker uses the result and the flags `UNSAFE`, `KEEP_LHS_ENTRY`, `RHS_UNSIGNED` and `POINTS_TO_CHAR`. The sign policy of
+    the operator is `applyIntegerSignedness` of legacy.
   - The SIR stores an `OpRuleId`, the index of the row in the order of `ops.def`.
   - Codegen switches over the `LoweringKind` (int add, FP add, pointer GEP, int compare, FP compare, string compare, ...). The
     signedness of a row (`nsw`, `sdiv`/`udiv`, `ashr`/`lshr`, the predicates) stays with the operand types, as in legacy.
-    `OperandPrep` says how the operands are prepared: which one is converted and which one is evaluated first.
+    `OperandPrep` says how the operands are prepared: which one is converted and which one is evaluated first (the rhs, except for
+    `LHS_FIRST`, the rows of a string and a function, and the `LHS_TO_*` conversions). The flag `SIGN_FROM_LHS` is codegen's too: `/=` and
+    `%=` with two kinds take the signedness of the lhs for both.
   - The table is a value (`OpRuleTable`), built once per compilation. It replaces `typechecker/op-rule-manager.spice` and the
     `isComb` chains of `irgenerator/op-rule-conversion-manager.spice`. The special cases that legacy checks before its table
     (pointer arithmetic, `ptr == unsigned long`, `string == char*`) are rows of their own with flags, so a key never has two rows.

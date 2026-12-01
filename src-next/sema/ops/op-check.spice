@@ -232,7 +232,8 @@ public f<CastCheck> checkCast(TypeStore& store, const OpRuleTable& table, IRelat
     const TypeKind lhsKind = getKind(store, lhs.id);
     const TypeKind rhsKind = getKind(store, rhs.id);
     const bool heapMismatch = lhs.quals.isHeap() != rhs.quals.isHeap();
-    // The identity. It covers the cast of a string to `const char*` and the casts that change only qualifiers
+    // The identity: the same type, or a cast that changes only qualifiers. The string to `const char*` special case of `matches` is dead in legacy, so a
+    // string to `char*` is the rule below
     if matchesQual(store, lhs, rhs, false, true, true) {
         return makeCastCheck(CastVerdict::OK, heapMismatch, lhs);
     }

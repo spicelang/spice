@@ -87,6 +87,13 @@ class RealDefinition(unittest.TestCase):
         self.assertEqual(rule(self.d, "EQUAL", "CHAR", "INT").prep, "LHS_TO_RHS")
         self.assertEqual(rule(self.d, "EQUAL", "INT", "CHAR").prep, "RHS_TO_LHS")
         self.assertEqual(rule(self.d, "PLUS", "PTR", "LONG").prep, "RHS_TO_I64")
+        # The call of the string comparison and the addresses of functions are resolved lhs first (IR:573-610)
+        for op in ("EQUAL", "NOT_EQUAL"):
+            self.assertEqual(rule(self.d, op, "STRING", "STRING").prep, "LHS_FIRST")
+            self.assertEqual(rule(self.d, op, "STRING", "PTR").prep, "LHS_FIRST")
+            self.assertEqual(rule(self.d, op, "PTR", "STRING").prep, "LHS_FIRST")
+            self.assertEqual(rule(self.d, op, "FUNCTION", "FUNCTION").prep, "LHS_FIRST")
+            self.assertEqual(rule(self.d, op, "PROCEDURE", "PROCEDURE").prep, "LHS_FIRST")
 
     def test_flags(self):
         self.assertEqual(rule(self.d, "DIV_EQUAL", "INT", "LONG").flags, ["SIGN_FROM_LHS"])

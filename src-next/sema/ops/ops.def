@@ -20,7 +20,8 @@
 #     option prep=<none|widen|rhs-to-lhs>
 #                                      the conversion of the operands of an int row: `widen` converts the narrower operand to the wider one, `rhs-to-lhs`
 #                                      converts the rhs to the type of the lhs (compound assignments and shifts). A double and an int meet by
-#                                      converting the int to the double (`RHS_TO_FP`, `LHS_TO_FP`)
+#                                      converting the int to the double (`RHS_TO_FP`, `LHS_TO_FP`). The rows of a string and of a function evaluate the
+#                                      lhs first without a conversion (`LHS_FIRST`, IR:573-610)
 #     option mixed=lhs                 the rows with two different kinds take the signedness of the lhs only (`/=` and `%=` of legacy, IR:364 and 393)
 #     row <LHS>: <RHS>[>RESULT] ...    rows of one lhs kind: the rhs kinds, each with an optional explicit result kind (default: the `result` option)
 #     row <LHS> ...                    the same for a unary operator
@@ -33,10 +34,10 @@
 # The kinds: D double, I int, S short, L long, B byte, C char, STR string, Z bool, FN function, PR procedure, P pointer (TypeKind names work too).
 # The flags: UNSAFE the use needs an unsafe block; KEEP_LHS_ENTRY the result is the expression of the lhs (its symbol table entry and its reference
 # wrapper), not a fresh value; RHS_UNSIGNED only an unsigned rhs matches; POINTS_TO_CHAR the pointer operand has to point to char; SIGN_FROM_LHS see `mixed`.
-# The row counts of the legacy tables are in the test of the generator.
+# The row counts of the legacy tables are in the test of the generator. The overload of `=` (`op.assign`, `performStructAssign`) is not a row: the checker looks it up.
 
 enum LoweringKind: NONE FADD FSUB FMUL FDIV FREM IADD ISUB IMUL IDIV IREM SHL ASHR_OR_LSHR LSHR AND OR XOR ICMP_EQ ICMP_NE ICMP_LT ICMP_GT ICMP_LE ICMP_GE FCMP_EQ FCMP_NE FCMP_LT FCMP_GT FCMP_LE FCMP_GE PTR_CMP_LT PTR_CMP_GT PTR_CMP_LE PTR_CMP_GE STRING_EQ STRING_NE FN_EQ FN_NE PTR_INT_EQ PTR_INT_NE PTR_ADD PTR_SUB INT_PTR_ADD PTR_ADD_ASSIGN PTR_SUB_ASSIGN FNEG INEG NOT BIT_NOT INC DEC PTR_INC PTR_DEC
-enum OperandPrep: NONE RHS_TO_LHS LHS_TO_RHS RHS_TO_FP LHS_TO_FP RHS_TO_I64 LHS_TO_I64 LHS_TO_INT
+enum OperandPrep: NONE LHS_FIRST RHS_TO_LHS LHS_TO_RHS RHS_TO_FP LHS_TO_FP RHS_TO_I64 LHS_TO_I64 LHS_TO_INT
 flags UNSAFE KEEP_LHS_ENTRY RHS_UNSIGNED POINTS_TO_CHAR SIGN_FROM_LHS
 
 # Assignments (L:112-119). The result keeps the qualifiers of the lhs. The assignment has its own SIR nodes
@@ -162,8 +163,8 @@ op EQUAL "==" binary overload=op.equal result=bool sign=none lower=float:FCMP_EQ
   row PR: PR
   row P: P
   special P: L -> bool RHS_UNSIGNED lower=PTR_INT_EQ prep=LHS_TO_INT
-  special STR: P -> bool POINTS_TO_CHAR lower=STRING_EQ prep=NONE
-  special P: STR -> bool POINTS_TO_CHAR lower=STRING_EQ prep=NONE
+  special STR: P -> bool POINTS_TO_CHAR lower=STRING_EQ prep=LHS_FIRST
+  special P: STR -> bool POINTS_TO_CHAR lower=STRING_EQ prep=LHS_FIRST
 
 op NOT_EQUAL "!=" binary overload=op.notequal result=bool sign=none lower=float:FCMP_NE,int:ICMP_NE,string:STRING_NE,fn:FN_NE prep=widen
   row D: D I S L
@@ -178,8 +179,8 @@ op NOT_EQUAL "!=" binary overload=op.notequal result=bool sign=none lower=float:
   row PR: PR
   row P: P
   special P: L -> bool RHS_UNSIGNED lower=PTR_INT_NE prep=LHS_TO_INT
-  special STR: P -> bool POINTS_TO_CHAR lower=STRING_NE prep=NONE
-  special P: STR -> bool POINTS_TO_CHAR lower=STRING_NE prep=NONE
+  special STR: P -> bool POINTS_TO_CHAR lower=STRING_NE prep=LHS_FIRST
+  special P: STR -> bool POINTS_TO_CHAR lower=STRING_NE prep=LHS_FIRST
 
 # Relational operators (L:335-416, 1062-1100, IR:651-704)
 op LESS "<" binary overload=op.less result=bool sign=none lower=float:FCMP_LT,int:ICMP_LT,ptr:PTR_CMP_LT prep=widen

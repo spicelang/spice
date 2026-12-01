@@ -817,14 +817,14 @@ public p addEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::LHS_TO_RHS));
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::CHAR, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::STRING, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::STRING_EQ, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::STRING, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::STRING_EQ, OperandPrep::LHS_FIRST));
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::FUNCTION, TypeKind::FUNCTION, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PROCEDURE, TypeKind::PROCEDURE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_EQ, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::FUNCTION, TypeKind::FUNCTION, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_EQ, OperandPrep::LHS_FIRST));
+    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PROCEDURE, TypeKind::PROCEDURE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_EQ, OperandPrep::LHS_FIRST));
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_EQ, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, OPF_RHS_UNSIGNED, LoweringKind::PTR_INT_EQ, OperandPrep::LHS_TO_INT));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::STRING, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_EQ, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_EQ, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::STRING, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_EQ, OperandPrep::LHS_FIRST));
+    rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::PTR, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_EQ, OperandPrep::LHS_FIRST));
 }
 
 public f<unsigned int> findEqualRule(TypeKind lhs, TypeKind rhs) {
@@ -946,14 +946,14 @@ public p addNotEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::SHORT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::LHS_TO_RHS));
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::CHAR, TypeKind::CHAR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::STRING, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::STRING_NE, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::STRING, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::STRING_NE, OperandPrep::LHS_FIRST));
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::BOOL, TypeKind::BOOL, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::FUNCTION, TypeKind::FUNCTION, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PROCEDURE, TypeKind::PROCEDURE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_NE, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::FUNCTION, TypeKind::FUNCTION, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_NE, OperandPrep::LHS_FIRST));
+    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PROCEDURE, TypeKind::PROCEDURE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FN_NE, OperandPrep::LHS_FIRST));
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::ICMP_NE, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::LONG, ResultSel::KIND, TypeKind::BOOL, OPF_RHS_UNSIGNED, LoweringKind::PTR_INT_NE, OperandPrep::LHS_TO_INT));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::STRING, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_NE, OperandPrep::NONE));
-    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_NE, OperandPrep::NONE));
+    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::STRING, TypeKind::PTR, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_NE, OperandPrep::LHS_FIRST));
+    rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::PTR, TypeKind::STRING, ResultSel::KIND, TypeKind::BOOL, OPF_POINTS_TO_CHAR, LoweringKind::STRING_NE, OperandPrep::LHS_FIRST));
 }
 
 public f<unsigned int> findNotEqualRule(TypeKind lhs, TypeKind rhs) {

@@ -145,6 +145,8 @@ def prep_of(op: Op, lhs: str, rhs: str, number: int) -> str:
         return "RHS_TO_FP"
     if rhs == "DOUBLE" and lhs in INT_KINDS:
         return "LHS_TO_FP"
+    if lhs in ("STRING", "FUNCTION", "PROCEDURE"):
+        return "LHS_FIRST"  # the call of the string comparison and the addresses of the functions are resolved lhs first (IR:573-610)
     if lhs in INT_KINDS and rhs in INT_KINDS and lhs != rhs:
         if op.prep == "rhs-to-lhs":
             return "RHS_TO_LHS"
@@ -307,7 +309,7 @@ def emit_enums(d: Definition) -> str:
     out += enum_block("LoweringKind", d.enums["LoweringKind"], "The recipe that codegen switches over to emit an operator (IR:225-1027)")
     out += enum_block("OperandPrep", d.enums["OperandPrep"],
                       "How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for "
-                      "LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 580, 873)")
+                      "LHS_FIRST, LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 573-610, 873)")
     out += enum_block("ResultSel", ["KIND", "LHS_TYPE", "RHS_TYPE"],
                       "What the result of a row is: a type of the default qualifiers of `resultKind`, or the whole type of an operand")
     out += enum_block("SignPolicy", ["NONE", "LHS", "BOTH"],

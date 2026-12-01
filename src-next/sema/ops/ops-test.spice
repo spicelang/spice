@@ -114,7 +114,7 @@ f<bool> testSignednessOfTheResult() {
     assert run.result(OpKind::PLUS_EQUAL, unsignedLong, run.t(TypeKind::INT)).quals.isUnsigned();
     // The unary operators look at the operand
     assert run.result(OpKind::PREFIX_MINUS, unsignedLong, unsignedLong).quals.isUnsigned();
-    // byte, char and bool are never made unsigned, a fresh type has the defaults of its kind
+    // Only int, short and long are made unsigned. A char result is a fresh type with the defaults of its kind, and char is unsigned by default
     assert run.result(OpKind::PLUS_EQUAL, run.t(TypeKind::CHAR), run.t(TypeKind::INT)).quals.isUnsigned();
     // A comparison is a plain bool, whatever the operands are
     assert isKindOf(run, run.result(OpKind::LESS, unsignedLong, unsignedLong), TypeKind::BOOL);
@@ -228,6 +228,12 @@ f<bool> testLoweringAndOperandPreparation() {
     assert run.rule(OpKind::EQUAL, run.t(TypeKind::CHAR), longType).prep == OperandPrep::LHS_TO_RHS;
     assert run.rule(OpKind::PLUS, intType, intType).prep == OperandPrep::NONE;
     assert run.rule(OpKind::PLUS, intType, intType).lowering == LoweringKind::IADD;
+    // The rows of a string and of a function evaluate the lhs first, without a conversion (IR:573-610)
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::STRING), run.t(TypeKind::STRING)).prep == OperandPrep::LHS_FIRST;
+    assert run.rule(OpKind::NOT_EQUAL, run.t(TypeKind::PROCEDURE), run.t(TypeKind::PROCEDURE)).prep == OperandPrep::LHS_FIRST;
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::FUNCTION), run.t(TypeKind::FUNCTION)).lowering == LoweringKind::FN_EQ;
+    assert run.rule(OpKind::EQUAL, run.t(TypeKind::STRING), run.ptrTo(run.t(TypeKind::CHAR))).prep == OperandPrep::LHS_FIRST;
+    assert run.rule(OpKind::NOT_EQUAL, run.ptrTo(run.t(TypeKind::CHAR)), run.t(TypeKind::STRING)).prep == OperandPrep::LHS_FIRST;
     // A double meets an integer by converting the integer
     assert run.rule(OpKind::PLUS, doubleType, intType).prep == OperandPrep::RHS_TO_FP;
     assert run.rule(OpKind::PLUS, doubleType, intType).lowering == LoweringKind::FADD;
@@ -309,6 +315,13 @@ f<bool> testCastRules() {
     assert checkCast(run.store, run.table, nil<IRelationsEnv*>, stringType, charPtr).verdict == CastVerdict::OK;
     assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, stringType).verdict == CastVerdict::NEEDS_UNSAFE;
     assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, charPtr).verdict == CastVerdict::NEEDS_UNSAFE;
+    // A string and a char array are safe, in both directions
+    DerivationError error;
+    const QualType charArray = toArr(run.store, run.t(TypeKind::CHAR), 4ul, false, error);
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, charArray, stringType).verdict == CastVerdict::OK;
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, stringType, charArray).verdict == CastVerdict::OK;
+    const QualType intArray = toArr(run.store, run.t(TypeKind::INT), 4ul, false, error);
+    assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intArray, stringType).verdict == CastVerdict::REJECTED;
     // A pointer and a long are unsafe, only a long: an int cannot be a pointer
     assert checkCast(run.store, run.table, nil<IRelationsEnv*>, run.t(TypeKind::LONG), intPtr).verdict == CastVerdict::NEEDS_UNSAFE;
     assert checkCast(run.store, run.table, nil<IRelationsEnv*>, intPtr, run.t(TypeKind::LONG)).verdict == CastVerdict::NEEDS_UNSAFE;

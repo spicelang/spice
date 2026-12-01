@@ -110,10 +110,11 @@ public type LoweringKind enum {
 }
 
 /**
- * How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 580, 873)
+ * How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for LHS_FIRST, LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 573-610, 873)
  */
 public type OperandPrep enum {
     NONE,
+    LHS_FIRST,
     RHS_TO_LHS,
     LHS_TO_RHS,
     RHS_TO_FP,
@@ -317,6 +318,7 @@ public f<string> getLoweringKindName(LoweringKind value) {
 public f<string> getOperandPrepName(OperandPrep value) {
     switch value {
         case OperandPrep::NONE: { return "NONE"; }
+        case OperandPrep::LHS_FIRST: { return "LHS_FIRST"; }
         case OperandPrep::RHS_TO_LHS: { return "RHS_TO_LHS"; }
         case OperandPrep::LHS_TO_RHS: { return "LHS_TO_RHS"; }
         case OperandPrep::RHS_TO_FP: { return "RHS_TO_FP"; }
