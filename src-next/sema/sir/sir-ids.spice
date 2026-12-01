@@ -1,0 +1,124 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/types";
+
+// Own imports
+import "@/base/id";
+import "@/sema/model/instances";
+
+/**
+ * The ids and small value types of the SIR (media/specs/compiler-reimplementation.md, section 4.4 and appendix B). Every id is a phantom
+ * typed `Id<Tag>`, so the type checker rejects a LocalId where a TempId is expected. A node refers to other nodes by SirId and to the
+ * entities of the body (locals, temporaries) by the ids of the tables of its SirBody.
+ */
+
+// The tag of the ids of the nodes of a SirStore
+public type SirNodeTag struct {}
+
+public type SirId alias Id<SirNodeTag>;
+
+public inline f<SirId> makeSirId(unsigned int index) {
+    return Id<SirNodeTag>(index);
+}
+
+/**
+ * @return Id that refers to no node, e.g. a missing optional child or the target of a node that has none
+ */
+public inline f<SirId> noSirId() {
+    return Id<SirNodeTag>(UINT_MAX_VALUE);
+}
+
+public inline f<bool> isSirId(SirId id) {
+    return id.index != UINT_MAX_VALUE;
+}
+
+// A local variable, parameter or capture slot of a body
+public type LocalTag struct {}
+
+public type LocalId alias Id<LocalTag>;
+
+public inline f<LocalId> noLocalId() {
+    return Id<LocalTag>(UINT_MAX_VALUE);
+}
+
+// A temporary of an expression, with its own destruction point
+public type TempTag struct {}
+
+public type TempId alias Id<TempTag>;
+
+public inline f<TempId> noTempId() {
+    return Id<TempTag>(UINT_MAX_VALUE);
+}
+
+// An index into the field list of a struct or union, composed fields included. `sema/members` and `sema/model` define the list
+public type FieldTag struct {}
+
+public type FieldIndex alias Id<FieldTag>;
+
+public inline f<FieldIndex> noFieldIndex() {
+    return Id<FieldTag>(UINT_MAX_VALUE);
+}
+
+// A folded constant of the constant table of the module, filled by `sema/consteval`
+public type ConstTag struct {}
+
+public type ConstId alias Id<ConstTag>;
+
+public inline f<ConstId> noConstId() {
+    return Id<ConstTag>(UINT_MAX_VALUE);
+}
+
+// An interned string literal of the module
+public type StringTag struct {}
+
+public type StringId alias Id<StringTag>;
+
+public inline f<StringId> noStringId() {
+    return Id<StringTag>(UINT_MAX_VALUE);
+}
+
+// A row of the operator rule table of `sema/ops`
+public type OpRuleTag struct {}
+
+public type OpRuleId alias Id<OpRuleTag>;
+
+public inline f<OpRuleId> noOpRuleId() {
+    return Id<OpRuleTag>(UINT_MAX_VALUE);
+}
+
+/**
+ * Range of the child array of a SirStore. The children of a list field of a node lie next to each other in that array
+ */
+public type SirRange struct {
+    public unsigned int start = 0u
+    public unsigned int count = 0u
+}
+
+public p SirRange.ctor() {
+    this.start = 0u;
+    this.count = 0u;
+}
+
+public p SirRange.ctor(unsigned int start, unsigned int count) {
+    this.start = start;
+    this.count = count;
+}
+
+/**
+ * Range of the id array of a SirStore, for the lists of entity ids (the locals of a block, the field path of an access)
+ */
+public type IdRange struct {
+    public unsigned int start = 0u
+    public unsigned int count = 0u
+}
+
+public p IdRange.ctor() {
+    this.start = 0u;
+    this.count = 0u;
+}
+
+public p IdRange.ctor(unsigned int start, unsigned int count) {
+    this.start = start;
+    this.count = count;
+}

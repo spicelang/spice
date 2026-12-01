@@ -1,0 +1,286 @@
+# Definition of the Spice IR (SIR) of the compiler re-implementation (media/specs/compiler-reimplementation.md, section 4.4 and appendix B).
+# tools/gen/gen_sir.py generates the node kinds, the node structs, the SirStore, the child traversal and the text printer from it.
+#
+#   enum <Name>: <MEMBER> ...          enum of a field. The members are used unchanged
+#   node <KIND> <group>                a node kind. The node name is the CamelCase form of the kind, e.g. FOR -> For.
+#                                      The group (place, value, op, call, temp, stmt) selects the generated file sir-nodes-<group>.spice.
+#     child <name>[?]: <KIND>[|<KIND>] a single child. '?' marks an optional child, which is the invalid SirId if it is missing
+#     list <name>: <KIND>[|<KIND>]     a list of children, stored as a range of the child array of the SirStore
+#     ids <name>: <IdType>             a list of entity ids (LocalId or FieldIndex), stored as a range of the id array of the SirStore
+#     field <name>: <type> [= <value>] a value that is not a child: a scalar, an enum, an id (SirId for a back reference that is no child)
+#
+# Every node has the header {kind, id, type, span, flags}. The children are visited in the order of their declaration. The kinds
+# after a child are documentation of what the checker creates, and the generator checks only that they exist. EXPR stands for any
+# value, place or operator kind (everything an expression can produce). The checker, and not the definition, enforces which one it builds.
+
+import "@/base/interner"
+import "@/sema/model/decl-id"
+import "@/sema/model/instances"
+import "@/sema/types/type-store"
+
+# The implicit conversions (Convert) and the explicit casts (Cast)
+enum ConvKind: INT_RESIZE INT_SIGN INT_TO_FP FP_TO_INT FP_RESIZE PTR_TO_PTR ARRAY_DECAY STRUCT_TO_INTERFACE_REF INTERFACE_UP_CONVERSION CONSTIFY STRING_TO_CHAR_PTR CHAR_PTR_TO_STRING
+enum CaptureMode: BY_VALUE BY_REFERENCE
+enum AssignKind: STORE COPY_ASSIGN MOVE_ASSIGN DTOR_THEN_COPY SELF_ASSIGN_GUARDED STEAL_TEMPORARY MEMCPY
+enum InitKind: DEFAULT ZERO DIRECT COPY MOVE CTOR
+enum ArgPassing: BY_VALUE BY_REF BY_COPY BY_MOVE
+enum TernaryMode: SELECT BRANCH
+enum ReturnMode: DIRECT SRET COPY_TO_SRET
+enum FoldedBranch: NONE THEN ELSE
+enum BuiltinKind: PRINTF SIZEOF ALIGNOF OFFSETOF TYPEID TYPENAME LEN MOVE PANIC SYSCALL ASM IS_SAME IMPLEMENTS_INTERFACE GET_BUILD_VAR IS_TRIVIALLY_CONSTRUCTIBLE IS_TRIVIALLY_COPYABLE IS_TRIVIALLY_DESTRUCTIBLE IS_HEAP NEW PLACEMENT_NEW SOURCE_FILE SOURCE_LINE SOURCE_COLUMN ERR_TRACE_BUFFER STDERR FRAME_ADDRESS VOLATILE_LOAD VOLATILE_STORE
+
+# Places
+node LOCAL_REF place
+  field local: LocalId
+
+node GLOBAL_REF place
+  field global: DeclId
+
+node CAPTURE_REF place
+  field index: unsigned int
+  field mode: CaptureMode
+
+node THIS place
+
+node FIELD_ACCESS place
+  child base: EXPR
+  ids fieldPath: FieldIndex
+
+node UNION_FIELD_ACCESS place
+  child base: EXPR
+  field fieldIndex: FieldIndex
+  field tagCheck: bool
+
+node DEREF place
+  child ptr: EXPR
+
+node ADDR_OF place
+  child place: EXPR
+
+node INDEX place
+  child base: EXPR
+  child index: EXPR
+  field boundsCheck: bool
+
+# Constants and literals
+node CONST value
+  field value: ConstId
+
+node STRING_LIT value
+  field stringId: StringId
+
+node NIL value
+
+node ARRAY_LIT value
+  list elements: EXPR
+  field actualSize: unsigned long
+
+node FIELD_INIT value
+  child expr: EXPR
+  field fieldIndex: FieldIndex
+  field ctorFn: FunctionInstanceId
+
+node STRUCT_LIT value
+  list fieldInits: FIELD_INIT
+  field structInstance: StructInstanceId
+
+# Operators and conversions
+node PRIM_BINARY op
+  child lhs: EXPR
+  child rhs: EXPR
+  field opRule: OpRuleId
+  field rhsFirst: bool
+
+node PRIM_UNARY op
+  child operand: EXPR
+  field opRule: OpRuleId
+
+node INC_DEC op
+  child place: EXPR
+  field opRule: OpRuleId
+  field prefix: bool
+
+node LOGICAL_AND op
+  child lhs: EXPR
+  child rhs: EXPR
+
+node LOGICAL_OR op
+  child lhs: EXPR
+  child rhs: EXPR
+
+node TERNARY op
+  child cond: EXPR
+  child thenExpr: EXPR
+  child elseExpr: EXPR
+  field mode: TernaryMode
+  field perSideCopies: bool
+
+node CAST op
+  child expr: EXPR
+  field kind: ConvKind
+
+node CONVERT op
+  child expr: EXPR
+  field kind: ConvKind
+
+# Assignment and initialization
+node ASSIGN op
+  child lhs: EXPR
+  child rhs: EXPR
+  field kind: AssignKind
+  field fnInstance: FunctionInstanceId
+  field dtorFn: FunctionInstanceId
+
+node DECL op
+  child init?: EXPR
+  list args: ARG
+  field local: LocalId
+  field kind: InitKind
+  field ctorFn: FunctionInstanceId
+
+# Calls
+node ARG call
+  child expr: EXPR
+  field passing: ArgPassing
+  field ctorFn: FunctionInstanceId
+
+node CALL call
+  list args: ARG
+  field callee: FunctionInstanceId
+  field sretTemp: TempId
+
+node VIRTUAL_CALL call
+  child receiver: EXPR
+  list args: ARG
+  field interfaceInstance: InterfaceInstanceId
+  field slot: unsigned int
+
+node FN_PTR_CALL call
+  child callee: EXPR
+  list args: ARG
+
+node CTOR_CALL call
+  child targetPlace: EXPR
+  list args: ARG
+  field ctorFn: FunctionInstanceId
+
+node OP_OVERLOAD_CALL call
+  list operands: EXPR
+  field fnInstance: FunctionInstanceId
+
+node BUILTIN call
+  list args: EXPR
+  field kind: BuiltinKind
+
+node INLINE_ASM call
+  list operands: EXPR
+  field asmTemplate: StringId
+  field constraints: StringId
+
+node ERR_PROPAGATE call
+  child expr: EXPR
+  field resultType: QualType
+  field traceOrigin: Span
+
+node CAPTURE_INIT call
+  field local: LocalId
+  field mode: CaptureMode
+
+node LAMBDA call
+  list captures: CAPTURE_INIT
+  field fnInstance: FunctionInstanceId
+
+# Temporaries and lifetimes
+node TEMP temp
+  child init: EXPR
+  field temp: TempId
+
+node DROP temp
+  child place: EXPR
+  field dtorFn: FunctionInstanceId
+
+node FREE temp
+  child heapPlace: EXPR
+
+node LIFETIME_START temp
+  field local: LocalId
+
+node LIFETIME_END temp
+  field local: LocalId
+
+node EXPR_SCOPE temp
+  child expr: EXPR
+  list cleanups: DROP|FREE|LIFETIME_END
+
+# Statements
+node BLOCK stmt
+  list statements: EXPR_STMT|DECL|BLOCK|IF|WHILE|DO_WHILE|FOR|FOREACH|SWITCH|BREAK|CONTINUE|FALLTHROUGH|RETURN|ASSERT|UNREACHABLE
+  list exitCleanups: DROP|FREE|LIFETIME_END
+  ids locals: LocalId
+  field isUnsafe: bool
+
+node EXPR_STMT stmt
+  child expr: EXPR
+
+node IF stmt
+  child cond: EXPR
+  child thenBody: BLOCK
+  child elseBody?: BLOCK|IF
+  field foldedBranch: FoldedBranch
+
+node WHILE stmt
+  child cond: EXPR
+  child body: BLOCK
+
+node DO_WHILE stmt
+  child body: BLOCK
+  child cond: EXPR
+
+node FOR stmt
+  child init?: DECL|EXPR_STMT
+  child cond?: EXPR
+  child step?: EXPR
+  child body: BLOCK
+  list headCleanups: DROP|FREE|LIFETIME_END
+
+node FOREACH stmt
+  child iteratorInit: DECL
+  child body: BLOCK
+  list headCleanups: DROP|FREE|LIFETIME_END
+  field isValid: FunctionInstanceId
+  field get: FunctionInstanceId
+  field getIdx: FunctionInstanceId
+  field next: FunctionInstanceId
+  field itemBinding: LocalId
+
+node CASE stmt
+  list values: EXPR
+  child body: BLOCK
+
+node SWITCH stmt
+  child expr: EXPR
+  list cases: CASE
+  child defaultBody?: BLOCK
+  field coversAllEnumItems: bool
+
+node BREAK stmt
+  list cleanups: DROP|FREE|LIFETIME_END
+  field target: SirId
+
+node CONTINUE stmt
+  list cleanups: DROP|FREE|LIFETIME_END
+  field target: SirId
+
+node FALLTHROUGH stmt
+  field target: SirId
+
+node RETURN stmt
+  child value?: EXPR
+  list cleanups: DROP|FREE|LIFETIME_END
+  field mode: ReturnMode
+
+node ASSERT stmt
+  child cond: EXPR
+  field message: StringId
+
+node UNREACHABLE stmt
