@@ -1,0 +1,59 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/id-vec";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+
+/**
+ * The constants of a compilation: the folded values that `Const` nodes refer to by `ConstId`, and the string literals that a string value refers
+ * to by `StringId`. It replaces `GlobalResourceManager.compileTimeStringValues`. Like that list, there is one pool for all modules, owned by the
+ * sema context, so a string value that crosses a module (a string const global that another module reads) stays valid. A `StringId` is 32 bits wide,
+ * where the legacy offset was an `unsigned long`.
+ *
+ * Strings are not interned: every call of `addString` gives a new id, like legacy gives every literal occurrence its own offset. The folding
+ * compares the ids, so `"a" == "a"` is false, as in legacy (plan section 8.8: the bug is reproduced first).
+ */
+// legacy: AST:571-576 (ASTConstantNode), global resource manager:61 and 192-194 (compileTimeStringValues)
+public type ConstPool struct {
+    IdVec<ConstValue> values
+    Vector<String> strings
+}
+
+/**
+ * @param value Value to store
+ * @return Id of the stored value
+ */
+public f<ConstId> ConstPool.add(const ConstValue& value) {
+    assert this.values.size() < cast<unsigned long>(UINT_MAX_VALUE);
+    const Id<ConstValue> stored = this.values.push(value);
+    return Id<ConstTag>(stored.index);
+}
+
+public const f<ConstValue&> ConstPool.get(ConstId id) {
+    return this.values.get(Id<ConstValue>(id.index));
+}
+
+/**
+ * @param text Content of the literal. It can contain NUL bytes
+ * @return Id of a new string, also if an equal one exists
+ */
+public f<StringId> ConstPool.addString(const String& text) {
+    assert this.strings.getSize() <= cast<unsigned long>(UINT_MAX_VALUE);
+    const unsigned int index = cast<unsigned int>(this.strings.getSize());
+    this.strings.pushBack(text);
+    return Id<StringTag>(index);
+}
+
+public const f<const String&> ConstPool.getString(StringId id) {
+    assert id.index < this.strings.getSize();
+    return this.strings.get(id.index);
+}
+
+public const f<unsigned long> ConstPool.getStringCount() {
+    return this.strings.getSize();
+}
