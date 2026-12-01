@@ -13,6 +13,7 @@ import "@/diag/diagnostic";
 import "@/driver/context/compile-context";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
+import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/pipeline-hooks";
 import "@/driver/progress/compile-progress";
@@ -158,6 +159,17 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     if options.dump.dumpDependencyGraph {
         // Legacy runs the visualizer at the end of the middle end. The type checker is not there, so it runs behind the front end
         if !this.dumpDependencyGraph(loader) {
+            return this.failWithStop();
+        }
+        if options.dump.abortAfterDump {
+            aborted = true;
+            return EXIT_CODE_SUCCESS;
+        }
+    }
+    if options.dump.dumpSymbolTable || options.dump.dumpTypes {
+        // Legacy dumps them in the type checker and after the code generation. Both are not there, so they run behind the front end
+        IDiagnosticSink* dumpSink = &this.context.engine;
+        if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader) {
             return this.failWithStop();
         }
         if options.dump.abortAfterDump {
