@@ -4,6 +4,7 @@
 import "std/data/vector";
 
 // Own imports
+import "@/sema/model/body-ids";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";

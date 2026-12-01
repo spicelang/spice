@@ -2193,8 +2193,19 @@ the third column.
 
 ## Appendix B: SIR node catalog
 
-Every node has a header `{SirKind kind; QualType type; Span span; flags}`. The children are SIR ids. The complete
+Every node has a header `{SirKind kind; SirId id; QualType valueType; Span span; flags}`. The children are SIR ids. The complete
 definition lives in `sema/sir/sir.def`.
+
+Differences of the implemented definition (WP 5a.1) from the list below:
+
+- The header has the node `id`, and `type` is called `valueType`, because `type` is a keyword.
+- `Const` holds a `ConstId` into the constant table that `sema/consteval` fills, and `ErrPropagate` holds the `resultType`.
+- `Arg`, `FieldInit` and `CaptureInit` are nodes of their own, and a `Case` node holds the values and the body of a switch case.
+- `Foreach` carries the protocol as the fields `isValid`, `get`, `getIdx`, `next` and `itemBinding`.
+- `Break`, `Continue` and `Fallthrough` refer to their target through a field that is no child, so the traversal has no cycle.
+- The ids of the entities of a body (`LocalId`, `TempId`, `FieldIndex`, `ConstId`, `StringId`, `OpRuleId`) live in `sema/model/body-ids`, because the
+  tiers below `sema/sir` have to name them.
+- The first member of an enum is the default of its field. The `SirVerifier` of 5i reports a required child or enum field that is unset.
 
 **Places and values**
 

@@ -4,6 +4,7 @@
 import "std/data/vector";
 import "@/sema/types/type-store";
 import "@/source/span";
+import "@/sema/model/body-ids";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-node";

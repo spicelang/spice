@@ -149,12 +149,27 @@ def file_start(imports: list[str]) -> list[str]:
     return [header(GENERATOR, DEF_PATH).rstrip("\n"), COPYRIGHT, ""] + [f"import {i};" for i in imports] + [""]
 
 
+BODY_IDS = '"@/sema/model/body-ids"'
+
+
 def own(path: str) -> str:
     return f'"@/sema/sir/{path}"'
 
 
-def node_imports(d: Definition) -> list[str]:
-    return ['"std/data/vector"', '"std/type/types"', '"@/base/id-vec"'] + d.imports + ['"@/source/span"', own("sir-ids"), own("sir-enums"), own("sir-node")]
+TYPE_IMPORTS = {"Span": '"@/source/span"', "QualType": '"@/sema/types/type-store"', "DeclId": '"@/sema/model/decl-id"',
+                "FunctionInstanceId": '"@/sema/model/instances"', "StructInstanceId": '"@/sema/model/instances"',
+                "InterfaceInstanceId": '"@/sema/model/instances"'}
+
+
+def node_imports(nodes: list[Node]) -> list[str]:
+    """The imports of a node file: only those of the types that its members use"""
+    types = {m.type for n in nodes for m in n.members if m.form == "field"}
+    imports = {TYPE_IMPORTS[t] for t in types if t in TYPE_IMPORTS}
+    if types & {"StructInstanceId", "InterfaceInstanceId"}:
+        imports.add('"std/type/types"')  # UINT_MAX_VALUE of the default of the ids
+    if types & {"LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "OpRuleId"} or any(m.form == "ids" for n in nodes for m in n.members):
+        imports.add(BODY_IDS)
+    return sorted(imports) + [own("sir-enums"), own("sir-ids"), own("sir-node")]
 
 
 def default_of(d: Definition, type_: str) -> str:
@@ -191,8 +206,9 @@ def emit_enums(d: Definition) -> str:
 
 
 def emit_nodes(d: Definition, group: str) -> str:
-    out = file_start(node_imports(d))
-    for n in (n for n in d.nodes if n.group == group):
+    group_nodes = [n for n in d.nodes if n.group == group]
+    out = file_start(node_imports(group_nodes))
+    for n in group_nodes:
         out += ["/**", f" * Node {n.kind}", " */", f"public type {n.struct} struct {{", "    public SirHeader header"]
         for m in n.members:
             kinds = m.type.replace("|", " or ") if m.form in ("child", "list") else ""
@@ -219,7 +235,7 @@ def emit_nodes(d: Definition, group: str) -> str:
 
 
 def emit_store(d: Definition) -> str:
-    out = file_start(['"std/data/vector"', '"@/base/id-vec"', own("sir-ids"), own("sir-enums"), own("sir-node")]
+    out = file_start(['"std/data/vector"', '"@/base/id-vec"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")]
                      + [own(f"sir-nodes-{g}") for g in GROUPS] + ['"@/sema/types/type-store"', '"@/source/span"'])
     out += ["/**", " * All nodes of a body or module. Every kind has an IdVec of its own, so that a node needs no more memory than its fields. The node",
             " * table maps a SirId to the kind and the index in that vector, the child array holds the lists of children and the id array the lists",
@@ -250,9 +266,10 @@ def emit_store(d: Definition) -> str:
         out += [f"// Add a {n.kind} node. The header is completed here: the id, the type and the span",
                 f"public f<SirId> SirStore.add{n.name}({n.struct} node, const QualType& valueType, const Span& span) {{",
                 "    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));",
-                f"    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::{n.kind}, cast<unsigned int>(this.{n.var}.size())));",
+                f"    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::{n.kind}, cast<unsigned int>(this.{n.var}.size())));",
                 "    node.header.id = id;", "    node.header.valueType = valueType;", "    node.header.span = span;",
-                f"    const Id<{n.struct}> nodeId = this.{n.var}.push(node);", "    return id;", "}",
+                f"    const Id<{n.struct}> _nodeId = this.{n.var}.push(node);", "    return id;", "}",
+                "// The reference points into the vector of the kind and is invalid after the next add of a node of this kind",
                 f"public const f<{n.struct}&> SirStore.get{n.name}(SirId id) {{",
                 f"    assert this.getKind(id) == SirKind::{n.kind};",
                 f"    return this.{n.var}.get(Id<{n.struct}>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));", "}", ""]
@@ -260,7 +277,7 @@ def emit_store(d: Definition) -> str:
 
 
 def emit_store_test(d: Definition) -> str:
-    out = file_start(['"std/data/vector"', '"@/sema/types/type-store"', '"@/source/span"', own("sir-ids"), own("sir-enums"), own("sir-node")]
+    out = file_start(['"std/data/vector"', '"@/sema/types/type-store"', '"@/source/span"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")]
                      + [own(f"sir-nodes-{g}") for g in GROUPS] + [own("sir-store")])
     for part, start in enumerate(range(0, len(d.nodes), 20), 1):
         out += ["#[test]", f"f<bool> testAddAndGetEverySirKind{part}() {{", "    SirStore store;"]
@@ -273,7 +290,7 @@ def emit_store_test(d: Definition) -> str:
 
 
 def emit_children(d: Definition) -> str:
-    out = file_start(['"std/data/vector"', own("sir-ids"), own("sir-enums"), own("sir-node")] + [own(f"sir-nodes-{g}") for g in GROUPS] + [own("sir-store")])
+    out = file_start(['"std/data/vector"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + [own(f"sir-nodes-{g}") for g in GROUPS] + [own("sir-store")])
     out += ["p pushChild(Vector<SirId>& out, SirId child) {", "    if isSirId(child) {", "        out.pushBack(child);", "    }", "}", "",
             "p pushChildRange(const SirStore& store, Vector<SirId>& out, const SirRange& range) {",
             "    for unsigned int i = 0u; i < range.count; i++ {", "        out.pushBack(store.getChild(range, i));", "    }", "}", ""]
@@ -290,7 +307,7 @@ def emit_children(d: Definition) -> str:
         else:
             out += [f"p collect{n.name}Children(const SirStore& store, SirId id, Vector<SirId>& out) {{}}", ""]
     out += ["/**", " * Header of a node", " *", " * @param store Store of the node", " * @param id Id of the node",
-            " * @return Pointer to the header, valid until a node is added", " */",
+            " * @return Pointer to the header, valid until a node of the same kind is added. A copy would be safer, but a function that returns a struct by value from a switch panics the stage0 compiler (Constant fall-through)", " */",
             "public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {", "    switch store.getKind(id) {"]
     out += [f"        case SirKind::{n.kind}: {{ return &store.get{n.name}(id).header; }}" for n in d.nodes]
     out += ['        default: { panic(Error("Unknown SIR node kind")); }', "    }", "}", "",
@@ -320,18 +337,19 @@ def print_member(d: Definition, m: Member) -> str:
     if m.type == "Span":
         return f"String(toString(cast<long>({ref}.start)))"
     if m.type == "QualType":
-        return f"formatSirIndex({ref}.id.index)"
+        return f"formatSirQualType({ref})"
     if m.type in ID_TYPES:
         return f"formatSirIndex({ref}.index)"
     return f"String(get{m.type}Name({ref}))"
 
 
 def emit_printer(d: Definition) -> str:
-    out = file_start(['"std/data/vector"', '"std/type/types"', '"std/type/type-conversion"', own("sir-ids"), own("sir-enums"), own("sir-node")]
+    out = file_start(['"std/data/vector"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")]
                      + [own(f"sir-nodes-{g}") for g in GROUPS] + [own("sir-store"), own("sir-children")])
     out += ["f<String> formatSirBool(bool value) {", "    if value {", '        return String("true");', "    }", '    return String("false");', "}", "",
             "// A missing id (the invalid index) is printed as a dash", "f<String> formatSirIndex(unsigned int index) {",
             "    if index == UINT_MAX_VALUE {", '        return String("-");', "    }", '    return "#" + String(toString(cast<long>(index)));', "}", "",
+            "// The type and the qualifier bits of a QualType", "f<String> formatSirQualType(const QualType& qualType) {", '    return formatSirIndex(qualType.id.index) + "/" + String(toString(cast<long>(qualType.quals.bits)));', "}", "",
             "f<String> formatSirChildren(const SirStore& store, const SirRange& range) {", '    String out = String("[");',
             "    for unsigned int i = 0u; i < range.count; i++ {", "        if i > 0u {", '            out += ", ";', "        }",
             "        out += formatSirIndex(store.getChild(range, i).index);", "    }", '    out += "]";', "    return out;", "}", "",

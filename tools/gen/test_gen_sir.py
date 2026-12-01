@@ -49,6 +49,7 @@ class GenSirTest(unittest.TestCase):
         kinds = {n.kind for n in d.nodes}
         plan = (REPO_ROOT / "media/specs/compiler-reimplementation.md").read_text(encoding="utf-8")
         catalog = plan.split("## Appendix B: SIR node catalog")[1].split("## Appendix C")[0]
+        catalog = catalog[catalog.index("**Places and values**"):]
         values = {m for _, members in d.enums for m in members}
         for name in re.findall(r"`([A-Z][A-Za-z]+)(?:\(|`)", catalog):
             kind = re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()

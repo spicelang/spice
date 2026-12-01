@@ -4,6 +4,8 @@
 import "std/data/vector";
 import "std/type/types";
 import "std/type/type-conversion";
+import "@/sema/types/type-store";
+import "@/sema/model/body-ids";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-node";
@@ -29,6 +31,11 @@ f<String> formatSirIndex(unsigned int index) {
         return String("-");
     }
     return "#" + String(toString(cast<long>(index)));
+}
+
+// The type and the qualifier bits of a QualType
+f<String> formatSirQualType(const QualType& qualType) {
+    return formatSirIndex(qualType.id.index) + "/" + String(toString(cast<long>(qualType.quals.bits)));
 }
 
 f<String> formatSirChildren(const SirStore& store, const SirRange& range) {
@@ -367,7 +374,7 @@ f<String> printErrPropagate(const SirStore& store, SirId id) {
     const ErrPropagateNode& node = store.getErrPropagate(id);
     String out = String("ErrPropagate(");
     out += "expr=" + formatSirIndex(node.expr.index);
-    out += ", resultType=" + formatSirIndex(node.resultType.id.index);
+    out += ", resultType=" + formatSirQualType(node.resultType);
     out += ", traceOrigin=" + String(toString(cast<long>(node.traceOrigin.start)));
     out += ")";
     return out;

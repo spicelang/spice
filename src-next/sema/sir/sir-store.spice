@@ -3,6 +3,7 @@
 
 import "std/data/vector";
 import "@/base/id-vec";
+import "@/sema/model/body-ids";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-node";
@@ -140,13 +141,14 @@ public const f<FieldIndex> SirStore.getFieldIndex(const IdRange& range, unsigned
 // Add a LOCAL_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLocalRef(LocalRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::LOCAL_REF, cast<unsigned int>(this.localRefNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LOCAL_REF, cast<unsigned int>(this.localRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<LocalRefNode> nodeId = this.localRefNodes.push(node);
+    const Id<LocalRefNode> _nodeId = this.localRefNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<LocalRefNode&> SirStore.getLocalRef(SirId id) {
     assert this.getKind(id) == SirKind::LOCAL_REF;
     return this.localRefNodes.get(Id<LocalRefNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -155,13 +157,14 @@ public const f<LocalRefNode&> SirStore.getLocalRef(SirId id) {
 // Add a GLOBAL_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addGlobalRef(GlobalRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::GLOBAL_REF, cast<unsigned int>(this.globalRefNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::GLOBAL_REF, cast<unsigned int>(this.globalRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<GlobalRefNode> nodeId = this.globalRefNodes.push(node);
+    const Id<GlobalRefNode> _nodeId = this.globalRefNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<GlobalRefNode&> SirStore.getGlobalRef(SirId id) {
     assert this.getKind(id) == SirKind::GLOBAL_REF;
     return this.globalRefNodes.get(Id<GlobalRefNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -170,13 +173,14 @@ public const f<GlobalRefNode&> SirStore.getGlobalRef(SirId id) {
 // Add a CAPTURE_REF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCaptureRef(CaptureRefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CAPTURE_REF, cast<unsigned int>(this.captureRefNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CAPTURE_REF, cast<unsigned int>(this.captureRefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<CaptureRefNode> nodeId = this.captureRefNodes.push(node);
+    const Id<CaptureRefNode> _nodeId = this.captureRefNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<CaptureRefNode&> SirStore.getCaptureRef(SirId id) {
     assert this.getKind(id) == SirKind::CAPTURE_REF;
     return this.captureRefNodes.get(Id<CaptureRefNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -185,13 +189,14 @@ public const f<CaptureRefNode&> SirStore.getCaptureRef(SirId id) {
 // Add a THIS node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addThis(ThisNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::THIS, cast<unsigned int>(this.thisNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::THIS, cast<unsigned int>(this.thisNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ThisNode> nodeId = this.thisNodes.push(node);
+    const Id<ThisNode> _nodeId = this.thisNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ThisNode&> SirStore.getThis(SirId id) {
     assert this.getKind(id) == SirKind::THIS;
     return this.thisNodes.get(Id<ThisNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -200,13 +205,14 @@ public const f<ThisNode&> SirStore.getThis(SirId id) {
 // Add a FIELD_ACCESS node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFieldAccess(FieldAccessNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FIELD_ACCESS, cast<unsigned int>(this.fieldAccessNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FIELD_ACCESS, cast<unsigned int>(this.fieldAccessNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<FieldAccessNode> nodeId = this.fieldAccessNodes.push(node);
+    const Id<FieldAccessNode> _nodeId = this.fieldAccessNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<FieldAccessNode&> SirStore.getFieldAccess(SirId id) {
     assert this.getKind(id) == SirKind::FIELD_ACCESS;
     return this.fieldAccessNodes.get(Id<FieldAccessNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -215,13 +221,14 @@ public const f<FieldAccessNode&> SirStore.getFieldAccess(SirId id) {
 // Add a UNION_FIELD_ACCESS node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addUnionFieldAccess(UnionFieldAccessNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::UNION_FIELD_ACCESS, cast<unsigned int>(this.unionFieldAccessNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::UNION_FIELD_ACCESS, cast<unsigned int>(this.unionFieldAccessNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<UnionFieldAccessNode> nodeId = this.unionFieldAccessNodes.push(node);
+    const Id<UnionFieldAccessNode> _nodeId = this.unionFieldAccessNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<UnionFieldAccessNode&> SirStore.getUnionFieldAccess(SirId id) {
     assert this.getKind(id) == SirKind::UNION_FIELD_ACCESS;
     return this.unionFieldAccessNodes.get(Id<UnionFieldAccessNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -230,13 +237,14 @@ public const f<UnionFieldAccessNode&> SirStore.getUnionFieldAccess(SirId id) {
 // Add a DEREF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDeref(DerefNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::DEREF, cast<unsigned int>(this.derefNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DEREF, cast<unsigned int>(this.derefNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<DerefNode> nodeId = this.derefNodes.push(node);
+    const Id<DerefNode> _nodeId = this.derefNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<DerefNode&> SirStore.getDeref(SirId id) {
     assert this.getKind(id) == SirKind::DEREF;
     return this.derefNodes.get(Id<DerefNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -245,13 +253,14 @@ public const f<DerefNode&> SirStore.getDeref(SirId id) {
 // Add a ADDR_OF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addAddrOf(AddrOfNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::ADDR_OF, cast<unsigned int>(this.addrOfNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ADDR_OF, cast<unsigned int>(this.addrOfNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<AddrOfNode> nodeId = this.addrOfNodes.push(node);
+    const Id<AddrOfNode> _nodeId = this.addrOfNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<AddrOfNode&> SirStore.getAddrOf(SirId id) {
     assert this.getKind(id) == SirKind::ADDR_OF;
     return this.addrOfNodes.get(Id<AddrOfNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -260,13 +269,14 @@ public const f<AddrOfNode&> SirStore.getAddrOf(SirId id) {
 // Add a INDEX node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addIndex(IndexNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::INDEX, cast<unsigned int>(this.indexNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::INDEX, cast<unsigned int>(this.indexNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<IndexNode> nodeId = this.indexNodes.push(node);
+    const Id<IndexNode> _nodeId = this.indexNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<IndexNode&> SirStore.getIndex(SirId id) {
     assert this.getKind(id) == SirKind::INDEX;
     return this.indexNodes.get(Id<IndexNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -275,13 +285,14 @@ public const f<IndexNode&> SirStore.getIndex(SirId id) {
 // Add a CONST node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addConst(ConstNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CONST, cast<unsigned int>(this.constNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CONST, cast<unsigned int>(this.constNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ConstNode> nodeId = this.constNodes.push(node);
+    const Id<ConstNode> _nodeId = this.constNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ConstNode&> SirStore.getConst(SirId id) {
     assert this.getKind(id) == SirKind::CONST;
     return this.constNodes.get(Id<ConstNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -290,13 +301,14 @@ public const f<ConstNode&> SirStore.getConst(SirId id) {
 // Add a STRING_LIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addStringLit(StringLitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::STRING_LIT, cast<unsigned int>(this.stringLitNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::STRING_LIT, cast<unsigned int>(this.stringLitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<StringLitNode> nodeId = this.stringLitNodes.push(node);
+    const Id<StringLitNode> _nodeId = this.stringLitNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<StringLitNode&> SirStore.getStringLit(SirId id) {
     assert this.getKind(id) == SirKind::STRING_LIT;
     return this.stringLitNodes.get(Id<StringLitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -305,13 +317,14 @@ public const f<StringLitNode&> SirStore.getStringLit(SirId id) {
 // Add a NIL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addNil(NilNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::NIL, cast<unsigned int>(this.nilNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::NIL, cast<unsigned int>(this.nilNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<NilNode> nodeId = this.nilNodes.push(node);
+    const Id<NilNode> _nodeId = this.nilNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<NilNode&> SirStore.getNil(SirId id) {
     assert this.getKind(id) == SirKind::NIL;
     return this.nilNodes.get(Id<NilNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -320,13 +333,14 @@ public const f<NilNode&> SirStore.getNil(SirId id) {
 // Add a ARRAY_LIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addArrayLit(ArrayLitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::ARRAY_LIT, cast<unsigned int>(this.arrayLitNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ARRAY_LIT, cast<unsigned int>(this.arrayLitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ArrayLitNode> nodeId = this.arrayLitNodes.push(node);
+    const Id<ArrayLitNode> _nodeId = this.arrayLitNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ArrayLitNode&> SirStore.getArrayLit(SirId id) {
     assert this.getKind(id) == SirKind::ARRAY_LIT;
     return this.arrayLitNodes.get(Id<ArrayLitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -335,13 +349,14 @@ public const f<ArrayLitNode&> SirStore.getArrayLit(SirId id) {
 // Add a FIELD_INIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFieldInit(FieldInitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FIELD_INIT, cast<unsigned int>(this.fieldInitNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FIELD_INIT, cast<unsigned int>(this.fieldInitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<FieldInitNode> nodeId = this.fieldInitNodes.push(node);
+    const Id<FieldInitNode> _nodeId = this.fieldInitNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<FieldInitNode&> SirStore.getFieldInit(SirId id) {
     assert this.getKind(id) == SirKind::FIELD_INIT;
     return this.fieldInitNodes.get(Id<FieldInitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -350,13 +365,14 @@ public const f<FieldInitNode&> SirStore.getFieldInit(SirId id) {
 // Add a STRUCT_LIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addStructLit(StructLitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::STRUCT_LIT, cast<unsigned int>(this.structLitNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::STRUCT_LIT, cast<unsigned int>(this.structLitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<StructLitNode> nodeId = this.structLitNodes.push(node);
+    const Id<StructLitNode> _nodeId = this.structLitNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<StructLitNode&> SirStore.getStructLit(SirId id) {
     assert this.getKind(id) == SirKind::STRUCT_LIT;
     return this.structLitNodes.get(Id<StructLitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -365,13 +381,14 @@ public const f<StructLitNode&> SirStore.getStructLit(SirId id) {
 // Add a PRIM_BINARY node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addPrimBinary(PrimBinaryNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::PRIM_BINARY, cast<unsigned int>(this.primBinaryNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::PRIM_BINARY, cast<unsigned int>(this.primBinaryNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<PrimBinaryNode> nodeId = this.primBinaryNodes.push(node);
+    const Id<PrimBinaryNode> _nodeId = this.primBinaryNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<PrimBinaryNode&> SirStore.getPrimBinary(SirId id) {
     assert this.getKind(id) == SirKind::PRIM_BINARY;
     return this.primBinaryNodes.get(Id<PrimBinaryNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -380,13 +397,14 @@ public const f<PrimBinaryNode&> SirStore.getPrimBinary(SirId id) {
 // Add a PRIM_UNARY node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addPrimUnary(PrimUnaryNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::PRIM_UNARY, cast<unsigned int>(this.primUnaryNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::PRIM_UNARY, cast<unsigned int>(this.primUnaryNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<PrimUnaryNode> nodeId = this.primUnaryNodes.push(node);
+    const Id<PrimUnaryNode> _nodeId = this.primUnaryNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<PrimUnaryNode&> SirStore.getPrimUnary(SirId id) {
     assert this.getKind(id) == SirKind::PRIM_UNARY;
     return this.primUnaryNodes.get(Id<PrimUnaryNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -395,13 +413,14 @@ public const f<PrimUnaryNode&> SirStore.getPrimUnary(SirId id) {
 // Add a INC_DEC node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addIncDec(IncDecNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::INC_DEC, cast<unsigned int>(this.incDecNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::INC_DEC, cast<unsigned int>(this.incDecNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<IncDecNode> nodeId = this.incDecNodes.push(node);
+    const Id<IncDecNode> _nodeId = this.incDecNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<IncDecNode&> SirStore.getIncDec(SirId id) {
     assert this.getKind(id) == SirKind::INC_DEC;
     return this.incDecNodes.get(Id<IncDecNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -410,13 +429,14 @@ public const f<IncDecNode&> SirStore.getIncDec(SirId id) {
 // Add a LOGICAL_AND node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLogicalAnd(LogicalAndNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::LOGICAL_AND, cast<unsigned int>(this.logicalAndNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LOGICAL_AND, cast<unsigned int>(this.logicalAndNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<LogicalAndNode> nodeId = this.logicalAndNodes.push(node);
+    const Id<LogicalAndNode> _nodeId = this.logicalAndNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<LogicalAndNode&> SirStore.getLogicalAnd(SirId id) {
     assert this.getKind(id) == SirKind::LOGICAL_AND;
     return this.logicalAndNodes.get(Id<LogicalAndNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -425,13 +445,14 @@ public const f<LogicalAndNode&> SirStore.getLogicalAnd(SirId id) {
 // Add a LOGICAL_OR node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLogicalOr(LogicalOrNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::LOGICAL_OR, cast<unsigned int>(this.logicalOrNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LOGICAL_OR, cast<unsigned int>(this.logicalOrNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<LogicalOrNode> nodeId = this.logicalOrNodes.push(node);
+    const Id<LogicalOrNode> _nodeId = this.logicalOrNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<LogicalOrNode&> SirStore.getLogicalOr(SirId id) {
     assert this.getKind(id) == SirKind::LOGICAL_OR;
     return this.logicalOrNodes.get(Id<LogicalOrNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -440,13 +461,14 @@ public const f<LogicalOrNode&> SirStore.getLogicalOr(SirId id) {
 // Add a TERNARY node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addTernary(TernaryNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::TERNARY, cast<unsigned int>(this.ternaryNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::TERNARY, cast<unsigned int>(this.ternaryNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<TernaryNode> nodeId = this.ternaryNodes.push(node);
+    const Id<TernaryNode> _nodeId = this.ternaryNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<TernaryNode&> SirStore.getTernary(SirId id) {
     assert this.getKind(id) == SirKind::TERNARY;
     return this.ternaryNodes.get(Id<TernaryNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -455,13 +477,14 @@ public const f<TernaryNode&> SirStore.getTernary(SirId id) {
 // Add a CAST node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCast(CastNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CAST, cast<unsigned int>(this.castNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CAST, cast<unsigned int>(this.castNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<CastNode> nodeId = this.castNodes.push(node);
+    const Id<CastNode> _nodeId = this.castNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<CastNode&> SirStore.getCast(SirId id) {
     assert this.getKind(id) == SirKind::CAST;
     return this.castNodes.get(Id<CastNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -470,13 +493,14 @@ public const f<CastNode&> SirStore.getCast(SirId id) {
 // Add a CONVERT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addConvert(ConvertNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CONVERT, cast<unsigned int>(this.convertNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CONVERT, cast<unsigned int>(this.convertNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ConvertNode> nodeId = this.convertNodes.push(node);
+    const Id<ConvertNode> _nodeId = this.convertNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ConvertNode&> SirStore.getConvert(SirId id) {
     assert this.getKind(id) == SirKind::CONVERT;
     return this.convertNodes.get(Id<ConvertNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -485,13 +509,14 @@ public const f<ConvertNode&> SirStore.getConvert(SirId id) {
 // Add a ASSIGN node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addAssign(AssignNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::ASSIGN, cast<unsigned int>(this.assignNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ASSIGN, cast<unsigned int>(this.assignNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<AssignNode> nodeId = this.assignNodes.push(node);
+    const Id<AssignNode> _nodeId = this.assignNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<AssignNode&> SirStore.getAssign(SirId id) {
     assert this.getKind(id) == SirKind::ASSIGN;
     return this.assignNodes.get(Id<AssignNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -500,13 +525,14 @@ public const f<AssignNode&> SirStore.getAssign(SirId id) {
 // Add a DECL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDecl(DeclNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::DECL, cast<unsigned int>(this.declNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DECL, cast<unsigned int>(this.declNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<DeclNode> nodeId = this.declNodes.push(node);
+    const Id<DeclNode> _nodeId = this.declNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<DeclNode&> SirStore.getDecl(SirId id) {
     assert this.getKind(id) == SirKind::DECL;
     return this.declNodes.get(Id<DeclNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -515,13 +541,14 @@ public const f<DeclNode&> SirStore.getDecl(SirId id) {
 // Add a ARG node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addArg(ArgNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::ARG, cast<unsigned int>(this.argNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ARG, cast<unsigned int>(this.argNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ArgNode> nodeId = this.argNodes.push(node);
+    const Id<ArgNode> _nodeId = this.argNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ArgNode&> SirStore.getArg(SirId id) {
     assert this.getKind(id) == SirKind::ARG;
     return this.argNodes.get(Id<ArgNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -530,13 +557,14 @@ public const f<ArgNode&> SirStore.getArg(SirId id) {
 // Add a CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCall(CallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CALL, cast<unsigned int>(this.callNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CALL, cast<unsigned int>(this.callNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<CallNode> nodeId = this.callNodes.push(node);
+    const Id<CallNode> _nodeId = this.callNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<CallNode&> SirStore.getCall(SirId id) {
     assert this.getKind(id) == SirKind::CALL;
     return this.callNodes.get(Id<CallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -545,13 +573,14 @@ public const f<CallNode&> SirStore.getCall(SirId id) {
 // Add a VIRTUAL_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addVirtualCall(VirtualCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::VIRTUAL_CALL, cast<unsigned int>(this.virtualCallNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::VIRTUAL_CALL, cast<unsigned int>(this.virtualCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<VirtualCallNode> nodeId = this.virtualCallNodes.push(node);
+    const Id<VirtualCallNode> _nodeId = this.virtualCallNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<VirtualCallNode&> SirStore.getVirtualCall(SirId id) {
     assert this.getKind(id) == SirKind::VIRTUAL_CALL;
     return this.virtualCallNodes.get(Id<VirtualCallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -560,13 +589,14 @@ public const f<VirtualCallNode&> SirStore.getVirtualCall(SirId id) {
 // Add a FN_PTR_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFnPtrCall(FnPtrCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FN_PTR_CALL, cast<unsigned int>(this.fnPtrCallNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FN_PTR_CALL, cast<unsigned int>(this.fnPtrCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<FnPtrCallNode> nodeId = this.fnPtrCallNodes.push(node);
+    const Id<FnPtrCallNode> _nodeId = this.fnPtrCallNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<FnPtrCallNode&> SirStore.getFnPtrCall(SirId id) {
     assert this.getKind(id) == SirKind::FN_PTR_CALL;
     return this.fnPtrCallNodes.get(Id<FnPtrCallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -575,13 +605,14 @@ public const f<FnPtrCallNode&> SirStore.getFnPtrCall(SirId id) {
 // Add a CTOR_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCtorCall(CtorCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CTOR_CALL, cast<unsigned int>(this.ctorCallNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CTOR_CALL, cast<unsigned int>(this.ctorCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<CtorCallNode> nodeId = this.ctorCallNodes.push(node);
+    const Id<CtorCallNode> _nodeId = this.ctorCallNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<CtorCallNode&> SirStore.getCtorCall(SirId id) {
     assert this.getKind(id) == SirKind::CTOR_CALL;
     return this.ctorCallNodes.get(Id<CtorCallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -590,13 +621,14 @@ public const f<CtorCallNode&> SirStore.getCtorCall(SirId id) {
 // Add a OP_OVERLOAD_CALL node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addOpOverloadCall(OpOverloadCallNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::OP_OVERLOAD_CALL, cast<unsigned int>(this.opOverloadCallNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::OP_OVERLOAD_CALL, cast<unsigned int>(this.opOverloadCallNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<OpOverloadCallNode> nodeId = this.opOverloadCallNodes.push(node);
+    const Id<OpOverloadCallNode> _nodeId = this.opOverloadCallNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<OpOverloadCallNode&> SirStore.getOpOverloadCall(SirId id) {
     assert this.getKind(id) == SirKind::OP_OVERLOAD_CALL;
     return this.opOverloadCallNodes.get(Id<OpOverloadCallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -605,13 +637,14 @@ public const f<OpOverloadCallNode&> SirStore.getOpOverloadCall(SirId id) {
 // Add a BUILTIN node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addBuiltin(BuiltinNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::BUILTIN, cast<unsigned int>(this.builtinNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::BUILTIN, cast<unsigned int>(this.builtinNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<BuiltinNode> nodeId = this.builtinNodes.push(node);
+    const Id<BuiltinNode> _nodeId = this.builtinNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<BuiltinNode&> SirStore.getBuiltin(SirId id) {
     assert this.getKind(id) == SirKind::BUILTIN;
     return this.builtinNodes.get(Id<BuiltinNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -620,13 +653,14 @@ public const f<BuiltinNode&> SirStore.getBuiltin(SirId id) {
 // Add a INLINE_ASM node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addInlineAsm(InlineAsmNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::INLINE_ASM, cast<unsigned int>(this.inlineAsmNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::INLINE_ASM, cast<unsigned int>(this.inlineAsmNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<InlineAsmNode> nodeId = this.inlineAsmNodes.push(node);
+    const Id<InlineAsmNode> _nodeId = this.inlineAsmNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<InlineAsmNode&> SirStore.getInlineAsm(SirId id) {
     assert this.getKind(id) == SirKind::INLINE_ASM;
     return this.inlineAsmNodes.get(Id<InlineAsmNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -635,13 +669,14 @@ public const f<InlineAsmNode&> SirStore.getInlineAsm(SirId id) {
 // Add a ERR_PROPAGATE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addErrPropagate(ErrPropagateNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::ERR_PROPAGATE, cast<unsigned int>(this.errPropagateNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ERR_PROPAGATE, cast<unsigned int>(this.errPropagateNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ErrPropagateNode> nodeId = this.errPropagateNodes.push(node);
+    const Id<ErrPropagateNode> _nodeId = this.errPropagateNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ErrPropagateNode&> SirStore.getErrPropagate(SirId id) {
     assert this.getKind(id) == SirKind::ERR_PROPAGATE;
     return this.errPropagateNodes.get(Id<ErrPropagateNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -650,13 +685,14 @@ public const f<ErrPropagateNode&> SirStore.getErrPropagate(SirId id) {
 // Add a CAPTURE_INIT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCaptureInit(CaptureInitNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CAPTURE_INIT, cast<unsigned int>(this.captureInitNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CAPTURE_INIT, cast<unsigned int>(this.captureInitNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<CaptureInitNode> nodeId = this.captureInitNodes.push(node);
+    const Id<CaptureInitNode> _nodeId = this.captureInitNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<CaptureInitNode&> SirStore.getCaptureInit(SirId id) {
     assert this.getKind(id) == SirKind::CAPTURE_INIT;
     return this.captureInitNodes.get(Id<CaptureInitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -665,13 +701,14 @@ public const f<CaptureInitNode&> SirStore.getCaptureInit(SirId id) {
 // Add a LAMBDA node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLambda(LambdaNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::LAMBDA, cast<unsigned int>(this.lambdaNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LAMBDA, cast<unsigned int>(this.lambdaNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<LambdaNode> nodeId = this.lambdaNodes.push(node);
+    const Id<LambdaNode> _nodeId = this.lambdaNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<LambdaNode&> SirStore.getLambda(SirId id) {
     assert this.getKind(id) == SirKind::LAMBDA;
     return this.lambdaNodes.get(Id<LambdaNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -680,13 +717,14 @@ public const f<LambdaNode&> SirStore.getLambda(SirId id) {
 // Add a TEMP node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addTemp(TempNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::TEMP, cast<unsigned int>(this.tempNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::TEMP, cast<unsigned int>(this.tempNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<TempNode> nodeId = this.tempNodes.push(node);
+    const Id<TempNode> _nodeId = this.tempNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<TempNode&> SirStore.getTemp(SirId id) {
     assert this.getKind(id) == SirKind::TEMP;
     return this.tempNodes.get(Id<TempNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -695,13 +733,14 @@ public const f<TempNode&> SirStore.getTemp(SirId id) {
 // Add a DROP node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDrop(DropNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::DROP, cast<unsigned int>(this.dropNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DROP, cast<unsigned int>(this.dropNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<DropNode> nodeId = this.dropNodes.push(node);
+    const Id<DropNode> _nodeId = this.dropNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<DropNode&> SirStore.getDrop(SirId id) {
     assert this.getKind(id) == SirKind::DROP;
     return this.dropNodes.get(Id<DropNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -710,13 +749,14 @@ public const f<DropNode&> SirStore.getDrop(SirId id) {
 // Add a FREE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFree(FreeNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FREE, cast<unsigned int>(this.freeNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FREE, cast<unsigned int>(this.freeNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<FreeNode> nodeId = this.freeNodes.push(node);
+    const Id<FreeNode> _nodeId = this.freeNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<FreeNode&> SirStore.getFree(SirId id) {
     assert this.getKind(id) == SirKind::FREE;
     return this.freeNodes.get(Id<FreeNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -725,13 +765,14 @@ public const f<FreeNode&> SirStore.getFree(SirId id) {
 // Add a LIFETIME_START node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLifetimeStart(LifetimeStartNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::LIFETIME_START, cast<unsigned int>(this.lifetimeStartNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LIFETIME_START, cast<unsigned int>(this.lifetimeStartNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<LifetimeStartNode> nodeId = this.lifetimeStartNodes.push(node);
+    const Id<LifetimeStartNode> _nodeId = this.lifetimeStartNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<LifetimeStartNode&> SirStore.getLifetimeStart(SirId id) {
     assert this.getKind(id) == SirKind::LIFETIME_START;
     return this.lifetimeStartNodes.get(Id<LifetimeStartNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -740,13 +781,14 @@ public const f<LifetimeStartNode&> SirStore.getLifetimeStart(SirId id) {
 // Add a LIFETIME_END node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addLifetimeEnd(LifetimeEndNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::LIFETIME_END, cast<unsigned int>(this.lifetimeEndNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::LIFETIME_END, cast<unsigned int>(this.lifetimeEndNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<LifetimeEndNode> nodeId = this.lifetimeEndNodes.push(node);
+    const Id<LifetimeEndNode> _nodeId = this.lifetimeEndNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<LifetimeEndNode&> SirStore.getLifetimeEnd(SirId id) {
     assert this.getKind(id) == SirKind::LIFETIME_END;
     return this.lifetimeEndNodes.get(Id<LifetimeEndNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -755,13 +797,14 @@ public const f<LifetimeEndNode&> SirStore.getLifetimeEnd(SirId id) {
 // Add a EXPR_SCOPE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addExprScope(ExprScopeNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::EXPR_SCOPE, cast<unsigned int>(this.exprScopeNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::EXPR_SCOPE, cast<unsigned int>(this.exprScopeNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ExprScopeNode> nodeId = this.exprScopeNodes.push(node);
+    const Id<ExprScopeNode> _nodeId = this.exprScopeNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ExprScopeNode&> SirStore.getExprScope(SirId id) {
     assert this.getKind(id) == SirKind::EXPR_SCOPE;
     return this.exprScopeNodes.get(Id<ExprScopeNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -770,13 +813,14 @@ public const f<ExprScopeNode&> SirStore.getExprScope(SirId id) {
 // Add a BLOCK node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addBlock(BlockNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::BLOCK, cast<unsigned int>(this.blockNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::BLOCK, cast<unsigned int>(this.blockNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<BlockNode> nodeId = this.blockNodes.push(node);
+    const Id<BlockNode> _nodeId = this.blockNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<BlockNode&> SirStore.getBlock(SirId id) {
     assert this.getKind(id) == SirKind::BLOCK;
     return this.blockNodes.get(Id<BlockNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -785,13 +829,14 @@ public const f<BlockNode&> SirStore.getBlock(SirId id) {
 // Add a EXPR_STMT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addExprStmt(ExprStmtNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::EXPR_STMT, cast<unsigned int>(this.exprStmtNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::EXPR_STMT, cast<unsigned int>(this.exprStmtNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ExprStmtNode> nodeId = this.exprStmtNodes.push(node);
+    const Id<ExprStmtNode> _nodeId = this.exprStmtNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ExprStmtNode&> SirStore.getExprStmt(SirId id) {
     assert this.getKind(id) == SirKind::EXPR_STMT;
     return this.exprStmtNodes.get(Id<ExprStmtNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -800,13 +845,14 @@ public const f<ExprStmtNode&> SirStore.getExprStmt(SirId id) {
 // Add a IF node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addIf(IfNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::IF, cast<unsigned int>(this.ifNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::IF, cast<unsigned int>(this.ifNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<IfNode> nodeId = this.ifNodes.push(node);
+    const Id<IfNode> _nodeId = this.ifNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<IfNode&> SirStore.getIf(SirId id) {
     assert this.getKind(id) == SirKind::IF;
     return this.ifNodes.get(Id<IfNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -815,13 +861,14 @@ public const f<IfNode&> SirStore.getIf(SirId id) {
 // Add a WHILE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addWhile(WhileNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::WHILE, cast<unsigned int>(this.whileNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::WHILE, cast<unsigned int>(this.whileNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<WhileNode> nodeId = this.whileNodes.push(node);
+    const Id<WhileNode> _nodeId = this.whileNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<WhileNode&> SirStore.getWhile(SirId id) {
     assert this.getKind(id) == SirKind::WHILE;
     return this.whileNodes.get(Id<WhileNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -830,13 +877,14 @@ public const f<WhileNode&> SirStore.getWhile(SirId id) {
 // Add a DO_WHILE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addDoWhile(DoWhileNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::DO_WHILE, cast<unsigned int>(this.doWhileNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DO_WHILE, cast<unsigned int>(this.doWhileNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<DoWhileNode> nodeId = this.doWhileNodes.push(node);
+    const Id<DoWhileNode> _nodeId = this.doWhileNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<DoWhileNode&> SirStore.getDoWhile(SirId id) {
     assert this.getKind(id) == SirKind::DO_WHILE;
     return this.doWhileNodes.get(Id<DoWhileNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -845,13 +893,14 @@ public const f<DoWhileNode&> SirStore.getDoWhile(SirId id) {
 // Add a FOR node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFor(ForNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FOR, cast<unsigned int>(this.forNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FOR, cast<unsigned int>(this.forNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ForNode> nodeId = this.forNodes.push(node);
+    const Id<ForNode> _nodeId = this.forNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ForNode&> SirStore.getFor(SirId id) {
     assert this.getKind(id) == SirKind::FOR;
     return this.forNodes.get(Id<ForNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -860,13 +909,14 @@ public const f<ForNode&> SirStore.getFor(SirId id) {
 // Add a FOREACH node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addForeach(ForeachNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FOREACH, cast<unsigned int>(this.foreachNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FOREACH, cast<unsigned int>(this.foreachNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ForeachNode> nodeId = this.foreachNodes.push(node);
+    const Id<ForeachNode> _nodeId = this.foreachNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ForeachNode&> SirStore.getForeach(SirId id) {
     assert this.getKind(id) == SirKind::FOREACH;
     return this.foreachNodes.get(Id<ForeachNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -875,13 +925,14 @@ public const f<ForeachNode&> SirStore.getForeach(SirId id) {
 // Add a CASE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addCase(CaseNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CASE, cast<unsigned int>(this.caseNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CASE, cast<unsigned int>(this.caseNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<CaseNode> nodeId = this.caseNodes.push(node);
+    const Id<CaseNode> _nodeId = this.caseNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<CaseNode&> SirStore.getCase(SirId id) {
     assert this.getKind(id) == SirKind::CASE;
     return this.caseNodes.get(Id<CaseNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -890,13 +941,14 @@ public const f<CaseNode&> SirStore.getCase(SirId id) {
 // Add a SWITCH node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addSwitch(SwitchNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::SWITCH, cast<unsigned int>(this.switchNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::SWITCH, cast<unsigned int>(this.switchNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<SwitchNode> nodeId = this.switchNodes.push(node);
+    const Id<SwitchNode> _nodeId = this.switchNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<SwitchNode&> SirStore.getSwitch(SirId id) {
     assert this.getKind(id) == SirKind::SWITCH;
     return this.switchNodes.get(Id<SwitchNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -905,13 +957,14 @@ public const f<SwitchNode&> SirStore.getSwitch(SirId id) {
 // Add a BREAK node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addBreak(BreakNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::BREAK, cast<unsigned int>(this.breakNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::BREAK, cast<unsigned int>(this.breakNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<BreakNode> nodeId = this.breakNodes.push(node);
+    const Id<BreakNode> _nodeId = this.breakNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<BreakNode&> SirStore.getBreak(SirId id) {
     assert this.getKind(id) == SirKind::BREAK;
     return this.breakNodes.get(Id<BreakNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -920,13 +973,14 @@ public const f<BreakNode&> SirStore.getBreak(SirId id) {
 // Add a CONTINUE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addContinue(ContinueNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::CONTINUE, cast<unsigned int>(this.continueNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::CONTINUE, cast<unsigned int>(this.continueNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ContinueNode> nodeId = this.continueNodes.push(node);
+    const Id<ContinueNode> _nodeId = this.continueNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ContinueNode&> SirStore.getContinue(SirId id) {
     assert this.getKind(id) == SirKind::CONTINUE;
     return this.continueNodes.get(Id<ContinueNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -935,13 +989,14 @@ public const f<ContinueNode&> SirStore.getContinue(SirId id) {
 // Add a FALLTHROUGH node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addFallthrough(FallthroughNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::FALLTHROUGH, cast<unsigned int>(this.fallthroughNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::FALLTHROUGH, cast<unsigned int>(this.fallthroughNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<FallthroughNode> nodeId = this.fallthroughNodes.push(node);
+    const Id<FallthroughNode> _nodeId = this.fallthroughNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<FallthroughNode&> SirStore.getFallthrough(SirId id) {
     assert this.getKind(id) == SirKind::FALLTHROUGH;
     return this.fallthroughNodes.get(Id<FallthroughNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -950,13 +1005,14 @@ public const f<FallthroughNode&> SirStore.getFallthrough(SirId id) {
 // Add a RETURN node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addReturn(ReturnNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::RETURN, cast<unsigned int>(this.returnNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::RETURN, cast<unsigned int>(this.returnNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<ReturnNode> nodeId = this.returnNodes.push(node);
+    const Id<ReturnNode> _nodeId = this.returnNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<ReturnNode&> SirStore.getReturn(SirId id) {
     assert this.getKind(id) == SirKind::RETURN;
     return this.returnNodes.get(Id<ReturnNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -965,13 +1021,14 @@ public const f<ReturnNode&> SirStore.getReturn(SirId id) {
 // Add a ASSERT node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addAssert(AssertNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::ASSERT, cast<unsigned int>(this.assertNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ASSERT, cast<unsigned int>(this.assertNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<AssertNode> nodeId = this.assertNodes.push(node);
+    const Id<AssertNode> _nodeId = this.assertNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<AssertNode&> SirStore.getAssert(SirId id) {
     assert this.getKind(id) == SirKind::ASSERT;
     return this.assertNodes.get(Id<AssertNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
@@ -980,13 +1037,14 @@ public const f<AssertNode&> SirStore.getAssert(SirId id) {
 // Add a UNREACHABLE node. The header is completed here: the id, the type and the span
 public f<SirId> SirStore.addUnreachable(UnreachableNode node, const QualType& valueType, const Span& span) {
     const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
-    const Id<SirNodeEntry> entryId = this.nodes.push(SirNodeEntry(SirKind::UNREACHABLE, cast<unsigned int>(this.unreachableNodes.size())));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::UNREACHABLE, cast<unsigned int>(this.unreachableNodes.size())));
     node.header.id = id;
     node.header.valueType = valueType;
     node.header.span = span;
-    const Id<UnreachableNode> nodeId = this.unreachableNodes.push(node);
+    const Id<UnreachableNode> _nodeId = this.unreachableNodes.push(node);
     return id;
 }
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
 public const f<UnreachableNode&> SirStore.getUnreachable(SirId id) {
     assert this.getKind(id) == SirKind::UNREACHABLE;
     return this.unreachableNodes.get(Id<UnreachableNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));

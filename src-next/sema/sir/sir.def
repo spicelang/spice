@@ -12,11 +12,9 @@
 # Every node has the header {kind, id, type, span, flags}. The children are visited in the order of their declaration. The kinds
 # after a child are documentation of what the checker creates, and the generator checks only that they exist. EXPR stands for any
 # value, place or operator kind (everything an expression can produce). The checker, and not the definition, enforces which one it builds.
+# A child that is not marked optional is not checked yet either: the traversal skips an unset child, and the SirVerifier of WP 5i reports it.
+# The first member of an enum is the default of its field, so the checker sets every enum field.
 
-import "@/base/interner"
-import "@/sema/model/decl-id"
-import "@/sema/model/instances"
-import "@/sema/types/type-store"
 
 # The implicit conversions (Convert) and the explicit casts (Cast)
 enum ConvKind: INT_RESIZE INT_SIGN INT_TO_FP FP_TO_INT FP_RESIZE PTR_TO_PTR ARRAY_DECAY STRUCT_TO_INTERFACE_REF INTERFACE_UP_CONVERSION CONSTIFY STRING_TO_CHAR_PTR CHAR_PTR_TO_STRING

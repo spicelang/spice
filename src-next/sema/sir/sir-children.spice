@@ -2,6 +2,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 import "std/data/vector";
+import "@/sema/model/body-ids";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-node";
@@ -306,7 +307,7 @@ p collectUnreachableChildren(const SirStore& store, SirId id, Vector<SirId>& out
  *
  * @param store Store of the node
  * @param id Id of the node
- * @return Pointer to the header, valid until a node is added
+ * @return Pointer to the header, valid until a node of the same kind is added. A copy would be safer, but a function that returns a struct by value from a switch panics the stage0 compiler (Constant fall-through)
  */
 public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
     switch store.getKind(id) {

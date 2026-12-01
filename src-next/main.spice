@@ -73,6 +73,7 @@ import "@/sema/dump/dump-test";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/analysis";
 import "@/sema/model/analysis-test";
+import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
