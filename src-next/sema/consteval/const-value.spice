@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/type/types";
+
 // Own imports
 import "@/sema/model/body-ids";
 
@@ -43,16 +46,12 @@ public p ConstValue.ctor(ConstKind kind, long bits) {
     this.bits = bits;
 }
 
-const long INT_MASK = 4294967295l;
-const long SHORT_MASK = 65535l;
-const long BYTE_MASK = 255l;
-
 public f<ConstValue> makeConstInt(int value) {
-    return ConstValue(ConstKind::INT, cast<long>(value) & INT_MASK);
+    return ConstValue(ConstKind::INT, cast<long>(value) & cast<long>(UINT_MAX_VALUE));
 }
 
 public f<ConstValue> makeConstShort(short value) {
-    return ConstValue(ConstKind::SHORT, cast<long>(value) & SHORT_MASK);
+    return ConstValue(ConstKind::SHORT, cast<long>(value) & cast<long>(USHORT_MAX_VALUE));
 }
 
 public f<ConstValue> makeConstLong(long value) {
@@ -60,11 +59,11 @@ public f<ConstValue> makeConstLong(long value) {
 }
 
 public f<ConstValue> makeConstByte(byte value) {
-    return ConstValue(ConstKind::BYTE, cast<long>(cast<int>(value)) & BYTE_MASK);
+    return ConstValue(ConstKind::BYTE, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
 }
 
 public f<ConstValue> makeConstChar(char value) {
-    return ConstValue(ConstKind::CHAR, cast<long>(cast<int>(value)) & BYTE_MASK);
+    return ConstValue(ConstKind::CHAR, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
 }
 
 public f<ConstValue> makeConstBool(bool value) {
@@ -118,7 +117,7 @@ public const f<byte> ConstValue.asByte() {
 
 // legacy: AST:158-165 (getBoolValue): the low byte is not zero
 public const f<bool> ConstValue.asBool() {
-    return (this.bits & BYTE_MASK) != 0l;
+    return (this.bits & cast<long>(BYTE_MAX_VALUE)) != 0l;
 }
 
 // legacy: AST:84-95 (getDoubleValue): the bits as an IEEE double

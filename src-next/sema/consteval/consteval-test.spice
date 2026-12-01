@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/type/types";
+
 // Own imports
 import "@/sema/consteval/const-fold";
 import "@/sema/consteval/const-pool";
@@ -44,7 +47,7 @@ f<bool> testDoubleKeepsItsBitPattern() {
     assert makeConstDouble(-2.25).asDouble() == -2.25;
     assert makeConstDouble(0.0).asLong() == 0l;
     // The sign bit of -0.0 is the only bit that is set
-    assert makeConstDouble(-0.0).asLong() == -9223372036854775807l - 1l;
+    assert makeConstDouble(-0.0).asLong() == MIN_VALUE;
     assert makeConstDouble(1.0).kind == ConstKind::DOUBLE;
     return true;
 }
@@ -87,7 +90,7 @@ f<bool> testShiftsMaskTheCountToSixBits() {
     assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(4)).asLong() == 16l;
     assert fold(FoldOp::SHIFT_RIGHT, makeConstLong(-16l), makeConstInt(2)).asLong() == -4l;
     assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(64)).asLong() == 1l;
-    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstLong(-1l)).asLong() == -9223372036854775807l - 1l;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstLong(-1l)).asLong() == MIN_VALUE;
     return true;
 }
 
@@ -104,7 +107,7 @@ f<bool> testDivisionByZeroHasNoValue() {
 
 #[test]
 f<bool> testMinDividedByMinusOneDoesNotTrap() {
-    const long min = -9223372036854775807l - 1l;
+    const long min = MIN_VALUE;
     assert fold(FoldOp::DIV, makeConstLong(min), makeConstLong(-1l)).asLong() == min;
     assert fold(FoldOp::REM, makeConstLong(min), makeConstLong(-1l)).asLong() == 0l;
     assert fold(FoldOp::DIV, makeConstInt(7), makeConstLong(-1l)).asLong() == -7l;
