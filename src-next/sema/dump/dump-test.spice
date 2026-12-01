@@ -11,7 +11,6 @@ import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
-import "@/sema/dump/json-writer";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/decl-id";
 import "@/sema/resolve/decl-prepare";
@@ -25,7 +24,7 @@ import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
 // Tests of the dumps of the symbol table and the type registry. The legacy compiler has no builtin tests for them, and the format is new (plan section 8.6):
-// the JSON writer has the format of the serializer of legacy, the expectations of the symbol table are the format that the dump documents.
+// the JSON text comes from the serializer of the std, the expectations of the symbol table are the format that the dump documents.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation, built in place
@@ -71,39 +70,6 @@ p DumpRun.ctor(const string text) {
 f<String> DumpRun.symbolTable() {
     SymbolTableDumper dumper = SymbolTableDumper(&this.sema, &this.interner, &this.sourceManager);
     return dumper.dump(this.module, this.store);
-}
-
-#[test]
-f<bool> testJsonWriterFormat() {
-    JsonWriter json;
-    json.beginObject();
-    json.key("empty");
-    json.beginArray();
-    json.endArray();
-    json.key("list");
-    json.beginArray();
-    json.beginObject();
-    json.stringField("a", String("x"));
-    json.numberField("b", 3ul);
-    json.endObject();
-    json.beginObject();
-    json.endObject();
-    json.endArray();
-    json.boolField("ok", true);
-    json.endObject();
-    // Two spaces per level, a space behind the colon, empty containers on one line and no newline at the end
-    assert json.getText() == "{\n  \"empty\": [],\n  \"list\": [\n    {\n      \"a\": \"x\",\n      \"b\": 3\n    },\n    {}\n  ],\n  \"ok\": true\n}";
-    return true;
-}
-
-#[test]
-f<bool> testJsonWriterEscapes() {
-    JsonWriter json;
-    json.beginArray();
-    json.stringValue(String("q\"b\\n\nt\tc\x01"));
-    json.endArray();
-    assert json.getText() == "[\n  \"q\\\"b\\\\n\\nt\\tc\\u0001\"\n]";
-    return true;
 }
 
 #[test]

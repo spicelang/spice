@@ -5,12 +5,13 @@ import "std/data/map";
 import "std/data/pair";
 import "std/data/vector";
 import "std/io/filepath";
+import "std/text/json/json-serializer";
+import "std/text/json/json-value";
 
 // Own imports
 import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
-import "@/sema/dump/json-writer";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -64,6 +65,27 @@ public f<String> getSymbolTableDumpFileName(const Module& module) {
     return FilePath(module.path).getBaseName() + "-symbol-table.json";
 }
 
+// A JSON object or array to fill. The fields take ownership of the values that are added
+f<JsonValue*> newObject() {
+    return __new<JsonValue>(JsonValueKind::JSON_OBJECT);
+}
+
+f<JsonValue*> newArray() {
+    return __new<JsonValue>(JsonValueKind::JSON_ARRAY);
+}
+
+p setString(JsonValue* object, const string key, const String& value) {
+    object.addObjectField(String(key), __new<JsonValue>(value));
+}
+
+p setBool(JsonValue* object, const string key, bool value) {
+    object.addObjectField(String(key), __new<JsonValue>(value));
+}
+
+p setNumber(JsonValue* object, const string key, unsigned long value) {
+    object.addObjectField(String(key), __new<JsonValue>(value));
+}
+
 /**
  * Dumps the symbol table of the modules of a compilation. It holds pointers into the compilation, which must not move while it is alive
  */
@@ -88,14 +110,13 @@ public p SymbolTableDumper.ctor(SemaContext* sema, Interner* interner, const Sou
  */
 // legacy: source-file.spice:483-493 (the dump at the end of the type checker post stage), symboltablebuilder/scope.spice:538-554 (getSymbolTableJSON)
 public f<String> SymbolTableDumper.dump(ModuleId module, const AstStore& store) {
-    JsonWriter json;
-    json.beginObject();
-    json.key("functions");
-    this.writeFunctions(json, module, store);
-    json.key("symbols");
-    this.writeSymbols(json, module, store);
-    json.endObject();
-    return json.getText();
+    JsonValue* root = newObject();
+    root.addObjectField(String("functions"), this.buildFunctions(module, store));
+    root.addObjectField(String("symbols"), this.buildSymbols(module, store));
+    JsonSerializer serializer = JsonSerializer(/*pretty=*/true);
+    const String text = serializer.serialize(root);
+    deleteJsonValue(root);
+    return text;
 }
 
 f<String> SymbolTableDumper.getLocation(const AstStore& store, NodeId node) {
@@ -109,118 +130,113 @@ f<String> SymbolTableDumper.getName(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
-p SymbolTableDumper.writeFunctions(JsonWriter& json, ModuleId module, const AstStore& store) {
-    json.beginArray();
+f<JsonValue*> SymbolTableDumper.buildFunctions(ModuleId module, const AstStore& store) {
+    JsonValue* list = newArray();
     for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
         const DeclHeader& header = this.sema.decls.get(decl);
         if header.module != module || (header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE) {
             continue;
         }
-        json.beginObject();
-        json.stringField("codeLoc", this.getLocation(store, header.node));
-        json.key("instances");
-        this.writeInstances(json, decl);
-        json.stringField("kind", getDeclKindName(header.kind));
-        json.stringField("name", this.getName(header.name));
+        JsonValue* item = newObject();
+        setString(item, "codeLoc", this.getLocation(store, header.node));
+        item.addObjectField(String("instances"), this.buildInstances(decl));
+        setString(item, "kind", getDeclKindName(header.kind));
+        setString(item, "name", this.getName(header.name));
         const FunctionDecl& function = this.sema.decls.getFunction(decl);
         if function.isMethod() {
-            json.stringField("owner", this.getName(this.sema.decls.get(function.owner).name));
+            setString(item, "owner", this.getName(this.sema.decls.get(function.owner).name));
         }
-        json.boolField("public", header.isPublic);
-        json.endObject();
+        setBool(item, "public", header.isPublic);
+        list.addArrayItem(item);
     }
-    json.endArray();
+    return list;
 }
 
 // The module scope sorted by the text of the names. The scope itself is sorted by symbol, which depends on the order of the interning
-p SymbolTableDumper.writeSymbols(JsonWriter& json, ModuleId module, const AstStore& store) {
+f<JsonValue*> SymbolTableDumper.buildSymbols(ModuleId module, const AstStore& store) {
     const ModuleScope& scope = this.sema.names.get(module).scope;
     Map<String, ScopeEntry> sorted;
     for unsigned long i = 0ul; i < scope.size(); i++ {
         const ScopeEntry& entry = scope.at(i);
         sorted.upsert(this.getName(entry.name), entry);
     }
-    json.beginArray();
+    JsonValue* list = newArray();
     foreach const Pair<const String&, ScopeEntry&> item : sorted {
-        this.writeSymbol(json, item.getFirst(), item.getSecond(), store);
+        list.addArrayItem(this.buildSymbol(item.getFirst(), item.getSecond(), store));
     }
-    json.endArray();
+    return list;
 }
 
-p SymbolTableDumper.writeSymbol(JsonWriter& json, const String& name, const ScopeEntry& entry, const AstStore& store) {
-    json.beginObject();
+f<JsonValue*> SymbolTableDumper.buildSymbol(const String& name, const ScopeEntry& entry, const AstStore& store) {
+    JsonValue* item = newObject();
     const bool hasDecl = isDeclId(entry.decl);
     // An import has no declaration and no location, like the default CodeLoc of legacy
-    json.stringField("codeLoc", hasDecl ? this.getLocation(store, this.sema.decls.get(entry.decl).node) : String("L0C0"));
-    if hasDecl {
-        if entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::UNION {
-            json.key("instances");
-            this.writeInstances(json, entry.decl);
-        }
+    setString(item, "codeLoc", hasDecl ? this.getLocation(store, this.sema.decls.get(entry.decl).node) : String("L0C0"));
+    if hasDecl && (entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::UNION) {
+        item.addObjectField(String("instances"), this.buildInstances(entry.decl));
     }
-    json.stringField("kind", getDeclKindName(entry.kind));
+    setString(item, "kind", getDeclKindName(entry.kind));
     if hasDecl && this.sema.names.hasMemberTable(entry.decl) {
-        json.key("members");
-        this.writeMembers(json, entry.decl);
+        item.addObjectField(String("members"), this.buildMembers(entry.decl));
     }
-    json.stringField("name", name);
-    json.boolField("public", hasDecl && this.sema.decls.get(entry.decl).isPublic);
+    setString(item, "name", name);
+    setBool(item, "public", hasDecl && this.sema.decls.get(entry.decl).isPublic);
     if hasDecl && this.sema.resolved.hasDeclType(entry.decl) {
-        json.stringField("type", this.printer.getName(this.sema.resolved.getDeclType(entry.decl), true, true, true));
+        setString(item, "type", this.printer.getName(this.sema.resolved.getDeclType(entry.decl), true, true, true));
     }
-    json.endObject();
+    return item;
 }
 
 // The members in the order of the declaration, the implicit fields of the interfaces first
-p SymbolTableDumper.writeMembers(JsonWriter& json, DeclId decl) {
+f<JsonValue*> SymbolTableDumper.buildMembers(DeclId decl) {
     MemberTable& members = this.sema.names.getMemberTable(decl);
-    json.beginArray();
+    JsonValue* list = newArray();
     for unsigned long i = 0ul; i < members.getCount(); i++ {
         MemberEntry member;
         const bool found = members.lookupByIndex(i, member);
         assert found;
-        json.beginObject();
-        json.boolField("implicit", member.isImplicit);
-        json.stringField("name", this.getName(member.name));
-        json.numberField("orderIndex", member.orderIndex);
-        json.endObject();
+        JsonValue* item = newObject();
+        setBool(item, "implicit", member.isImplicit);
+        setString(item, "name", this.getName(member.name));
+        setNumber(item, "orderIndex", member.orderIndex);
+        list.addArrayItem(item);
     }
-    json.endArray();
+    return list;
 }
 
 // The signatures of the instances of a declaration, in creation order
-p SymbolTableDumper.writeInstances(JsonWriter& json, DeclId decl) {
+f<JsonValue*> SymbolTableDumper.buildInstances(DeclId decl) {
     const DeclHeader& header = this.sema.decls.get(decl);
     const unsigned long count = this.sema.instances.getInstanceCount(decl);
-    json.beginArray();
+    JsonValue* list = newArray();
     for unsigned long i = 0ul; i < count; i++ {
         const unsigned int index = this.sema.instances.getInstanceIndex(decl, i);
-        json.beginObject();
+        JsonValue* item = newObject();
         switch header.kind {
             case DeclKind::FUNCTION, DeclKind::PROCEDURE: {
                 const FunctionInstanceId id = Id<FunctionInstance>(index);
                 const FunctionInstance& instance = this.sema.instances.functions.get(id);
-                json.stringField("signature", getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance));
-                json.boolField("used", this.sema.analysis.getFunctionState(id).used);
+                setString(item, "signature", getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance));
+                setBool(item, "used", this.sema.analysis.getFunctionState(id).used);
             }
             case DeclKind::STRUCT: {
                 const StructInstance& instance = this.sema.instances.structs.get(Id<StructInstance>(index));
-                json.boolField("preset", instance.isPreset);
-                json.stringField("signature", getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes));
+                setBool(item, "preset", instance.isPreset);
+                setString(item, "signature", getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes));
             }
             case DeclKind::INTERFACE: {
                 const InterfaceInstance& instance = this.sema.instances.interfaces.get(Id<InterfaceInstance>(index));
-                json.boolField("preset", instance.isPreset);
-                json.stringField("signature", getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes));
+                setBool(item, "preset", instance.isPreset);
+                setString(item, "signature", getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes));
             }
             default: {
                 const UnionInstance& instance = this.sema.instances.unions.get(Id<UnionInstance>(index));
-                json.boolField("preset", instance.isPreset);
-                json.stringField("signature", getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes));
+                setBool(item, "preset", instance.isPreset);
+                setString(item, "signature", getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes));
             }
         }
-        json.endObject();
+        list.addArrayItem(item);
     }
-    json.endArray();
+    return list;
 }

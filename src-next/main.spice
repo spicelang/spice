@@ -70,7 +70,6 @@ import "@/sema/collect/collector";
 import "@/sema/collect/collector-test";
 import "@/sema/collect/sema-context";
 import "@/sema/dump/dump-test";
-import "@/sema/dump/json-writer";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/analysis";
 import "@/sema/model/analysis-test";
