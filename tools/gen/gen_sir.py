@@ -146,7 +146,8 @@ def validate(d: Definition) -> None:
 
 
 def file_start(imports: list[str]) -> list[str]:
-    return [header(GENERATOR, DEF_PATH).rstrip("\n"), COPYRIGHT, ""] + [f"import {i};" for i in imports] + [""]
+    # The formatter wants exactly one blank line between the copyright and the first declaration when there are no imports
+    return [header(GENERATOR, DEF_PATH).rstrip("\n"), COPYRIGHT, ""] + ([f"import {i};" for i in imports] + [""] if imports else [])
 
 
 BODY_IDS = '"@/sema/model/body-ids"'
