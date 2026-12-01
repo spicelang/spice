@@ -7,12 +7,12 @@ import "std/data/vector";
 import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
+import "@/sema/check/control-flow";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-store";
-import "@/sema/check/control-flow";
 import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/span";
@@ -63,6 +63,9 @@ public p LocalInfo.ctor() {
  * the services (types, AST, SIR, constants, diagnostics) and the expression checker that the statements ask. One context checks one body.
  *
  * The first scope is the one of the function, procedure or lambda. Its locals are the parameters, `result` and what the body declares in it.
+ *
+ * The scope queries see the scopes of this body only. Legacy walks up through the scopes of an enclosing function too, so a `break` in a lambda inside a loop
+ * and a lambda inside an unsafe block are accepted there. The lambda checker of 5f has to decide how a lambda body sees them.
  */
 // legacy: compiler-pass.spice (scope tracking), typechecker/type-checker.spice (currentScope)
 public type FnCheckContext struct {

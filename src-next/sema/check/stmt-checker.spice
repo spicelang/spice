@@ -13,6 +13,7 @@ import "@/sema/model/body-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-nodes-stmt" as sirn;
 import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
@@ -59,6 +60,17 @@ f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedE
         return false;
     }
     return true;
+}
+
+// The condition of a loop for the SIR. A condition that folds is stored as a constant node: the control flow analysis looks for one to find a loop that
+// runs forever (legacy: `hasCompileTimeValue`)
+f<SirId> StmtChecker.getLoopCondition(const TypedExpr& cond) {
+    if !cond.isConstant {
+        return cond.node;
+    }
+    ConstNode node;
+    node.value = cond.constant;
+    return this.ctx.sir.addConst(node, cond.valueType, Span());
 }
 
 // A block that holds the statements of one scope: its locals are the ones that the caller's scope has declared
@@ -122,6 +134,7 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
         case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
         case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
+        // Foreach, switch and the anonymous block come with 5e and 5g. The body driver must not reach them before
         default: { panic(Error("This statement is not checked yet")); }
     }
 }
@@ -189,6 +202,13 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
     return this.ctx.sir.addDecl(decl, entryType, this.ctx.getSpan(id));
 }
 
+// A return that failed stays in the block as a return without value: legacy decides on the AST that a return ends the path, whatever its expression is.
+// Without it, the statements behind would be checked and a function would get a missing return error on top of the error of the return. The SIR of a body
+// with an error is not used
+f<SirId> StmtChecker.failedReturn(NodeId id) {
+    return this.ctx.sir.addReturn(sirn::ReturnNode(), QualType(), this.ctx.getSpan(id));
+}
+
 /**
  * A return statement. A function returns into its `result` variable, a procedure returns nothing. A return without a value needs an initialized `result`
  */
@@ -202,25 +222,25 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     if resultLocal == noLocalId() {
         if hasValue {
             this.ctx.softError(SemanticErrorType::RETURN_WITH_VALUE_IN_PROCEDURE, node.assignExpr, String("Return with value in procedure is not allowed"));
-            return noSirId();
+            return this.failedReturn(id);
         }
         return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
     }
     const LocalInfo& resultInfo = this.ctx.getLocal(resultLocal);
     if !hasValue && resultInfo.lifecycle.getCurrentState() != LifecycleState::INITIALIZED {
         this.ctx.softError(SemanticErrorType::RETURN_WITHOUT_VALUE_RESULT, id, String("Return without value, but result variable is not initialized yet"));
-        return noSirId();
+        return this.failedReturn(id);
     }
     if !hasValue {
         return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
     }
     const TypedExpr rhs = this.ctx.exprs.checkExpr(node.assignExpr);
     if isUnresolvedExpr(types, rhs) {
-        return noSirId();
+        return this.failedReturn(id);
     }
     const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs);
     if this.isUnresolved(assigned) {
-        return noSirId();
+        return this.failedReturn(id);
     }
     ret.value = rhs.node;
     return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
@@ -366,7 +386,7 @@ f<SirId> StmtChecker.checkWhileLoop(NodeId id) {
         return noSirId();
     }
     sirn::WhileNode loop;
-    loop.cond = cond.node;
+    loop.cond = this.getLoopCondition(cond);
     loop.body = this.checkStmtLst(node.body);
     this.ctx.leaveScope();
     return this.ctx.sir.addWhile(loop, QualType(), this.ctx.getSpan(id));
@@ -384,7 +404,7 @@ f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
         this.ctx.leaveScope();
         return noSirId();
     }
-    loop.cond = cond.node;
+    loop.cond = this.getLoopCondition(cond);
     this.ctx.leaveScope();
     return this.ctx.sir.addDoWhile(loop, QualType(), this.ctx.getSpan(id));
 }
@@ -393,7 +413,7 @@ f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
  * A for loop. The variable lives in the head scope, the body has a scope of its own. The step is checked before the body, though it runs after it. A
  * condition that is unresolved or no bool stops the check of the step and the body
  */
-// legacy: TC:3143-3171 (visitForLoop), without the cleanup of the head
+// legacy: TC:3143-3171 (visitForLoop), without the cleanup of the head. The head scope has no block: its variable is the local of the DECL in `init`
 f<SirId> StmtChecker.checkForLoop(NodeId id) {
     const astn::ForLoopNode& node = this.ctx.ast.getForLoop(id);
     this.ctx.enterScope(ScopeKind::LOOP_HEAD);
@@ -404,7 +424,7 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
         this.ctx.leaveScope();
         return noSirId();
     }
-    loop.cond = cond.node;
+    loop.cond = this.getLoopCondition(cond);
     loop.step = this.ctx.exprs.checkConditionExpr(node.incAssign).node;
     this.ctx.enterScope(ScopeKind::FOR_BODY);
     loop.body = this.checkStmtLst(node.body);

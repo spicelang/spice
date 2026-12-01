@@ -61,7 +61,7 @@ public f<bool> ControlFlowAnalyzer.hasResultAssignment() {
     return this.resultAssigned;
 }
 
-// legacy: AST:3217-3224 (isAlwaysTrue). A condition is constant if the checker folded it to a CONST node
+// legacy: AST:3217-3224 (isAlwaysTrue). A condition is constant if its node is a CONST node: the statement checker stores a folded loop condition as one
 f<bool> ControlFlowAnalyzer.isAlwaysTrue(SirId cond) {
     if !isSirId(cond) || this.sir.getKind(cond) != SirKind::CONST {
         return false;
@@ -69,7 +69,8 @@ f<bool> ControlFlowAnalyzer.isAlwaysTrue(SirId cond) {
     return this.consts.get(this.sir.getConst(cond).value).asBool();
 }
 
-// The root of a place: `result`, `result.field` and `result[0]` assign the result (legacy: getLhsAtomicNode)
+// The root of a place: `result`, `result.field` and `result[0]` assign the result (legacy: getLhsAtomicNode, which looks at the name `result` and a fixed number of
+// nodes. Here the local of the result and any depth of fields and elements count, and a dereference does not)
 f<bool> ControlFlowAnalyzer.isResultPlace(SirId place) {
     SirId current = place;
     while isSirId(current) {
