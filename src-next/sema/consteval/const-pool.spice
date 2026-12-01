@@ -10,8 +10,10 @@ import "@/sema/consteval/const-value";
 import "@/sema/model/body-ids";
 
 /**
- * The constants of a module: the folded values that `Const` nodes refer to by `ConstId`, and the string literals that a string value refers
- * to by `StringId`. It replaces `GlobalResourceManager.compileTimeStringValues`.
+ * The constants of a compilation: the folded values that `Const` nodes refer to by `ConstId`, and the string literals that a string value refers
+ * to by `StringId`. It replaces `GlobalResourceManager.compileTimeStringValues`. Like that list, there is one pool for all modules, owned by the
+ * sema context, so a string value that crosses a module (a string const global that another module reads) stays valid. A `StringId` is 32 bits wide,
+ * where the legacy offset was an `unsigned long`.
  *
  * Strings are not interned: every call of `addString` gives a new id, like legacy gives every literal occurrence its own offset. The folding
  * compares the ids, so `"a" == "a"` is false, as in legacy (plan section 8.8: the bug is reproduced first).
@@ -27,6 +29,7 @@ public type ConstPool struct {
  * @return Id of the stored value
  */
 public f<ConstId> ConstPool.add(const ConstValue& value) {
+    assert this.values.size() < cast<unsigned long>(UINT_MAX_VALUE);
     const Id<ConstValue> stored = this.values.push(value);
     return Id<ConstTag>(stored.index);
 }

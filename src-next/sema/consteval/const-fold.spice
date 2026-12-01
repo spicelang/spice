@@ -14,6 +14,10 @@ import "@/sema/consteval/const-value";
  * - casts and the postfix `++` and `--` return the operand unchanged, so they need no function here.
  *
  * Chains (`a + b - c`) are folded left-associatively by the caller, which applies `foldBinary` to the accumulator and the next operand.
+ *
+ * `||` and `&&` are lazy in legacy: the fold stops at the first operand that decides the result, so later operands are never evaluated, and
+ * neither is a nested division by zero (a hard error in legacy). `foldBinary` gets operands that exist already, so the caller has to ask
+ * `shortCircuits` before it evaluates the next operand.
  */
 // legacy: AST:3404-3659 (getCompileTimeValue)
 
@@ -47,8 +51,11 @@ public type FoldUnaryOp enum {
 }
 
 /**
- * Result of a fold. A division by zero has no value: the caller reports the legacy diagnostic `Dividing by zero is not allowed.` at the divisor
- * (a hard error for the lazy fold of legacy, AST:3593 and 3599, a soft error in the check of the type checker, TC:515-540).
+ * Result of a fold. A division by zero has no value (`value` is a long 0 then): the caller reports the legacy diagnostic `Dividing by zero is not
+ * allowed.` at the divisor (a hard error for the lazy fold of legacy, AST:3593 and 3599, a soft error in the check of the type checker, TC:515-540).
+ *
+ * The flag is the rule of the lazy fold: the divisor read as a long is zero. The check of the type checker is different: it tests the divisor
+ * in its own type (`isZeroInKind`) and skips a divisor that contains a double constant. The checker integration (5a.5) uses that one.
  */
 public type FoldResult struct {
     public ConstValue value
@@ -114,6 +121,41 @@ public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const ConstVal
         }
     }
     return out;
+}
+
+/**
+ * @param op Operator
+ * @param lhs Left operand, already evaluated
+ * @return Whether `op` is `||` with a true or `&&` with a false left operand: legacy does not evaluate the right operand then, and the result is
+ *         the left operand's truth value
+ */
+// legacy: AST:3449-3457, 3467-3475
+public f<bool> shortCircuits(FoldOp op, const ConstValue& lhs) {
+    if op == FoldOp::LOGICAL_OR {
+        return lhs.asBool();
+    }
+    if op == FoldOp::LOGICAL_AND {
+        return !lhs.asBool();
+    }
+    return false;
+}
+
+/**
+ * The zero test of the check for a constant divisor of the type checker: the divisor is read in its own type, so an int divisor that was folded
+ * from `1 << 32` is zero, although its long is not
+ *
+ * @param divisor Value of the divisor
+ * @param kind Kind of the type of the divisor: long, int, short, or char for everything else (legacy: byte and char)
+ * @return Whether the divisor is zero in that type
+ */
+// legacy: TC:526-536 (checkIntegerDivisionByZero)
+public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {
+    switch kind {
+        case ConstKind::LONG: { return divisor.asLong() == 0l; }
+        case ConstKind::INT: { return divisor.asInt() == 0; }
+        case ConstKind::SHORT: { return divisor.asShort() == 0s; }
+        default: { return divisor.asChar() == cast<char>(0); }
+    }
 }
 
 /**

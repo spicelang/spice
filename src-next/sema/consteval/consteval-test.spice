@@ -124,7 +124,7 @@ f<bool> testUnaryOperators() {
 
 #[test]
 f<bool> testLegacyQuirkNegativeNarrowValuesCompareAsUnsigned() {
-    // legacy quirk B1: the int -1 reads as 4294967295, so -1 < 0 folds to false and a folded 1 - 2 is not equal to the literal -1
+    // legacy quirk (negative narrow values compare as unsigned): the int -1 reads as 4294967295, so -1 < 0 folds to false and a folded 1 - 2 is not equal to the literal -1
     assert !fold(FoldOp::LESS, makeConstInt(-1), makeConstInt(0)).asBool();
     assert fold(FoldOp::GREATER, makeConstInt(-1), makeConstInt(0)).asBool();
     const ConstValue difference = fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2));
@@ -137,7 +137,7 @@ f<bool> testLegacyQuirkNegativeNarrowValuesCompareAsUnsigned() {
 
 #[test]
 f<bool> testLegacyQuirkDoublesFoldAsIntegerBits() {
-    // legacy quirk B2: identical doubles are equal, but the comparison is one of the bit patterns
+    // legacy quirk (doubles fold as integer bits): identical doubles are equal, but the comparison is one of the bit patterns
     assert fold(FoldOp::EQUAL, makeConstDouble(1.34), makeConstDouble(1.34)).asBool();
     assert !fold(FoldOp::EQUAL, makeConstDouble(0.0), makeConstDouble(-0.0)).asBool();
     assert !fold(FoldOp::LESS, makeConstDouble(-2.0), makeConstDouble(-1.0)).asBool();
@@ -152,7 +152,7 @@ f<bool> testStringsAreNeverInterned() {
     const StringId second = pool.addString(String("a"));
     assert first != second && pool.getStringCount() == 2ul;
     assert pool.getString(first) == "a" && pool.getString(second) == "a";
-    // legacy quirk B3: equal literals compare unequal, because the fold compares the offsets
+    // legacy quirk (strings fold as offsets): equal literals compare unequal, because the fold compares the offsets
     assert !fold(FoldOp::EQUAL, makeConstString(first), makeConstString(second)).asBool();
     assert fold(FoldOp::EQUAL, makeConstString(first), makeConstString(first)).asBool();
     assert makeConstString(second).asStringId() == second;
@@ -167,5 +167,68 @@ f<bool> testPoolStoresValuesByConstId() {
     assert five != yes;
     assert pool.get(five).asInt() == 5 && pool.get(five).kind == ConstKind::INT;
     assert pool.get(yes).asBool() && pool.get(yes).kind == ConstKind::BOOL;
+    return true;
+}
+
+#[test]
+f<bool> testByteAndCharRoundTrip() {
+    assert makeConstByte(cast<byte>(200)).kind == ConstKind::BYTE && makeConstByte(cast<byte>(200)).asByte() == cast<byte>(200);
+    assert makeConstChar('a').kind == ConstKind::CHAR && makeConstChar('a').asChar() == 'a';
+    assert makeConstChar('a').asByte() == cast<byte>(97) && makeConstByte(cast<byte>(97)).asChar() == 'a';
+    return true;
+}
+
+#[test]
+f<bool> testLogicalOperatorsReadTheLowByteOfNonBools() {
+    // 256 has a zero low byte, so it is false, and 257 is true
+    assert !fold(FoldOp::LOGICAL_OR, makeConstLong(256l), makeConstLong(256l)).asBool();
+    assert fold(FoldOp::LOGICAL_OR, makeConstLong(256l), makeConstLong(257l)).asBool();
+    assert !fold(FoldOp::LOGICAL_AND, makeConstLong(257l), makeConstLong(256l)).asBool();
+    assert foldUnary(FoldUnaryOp::NOT, makeConstLong(256l)).asBool();
+    return true;
+}
+
+#[test]
+f<bool> testShortCircuitingDecidesLikeLegacy() {
+    assert shortCircuits(FoldOp::LOGICAL_OR, makeConstBool(true));
+    assert !shortCircuits(FoldOp::LOGICAL_OR, makeConstBool(false));
+    assert shortCircuits(FoldOp::LOGICAL_AND, makeConstBool(false));
+    assert !shortCircuits(FoldOp::LOGICAL_AND, makeConstBool(true));
+    assert !shortCircuits(FoldOp::ADD, makeConstBool(true));
+    return true;
+}
+
+#[test]
+f<bool> testZeroOfADivisorIsTestedInItsOwnType() {
+    // 1 << 32 is not zero as a long, but an int divisor that holds it is
+    const ConstValue shifted = fold(FoldOp::SHIFT_LEFT, makeConstLong(1l), makeConstInt(32));
+    assert shifted.asLong() == 4294967296l;
+    assert !foldBinary(FoldOp::DIV, makeConstInt(1), shifted).divisionByZero;
+    assert isZeroInKind(shifted, ConstKind::INT) && isZeroInKind(shifted, ConstKind::SHORT) && isZeroInKind(shifted, ConstKind::CHAR);
+    assert !isZeroInKind(shifted, ConstKind::LONG);
+    assert isZeroInKind(makeConstInt(0), ConstKind::INT) && !isZeroInKind(makeConstInt(1), ConstKind::INT);
+    // Byte and char divisors are tested as a char
+    assert isZeroInKind(makeConstLong(256l), ConstKind::BYTE) && !isZeroInKind(makeConstLong(257l), ConstKind::CHAR);
+    return true;
+}
+
+#[test]
+f<bool> testRemainderAndShiftsOfNegativeOperands() {
+    assert fold(FoldOp::REM, makeConstLong(-7l), makeConstLong(2l)).asLong() == -1l;
+    assert fold(FoldOp::REM, makeConstLong(7l), makeConstLong(-2l)).asLong() == 1l;
+    assert fold(FoldOp::DIV, makeConstLong(-7l), makeConstLong(2l)).asLong() == -3l;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstLong(-1l), makeConstInt(3)).asLong() == -8l;
+    // legacy quirk (negative narrow values are zero-extended): the prefix operators of a negative int start from 4294967295
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(-1)).asLong() == 4294967296l;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstShort(-1s)).asLong() == 65534l;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(-1)).asLong() == -4294967295l;
+    return true;
+}
+
+#[test]
+f<bool> testStringIdIsTheOffsetOfTheString() {
+    ConstPool pool;
+    const StringId id = pool.addString(String("x"));
+    assert makeConstString(id).kind == ConstKind::STRING && makeConstString(id).asLong() == cast<long>(id.index);
     return true;
 }

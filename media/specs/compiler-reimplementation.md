@@ -712,11 +712,13 @@ that matter for compatibility or performance. A complete file mapping is in
   - It replaces `reVisitRequested`, `alreadyTypeChecked`, `isNewlyInserted`, `STRUCT_DEFAULT_MEMBERS_DECIDABLE`, the
     dependants gate and the global sweep.
 - **consteval.**
-  - `ConstValue` is a **tagged union** (`int`, `short`, `long`, `byte`, `char`, `bool`, `double`, string id). It comes
-    with explicit conversion functions for the cross-member reads the legacy code relies on, for example the long value
-    of an int constant.
-  - Folding, division-by-zero checks, `if` pruning, `sizeof`/`alignof`/`offsetof` (through `ITargetLayout`), and
-    const-global references.
+  - `ConstValue` is a **kind and the raw bits** (`int`, `short`, `long`, `byte`, `char`, `bool`, `double`, string id), not a
+    union. The cross-member reads of legacy (for example the long value of an int constant) are masks and truncations of
+    the bits, so the explicit conversion functions are the accessors (WP 5a.2). Strings get a new id per literal, like the
+    legacy offsets, in one `ConstPool` per compilation.
+  - Operator folding as pure functions (WP 5a.2), with the division by zero as a flag of the result. Division-by-zero
+    checks, `if` pruning, `sizeof`/`alignof`/`offsetof` (through `ITargetLayout`), and const-global references belong to
+    the checker work of 5a.4 and 5a.5.
   - It replaces `ASTNode.hasCompileTimeValue` and `getCompileTimeValue`, `CompileTimeValue`, and
     `compileTimeStringValues`.
 
@@ -1625,7 +1627,7 @@ timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 | Phantom-typed generic ids                            | Works. `Id<T>` with an unused `T` is a 4-byte struct, and `Id<Sym>` is rejected where `Id<Decl>` is expected (`Referenced undefined function: 'declIndex(Id<Sym>)'`).                                                                                                                                                      | Use `Id<T>` as planned. The type errors catch mixed-up ids at compile time.                                                         |
 | Generic `IdVec<T>` with `heap` fields                | Works, with one rule: the element struct and its ctors have to be `public`. Otherwise `Vector<Node>::pushBack`, which is instantiated in the std module, references `Node::ctor(const Node&)`, and linking fails with an undefined symbol. With `public`, copies, reallocation and the dtors work.                         | Types stored in a generic container get `public` ctors, dtors and members, also inside `impl/` directories (see section 3.2).     |
 | Interface with default methods, generic implementer  | Works for `Counter<int>` and `Counter<long>` through `IVisitor*`. Default methods, overridden methods and a constrained template (`type T int\|long`) combine. This is the non-generic interface case of section 3.2, so it is supported.                                                                                  | `IAstVisitor` and the other interfaces use default methods as planned.                                                              |
-| Tagged union with eight members, hot loop            | The tag check costs nothing, if the compiler sees the write before the read (400 M iterations: 206-267 ms union, 199-242 ms struct). With tags set earlier, and unknown to the compiler, a read costs about 0.4-0.7 ns more (400 M reads: 558-673 ms union, 304-457 ms struct, so 1.3 to 2.2 times slower, three runs).   | `ConstValue` as a tagged union is fine, since `consteval` is cold. No tagged unions in the hot loops of the checker and codegen.  |
+| Tagged union with eight members, hot loop            | The tag check costs nothing, if the compiler sees the write before the read (400 M iterations: 206-267 ms union, 199-242 ms struct). With tags set earlier, and unknown to the compiler, a read costs about 0.4-0.7 ns more (400 M reads: 558-673 ms union, 304-457 ms struct, so 1.3 to 2.2 times slower, three runs).   | `ConstValue` is a kind and its bits, since the legacy reads are bit masks (WP 5a.2). It is cold in any case. No tagged unions in the hot loops of the checker and codegen.  |
 | One struct per file, mutual imports                  | Works. Two files import each other, and each struct holds a pointer to the other and calls its methods.                                                                                                                                                                                                                  | The `sema/check` file layout works as planned.                                                                                       |
 | `switch` vs. interface dispatch on 78 kinds          | No measurable difference: 3.9 s vs. 3.9 s for 410 M evaluations with random kinds (three runs: 3.9/4.1/3.9 s and 3.9/4.2/3.6 s). Both are bound by branch misses, not by the dispatch mechanism.                                                                                                                | Keep the plan: `switch` over kinds on hot paths (no pointer chase, inlinable), interfaces where pluggability is needed.             |
 
