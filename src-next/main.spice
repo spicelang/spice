@@ -36,6 +36,7 @@ import "@/driver/host/real-file-system-test";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/ast-dump-test";
 import "@/driver/observers/dot-dump";
+import "@/driver/observers/sema-dump";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
@@ -67,6 +68,9 @@ import "@/sema/collect/collect-util";
 import "@/sema/collect/collector";
 import "@/sema/collect/collector-test";
 import "@/sema/collect/sema-context";
+import "@/sema/dump/dump-test";
+import "@/sema/dump/json-writer";
+import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/analysis";
 import "@/sema/model/analysis-test";
 import "@/sema/model/decl-id";
@@ -146,7 +150,7 @@ import "@/tools/viz/dependency-graph-test";
  */
 f<bool> needsLaterStages(const ResolvedOptions& options) {
     const DumpSettings& dump = options.dump;
-    return dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
+    return dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
         || options.execute || options.lintOnly;
 }
 
@@ -221,7 +225,7 @@ f<int> main(int argc, string[] argv) {
     }
     // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
     // anything else would compile, so it ends with an error
-    if (options.dump.dumpAST || options.dump.dumpDependencyGraph) && !needsLaterStages(options) {
+    if (options.dump.dumpAST || options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes) && !needsLaterStages(options) {
         return 0;
     }
     printf("The compiler pipeline is not implemented yet in the re-implementation\n");

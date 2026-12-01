@@ -1,0 +1,142 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/text/print";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/dump/json-writer";
+import "@/sema/dump/symbol-table-dump";
+import "@/sema/model/decl-id";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/types/type-printer";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the dumps of the symbol table and the type registry. The legacy compiler has no builtin tests for them, and the format is new (plan section 8.6):
+// the JSON writer has the format of the serializer of legacy, the expectations of the symbol table are the format that the dump documents.
+
+/**
+ * A text that is parsed, collected and prepared as the one module of a compilation, built in place
+ */
+type DumpRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    FakeFileSystem fs
+    bool ok
+}
+
+p DumpRun.ctor(const string text) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    this.ok = collector.collect();
+    assert this.ok;
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    this.ok = preparer.prepare(this.root);
+    this.sema.typeNames.finalize();
+}
+
+f<String> DumpRun.symbolTable() {
+    SymbolTableDumper dumper = SymbolTableDumper(&this.sema, &this.interner, &this.sourceManager);
+    return dumper.dump(this.module, this.store);
+}
+
+#[test]
+f<bool> testJsonWriterFormat() {
+    JsonWriter json;
+    json.beginObject();
+    json.key("empty");
+    json.beginArray();
+    json.endArray();
+    json.key("list");
+    json.beginArray();
+    json.beginObject();
+    json.stringField("a", String("x"));
+    json.numberField("b", 3ul);
+    json.endObject();
+    json.beginObject();
+    json.endObject();
+    json.endArray();
+    json.boolField("ok", true);
+    json.endObject();
+    // Two spaces per level, a space behind the colon, empty containers on one line and no newline at the end
+    assert json.getText() == "{\n  \"empty\": [],\n  \"list\": [\n    {\n      \"a\": \"x\",\n      \"b\": 3\n    },\n    {}\n  ],\n  \"ok\": true\n}";
+    return true;
+}
+
+#[test]
+f<bool> testJsonWriterEscapes() {
+    JsonWriter json;
+    json.beginArray();
+    json.stringValue(String("q\"b\\n\nt\tc\x01"));
+    json.endArray();
+    assert json.getText() == "[\n  \"q\\\"b\\\\n\\nt\\tc\\u0001\"\n]";
+    return true;
+}
+
+#[test]
+f<bool> testSymbolTableDumpOfASmallModule() {
+    DumpRun run = DumpRun("const int LIMIT = 4;\ntype Color enum {\n    RED\n}\n");
+    assert run.ok;
+    // The symbols are sorted by the bytes of their names (`Color` before `LIMIT`), the keys of each object are sorted, and the numbers and locations come from the model
+    assert run.symbolTable() == "{\n  \"functions\": [],\n  \"symbols\": [\n    {\n      \"codeLoc\": \"L2C1\",\n      \"kind\": \"enum\",\n      \"members\": [\n        {\n          \"implicit\": false,\n          \"name\": \"RED\",\n          \"orderIndex\": 0\n        }\n      ],\n      \"name\": \"Color\",\n      \"public\": false\n    },\n    {\n      \"codeLoc\": \"L1C1\",\n      \"kind\": \"global\",\n      \"name\": \"LIMIT\",\n      \"public\": false,\n      \"type\": \"int\"\n    }\n  ]\n}";
+    return true;
+}
+
+#[test]
+f<bool> testSymbolTableDumpOfEveryKind() {
+    DumpRun run = DumpRun("type Shape interface {\n    p draw();\n}\ntype Circle struct : Shape {\n    int radius\n    string label\n}\ntype Color enum {\n    RED,\n    GREEN\n}\ntype Alias alias double;\nconst int LIMIT = 4;\next f<int> puts(string);\nf<int> add(int a, int b = 2) {\n    return a + b;\n}\nf<int> main() {\n    return 0;\n}\n");
+    assert run.ok;
+    const String json = run.symbolTable();
+    // The functions have a list of their own, with an instance per arity of the optional parameters, and the owner of a method
+    assert json.contains("\"signature\": \"f<int> add(int)\"") && json.contains("\"signature\": \"f<int> add(int,int)\"");
+    assert json.contains("\"owner\": \"Shape\"") && json.contains("\"signature\": \"p Shape.draw()\"");
+    // The members of a struct: the implicit field of the interface first, then the fields in the order of the declaration
+    assert json.contains("\"name\": \"this.Shape\",\n          \"orderIndex\": 0") && json.contains("\"name\": \"label\",\n          \"orderIndex\": 2");
+    // The module scope: the alias and its second name, the declared types of the alias, the global and the external function
+    assert json.contains("\"name\": \"Alias.container\"") && json.contains("\"type\": \"f<int>(string)\"") && json.contains("\"kind\": \"ext\"");
+    // The names are sorted by their text: `Alias` before `Circle` before `Color`, whatever the order of the interning
+    assert json.find("\"name\": \"Alias\"") < json.find("\"name\": \"Circle\"") && json.find("\"name\": \"Circle\"") < json.find("\"name\": \"Color\"");
+    return true;
+}
+
+#[test]
+f<bool> testKindNamesAndFileNames() {
+    assert getDeclKindName(DeclKind::STRUCT) == "struct" && getDeclKindName(DeclKind::ENUM_ITEM) == "enumItem" && getDeclKindName(DeclKind::IMPORT) == "import";
+    Module file;
+    file.path = String("/proj/sub/source.spice");
+    assert getSymbolTableDumpFileName(file) == "source-symbol-table.json";
+    return true;
+}

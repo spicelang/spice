@@ -1,0 +1,86 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/file";
+import "std/io/filepath";
+import "std/text/print";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/driver/observers/dot-dump";
+import "@/driver/options/options-types";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/sema/collect/sema-context";
+import "@/sema/dump/symbol-table-dump";
+import "@/sema/types/type-printer";
+import "@/source/source-manager";
+
+// The observers that dump the symbol table (`--dump-symtab`) and the type registry (`--dump-types`): to the console, or to files with `--dump-to-files`. Both
+// are white-box dumps (plan section 8.6). Legacy dumps the symbol table of every file at the end of its type checker post stage and the type registry once,
+// after the code generation of the main file. The new pipeline dumps both behind the front end, once the declarations of all modules are prepared.
+
+/**
+ * @param module The main file
+ * @return The name of the file of the dump of the type registry in the output dir
+ */
+// legacy: source-file.spice:1767-1771 (dumpOutput)
+public f<String> getTypeRegistryDumpFileName(const Module& module) {
+    return FilePath(module.path).getBaseName() + "-type-registry.out";
+}
+
+/**
+ * Output a dump: to the console with its caption, or to a file in the output dir. The text is written as it is, without a newline at the end
+ *
+ * @return Whether the dump went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:1775-1800 (dumpOutput)
+f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink, const String& caption, const String& fileName, const String& content) {
+    if !options.dump.dumpToFiles {
+        print("\n" + caption + ":\n" + content);
+        return true;
+    }
+    FilePath filePath = options.outputDir / fileName;
+    filePath.makeNative();
+    if !writeFile(filePath.toString(), content.getRaw()).isOk() {
+        reportIoError(sink, "Failed to open file: " + filePath.toString());
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Dump what `--dump-symtab` and `--dump-types` ask for: the symbol table of each module in the order of the modules, then the type registry
+ *
+ * @param options Resolved options
+ * @param sink Sink for the error
+ * @param sema The semantic state of the compilation
+ * @param interner Interner of the compilation
+ * @param sourceManager Source manager that knows the files
+ * @param loader Loader that knows the modules and their syntax
+ * @return Whether the dumps went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:483-493 (symbol table), 766-773 (type registry)
+public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
+    ModuleLoader& loader) {
+    if options.dump.dumpSymbolTable {
+        SymbolTableDumper dumper = SymbolTableDumper(&sema, &interner, &sourceManager);
+        for unsigned long i = 0ul; i < loader.graph.size(); i++ {
+            const ModuleId module = makeModuleId(cast<unsigned int>(i));
+            const String json = dumper.dump(module, loader.syntax.get(i).store);
+            if !outputDump(options, sink, String("Symbol Table"), getSymbolTableDumpFileName(loader.graph.get(module)), json) {
+                return false;
+            }
+        }
+    }
+    if options.dump.dumpTypes {
+        TypePrinter printer = TypePrinter(&sema.types, &interner, &sema.typeNames);
+        const String text = printer.dumpTypes();
+        const Module& mainFile = loader.graph.get(makeModuleId(0u));
+        if !outputDump(options, sink, String("Type Registry"), getTypeRegistryDumpFileName(mainFile), text) {
+            return false;
+        }
+    }
+    return true;
+}
