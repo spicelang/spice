@@ -36,7 +36,7 @@ public f<String> getTypeRegistryDumpFileName(const Module& module) {
  * @return Whether the dump went through. If not, the error went to the sink
  */
 // legacy: source-file.spice:1775-1800 (dumpOutput)
-f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink, const String& caption, const String& fileName, const String& content) {
+public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink, const String& caption, const String& fileName, const String& content) {
     if !options.dump.dumpToFiles {
         print("\n" + caption + ":\n" + content);
         return true;

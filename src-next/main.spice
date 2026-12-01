@@ -37,6 +37,7 @@ import "@/driver/observers/ast-dump";
 import "@/driver/observers/ast-dump-test";
 import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
+import "@/driver/observers/sema-dump-test";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";

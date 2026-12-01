@@ -30,10 +30,10 @@ import "@/syntax/ast/ast-store";
 //
 // {
 //   "functions": [ { "codeLoc", "instances": [ { "signature", "used" } ], "kind", "name", "owner"?, "public" } ],
-//   "symbols": [ { "codeLoc"?, "instances"?, "kind", "members"?, "name", "public", "type"? } ]
+//   "symbols": [ { "codeLoc", "instances"?, "kind", "members"?, "name", "public", "type"? } ]
 // }
 //
-// A function is not in the module scope (legacy inserts it under `name:codeLoc`), so the functions have a list of their own.
+// `type` is printed like legacy's `getName(true)`, with array sizes. A function is not in the module scope (legacy inserts it under `name:codeLoc`), so the functions have a list of their own.
 
 /**
  * @param kind Kind of a declaration
@@ -151,8 +151,9 @@ p SymbolTableDumper.writeSymbols(JsonWriter& json, ModuleId module, const AstSto
 p SymbolTableDumper.writeSymbol(JsonWriter& json, const String& name, const ScopeEntry& entry, const AstStore& store) {
     json.beginObject();
     const bool hasDecl = isDeclId(entry.decl);
+    // An import has no declaration and no location, like the default CodeLoc of legacy
+    json.stringField("codeLoc", hasDecl ? this.getLocation(store, this.sema.decls.get(entry.decl).node) : String("L0C0"));
     if hasDecl {
-        json.stringField("codeLoc", this.getLocation(store, this.sema.decls.get(entry.decl).node));
         if entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::UNION {
             json.key("instances");
             this.writeInstances(json, entry.decl);
@@ -166,7 +167,7 @@ p SymbolTableDumper.writeSymbol(JsonWriter& json, const String& name, const Scop
     json.stringField("name", name);
     json.boolField("public", hasDecl && this.sema.decls.get(entry.decl).isPublic);
     if hasDecl && this.sema.resolved.hasDeclType(entry.decl) {
-        json.stringField("type", this.printer.getName(this.sema.resolved.getDeclType(entry.decl), false, true, true));
+        json.stringField("type", this.printer.getName(this.sema.resolved.getDeclType(entry.decl), true, true, true));
     }
     json.endObject();
 }

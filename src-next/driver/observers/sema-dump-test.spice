@@ -1,0 +1,51 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/file";
+import "std/io/filepath";
+
+// Own imports
+import "@/diag/diagnostic-engine";
+import "@/diag/diagnostic";
+import "@/driver/observers/sema-dump";
+import "@/driver/options/options-types";
+import "@/modules/graph/module-graph";
+
+// Tests of the output of the dumps of the symbol table and the type registry (legacy: source-file.spice, dumpOutput). The content of the dumps is tested
+// in sema/dump/dump-test.spice.
+
+#[test]
+f<bool> testTypeRegistryDumpFileName() {
+    Module file;
+    file.path = String("/proj/sub/source.spice");
+    assert getTypeRegistryDumpFileName(file) == "source-type-registry.out";
+    return true;
+}
+
+#[test]
+f<bool> testDumpToFileWritesTheTextAsItIs() {
+    ResolvedOptions options;
+    options.dump.dumpToFiles = true;
+    options.outputDir = FilePath("/tmp");
+    DiagnosticEngine engine;
+    IDiagnosticSink* sink = &engine;
+    // The text is written without a newline at the end
+    assert outputDump(options, sink, String("Type Registry"), String("spice-next-sema-dump-test.out"), String("int\nlong\n"));
+    const Result<String> content = readFile("/tmp/spice-next-sema-dump-test.out");
+    assert content.isOk() && content.unwrap() == "int\nlong\n";
+    deleteFile("/tmp/spice-next-sema-dump-test.out");
+    return true;
+}
+
+#[test]
+f<bool> testDumpToAnUnwritableDirectoryIsAnError() {
+    ResolvedOptions options;
+    options.dump.dumpToFiles = true;
+    options.outputDir = FilePath("/nonexistent-dir-of-the-dump-test");
+    DiagnosticEngine engine;
+    IDiagnosticSink* sink = &engine;
+    // Like legacy: the failure is reported as an I/O error and the dump does not go through
+    assert !outputDump(options, sink, String("Symbol Table"), String("source-symbol-table.json"), String("{}"));
+    assert engine.mustStop();
+    return true;
+}
