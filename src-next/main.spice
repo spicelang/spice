@@ -127,6 +127,8 @@ import "@/sema/resolve/qualifier-check";
 import "@/sema/resolve/resolve-test";
 import "@/sema/resolve/resolve-util";
 import "@/sema/resolve/type-resolver";
+import "@/sema/sir/asm-constraints";
+import "@/sema/sir/asm-constraints-test";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";

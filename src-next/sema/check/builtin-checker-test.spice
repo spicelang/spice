@@ -34,8 +34,10 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
+import "@/source/location";
 import "@/source/source-file";
 import "@/source/source-manager";
+import "@/source/span";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/lexer/lexer";
@@ -47,11 +49,13 @@ import "@/syntax/parser/parser";
 
 public type BuiltinSink struct : IDiagnosticSink {
     Vector<String> messages
+    Vector<Span> spans
     Vector<bool> warnings
 }
 
 public p BuiltinSink.report(FileId file, const Diagnostic& diagnostic) {
     this.messages.pushBack(diagnostic.message);
+    this.spans.pushBack(diagnostic.span);
     this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
 }
 
@@ -183,6 +187,11 @@ public f<bool> BuiltinRun.isClean() {
         }
     }
     return this.sink.messages.isEmpty();
+}
+
+// The 1-based line and column where the message of an index was reported
+public f<LineAndColumn> BuiltinRun.locationOf(unsigned long index) {
+    return this.sourceManager.getLineAndColumn(this.sink.spans.get(index));
 }
 
 public f<bool> BuiltinRun.isComplete(unsigned int body) {

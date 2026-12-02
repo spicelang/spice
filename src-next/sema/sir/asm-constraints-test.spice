@@ -1,0 +1,118 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/sir/asm-constraints";
+
+// Tests of the parser of the constraints and of the template. The first three are the unit tests of `typechecker/inline-asm.spice`.
+
+#[test]
+f<bool> testParseAsmConstraints() {
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    assert parseAsmConstraints(String(""), constraints, errorMessage);
+    assert constraints.isEmpty();
+
+    assert parseAsmConstraints(String("=r,0,r,~{memory},~{cc}"), constraints, errorMessage);
+    assert constraints.getSize() == 5ul;
+    const AsmConstraint& output = constraints.get(0ul);
+    assert output.isDirectOutput();
+    assert output.hasTiedInput;
+    const AsmConstraint& tiedInput = constraints.get(1ul);
+    assert tiedInput.tiedOutputIdx == 0l;
+    assert tiedInput.hasArg();
+    const AsmConstraint& clobber = constraints.get(3ul);
+    assert clobber.kind == AsmConstraintKind::CLOBBER;
+    assert !clobber.hasArg();
+
+    Vector<AsmConstraint> indirect;
+    assert parseAsmConstraints(String("=*m,=&{rax},*m,@3Upa,^Rg"), indirect, errorMessage);
+    const AsmConstraint& indirectOutput = indirect.get(0ul);
+    assert indirectOutput.isIndirect;
+    assert indirectOutput.hasArg();
+    const AsmConstraint& registerOutput = indirect.get(1ul);
+    assert registerOutput.isDirectOutput();
+    const AsmConstraint& indirectInput = indirect.get(2ul);
+    assert indirectInput.isIndirect;
+    return true;
+}
+
+#[test]
+f<bool> testParseAsmConstraintsErrors() {
+    const string[14] invalid = ["r,,r", "r,", "~memory", "!i", "=", "=&&r", "&r", "#r", "=r,1", "r,0", "=*m,0", "=r,0,0", "r,=r", "~{memory},r"];
+    for unsigned long i = 0ul; i < len(invalid); i++ {
+        Vector<AsmConstraint> constraints;
+        String errorMessage;
+        assert !parseAsmConstraints(String(invalid[i]), constraints, errorMessage);
+        assert !errorMessage.isEmpty();
+    }
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    assert !parseAsmConstraints(String("=r,=r"), constraints, errorMessage);
+    assert errorMessage == "Only one direct output is supported. Use indirect outputs ('=*m') for further results";
+    return true;
+}
+
+#[test]
+f<bool> testVerifyAsmTemplate() {
+    String errorMessage;
+    assert verifyAsmTemplate(String("addl $2, $0"), 3ul, errorMessage);
+    assert verifyAsmTemplate(String("movq $$42, ${0:q} # ${:comment} ${:uid}"), 1ul, errorMessage);
+    assert verifyAsmTemplate(String("$(movl$|mov$) $0"), 1ul, errorMessage);
+    assert verifyAsmTemplate(String("nop"), 0ul, errorMessage);
+
+    const string[8] invalid = ["movq $42, $0", "mov $1", "mov $", "${0", "${0:}", "${:foo}", "$($(", "$(mov"];
+    for unsigned long i = 0ul; i < len(invalid); i++ {
+        String message;
+        assert !verifyAsmTemplate(String(invalid[i]), 1ul, message);
+        assert !message.isEmpty();
+    }
+    return true;
+}
+
+// A `${:` that is not closed, and an operand modifier behind the operand number
+#[test]
+f<bool> testVerifyAsmTemplateKeepsTheLegacyMessages() {
+    String message;
+    assert !verifyAsmTemplate(String("${:uid"), 0ul, message);
+    assert message == "Unterminated '${:' expression";
+    assert !verifyAsmTemplate(String("${:foo}"), 0ul, message);
+    assert message == "Unknown special string '${:foo}'. Valid ones are '${:uid}', '${:comment}' and '${:private}'";
+    assert !verifyAsmTemplate(String("movq $42, %rax"), 0ul, message);
+    assert message == "Operand $42 does not exist, the asm has 0 operand(s). Use '$$' for a literal '$'";
+    assert !verifyAsmTemplate(String("$x"), 1ul, message);
+    assert message == "'$' must be followed by an operand number. Use '$$' for a literal '$'";
+    assert !verifyAsmTemplate(String("${0:"), 1ul, message);
+    assert message == "Missing operand modifier after ':'";
+    return true;
+}
+
+// The constraint codes: registers, the two-letter and the counted codes, and the commutative modifier
+#[test]
+f<bool> testParseAsmConstraintCodes() {
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    assert parseAsmConstraints(String("=r,%r,{rax},^Rg,@3Upa"), constraints, errorMessage);
+    assert constraints.getSize() == 5ul;
+
+    const string[6] invalid = ["{rax", "=r,^R", "@0x", "@9ab", "@a", "=r,%%r"];
+    for unsigned long i = 0ul; i < len(invalid); i++ {
+        Vector<AsmConstraint> others;
+        String message;
+        assert !parseAsmConstraints(String(invalid[i]), others, message);
+        assert !message.isEmpty();
+    }
+    Vector<AsmConstraint> twice;
+    String message;
+    assert !parseAsmConstraints(String("=r,%%r"), twice, message);
+    assert message == "Constraint '%%r' uses the commutative modifier '%', which is only allowed once on inputs and outputs";
+    Vector<AsmConstraint> unterminated;
+    assert !parseAsmConstraints(String("r,{rax"), unterminated, message);
+    assert message == "Constraint '{rax' contains an unterminated register name";
+    Vector<AsmConstraint> counted;
+    assert !parseAsmConstraints(String("@9ab"), counted, message);
+    assert message == "Constraint '@9ab' contains an invalid '@' constraint code";
+    return true;
+}
