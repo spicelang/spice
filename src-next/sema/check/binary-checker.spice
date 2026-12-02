@@ -251,6 +251,9 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
         outExpr.isConstant = true;
         outExpr.constant = this.ctx.consts.get(condition.constant).asBool() ? trueSide.constant : falseSide.constant;
         outExpr.containsDouble = condition.containsDouble || trueSide.containsDouble || falseSide.containsDouble;
+    } else if (condition.isConstant || condition.isConstantWithoutValue) && (trueSide.isConstant || trueSide.isConstantWithoutValue) &&
+        (falseSide.isConstant || falseSide.isConstantWithoutValue) {
+        outExpr.isConstantWithoutValue = true;
     }
     return outExpr;
 }

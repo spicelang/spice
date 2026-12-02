@@ -208,6 +208,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             incDec.opRule = rule;
             incDec.prefix = true;
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
+            outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
             if operand.isConstant {
                 outExpr.isConstant = true;
                 outExpr.containsDouble = operand.containsDouble;
@@ -233,6 +234,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             unary.operand = operand.node;
             unary.opRule = rule;
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addPrimUnary(unary, resultType, span), resultType);
+            outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
             if operand.isConstant {
                 outExpr.isConstant = true;
                 outExpr.containsDouble = operand.containsDouble;
@@ -322,8 +324,10 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     // The index of an array of known size is checked at compile time if it is a constant. A negative index is not checked
     if operandKind == TypeKind::ARRAY && index.isConstant {
         const unsigned long size = store.get(operandType.id).arraySize;
-        const int constIndex = this.ctx.consts.get(index.constant).asInt();
-        if size != ARRAY_SIZE_UNKNOWN && constIndex >= cast<int>(size) {
+        // The constant is read as the type of the index: an int index is cast like at runtime, a long index is compared as a long
+        const ConstValue& indexValue = this.ctx.consts.get(index.constant);
+        const long constIndex = indexKind == TypeKind::LONG ? indexValue.asLong() : cast<long>(indexValue.asInt());
+        if size != ARRAY_SIZE_UNKNOWN && constIndex >= cast<long>(size) {
             this.ctx.softError(SemanticErrorType::ARRAY_INDEX_OUT_OF_BOUNDS, id,
                 String("You are trying to access element with index ") + toString(constIndex) + " of an array with size " + toString(cast<long>(size)));
             return this.unresolved();

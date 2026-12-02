@@ -418,6 +418,22 @@ f<bool> testSkippedOperandNeedsNoValue() {
     return true;
 }
 
+// The body of the instance without the optional parameter still sees it
+#[test]
+f<bool> testOmittedOptionalParameterIsBoundInTheBody() {
+    ExprRun run = ExprRun("p test(int value = 1) {\n    int a = value;\n}\n");
+    assert run.isClean();
+    assert run.bodies.getCount() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testLongIndexAboveTheIntRangeIsOutOfBounds() {
+    ExprRun run = ExprRun("p test() {\n    int[3] a;\n    int x = a[4294967297l];\n}\n");
+    assert run.reported("You are trying to access element with index 4294967297 of an array with size 3");
+    return true;
+}
+
 #[test]
 f<bool> testFoldedChains() {
     Interner interner;

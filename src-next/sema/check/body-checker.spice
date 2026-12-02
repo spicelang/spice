@@ -127,10 +127,24 @@ public p BodyChecker.checkModule(NodeId entry) {
     }
 }
 
-// The parameters of an instance are the first `arity` parameters of the declaration. An rvalue reference is an lvalue reference in the body
-p BodyChecker.declareParams(FnCheckContext& ctx, const FunctionDecl& function, const Vector<QualType>& paramTypes, unsigned long arity) {
-    for unsigned long i = 0ul; i < arity; i++ {
-        QualType paramType = paramTypes.get(i);
+// All parameters of the declaration are bound in the body, also the optional ones that this arity omits: legacy visits the whole parameter list for each
+// manifestation. The types of the first `arity` come from the instance, the others from the function type of the declaration. An rvalue reference is an lvalue
+// reference in the body
+p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, const Vector<QualType>& paramTypes, unsigned long arity) {
+    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    Vector<QualType> declared;
+    if this.sema.resolved.hasDeclType(decl) {
+        const TypeNode& declNode = this.sema.types.get(this.sema.resolved.getDeclType(decl).id);
+        // The return type comes first, a procedure has a placeholder there
+        for unsigned long i = 1ul; i < declNode.paramTypes.getSize(); i++ {
+            declared.pushBack(declNode.paramTypes.get(i));
+        }
+    }
+    for unsigned long i = 0ul; i < function.params.getSize(); i++ {
+        if i >= arity && i >= declared.getSize() {
+            break;
+        }
+        QualType paramType = i < arity ? paramTypes.get(i) : declared.get(i);
         if !isUnresolvedType(this.sema.types, paramType) {
             paramType = toLValueRef(this.sema.types, paramType);
         }
@@ -188,7 +202,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if isFunction {
         const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
     }
-    this.declareParams(ctx, function, paramTypes, arity);
+    this.declareParams(ctx, decl, paramTypes, arity);
     checked.root = stmts.checkStmtLst(body);
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
         stmts.checkMissingReturn(checked.root, def);
