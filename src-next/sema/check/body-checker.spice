@@ -7,6 +7,7 @@ import "std/data/vector";
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
+import "@/sema/check/call-services";
 import "@/sema/check/control-flow";
 import "@/sema/check/expr-checker";
 import "@/sema/check/fn-check-context";
@@ -50,9 +51,12 @@ p SemaCallTargets.ctor(const SemaContext* sema) {
     this.sema = sema;
 }
 
-public f<bool> SemaCallTargets.isNoReturn(FunctionInstanceId callee) {
-    const DeclId decl = this.sema.instances.functions.get(callee).decl;
-    return this.sema.decls.getFunction(decl).flags.isNoReturn;
+public f<bool> SemaCallTargets.isNoReturn(FunctionInstanceId callee, DeclId calleeDecl) {
+    const DeclHeader& header = this.sema.decls.get(calleeDecl);
+    if header.kind == DeclKind::EXT {
+        return this.sema.decls.getExt(calleeDecl).flags.isNoReturn;
+    }
+    return this.sema.decls.getFunction(calleeDecl).flags.isNoReturn;
 }
 
 /**
@@ -74,10 +78,12 @@ public type BodyChecker struct {
     const OpRuleTable* ops
     SirBodyTable* bodies
     ConstPool* consts // The pool of the compilation: the stored bodies refer to it
+    CallServices* calls // The candidates and the matcher of the calls
+    public bool hardErrorReported // A body reported a hard error: legacy ends the compilation behind the visit of the module, before the soft errors are flushed
 }
 
 public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sources, ModuleId module,
-    FileId file, const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts) {
+    FileId file, const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts, CallServices* calls) {
     this.ast = ast;
     this.sema = sema;
     this.interner = interner;
@@ -88,6 +94,8 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
     this.ops = ops;
     this.bodies = bodies;
     this.consts = consts;
+    this.calls = calls;
+    this.hardErrorReported = false;
 }
 
 /**
@@ -193,7 +201,8 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
-    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr);
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+        &this.calls.builtins, &this.calls.runtime);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
     StmtChecker stmts = StmtChecker(&ctx);
@@ -208,5 +217,6 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         stmts.checkMissingReturn(checked.root, def);
     }
     checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.errored;
+    this.hardErrorReported = this.hardErrorReported || ctx.hardErrored;
     return this.bodies.add(checked);
 }

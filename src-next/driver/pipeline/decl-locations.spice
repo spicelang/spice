@@ -1,0 +1,36 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/modules/loader/module-loader";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/overload/candidate-index";
+import "@/source/location";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The locations of the declarations, read from the syntax of the modules: the overload candidates of a name are tried in the order of the text of their locations,
+ * like legacy orders its functions by `name:codeLoc`
+ */
+// legacy: typechecker/function-manager.spice:81-111 (the function id `name:codeLoc`)
+public type LoaderDeclLocations struct : IDeclLocations {
+    const ModuleLoader* loader
+    const DeclTable* decls
+    const SourceManager* sourceManager
+}
+
+public p LoaderDeclLocations.ctor(const ModuleLoader* loader, const DeclTable* decls, const SourceManager* sourceManager) {
+    this.loader = loader;
+    this.decls = decls;
+    this.sourceManager = sourceManager;
+}
+
+public f<String> LoaderDeclLocations.getLocation(DeclId decl) {
+    const DeclHeader& header = this.decls.get(decl);
+    if !isNodeId(header.node) {
+        return String("L0C0");
+    }
+    return formatLineAndColumn(*this.sourceManager, getHeader(this.loader.syntax.get(header.module.index).store, header.node).span);
+}

@@ -1,0 +1,57 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-table";
+import "@/sema/collect/sema-context";
+import "@/sema/model/model-env";
+import "@/sema/overload/candidate-index";
+import "@/sema/overload/function-matcher";
+import "@/sema/types/type-relations";
+
+/**
+ * What the checks of the calls share over all bodies of a compilation: the candidate index, the matcher with its cache, and the names of the builtins. The index
+ * is built from the declarations of all modules that are collected so far, and built again when more declarations are there, so a body sees the functions of
+ * its module and of the modules it imports.
+ *
+ * It holds pointers into itself and into the analysis state, so it must be initialized in place with `init` and not be moved
+ */
+public type CallServices struct {
+    public CandidateIndex index
+    public ModelEnv env
+    public FunctionMatcher matcher
+    public BuiltinTable builtins
+    public RuntimeCatalog runtime // The names that a runtime module declares
+    SemaContext* sema
+    unsigned long indexedDecls // The number of declarations the index was built for
+}
+
+public p CallServices.ctor() {
+    this.indexedDecls = 0ul;
+}
+
+/**
+ * @param sema The analysis state of the compilation
+ * @param interner Interner of the symbols
+ */
+public p CallServices.init(SemaContext* sema, Interner& interner) {
+    this.sema = sema;
+    this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    IRelationsEnv* envPtr = &this.env;
+    this.matcher = FunctionMatcher(&sema.types, &sema.decls, &sema.instances, &sema.resolved, &sema.analysis, &this.index, envPtr);
+    this.builtins = BuiltinTable(interner);
+    this.runtime = RuntimeCatalog(interner);
+}
+
+/**
+ * Build the candidate index again if declarations were added since it was built
+ *
+ * @param locations The locations of the declarations, that order the overloads of a name
+ */
+public p CallServices.refresh(IDeclLocations* locations) {
+    if this.indexedDecls != this.sema.decls.size() {
+        this.index.build(this.sema.decls, locations);
+        this.indexedDecls = this.sema.decls.size();
+    }
+}

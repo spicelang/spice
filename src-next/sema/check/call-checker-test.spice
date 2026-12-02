@@ -1,0 +1,415 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+import "std/type/type-conversion";
+import "std/type/types";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/check/body-checker";
+import "@/sema/check/builtin-table";
+import "@/sema/check/call-services";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/ops/ops-rules";
+import "@/sema/overload/candidate-index";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the call checker and the table of the builtins. The expectations are the diagnostics of legacy (TC:5015-5466, function-manager.spice:366-546) and the
+// cases of test/test-files/typechecker (function-calls, functions, references).
+
+/**
+ * Collects what the checkers report
+ */
+type CallSink struct : IDiagnosticSink {
+    Vector<String> messages
+    Vector<bool> warnings
+    Vector<bool> soft
+}
+
+public p CallSink.report(FileId file, const Diagnostic& diagnostic) {
+    this.messages.pushBack(diagnostic.message);
+    this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
+    this.soft.pushBack(diagnostic.soft);
+}
+
+// The line of a declaration is its position, which keeps the order of the declaration
+type CallLocations struct : IDeclLocations {}
+
+f<String> CallLocations.getLocation(DeclId decl) {
+    return "L" + toString(decl.index + 1u) + "C1";
+}
+
+/**
+ * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
+ */
+type CallRun struct {
+    SourceManager sourceManager
+    CallSink sink
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FakeFileSystem fs
+    OpRuleTable ops
+    SirBodyTable bodies
+    ConstPool consts
+    CallServices services
+    CallLocations locations
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+}
+
+p CallRun.ctor(const string text) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.sink);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.sink, true);
+    if !isNodeId(this.root) {
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("Parse error: %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    IDiagnosticSink* sinkPtr = &this.sink;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, sinkPtr, input);
+    const bool collected = collector.collect();
+    assert collected;
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file);
+    const bool prepared = preparer.prepare(this.root);
+    if !prepared {
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("Prepare error: %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    assert prepared;
+    assert this.sink.messages.isEmpty();
+    this.services.init(&this.sema, this.interner);
+    IDeclLocations* locationsPtr = &this.locations;
+    this.services.refresh(locationsPtr);
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
+        &this.consts, &this.services);
+    checker.checkModule(this.root);
+}
+
+// Whether the checks reported exactly these messages, in this order
+f<bool> CallRun.reported(const string first, const string second = "") {
+    const unsigned long expected = second[0] == '\0' ? 1ul : 2ul;
+    bool ok = this.sink.messages.getSize() == expected && this.sink.messages.get(0ul) == first;
+    if ok && expected == 2ul {
+        ok = this.sink.messages.get(1ul) == second;
+    }
+    if !ok {
+        printf("Expected '%s' and '%s', got %lu messages:\n", first, second, this.sink.messages.getSize());
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("  %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+f<bool> CallRun.isClean() {
+    if !this.sink.messages.isEmpty() {
+        printf("Expected no messages, got:\n");
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("  %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    return this.sink.messages.isEmpty();
+}
+
+// Whether the body of the function with this index (in the order of the bodies) is complete: nothing was reported and nothing is left to a later package
+f<bool> CallRun.isComplete(unsigned int body) {
+    return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
+}
+
+// ─── the table of the builtins ────────────────────────────────────────────────
+
+#[test]
+f<bool> testBuiltinTableFindsEveryBuiltinByName() {
+    Interner interner;
+    const BuiltinTable table = BuiltinTable(interner);
+    // The names are the ones of legacy, and each one maps back to its kind
+    for unsigned int i = 0u; i < BUILTIN_COUNT; i++ {
+        const BuiltinKind kind = cast<BuiltinKind>(i);
+        BuiltinKind found;
+        assert table.find(interner.intern(getBuiltinName(kind)), found) && found == kind;
+    }
+    BuiltinKind kind;
+    assert !table.find(interner.intern("foo"), kind);
+    // The match is exact, a qualified name is no builtin
+    assert !table.find(interner.intern("Printf"), kind) && !table.find(interner.intern("a::printf"), kind) && !table.find(interner.intern("__new_"), kind);
+    assert table.find(interner.intern("__volatile_store"), kind) && kind == BuiltinKind::VOLATILE_STORE;
+    return true;
+}
+
+#[test]
+f<bool> testBuiltinInfoIsTheOneOfLegacy() {
+    const unsigned int unlimited = UINT_MAX_VALUE;
+    // printf: no template types, one argument or more
+    BuiltinInfo printfInfo = getBuiltinInfo(BuiltinKind::PRINTF);
+    assert printfInfo.minTemplateTypes == 0u && printfInfo.maxTemplateTypes == 0u && printfInfo.minArgs == 1u && printfInfo.maxArgs == unlimited;
+    // The four that take either a template type or an argument
+    BuiltinInfo sizeofInfo = getBuiltinInfo(BuiltinKind::SIZEOF);
+    assert sizeofInfo.maxTemplateTypes == 1u && sizeofInfo.maxArgs == 1u && sizeofInfo.allTemplateTypesOrAllArgs;
+    assert getBuiltinInfo(BuiltinKind::ALIGNOF).allTemplateTypesOrAllArgs && getBuiltinInfo(BuiltinKind::TYPEID).allTemplateTypesOrAllArgs &&
+        getBuiltinInfo(BuiltinKind::TYPENAME).allTemplateTypesOrAllArgs;
+    assert !getBuiltinInfo(BuiltinKind::LEN).allTemplateTypesOrAllArgs;
+    // Only panic ends the control flow
+    for unsigned int i = 0u; i < BUILTIN_COUNT; i++ {
+        const BuiltinKind kind = cast<BuiltinKind>(i);
+        assert getBuiltinInfo(kind).isFunctionTerminator == (kind == BuiltinKind::PANIC);
+    }
+    BuiltinInfo asmInfo = getBuiltinInfo(BuiltinKind::ASM);
+    assert asmInfo.minTemplateTypes == 0u && asmInfo.maxTemplateTypes == 1u && asmInfo.minArgs == 2u && asmInfo.maxArgs == unlimited;
+    BuiltinInfo syscallInfo = getBuiltinInfo(BuiltinKind::SYSCALL);
+    assert syscallInfo.minArgs == 1u && syscallInfo.maxArgs == 7u;
+    BuiltinInfo sameInfo = getBuiltinInfo(BuiltinKind::IS_SAME);
+    assert sameInfo.minTemplateTypes == 2u && sameInfo.maxTemplateTypes == unlimited && sameInfo.maxArgs == 0u;
+    BuiltinInfo buildVarInfo = getBuiltinInfo(BuiltinKind::GET_BUILD_VAR);
+    assert buildVarInfo.minTemplateTypes == 1u && buildVarInfo.maxTemplateTypes == 1u && buildVarInfo.minArgs == 1u && buildVarInfo.maxArgs == 2u;
+    BuiltinInfo newInfo = getBuiltinInfo(BuiltinKind::NEW);
+    assert newInfo.minArgs == 0u && newInfo.maxArgs == unlimited;
+    BuiltinInfo placementInfo = getBuiltinInfo(BuiltinKind::PLACEMENT_NEW);
+    assert placementInfo.minArgs == 1u && placementInfo.maxArgs == unlimited;
+    BuiltinInfo storeInfo = getBuiltinInfo(BuiltinKind::VOLATILE_STORE);
+    assert storeInfo.minArgs == 2u && storeInfo.maxArgs == 2u && getBuiltinInfo(BuiltinKind::VOLATILE_LOAD).maxArgs == 1u;
+    // The source location, the stderr, the frame address and the error trace buffer take nothing
+    BuiltinInfo lineInfo = getBuiltinInfo(BuiltinKind::SOURCE_LINE);
+    assert lineInfo.maxTemplateTypes == 0u && lineInfo.maxArgs == 0u && getBuiltinInfo(BuiltinKind::FRAME_ADDRESS).maxArgs == 0u;
+    return true;
+}
+
+// ─── calls of functions and procedures ────────────────────────────────────────
+
+#[test]
+f<bool> testCallOfAFunctionIsChecked() {
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\nf<int> test() {\n    int x = add(1, 2);\n    return add(x, 3);\n}\n");
+    assert run.isClean();
+    assert run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    return true;
+}
+
+#[test]
+f<bool> testCallOfAFunctionThatIsDeclaredLater() {
+    CallRun run = CallRun("p test() {\n    later(1);\n}\n\np later(int a) {}\n");
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
+// The arguments are checked before the function is looked up, so an error in an argument is the only message
+#[test]
+f<bool> testArgumentsAreCheckedBeforeTheFunctionIsLookedUp() {
+    CallRun run = CallRun("p test() {\n    missing(undefinedVariable);\n}\n");
+    assert run.reported("The variable 'undefinedVariable' could not be found");
+    return true;
+}
+
+#[test]
+f<bool> testUnknownFunction() {
+    CallRun run = CallRun("p test() {\n    missing(1);\n}\n");
+    assert run.reported("Function/procedure/struct 'missing' could not be found");
+    assert run.sink.soft.get(0ul);
+    return true;
+}
+
+// legacy case function-calls/error-cannot-call-variables: a local that is no struct and no function is looked up like any name
+#[test]
+f<bool> testVariableIsNoFunction() {
+    CallRun run = CallRun("f<int> main() {\n    int variable = 5;\n    int calcResult = variable();\n    return calcResult;\n}\n");
+    assert run.reported("Function/procedure/struct 'variable' could not be found");
+    return true;
+}
+
+// legacy cases functions/error-function-args-match-declaration and error-function-arg-types-match-declaration
+#[test]
+f<bool> testFunctionIsNotFoundForTheWrongArguments() {
+    CallRun noArgs = CallRun("f<double> testFunction(double param1) {\n    return param1;\n}\n\np test() {\n    testFunction();\n}\n");
+    assert noArgs.reported("Function/procedure 'testFunction()' could not be found");
+    CallRun wrongType = CallRun("f<double> testFunction(double param1) {\n    return param1;\n}\n\np test() {\n    testFunction(\"No double\");\n}\n");
+    assert wrongType.reported("Function/procedure 'testFunction(string)' could not be found");
+    return true;
+}
+
+// legacy cases function-calls/error-const-arg-to-non-const-ref and error-const-arg-to-non-const-ptr: no rejection, the function is not found
+#[test]
+f<bool> testConstArgumentToNonConstReference() {
+    CallRun reference = CallRun("p takeRef(int& r) {\n    r = 98;\n}\n\np test() {\n    const int c = 7;\n    takeRef(c);\n}\n");
+    assert reference.reported("Function/procedure 'takeRef(int)' could not be found");
+    CallRun pointer = CallRun("p takePtr(int* ptr) {\n    *ptr = 99;\n}\n\np test() {\n    const int c = 7;\n    const int* cip = &c;\n    takePtr(cip);\n}\n");
+    assert pointer.reported("Function/procedure 'takePtr(const int*)' could not be found");
+    return true;
+}
+
+// legacy case function-calls/error-temporary-to-non-const-ref-param: the hard error comes first, then the soft error that the function is not found. The engine
+// prints the hard error only
+#[test]
+f<bool> testTemporaryToNonConstReferenceIsAHardError() {
+    CallRun run = CallRun("p takeRef(int& intRef) {}\n\np test() {\n    takeRef(543210);\n}\n");
+    assert run.reported("Temporary values can only be bound to const reference parameters", "Function/procedure 'takeRef(int)' could not be found");
+    assert !run.sink.soft.get(0ul) && run.sink.soft.get(1ul);
+    return true;
+}
+
+// legacy case references/error-lvalue-to-rvalue-ref-param
+#[test]
+f<bool> testLvalueToRvalueReferenceIsAHardError() {
+    CallRun run = CallRun("p consume(int&& value) {}\n\np test() {\n    int a = 1;\n    consume(a);\n}\n");
+    assert run.reported("LValues cannot be bound to RValue reference parameters. Use move() to move from them", "Function/procedure 'consume(int)' could not be found");
+    assert !run.sink.soft.get(0ul);
+    return true;
+}
+
+#[test]
+f<bool> testConstReferenceTakesATemporary() {
+    CallRun run = CallRun("p takeConstRef(const int& r) {}\n\np test() {\n    takeConstRef(5);\n    int a = 1;\n    takeConstRef(a);\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    return true;
+}
+
+#[test]
+f<bool> testOverloadIsChosenByTheArgumentTypesAndIsMarkedUsed() {
+    CallRun run = CallRun("p take(int a) {}\n\np take(long a) {}\n\np test() {\n    take(5l);\n}\n");
+    assert run.isClean() && run.isComplete(2u);
+    // Only the overload for long is used
+    unsigned long used = 0ul;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(i));
+        const FunctionInstance& instance = run.sema.instances.functions.get(id);
+        if instance.paramTypes.getSize() == 1ul && run.sema.analysis.getFunctionState(id).used {
+            assert is(run.sema.types, instance.paramTypes.get(0ul), TypeKind::LONG);
+            used++;
+        }
+    }
+    assert used == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testOptionalParameterTakesBothArities() {
+    CallRun run = CallRun("p optional(int a, int b = 2) {}\n\np test() {\n    optional(1);\n    optional(1, 3);\n}\n");
+    assert run.isClean() && run.isComplete(2u);
+    CallRun tooMany = CallRun("p optional(int a, int b = 2) {}\n\np test() {\n    optional(1, 2, 3);\n}\n");
+    assert tooMany.reported("Function/procedure 'optional(int,int,int)' could not be found");
+    return true;
+}
+
+// ─── the result of a call ─────────────────────────────────────────────────────
+
+#[test]
+f<bool> testResultOfAFunctionHasItsReturnType() {
+    CallRun run = CallRun("f<int> value() {\n    return 1;\n}\n\np test() {\n    string s = value();\n}\n");
+    assert run.sink.messages.getSize() == 1ul && run.sink.messages.get(0ul).contains("Cannot apply '=' operator on types string and int");
+    return true;
+}
+
+#[test]
+f<bool> testUnusedReturnValueIsAWarning() {
+    CallRun run = CallRun("f<int> value() {\n    return 1;\n}\n\np test() {\n    value();\n}\n");
+    assert run.reported("The return value of the function call is unused") && run.sink.warnings.get(0ul);
+    return true;
+}
+
+// The value is used where the call is (part of) an argument, an operand, an initializer or the operand of an increment
+#[test]
+f<bool> testReturnValueThatIsUsedGivesNoWarning() {
+    CallRun run = CallRun("f<int> value() {\n    return 1;\n}\n\np take(int a) {}\n\np test() {\n    int a = value();\n    take(value());\n    int b = value() + 1;\n    a = value();\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// A call of a procedure and a function that is marked to ignore its value give no warning
+#[test]
+f<bool> testNoWarningForAProcedureOrAnIgnoredValue() {
+    CallRun run = CallRun("#[ignoreUnusedReturnValue]\nf<int> value() {\n    return 1;\n}\n\np nothing() {}\n\np test() {\n    value();\n    nothing();\n}\n");
+    assert run.isClean() && run.isComplete(2u);
+    return true;
+}
+
+// legacy: a prefix operator keeps the call a statement, so the value counts as unused
+#[test]
+f<bool> testUnusedReturnValueUnderAPrefixOperator() {
+    CallRun run = CallRun("f<int> value() {\n    return 1;\n}\n\np test() {\n    -value();\n}\n");
+    assert run.sink.messages.getSize() >= 1ul && run.sink.warnings.get(0ul);
+    return true;
+}
+
+// ─── the control flow ─────────────────────────────────────────────────────────
+
+// legacy case functions/error-missing-return-after-call: a call that returns does not end the path, so the function misses a return
+#[test]
+f<bool> testMissingReturnAfterAReturningCall() {
+    CallRun run = CallRun("p log(int message) {}\n\nf<int> parseDigit(int c) {\n    if c > 0 {\n        return c;\n    }\n    log(c);\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// legacy case functions/success-noreturn-call-terminates
+#[test]
+f<bool> testCallOfANoReturnFunctionEndsThePath() {
+    CallRun run = CallRun("#[core.compiler.noReturn]\np fail(int code) {}\n\nf<int> parseDigit(int c) {\n    if c > 0 {\n        return c;\n    }\n    fail(c);\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    return true;
+}
+
+#[test]
+f<bool> testDisabledNoReturnAttributeDoesNotEndThePath() {
+    CallRun run = CallRun("#[core.compiler.noReturn = false]\np fail(int code) {}\n\nf<int> check(int c) {\n    if c > 0 {\n        return c;\n    }\n    fail(c);\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// ─── what is left to later work packages ──────────────────────────────────────
+
+// A builtin, a call with template types and a call through a variable of a struct or function type leave the body incomplete without a message
+#[test]
+f<bool> testCallsOfLaterPackagesLeaveTheBodyIncomplete() {
+    CallRun builtin = CallRun("f<int> test() {\n    printf(\"x\");\n}\n");
+    assert builtin.isClean() && !builtin.isComplete(0u);
+    CallRun templateTypes = CallRun("type T dyn;\n\np generic<T>(T a) {}\n\np test() {\n    generic<int>(1);\n}\n");
+    assert templateTypes.isClean() && !templateTypes.isComplete(0u);
+    CallRun pointer = CallRun("p target() {}\n\np test() {\n    p() fn = target;\n    fn();\n}\n");
+    assert pointer.isClean() && !pointer.isComplete(1u);
+    return true;
+}
+
+// A generic function with the name may match as well, so the call is left to 5d even if a function that is no generic matches
+#[test]
+f<bool> testGenericCandidateLeavesTheCallToTheInstantiation() {
+    CallRun run = CallRun("type T dyn;\n\np both(int a) {}\n\np both<T>(T a) {}\n\np test() {\n    both(1);\n    missing();\n}\n");
+    assert run.reported("Function/procedure/struct 'missing' could not be found");
+    assert !run.isComplete(1u);
+    return true;
+}

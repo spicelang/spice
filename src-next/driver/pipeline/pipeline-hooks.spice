@@ -4,15 +4,18 @@
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/driver/observers/ast-dump";
+import "@/driver/pipeline/decl-locations";
 import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/check/body-checker";
+import "@/sema/check/call-services";
 import "@/sema/consteval/const-pool";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/ops/ops-rules";
+import "@/sema/overload/candidate-index";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
 import "@/sema/sir/sir-body-table";
@@ -34,6 +37,7 @@ public type PipelineHooks struct : IFrontEndHooks {
     OpRuleTable ops // The rules of the operators, built once for the compilation
     public SirBodyTable bodies // The checked bodies of the functions
     public ConstPool consts // The constants that the bodies refer to, so it lives as long as they do
+    CallServices calls // The candidates and the matcher of the calls, over all modules
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -46,6 +50,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.interner = interner;
     this.sink = sink;
     this.options = options;
+    this.calls.init(sema, *interner);
 }
 
 public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
@@ -77,6 +82,9 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     if !collector.collect() {
         return false;
     }
+    // The names of the imports. Legacy merges the registries once every file has collected, here the dependencies are collected before the module, and a cycle of
+    // imports is cut where it closes. The preparation and the bodies of the module see the names of its imports
+    this.sema.names.mergeRecursive(*this.interner, this.loader.graph, module);
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end
     DeclPreparer preparer = DeclPreparer(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file);
     FunctionPrepareOptions functionOptions;
@@ -91,8 +99,16 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     }
     // The bodies of the functions of a user module. A std module is trusted and its bodies hold what the checker does not know yet (calls, structs)
     if !this.loader.graph.get(module).isStd {
-        BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, &this.ops, &this.bodies, &this.consts);
+        LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
+        IDeclLocations* locationsPtr = &locations;
+        this.calls.refresh(locationsPtr);
+        BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, &this.ops, &this.bodies,
+            &this.consts, &this.calls);
         bodyChecker.checkModule(syntax.entry);
+        // A hard error ends the compilation here, where legacy checks for it behind the visit of the module
+        if bodyChecker.hardErrorReported {
+            return false;
+        }
     }
     return true;
 }

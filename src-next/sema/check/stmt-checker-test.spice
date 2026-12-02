@@ -14,6 +14,7 @@ import "@/sema/check/stmt-checker";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
+import "@/sema/model/decl-id";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
@@ -61,7 +62,7 @@ public p StmtSink.report(FileId file, const Diagnostic& diagnostic) {
 // The function with the instance index 9 does not return
 type StmtTargets struct : ICallTargets {}
 
-f<bool> StmtTargets.isNoReturn(FunctionInstanceId callee) {
+f<bool> StmtTargets.isNoReturn(FunctionInstanceId callee, DeclId calleeDecl) {
     return callee.index == 9u;
 }
 

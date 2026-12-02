@@ -8,6 +8,7 @@ import "@/base/id";
 import "@/sema/check/control-flow";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
+import "@/sema/model/decl-id";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
@@ -27,7 +28,7 @@ import "@/source/span";
 // The function that does not return in these tests is the one with the instance index 9
 type FakeTargets struct : ICallTargets {}
 
-f<bool> FakeTargets.isNoReturn(FunctionInstanceId callee) {
+f<bool> FakeTargets.isNoReturn(FunctionInstanceId callee, DeclId calleeDecl) {
     return callee.index == 9u;
 }
 
