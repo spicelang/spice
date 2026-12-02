@@ -62,8 +62,8 @@ public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
 }
 
 /**
- * Collect the declarations of the module. Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function. The main file is
- * the last one that a front end goes through: its turn merges the names of all modules, prepares them and checks their bodies, as legacy does behind the front end
+ * Collect the declarations of the module. Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function. The rest of the
+ * work (the names, the preparation and the bodies) waits until every module is collected: the scheduler calls `runMiddleEnd` when the load is done
  */
 // legacy: source-file.spice:368-388 (runSymbolTableBuilder), symboltablebuilder/symbol-table-builder.spice:243-250
 public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
@@ -88,21 +88,18 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
         return false;
     }
     this.collected.pushBack(module);
-    if !this.loader.graph.get(module).isMainFile {
-        return true;
-    }
-    return this.runMiddleEnd(module);
+    return true;
 }
 
 /**
  * What legacy does once every file has built its symbol table: merge the names of the imports into each module (once, so a cycle of imports sees all names), then
  * the preparation of the declarations of every module in the order of the front end, then the check of the bodies
  *
- * @param mainModule The main module, whose turn is the last one
+ * @param mainModule The main module: the root of the load
  * @return Whether the compilation goes on
  */
 // legacy: source-file.spice:815-830 (runMiddleEnd), 1687-1706 (mergeNameRegistriesRecursive)
-f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
+public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     this.sema.names.mergeRecursive(*this.interner, this.loader.graph, mainModule);
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end
     for unsigned long i = 0ul; i < this.collected.getSize(); i++ {

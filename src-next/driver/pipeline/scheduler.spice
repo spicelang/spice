@@ -141,6 +141,12 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         this.context.progress.clear();
         return this.failWithStop();
     }
+    // Every module is collected now: merge the names, prepare the declarations and check the bodies, which ends with a hard error where legacy stops. A load that
+    // was ended on request has not collected all modules
+    if !aborted && !pipelineHooks.runMiddleEnd(loader.root) {
+        this.context.progress.clear();
+        return this.failWithStop();
+    }
     this.context.frontEndTimer.stop();
     // The soft errors of the declarations are reported together, once all modules are prepared
     this.context.engine.flushSoftErrors(this.context.sourceManager);

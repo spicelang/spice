@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./dep.spice:4:1:
+Missing return statement: Not all control paths of this function have a return statement
+
+4  public f<int> fromDep() {
+   ^^^^^^^^^^^^^^^^^^^^^^^^^

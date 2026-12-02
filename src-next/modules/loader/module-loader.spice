@@ -129,6 +129,7 @@ public type ModuleLoader struct {
     bool errorReported // An error of the current stage was reported already. Like legacy, only the first one is kept
     bool fatalError // An error that ends the compilation at once, where legacy exits in `abortWithError`. The imports that follow are not visited
     public bool aborted // A hook asked to end the front end (`afterParse` returned false)
+    public ModuleId root // The main file, set by `load`
     public IFrontEndObserver* observer // May be nil. Set it before `load`
 }
 
@@ -142,6 +143,7 @@ public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDi
     this.errorReported = false;
     this.fatalError = false;
     this.aborted = false;
+    this.root = noModuleId();
     this.observer = nil<IFrontEndObserver*>;
 }
 
@@ -157,6 +159,7 @@ public f<bool> ModuleLoader.load(const FilePath& mainPath) {
     this.sourceManager.setRootSourceFilePath(String(mainPath.toString()));
     const String mainKey = this.getKey(mainPath);
     const ModuleId root = this.graph.addRoot(String(MAIN_MODULE_NAME), String(mainPath.toString()), mainKey);
+    this.root = root;
     this.registerModule(root, mainKey);
     return this.runFrontEnd(root);
 }
