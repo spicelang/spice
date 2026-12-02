@@ -251,7 +251,7 @@ f<bool> AggregatePreparer.containsAggregateByValue(const QualType& fieldType, Ty
  */
 // legacy: typechecker/type-checker.spice:1730-1854 (visitStructDefPrepare)
 p AggregatePreparer.prepareStruct(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }
@@ -413,7 +413,7 @@ f<bool> AggregatePreparer.isTrivial(const QualType& fieldType, const Span& posit
  */
 // legacy: typechecker/type-checker.spice:1949-2050 (visitUnionDefPrepare)
 p AggregatePreparer.prepareUnion(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }
@@ -483,7 +483,7 @@ p AggregatePreparer.prepareUnion(NodeId def) {
  */
 // legacy: typechecker/type-checker.spice:1856-1947 (visitInterfaceDefPrepare)
 p AggregatePreparer.prepareInterface(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }
@@ -581,7 +581,7 @@ f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& int
 
     // A signature may be declared once per interface. Legacy checks it as the signature is inserted: `this` is dyn and the template types of the interface are
     // not merged yet
-    const DeclId signatureDecl = this.sema.decls.findByNode(signature);
+    const DeclId signatureDecl = this.sema.decls.findByNode(this.module, signature);
     const FunctionInstanceId instanceId = this.sema.instances.addFunction(signatureDecl, templateTypes, paramTypes.getSize());
     FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
     instance.returnType = isFunction ? returnType : QualType();

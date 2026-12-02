@@ -50,11 +50,12 @@ import "@/sema/resolve/resolve-util";
 const string UNKNOWN_DATATYPE_PREFIX = "Unknown datatype '";
 
 /**
- * Receiver of the request for a runtime module that a type name needs: `String`, `Result` and `Error` live in runtime modules that load on demand
+ * Receiver of the request for a runtime module that a type or function name needs: `String`, `Result` and `Error`, and functions like `ok`, live in runtime modules that load on demand
  */
 // legacy: global/runtime-module-manager.spice:41 (getRuntimeModuleForTypeName), typechecker/type-checker.spice:2652-2654 (ensureLoadedRuntimeForTypeName)
 public type ITypeRuntimeHooks interface {
     public p ensureLoadedForTypeName(ModuleId parent, Symbol typeName);
+    public p ensureLoadedForFunctionName(ModuleId parent, Symbol functionName);
     public p requestRuntimeModule(ModuleId parent, RuntimeModule module);
 }
 
@@ -108,6 +109,18 @@ public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
 public p TypeResolver.requestRuntimeModule(RuntimeModule module) {
     if this.runtimeHooks != nil<ITypeRuntimeHooks*> {
         this.runtimeHooks.requestRuntimeModule(this.module, module);
+    }
+}
+
+/**
+ * Load the runtime module that a name of a call needs, if the name is one that a runtime module declares: a type (`String(...)`) or a function (`ok(...)`).
+ * Nothing happens without hooks
+ */
+// legacy: typechecker/type-checker.spice:454-472 (ensureLoadedRuntimeForTypeName, ensureLoadedRuntimeForFunctionName)
+public p TypeResolver.ensureLoadedForCallName(Symbol name) {
+    if this.runtimeHooks != nil<ITypeRuntimeHooks*> {
+        this.runtimeHooks.ensureLoadedForTypeName(this.module, name);
+        this.runtimeHooks.ensureLoadedForFunctionName(this.module, name);
     }
 }
 

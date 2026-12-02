@@ -1,0 +1,48 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/check/builtin-data";
+import "@/sema/sir/sir-enums";
+
+// The builtin functions (plan section 5.10). Their names and counts are generated from `builtins.def` (`builtin-data`). Legacy finds a builtin by comparing the name
+// with a chain of strings at every call (`lookupBuiltinFunction`), here the names are interned once and each one maps to a `BuiltinKind`, which the SIR keeps.
+
+/**
+ * The names of the builtin functions as symbols, to find a builtin by the name of a call
+ */
+public type BuiltinTable struct {
+    Vector<Symbol> names // By the ordinal of the kind
+}
+
+public p BuiltinTable.ctor(Interner& interner) {
+    for unsigned int i = 0u; i < BUILTIN_COUNT; i++ {
+        this.names.pushBack(interner.intern(getBuiltinName(cast<BuiltinKind>(i))));
+    }
+}
+
+/**
+ * @param name The name of a call: the full name, so a call that is qualified by an import is no builtin
+ * @param kind Receives the kind
+ * @return Whether the name is the one of a builtin function
+ */
+// legacy: typechecker/builtin-functions.spice:76-106 (lookupBuiltinFunction), type-checker.spice:5074-5077
+public f<bool> BuiltinTable.find(Symbol name, BuiltinKind& kind) {
+    for unsigned int i = 0u; i < BUILTIN_COUNT; i++ {
+        if this.names.get(i) == name {
+            kind = cast<BuiltinKind>(i);
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return The symbol of the name of a builtin function
+ */
+public f<Symbol> BuiltinTable.getName(BuiltinKind kind) {
+    return this.names.get(cast<unsigned int>(kind));
+}

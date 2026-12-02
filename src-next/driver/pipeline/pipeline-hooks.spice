@@ -1,18 +1,24 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/driver/observers/ast-dump";
+import "@/driver/pipeline/decl-locations";
 import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/check/body-checker";
+import "@/sema/check/call-services";
 import "@/sema/consteval/const-pool";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/ops/ops-rules";
+import "@/sema/overload/candidate-index";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
 import "@/sema/sir/sir-body-table";
@@ -34,6 +40,8 @@ public type PipelineHooks struct : IFrontEndHooks {
     OpRuleTable ops // The rules of the operators, built once for the compilation
     public SirBodyTable bodies // The checked bodies of the functions
     public ConstPool consts // The constants that the bodies refer to, so it lives as long as they do
+    CallServices calls // The candidates and the matcher of the calls, over all modules
+    Vector<ModuleId> collected // The modules in the order of their front end, which is the order of the preparation and of the bodies
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -46,6 +54,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.interner = interner;
     this.sink = sink;
     this.options = options;
+    this.calls.init(sema, *interner);
 }
 
 public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
@@ -53,7 +62,8 @@ public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
 }
 
 /**
- * Collect the declarations of the module, then prepare them (resolve their types). Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function
+ * Collect the declarations of the module. Legacy raises `MISSING_MAIN_FUNCTION` only for the main file of an executable that has an entry function. The rest of the
+ * work (the names, the preparation and the bodies) waits until every module is collected: the scheduler calls `runMiddleEnd` when the load is done
  */
 // legacy: source-file.spice:368-388 (runSymbolTableBuilder), symboltablebuilder/symbol-table-builder.spice:243-250
 public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
@@ -77,7 +87,49 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     if !collector.collect() {
         return false;
     }
+    this.collected.pushBack(module);
+    return true;
+}
+
+/**
+ * What legacy does once every file has built its symbol table: merge the names of the imports into each module (once, so a cycle of imports sees all names), then
+ * the preparation of the declarations of every module in the order of the front end, then the check of the bodies
+ *
+ * @param mainModule The main module: the root of the load
+ * @return Whether the compilation goes on
+ */
+// legacy: source-file.spice:815-830 (runMiddleEnd), 1687-1706 (mergeNameRegistriesRecursive)
+public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
+    this.sema.names.mergeRecursive(*this.interner, this.loader.graph, mainModule);
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end
+    for unsigned long i = 0ul; i < this.collected.getSize(); i++ {
+        if !this.prepareModule(this.collected.get(i)) {
+            return false;
+        }
+    }
+    // The bodies of the functions of the user modules. A std module is trusted and its bodies hold what the checker does not know yet (structs, generics)
+    LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
+    IDeclLocations* locationsPtr = &locations;
+    this.calls.refresh(locationsPtr);
+    bool hardErrorReported = false;
+    for unsigned long i = 0ul; i < this.collected.getSize(); i++ {
+        const ModuleId module = this.collected.get(i);
+        if this.loader.graph.get(module).isStd {
+            continue;
+        }
+        const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+        BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, &this.ops, &this.bodies,
+            &this.consts, &this.calls);
+        bodyChecker.checkModule(syntax.entry);
+        hardErrorReported = hardErrorReported || bodyChecker.hardErrorReported;
+    }
+    // A hard error ends the compilation here, where legacy checks for it behind the visit of the modules
+    return !hardErrorReported;
+}
+
+// The preparation of the declarations of one module
+f<bool> PipelineHooks.prepareModule(ModuleId module) {
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
     DeclPreparer preparer = DeclPreparer(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file);
     FunctionPrepareOptions functionOptions;
     functionOptions.freestanding = this.options.freestanding;
@@ -86,13 +138,5 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     functionOptions.generateTestMain = this.options.generateTestMain;
     preparer.setFunctionOptions(functionOptions);
     preparer.prepare(syntax.entry);
-    if preparer.isFatal() {
-        return false;
-    }
-    // The bodies of the functions of a user module. A std module is trusted and its bodies hold what the checker does not know yet (calls, structs)
-    if !this.loader.graph.get(module).isStd {
-        BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, &this.ops, &this.bodies, &this.consts);
-        bodyChecker.checkModule(syntax.entry);
-    }
-    return true;
+    return !preparer.isFatal();
 }

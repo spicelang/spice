@@ -340,6 +340,8 @@ p writeCall(StringStream& out, const SirStore& store, SirId id) {
     writeSirChildren(out, store, node.args);
     out << ", callee=";
     writeSirIndex(out, node.callee.index);
+    out << ", calleeDecl=";
+    writeSirIndex(out, node.calleeDecl.index);
     out << ", sretTemp=";
     writeSirIndex(out, node.sretTemp.index);
     out << ")";

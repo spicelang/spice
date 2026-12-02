@@ -145,6 +145,7 @@ node ARG call
 node CALL call
   list args: ARG
   field callee: FunctionInstanceId
+  field calleeDecl: DeclId
   field sretTemp: TempId
 
 node VIRTUAL_CALL call

@@ -1,0 +1,45 @@
+# Definition of the builtin functions of the compiler re-implementation (media/specs/compiler-reimplementation.md, section 5.10).
+# tools/gen/gen_builtins.py generates builtin-data.spice from it: the number of builtins, `BuiltinInfo`, the name of every builtin and what the generic
+# checks of a call need to know about it.
+#
+# It replaces the table of `typechecker/builtin-functions.spice` (the names BUILTIN_FCT_NAME_*, L:5-33, and `lookupBuiltinFunction`, L:76-106), which finds a
+# builtin by comparing the name with a chain of strings at every call. The builtins are the members of the enum `BuiltinKind` of the SIR: the order of this
+# file is the order of `enum BuiltinKind` in src-next/sema/sir/sir.def, and the generator checks both.
+#
+#   <KIND> <name> <minTemplateTypes> <maxTemplateTypes> <minArgs> <maxArgs> [either] [terminator]
+#
+#   <KIND>       the member of `BuiltinKind`, UPPER_SNAKE_CASE
+#   <name>       the name of the builtin in the source of a call
+#   the counts   how many template types and arguments the call takes. A maximum is a number or `unlimited` (no limit), and not less than its minimum
+#   either       the call takes either all template types or all arguments, not both (`sizeof`, `alignof`, `typeid` and `typename`)
+#   terminator   the call does not return (`panic`): it ends the control flow
+#
+# The documented builtins come first, then the ones that are meant to be used through the std only (`__...`).
+PRINTF printf 0 0 1 unlimited
+SIZEOF sizeof 0 1 0 1 either
+ALIGNOF alignof 0 1 0 1 either
+OFFSETOF __offsetof 0 0 2 2
+TYPEID typeid 0 1 0 1 either
+TYPENAME typename 0 1 0 1 either
+LEN len 0 0 1 1
+MOVE move 0 0 1 1
+PANIC panic 0 0 1 1 terminator
+SYSCALL syscall 0 0 1 7
+ASM asm 0 1 2 unlimited
+IS_SAME __is_same 2 unlimited 0 0
+IMPLEMENTS_INTERFACE __implements_interface 2 2 0 0
+GET_BUILD_VAR __get_build_var 1 1 1 2
+IS_TRIVIALLY_CONSTRUCTIBLE __is_trivially_constructible 1 1 0 0
+IS_TRIVIALLY_COPYABLE __is_trivially_copyable 1 1 0 0
+IS_TRIVIALLY_DESTRUCTIBLE __is_trivially_destructible 1 1 0 0
+IS_HEAP __is_heap 1 1 0 0
+NEW __new 1 1 0 unlimited
+PLACEMENT_NEW __placement_new 1 1 1 unlimited
+SOURCE_FILE __source_file 0 0 0 0
+SOURCE_LINE __source_line 0 0 0 0
+SOURCE_COLUMN __source_column 0 0 0 0
+ERR_TRACE_BUFFER __err_trace_buffer 0 0 0 0
+STDERR __stderr 0 0 0 0
+FRAME_ADDRESS __frame_address 0 0 0 0
+VOLATILE_LOAD __volatile_load 0 0 1 1
+VOLATILE_STORE __volatile_store 0 0 2 2

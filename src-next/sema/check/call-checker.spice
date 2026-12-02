@@ -1,0 +1,421 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-table";
+import "@/sema/check/call-util";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/signatures";
+import "@/sema/names/ambiguity-message";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr" as astn;
+
+/**
+ * The kind of a call, as far as this checker is concerned
+ */
+type CallKind enum {
+    ORDINARY,
+    UNRESOLVED,
+    LATER_PACKAGE
+}
+
+/**
+ * The checker of the call of a function or procedure by its name (plan section 5.10). It evaluates the arguments, finds the function with the overload
+ * resolution of `sema/overload`, and checks the visibility and the use of the returned value. The result is a SIR `Call`.
+ *
+ * Calls of later work packages mark the body as incomplete instead of being checked: the builtins (5b.3, 5b.4), the calls through a receiver, a method or a
+ * struct (5c), the generic calls (5d) and the calls through a function pointer (5f).
+ */
+// legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall), 5386-5466 (visitOrdinaryFctCall)
+public type CallChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    TypeResolver* resolver
+    FunctionMatcher* matcher
+    const BuiltinTable* builtins
+    const RuntimeCatalog* runtime
+    TypePrinter* printer
+    Interner* interner
+    ModuleId module
+}
+
+public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, FunctionMatcher* matcher, const BuiltinTable* builtins,
+    const RuntimeCatalog* runtime, TypePrinter* printer, Interner* interner, ModuleId module) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.resolver = resolver;
+    this.matcher = matcher;
+    this.builtins = builtins;
+    this.runtime = runtime;
+    this.printer = printer;
+    this.interner = interner;
+    this.module = module;
+}
+
+f<String> CallChecker.text(Symbol symbol) {
+    return String(this.interner.get(symbol));
+}
+
+f<TypedExpr> CallChecker.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+// A construct of a later work package: the body is incomplete and the call has no result
+f<TypedExpr> CallChecker.unsupported() {
+    this.ctx.markUnsupported();
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+/**
+ * @param call The `FCT_CALL` node
+ * @return The checked call. An unresolved expression if an error was reported, or the call belongs to a later work package
+ */
+// legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall)
+public f<TypedExpr> CallChecker.checkCall(NodeId call) {
+    const astn::FctCallNode& node = this.ctx.ast.getFctCall(call);
+    // 5c, 5f: a call through a receiver (`getObj().method()`) or through the value of an expression
+    if isNodeId(node.receiverExpr) || isNodeId(node.calleeExpr) {
+        return this.unsupported();
+    }
+    // The arguments come first, before the template types and the kind of the call
+    Vector<TypedExpr> args;
+    Vector<NodeId> argNodes;
+    if !this.checkArgs(node, args, argNodes) {
+        return this.unresolved();
+    }
+    if !this.checkTemplateTypes(node) {
+        return this.unresolved();
+    }
+    // 5b.3, 5b.4: the builtins. The name is the full one, so `foo::printf` is no builtin
+    BuiltinKind builtin;
+    if this.builtins.find(node.fqFunctionName, builtin) {
+        return this.unsupported();
+    }
+    const CallKind kind = this.getCallKind(node);
+    if kind == CallKind::UNRESOLVED {
+        return this.unresolved();
+    }
+    if kind == CallKind::LATER_PACKAGE {
+        return this.unsupported();
+    }
+    return this.checkOrdinaryCall(call, node, args, argNodes);
+}
+
+// The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own, and so does one that involves a struct: the
+// mapping of its type to the module of the callee and the copy of a struct that is passed by value belong to 5c
+// legacy: TC:5034-5052
+f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& args, Vector<NodeId>& argNodes) {
+    if !isNodeId(node.argLst) {
+        return true;
+    }
+    const ChildRange range = this.ctx.ast.getArgLst(node.argLst).args;
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId argNode = this.ctx.ast.getChild(range, i);
+        const TypedExpr arg = this.ctx.exprs.checkExpr(argNode);
+        if isUnresolvedExpr(*this.ctx.types, arg) {
+            return false;
+        }
+        if isBase(*this.ctx.types, arg.valueType, TypeKind::STRUCT) {
+            this.ctx.markUnsupported();
+            return false;
+        }
+        args.pushBack(arg);
+        argNodes.pushBack(argNode);
+    }
+    return true;
+}
+
+// The template types have to be concrete. A call with template types is a generic call or the construction of a generic struct (5d)
+// legacy: TC:5055-5071
+f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node) {
+    if !isNodeId(node.templateTypeLst) {
+        return true;
+    }
+    const ChildRange range = this.ctx.ast.getTypeLst(node.templateTypeLst).dataTypes;
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId typeNode = this.ctx.ast.getChild(range, i);
+        const QualType templateType = this.ctx.exprs.resolveDataType(typeNode);
+        if isUnresolvedType(*this.ctx.types, templateType) {
+            return false;
+        }
+        if is(*this.ctx.types, templateType, TypeKind::GENERIC) {
+            this.ctx.softError(SemanticErrorType::EXPECTED_NON_GENERIC_TYPE, typeNode, String("You must specify a concrete type here"));
+            return false;
+        }
+    }
+    this.ctx.markUnsupported();
+    return false;
+}
+
+// Whether a runtime module declares a type or a function of the name
+f<bool> CallChecker.isRuntimeName(Symbol name) {
+    RuntimeModule module;
+    return this.runtime.forTypeName(name, module) || this.runtime.forFunctionName(name, module);
+}
+
+/**
+ * What kind of call it is, which the first fragment of its name decides: a local variable of a struct or interface type makes it a method call, one of a function
+ * type a call through a function pointer. A local whose type is unresolved ends the call without a message. A struct or an alias as target makes it a constructor
+ * call. Those are calls of later work packages
+ */
+// legacy: TC:5080-5130
+f<CallKind> CallChecker.getCallKind(const astn::FctCallNode& node) {
+    TypeStore& store = *this.ctx.types;
+    const Symbol first = node.nameFragments.get(0u);
+    LocalId local;
+    if this.ctx.lookupLocal(first, local) {
+        const QualType localType = this.ctx.getLocal(local).valueType;
+        if isUnresolvedType(store, localType) {
+            return CallKind::UNRESOLVED;
+        }
+        if isBase(store, localType, TypeKind::STRUCT) || isBase(store, localType, TypeKind::INTERFACE) || isBase(store, localType, TypeKind::FUNCTION) ||
+            isBase(store, localType, TypeKind::PROCEDURE) {
+            return CallKind::LATER_PACKAGE;
+        }
+        return CallKind::ORDINARY;
+    }
+    ScopeEntry scopeEntry;
+    if this.sema.names.get(this.module).scope.lookupStrict(first, scopeEntry) && scopeEntry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(scopeEntry.decl) {
+        const QualType globalType = this.sema.resolved.getDeclType(scopeEntry.decl);
+        if isUnresolvedType(store, globalType) {
+            return CallKind::UNRESOLVED;
+        }
+        if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) || isBase(store, globalType, TypeKind::FUNCTION) ||
+            isBase(store, globalType, TypeKind::PROCEDURE) {
+            return CallKind::LATER_PACKAGE;
+        }
+    }
+    return CallKind::ORDINARY;
+}
+
+/**
+ * The call of a function or procedure by its name, up to the match and everything that follows it
+ */
+// legacy: TC:5176-5364, 5386-5466 (visitOrdinaryFctCall)
+f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode& node, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
+    // A well-known name loads the runtime module that declares it
+    if node.nameFragments.size() == 1u {
+        this.resolver.ensureLoadedForCallName(node.fqFunctionName);
+    }
+    const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
+    NameEntry entry;
+    if !this.sema.names.lookup(this.module, node.fqFunctionName, entry) {
+        // 5g: the name of a runtime module is known as soon as the module is loaded, which the checker does not request yet
+        if node.nameFragments.size() == 1u && this.isRuntimeName(node.fqFunctionName) {
+            return this.unsupported();
+        }
+        if this.sema.names.isAmbiguous(this.module, node.fqFunctionName) {
+            this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, call,
+                getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqFunctionName));
+        } else {
+            this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION, call,
+                String("Function/procedure/struct '") + this.text(name) + "' could not be found");
+        }
+        return this.unresolved();
+    }
+    // 5c: a struct as target is a constructor call, so is an interface in legacy, and an alias may name one
+    if entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ALIAS {
+        return this.unsupported();
+    }
+    OverloadRequest request;
+    request.module = entry.owner;
+    request.name = name;
+    request.thisType = makeSimpleQualType(*this.ctx.types, TypeKind::DYN);
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        request.args.pushBack(RequestedArg(args.get(i).valueType, args.get(i).isTemporary));
+    }
+    const OverloadResult answer = this.matcher.match(request);
+    return this.finishCall(call, request, entry, answer, args, argNodes);
+}
+
+/**
+ * What follows the overload resolution: the errors of a call without a match or with several, the visibility, the type of the call, the SIR and the use of the
+ * returned value
+ */
+// legacy: TC:5188-5364
+f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request, const NameEntry& entry, const OverloadResult& answer, const Vector<TypedExpr>& args,
+    const Vector<NodeId>& argNodes) {
+    // 5d: a generic function that has the name may match as well, or better
+    if answer.skippedGeneric {
+        return this.unsupported();
+    }
+    if !answer.isFound() {
+        // A rejected binding is a hard error, and the function is not found as well
+        if answer.rejection != BindingRejection::NONE {
+            this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call, String(getBindingRejectionMessage(answer.rejection)));
+        }
+        Vector<QualType> argTypes;
+        for unsigned long i = 0ul; i < args.getSize(); i++ {
+            argTypes.pushBack(args.get(i).valueType);
+        }
+        const String signature = getFunctionSignature(*this.printer, *this.ctx.types, *this.interner, request.name, QualType(), QualType(), argTypes,
+            Vector<bool>(), Vector<QualType>(), false);
+        this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION, call, String("Function/procedure '") + signature + "' could not be found");
+        return this.unresolved();
+    }
+    // Several matches are a hard error, the call goes on with the first one
+    if answer.isAmbiguous() {
+        this.reportAmbiguity(call, request, answer);
+    }
+    this.markUsed(answer);
+    const OverloadMatch match = answer.matches.get(0ul);
+    // 5d, 5f: a call that needs an instance of its own (a lambda with captures as argument)
+    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+        return this.unsupported();
+    }
+    if !this.isVisible(call, entry, match) {
+        return this.unresolved();
+    }
+    return this.buildCall(call, match, args, argNodes);
+}
+
+// All matching candidates are marked as used, also those that lose the tie-break
+// legacy: function-manager.spice:437-448
+p CallChecker.markUsed(const OverloadResult& answer) {
+    for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
+        if isFunctionInstanceId(answer.considered.get(i).instance) {
+            this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
+        }
+    }
+}
+
+// legacy: function-manager.spice:526-535
+p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const OverloadResult& answer) {
+    String message = String("The function/procedure '") + this.text(request.name) + "' is ambiguous. All of the following match the requested criteria:";
+    for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
+        message += String("\n  ") + this.getSignature(answer.matches.get(i));
+    }
+    this.ctx.hardError(SemanticErrorType::FUNCTION_AMBIGUITY, call, message);
+}
+
+// The signature of a matched function, as legacy prints it in a message: with the return type, the type of `this` and the template types
+// legacy: model/function.spice:90-106 (Function.getSignature)
+f<String> CallChecker.getSignature(const OverloadMatch& match) {
+    const Symbol name = this.sema.decls.get(match.decl).name;
+    if isFunctionInstanceId(match.instance) {
+        return getFunctionInstanceSignature(*this.printer, *this.ctx.types, *this.interner, name, this.sema.instances.functions.get(match.instance));
+    }
+    const TypeNode& declType = this.ctx.types.get(this.sema.resolved.getDeclType(match.decl).id);
+    const QualType returnType = this.isExtFunction(match.decl) ? declType.paramTypes.get(0ul) : QualType();
+    return getFunctionSignature(*this.printer, *this.ctx.types, *this.interner, name, QualType(), returnType, this.matcher.getParamTypes(match),
+        Vector<bool>(), Vector<QualType>());
+}
+
+// Whether the declaration is a function: an external function has a return type or not
+f<bool> CallChecker.isFunction(DeclId decl) {
+    const DeclKind kind = this.sema.decls.get(decl).kind;
+    if kind == DeclKind::EXT {
+        return isNodeId(this.sema.decls.getExt(decl).returnTypeExpr);
+    }
+    return kind == DeclKind::FUNCTION;
+}
+
+f<bool> CallChecker.isExtFunction(DeclId decl) {
+    return this.sema.decls.get(decl).kind == DeclKind::EXT && this.isFunction(decl);
+}
+
+/**
+ * A function of another module has to be public
+ */
+// legacy: TC:5214-5226
+f<bool> CallChecker.isVisible(NodeId call, const NameEntry& entry, const OverloadMatch& match) {
+    if entry.owner == this.module || this.sema.decls.get(match.decl).isPublic {
+        return true;
+    }
+    const String kind = this.isFunction(match.decl) ? String("Function") : String("Procedure");
+    this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, call, kind + " '" + this.getSignature(match) + "' has insufficient visibility");
+    return false;
+}
+
+// The type of the call: the return type of a function, a dyn for a procedure
+// legacy: TC:5295-5331
+f<QualType> CallChecker.getReturnType(const OverloadMatch& match) {
+    TypeStore& store = *this.ctx.types;
+    if !this.isFunction(match.decl) {
+        return makeSimpleQualType(store, TypeKind::DYN);
+    }
+    QualType returnType;
+    if isFunctionInstanceId(match.instance) {
+        returnType = this.sema.instances.functions.get(match.instance).returnType;
+    } else {
+        returnType = store.get(this.sema.resolved.getDeclType(match.decl).id).paramTypes.get(0ul);
+    }
+    returnType.quals.set(QUAL_PUBLIC, false);
+    return returnType;
+}
+
+/**
+ * The SIR of the call: an `Arg` for each argument, passed by reference where the parameter is a reference, and the `Call`. Then the check of the returned value
+ * that is not used
+ */
+// legacy: TC:5249-5364
+f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
+    TypeStore& store = *this.ctx.types;
+    const QualType returnType = this.getReturnType(match);
+    // 5c: a struct as result or as parameter has a destructor to call and a copy to make
+    const Vector<QualType> params = this.matcher.getParamTypes(match);
+    bool hasStruct = isBase(store, returnType, TypeKind::STRUCT);
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        hasStruct = hasStruct || isBase(store, params.get(i), TypeKind::STRUCT);
+    }
+    if hasStruct {
+        return this.unsupported();
+    }
+    Vector<SirId> argIds;
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        ArgNode arg;
+        arg.expr = args.get(i).node;
+        arg.passing = i < params.getSize() && isRef(store, params.get(i)) ? ArgPassing::BY_REF : ArgPassing::BY_VALUE;
+        argIds.pushBack(this.ctx.sir.addArg(arg, args.get(i).valueType, this.ctx.getSpan(argNodes.get(i))));
+    }
+    CallNode callNode;
+    callNode.args = this.ctx.sir.addChildren(argIds);
+    callNode.callee = match.instance;
+    callNode.calleeDecl = match.decl;
+    const TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
+    this.checkDiscardedResult(call, match);
+    return callExpr;
+}
+
+// The returned value of a function is not used. That is a warning, unless the function is marked to ignore it
+// legacy: TC:5334-5361
+p CallChecker.checkDiscardedResult(NodeId call, const OverloadMatch& match) {
+    if !this.isFunction(match.decl) || hasReturnValueReceiver(*this.ctx.ast, call) {
+        return;
+    }
+    // 5g: a discarded `Result` is an error
+    const DeclKind kind = this.sema.decls.get(match.decl).kind;
+    const bool ignored = kind == DeclKind::EXT ? this.sema.decls.getExt(match.decl).flags.ignoreUnusedReturnValue
+        : this.sema.decls.getFunction(match.decl).flags.ignoreUnusedReturnValue;
+    if !ignored {
+        this.ctx.addWarning(CompilerWarningType::UNUSED_RETURN_VALUE, call, String("The return value of the function call is unused"));
+    }
+}

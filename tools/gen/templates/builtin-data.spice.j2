@@ -1,0 +1,71 @@
+{% include "_file-start.j2" %}
+// Std imports
+import "std/type/types";
+
+// Own imports
+import "@/sema/sir/sir-enums";
+
+// The builtin functions (plan section 5.10): their names and what the generic checks of a call need to know. Legacy finds a builtin by comparing the name with a
+// chain of strings at every call (`lookupBuiltinFunction`), here the names are interned once and each one maps to a `BuiltinKind`, which the SIR keeps.
+
+// The number of builtin kinds, in the order of the enum
+public const unsigned int BUILTIN_COUNT = {{ builtins | length }}u;
+
+/**
+ * What the checks of every builtin call need to know: how many template types and arguments the call takes, and whether it ends the control flow. The maximum
+ * is `UINT_MAX_VALUE` for no limit
+ */
+// legacy: typechecker/builtin-functions.spice:50-70 (BuiltinFunctionInfo)
+public type BuiltinInfo struct {
+    public unsigned int minTemplateTypes
+    public unsigned int maxTemplateTypes
+    public unsigned int minArgs
+    public unsigned int maxArgs
+    public bool allTemplateTypesOrAllArgs // Either all template types or all arguments, not both (`sizeof`, `alignof`, `typeid`, `typename`)
+    public bool isFunctionTerminator // The call does not return (`panic`)
+}
+
+public p BuiltinInfo.ctor() {
+    this.minTemplateTypes = 0u;
+    this.maxTemplateTypes = 0u;
+    this.minArgs = 0u;
+    this.maxArgs = 0u;
+    this.allTemplateTypesOrAllArgs = false;
+    this.isFunctionTerminator = false;
+}
+
+public p BuiltinInfo.ctor(unsigned int minTemplateTypes, unsigned int maxTemplateTypes, unsigned int minArgs, unsigned int maxArgs, bool allTemplateTypesOrAllArgs = false,
+    bool isFunctionTerminator = false) {
+    this.minTemplateTypes = minTemplateTypes;
+    this.maxTemplateTypes = maxTemplateTypes;
+    this.minArgs = minArgs;
+    this.maxArgs = maxArgs;
+    this.allTemplateTypesOrAllArgs = allTemplateTypesOrAllArgs;
+    this.isFunctionTerminator = isFunctionTerminator;
+}
+
+/**
+ * @return The name of a builtin function, as it is written in the source
+ */
+// legacy: typechecker/builtin-functions.spice:5-33 (BUILTIN_FCT_NAME_*)
+public f<string> getBuiltinName(BuiltinKind kind) {
+    switch kind {
+{% for b in builtins %}
+        case BuiltinKind::{{ b.kind }}: { return "{{ b.name }}"; }
+{% endfor %}
+        default: { panic(Error("Unknown builtin kind")); }
+    }
+}
+
+/**
+ * @return The counts of the template types and arguments of a builtin function
+ */
+// legacy: typechecker/builtin-functions.spice:76-106 (lookupBuiltinFunction)
+public f<BuiltinInfo> getBuiltinInfo(BuiltinKind kind) {
+    switch kind {
+{% for b in builtins %}
+        case BuiltinKind::{{ b.kind }}: { return BuiltinInfo({{ b.min_template_types }}u, {{ b.max_template_types }}, {{ b.min_args }}u, {{ b.max_args }}{{ b.flag_args }}); }
+{% endfor %}
+        default: { panic(Error("Unknown builtin kind")); }
+    }
+}

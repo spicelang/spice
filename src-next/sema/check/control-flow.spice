@@ -3,6 +3,7 @@
 // Own imports
 import "@/sema/consteval/const-pool";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -17,7 +18,7 @@ import "@/sema/sir/sir-store";
  */
 // legacy: model/function.spice (isNoReturn)
 public type ICallTargets interface {
-    public f<bool> isNoReturn(FunctionInstanceId callee);
+    public f<bool> isNoReturn(DeclId calleeDecl);
 }
 
 /**
@@ -158,7 +159,7 @@ public f<bool> ControlFlowAnalyzer.returnsOnAllPaths(SirId node) {
             return false;
         }
         case SirKind::BUILTIN: { return this.sir.getBuiltin(node).kind == BuiltinKind::PANIC; }
-        case SirKind::CALL: { return this.calls != nil<ICallTargets*> && this.calls.isNoReturn(this.sir.getCall(node).callee); }
+        case SirKind::CALL: { return this.calls != nil<ICallTargets*> && this.calls.isNoReturn(this.sir.getCall(node).calleeDecl); }
         default: { return false; }
     }
 }

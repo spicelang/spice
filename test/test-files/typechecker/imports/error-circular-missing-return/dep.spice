@@ -1,0 +1,6 @@
+import "source" as entry;
+
+// The main file imports this file and this file imports the main file: the call goes through the cycle, and the body of this function is checked
+public f<int> fromDep() {
+    int unused = entry::fromMain();
+}

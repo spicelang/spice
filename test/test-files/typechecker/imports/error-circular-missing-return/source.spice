@@ -1,0 +1,9 @@
+import "dep" as dep;
+
+public f<int> fromMain() {
+    return 1;
+}
+
+f<int> main() {
+    return dep::fromDep();
+}

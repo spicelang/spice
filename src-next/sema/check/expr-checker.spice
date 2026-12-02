@@ -6,9 +6,12 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/assign-rules";
 import "@/sema/check/atomic-checker";
 import "@/sema/check/binary-checker";
+import "@/sema/check/builtin-table";
+import "@/sema/check/call-checker";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
 import "@/sema/check/typed-expr";
@@ -17,6 +20,7 @@ import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rules";
+import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
@@ -43,6 +47,7 @@ public type ExprChecker struct : IExprChecker {
     BinaryChecker binary
     UnaryChecker unary
     AtomicChecker atomic
+    CallChecker calls
 }
 
 /**
@@ -55,9 +60,12 @@ public type ExprChecker struct : IExprChecker {
  * @param module The module of the body
  * @param table The rule table of the operators
  * @param env The questions about declarations that the type relations ask
+ * @param matcher The overload resolution of the calls
+ * @param builtins The names of the builtin functions
+ * @param runtime The names that the runtime modules declare
  */
-public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, const Interner* interner,
-    TypePrinter* printer, ModuleId module, const OpRuleTable* table, IRelationsEnv* env) {
+public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
+    ModuleId module, const OpRuleTable* table, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime) {
     this.ctx = ctx;
     this.resolver = resolver;
     this.ops = OpChecker(ctx, printer, table);
@@ -65,6 +73,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, printer);
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
+    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module);
 }
 
 f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {
@@ -181,10 +190,13 @@ f<TypedExpr> ExprChecker.checkAtomic(NodeId expr) {
     return this.atomic.checkIdentifier(expr);
 }
 
-// legacy: TC:4906-4948 (visitValue): only the typed nil is a primitive
+// legacy: TC:4906-4948 (visitValue): the call and the typed nil. The other values belong to later work packages
 f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
     const ValueNode& node = this.ctx.ast.getValue(expr);
-    if !isNodeId(node.nilType) { // 5b to 5f: calls, array and struct initializers, lambdas
+    if isNodeId(node.fctCall) {
+        return this.calls.checkCall(node.fctCall);
+    }
+    if !isNodeId(node.nilType) { // 5c to 5f: array and struct initializers, lambdas
         this.ctx.markUnsupported();
         return makeUnresolvedExpr(*this.ctx.types);
     }

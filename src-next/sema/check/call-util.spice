@@ -1,0 +1,66 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+
+// Helpers of the call checker that read the syntax only.
+
+// The number of children that a node has in the legacy AST: the children of `collectChildren` are the ones of legacy, in its order
+f<unsigned long> getChildCount(const AstStore& ast, NodeId node) {
+    Vector<NodeId> children;
+    collectChildren(ast, node, children);
+    return children.getSize();
+}
+
+/**
+ * Whether the value that a call returns is used. A call that is a statement of its own has no receiver for the value. The walk goes up from the call: the value
+ * is used as soon as the call is (part of) an argument or the receiver of another call, is incremented or decremented, or sits in a node with more than one
+ * child. It ends at the closest assign expression, whose parent has to be the statement, and which must have no right-hand side
+ *
+ * @param ast Syntax of the module
+ * @param call The call node
+ */
+// legacy: ast/ast-nodes.spice:2294-2329 (ASTFctCallNode.hasReturnValueReceiver)
+public f<bool> hasReturnValueReceiver(const AstStore& ast, NodeId call) {
+    NodeId current = getHeader(ast, call).parent;
+    while isNodeId(current) && ast.getKind(current) != AstNodeKind::ASSIGN_EXPR {
+        const AstNodeKind kind = ast.getKind(current);
+        if kind == AstNodeKind::EXPR_STMT {
+            return false;
+        }
+        // The call is (part of) an argument of another call, or the receiver or the callee of one, e.g. `getObj().method()`
+        if kind == AstNodeKind::ARG_LST || kind == AstNodeKind::FCT_CALL {
+            return true;
+        }
+        // Incrementing or decrementing the returned value counts as a use
+        if kind == AstNodeKind::PREFIX_UNARY_EXPR {
+            const PrefixUnaryOp op = ast.getPrefixUnaryExpr(current).op;
+            if op == PrefixUnaryOp::OP_PLUS_PLUS || op == PrefixUnaryOp::OP_MINUS_MINUS {
+                return true;
+            }
+        }
+        if kind == AstNodeKind::POSTFIX_UNARY_EXPR {
+            const PostfixUnaryOp op = ast.getPostfixUnaryExpr(current).op;
+            if op == PostfixUnaryOp::OP_PLUS_PLUS || op == PostfixUnaryOp::OP_MINUS_MINUS {
+                return true;
+            }
+        }
+        // As soon as there is a node with more than one child, the return value is used
+        if getChildCount(ast, current) > 1ul {
+            return true;
+        }
+        current = getHeader(ast, current).parent;
+    }
+    if !isNodeId(current) {
+        return true;
+    }
+    // The condition of the assign expression: it has a right-hand side, or it is no statement
+    const NodeId assignParent = getHeader(ast, current).parent;
+    return getChildCount(ast, current) > 1ul || !isNodeId(assignParent) || ast.getKind(assignParent) != AstNodeKind::EXPR_STMT;
+}
