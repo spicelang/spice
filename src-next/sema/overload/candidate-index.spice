@@ -1,0 +1,176 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+
+// The candidate index (plan section 5.8): the functions, procedures and methods that a name can refer to in one scope. It replaces the scan over
+// `scope.functions` of legacy and is built once, after the collection. The scope of a free function is the module that declares it, the scope of a method is its
+// owner, a struct or an interface.
+//
+// Legacy keeps the functions of a scope in a map by `name:codeLoc`, the name and the location of the definition as text (`L<line>C<col>`), and visits them in the
+// order of that text. Among the overloads of one name that is the order of the locations as text, so `L10C1` comes before `L9C1`. It decides which of several equal
+// matches the ambiguity error lists first and goes on with, and which binding rejection is reported when several candidates reject (the last one wins), so the
+// index sorts its lists the same way. The manifestations of one id are in the order of a hash map in legacy, which is no order to keep.
+
+/**
+ * The locations of the declarations, as the function ids of legacy have them
+ */
+public type IDeclLocations interface {
+    /**
+     * @param decl A function, procedure, method or external function
+     * @return The location of its definition as `L<line>C<col>`
+     */
+    f<String> getLocation(DeclId decl);
+}
+
+// Compare two texts byte by byte, like `std::string` does
+f<int> compareText(const String& lhs, const String& rhs) {
+    const unsigned long common = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
+    for unsigned long i = 0ul; i < common; i++ {
+        const unsigned int a = cast<unsigned int>(cast<unsigned char>(lhs[i]));
+        const unsigned int b = cast<unsigned int>(cast<unsigned char>(rhs[i]));
+        if a != b {
+            return a < b ? -1 : 1;
+        }
+    }
+    if lhs.getLength() == rhs.getLength() {
+        return 0;
+    }
+    return lhs.getLength() < rhs.getLength() ? -1 : 1;
+}
+
+/**
+ * The declarations of one name in one scope
+ */
+public type CandidateList struct {
+    public Vector<DeclId> decls
+}
+
+public p CandidateList.ctor() {}
+
+/**
+ * The index of all callable declarations, by scope and name
+ */
+// legacy: typechecker/function-manager.spice:28-29 (the functions of a scope, keyed by `name:codeLoc`)
+public type CandidateIndex struct {
+    UnorderedMap<unsigned long, unsigned int> byKey // The position in `lists`
+    Vector<CandidateList> lists
+    public unsigned long version // Counts the builds, so that a cache can tell that the candidates changed
+}
+
+public p CandidateIndex.ctor() {
+    this.version = 0ul;
+}
+
+// The key of a list: the name, the index of the scope, and whether the scope is an owner (a struct or interface) or a module
+f<unsigned long> getCandidateKey(Symbol name, unsigned int scope, bool isOwner) {
+    return (cast<unsigned long>(name.index) << 33ul) | (cast<unsigned long>(scope) << 1ul) | (isOwner ? 1ul : 0ul);
+}
+
+p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, DeclId decl) {
+    const unsigned long key = getCandidateKey(name, scope, isOwner);
+    if this.byKey.contains(key) {
+        this.lists[this.byKey.get(key)].decls.pushBack(decl);
+        return;
+    }
+    CandidateList list;
+    list.decls.pushBack(decl);
+    this.byKey.upsert(key, cast<unsigned int>(this.lists.getSize()));
+    this.lists.pushBack(list);
+}
+
+/**
+ * Index the functions, procedures, methods and external functions of the declarations. The main function is no candidate: it has no instance, and a call of it is
+ * not supported
+ *
+ * @param decls All declarations of the compilation
+ * @param locations The locations of the declarations, that order the overloads of a name
+ */
+public p CandidateIndex.build(const DeclTable& decls, IDeclLocations* locations) {
+    this.byKey.clear();
+    this.lists = Vector<CandidateList>();
+    this.version++;
+    for unsigned long i = 0ul; i < decls.size(); i++ {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = decls.headers.get(i);
+        if header.kind == DeclKind::EXT {
+            this.addCandidate(header.name, header.module.index, false, id);
+            continue;
+        }
+        if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE {
+            continue;
+        }
+        const FunctionDecl& function = decls.functions.get(header.slot);
+        if function.isMain {
+            continue;
+        }
+        if function.isMethod() {
+            this.addCandidate(header.name, function.owner.index, true, id);
+        } else {
+            this.addCandidate(header.name, header.module.index, false, id);
+        }
+    }
+    for unsigned long i = 0ul; i < this.lists.getSize(); i++ {
+        this.sortByLocation(this.lists[i], locations);
+    }
+}
+
+// A stable insertion sort of the overloads of one name by the text of their location. The lists are short
+p CandidateIndex.sortByLocation(CandidateList& list, IDeclLocations* locations) {
+    Vector<String> texts;
+    for unsigned long i = 0ul; i < list.decls.getSize(); i++ {
+        texts.pushBack(locations.getLocation(list.decls.get(i)));
+    }
+    for unsigned long i = 1ul; i < list.decls.getSize(); i++ {
+        unsigned long j = i;
+        while j > 0ul && compareText(texts.get(j - 1ul), texts.get(j)) > 0 {
+            const DeclId declAbove = list.decls.get(j - 1ul);
+            list.decls[j - 1ul] = list.decls.get(j);
+            list.decls[j] = declAbove;
+            const String textAbove = texts.get(j - 1ul);
+            texts[j - 1ul] = texts.get(j);
+            texts[j] = textAbove;
+            j--;
+        }
+    }
+}
+
+/**
+ * @param module The module that declares a free function
+ * @param name Name of the function
+ * @return The declarations of the name in the module, or nil if there is none. The pointer is valid until the index is built again
+ */
+public f<const CandidateList*> CandidateIndex.findInModule(ModuleId module, Symbol name) {
+    const unsigned long key = getCandidateKey(name, module.index, false);
+    if !this.byKey.contains(key) {
+        return nil<const CandidateList*>;
+    }
+    return &this.lists[this.byKey.get(key)];
+}
+
+/**
+ * @param owner The struct or interface that declares a method
+ * @param name Name of the method
+ * @return The declarations of the name in the owner, or nil if there is none. The pointer is valid until the index is built again
+ */
+public f<const CandidateList*> CandidateIndex.findInOwner(DeclId owner, Symbol name) {
+    const unsigned long key = getCandidateKey(name, owner.index, true);
+    if !this.byKey.contains(key) {
+        return nil<const CandidateList*>;
+    }
+    return &this.lists[this.byKey.get(key)];
+}
+
+/**
+ * @return The number of lists (names in scopes) of the index
+ */
+public f<unsigned long> CandidateIndex.getListCount() {
+    return this.lists.getSize();
+}

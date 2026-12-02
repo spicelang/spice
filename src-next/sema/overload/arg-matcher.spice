@@ -1,0 +1,133 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/overload/overload-types";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// The matching of one candidate against a request (plan section 5.8): the type of `this`, then the arguments. Both are pure functions of the types. A candidate is
+// given as its parameter types, so an instance and an external function (which has no instance) are matched the same way. The generic candidates (5d) need the
+// type mapping of the unification, that these functions start empty.
+
+/**
+ * The outcome of matching the arguments of a request against one candidate
+ */
+public type ArgMatch struct {
+    public bool matched
+    public BindingRejection rejection // Set only if the candidate failed on the binding of an argument and on nothing else
+    public bool forceSubstantiation // Extra arguments of a vararg function, or a lambda with captures as argument
+}
+
+public p ArgMatch.ctor() {
+    this.matched = false;
+    this.rejection = BindingRejection::NONE;
+    this.forceSubstantiation = false;
+}
+
+/**
+ * @return Whether the type is no type of `this`: a function has none, and the request of a function names a dyn type
+ */
+public f<bool> hasNoThisType(const TypeStore& store, const QualType& thisType) {
+    return !isTypeId(thisType.id) || is(store, thisType, TypeKind::DYN);
+}
+
+/**
+ * Check the type of `this` of a candidate against the requested one. A function matches the request of a function only. A method matches if the requested type
+ * unifies with the type of its struct or interface. The qualifiers are ignored unless the matching is strict, so a const receiver finds a non-const method
+ * (issue #1827)
+ *
+ * @param candidateThis Type of `this` of the candidate
+ * @param requestedThis Type of the receiver of the call, after the dereferencing
+ * @param strict Match the qualifiers strictly
+ */
+// legacy: typechecker/function-manager.spice:612-629 (matchThisType)
+public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, bool strict) {
+    const bool candidateHasNone = hasNoThisType(store, candidateThis);
+    const bool requestedHasNone = hasNoThisType(store, requestedThis);
+    if candidateHasNone || requestedHasNone {
+        return candidateHasNone && requestedHasNone;
+    }
+    TypeMapping mapping;
+    return unify(store, env, candidateThis, requestedThis, mapping, false, strict);
+}
+
+/**
+ * The kind of the rejection that an argument that cannot be bound gets
+ */
+// legacy: typechecker/function-manager.spice:679-689 (matchArgTypes)
+f<BindingRejection> getRejectionOfArg(const TypeStore& store, const QualType& candidateType, const QualType& requestedType) {
+    if isRValueRef(store, candidateType) {
+        return BindingRejection::LVALUE_TO_RVALUE_REF;
+    }
+    if isRValueRef(store, requestedType) {
+        return BindingRejection::MOVED_VALUE_TO_NON_CONST_REF;
+    }
+    return BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+}
+
+/**
+ * @return Whether the base of the type is a function or procedure type with lambda captures
+ */
+// legacy: symboltablebuilder/type.spice (hasLambdaCaptures)
+f<bool> hasLambdaCaptures(const TypeStore& store, const QualType& qualType) {
+    const TypeNode& base = store.get(getBaseType(store, qualType.id));
+    return (base.kind == TypeKind::FUNCTION || base.kind == TypeKind::PROCEDURE) && base.flag;
+}
+
+/**
+ * Check the arguments of a request against the parameters of a candidate, in this order:
+ * 1. The number of arguments. A vararg function takes any number from its number of parameters up
+ * 2. For each argument: a vararg extra is not checked, the type has to unify with the parameter (a mismatch ends the check), and the value has to be bindable
+ *    to the parameter. A value that cannot be bound is remembered and the check goes on with the next argument
+ * 3. A rejection of the binding is the outcome of the candidate, if no argument failed on its type
+ *
+ * @param params The parameter types of the candidate
+ * @param isVararg Whether the candidate takes more arguments than it has parameters
+ * @param args The arguments of the request
+ * @param strict Match the qualifiers strictly
+ */
+// legacy: typechecker/function-manager.spice:636-701 (matchArgTypes)
+public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
+    bool strict) {
+    ArgMatch outcome;
+    const unsigned long paramCount = params.getSize();
+    if !isVararg && args.getSize() != paramCount {
+        return outcome;
+    }
+    if isVararg && args.getSize() < paramCount {
+        return outcome;
+    }
+    BindingRejection unbindable = BindingRejection::NONE;
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        if isVararg && i >= paramCount {
+            outcome.forceSubstantiation = true;
+            continue;
+        }
+        const QualType candidateType = params.get(i);
+        const RequestedArg& arg = args.get(i);
+        TypeMapping mapping;
+        if !unify(store, env, candidateType, arg.valueType, mapping, false, strict) {
+            return outcome;
+        }
+        if !canBind(store, candidateType, arg.valueType, arg.isTemporary) {
+            unbindable = getRejectionOfArg(store, candidateType, arg.valueType);
+            continue;
+        }
+        if hasLambdaCaptures(store, arg.valueType) {
+            outcome.forceSubstantiation = true;
+        }
+    }
+    if unbindable != BindingRejection::NONE {
+        outcome.rejection = unbindable;
+        outcome.forceSubstantiation = false;
+        return outcome;
+    }
+    outcome.matched = true;
+    return outcome;
+}

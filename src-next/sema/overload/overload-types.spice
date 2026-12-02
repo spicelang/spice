@@ -1,0 +1,191 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/math/hash";
+
+// Own imports
+import "@/base/hash";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-store";
+
+// The vocabulary of the overload resolution (plan section 5.8): what is requested, what matches, and why a candidate was rejected. The functions that decide are in
+// `function-matcher`, `arg-matcher` and `specificity`.
+
+/**
+ * Why a candidate was rejected although the types of its parameters matched: a value could not be bound to a parameter. The rejection becomes a hard error
+ * only if no candidate matches at all
+ */
+// legacy: typechecker/function-manager.spice:40-45 (BindingRejection)
+public type BindingRejection enum {
+    NONE,
+    TEMPORARY_TO_NON_CONST_REF,
+    MOVED_VALUE_TO_NON_CONST_REF,
+    LVALUE_TO_RVALUE_REF
+}
+
+/**
+ * @return The kind of the hard error that a rejection is reported with
+ */
+// legacy: typechecker/function-manager.spice:506-519 (matchFunction)
+public f<SemanticErrorType> getBindingRejectionErrorType(BindingRejection rejection) {
+    if rejection == BindingRejection::LVALUE_TO_RVALUE_REF {
+        return SemanticErrorType::LVALUE_TO_RVALUE_REF;
+    }
+    return SemanticErrorType::TEMP_TO_NON_CONST_REF;
+}
+
+/**
+ * @return The message of the hard error that a rejection is reported with. Empty for no rejection
+ */
+// legacy: typechecker/function-manager.spice:506-519 (matchFunction)
+public f<string> getBindingRejectionMessage(BindingRejection rejection) {
+    switch rejection {
+        case BindingRejection::TEMPORARY_TO_NON_CONST_REF: { return "Temporary values can only be bound to const reference parameters"; }
+        case BindingRejection::MOVED_VALUE_TO_NON_CONST_REF: { return "RValues can only be bound to const or RValue reference parameters"; }
+        case BindingRejection::LVALUE_TO_RVALUE_REF: { return "LValues cannot be bound to RValue reference parameters. Use move() to move from them"; }
+        default: { return ""; }
+    }
+}
+
+/**
+ * An argument of a call: its type, and whether the value is a temporary
+ */
+// legacy: ast/ast-nodes.spice (ArgList: Pair<QualType, bool>)
+public type RequestedArg struct {
+    public QualType valueType
+    public bool isTemporary
+}
+
+public p RequestedArg.ctor() {
+    this.isTemporary = false;
+}
+
+public p RequestedArg.ctor(const QualType& valueType, bool isTemporary) {
+    this.valueType = valueType;
+    this.isTemporary = isTemporary;
+}
+
+/**
+ * A request for a function, procedure or method: where to look, the name, the type of `this` and the arguments
+ *
+ * The scope is the module that declares a free function, or the struct or interface that declares a method: legacy searches exactly the scope that the caller
+ * names, and no scope above it. The template type hints of a call belong to the generic functions (5d)
+ */
+// legacy: typechecker/function-manager.spice:366-372 (matchFunction parameters)
+public type OverloadRequest struct {
+    public ModuleId module // The module of a free function, `noModuleId()` for a method
+    public DeclId owner // The struct or interface of a method, `noDeclId()` for a free function
+    public Symbol name
+    public QualType thisType // A dyn type for a free function
+    public Vector<RequestedArg> args
+    public bool strict // Match the qualifiers strictly (`strictQualifierMatching`)
+}
+
+public p OverloadRequest.ctor() {
+    this.module = noModuleId();
+    this.owner = noDeclId();
+    this.name = noSymbol();
+    this.strict = false;
+}
+
+/**
+ * @return Whether the request looks into a struct or interface
+ */
+public f<bool> OverloadRequest.isMethod() {
+    return isDeclId(this.owner);
+}
+
+// The qualifiers that identify a type in a cache key: the ones that the hash of legacy folds in
+f<unsigned int> getKeyBitsOf(const QualType& valueType) {
+    Qualifiers quals = valueType.quals;
+    return quals.getKeyBits();
+}
+
+/**
+ * Compare two requests completely. The cache of the matcher uses this, and not only the hash: a hash collision of legacy returns the function of another
+ * request, and the key of legacy leaves out `strictQualifierMatching`
+ */
+// legacy: typechecker/function-manager.spice:916-927 (getFunctionCacheKey). The key of legacy is a hash without comparison and misses the strictness
+public f<bool> isSameRequest(const OverloadRequest& lhs, const OverloadRequest& rhs) {
+    if lhs.module != rhs.module || lhs.owner != rhs.owner || lhs.name != rhs.name || lhs.strict != rhs.strict {
+        return false;
+    }
+    if lhs.thisType.id != rhs.thisType.id || getKeyBitsOf(lhs.thisType) != getKeyBitsOf(rhs.thisType) || lhs.args.getSize() != rhs.args.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.args.getSize(); i++ {
+        const RequestedArg& l = lhs.args.get(i);
+        const RequestedArg& r = rhs.args.get(i);
+        if l.valueType.id != r.valueType.id || getKeyBitsOf(l.valueType) != getKeyBitsOf(r.valueType) || l.isTemporary != r.isTemporary {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @return The hash of the request, for the cache of the matcher
+ */
+// legacy: typechecker/function-manager.spice:916-927 (getFunctionCacheKey)
+public f<Hash> hashRequest(const OverloadRequest& request) {
+    Hash value = hashMix(cast<Hash>(request.module.index));
+    value = combineHashes(value, hashMix(cast<Hash>(request.owner.index)));
+    value = combineHashes(value, hashMix(cast<Hash>(request.name.index)));
+    value = combineHashes(value, hashMix(cast<Hash>(request.thisType.id.index) ^ (cast<Hash>(getKeyBitsOf(request.thisType)) << 32ul)));
+    for unsigned long i = 0ul; i < request.args.getSize(); i++ {
+        const RequestedArg& arg = request.args.get(i);
+        value = combineHashes(value, hashMix(cast<Hash>(arg.valueType.id.index) ^ (cast<Hash>(getKeyBitsOf(arg.valueType)) << 32ul)));
+        value = combineHashes(value, hashMix(arg.isTemporary ? 1ul : 0ul));
+    }
+    return combineHashes(value, hashMix(request.strict ? 1ul : 0ul));
+}
+
+/**
+ * A function that matches a request. The function is an instance of a function declaration, an external function has no instance
+ */
+public type OverloadMatch struct {
+    public DeclId decl
+    public FunctionInstanceId instance // `noFunctionInstanceId()` for an external function
+    public bool forceSubstantiation // The call needs an instance of its own: extra arguments of a vararg function, or a lambda with captures as argument
+}
+
+public p OverloadMatch.ctor() {
+    this.decl = noDeclId();
+    this.instance = noFunctionInstanceId();
+    this.forceSubstantiation = false;
+}
+
+/**
+ * The outcome of a request
+ *
+ * - No match: `matches` is empty. `rejection` says whether a candidate failed only on the binding of an argument. The caller reports it as a hard error and
+ *   then the soft error that the function could not be found
+ * - One match: the function
+ * - More than one match: the call is ambiguous. The caller reports the hard error and goes on with the first one
+ */
+// legacy: typechecker/function-manager.spice:366-546 (matchFunction: the result, `bindingRejection`)
+public type OverloadResult struct {
+    public Vector<OverloadMatch> matches // After the tie-break
+    public Vector<OverloadMatch> considered // Every candidate that matched, before the tie-break: legacy marks each of them as used
+    public BindingRejection rejection // Only set if nothing matches
+    public bool skippedGeneric // A generic function, or a method of a generic struct, was not looked at (5d): legacy matches them, so the call is no "not found" if nothing matched
+}
+
+public p OverloadResult.ctor() {
+    this.rejection = BindingRejection::NONE;
+    this.skippedGeneric = false;
+}
+
+public f<bool> OverloadResult.isFound() {
+    return !this.matches.isEmpty();
+}
+
+public f<bool> OverloadResult.isAmbiguous() {
+    return this.matches.getSize() > 1ul;
+}

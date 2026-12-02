@@ -1,0 +1,106 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/sema/overload/overload-types";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// The tie-break between several matching candidates (plan section 5.8). A candidate costs a penalty per argument, the candidates with the lowest total stay. The
+// penalties are the ones of legacy, they are ordered so that one kind of loss never outweighs a worse one.
+
+// A constify: the parameter is const, the argument is not
+public const unsigned int CONSTIFY_PENALTY = 1u;
+// A loss of const: the argument is const, the parameter is not. It matches only through a type that is no reference or pointer
+public const unsigned int CONST_LOSS_PENALTY = 100u;
+// An implicit upcast: a struct to an implemented interface or to a composed base struct. `f(Derived)` stays preferred over `f(Base)` for a `Derived`
+public const unsigned int UPCAST_PENALTY = 1000u;
+
+/**
+ * The penalty of a candidate for the arguments of a request. Only the declared parameters count: the extra arguments of a vararg function cost nothing
+ *
+ * @param params The parameter types of the candidate
+ * @param args The arguments of the request
+ */
+// legacy: typechecker/function-manager.spice:798-830 (scoreSpecificity)
+public f<unsigned int> scoreSpecificity(TypeStore& store, const Vector<QualType>& params, const Vector<RequestedArg>& args) {
+    unsigned int penalty = 0u;
+    const unsigned long paramCount = params.getSize();
+    const unsigned long limit = paramCount < args.getSize() ? paramCount : args.getSize();
+    for unsigned long i = 0ul; i < limit; i++ {
+        const QualType paramType = params.get(i);
+        const RequestedArg& arg = args.get(i);
+        const QualType unwrappedParam = removeReferenceWrapper(store, paramType);
+        const QualType unwrappedArg = removeReferenceWrapper(store, arg.valueType);
+        // The qualifier is compared and not `isConst`, so that the const of a pointee counts as well
+        const bool paramIsConst = unwrappedParam.quals.isConst();
+        const bool argIsConst = unwrappedArg.quals.isConst();
+        if paramIsConst && !argIsConst {
+            penalty += CONSTIFY_PENALTY;
+        } else if !paramIsConst && argIsConst {
+            penalty += CONST_LOSS_PENALTY;
+        }
+        // An rvalue prefers an rvalue reference parameter over an lvalue reference parameter (`const T&&` over `const T&`)
+        if isRValueArg(store, arg.valueType, arg.isTemporary) && isRef(store, paramType) && !isRValueRef(store, paramType) {
+            penalty += CONSTIFY_PENALTY;
+        }
+        // A match that was possible only through an implicit upcast
+        QualType paramBase = paramType;
+        QualType argBase = arg.valueType;
+        unwrapBothWithReferenceWrappers(store, paramBase, argBase);
+        if !matchesQual(store, paramBase, argBase, true, true, true) {
+            penalty += UPCAST_PENALTY;
+        }
+    }
+    return penalty;
+}
+
+/**
+ * Narrow a set of matches to the ones with the lowest penalty. The order of the matches stays. Then an ordinary function wins over a match that needs an instance
+ * of its own (a vararg call, a lambda with captures), as a function that is no generic wins over a generic one in legacy: if any of the remaining matches
+ * needs none, only those stay. Does nothing for less than two matches
+ *
+ * @param matches The matches, in the order of the candidates. They are replaced by the best ones
+ * @param scores The penalty of each match
+ */
+// legacy: typechecker/function-manager.spice:724-779 (breakOverloadTie). The erasure of newly inserted instances that lose is the instantiation's (5d)
+public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned int>& scores) {
+    if matches.getSize() < 2ul {
+        return;
+    }
+    unsigned int bestScore = UINT_MAX_VALUE;
+    for unsigned long i = 0ul; i < scores.getSize(); i++ {
+        if scores.get(i) < bestScore {
+            bestScore = scores.get(i);
+        }
+    }
+    Vector<OverloadMatch> filtered;
+    for unsigned long i = 0ul; i < matches.getSize(); i++ {
+        if scores.get(i) == bestScore {
+            filtered.pushBack(matches.get(i));
+        }
+    }
+    matches = filtered;
+
+    // Secondary tie-break
+    bool anyOrdinary = false;
+    for unsigned long i = 0ul; i < matches.getSize(); i++ {
+        if !matches.get(i).forceSubstantiation {
+            anyOrdinary = true;
+        }
+    }
+    if matches.getSize() > 1ul && anyOrdinary {
+        Vector<OverloadMatch> ordinary;
+        for unsigned long i = 0ul; i < matches.getSize(); i++ {
+            if !matches.get(i).forceSubstantiation {
+                ordinary.pushBack(matches.get(i));
+            }
+        }
+        matches = ordinary;
+    }
+}

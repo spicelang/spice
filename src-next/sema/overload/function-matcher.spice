@@ -1,0 +1,239 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/math/hash";
+
+// Own imports
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/resolved";
+import "@/sema/overload/arg-matcher";
+import "@/sema/overload/candidate-index";
+import "@/sema/overload/overload-types";
+import "@/sema/overload/specificity";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+/**
+ * A request with its answer, as the cache keeps it
+ */
+type CacheEntry struct {
+    OverloadRequest request
+    OverloadResult answer
+}
+
+/**
+ * The overload resolution of non-generic functions, procedures and methods (plan section 5.8). It finds the declarations of the requested name in the requested
+ * scope through the `CandidateIndex`, matches every instance against the request and breaks the tie between several matches. It reports nothing: the caller
+ * turns the answer into the diagnostics (a rejected binding, an ambiguity, a function that was not found), in the order of the legacy checks.
+ *
+ * Results are cached. The key is the whole request and it is compared completely, not only its hash. An entry is valid as long as no instance was added.
+ *
+ * It holds pointers to the tables of the compilation, so it must not be moved after it is built.
+ */
+// legacy: typechecker/function-manager.spice:366-546 (matchFunction), 558-600 (matchManifestation)
+public type FunctionMatcher struct {
+    TypeStore* store
+    const DeclTable* decls
+    const InstanceTable* instances
+    const ResolvedTables* resolved
+    AnalysisTables* analysis
+    const CandidateIndex* index
+    IRelationsEnv* env
+    Vector<CacheEntry> entries
+    UnorderedMap<Hash, Vector<unsigned int>> buckets // The positions in `entries`, by the hash of the request
+    unsigned long validFor // The number of function instances at the time the entries were made
+    unsigned long validForIndex // The version of the candidate index at that time
+    public unsigned long hits
+    public unsigned long misses
+}
+
+public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const InstanceTable* instances, const ResolvedTables* resolved, AnalysisTables* analysis,
+    const CandidateIndex* index, IRelationsEnv* env) {
+    this.store = store;
+    this.decls = decls;
+    this.instances = instances;
+    this.resolved = resolved;
+    this.analysis = analysis;
+    this.index = index;
+    this.env = env;
+    this.validFor = 0ul;
+    this.validForIndex = 0ul;
+    this.hits = 0ul;
+    this.misses = 0ul;
+}
+
+/**
+ * Forget all answers. The instantiation calls it when the candidates change without a new instance: an instance is no candidate while it is newly inserted
+ */
+public p FunctionMatcher.invalidate() {
+    this.entries = Vector<CacheEntry>();
+    this.buckets.clear();
+}
+
+/**
+ * Find the functions that match a request
+ *
+ * @param request The scope, the name, the type of `this` and the arguments
+ * @return The answer, from the cache if the same request was made before
+ */
+// legacy: typechecker/function-manager.spice:366-546 (matchFunction)
+public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
+    // A new instance, or another index, can change the candidates: the answers of before are void. The instantiation (5d) calls `invalidate` for the changes that
+    // these do not show (a flip of `isNewlyInserted`)
+    if this.validFor != this.instances.functions.size() || this.validForIndex != this.index.version {
+        this.invalidate();
+        this.validFor = this.instances.functions.size();
+        this.validForIndex = this.index.version;
+    }
+    const Hash key = hashRequest(request);
+    if this.buckets.contains(key) {
+        const Vector<unsigned int>& bucket = this.buckets.get(key);
+        for unsigned long i = 0ul; i < bucket.getSize(); i++ {
+            const CacheEntry& entry = this.entries.get(bucket.get(i));
+            if isSameRequest(entry.request, request) {
+                this.hits++;
+                return entry.answer;
+            }
+        }
+    }
+    this.misses++;
+    const OverloadResult answer = this.compute(request);
+    CacheEntry entry;
+    entry.request = request;
+    entry.answer = answer;
+    const unsigned int position = cast<unsigned int>(this.entries.getSize());
+    this.entries.pushBack(entry);
+    if this.buckets.contains(key) {
+        this.buckets.get(key).pushBack(position);
+    } else {
+        Vector<unsigned int> bucket;
+        bucket.pushBack(position);
+        this.buckets.upsert(key, bucket);
+    }
+    return answer;
+}
+
+// Walk the candidates of the request in the order of the index. A binding rejection is remembered over all candidates: the last one wins, and a later candidate
+// that has none does not reset it
+// legacy: typechecker/function-manager.spice:386-519
+f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
+    OverloadResult answer;
+    const CandidateList* list = request.isMethod() ? this.index.findInOwner(request.owner, request.name) : this.index.findInModule(request.module, request.name);
+    if list == nil<const CandidateList*> {
+        return answer;
+    }
+    BindingRejection rejection = BindingRejection::NONE;
+    for unsigned long i = 0ul; i < list.decls.getSize(); i++ {
+        const DeclId decl = list.decls.get(i);
+        if this.decls.get(decl).kind == DeclKind::EXT {
+            this.matchExt(request, decl, answer, rejection);
+        } else {
+            this.matchInstances(request, decl, answer, rejection);
+        }
+    }
+    answer.considered = answer.matches;
+    if answer.matches.isEmpty() {
+        answer.rejection = rejection;
+        return answer;
+    }
+    // The tie-break looks at the parameters of the candidates, only if there are several of them
+    if answer.matches.getSize() >= 2ul {
+        Vector<unsigned int> scores;
+        for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
+            const Vector<QualType> params = this.getParamTypes(answer.matches.get(i));
+            scores.pushBack(scoreSpecificity(*this.store, params, request.args));
+        }
+        breakOverloadTie(answer.matches, scores);
+    }
+    return answer;
+}
+
+// The instances of a function declaration. A generic function, and an instance with template types, are matched by the instantiation (5d). An interface method
+// with a body is a default method, which is reached through the signature of the interface
+// Legacy stops at the first match that needs a substantiation (function-manager.spice:458, 501). A declaration has one instance per arity, and only one arity takes a
+// given number of arguments, so this loop cannot find two of them
+// legacy: typechecker/function-manager.spice:392-448
+p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
+    const FunctionDecl& function = this.decls.getFunction(decl);
+    if !function.templateParams.isEmpty() {
+        answer.skippedGeneric = true; // 5d
+        return;
+    }
+    if function.flags.isInterfaceDefaultMethod {
+        return;
+    }
+    const unsigned long count = this.instances.getInstanceCount(decl);
+    for unsigned long position = 0ul; position < count; position++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(this.instances.getInstanceIndex(decl, position));
+        const FunctionInstance& instance = this.instances.functions.get(id);
+        // An instance that a call made for itself is no candidate of the next one, and neither is one of the current round
+        if instance.isSubstantiation || this.analysis.getFunctionState(id).isNewlyInserted {
+            continue;
+        }
+        if !instance.templateTypes.isEmpty() {
+            answer.skippedGeneric = true; // 5d: the generic methods of generic structs
+            continue;
+        }
+        if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, request.strict) {
+            continue;
+        }
+        const ArgMatch outcome = matchArgTypes(*this.store, this.env, instance.paramTypes, function.flags.isVararg, request.args, request.strict);
+        if !outcome.matched {
+            if outcome.rejection != BindingRejection::NONE {
+                rejection = outcome.rejection;
+            }
+            continue;
+        }
+        OverloadMatch match;
+        match.decl = decl;
+        match.instance = id;
+        match.forceSubstantiation = outcome.forceSubstantiation;
+        answer.matches.pushBack(match);
+    }
+}
+
+// An external function has no instance, and no `this`: the parameters are the ones of the type of the declaration, behind the return type
+p FunctionMatcher.matchExt(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
+    if request.isMethod() || !this.resolved.hasDeclType(decl) || !matchThisType(*this.store, this.env, QualType(), request.thisType, request.strict) {
+        return;
+    }
+    const ExtDecl& extDecl = this.decls.getExt(decl);
+    const ArgMatch outcome = matchArgTypes(*this.store, this.env, this.getExtParamTypes(decl), extDecl.isVararg, request.args, request.strict);
+    if !outcome.matched {
+        if outcome.rejection != BindingRejection::NONE {
+            rejection = outcome.rejection;
+        }
+        return;
+    }
+    OverloadMatch match;
+    match.decl = decl;
+    match.forceSubstantiation = outcome.forceSubstantiation;
+    answer.matches.pushBack(match);
+}
+
+// The parameter types of an external function: the signature of its type without the return type
+f<Vector<QualType>> FunctionMatcher.getExtParamTypes(DeclId decl) {
+    Vector<QualType> params;
+    const TypeNode& node = this.store.get(this.resolved.getDeclType(decl).id);
+    for unsigned long i = 1ul; i < node.paramTypes.getSize(); i++ {
+        params.pushBack(node.paramTypes.get(i));
+    }
+    return params;
+}
+
+/**
+ * @param match A match of this matcher
+ * @return The parameter types of the matched function
+ */
+public f<Vector<QualType>> FunctionMatcher.getParamTypes(const OverloadMatch& match) {
+    if isFunctionInstanceId(match.instance) {
+        return this.instances.functions.get(match.instance).paramTypes;
+    }
+    return this.getExtParamTypes(match.decl);
+}
