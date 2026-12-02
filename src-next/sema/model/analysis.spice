@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
@@ -56,6 +57,7 @@ public type AnalysisTables struct {
     Vector<NominalInstanceState> structs
     Vector<NominalInstanceState> interfaces
     Vector<NominalInstanceState> unions
+    UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
     bool frozen
 }
 
@@ -108,6 +110,28 @@ public f<NominalInstanceState&> AnalysisTables.unionState(UnionInstanceId id) {
         this.unions.pushBack(NominalInstanceState());
     }
     return this.unions[id.index];
+}
+
+// The key of a field: the struct or union type and the position among its members
+f<unsigned long> getFieldKey(TypeId owner, unsigned long orderIndex) {
+    return (cast<unsigned long>(owner.index) << 32ul) | orderIndex;
+}
+
+/**
+ * Note that a field was accessed by name. Legacy copies the symbol table of a generic struct for each manifestation, so every manifestation has its own field
+ * entries and its own mark. The warning for an unused field (5h) reads the mark
+ *
+ * @param owner The struct or union type that declares the field
+ * @param orderIndex The position of the field among the members of the type, the implicit fields of the interfaces included
+ */
+// legacy: typechecker/type-checker.spice:4624, 4664 (`memberEntry.used = true`), symboltablebuilder/symbol-table.spice:51-55 (copyContentsFrom)
+public p AnalysisTables.markFieldUsed(TypeId owner, unsigned long orderIndex) {
+    assert !this.frozen;
+    this.usedFields.upsert(getFieldKey(owner, orderIndex), true);
+}
+
+public f<bool> AnalysisTables.isFieldUsed(TypeId owner, unsigned long orderIndex) {
+    return this.usedFields.contains(getFieldKey(owner, orderIndex));
 }
 
 /**

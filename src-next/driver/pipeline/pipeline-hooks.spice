@@ -113,6 +113,7 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     }
     // The bodies of the functions of the user modules. A std module is trusted and its bodies hold what the checker does not know yet (structs, generics)
     this.configureBuiltins();
+    this.calls.graph = &this.loader.graph;
     LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
     IDeclLocations* locationsPtr = &locations;
     this.calls.refresh(locationsPtr);

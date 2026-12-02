@@ -1,0 +1,304 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-store";
+
+// Tests of the member access on structs and unions. The expectations are the diagnostics of legacy (TC:4587-4676) and the cases of test/test-files/typechecker
+// (structs, unions, operators, interfaces). The module of a run is the only one, so the visibility of a field of another module (`isImportedBy`) is not covered here: no case of the corpus reaches it through the member access either, a two-module case comes with the first work package that has a module graph in its tests.
+
+// The paths of the `FieldAccess` nodes of a body in the order of their creation, as texts like `1,0`
+f<Vector<String>> getFieldPaths(const BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    Vector<String> paths;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) != SirKind::FIELD_ACCESS {
+            continue;
+        }
+        const FieldAccessNode& access = sir.getFieldAccess(id);
+        String path;
+        for unsigned int j = 0u; j < access.fieldPath.count; j++ {
+            path += (j == 0u ? String("") : String(",")) + toString(sir.getFieldIndex(access.fieldPath, j).index);
+        }
+        paths.pushBack(path);
+    }
+    return paths;
+}
+
+// The `UnionFieldAccess` nodes of a body in the order of their creation: the index of the field, and `+` if the access checks the tag or `-` if it sets it
+f<Vector<String>> getUnionAccesses(const BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    Vector<String> accesses;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) != SirKind::UNION_FIELD_ACCESS {
+            continue;
+        }
+        const UnionFieldAccessNode& access = sir.getUnionFieldAccess(id);
+        accesses.pushBack(toString(access.fieldIndex.index) + (access.tagCheck ? "+" : "-"));
+    }
+    return accesses;
+}
+
+// Whether the paths are exactly these
+f<bool> hasPaths(const Vector<String>& paths, const string first, const string second = "", const string third = "") {
+    const unsigned long expected = third[0] != '\0' ? 3ul : (second[0] != '\0' ? 2ul : 1ul);
+    bool ok = paths.getSize() == expected && paths.get(0ul) == first;
+    ok = ok && (expected < 2ul || paths.get(1ul) == second) && (expected < 3ul || paths.get(2ul) == third);
+    if !ok {
+        printf("Unexpected paths (%lu):\n", paths.getSize());
+        for unsigned long i = 0ul; i < paths.getSize(); i++ {
+            printf("  %s\n", paths.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+// ─── structs ──────────────────────────────────────────────────────────────────
+
+// A field is read through a value, a pointer and a reference: the type is looked through. The path is the order index of the field
+#[test]
+f<bool> testFieldOfAStructValuePointerAndReference() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    int a\n    long b\n}\n\nf<long> test(S s, S* ptr, S& r) {\n    return s.b + ptr.b + r.b;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    assert hasPaths(getFieldPaths(run, 0u), "1", "1", "1");
+    return true;
+}
+
+// A chain is one node per access, the field of a nested struct is looked up in the struct that the previous one has
+#[test]
+f<bool> testChainOfFieldAccesses() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type Inner struct {\n    int x\n    int n\n}\n\ntype Outer struct {\n    int a\n    Inner inner\n}\n\nf<int> test(Outer o) {\n    return o.inner.n;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    assert hasPaths(getFieldPaths(run, 0u), "1", "1");
+    return true;
+}
+
+// The field of the struct itself wins. A field of a composed struct is found behind the fields of the struct, depth first, and the path holds the composed field
+// legacy: model/struct.spice:119-155, test case structs/success-access-composed-fields
+#[test]
+f<bool> testFieldOfAComposedStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type B struct {\n    int y\n    int shared\n}\n\ntype C struct {\n    int shared\n    compose B b\n}\n\nf<int> test(C c) {\n    return c.y + c.shared;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    // `y` is element 0 of `B`, behind the composed field `b` (element 1 of `C`). `shared` is the own field of `C`
+    assert hasPaths(getFieldPaths(run, 0u), "1,0", "0");
+    return true;
+}
+
+// The composed fields are searched in the order of their declaration, depth first: the first match wins
+#[test]
+f<bool> testComposedFieldsAreSearchedInOrder() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type Leaf struct {\n    int v\n}\n\ntype A struct {\n    int pad\n    compose Leaf leaf\n}\n\ntype B struct {\n    int v\n}\n\ntype Top struct {\n    compose A a\n    compose B b\n}\n\nf<int> test(Top t) {\n    return t.v;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    assert hasPaths(getFieldPaths(run, 0u), "0,1,0");
+    return true;
+}
+
+// A struct with a synthesized vtable pointer has it as element 0, so the elements of the fields are shifted by one
+// legacy: model/struct.spice:95-110, test case structs/success-synthesized-vtable-field-access
+#[test]
+f<bool> testSynthesizedVTablePointerShiftsTheFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("#[core.compiler.alwaysEmitVTable]\ntype Inner struct {\n    int a\n    long b\n}\n\ntype Outer struct {\n    compose Inner inner\n    short c\n}\n\nf<long> test(Outer o, Inner i) {\n    return o.b + i.a;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    // `b` is field 1 of `Inner`, element 2 behind the vtable pointer. `inner` is element 0 of `Outer`, which has no vtable pointer of its own
+    assert hasPaths(getFieldPaths(run, 0u), "0,2", "1");
+    return true;
+}
+
+// A struct with an interface has the implicit field of the interface in front of its fields, so the order index counts it. It is the vtable pointer, so there
+// is no extra element
+#[test]
+f<bool> testImplicitInterfaceFieldCountsInTheOrder() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type ICounter interface {\n    p increment();\n}\n\ntype Counter struct : ICounter {\n    int count\n}\n\np Counter.increment() {}\n\nf<int> test(Counter c) {\n    return c.count;\n}\n", options);
+    // The method is not checked yet (5c.2d), so the body of `test` is the first one
+    assert run.isClean() && run.isComplete(0u);
+    assert hasPaths(getFieldPaths(run, 0u), "1");
+    return true;
+}
+
+// The type of the result is the type of the field with its qualifiers. A field of a const struct is const, except pointers and references
+// legacy: TC:4672-4674, test cases structs/error-const-struct-field-assign, structs/success-const-struct
+#[test]
+f<bool> testFieldOfAConstStructIsConst() {
+    BuiltinRunOptions options;
+    BuiltinRun assignment = BuiltinRun("type IntBox struct {\n    int value\n}\n\nf<int> main() {\n    const IntBox box;\n    box.value = 3;\n    return 0;\n}\n", options);
+    assert assignment.reported("Trying to assign value to an immutable variable of type int");
+    BuiltinRun pointer = BuiltinRun("type Holder struct {\n    int* ptr\n}\n\np test(const Holder& holder) {\n    *holder.ptr = 3;\n}\n", options);
+    assert pointer.isClean() && pointer.isComplete(0u);
+    BuiltinRun read = BuiltinRun("type IntBox struct {\n    int value\n}\n\nf<int> test(const IntBox& box) {\n    return box.value;\n}\n", options);
+    assert read.isClean() && read.isComplete(0u);
+    // A const reference makes the field const as well, so it cannot be assigned
+    BuiltinRun viaReference = BuiltinRun("type IntBox struct {\n    int value\n}\n\np test(const IntBox& box) {\n    box.value = 3;\n}\n", options);
+    assert viaReference.reported("Trying to assign value to an immutable variable of type int");
+    return true;
+}
+
+// A manifestation of a generic struct or union has no instance before the instantiation (5d), and the preset has the generic parameters in its field types: the
+// access is left to that package, without a message, and the body is incomplete. A field of a composed generic struct is the same
+// legacy case unions/success-generic-instantiation
+#[test]
+f<bool> testFieldOfAGenericManifestationIsLeftToTheInstantiation() {
+    BuiltinRunOptions options;
+    BuiltinRun structRun = BuiltinRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\n\nf<int> test(Box<int>& box) {\n    return box.value;\n}\n", options);
+    assert structRun.isClean() && !structRun.isComplete(0u);
+    BuiltinRun unionRun = BuiltinRun("type T dyn;\ntype Box<T> union {\n    T value\n    long other\n}\n\nf<int> test(Box<int>& box) {\n    box.value = 5;\n    return 0;\n}\n", options);
+    assert unionRun.isClean() && !unionRun.isComplete(0u);
+    BuiltinRun composed = BuiltinRun("type T dyn;\ntype Base<T> struct {\n    T value\n}\n\ntype Derived struct {\n    compose Base<int> base\n}\n\nf<int> test(Derived d) {\n    return d.value;\n}\n", options);
+    assert composed.isClean() && !composed.isComplete(0u);
+    return true;
+}
+
+// A struct field is copied into a variable of its type, whatever the qualifiers of the field are: `public` and the `const` of a const struct do not count. The copy
+// itself is the work of 5c.2c, so the body is left incomplete without a message
+// legacy: OR:698 (`matches(rhsType, false, true, true)`)
+#[test]
+f<bool> testStructFieldIsCopiedWhateverItsQualifiers() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type Inner struct {\n    int n\n}\n\ntype Outer struct {\n    public Inner inner\n}\n\nf<int> test(const Outer& o) {\n    Inner copy = o.inner;\n    return 0;\n}\n", options);
+    assert run.isClean() && !run.isComplete(0u);
+    return true;
+}
+
+// ─── the errors of a struct ───────────────────────────────────────────────────
+
+// legacy case structs/error-referenced-undefined-struct-field
+#[test]
+f<bool> testUnknownFieldOfAStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type TestStruct struct {\n    int f1\n}\n\nf<int> test(TestStruct s) {\n    return s.f3;\n}\n", options);
+    assert run.reported("Field 'f3' not found in struct TestStruct");
+    return true;
+}
+
+// The composed structs are searched too, and the message names the struct that was asked. legacy case structs/error-referenced-undefined-struct-field-composed
+#[test]
+f<bool> testUnknownFieldOfAStructWithComposedFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type B struct {\n    int f1\n}\n\ntype C struct {\n    compose B b\n}\n\nf<int> test(C c) {\n    return c.f4;\n}\n", options);
+    assert run.reported("Field 'f4' not found in struct C");
+    return true;
+}
+
+// The message names the struct without template types, and the operand is looked through pointers
+#[test]
+f<bool> testUnknownFieldThroughAPointer() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    int a\n}\n\nf<int> test(S* ptr) {\n    return ptr.zzz;\n}\n", options);
+    assert run.reported("Field 'zzz' not found in struct S");
+    return true;
+}
+
+// legacy case operators/error-member-access-only-struct. The message prints the type of the operand as it is, with the pointer
+#[test]
+f<bool> testMemberAccessOnNoStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun primitive = BuiltinRun("f<int> main() {\n    double doubleVar = 1.34;\n    doubleVar.test = 1;\n}\n", options);
+    assert primitive.reported("Cannot apply member access operator on double");
+    BuiltinRun pointer = BuiltinRun("f<int> test(int* ptr) {\n    return ptr.x;\n}\n", options);
+    assert pointer.reported("Cannot apply member access operator on int*");
+    return true;
+}
+
+// An interface is no struct: legacy case interfaces/error-default-method-field-access prints the pointer to the interface
+#[test]
+f<bool> testMemberAccessOnAnInterface() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type ICounter interface {\n    p increment();\n}\n\nf<int> test(ICounter* c) {\n    return c.count;\n}\n", options);
+    assert run.reported("Cannot apply member access operator on ICounter*");
+    return true;
+}
+
+// The operand is checked before the field is looked up: an error in it is the only one, and an unresolved operand ends the visit silently
+#[test]
+f<bool> testOperandIsCheckedFirst() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("f<int> test() {\n    return missing.field;\n}\n", options);
+    assert run.reported("The variable 'missing' could not be found");
+    return true;
+}
+
+// ─── unions ───────────────────────────────────────────────────────────────────
+
+// A union field is a plain lookup by name. A read checks the tag, the left side of a plain assignment sets it
+// legacy: TC:4596-4633, IR:4167-4175, test case unions
+#[test]
+f<bool> testFieldOfAUnionChecksOrSetsTheTag() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type U union {\n    int a\n    double b\n}\n\nf<double> test(U& u) {\n    u.a = 1;\n    u.b += 2.0;\n    u.a++;\n    return u.b;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    Vector<String> accesses = getUnionAccesses(run, 0u);
+    assert accesses.getSize() == 4ul;
+    assert accesses.get(0ul) == "0-" && accesses.get(1ul) == "1+" && accesses.get(2ul) == "0+" && accesses.get(3ul) == "1+";
+    return true;
+}
+
+// legacy case unions/error-unknown-field. The code reports a variable that is referenced, not a field
+#[test]
+f<bool> testUnknownFieldOfAUnion() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type TestUnion union {\n    int a\n    double b\n}\n\nf<int> main() {\n    TestUnion u;\n    u.c = 5;\n}\n", options);
+    assert run.reported("Field 'c' not found in union TestUnion");
+    return true;
+}
+
+// ─── the side tables ──────────────────────────────────────────────────────────
+
+// Whether a field of the struct or union at the index of the instances was marked as used
+f<bool> isStructFieldUsed(BuiltinRun& run, unsigned int structIndex, unsigned long orderIndex) {
+    return run.sema.analysis.isFieldUsed(run.sema.instances.structs.get(Id<StructInstance>(structIndex)).typeId, orderIndex);
+}
+
+f<bool> isUnionFieldUsed(BuiltinRun& run, unsigned int unionIndex, unsigned long orderIndex) {
+    return run.sema.analysis.isFieldUsed(run.sema.instances.unions.get(Id<UnionInstance>(unionIndex)).typeId, orderIndex);
+}
+
+// An access marks the field that it names, and no other one. The field of a composed struct is marked in the struct that declares it
+// legacy: TC:4624, 4664 (`memberEntry.used = true`)
+#[test]
+f<bool> testAccessMarksTheFieldAsUsed() {
+    BuiltinRunOptions options;
+    BuiltinRun plain = BuiltinRun("type S struct {\n    int a\n    long b\n}\n\nf<long> test(S s) {\n    return s.b;\n}\n", options);
+    assert plain.isClean() && isStructFieldUsed(plain, 0u, 1ul) && !isStructFieldUsed(plain, 0u, 0ul);
+    BuiltinRun composed = BuiltinRun("type B struct {\n    int y\n}\n\ntype C struct {\n    int shared\n    compose B b\n}\n\nf<int> test(C c) {\n    return c.y;\n}\n", options);
+    assert composed.isClean() && isStructFieldUsed(composed, 0u, 0ul);
+    // The composed field itself is only a way to the field, legacy does not mark it
+    assert !isStructFieldUsed(composed, 1u, 0ul) && !isStructFieldUsed(composed, 1u, 1ul);
+    BuiltinRun unionRun = BuiltinRun("type U union {\n    int a\n    double b\n}\n\nf<double> test(U& u) {\n    return u.b;\n}\n", options);
+    assert unionRun.isClean() && isUnionFieldUsed(unionRun, 0u, 1ul) && !isUnionFieldUsed(unionRun, 0u, 0ul);
+    return true;
+}
+
+// The marks are per type and position: the same position of another type is not marked
+#[test]
+f<bool> testFieldMarksAreKeptPerTypeAndPosition() {
+    AnalysisTables tables;
+    const TypeId first = makeTypeId(1u);
+    const TypeId second = makeTypeId(2u);
+    assert !tables.isFieldUsed(first, 0ul);
+    tables.markFieldUsed(first, 2ul);
+    assert tables.isFieldUsed(first, 2ul) && !tables.isFieldUsed(first, 0ul) && !tables.isFieldUsed(second, 2ul);
+    tables.markFieldUsed(first, 2ul);
+    assert tables.isFieldUsed(first, 2ul);
+    return true;
+}

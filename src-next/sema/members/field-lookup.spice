@@ -1,0 +1,183 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-tables";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// The lookup of the fields of structs and unions by the check of the member access and of `__offsetof` (plan section 5.9). Legacy asks the symbol table of the
+// scope of the struct (`lookupStrict`, `lookupField`) and `Struct.lookupInComposedFields`. The member table of the declaration and the instance hold the same
+// facts: the members in the order of the declaration, with the implicit fields of the interfaces in front, and the types of the explicit fields.
+
+/**
+ * A field that was found, with the way to it
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice (the entry of the field), model/struct.spice:119-155 (the index path)
+public type FieldRef struct {
+    public QualType fieldType // The type of the field with its qualifiers: `public` and `compose` are among them
+    public Vector<unsigned long> path // The element indices of the LLVM structs on the way: the struct, then the struct of the composed field, and so on. The vtable pointer is element 0 of a struct that has one
+    public unsigned long orderIndex // The position of the field among the members of the struct that declares it
+    public TypeId ownerType // The struct or union that declares the field (not the one that was asked, if the field is composed)
+}
+
+public p FieldRef.ctor() {
+    this.orderIndex = 0ul;
+    this.ownerType = noTypeId();
+}
+
+/**
+ * The outcome of a lookup
+ */
+public type FieldLookupResult enum {
+    FOUND,
+    MISSING, // The type has no such field
+    NO_INSTANCE // The type is a manifestation of a generic struct or union that has no instance yet: its field types are not substituted before the instantiation (5d)
+}
+
+/**
+ * The lookup of fields. It holds pointers to the tables of the compilation, so it must not be moved after it is built
+ */
+public type FieldLookup struct {
+    const DeclTable* decls
+    const InstanceTable* instances
+    NameTables* names
+}
+
+public p FieldLookup.ctor(const DeclTable* decls, const InstanceTable* instances, NameTables* names) {
+    this.decls = decls;
+    this.instances = instances;
+    this.names = names;
+}
+
+// The element index of a field in the LLVM struct: a synthesized vtable pointer shifts all fields by one
+// legacy: model/struct.spice:108-110 (getFieldElementIndex)
+f<unsigned long> FieldLookup.getElementIndex(const StructInstance& instance, unsigned long orderIndex) {
+    return this.decls.structs.get(this.decls.get(instance.decl).slot).hasSynthesizedVTablePtr() ? orderIndex + 1ul : orderIndex;
+}
+
+// The type of the member at the position among the members: the implicit fields of the interfaces come first, then the explicit fields
+f<QualType> FieldLookup.getMemberType(const StructInstance& instance, unsigned long orderIndex) {
+    const unsigned long interfaceCount = instance.interfaceTypes.getSize();
+    if orderIndex < interfaceCount {
+        return instance.interfaceTypes.get(orderIndex);
+    }
+    return instance.fieldTypes.get(orderIndex - interfaceCount);
+}
+
+/**
+ * Find a field of a struct, or of the struct of one of its composed fields. The field of the struct itself wins, then the composed fields are searched in the order
+ * of their declaration and depth first, the first match wins. The types need their own instances: the preset of a generic struct has the generic parameters in its
+ * field types, so a manifestation without an instance is not looked up
+ *
+ * @param structType A type of the kind struct
+ * @param name The name of the field
+ * @param out Receives the field and the path to it
+ * @return Whether the field was found, is missing, or the struct has no instance
+ */
+// legacy: model/struct.spice:119-155 (lookupInComposedFields)
+public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& structType, Symbol name, FieldRef& out) {
+    StructInstanceId id;
+    if !this.instances.findStruct(structType.id, id) {
+        return FieldLookupResult::NO_INSTANCE;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
+    MemberTable& members = this.names.getMemberTable(instance.decl);
+    MemberEntry member;
+    if members.lookupStrict(name, member) {
+        out.fieldType = this.getMemberType(instance, member.orderIndex);
+        out.path.pushBack(this.getElementIndex(instance, member.orderIndex));
+        out.orderIndex = member.orderIndex;
+        out.ownerType = instance.typeId;
+        return FieldLookupResult::FOUND;
+    }
+    // The field is not in this struct: look into the composed fields, which are plain struct fields (the resolver rejects `compose` on anything else)
+    for unsigned long i = 0ul; i < members.byOrder.getSize(); i++ {
+        const MemberEntry entry = members.byOrder.get(i);
+        const QualType fieldType = this.getMemberType(instance, entry.orderIndex);
+        if !fieldType.quals.isComposition() {
+            continue;
+        }
+        out.path.pushBack(this.getElementIndex(instance, entry.orderIndex));
+        const FieldLookupResult nested = this.lookupStructField(fieldType, name, out);
+        if nested != FieldLookupResult::MISSING {
+            return nested;
+        }
+        const unsigned long dropped = out.path.popBack();
+    }
+    return FieldLookupResult::MISSING;
+}
+
+/**
+ * Find a field of a union. A union has no composed and no implicit fields, the members are the fields in the order of the declaration. Like the struct, the union
+ * needs its own instance
+ *
+ * @param unionType A type of the kind union
+ * @param name The name of the field
+ * @param out Receives the field. The path holds the order index of the field
+ * @return Whether the field was found, is missing, or the union has no instance
+ */
+// legacy: typechecker/type-checker.spice:4596-4613 (the lookup in the scope of the union)
+public f<FieldLookupResult> FieldLookup.lookupUnionField(const QualType& unionType, Symbol name, FieldRef& out) {
+    UnionInstanceId id;
+    if !this.instances.findUnion(unionType.id, id) {
+        return FieldLookupResult::NO_INSTANCE;
+    }
+    const UnionInstance& instance = this.instances.unions.get(id);
+    MemberTable& members = this.names.getMemberTable(instance.decl);
+    MemberEntry member;
+    if !members.lookupStrict(name, member) {
+        return FieldLookupResult::MISSING;
+    }
+    out.fieldType = instance.fieldTypes.get(member.orderIndex);
+    out.path.pushBack(member.orderIndex);
+    out.orderIndex = member.orderIndex;
+    out.ownerType = instance.typeId;
+    return FieldLookupResult::FOUND;
+}
+
+/**
+ * @param aggregate A struct or union type that has an instance
+ * @return The name of the declaration of the type, without template types (legacy: `getSubType`)
+ */
+// legacy: symboltablebuilder/qual-type.spice (getSubType)
+public f<Symbol> FieldLookup.getDeclName(const QualType& aggregate) {
+    StructInstanceId structId;
+    if this.instances.findStruct(aggregate.id, structId) {
+        return this.decls.get(this.instances.structs.get(structId).decl).name;
+    }
+    UnionInstanceId unionId;
+    if this.instances.findUnion(aggregate.id, unionId) {
+        return this.decls.get(this.instances.unions.get(unionId).decl).name;
+    }
+    return noSymbol();
+}
+
+/**
+ * @param aggregate A struct or union type
+ * @param out Receives the module that declares the type
+ * @return Whether the type has an instance
+ */
+// legacy: scope.spice:528-530 (isImportedBy asks the source file of the scope of the struct)
+public f<bool> FieldLookup.getDeclModule(const QualType& aggregate, ModuleId& out) {
+    StructInstanceId structId;
+    if this.instances.findStruct(aggregate.id, structId) {
+        out = this.decls.get(this.instances.structs.get(structId).decl).module;
+        return true;
+    }
+    UnionInstanceId unionId;
+    if this.instances.findUnion(aggregate.id, unionId) {
+        out = this.decls.get(this.instances.unions.get(unionId).decl).module;
+        return true;
+    }
+    return false;
+}

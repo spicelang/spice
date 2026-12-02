@@ -1,0 +1,197 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/members/field-lookup";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr" as astn;
+
+/**
+ * The check of the member access `a.b` on structs and unions (plan section 5.10). The operand is checked first, the pointers and references of its type are
+ * looked through, and the field is found by name: a struct also looks into its composed fields, a union only in its own fields. The result is a place, a
+ * `FieldAccess` with the path to the field, or a `UnionFieldAccess`.
+ *
+ * Every error of the access is a soft error and ends the visit with an unresolved result. The field entry that legacy returns with the result (for the lifecycle of
+ * the field in a constructor, `areAllFieldsInState`) and the request of the stack trace runtime module for a union come with the lifetimes (5c.3) and with the
+ * runtime modules of the bodies (5g).
+ */
+// legacy: typechecker/type-checker.spice:4587-4676 (the member access of visitPostfixUnaryExpr)
+public type MemberChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    TypePrinter* printer
+    const Interner* interner
+    ModuleId module
+    ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
+    FieldLookup fields
+}
+
+public p MemberChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.printer = printer;
+    this.interner = interner;
+    this.module = module;
+    this.graph = graph;
+    this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names);
+}
+
+f<TypedExpr> MemberChecker.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+f<String> MemberChecker.text(Symbol symbol) {
+    return String(this.interner.get(symbol));
+}
+
+// Whether the module that declares the type is imported by the module of the body. Legacy asks the direct imports only: a struct that a module reaches through
+// another one, e.g. as the result of a call, is not checked
+// legacy: scope.spice:528-530 (isImportedBy), source-file.spice:1040-1047 (imports)
+f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
+    ModuleId declModule;
+    if this.graph == nil<ModuleGraph*> || !this.fields.getDeclModule(aggregate, declModule) {
+        return false;
+    }
+    return this.graph.imports(this.module, declModule);
+}
+
+/**
+ * @param id A postfix expression with the operator `.`
+ * @return The field. An error that was reported, or an operand that is unresolved, gives the unresolved result
+ */
+// legacy: TC:4516-4527 (the operand), 4587-4676 (the member access), 4769-4778 (the type of the result)
+public f<TypedExpr> MemberChecker.checkMemberAccess(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::PostfixUnaryExprNode& node = this.ctx.ast.getPostfixUnaryExpr(id);
+    const TypedExpr operand = this.ctx.exprs.checkExpr(node.operand);
+    if isUnresolvedExpr(store, operand) {
+        return operand;
+    }
+    const QualType lhsBase = autoDereference(store, operand.valueType);
+    if is(store, lhsBase, TypeKind::UNION) {
+        return this.checkUnionField(id, node, operand, lhsBase);
+    }
+    if !is(store, lhsBase, TypeKind::STRUCT) {
+        this.ctx.softError(SemanticErrorType::INVALID_MEMBER_ACCESS, id,
+            String("Cannot apply member access operator on ") + this.printer.getName(operand.valueType, false));
+        return this.unresolved();
+    }
+    return this.checkStructField(id, node, operand, lhsBase);
+}
+
+// The type of the field has to be set. A field type that never was is the invalid type
+// legacy: TC:4769-4776
+f<bool> MemberChecker.reportInvalidFieldType(NodeId id, Symbol field, const QualType& fieldType) {
+    if fieldType.id != noTypeId() && getKind(*this.ctx.types, fieldType.id) != TypeKind::INVALID {
+        return false;
+    }
+    this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id, String("Variable '") + this.text(field) + "' was referenced before declared");
+    return true;
+}
+
+// legacy: TC:4634-4675
+f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {
+    TypeStore& store = *this.ctx.types;
+    FieldRef field;
+    const FieldLookupResult found = this.fields.lookupStructField(lhsBase, node.identifier, field);
+    if found == FieldLookupResult::NO_INSTANCE { // The manifestation of a generic struct that the instantiation (5d) has not made
+        this.ctx.markUnsupported();
+        return this.unresolved();
+    }
+    if found == FieldLookupResult::MISSING {
+        this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id,
+            String("Field '") + this.text(node.identifier) + "' not found in struct " + this.text(this.fields.getDeclName(lhsBase)));
+        return this.unresolved();
+    }
+    // Only the field that was found is checked, not the composed fields on the way to it
+    if this.isImportedBy(lhsBase) && !field.fieldType.quals.isPublic() {
+        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
+        return this.unresolved();
+    }
+    this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
+    QualType memberType = field.fieldType;
+    // A field of a const struct cannot be modified either. This does not apply to pointer and reference fields: their const belongs to the pointee or the referent
+    if isConst(store, lhsBase) && !isPtr(store, memberType) && !isRef(store, memberType) {
+        memberType.quals.set(QUAL_CONST, true);
+    }
+    if this.reportInvalidFieldType(id, node.identifier, memberType) {
+        return this.unresolved();
+    }
+    Vector<unsigned int> path;
+    for unsigned long i = 0ul; i < field.path.getSize(); i++ {
+        path.pushBack(cast<unsigned int>(field.path.get(i)));
+    }
+    FieldAccessNode access;
+    access.base = operand.node;
+    access.fieldPath = this.ctx.sir.addIds(path);
+    TypedExpr outExpr;
+    outExpr.node = this.ctx.sir.addFieldAccess(access, memberType, this.ctx.getSpan(id));
+    outExpr.valueType = memberType;
+    return outExpr;
+}
+
+// A plain `u.field = value` is the only access that sets the tag instead of checking it. The node has to be the left-hand side of the assignment itself
+// legacy: IR:4167-4175 (isDirectAssignTarget)
+f<bool> MemberChecker.isDirectAssignTarget(NodeId id) {
+    const NodeId parent = getHeader(*this.ctx.ast, id).parent;
+    if !isNodeId(parent) || this.ctx.ast.getKind(parent) != AstNodeKind::ASSIGN_EXPR {
+        return false;
+    }
+    const astn::AssignExprNode& assign = this.ctx.ast.getAssignExpr(parent);
+    return assign.lhs == id && assign.op == AssignOp::OP_ASSIGN;
+}
+
+// legacy: TC:4596-4633
+f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {
+    TypeStore& store = *this.ctx.types;
+    FieldRef field;
+    const FieldLookupResult found = this.fields.lookupUnionField(lhsBase, node.identifier, field);
+    if found == FieldLookupResult::NO_INSTANCE { // The manifestation of a generic union (5d)
+        this.ctx.markUnsupported();
+        return this.unresolved();
+    }
+    if found == FieldLookupResult::MISSING {
+        this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id,
+            String("Field '") + this.text(node.identifier) + "' not found in union " + this.text(this.fields.getDeclName(lhsBase)));
+        return this.unresolved();
+    }
+    if this.isImportedBy(lhsBase) && !field.fieldType.quals.isPublic() {
+        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
+        return this.unresolved();
+    }
+    this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
+    // 5g: a read of an inactive field panics and prints the stack trace, so the runtime module of the stack trace is requested here when the options ask for it
+    if this.reportInvalidFieldType(id, node.identifier, field.fieldType) {
+        return this.unresolved();
+    }
+    UnionFieldAccessNode access;
+    access.base = operand.node;
+    access.fieldIndex = Id<FieldTag>(cast<unsigned int>(field.orderIndex));
+    access.tagCheck = !this.isDirectAssignTarget(id);
+    TypedExpr outExpr;
+    outExpr.node = this.ctx.sir.addUnionFieldAccess(access, field.fieldType, this.ctx.getSpan(id));
+    outExpr.valueType = field.fieldType;
+    return outExpr;
+}
