@@ -10,13 +10,41 @@ import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 
-// The candidate index (plan section 5.8): the functions, procedures and methods that a name can refer to in one scope, in the order of their declaration.
-// It replaces the scan over `scope.functions` of legacy and is built once, after the collection. The scope of a free function is the module that declares it, the
-// scope of a method is its owner, a struct or an interface.
+// The candidate index (plan section 5.8): the functions, procedures and methods that a name can refer to in one scope. It replaces the scan over
+// `scope.functions` of legacy and is built once, after the collection. The scope of a free function is the module that declares it, the scope of a method is its
+// owner, a struct or an interface.
 //
-// Legacy walks its candidates in the order of the function ids, which are the name and the source location as text, and the lists of one id in the order
-// of a hash map. The order of declaration is the same except for lines with different numbers of digits (`...:9:1` sorts behind `...:10:1`), and it decides
-// only which of several matches an ambiguity reports first and which rejection of several is reported (the last one wins). See the deviations log.
+// Legacy keeps the functions of a scope in a map by `name:codeLoc`, the name and the location of the definition as text (`L<line>C<col>`), and visits them in the
+// order of that text. Among the overloads of one name that is the order of the locations as text, so `L10C1` comes before `L9C1`. It decides which of several equal
+// matches the ambiguity error lists first and goes on with, and which binding rejection is reported when several candidates reject (the last one wins), so the
+// index sorts its lists the same way. The manifestations of one id are in the order of a hash map in legacy, which is no order to keep.
+
+/**
+ * The locations of the declarations, as the function ids of legacy have them
+ */
+public type IDeclLocations interface {
+    /**
+     * @param decl A function, procedure, method or external function
+     * @return The location of its definition as `L<line>C<col>`
+     */
+    f<String> getLocation(DeclId decl);
+}
+
+// Compare two texts byte by byte, like `std::string` does
+f<int> compareText(const String& lhs, const String& rhs) {
+    const unsigned long common = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
+    for unsigned long i = 0ul; i < common; i++ {
+        const unsigned int a = cast<unsigned int>(cast<unsigned char>(lhs[i]));
+        const unsigned int b = cast<unsigned int>(cast<unsigned char>(rhs[i]));
+        if a != b {
+            return a < b ? -1 : 1;
+        }
+    }
+    if lhs.getLength() == rhs.getLength() {
+        return 0;
+    }
+    return lhs.getLength() < rhs.getLength() ? -1 : 1;
+}
 
 /**
  * The declarations of one name in one scope
@@ -63,8 +91,9 @@ p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, Dec
  * not supported
  *
  * @param decls All declarations of the compilation
+ * @param locations The locations of the declarations, that order the overloads of a name
  */
-public p CandidateIndex.build(const DeclTable& decls) {
+public p CandidateIndex.build(const DeclTable& decls, IDeclLocations* locations) {
     this.byKey.clear();
     this.lists = Vector<CandidateList>();
     this.version++;
@@ -86,6 +115,29 @@ public p CandidateIndex.build(const DeclTable& decls) {
             this.addCandidate(header.name, function.owner.index, true, id);
         } else {
             this.addCandidate(header.name, header.module.index, false, id);
+        }
+    }
+    for unsigned long i = 0ul; i < this.lists.getSize(); i++ {
+        this.sortByLocation(this.lists[i], locations);
+    }
+}
+
+// A stable insertion sort of the overloads of one name by the text of their location. The lists are short
+p CandidateIndex.sortByLocation(CandidateList& list, IDeclLocations* locations) {
+    Vector<String> texts;
+    for unsigned long i = 0ul; i < list.decls.getSize(); i++ {
+        texts.pushBack(locations.getLocation(list.decls.get(i)));
+    }
+    for unsigned long i = 1ul; i < list.decls.getSize(); i++ {
+        unsigned long j = i;
+        while j > 0ul && compareText(texts.get(j - 1ul), texts.get(j)) > 0 {
+            const DeclId declAbove = list.decls.get(j - 1ul);
+            list.decls[j - 1ul] = list.decls.get(j);
+            list.decls[j] = declAbove;
+            const String textAbove = texts.get(j - 1ul);
+            texts[j - 1ul] = texts.get(j);
+            texts[j] = textAbove;
+            j--;
         }
     }
 }

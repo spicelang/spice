@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/id";
@@ -30,6 +31,23 @@ import "@/syntax/ast/ast-node";
 // diagnostics of the corpus when the call checker lands (plan 5b.2).
 
 /**
+ * The locations of the declarations: the line of a declaration is its position in the table plus one unless a test sets it, the column is 1
+ */
+type TestLocations struct : IDeclLocations {
+    Vector<unsigned int> lines // By the index of the declaration, 0 for the default
+}
+
+p TestLocations.ctor() {}
+
+f<String> TestLocations.getLocation(DeclId decl) {
+    unsigned int line = decl.index + 1u;
+    if cast<unsigned long>(decl.index) < this.lines.getSize() && this.lines.get(decl.index) != 0u {
+        line = this.lines.get(decl.index);
+    }
+    return "L" + toString(line) + "C1";
+}
+
+/**
  * The tables of a test, with a matcher on them. Built in place: the matcher points into it
  */
 type OverloadRun struct {
@@ -41,6 +59,7 @@ type OverloadRun struct {
     AnalysisTables analysis
     CandidateIndex index
     ModelEnv env
+    TestLocations locations
     FunctionMatcher matcher
     unsigned long nextCustomId
     unsigned long indexedDecls // The number of declarations that the index was built for
@@ -132,11 +151,24 @@ f<TypeId> OverloadRun.addInterface(const string name, unsigned int module) {
 }
 
 // The index is built once after the collection: a rebuild would void the cache, so a test builds it again only for new declarations
+p OverloadRun.buildIndex() {
+    IDeclLocations* locationsPtr = &this.locations;
+    this.index.build(this.decls, locationsPtr);
+    this.indexedDecls = this.decls.size();
+}
+
 p OverloadRun.ensureIndex() {
     if this.indexedDecls != this.decls.size() {
-        this.index.build(this.decls);
-        this.indexedDecls = this.decls.size();
+        this.buildIndex();
     }
+}
+
+// Declare the definition of a function on a line of its own
+p OverloadRun.setLine(DeclId decl, unsigned int line) {
+    while this.locations.lines.getSize() <= cast<unsigned long>(decl.index) {
+        this.locations.lines.pushBack(0u);
+    }
+    this.locations.lines[decl.index] = line;
 }
 
 f<OverloadResult> OverloadRun.callFree(const string name, unsigned int module, const Vector<RequestedArg>& args, bool strict = false) {
@@ -186,7 +218,7 @@ f<bool> testIndexSeparatesModulesAndOwners() {
     DeclId ownerDecl;
     const TypeId owner = run.addStruct("S", 0u, Vector<QualType>(), ownerDecl);
     const DeclId method = run.addFunction("f", 0u, ownerDecl, QualType(owner, getDefaultQualifiers(TypeKind::STRUCT)), params1(intType), false);
-    run.index.build(run.decls);
+    run.buildIndex();
 
     // The overloads of one scope are in the order of the declaration, the other module and the owner have lists of their own
     const CandidateList* inModule = run.index.findInModule(makeModuleId(0u), run.interner.intern("f"));
@@ -211,14 +243,48 @@ f<bool> testIndexSkipsMainAndTypes() {
     run.decls.addFunction(run.interner.intern("main"), makeModuleId(0u), makeNodeId(1u), false, mainDecl);
     DeclId structDecl;
     run.addStruct("S", 0u, Vector<QualType>(), structDecl);
-    run.index.build(run.decls);
+    run.buildIndex();
     assert run.index.getListCount() == 0ul;
     // Building again starts from scratch
     run.addFree("f", 0u, Vector<QualType>());
-    run.index.build(run.decls);
-    run.index.build(run.decls);
+    run.buildIndex();
+    run.buildIndex();
     assert run.index.getListCount() == 1ul;
     assert run.index.version == 3ul;
+    return true;
+}
+
+#[test]
+f<bool> testIndexOrdersTheOverloadsByTheTextOfTheirLocation() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const DeclId onLine9 = run.addFree("f", 0u, params1(intType));
+    const DeclId onLine10 = run.addFree("f", 0u, params1(run.simple(TypeKind::LONG)));
+    const DeclId onLine100 = run.addFree("f", 0u, params1(run.simple(TypeKind::DOUBLE)));
+    run.setLine(onLine9, 9u);
+    run.setLine(onLine10, 10u);
+    run.setLine(onLine100, 100u);
+    run.buildIndex();
+    // Legacy orders its functions by `name:L<line>C<col>` as text, byte by byte: `L100C1` and `L10C1` come in front of `L9C1`, and `L100C1` in front of `L10C1`, because
+    // a digit is less than the `C`
+    const CandidateList* list = run.index.findInModule(makeModuleId(0u), run.interner.intern("f"));
+    assert list != nil<const CandidateList*> && list.decls.getSize() == 3ul;
+    assert list.decls.get(0ul) == onLine100 && list.decls.get(1ul) == onLine10 && list.decls.get(2ul) == onLine9;
+    return true;
+}
+
+#[test]
+f<bool> testRejectionOfTheLastCandidateInLegacyOrderIsReported() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    // `f(int&, int)` on line 9 rejects the temporary in front, `f(int, int&&)` on line 10 rejects the lvalue behind it. Legacy visits line 10 first, so the rejection
+    // of line 9 is the last one
+    const DeclId onLine9 = run.addFree("f", 0u, params2(run.ref(intType), intType));
+    const DeclId onLine10 = run.addFree("f", 0u, params2(intType, run.rvalueRef(intType)));
+    run.setLine(onLine9, 9u);
+    run.setLine(onLine10, 10u);
+    const OverloadResult answer = run.callFree("f", 0u, tempAndLvalue(intType, intType));
+    assert !answer.isFound() && answer.rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
     return true;
 }
 
