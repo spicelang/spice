@@ -1,0 +1,9 @@
+{{ header }}
+{{ copyright }}
+
+{% if imports is defined and imports %}
+{% for i in imports %}
+import {{ i }};
+{% endfor %}
+
+{% endif %}

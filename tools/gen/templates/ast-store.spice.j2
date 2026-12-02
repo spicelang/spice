@@ -1,0 +1,80 @@
+{% include "_file-start.j2" %}
+/**
+ * All nodes of a module. Every kind has an IdVec of its own, so that a node needs no more memory than its fields. The node
+ * table maps a NodeId to the kind and the index in that vector, and the child array holds the lists of children. The store
+ * is append-only: the parser adds the nodes, and every later stage only reads them.
+ */
+public type AstStore struct {
+    IdVec<AstNode> nodes
+    Vector<NodeId> childArray
+{% for n in nodes %}
+    IdVec<{{ n.struct }}> {{ n.var }}
+{% endfor %}
+}
+
+public const f<unsigned int> AstStore.getNodeCount() {
+    return cast<unsigned int>(this.nodes.size());
+}
+
+public const f<AstNodeKind> AstStore.getKind(NodeId id) {
+    return this.nodes.get(id).kind;
+}
+
+/**
+ * Store the children of a list field next to each other
+ *
+ * @param items Ids of the children, in order
+ * @return Range of the child array that holds them
+ */
+public f<ChildRange> AstStore.addChildren(const Vector<NodeId>& items) {
+    const unsigned int start = cast<unsigned int>(this.childArray.getSize());
+    foreach NodeId item : items {
+        this.childArray.pushBack(item);
+    }
+    return ChildRange(start, cast<unsigned int>(items.getSize()));
+}
+
+public const f<NodeId> AstStore.getChild(const ChildRange& range, unsigned int i) {
+    assert i < range.count;
+    return this.childArray.get(range.start + i);
+}
+
+/**
+ * Reserve the id of a node, before the node exists. The parser reserves it when a rule starts and passes it in the header of the
+ * node it adds later, so a node gets a smaller id than its descendants, like the ids of legacy (`Parser.createNode`)
+ */
+public f<NodeId> AstStore.reserveNode() {
+    const NodeId id = makeNodeId(cast<unsigned int>(this.nodes.size()));
+    const Id<AstNode> _ = this.nodes.push(AstNode());
+    return id;
+}
+
+// Complete the reserved id of the node, or take the next id if the node has none
+f<NodeId> AstStore.claimNode(NodeId reserved, AstNodeKind kind, unsigned int index) {
+    if !isNodeId(reserved) {
+        const NodeId id = makeNodeId(cast<unsigned int>(this.nodes.size()));
+        const Id<AstNode> _ = this.nodes.push(AstNode(kind, index));
+        return id;
+    }
+    assert this.nodes.get(reserved).kind == AstNodeKind::INVALID;
+    AstNode* entry = &this.nodes.get(reserved);
+    entry.kind = kind;
+    entry.index = index;
+    return reserved;
+}
+
+{% for n in nodes %}
+// Add a {{ n.kind }} node. The header is completed here: the id, unless it was reserved, and the span
+public f<NodeId> AstStore.add{{ n.name }}({{ n.struct }} node, const Span& span) {
+    const NodeId id = this.claimNode(node.header.id, AstNodeKind::{{ n.kind }}, cast<unsigned int>(this.{{ n.var }}.size()));
+    node.header.id = id;
+    node.header.span = span;
+    const Id<{{ n.struct }}> _ = this.{{ n.var }}.push(node);
+    return id;
+}
+public const f<{{ n.struct }}&> AstStore.get{{ n.name }}(NodeId id) {
+    assert this.nodes.get(id).kind == AstNodeKind::{{ n.kind }};
+    return this.{{ n.var }}.get(Id<{{ n.struct }}>(this.nodes.get(id).index));
+}
+
+{% endfor %}

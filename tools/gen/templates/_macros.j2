@@ -1,0 +1,30 @@
+{## Shared building blocks of the templates. Import them with {% from "_macros.j2" import ... %}. Call them as `{{ macro(...) -}}`:
+   a macro ends with a newline, and the `-}}` removes the newline of the call line. ##}
+
+{## An enum with a comma after every member but the last, and a blank line after it. The doc comment is optional. ##}
+{% macro enum_block(name, members, doc=none) %}
+{% if doc %}
+/**
+ * {{ doc }}
+ */
+{% endif %}
+public type {{ name }} enum {
+{% for m in members %}
+    {{ m }}{{ "," if not loop.last else "" }}
+{% endfor %}
+}
+
+{% endmacro %}
+
+{## The function `get<Name>Name`, which returns the name of a member of an enum ##}
+{% macro enum_name_fn(name, members) %}
+public f<string> get{{ name }}Name({{ name }} value) {
+    switch value {
+{% for m in members %}
+        case {{ name }}::{{ m }}: { return "{{ m }}"; }
+{% endfor %}
+    }
+    panic(Error("Unknown enum value"));
+}
+
+{% endmacro %}

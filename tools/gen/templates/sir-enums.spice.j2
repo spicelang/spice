@@ -1,0 +1,39 @@
+{% from "_macros.j2" import enum_block, enum_name_fn %}
+{% include "_file-start.j2" %}
+{% for e in enums %}
+{{ enum_block(e.name, e.members) -}}
+{{ enum_name_fn(e.name, e.members) -}}
+{% endfor %}
+{{ enum_block("SirKind", ["INVALID"] + kinds, "Kind of a SIR node. INVALID stands for no node") -}}
+/**
+ * @return Number of node kinds without INVALID
+ */
+public f<unsigned int> getSirKindCount() {
+    return {{ kinds | length }}u;
+}
+
+/**
+ * Name of a kind in the text form of the SIR, e.g. PrimBinary
+ *
+ * @param kind Node kind
+ * @return Name
+ */
+public f<string> getSirKindName(SirKind kind) {
+    switch kind {
+        case SirKind::INVALID: { return "Invalid"; }
+{% for n in nodes %}
+        case SirKind::{{ n.kind }}: { return "{{ n.name }}"; }
+{% endfor %}
+    }
+    panic(Error("Unknown SIR node kind"));
+}
+
+#[test]
+f<bool> testSirKinds() {
+    assert getSirKindCount() == {{ kinds | length }}u;
+    assert cast<unsigned int>(SirKind::{{ kinds[-1] }}) == {{ kinds | length }}u;
+    assert String(getSirKindName(SirKind::{{ kinds[0] }})) == "{{ nodes[0].name }}";
+    assert String(getSirKindName(SirKind::{{ kinds[-1] }})) == "{{ nodes[-1].name }}";
+    assert String(get{{ enums[0].name }}Name({{ enums[0].name }}::{{ enums[0].members[-1] }})) == "{{ enums[0].members[-1] }}";
+    return true;
+}

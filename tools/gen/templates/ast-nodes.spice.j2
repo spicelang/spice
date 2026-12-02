@@ -1,0 +1,26 @@
+{% include "_file-start.j2" %}
+{% for n in nodes %}
+/**
+ * Node {{ n.kind }}
+ */
+public type {{ n.struct }} struct {
+    public AstHeader header
+{% for m in n.members %}
+{% if m.form == "child" %}
+    public NodeId {{ m.name }} // {{ m.kinds }}{{ " (optional)" if m.optional else "" }}
+{% elif m.form == "list" %}
+    public ChildRange {{ m.name }} // {{ m.kinds }}
+{% else %}
+    public {{ m.type }} {{ m.name }}
+{% endif %}
+{% endfor %}
+}
+
+public p {{ n.struct }}.ctor() {
+    this.header = AstHeader(AstNodeKind::{{ n.kind }});
+{% for m in n.members if m.init %}
+    this.{{ m.name }} = {{ m.init }};
+{% endfor %}
+}
+
+{% endfor %}

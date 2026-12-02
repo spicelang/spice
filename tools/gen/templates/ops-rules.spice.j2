@@ -1,0 +1,42 @@
+{% include "_file-start.j2" %}
+/**
+ * The rule table: every row of `ops.def` in its order, so the index of a row is its `OpRuleId`. Build it once per compilation
+ */
+public type OpRuleTable struct {
+    Vector<OpRule> rules
+}
+
+public p OpRuleTable.ctor() {
+    this.rules.reserve({{ total }}ul);
+{% for op in ops %}
+    add{{ op.camel }}Rules(this.rules);
+{% endfor %}
+}
+
+public const f<unsigned long> OpRuleTable.getCount() {
+    return this.rules.getSize();
+}
+
+public const f<OpRule&> OpRuleTable.get(OpRuleId id) {
+    assert id.index < this.rules.getSize();
+    return this.rules.get(id.index);
+}
+
+/**
+ * @param op Operator
+ * @param lhs Kind of the lhs operand, after the removal of reference wrappers
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The id of the row for the operator and the kinds, or `noOpRuleId()`. The flags of the row (RHS_UNSIGNED, POINTS_TO_CHAR) are not checked
+ */
+public const f<OpRuleId> OpRuleTable.find(OpKind op, TypeKind lhs, TypeKind rhs) {
+    unsigned int index = UINT_MAX_VALUE;
+    switch op {
+{% for op in ops %}
+        case OpKind::{{ op.name }}: { index = find{{ op.camel }}Rule(lhs, rhs); }
+{% endfor %}
+    }
+    if index == UINT_MAX_VALUE {
+        return noOpRuleId();
+    }
+    return Id<OpRuleTag>(index);
+}

@@ -1,0 +1,57 @@
+{% from "_macros.j2" import enum_block %}
+{% include "_file-start.j2" %}
+{% for e in enums %}
+{{ enum_block(e.name, e.members) -}}
+{% endfor %}
+{% for s in structs %}
+public type {{ s.name }} struct {
+{% for f in s.fields %}
+    public {{ f.type }} {{ f.name }}
+{% endfor %}
+}
+
+public p {{ s.name }}.ctor() {
+{% for f in s.fields %}
+    this.{{ f.name }} = {{ f.init }};
+{% endfor %}
+}
+
+public p {{ s.name }}.ctor({{ s.fields | map(attribute="decl") | join(", ") }}) {
+{% for f in s.fields %}
+    this.{{ f.name }} = {{ f.name }};
+{% endfor %}
+}
+
+{% endfor %}
+{{ enum_block("AstNodeKind", ["INVALID"] + kinds, "Kind of an AST node. The order is the order of the legacy ASTNodeKind. INVALID stands for no node") -}}
+/**
+ * @return Number of node kinds without INVALID
+ */
+public f<unsigned int> getAstNodeKindCount() {
+    return {{ kinds | length }}u;
+}
+
+/**
+ * Name of a kind in the dot output of the AST: the legacy class name without the AST prefix, e.g. EntryNode
+ *
+ * @param kind Node kind
+ * @return Name
+ */
+public f<string> getAstNodeKindName(AstNodeKind kind) {
+    switch kind {
+        case AstNodeKind::INVALID: { return "InvalidNode"; }
+{% for n in nodes %}
+        case AstNodeKind::{{ n.kind }}: { return "{{ n.struct }}"; }
+{% endfor %}
+    }
+    panic(Error("Unknown AST node kind"));
+}
+
+#[test]
+f<bool> testAstNodeKinds() {
+    assert getAstNodeKindCount() == {{ kinds | length }}u;
+    assert cast<unsigned int>(AstNodeKind::{{ kinds[-1] }}) == {{ kinds | length }}u;
+    assert String(getAstNodeKindName(AstNodeKind::{{ kinds[0] }})) == "{{ nodes[0].struct }}";
+    assert String(getAstNodeKindName(AstNodeKind::{{ kinds[-1] }})) == "{{ nodes[-1].struct }}";
+    return true;
+}

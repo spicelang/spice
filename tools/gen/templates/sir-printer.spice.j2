@@ -1,0 +1,106 @@
+{% include "_file-start.j2" %}
+p writeSirBool(StringStream& out, bool value) {
+    if value {
+        out << "true";
+    } else {
+        out << "false";
+    }
+}
+
+// A missing id (the invalid index) is written as a dash
+p writeSirIndex(StringStream& out, unsigned int index) {
+    if index == UINT_MAX_VALUE {
+        out << "-";
+    } else {
+        out << "#" << toString(cast<long>(index));
+    }
+}
+
+// The type and the qualifier bits of a QualType
+p writeSirQualType(StringStream& out, const QualType& qualType) {
+    writeSirIndex(out, qualType.id.index);
+    out << "/" << toString(cast<long>(qualType.quals.bits));
+}
+
+p writeSirChildren(StringStream& out, const SirStore& store, const SirRange& range) {
+    out << "[";
+    for unsigned int i = 0u; i < range.count; i++ {
+        if i > 0u {
+            out << ", ";
+        }
+        writeSirIndex(out, store.getChild(range, i).index);
+    }
+    out << "]";
+}
+
+p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
+    out << "[";
+    for unsigned int i = 0u; i < range.count; i++ {
+        if i > 0u {
+            out << ", ";
+        }
+        out << toString(cast<long>(store.getIdIndex(range, i)));
+    }
+    out << "]";
+}
+
+{% for n in nodes %}
+p write{{ n.name }}(StringStream& out, const SirStore& store, SirId id) {
+{% if n.members %}
+    const {{ n.struct }}& node = store.get{{ n.name }}(id);
+{% endif %}
+    out << "{{ n.name }}(";
+{% for m in n.members %}
+    out << "{{ ", " if not loop.first else "" }}{{ m.name }}=";
+{% if m.print == "index" %}
+    writeSirIndex(out, node.{{ m.name }}.index);
+{% elif m.print == "children" %}
+    writeSirChildren(out, store, node.{{ m.name }});
+{% elif m.print == "ids" %}
+    writeSirIds(out, store, node.{{ m.name }});
+{% elif m.print == "bool" %}
+    writeSirBool(out, node.{{ m.name }});
+{% elif m.print == "number" %}
+    out << toString(cast<long>(node.{{ m.name }}));
+{% elif m.print == "span" %}
+    out << toString(cast<long>(node.{{ m.name }}.start));
+{% elif m.print == "qualtype" %}
+    writeSirQualType(out, node.{{ m.name }});
+{% else %}
+    out << get{{ m.type }}Name(node.{{ m.name }});
+{% endif %}
+{% endfor %}
+    out << ")";
+}
+
+{% endfor %}
+/**
+ * Write the text form of a node on one line to a stream, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=#3, rhsFirst=false)`. A child is
+ * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it, the dump of a body prints it next to
+ * the node. The dump of a body writes all its nodes to one stream.
+ *
+ * @param out Stream to write to
+ * @param store Store of the node
+ * @param id Id of the node
+ */
+public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
+    switch store.getKind(id) {
+{% for n in nodes %}
+        case SirKind::{{ n.kind }}: { write{{ n.name }}(out, store, id); }
+{% endfor %}
+        default: { panic(Error("Unknown SIR node kind")); }
+    }
+}
+
+/**
+ * Text form of a node on one line, see `printSirNodeTo`
+ *
+ * @param store Store of the node
+ * @param id Id of the node
+ * @return Text form
+ */
+public f<String> printSirNode(const SirStore& store, SirId id) {
+    StringStream out;
+    printSirNodeTo(out, store, id);
+    return out.str();
+}

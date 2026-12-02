@@ -1,0 +1,38 @@
+{% include "_file-start.j2" %}
+// The codes of a family are numbered from 0 in the order of the definition, like the legacy enums
+
+{% for f in families %}
+// {{ f.family }}: {{ f.members | length }} code(s)
+public type {{ f.enum }} enum {
+{% for m in f.members %}
+    {{ m.name }}{{ "," if not loop.last else "" }}
+{% endfor %}
+}
+
+// Number of codes of {{ f.enum }}
+public f<unsigned int> get{{ f.enum }}Count() {
+    return {{ f.members | length }}u;
+}
+
+// Text before the message of a diagnostic with a code of {{ f.enum }}
+public f<string> get{{ f.enum }}Prefix(const {{ f.enum }} code) {
+    switch code {
+{% for m in f.members %}
+        case {{ f.enum }}::{{ m.name }}: { return "{{ m.prefix }}"; }
+{% endfor %}
+        default: { panic(Error("Unknown diagnostic code")); }
+    }
+}
+
+#[test]
+f<bool> test{{ f.enum }}Codes() {
+    assert get{{ f.enum }}Count() == {{ f.members | length }}u;
+    for unsigned int i = 0u; i < get{{ f.enum }}Count(); i++ {
+        assert len(get{{ f.enum }}Prefix(cast<{{ f.enum }}>(i))) > 0l;
+    }
+    assert String(get{{ f.enum }}Prefix({{ f.enum }}::{{ f.members[0].name }})) == "{{ f.members[0].prefix }}";
+    assert String(get{{ f.enum }}Prefix({{ f.enum }}::{{ f.members[-1].name }})) == "{{ f.members[-1].prefix }}";
+    return true;
+}
+
+{% endfor %}

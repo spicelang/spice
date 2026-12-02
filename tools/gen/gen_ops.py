@@ -13,13 +13,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from generate import header  # noqa: E402
+from templating import render  # noqa: E402
 
 NAME = "ops"
 DEF_PATH = "src-next/sema/ops/ops.def"
 OUT_DIR = "src-next/sema/ops/"
 GENERATOR = "tools/gen/gen_ops.py"
-COPYRIGHT = "// Copyright (c) 2021-2026 ChilliBits. All rights reserved."
 ROWS_PER_FILE = 130
 
 KINDS = {"D": "DOUBLE", "I": "INT", "S": "SHORT", "L": "LONG", "B": "BYTE", "C": "CHAR", "STR": "STRING", "Z": "BOOL", "FN": "FUNCTION",
@@ -293,73 +292,32 @@ def validate(d: Definition) -> None:
                 raise SystemExit(f"error: ops.def: operator {op.name} row {r.lhs}:{r.rhs} has the unknown lowering {r.lowering} or preparation {r.prep}")
 
 
-def file_start(imports: list[str]) -> list[str]:
-    return [header(GENERATOR, DEF_PATH).rstrip("\n"), COPYRIGHT, ""] + ([f'import "{i}";' for i in imports] + [""] if imports else [])
-
-
 def camel(name: str) -> str:
     return "".join(part.capitalize() for part in name.split("_"))
-
-
-def enum_block(name: str, members: list[str], doc: str) -> list[str]:
-    out = ["/**", f" * {doc}", " */", f"public type {name} enum {{"]
-    out += [f"    {m}{',' if i < len(members) - 1 else ''}" for i, m in enumerate(members)] + ["}", ""]
-    return out
-
-
-def emit_enums(d: Definition) -> str:
-    out = file_start([])
-    out += enum_block("OpKind", [op.name for op in d.ops], "An operator that the rule table covers. Prefix and postfix `++` and `--` are four operators")
-    out += ["/**", " * @return Number of operator kinds", " */", "public f<unsigned int> getOpKindCount() {", f"    return {len(d.ops)}u;", "}", ""]
-    out += enum_block("LoweringKind", d.enums["LoweringKind"], "The recipe that codegen switches over to emit an operator (IR:225-1027)")
-    out += enum_block("OperandPrep", d.enums["OperandPrep"],
-                      "How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for "
-                      "LHS_FIRST, LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 573-610, 873)")
-    out += enum_block("ResultSel", ["KIND", "LHS_TYPE", "RHS_TYPE"],
-                      "What the result of a row is: a type of the default qualifiers of `resultKind`, or the whole type of an operand")
-    out += enum_block("SignPolicy", ["NONE", "LHS", "BOTH"],
-                      "Which operands make the result unsigned (`applyIntegerSignedness` of legacy, L:1455-1468)")
-    for i, flag in enumerate(d.flags):
-        out += [f"public const unsigned int OPF_{flag} = {1 << i}u;"]
-    out += ["", "/**", " * The properties of an operator that its rows share", " */", "public type OpInfo struct {",
-            "    public string symbol", "    public string overloadName", "    public bool isUnary", "    public bool preserveQuals", "    public SignPolicy sign", "}", "",
-            "public p OpInfo.ctor(string symbol, string overloadName, bool isUnary, bool preserveQuals, SignPolicy sign) {",
-            "    this.symbol = symbol;", "    this.overloadName = overloadName;", "    this.isUnary = isUnary;", "    this.preserveQuals = preserveQuals;",
-            "    this.sign = sign;", "}", ""]
-    out += ["/**", " * @param op Operator kind", " * @return The symbol, the name of the overload function (empty if the operator cannot be overloaded) and the result rules", " */",
-            "public f<OpInfo> getOpInfo(OpKind op) {", "    switch op {"]
-    for op in d.ops:
-        out += [f'        case OpKind::{op.name}: {{ return OpInfo("{op.symbol}", "{op.overload}", {str(op.unary).lower()}, {str(op.preserve).lower()}, '
-                f'SignPolicy::{op.sign.upper()}); }}']
-    out += ["    }", '    panic(Error("Unknown operator kind"));', "}", ""]
-    for name in ("OpKind", "LoweringKind", "OperandPrep"):
-        members = [op.name for op in d.ops] if name == "OpKind" else d.enums[name]
-        out += [f"public f<string> get{name}Name({name} value) {{", "    switch value {"]
-        out += [f'        case {name}::{m}: {{ return "{m}"; }}' for m in members]
-        out += ["    }", '    panic(Error("Unknown enum value"));', "}", ""]
-    return "\n".join(out).rstrip("\n") + "\n"
 
 
 def flag_expr(flags: list[str]) -> str:
     return " | ".join(f"OPF_{f}" for f in flags) if flags else "0u"
 
 
-def rule_expr(r: Rule) -> str:
-    return (f"OpRule(OpKind::{r.op}, TypeKind::{r.lhs}, TypeKind::{r.rhs}, ResultSel::{r.result_sel}, TypeKind::{r.result_kind}, {flag_expr(r.flags)}, "
-            f"LoweringKind::{r.lowering}, OperandPrep::{r.prep})")
-
-
-def finder_body(op: Op, first_index: int) -> list[str]:
-    by_lhs: dict[str, list[tuple[str, int]]] = {}
+def op_view(op: Op, first_index: int) -> dict:
+    """What the templates need to know about an operator: its rows, and the rows grouped by lhs kind for the finder."""
+    by_lhs: dict[str, list[dict]] = {}
     for i, r in enumerate(op.rules):
-        by_lhs.setdefault(r.lhs, []).append((r.rhs, first_index + i))
-    out = ["    switch lhs {"]
-    for lhs, items in by_lhs.items():
-        out += [f"        case TypeKind::{lhs}: {{", "            switch rhs {"]
-        out += [f"                case TypeKind::{rhs}: {{ return {index}u; }}" for rhs, index in items]
-        out += ["                default: {}", "            }", "        }"]
-    out += ["        default: {}", "    }", "    return UINT_MAX_VALUE;"]
-    return out
+        by_lhs.setdefault(r.lhs, []).append({"rhs": r.rhs, "index": first_index + i})
+    rules = [{"op": r.op, "lhs": r.lhs, "rhs": r.rhs, "result_sel": r.result_sel, "result_kind": r.result_kind, "flags": flag_expr(r.flags),
+              "lowering": r.lowering, "prep": r.prep} for r in op.rules]
+    return {"name": op.name, "camel": camel(op.name), "symbol": op.symbol, "overload": op.overload, "unary": op.unary, "preserve": op.preserve,
+            "sign": op.sign, "legacy": op.legacy, "rules": rules, "by_lhs": [{"lhs": lhs, "entries": entries} for lhs, entries in by_lhs.items()]}
+
+
+def op_views(ops: list[Op], first_index: int = 0) -> list[dict]:
+    """The views of consecutive operators. `first_index` is the index in the whole table of the first row of the first operator."""
+    views = []
+    for op in ops:
+        views.append(op_view(op, first_index))
+        first_index += len(op.rules)
+    return views
 
 
 def chunks(d: Definition) -> list[list[Op]]:
@@ -372,65 +330,32 @@ def chunks(d: Definition) -> list[list[Op]]:
     return groups
 
 
+def emit_enums(d: Definition) -> str:
+    flags = [{"name": flag, "value": 1 << i} for i, flag in enumerate(d.flags)]
+    return render("ops-enums.spice.j2", GENERATOR, DEF_PATH, ops=op_views(d.ops), op_names=[op.name for op in d.ops],
+                  lowering=d.enums["LoweringKind"], preps=d.enums["OperandPrep"], flags=flags)
+
+
 def emit_rows(d: Definition, number: int) -> str:
     group = chunks(d)[number - 1]
     first = sum(len(o.rules) for o in d.ops[:d.ops.index(group[0])])
-    out = file_start(["std/data/vector", "std/type/types", "@/sema/ops/ops-enums", "@/sema/ops/ops-rule", "@/sema/types/type-kind"])
-    for op in group:
-        out += ["/**", f" * Append the rows of the operator {op.name} ({len(op.rules)}), in the order of `ops.def`. The order is the id of a row, so the table",
-                " * constructor has to call the functions in the order of the operators", " *", " * @param rules The rows of the table so far", " */",
-                f"// legacy: {op.legacy}", f"public p add{camel(op.name)}Rules(Vector<OpRule>& rules) {{"]
-        out += [f"    rules.pushBack({rule_expr(r)});" for r in op.rules] + ["}", ""]
-        out += ["/**", f" * @param lhs Kind of the lhs operand of {op.name}", " * @param rhs Kind of the rhs operand, INVALID for a unary operator",
-                " * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none",
-                " */", f"// legacy: {op.legacy}",
-                f"public f<unsigned int> find{camel(op.name)}Rule(TypeKind lhs, TypeKind rhs) {{"] + finder_body(op, first) + ["}", ""]
-        first += len(op.rules)
-    return "\n".join(out).rstrip("\n") + "\n"
+    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/ops/ops-enums"', '"@/sema/ops/ops-rule"', '"@/sema/types/type-kind"']
+    return render("ops-rows.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(group, first))
 
 
 def emit_rule_struct() -> str:
-    out = file_start(["@/sema/ops/ops-enums", "@/sema/types/type-kind"])
-    out += ["/**", " * A row of the rule table: the result and the lowering of an operator for two operand kinds. `resultKind` is the kind of a fresh result",
-            " * type (`ResultSel::KIND`) and INVALID for the others. For a unary operator `rhs` is INVALID", " */", "public type OpRule struct {",
-            "    public OpKind op", "    public TypeKind lhs", "    public TypeKind rhs", "    public ResultSel resultSel", "    public TypeKind resultKind",
-            "    public unsigned int flags", "    public LoweringKind lowering", "    public OperandPrep prep", "}", "",
-            "public p OpRule.ctor(OpKind op, TypeKind lhs, TypeKind rhs, ResultSel resultSel, TypeKind resultKind, unsigned int flags, LoweringKind lowering,",
-            "    OperandPrep prep) {", "    this.op = op;", "    this.lhs = lhs;", "    this.rhs = rhs;", "    this.resultSel = resultSel;",
-            "    this.resultKind = resultKind;", "    this.flags = flags;", "    this.lowering = lowering;", "    this.prep = prep;", "}", "",
-            "public f<bool> OpRule.hasFlag(unsigned int flag) {", "    return (this.flags & flag) != 0u;", "}", ""]
-    return "\n".join(out).rstrip("\n") + "\n"
+    return render("ops-rule.spice.j2", GENERATOR, DEF_PATH, imports=['"@/sema/ops/ops-enums"', '"@/sema/types/type-kind"'])
 
 
 def emit_rules(d: Definition) -> str:
-    out = file_start(["std/data/vector", "std/type/types", "@/sema/model/body-ids", "@/sema/ops/ops-enums", "@/sema/ops/ops-rule", "@/sema/types/type-kind"]
-                     + [f"@/sema/ops/ops-rows-{n}" for n in range(1, len(chunks(d)) + 1)])
-    out += ["/**", " * The rule table: every row of `ops.def` in its order, so the index of a row is its `OpRuleId`. Build it once per compilation", " */",
-            "public type OpRuleTable struct {", "    Vector<OpRule> rules", "}", "", "public p OpRuleTable.ctor() {", f"    this.rules.reserve({len(d.rules())}ul);"]
-    out += [f"    add{camel(op.name)}Rules(this.rules);" for op in d.ops] + ["}", ""]
-    out += ["public const f<unsigned long> OpRuleTable.getCount() {", "    return this.rules.getSize();", "}", "",
-            "public const f<OpRule&> OpRuleTable.get(OpRuleId id) {", "    assert id.index < this.rules.getSize();", "    return this.rules.get(id.index);", "}", "",
-            "/**", " * @param op Operator", " * @param lhs Kind of the lhs operand, after the removal of reference wrappers", " * @param rhs Kind of the rhs operand, INVALID for a unary operator",
-            " * @return The id of the row for the operator and the kinds, or `noOpRuleId()`. The flags of the row (RHS_UNSIGNED, POINTS_TO_CHAR) are not checked",
-            " */", "public const f<OpRuleId> OpRuleTable.find(OpKind op, TypeKind lhs, TypeKind rhs) {", "    unsigned int index = UINT_MAX_VALUE;", "    switch op {"]
-    out += [f"        case OpKind::{op.name}: {{ index = find{camel(op.name)}Rule(lhs, rhs); }}" for op in d.ops]
-    out += ["    }", "    if index == UINT_MAX_VALUE {", "        return noOpRuleId();", "    }", "    return Id<OpRuleTag>(index);", "}"]
-    return "\n".join(out) + "\n"
+    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/model/body-ids"', '"@/sema/ops/ops-enums"', '"@/sema/ops/ops-rule"', '"@/sema/types/type-kind"'] \
+        + [f'"@/sema/ops/ops-rows-{n}"' for n in range(1, len(chunks(d)) + 1)]
+    return render("ops-rules.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(d.ops), total=len(d.rules()))
 
 
 def emit_rules_test(d: Definition) -> str:
-    total = len(d.rules())
-    out = file_start(["@/base/id", "@/sema/model/body-ids", "@/sema/ops/ops-enums", "@/sema/ops/ops-rules", "@/sema/types/type-kind"])
-    out += ["f<unsigned long> countRulesOf(const OpRuleTable& table, OpKind op) {", "    result = 0ul;",
-            "    for unsigned int i = 0u; i < cast<unsigned int>(table.getCount()); i++ {",
-            "        if table.get(Id<OpRuleTag>(i)).op == op {", "            result++;", "        }", "    }", "}", "",
-            "#[test]", "f<bool> testEveryRuleIsFoundByItsKey() {", "    OpRuleTable table;", f"    assert table.getCount() == {total}ul;",
-            "    for unsigned int i = 0u; i < cast<unsigned int>(table.getCount()); i++ {", "        const OpRuleId id = Id<OpRuleTag>(i);",
-            "        const OpRule& rule = table.get(id);", "        assert table.find(rule.op, rule.lhs, rule.rhs) == id;", "    }",
-            "    assert table.find(OpKind::PLUS, TypeKind::STRING, TypeKind::STRING) == noOpRuleId();", "    return true;", "}", "",
-            "#[test]", "f<bool> testRowCountsOfTheOperators() {", "    OpRuleTable table;", f"    assert getOpKindCount() == {len(d.ops)}u;"]
-    out += [f"    assert countRulesOf(table, OpKind::{op.name}) == {len(op.rules)}ul;" for op in d.ops] + ["    return true;", "}"]
-    return "\n".join(out) + "\n"
+    imports = ['"@/base/id"', '"@/sema/model/body-ids"', '"@/sema/ops/ops-enums"', '"@/sema/ops/ops-rules"', '"@/sema/types/type-kind"']
+    return render("ops-rules-test.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(d.ops), total=len(d.rules()))
 
 
 def generate(root: Path) -> dict[str, str]:
