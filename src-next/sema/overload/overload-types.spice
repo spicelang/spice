@@ -174,10 +174,12 @@ public type OverloadResult struct {
     public Vector<OverloadMatch> matches // After the tie-break
     public Vector<OverloadMatch> considered // Every candidate that matched, before the tie-break: legacy marks each of them as used
     public BindingRejection rejection // Only set if nothing matches
+    public bool skippedGeneric // A generic function, or a method of a generic struct, was not looked at (5d): legacy matches them, so the call is no "not found" if nothing matched
 }
 
 public p OverloadResult.ctor() {
     this.rejection = BindingRejection::NONE;
+    this.skippedGeneric = false;
 }
 
 public f<bool> OverloadResult.isFound() {

@@ -34,13 +34,16 @@ public p CandidateList.ctor() {}
 public type CandidateIndex struct {
     UnorderedMap<unsigned long, unsigned int> byKey // The position in `lists`
     Vector<CandidateList> lists
+    public unsigned long version // Counts the builds, so that a cache can tell that the candidates changed
 }
 
-public p CandidateIndex.ctor() {}
+public p CandidateIndex.ctor() {
+    this.version = 0ul;
+}
 
 // The key of a list: the name, the index of the scope, and whether the scope is an owner (a struct or interface) or a module
 f<unsigned long> getCandidateKey(Symbol name, unsigned int scope, bool isOwner) {
-    return (cast<unsigned long>(name.index) << 32ul) | (cast<unsigned long>(scope) << 1ul) | (isOwner ? 1ul : 0ul);
+    return (cast<unsigned long>(name.index) << 33ul) | (cast<unsigned long>(scope) << 1ul) | (isOwner ? 1ul : 0ul);
 }
 
 p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, DeclId decl) {
@@ -64,6 +67,7 @@ p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, Dec
 public p CandidateIndex.build(const DeclTable& decls) {
     this.byKey.clear();
     this.lists = Vector<CandidateList>();
+    this.version++;
     for unsigned long i = 0ul; i < decls.size(); i++ {
         const DeclId id = makeDeclId(cast<unsigned int>(i));
         const DeclHeader& header = decls.headers.get(i);

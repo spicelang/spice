@@ -48,6 +48,7 @@ public type FunctionMatcher struct {
     Vector<CacheEntry> entries
     UnorderedMap<Hash, Vector<unsigned int>> buckets // The positions in `entries`, by the hash of the request
     unsigned long validFor // The number of function instances at the time the entries were made
+    unsigned long validForIndex // The version of the candidate index at that time
     public unsigned long hits
     public unsigned long misses
 }
@@ -62,6 +63,7 @@ public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const In
     this.index = index;
     this.env = env;
     this.validFor = 0ul;
+    this.validForIndex = 0ul;
     this.hits = 0ul;
     this.misses = 0ul;
 }
@@ -82,10 +84,12 @@ public p FunctionMatcher.invalidate() {
  */
 // legacy: typechecker/function-manager.spice:366-546 (matchFunction)
 public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
-    // A new instance can be a new candidate: the answers of before are void
-    if this.validFor != this.instances.functions.size() {
+    // A new instance, or another index, can change the candidates: the answers of before are void. The instantiation (5d) calls `invalidate` for the changes that
+    // these do not show (a flip of `isNewlyInserted`)
+    if this.validFor != this.instances.functions.size() || this.validForIndex != this.index.version {
         this.invalidate();
         this.validFor = this.instances.functions.size();
+        this.validForIndex = this.index.version;
     }
     const Hash key = hashRequest(request);
     if this.buckets.contains(key) {
@@ -152,21 +156,29 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
 
 // The instances of a function declaration. A generic function, and an instance with template types, are matched by the instantiation (5d). An interface method
 // with a body is a default method, which is reached through the signature of the interface
+// Legacy stops at the first match that needs a substantiation (function-manager.spice:458, 501). A declaration has one instance per arity, and only one arity takes a
+// given number of arguments, so this loop cannot find two of them
 // legacy: typechecker/function-manager.spice:392-448
 p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
     const FunctionDecl& function = this.decls.getFunction(decl);
-    if !function.templateParams.isEmpty() || function.flags.isInterfaceDefaultMethod {
+    if !function.templateParams.isEmpty() {
+        answer.skippedGeneric = true; // 5d
+        return;
+    }
+    if function.flags.isInterfaceDefaultMethod {
         return;
     }
     const unsigned long count = this.instances.getInstanceCount(decl);
     for unsigned long position = 0ul; position < count; position++ {
         const FunctionInstanceId id = Id<FunctionInstance>(this.instances.getInstanceIndex(decl, position));
-        if this.analysis.getFunctionState(id).isNewlyInserted {
+        const FunctionInstance& instance = this.instances.functions.get(id);
+        // An instance that a call made for itself is no candidate of the next one, and neither is one of the current round
+        if instance.isSubstantiation || this.analysis.getFunctionState(id).isNewlyInserted {
             continue;
         }
-        const FunctionInstance& instance = this.instances.functions.get(id);
         if !instance.templateTypes.isEmpty() {
-            continue; // 5d: the generic methods of generic structs
+            answer.skippedGeneric = true; // 5d: the generic methods of generic structs
+            continue;
         }
         if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, request.strict) {
             continue;

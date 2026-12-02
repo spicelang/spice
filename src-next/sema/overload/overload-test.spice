@@ -43,6 +43,7 @@ type OverloadRun struct {
     ModelEnv env
     FunctionMatcher matcher
     unsigned long nextCustomId
+    unsigned long indexedDecls // The number of declarations that the index was built for
 }
 
 p OverloadRun.ctor() {
@@ -50,6 +51,7 @@ p OverloadRun.ctor() {
     IRelationsEnv* envPtr = &this.env;
     this.matcher = FunctionMatcher(&this.store, &this.decls, &this.instances, &this.resolved, &this.analysis, &this.index, envPtr);
     this.nextCustomId = 1ul;
+    this.indexedDecls = 0ul;
 }
 
 f<QualType> OverloadRun.simple(TypeKind kind) {
@@ -129,8 +131,16 @@ f<TypeId> OverloadRun.addInterface(const string name, unsigned int module) {
     return typeId;
 }
 
+// The index is built once after the collection: a rebuild would void the cache, so a test builds it again only for new declarations
+p OverloadRun.ensureIndex() {
+    if this.indexedDecls != this.decls.size() {
+        this.index.build(this.decls);
+        this.indexedDecls = this.decls.size();
+    }
+}
+
 f<OverloadResult> OverloadRun.callFree(const string name, unsigned int module, const Vector<RequestedArg>& args, bool strict = false) {
-    this.index.build(this.decls);
+    this.ensureIndex();
     OverloadRequest request;
     request.module = makeModuleId(module);
     request.name = this.interner.intern(name);
@@ -140,13 +150,14 @@ f<OverloadResult> OverloadRun.callFree(const string name, unsigned int module, c
     return this.matcher.match(request);
 }
 
-f<OverloadResult> OverloadRun.callMethod(const string name, DeclId owner, const QualType& thisType, const Vector<RequestedArg>& args) {
-    this.index.build(this.decls);
+f<OverloadResult> OverloadRun.callMethod(const string name, DeclId owner, const QualType& thisType, const Vector<RequestedArg>& args, bool strict = false) {
+    this.ensureIndex();
     OverloadRequest request;
     request.owner = owner;
     request.name = this.interner.intern(name);
     request.thisType = thisType;
     request.args = args;
+    request.strict = strict;
     return this.matcher.match(request);
 }
 
@@ -207,6 +218,7 @@ f<bool> testIndexSkipsMainAndTypes() {
     run.index.build(run.decls);
     run.index.build(run.decls);
     assert run.index.getListCount() == 1ul;
+    assert run.index.version == 3ul;
     return true;
 }
 
@@ -296,6 +308,8 @@ f<bool> testMethodsAreFoundThroughTheOwnerAndTheTypeOfThis() {
     // A const receiver finds the method, unless the matching is strict (issue #1827)
     const QualType constOwner = run.constOf(ownerType);
     assert run.callMethod("get", ownerDecl, constOwner, args1(intType)).isFound();
+    assert !run.callMethod("get", ownerDecl, constOwner, args1(intType), true).isFound();
+    assert run.callMethod("get", ownerDecl, ownerType, args1(intType), true).isFound();
     return true;
 }
 
@@ -309,7 +323,9 @@ f<bool> testGenericDefaultAndNewInstancesAreNoCandidates() {
     const DeclId genericId = run.decls.addFunction(run.interner.intern("id"), makeModuleId(0u), makeNodeId(1u), true, generic);
     const FunctionInstanceId genericInstance = run.instances.addFunction(genericId, params1(intType), 1ul);
     run.instances.functions.get(genericInstance).paramTypes = params1(intType);
-    assert !run.callFree("id", 0u, args1(intType)).isFound();
+    const OverloadResult skipped = run.callFree("id", 0u, args1(intType));
+    assert !skipped.isFound() && skipped.skippedGeneric;
+    assert !run.callFree("nothing", 0u, args1(intType)).skippedGeneric;
     // An interface method with a body is reached through the signature of the interface
     FunctionDecl defaultMethod;
     defaultMethod.flags.isInterfaceDefaultMethod = true;
@@ -323,6 +339,21 @@ f<bool> testGenericDefaultAndNewInstancesAreNoCandidates() {
     run.analysis.functionState(Id<FunctionInstance>(run.instances.getInstanceIndex(plain, 0ul))).isNewlyInserted = true;
     run.matcher.invalidate();
     assert !run.callFree("n", 0u, args1(intType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testInstanceOfACallIsNoCandidate() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const DeclId declId = run.addFunction("log", 0u, noDeclId(), QualType(), params1(run.simple(TypeKind::STRING)), true);
+    assert run.callFree("log", 0u, args1(run.simple(TypeKind::STRING))).matches.getSize() == 1ul;
+    // The instance that the call checker makes for a call with extra arguments has the types of that call, and is skipped like the substantiations of legacy
+    const FunctionInstanceId extended = run.instances.addFunction(declId, Vector<QualType>(), 2ul);
+    run.instances.functions.get(extended).paramTypes = params2(run.simple(TypeKind::STRING), intType);
+    run.instances.functions.get(extended).isSubstantiation = true;
+    const OverloadResult answer = run.callFree("log", 0u, args2(run.simple(TypeKind::STRING), intType));
+    assert answer.matches.getSize() == 1ul && answer.matches.get(0ul).instance != extended && answer.matches.get(0ul).forceSubstantiation;
     return true;
 }
 
@@ -413,6 +444,19 @@ f<bool> testTheLastRejectionWins() {
 }
 
 #[test]
+f<bool> testALaterCandidateDoesNotResetTheRejection() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("f", 0u, params1(run.ref(intType)));
+    // A later candidate that fails on the type, and one with the wrong number of arguments, leave the rejection of the first one
+    run.addFree("f", 0u, params1(run.simple(TypeKind::STRING)));
+    run.addFree("f", 0u, params2(intType, intType));
+    const OverloadResult answer = run.callFree("f", 0u, args1(intType, true));
+    assert !answer.isFound() && answer.rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+    return true;
+}
+
+#[test]
 f<bool> testTypeMismatchOfALaterArgumentHidesTheRejection() {
     OverloadRun run;
     const QualType intType = run.simple(TypeKind::INT);
@@ -497,6 +541,38 @@ f<bool> testPenaltiesOfTheScoring() {
     // The penalties add up over the arguments, and the extra arguments of a vararg function cost nothing
     assert scoreSpecificity(run.store, params2(constInt, intType), args2(intType, constInt)) == CONSTIFY_PENALTY + CONST_LOSS_PENALTY;
     assert scoreSpecificity(run.store, params1(intType), args2(intType, run.constOf(run.simple(TypeKind::DOUBLE)))) == 0u;
+    return true;
+}
+
+#[test]
+f<bool> testBreakOverloadTieKeepsTheBestInTheirOrder() {
+    OverloadMatch a;
+    a.decl = makeDeclId(1u);
+    OverloadMatch b;
+    b.decl = makeDeclId(2u);
+    OverloadMatch c;
+    c.decl = makeDeclId(3u);
+    Vector<OverloadMatch> matches;
+    matches.pushBack(a);
+    matches.pushBack(b);
+    matches.pushBack(c);
+    Vector<unsigned int> scores;
+    scores.pushBack(1u);
+    scores.pushBack(0u);
+    scores.pushBack(0u);
+    breakOverloadTie(matches, scores);
+    assert matches.getSize() == 2ul && matches.get(0ul).decl == makeDeclId(2u) && matches.get(1ul).decl == makeDeclId(3u);
+    // A single match is left alone, also with a score that is not the lowest
+    Vector<OverloadMatch> single;
+    single.pushBack(a);
+    Vector<unsigned int> singleScore;
+    singleScore.pushBack(5u);
+    breakOverloadTie(single, singleScore);
+    assert single.getSize() == 1ul;
+    // Among equal scores the matches that need no instance of their own win
+    matches.get(0ul).forceSubstantiation = true;
+    breakOverloadTie(matches, scores);
+    assert matches.getSize() == 1ul && matches.get(0ul).decl == makeDeclId(3u);
     return true;
 }
 
