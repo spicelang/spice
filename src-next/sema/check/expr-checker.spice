@@ -1,0 +1,216 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/check/assign-rules";
+import "@/sema/check/atomic-checker";
+import "@/sema/check/binary-checker";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/op-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/check/unary-checker";
+import "@/sema/collect/sema-context";
+import "@/sema/model/body-ids";
+import "@/sema/ops/ops-enums";
+import "@/sema/ops/ops-rules";
+import "@/sema/resolve/type-resolver";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr";
+
+/**
+ * The expression checker for primitives (plan section 5.10). It implements the seam that the statement checker asks, and dispatches an expression node to
+ * the checker that knows it: the binary operators, the ternary and the assignment to the `BinaryChecker`, the cast and the prefix and postfix operators to the
+ * `UnaryChecker`, the literals and names to the `AtomicChecker`. The data types are resolved by the `TypeResolver` of the preparation.
+ *
+ * It holds pointers to its parts, so it must not be moved or copied after it is built.
+ */
+// legacy: typechecker/type-checker.spice:143-146 (visitExpr), 8162-8170 (visitInExprScope), 2486 (getDataType)
+public type ExprChecker struct : IExprChecker {
+    FnCheckContext* ctx
+    TypeResolver* resolver
+    OpChecker ops
+    AssignRules assign
+    BinaryChecker binary
+    UnaryChecker unary
+    AtomicChecker atomic
+}
+
+/**
+ * @param ctx The context of the body
+ * @param sema The state of the analysis (the names of the globals)
+ * @param resolver The resolver of the data types of the module
+ * @param sources The source texts, for the literals
+ * @param interner The interner of the symbols
+ * @param printer Writes the types of the diagnostics
+ * @param module The module of the body
+ * @param table The rule table of the operators
+ * @param env The questions about declarations that the type relations ask
+ */
+public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, const Interner* interner,
+    TypePrinter* printer, ModuleId module, const OpRuleTable* table, IRelationsEnv* env) {
+    this.ctx = ctx;
+    this.resolver = resolver;
+    this.ops = OpChecker(ctx, printer, table);
+    this.assign = AssignRules(ctx, &this.ops, printer, env);
+    this.binary = BinaryChecker(ctx, &this.ops, &this.assign, printer);
+    this.unary = UnaryChecker(ctx, &this.ops, printer, env);
+    this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
+}
+
+f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {
+    result = Vector<OpKind>();
+    for unsigned int i = 0u; i < count; i++ {
+        result.pushBack(op);
+    }
+}
+
+/**
+ * @param expr An expression node
+ * @return The checked expression. A node that only passes its operand on (a chain with one operand, a prefix operator that is none) returns the result of the
+ * operand as it is
+ */
+// legacy: TC:143-146 (visitExpr) and the visit methods of the expression nodes
+public f<TypedExpr> ExprChecker.checkExpr(NodeId expr) {
+    const AstStore& ast = *this.ctx.ast;
+    switch ast.getKind(expr) {
+        case AstNodeKind::ASSIGN_EXPR: { return this.binary.checkAssign(expr); }
+        case AstNodeKind::TERNARY_EXPR: { return this.binary.checkTernary(expr); }
+        case AstNodeKind::LOGICAL_OR_EXPR: {
+            const ChildRange operands = ast.getLogicalOrExpr(expr).operands;
+            return this.binary.checkChain(expr, operands, repeatOp(OpKind::LOGICAL_OR, operands.count - 1u), true);
+        }
+        case AstNodeKind::LOGICAL_AND_EXPR: {
+            const ChildRange operands = ast.getLogicalAndExpr(expr).operands;
+            return this.binary.checkChain(expr, operands, repeatOp(OpKind::LOGICAL_AND, operands.count - 1u), true);
+        }
+        case AstNodeKind::BITWISE_OR_EXPR: {
+            const ChildRange operands = ast.getBitwiseOrExpr(expr).operands;
+            return this.binary.checkChain(expr, operands, repeatOp(OpKind::BITWISE_OR, operands.count - 1u), false);
+        }
+        case AstNodeKind::BITWISE_XOR_EXPR: {
+            const ChildRange operands = ast.getBitwiseXorExpr(expr).operands;
+            return this.binary.checkChain(expr, operands, repeatOp(OpKind::BITWISE_XOR, operands.count - 1u), false);
+        }
+        case AstNodeKind::BITWISE_AND_EXPR: {
+            const ChildRange operands = ast.getBitwiseAndExpr(expr).operands;
+            return this.binary.checkChain(expr, operands, repeatOp(OpKind::BITWISE_AND, operands.count - 1u), false);
+        }
+        case AstNodeKind::EQUALITY_EXPR: {
+            const EqualityExprNode& node = ast.getEqualityExpr(expr);
+            return this.binary.checkComparison(expr, node.operands, node.op == EqualityOp::OP_EQUAL ? OpKind::EQUAL : OpKind::NOT_EQUAL);
+        }
+        case AstNodeKind::RELATIONAL_EXPR: { return this.checkRelational(expr); }
+        case AstNodeKind::SHIFT_EXPR: {
+            const ShiftExprNode& node = ast.getShiftExpr(expr);
+            Vector<OpKind> ops;
+            for unsigned int i = 0u; i < node.opQueue.size(); i++ {
+                ops.pushBack(node.opQueue.get(i) == ShiftOp::OP_SHIFT_LEFT ? OpKind::SHIFT_LEFT : OpKind::SHIFT_RIGHT);
+            }
+            return this.binary.checkChain(expr, node.operands, ops, false);
+        }
+        case AstNodeKind::ADDITIVE_EXPR: {
+            const AdditiveExprNode& node = ast.getAdditiveExpr(expr);
+            Vector<OpKind> ops;
+            for unsigned int i = 0u; i < node.opQueue.size(); i++ {
+                ops.pushBack(node.opQueue.get(i) == AdditiveOp::OP_PLUS ? OpKind::PLUS : OpKind::MINUS);
+            }
+            return this.binary.checkChain(expr, node.operands, ops, false);
+        }
+        case AstNodeKind::MULTIPLICATIVE_EXPR: {
+            const MultiplicativeExprNode& node = ast.getMultiplicativeExpr(expr);
+            Vector<OpKind> ops;
+            for unsigned int i = 0u; i < node.opQueue.size(); i++ {
+                const MultiplicativeOp op = node.opQueue.get(i);
+                ops.pushBack(op == MultiplicativeOp::OP_MUL ? OpKind::MUL : (op == MultiplicativeOp::OP_DIV ? OpKind::DIV : OpKind::REM));
+            }
+            return this.binary.checkChain(expr, node.operands, ops, false);
+        }
+        case AstNodeKind::CAST_EXPR: { return this.unary.checkCast(expr); }
+        case AstNodeKind::PREFIX_UNARY_EXPR: {
+            const PrefixUnaryExprNode& node = ast.getPrefixUnaryExpr(expr);
+            return node.op == PrefixUnaryOp::OP_NONE ? this.checkExpr(node.operand) : this.unary.checkPrefix(expr);
+        }
+        case AstNodeKind::POSTFIX_UNARY_EXPR: {
+            const PostfixUnaryExprNode& node = ast.getPostfixUnaryExpr(expr);
+            return node.op == PostfixUnaryOp::OP_NONE ? this.checkExpr(node.operand) : this.unary.checkPostfix(expr);
+        }
+        case AstNodeKind::ATOMIC_EXPR: { return this.checkAtomic(expr); }
+        case AstNodeKind::VALUE: { return this.checkValue(expr); }
+        case AstNodeKind::CONSTANT: { return this.atomic.checkConstant(expr); }
+        default: {
+            this.ctx.markUnsupported();
+            return makeUnresolvedExpr(*this.ctx.types);
+        }
+    }
+}
+
+f<TypedExpr> ExprChecker.checkRelational(NodeId expr) {
+    const RelationalExprNode& node = this.ctx.ast.getRelationalExpr(expr);
+    OpKind op = OpKind::LESS;
+    switch node.op {
+        case RelationalOp::OP_GREATER: { op = OpKind::GREATER; }
+        case RelationalOp::OP_LESS_EQUAL: { op = OpKind::LESS_EQUAL; }
+        case RelationalOp::OP_GREATER_EQUAL: { op = OpKind::GREATER_EQUAL; }
+        default: {}
+    }
+    return this.binary.checkComparison(expr, node.operands, op);
+}
+
+// legacy: TC:4781-4902 (visitAtomicExpr)
+f<TypedExpr> ExprChecker.checkAtomic(NodeId expr) {
+    const AtomicExprNode& node = this.ctx.ast.getAtomicExpr(expr);
+    if isNodeId(node.constant) {
+        return this.atomic.checkConstant(node.constant);
+    }
+    if isNodeId(node.value) {
+        return this.checkValue(node.value);
+    }
+    if isNodeId(node.assignExpr) {
+        return this.checkExpr(node.assignExpr);
+    }
+    return this.atomic.checkIdentifier(expr);
+}
+
+// legacy: TC:4906-4948 (visitValue): only the typed nil is a primitive
+f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
+    const ValueNode& node = this.ctx.ast.getValue(expr);
+    if !isNodeId(node.nilType) { // 5b to 5f: calls, array and struct initializers, lambdas
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(*this.ctx.types);
+    }
+    return this.atomic.checkNil(expr, node.nilType);
+}
+
+/**
+ * @param expr The condition of a statement, or an operand that has a scope of its own
+ * @return The checked expression. The scope of the temporaries comes with the lifetimes of 5c and 5i, so it is the plain visit now
+ */
+// legacy: TC:8162-8170 (visitInExprScope)
+public f<TypedExpr> ExprChecker.checkConditionExpr(NodeId expr) {
+    return this.checkExpr(expr);
+}
+
+public f<QualType> ExprChecker.resolveDataType(NodeId dataType) {
+    return this.resolver.resolveDataType(dataType);
+}
+
+/**
+ * The assignment of a declaration and of a return statement: a declaration has no prefix for the error, a return names the statement
+ */
+// legacy: OR:631-734 with isDecl or isReturn set (TC:2900, 3029)
+public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value) {
+    if mode == AssignmentMode::DECLARATION {
+        return this.assign.getAssignResultType(node, target, false, value, true, false, "");
+    }
+    return this.assign.getAssignResultType(node, target, false, value, false, true, "Passed wrong data type to return statement");
+}

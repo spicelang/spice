@@ -1,0 +1,464 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/check/body-checker";
+import "@/sema/check/expr-util";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/collector";
+import "@/sema/model/instances";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/ops/ops-rules";
+import "@/sema/ops/ops-enums";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/sir/sir-body-table";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the expression checker and the body driver. A text with functions is parsed, collected, prepared and checked as the one module of a compilation.
+// The expectations are the diagnostics of legacy (TC:3833-4779, OR:631-1541 and the cases of test/test-files/typechecker), also where it looks wrong. Those
+// cases are marked `legacy quirk`.
+
+/**
+ * Collects what the checkers report
+ */
+type ExprSink struct : IDiagnosticSink {
+    Vector<String> messages
+    Vector<bool> warnings
+    Vector<bool> soft
+}
+
+public p ExprSink.report(FileId file, const Diagnostic& diagnostic) {
+    this.messages.pushBack(diagnostic.message);
+    this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
+    this.soft.pushBack(diagnostic.soft);
+}
+
+/**
+ * A text that is checked. It is built in place, the passes point into it
+ */
+type ExprRun struct {
+    SourceManager sourceManager
+    ExprSink sink
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FakeFileSystem fs
+    OpRuleTable ops
+    SirBodyTable bodies
+    ConstPool consts
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+}
+
+p ExprRun.ctor(const string text) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.sink);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.sink, true);
+    if !isNodeId(this.root) {
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("Parse error: %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    IDiagnosticSink* sinkPtr = &this.sink;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, sinkPtr, input);
+    const bool collected = collector.collect();
+    assert collected;
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file);
+    const bool prepared = preparer.prepare(this.root);
+    assert prepared;
+    assert this.sink.messages.isEmpty();
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies, &this.consts);
+    checker.checkModule(this.root);
+}
+
+// Whether the checks reported exactly these messages, in this order
+f<bool> ExprRun.reported(const string first, const string second = "") {
+    const unsigned long expected = second[0] == '\0' ? 1ul : 2ul;
+    bool ok = this.sink.messages.getSize() == expected && this.sink.messages.get(0ul) == first;
+    if ok && expected == 2ul {
+        ok = this.sink.messages.get(1ul) == second;
+    }
+    if !ok {
+        printf("Expected '%s' and '%s', got %lu messages:\n", first, second, this.sink.messages.getSize());
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("  %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+f<bool> ExprRun.isClean() {
+    if !this.sink.messages.isEmpty() {
+        printf("Expected no messages, got:\n");
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("  %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    return this.sink.messages.isEmpty();
+}
+
+#[test]
+f<bool> testPrimitiveExpressionsAreChecked() {
+    String text = String("f<int> calc() {\n    int a = 1;\n    int b = a + 2 * 3 - 4 / 2;\n    bool c = a < b && b != 3 || !(a == 1);\n");
+    text += "    unsigned int d = 5u;\n    int e = (a << 2) | (b & 3) ^ 1;\n    double fl = 1.5 * 2.0;\n    long g = 5l;\n    short h = 5s;\n";
+    text += "    char i = 'x';\n    string s = \"text\";\n    b += a;\n    b++;\n    --a;\n    return -b;\n}\n";
+    ExprRun run = ExprRun(text.getRaw());
+    assert run.isClean();
+    assert run.bodies.getCount() == 1ul;
+    assert !run.bodies.get(Id<SirBodyTag>(0u)).hasErrors;
+    return true;
+}
+
+#[test]
+f<bool> testAdditiveOperatorOnMixedTypes() {
+    ExprRun run = ExprRun("p calc() {\n    int a = 1;\n    string b = \"x\";\n    int c = a + b;\n}\n");
+    assert run.reported("Cannot apply '+' operator on types int and string");
+    return true;
+}
+
+#[test]
+f<bool> testAssignmentOfAnotherTypeIsAnError() {
+    ExprRun run = ExprRun("p test() {\n    int test = \"Test\";\n}\n");
+    assert run.reported("Cannot apply '=' operator on types int and string");
+    return true;
+}
+
+#[test]
+f<bool> testReturnOfAnotherTypeNamesTheStatement() {
+    ExprRun run = ExprRun("f<int> test() {\n    return 1.5;\n}\n");
+    assert run.reported("Passed wrong data type to return statement. Expected int but got double");
+    return true;
+}
+
+#[test]
+f<bool> testReassignOfAConstVariable() {
+    ExprRun run = ExprRun("p test() {\n    const int i = 1;\n    i = 1234;\n}\n");
+    assert run.reported("Trying to assign value to an immutable variable of type int");
+    return true;
+}
+
+#[test]
+f<bool> testAssignmentToATemporary() {
+    ExprRun run = ExprRun("p test() {\n    (1) = 4;\n}\n");
+    assert run.reported("Cannot assign to a temporary value");
+    return true;
+}
+
+// legacy quirk: the operators keep the entry of their operand in legacy, so `-i = 1` passes the check. With the place categories of 5a.5 it is a temporary
+#[test]
+f<bool> testResultOfAnOperatorIsATemporary() {
+    ExprRun run = ExprRun("p test() {\n    int i = 1;\n    -i = 1;\n}\n");
+    assert run.reported("Cannot assign to a temporary value");
+    return true;
+}
+
+#[test]
+f<bool> testDivisionByAConstantZero() {
+    ExprRun run = ExprRun("p test() {\n    int a = 1 / 0;\n    int b = 5 % 0;\n    a /= 0;\n}\n");
+    assert run.sink.messages.getSize() == 3ul;
+    assert run.sink.messages.get(0ul) == "Dividing by zero is not allowed.";
+    return true;
+}
+
+#[test]
+f<bool> testDivisionByANonZeroConstantIsFine() {
+    ExprRun run = ExprRun("p test() {\n    int a = 6 / 3;\n    int b = a % 4;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testTernaryCondition() {
+    ExprRun run = ExprRun("p test() {\n    int a = 1 ? 2 : 3;\n}\n");
+    assert run.reported("Condition operand in ternary must be a bool");
+    return true;
+}
+
+#[test]
+f<bool> testTernaryBranchesMustMatch() {
+    ExprRun run = ExprRun("p test() {\n    double r = 1 != 2 ? false : 1.0;\n}\n");
+    assert run.reported("True and false operands in ternary must be of same data type. Got bool and double");
+    return true;
+}
+
+#[test]
+f<bool> testTernaryOfMatchingBranches() {
+    ExprRun run = ExprRun("p test() {\n    int a = 1;\n    int b = a == 1 ? 2 : 3;\n    bool c = a == 1 ?: false;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testDereferenceOfANonPointer() {
+    ExprRun run = ExprRun("p test() {\n    int i = 1;\n    int j = *i;\n}\n");
+    assert run.reported("Cannot apply de-referencing operator on type int");
+    return true;
+}
+
+#[test]
+f<bool> testAddressOfAndDereference() {
+    ExprRun run = ExprRun("p test() {\n    int i = 1;\n    int* ptr = &i;\n    int j = *ptr;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testCastBetweenPrimitives() {
+    ExprRun run = ExprRun("p test() {\n    int i = 1;\n    double d = cast<double>(i);\n    long l = cast<long>(d);\n    short s = cast<short>(i);\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testCastBetweenPointersNeedsUnsafe() {
+    ExprRun run = ExprRun("p test() {\n    long l = 1l;\n    long* lPtr = &l;\n    int* iPtr = cast<int*>(lPtr);\n}\n");
+    assert run.reported("Cannot apply '(cast)' operator on types int* and long* as this is an unsafe operation. Please use unsafe blocks if you know what you are doing.");
+    return true;
+}
+
+#[test]
+f<bool> testCastBetweenPointersInAnUnsafeBlock() {
+    ExprRun run = ExprRun("p test() {\n    long l = 1l;\n    long* lPtr = &l;\n    unsafe {\n        int* iPtr = cast<int*>(lPtr);\n    }\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testIdentityCastIsAWarning() {
+    ExprRun run = ExprRun("p test() {\n    int i = 1;\n    int j = cast<int>(i);\n}\n");
+    assert run.reported("You cast from a type to itself. Thus, this can be simplified.");
+    assert run.sink.warnings.get(0ul);
+    return true;
+}
+
+#[test]
+f<bool> testSubscriptOfAnArray() {
+    ExprRun run = ExprRun("p test() {\n    int[3] a;\n    int x = a[1];\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testSubscriptOutOfBounds() {
+    ExprRun run = ExprRun("p test() {\n    int[10] a;\n    int x = a[15];\n}\n");
+    assert run.reported("You are trying to access element with index 15 of an array with size 10");
+    return true;
+}
+
+#[test]
+f<bool> testSubscriptIndexType() {
+    ExprRun run = ExprRun("p test() {\n    int[10] a;\n    int x = a[1.5];\n}\n");
+    assert run.reported("Array index must be of type int or long");
+    return true;
+}
+
+#[test]
+f<bool> testUnknownVariable() {
+    ExprRun run = ExprRun("p test() {\n    int a = b;\n}\n");
+    assert run.reported("The variable 'b' could not be found");
+    return true;
+}
+
+#[test]
+f<bool> testMissingReturnIsReportedAtTheDefinition() {
+    ExprRun run = ExprRun("f<int> test() {\n    int a = 1;\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+#[test]
+f<bool> testBodyOfMainIsChecked() {
+    ExprRun run = ExprRun("f<int> main() {\n    int a = 1;\n    a = a + 1;\n    return 0;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testRightOperandOfAComparisonIsCheckedFirst() {
+    ExprRun run = ExprRun("p test() {\n    bool a = x == y;\n}\n");
+    assert run.sink.messages.getSize() == 1ul;
+    assert run.sink.messages.get(0ul) == "The variable 'y' could not be found";
+    return true;
+}
+
+#[test]
+f<bool> testBodyOfMainIsReallyChecked() {
+    ExprRun run = ExprRun("f<int> main() {\n    int a = \"x\";\n    return 0;\n}\n");
+    assert run.reported("Cannot apply '=' operator on types int and string");
+    return true;
+}
+
+// A call is checked by 5b: until then the check of the body goes on behind it, and the diagnostics of the rest of the body are still reported
+#[test]
+f<bool> testCallIsNotCheckedYetAndTheRestOfTheBodyIs() {
+    ExprRun run = ExprRun("p other() {}\n\np test() {\n    other();\n    int a = 1;\n    a = \"s\";\n}\n");
+    assert run.reported("Cannot apply '=' operator on types int and string");
+    assert run.bodies.get(Id<SirBodyTag>(1u)).hasErrors;
+    return true;
+}
+
+// The check for a missing return needs the whole body, so it is skipped if a construct was not checked
+#[test]
+f<bool> testMissingReturnIsNotReportedForAnIncompleteBody() {
+    ExprRun run = ExprRun("p other() {}\n\nf<int> test() {\n    other();\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// A literal has no entry in legacy, so the reference comes from the variable on either side
+#[test]
+f<bool> testTernaryWithALiteralKeepsTheReferenceOfTheVariable() {
+    ExprRun run = ExprRun("p test(int& r, bool b) {\n    int& first = b ? r : 0;\n    int& second = b ? 0 : r;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// The assignment rule looks at the reference target as it is: a const value does not bind to a mutable reference
+#[test]
+f<bool> testConstValueDoesNotBindToAMutableReference() {
+    ExprRun run = ExprRun("p test() {\n    const int x = 1;\n    int& r = x;\n}\n");
+    assert run.sink.messages.getSize() == 1ul;
+    assert run.sink.messages.get(0ul).contains("Cannot apply '=' operator on types");
+    return true;
+}
+
+#[test]
+f<bool> testPointerToConstCanBeReassigned() {
+    ExprRun run = ExprRun("p test() {\n    const int x = 1;\n    const int y = 2;\n    const int* ptr = &x;\n    ptr = &y;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// A pointer to a struct is a pointer: its operators are the ones of pointers
+#[test]
+f<bool> testPointersToStructsUseThePointerRules() {
+    ExprRun run = ExprRun("type Item struct {\n    int value\n}\n\np test(Item* left, Item* right) {\n    bool c = left >= right;\n    left++;\n}\n");
+    assert run.reported("Cannot apply '++' operator on type Item* as this is an unsafe operation. Please use unsafe blocks if you know what you are doing.");
+    return true;
+}
+
+#[test]
+f<bool> testBodyWithAReportedErrorIsMarked() {
+    ExprRun run = ExprRun("p test() {\n    assert 1;\n}\n");
+    assert run.sink.messages.getSize() == 1ul;
+    assert run.bodies.get(Id<SirBodyTag>(0u)).hasErrors;
+    return true;
+}
+
+#[test]
+f<bool> testCommentBetweenTheSignAndTheDigits() {
+    ExprRun run = ExprRun("p test() {\n    int a = 8 / - /* note */ 2;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testMainBodyIsKeptInTheTable() {
+    ExprRun run = ExprRun("f<int> main() {\n    return 0;\n}\n");
+    assert run.isClean();
+    assert isSirBodyId(run.bodies.getMain());
+    return true;
+}
+
+#[test]
+f<bool> testSkippedOperandNeedsNoValue() {
+    ConstPool consts;
+    TypedExpr first;
+    first.isConstant = true;
+    first.constant = consts.add(makeConstBool(true));
+    // Constant, but without a value, like `1.0 / 0.0 == 1.0`
+    TypedExpr noValue;
+    noValue.isConstantWithoutValue = true;
+    ConstChain chain;
+    chain.begin(consts, first);
+    chain.step(consts, OpKind::LOGICAL_OR, noValue);
+    TypedExpr out;
+    chain.finish(consts, out);
+    assert out.isConstant && consts.get(out.constant).asBool();
+    // An operand that is needed makes the fold valueless, but it stays constant
+    TypedExpr second;
+    second.isConstant = true;
+    second.constant = consts.add(makeConstBool(true));
+    ConstChain needed;
+    needed.begin(consts, second);
+    needed.step(consts, OpKind::LOGICAL_AND, noValue);
+    TypedExpr outNeeded;
+    needed.finish(consts, outNeeded);
+    assert !outNeeded.isConstant && outNeeded.isConstantWithoutValue;
+    return true;
+}
+
+// The body of the instance without the optional parameter still sees it
+#[test]
+f<bool> testOmittedOptionalParameterIsBoundInTheBody() {
+    ExprRun run = ExprRun("p test(int value = 1) {\n    int a = value;\n}\n");
+    assert run.isClean();
+    assert run.bodies.getCount() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testLongIndexAboveTheIntRangeIsOutOfBounds() {
+    ExprRun run = ExprRun("p test() {\n    int[3] a;\n    int x = a[4294967297l];\n}\n");
+    assert run.reported("You are trying to access element with index 4294967297 of an array with size 3");
+    return true;
+}
+
+#[test]
+f<bool> testFoldedChains() {
+    Interner interner;
+    ConstPool consts;
+    TypedExpr first;
+    first.isConstant = true;
+    first.constant = consts.add(makeConstBool(true));
+    TypedExpr second;
+    second.isConstant = true;
+    second.constant = consts.add(makeConstLong(0l));
+    // `true || x`: the operand behind a deciding one does not change the value
+    ConstChain chain;
+    chain.begin(consts, first);
+    chain.step(consts, OpKind::LOGICAL_OR, second);
+    TypedExpr out;
+    chain.finish(consts, out);
+    assert out.isConstant;
+    assert consts.get(out.constant).asBool();
+    // A chain with an operand that has no value has none
+    TypedExpr unknown;
+    ConstChain open;
+    open.begin(consts, first);
+    open.step(consts, OpKind::LOGICAL_AND, unknown);
+    TypedExpr outOpen;
+    open.finish(consts, outOpen);
+    assert !outOpen.isConstant;
+    return true;
+}

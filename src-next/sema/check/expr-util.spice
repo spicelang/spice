@@ -1,0 +1,180 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-fold";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/ops/ops-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * Helpers that the checkers of the expressions share: the result of an operator, the folding of a chain of operands and the check for a division by a
+ * constant zero.
+ */
+
+/**
+ * @param node The SIR node of an operator or a literal
+ * @param valueType Its type
+ * @return The result of an expression that has no place of its own. A place is made by the checker of the name, the dereference and the subscript
+ */
+public f<TypedExpr> makeTemporaryExpr(SirId node, const QualType& valueType) {
+    TypedExpr expr;
+    expr.node = node;
+    expr.valueType = valueType;
+    expr.isTemporary = true;
+    return expr;
+}
+
+/**
+ * @return The folding operator of a binary operator kind of the rule table, for the operators that fold
+ */
+// legacy: AST:3444-3602
+public f<FoldOp> getFoldOp(OpKind op) {
+    switch op {
+        case OpKind::LOGICAL_OR: { return FoldOp::LOGICAL_OR; }
+        case OpKind::LOGICAL_AND: { return FoldOp::LOGICAL_AND; }
+        case OpKind::BITWISE_OR: { return FoldOp::BIT_OR; }
+        case OpKind::BITWISE_XOR: { return FoldOp::BIT_XOR; }
+        case OpKind::BITWISE_AND: { return FoldOp::BIT_AND; }
+        case OpKind::EQUAL: { return FoldOp::EQUAL; }
+        case OpKind::NOT_EQUAL: { return FoldOp::NOT_EQUAL; }
+        case OpKind::LESS: { return FoldOp::LESS; }
+        case OpKind::GREATER: { return FoldOp::GREATER; }
+        case OpKind::LESS_EQUAL: { return FoldOp::LESS_EQUAL; }
+        case OpKind::GREATER_EQUAL: { return FoldOp::GREATER_EQUAL; }
+        case OpKind::SHIFT_LEFT: { return FoldOp::SHIFT_LEFT; }
+        case OpKind::SHIFT_RIGHT: { return FoldOp::SHIFT_RIGHT; }
+        case OpKind::PLUS: { return FoldOp::ADD; }
+        case OpKind::MINUS: { return FoldOp::SUB; }
+        case OpKind::MUL: { return FoldOp::MUL; }
+        case OpKind::DIV: { return FoldOp::DIV; }
+        case OpKind::REM: { return FoldOp::REM; }
+        default: { panic(Error("The operator does not fold")); }
+    }
+}
+
+/**
+ * The fold of a chain of operands (`a + b - c`) from left to right. An expression has a compile-time value if all its operands have one. The value is
+ * the legacy one: `||` and `&&` stop at the operand that decides, and a division by zero has no value (legacy aborts when something asks for the value,
+ * the soft error of the check for a constant divisor comes first for the integer types)
+ */
+// legacy: AST:3310-3390 (hasCompileTimeValue), AST:3404-3659 (getCompileTimeValue)
+public type ConstChain struct {
+    bool structural // All operands so far are constants
+    bool hasValue // And the fold has a value
+    bool decided
+    bool containsDouble
+    ConstValue value
+}
+
+public p ConstChain.ctor() {
+    this.structural = false;
+    this.hasValue = false;
+    this.decided = false;
+    this.containsDouble = false;
+}
+
+/**
+ * @param first The first operand
+ */
+public p ConstChain.begin(const ConstPool& consts, const TypedExpr& first) {
+    this.structural = first.isConstant || first.isConstantWithoutValue;
+    this.hasValue = first.isConstant;
+    this.decided = false;
+    this.containsDouble = first.containsDouble;
+    if this.hasValue {
+        this.value = consts.get(first.constant);
+    }
+}
+
+/**
+ * @param consts The constants
+ * @param op The operator that joins the accumulated value and the operand
+ * @param operand The next operand
+ */
+public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& operand) {
+    if !this.structural {
+        return;
+    }
+    if !operand.isConstant && !operand.isConstantWithoutValue {
+        this.structural = false;
+        return;
+    }
+    this.containsDouble = this.containsDouble || operand.containsDouble;
+    if this.decided {
+        return;
+    }
+    const FoldOp foldOp = getFoldOp(op);
+    // An operand that is behind a deciding one is not evaluated, so it needs no value
+    if this.hasValue && shortCircuits(foldOp, this.value) {
+        this.decided = true;
+        this.value = makeConstBool(this.value.asBool());
+        return;
+    }
+    if !this.hasValue || !operand.isConstant {
+        this.hasValue = false;
+        return;
+    }
+    const FoldResult folded = foldBinary(foldOp, this.value, consts.get(operand.constant));
+    if folded.divisionByZero {
+        this.hasValue = false;
+        return;
+    }
+    this.value = folded.value;
+}
+
+/**
+ * Store the folded value in the result
+ */
+public p ConstChain.finish(ConstPool& consts, TypedExpr& out) {
+    out.isConstant = this.structural && this.hasValue;
+    out.isConstantWithoutValue = this.structural && !this.hasValue;
+    out.containsDouble = this.containsDouble;
+    if out.isConstant {
+        out.constant = consts.add(this.value);
+    }
+}
+
+f<bool> isIntegerLikeKind(TypeKind kind) {
+    return kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE || kind == TypeKind::CHAR;
+}
+
+/**
+ * An integer division by a constant zero is a soft error at the divisor. Both operands have to be integers, and a divisor that contains a double constant is
+ * skipped. The divisor is read in its own type
+ *
+ * @param dividendType Type of the dividend (the accumulated lhs of a chain, as it was before the operator)
+ * @param divisor The divisor
+ * @param divisorNode The node of the divisor
+ */
+// legacy: TC:515-540 (checkIntegerDivisionByZero)
+public p checkIntegerDivisionByZero(FnCheckContext& ctx, const QualType& dividendType, const TypedExpr& divisor, NodeId divisorNode) {
+    TypeStore& store = *ctx.types;
+    const TypeKind lhsKind = getKind(store, removeReferenceWrapper(store, dividendType).id);
+    const TypeKind rhsKind = getKind(store, removeReferenceWrapper(store, divisor.valueType).id);
+    if !isIntegerLikeKind(lhsKind) || !isIntegerLikeKind(rhsKind) {
+        return;
+    }
+    if !divisor.isConstant || divisor.containsDouble {
+        return;
+    }
+    ConstKind kind = ConstKind::CHAR;
+    if rhsKind == TypeKind::LONG {
+        kind = ConstKind::LONG;
+    } else if rhsKind == TypeKind::INT {
+        kind = ConstKind::INT;
+    } else if rhsKind == TypeKind::SHORT {
+        kind = ConstKind::SHORT;
+    }
+    if isZeroInKind(ctx.consts.get(divisor.constant), kind) {
+        ctx.softError(SemanticErrorType::DIVISION_BY_ZERO, divisorNode, String("Dividing by zero is not allowed."));
+    }
+}

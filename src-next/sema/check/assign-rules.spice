@@ -1,0 +1,129 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/op-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/model/body-ids";
+import "@/sema/ops/ops-enums";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The result type of an assignment, a declaration with initializer and a return statement (plan section 5.8). It is the shared core of `visitAssignExpr`,
+ * `visitDeclStmt` and `visitReturnStmt` of legacy. The rules that need structs (`performStructAssign`: temporary stealing, the return value optimization and the
+ * copy and move constructors) come with 5c. A struct is asked for before any rule runs, so no wrong type is returned for it.
+ */
+// legacy: typechecker/op-rule-manager.spice:631-734 (getAssignResultType), 805-860 (getAssignResultTypeCommon)
+public type AssignRules struct {
+    FnCheckContext* ctx
+    OpChecker* ops
+    TypePrinter* printer
+    IRelationsEnv* env
+}
+
+public p AssignRules.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* printer, IRelationsEnv* env) {
+    this.ctx = ctx;
+    this.ops = ops;
+    this.printer = printer;
+    this.env = env;
+}
+
+f<bool> AssignRules.isStructLike(const QualType& qualType) {
+    return is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, qualType), TypeKind::STRUCT);
+}
+
+/**
+ * @param node The node of the diagnostics
+ * @param lhsType Type of the target
+ * @param isLhsTemporary Whether the target has no place of its own (`1 = x`)
+ * @param rhs The value
+ * @param isDecl Whether it initializes a variable or a field
+ * @param isReturn Whether it is the value of a return statement
+ * @param customPrefix The prefix of the message for a type that does not fit, or an empty string
+ * @return The type of the target after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error
+ */
+// legacy: OR:631-734
+public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& lhsType, bool isLhsTemporary, const TypedExpr& rhs, bool isDecl, bool isReturn,
+    string customPrefix) {
+    TypeStore& store = *this.ctx.types;
+    const QualType rhsType = rhs.valueType;
+    if isLhsTemporary {
+        this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, String("Cannot assign to a temporary value"));
+        return this.ops.getUnresolved();
+    }
+    // Retrieve the type of an inferred variable from the value
+    if is(store, lhsType, TypeKind::DYN) {
+        if isRValueRef(store, rhsType) {
+            const QualType stripped = removeReferenceWrapper(store, rhsType);
+            if this.isStructLike(stripped) { // 5c: performStructAssign
+                this.ctx.markUnsupported();
+                return this.ops.getUnresolved();
+            }
+            return stripped;
+        }
+        return rhsType;
+    }
+    // An rvalue can bind to a const reference only
+    if (isDecl || isReturn) && isRef(store, lhsType) && isRValueRef(store, rhsType) {
+        if !isConstRef(store, lhsType) {
+            this.ctx.hardError(SemanticErrorType::TEMP_TO_NON_CONST_REF, node, String("RValues can only be bound to const reference variables/fields"));
+            return this.ops.getUnresolved();
+        }
+        TypedExpr asLvalue = rhs;
+        asLvalue.valueType = toLValueRef(store, rhsType);
+        return this.getAssignResultType(node, lhsType, isLhsTemporary, asLvalue, isDecl, isReturn, customPrefix);
+    }
+    this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
+    // Pointers and references take the type of the value if the types match
+    if (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
+        return rhsType;
+    }
+    // A reference on the right hand side is read as the value it refers to
+    if isRef(store, rhsType) {
+        const QualType rhsNonRef = toNonConst(getContained(store, rhsType));
+        if matchesQual(store, lhsType, rhsNonRef, false, false, true) {
+            if this.isStructLike(lhsType) { // 5c: performStructAssign
+                this.ctx.markUnsupported();
+                return this.ops.getUnresolved();
+            }
+            return lhsType;
+        }
+    }
+    const TypeKind lhsKind = getKind(store, lhsType.id);
+    if (lhsKind == TypeKind::ARRAY || lhsKind == TypeKind::UNION || lhsKind == TypeKind::INTERFACE || lhsKind == TypeKind::FUNCTION ||
+        lhsKind == TypeKind::PROCEDURE) && matchesQual(store, lhsType, rhsType, false, true, true) {
+        return rhsType;
+    }
+    if lhsKind == TypeKind::STRUCT && matchesQual(store, lhsType, rhsType, false, false, true) {
+        this.ctx.markUnsupported(); // 5c: performStructAssign
+        return this.ops.getUnresolved();
+    }
+    // The conversions that need no operator rule
+    ConversionError conversionError = ConversionError::NONE;
+    const CommonConversion conversion = getCommonConversion(store, this.env, lhsType, rhsType, rhs.isTemporary, isDecl, isReturn, conversionError);
+    if conversionError != ConversionError::NONE {
+        const SemanticErrorType code = conversionError == ConversionError::TEMP_TO_NON_CONST_REF ? SemanticErrorType::TEMP_TO_NON_CONST_REF :
+            SemanticErrorType::RETURN_OF_TEMPORARY_VALUE;
+        this.ctx.hardError(code, node, String(getConversionErrorMessage(conversionError)));
+        return this.ops.getUnresolved();
+    }
+    if conversion != CommonConversion::NONE {
+        return lhsType;
+    }
+    // Assign through a reference: the rules of the referenced type decide
+    if !isDecl && !isReturn && isRef(store, lhsType) {
+        const QualType inner = this.getAssignResultType(node, getContained(store, lhsType), isLhsTemporary, rhs, isDecl, isReturn, customPrefix);
+        return isUnresolvedType(store, inner) ? inner : lhsType;
+    }
+    // The rules of the operator `=`: the same base type, the qualifiers of the target
+    OpRuleId rule;
+    // The rule of `=` looks at the types as they are: a reference target is a REF there, so it is not the rule of its referenced type
+    return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, customPrefix, false, rule);
+}

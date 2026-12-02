@@ -1,0 +1,303 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/names/module-scope";
+import "@/sema/names/name-registry";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/nodes-expr" as astn;
+import "@/syntax/literal/literal";
+
+/**
+ * The checks of the atomic expressions that need no call, struct or lambda: the literals, the name of a local or global variable, the typed `nil` and the
+ * parenthesized expression. The literals were validated by the parser, so they are decoded here without checks.
+ *
+ * Not in 5a.5: a function as a value (5f), a name with a scope or member path (5c), the capture of a variable by a lambda (5f), the missing `this.` prefix of a
+ * field (5c) and the expression-based calls, array and struct initializers and lambdas (5b to 5f).
+ */
+// legacy: typechecker/type-checker.spice:4781-4984 (visitAtomicExpr, visitValue, visitConstant)
+public type AtomicChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    const SourceManager* sources
+    const Interner* interner
+    TypePrinter* printer
+    ModuleId module
+}
+
+public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const SourceManager* sources, const Interner* interner, TypePrinter* printer,
+    ModuleId module) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.sources = sources;
+    this.interner = interner;
+    this.printer = printer;
+    this.module = module;
+}
+
+// The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
+f<String> AtomicChecker.skipTrivia(const String& text) {
+    String rest = text;
+    while rest.getLength() > 0ul {
+        const char first = rest[0];
+        if first == ' ' || first == '\t' || first == '\n' || first == '\r' {
+            rest = rest.getSubstring(1ul);
+        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '*' {
+            const long close = rest.find("*/", 2ul);
+            rest = close < 0l ? String() : rest.getSubstring(cast<unsigned long>(close) + 2ul);
+        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '/' {
+            const long lineEnd = rest.find("\n", 2ul);
+            rest = lineEnd < 0l ? String() : rest.getSubstring(cast<unsigned long>(lineEnd) + 1ul);
+        } else {
+            break;
+        }
+    }
+    return rest;
+}
+
+// The digits of a number literal: without the sign, the spaces behind it and the suffixes `s` and `l`. The `u` stays, the decoder takes it
+f<String> AtomicChecker.getNumberText(const String& text, bool isNegative) {
+    String digits = text;
+    if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
+        digits = digits.getSubstring(1ul);
+        digits = this.skipTrivia(digits);
+    }
+    while digits.getLength() > 0ul && (digits[digits.getLength() - 1ul] == 's' || digits[digits.getLength() - 1ul] == 'l') {
+        digits = digits.getSubstring(0ul, cast<long>(digits.getLength() - 1ul));
+    }
+    return digits;
+}
+
+// The text of a char or string literal without its quotes
+f<String> AtomicChecker.getQuotedText(const String& text) {
+    assert text.getLength() >= 2l;
+    return text.getSubstring(1ul, cast<long>(text.getLength()) - 1l);
+}
+
+f<TypedExpr> AtomicChecker.makeConstantExpr(SirId node, const QualType& valueType, const ConstValue& value, bool containsDouble) {
+    TypedExpr expr = makeTemporaryExpr(node, valueType);
+    expr.isConstant = true;
+    expr.constant = this.ctx.consts.add(value);
+    expr.containsDouble = containsDouble;
+    return expr;
+}
+
+f<TypedExpr> AtomicChecker.makeIntegerConstant(NodeId id, const astn::ConstantNode& node, TypeKind kind, unsigned int bitWidth, const String& text) {
+    QualType valueType = makeSimpleQualType(*this.ctx.types, kind);
+    if node.isUnsigned {
+        valueType.quals.set(QUAL_UNSIGNED, true);
+        valueType.quals.set(QUAL_SIGNED, false);
+    }
+    const IntLiteral literal = decodeInt(this.getNumberText(text, node.isNegative), node.isNegative, bitWidth);
+    ConstValue value = makeConstInt(cast<int>(literal.value));
+    if kind == TypeKind::SHORT {
+        value = makeConstShort(cast<short>(literal.value));
+    } else if kind == TypeKind::LONG {
+        value = makeConstLong(literal.value);
+    }
+    ConstNode constNode;
+    constNode.value = this.ctx.consts.add(value);
+    TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, this.ctx.getSpan(id)), valueType);
+    expr.isConstant = true;
+    expr.constant = constNode.value;
+    return expr;
+}
+
+/**
+ * A literal: a number, a char, a string or a bool. The result is a temporary with a compile-time value. A literal has no `const` qualifier
+ */
+// legacy: TC:4950-4984 (visitConstant)
+public f<TypedExpr> AtomicChecker.checkConstant(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ConstantNode& node = this.ctx.ast.getConstant(id);
+    const String text = this.sources.getText(this.ctx.getSpan(id));
+    const Span span = this.ctx.getSpan(id);
+    switch node.primitiveValueType {
+        case PrimitiveValueType::TYPE_INT: { return this.makeIntegerConstant(id, node, TypeKind::INT, 32u, text); }
+        case PrimitiveValueType::TYPE_SHORT: { return this.makeIntegerConstant(id, node, TypeKind::SHORT, 16u, text); }
+        case PrimitiveValueType::TYPE_LONG: { return this.makeIntegerConstant(id, node, TypeKind::LONG, 64u, text); }
+        case PrimitiveValueType::TYPE_DOUBLE: {
+            double number = toDouble(this.getNumberText(text, node.isNegative).getRaw());
+            if node.isNegative {
+                number = 0.0 - number;
+            }
+            const QualType valueType = makeSimpleQualType(store, TypeKind::DOUBLE);
+            ConstNode constNode;
+            constNode.value = this.ctx.consts.add(makeConstDouble(number));
+            TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
+            expr.isConstant = true;
+            expr.constant = constNode.value;
+            expr.containsDouble = true;
+            return expr;
+        }
+        case PrimitiveValueType::TYPE_CHAR: {
+            const QualType valueType = makeSimpleQualType(store, TypeKind::CHAR);
+            const CharLiteral literal = decodeChar(this.getQuotedText(text));
+            ConstNode constNode;
+            constNode.value = this.ctx.consts.add(makeConstChar(literal.value));
+            TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
+            expr.isConstant = true;
+            expr.constant = constNode.value;
+            return expr;
+        }
+        case PrimitiveValueType::TYPE_STRING: {
+            const QualType valueType = makeSimpleQualType(store, TypeKind::STRING);
+            const StringLiteral literal = decodeString(this.getQuotedText(text));
+            StringLitNode lit;
+            lit.stringId = this.ctx.consts.addString(literal.value);
+            TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addStringLit(lit, valueType, span), valueType);
+            expr.isConstant = true;
+            expr.constant = this.ctx.consts.add(makeConstString(lit.stringId));
+            return expr;
+        }
+        case PrimitiveValueType::TYPE_BOOL: {
+            const QualType valueType = makeSimpleQualType(store, TypeKind::BOOL);
+            ConstNode constNode;
+            constNode.value = this.ctx.consts.add(makeConstBool(text == "true"));
+            TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
+            expr.isConstant = true;
+            expr.constant = constNode.value;
+            return expr;
+        }
+        default: { panic(Error("Constant fall-through")); }
+    }
+}
+
+f<String> AtomicChecker.text(Symbol symbol) {
+    return String(this.interner.get(symbol));
+}
+
+/**
+ * The name of a variable: a local of the body, or a global of the module. The checks run in the order of legacy, and each of them ends the visit with an error
+ * of its own. The result is a place
+ */
+// legacy: TC:4797-4902 (the identifier branch of visitAtomicExpr)
+public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::AtomicExprNode& node = this.ctx.ast.getAtomicExpr(id);
+    if node.nameFragments.size() != 1u { // 5c: a name with a scope or member path
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(store);
+    }
+    LocalId local;
+    if this.ctx.lookupLocal(node.fqIdentifier, local) {
+        const QualType localType = this.ctx.getLocal(local).valueType;
+        if isUnresolvedType(store, localType) {
+            return makeUnresolvedExpr(store);
+        }
+        // The check looks at the base type: a pointer or array of primitives is fine
+        const QualType localBase = getBase(store, localType);
+        if !isExtendedPrimitive(store, localBase) && !is(store, localBase, TypeKind::DYN) {
+            this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id,
+                String("A symbol of type ") + this.printer.getName(localType, false) + " cannot be accessed here");
+            return makeUnresolvedExpr(store);
+        }
+        LocalRefNode ref;
+        ref.local = local;
+        TypedExpr expr;
+        expr.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id));
+        expr.valueType = localType;
+        expr.local = local;
+        return expr;
+    }
+    return this.checkGlobal(id, node.fqIdentifier);
+}
+
+f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name) {
+    TypeStore& store = *this.ctx.types;
+    NameEntry entry;
+    if !this.sema.names.lookup(this.module, name, entry) {
+        // The alias of an import is a name of the module scope, but it is not a variable
+        ScopeEntry scopeEntry;
+        if this.sema.names.get(this.module).scope.lookupStrict(name, scopeEntry) && scopeEntry.kind == DeclKind::IMPORT {
+            this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id, String("A symbol of type import cannot be accessed here"));
+            return makeUnresolvedExpr(store);
+        }
+        if this.sema.names.isAmbiguous(this.module, name) {
+            this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, String("Ambiguous symbol '") + this.text(name) + "'");
+        } else {
+            this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id, String("The variable '") + this.text(name) + "' could not be found");
+        }
+        return makeUnresolvedExpr(store);
+    }
+    if entry.kind != DeclKind::GLOBAL_VAR {
+        const bool isType = entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ENUM ||
+            entry.kind == DeclKind::UNION || entry.kind == DeclKind::ALIAS;
+        if !isType { // 5b, 5f: a function or procedure as a value
+            this.ctx.markUnsupported();
+            return makeUnresolvedExpr(store);
+        }
+        this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id, String("'") + this.text(name) + "' is a type and cannot be used as a value");
+        return makeUnresolvedExpr(store);
+    }
+    if !this.sema.resolved.hasDeclType(entry.decl) {
+        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(name) + "' was used before declared.");
+        return makeUnresolvedExpr(store);
+    }
+    const QualType globalType = this.sema.resolved.getDeclType(entry.decl);
+    if isUnresolvedType(store, globalType) {
+        return makeUnresolvedExpr(store);
+    }
+    const QualType globalBase = getBase(store, globalType);
+    if !isExtendedPrimitive(store, globalBase) && !is(store, globalBase, TypeKind::DYN) {
+        this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id,
+            String("A symbol of type ") + this.printer.getName(globalType, false) + " cannot be accessed here");
+        return makeUnresolvedExpr(store);
+    }
+    if entry.owner != this.module && !globalType.quals.isPublic() {
+        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(name) + "' due to its private visibility");
+        return makeUnresolvedExpr(store);
+    }
+    GlobalRefNode ref;
+    ref.global = entry.decl;
+    TypedExpr expr;
+    expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
+    expr.valueType = globalType;
+    return expr;
+}
+
+/**
+ * A `nil` with its type: `nil<int*>`. The type must not be `dyn`
+ */
+// legacy: TC:4938-4945 (visitValue, the typed nil)
+public f<TypedExpr> AtomicChecker.checkNil(NodeId valueNode, NodeId typeNode) {
+    TypeStore& store = *this.ctx.types;
+    const QualType nilType = this.ctx.exprs.resolveDataType(typeNode);
+    if isUnresolvedType(store, nilType) {
+        return makeUnresolvedExpr(store);
+    }
+    if is(store, nilType, TypeKind::DYN) {
+        this.ctx.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, typeNode, String("Nil must have an explicit type"));
+        return makeUnresolvedExpr(store);
+    }
+    // A typed nil has the compile-time value zero, so `nil<int*> == nil<int*>` folds
+    TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addNil(NilNode(), nilType, this.ctx.getSpan(valueNode)), nilType);
+    expr.isConstant = true;
+    expr.constant = this.ctx.consts.add(makeConstLong(0l));
+    return expr;
+}

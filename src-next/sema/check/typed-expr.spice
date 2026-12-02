@@ -16,16 +16,22 @@ import "@/syntax/ast/ast-node";
 public type TypedExpr struct {
     public SirId node // The SIR node of the expression, `noSirId()` if it has none
     public QualType valueType // An unresolved type (`TypeKind::UNRESOLVED`) means a revisit or an error that was reported
-    public bool isTemporary // The value has no place of its own (legacy: `ExprResult.isTemporary()`)
+    public bool isTemporary // The value has no place of its own (legacy: `ExprResult.isTemporary()`). Decided by the place category of the SIR node (5a.5 decision)
+    public LocalId local // The local variable that the expression names, `noLocalId()` for any other expression. Assignments and `++` mark it as initialized
     public bool isConstant // The expression folds to a constant, that `constant` holds
     public ConstId constant
+    public bool isConstantWithoutValue // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
+    public bool containsDouble // A double constant is among the operands that folded into the constant (legacy: `containsDoubleConstant`)
 }
 
 public p TypedExpr.ctor() {
     this.node = noSirId();
     this.isTemporary = false;
+    this.local = noLocalId();
     this.isConstant = false;
     this.constant = noConstId();
+    this.containsDouble = false;
+    this.isConstantWithoutValue = false;
 }
 
 /**

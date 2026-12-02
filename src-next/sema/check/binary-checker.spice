@@ -1,0 +1,338 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/assign-rules";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/op-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/ops/ops-enums";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/nodes-expr" as astn;
+
+/**
+ * The checks of the binary operators, the ternary and the assignment (plan section 5.10): they visit the operands in the order of legacy, ask the rule table
+ * through the `OpChecker` and build the SIR operator nodes. An operand that stays unresolved ends the visit, a hard error does not (legacy goes on with the
+ * unresolved result, and the operands behind are still visited).
+ *
+ * Not in 5a.5, because they belong to later work packages: the lookup of an overloaded operator (5b), the struct rules of the assignment and the ternary (5c),
+ * the lifetime of the operands (5c, 5i) and the capture of a lambda in a field (5f).
+ */
+// legacy: typechecker/type-checker.spice:3833-4418
+public type BinaryChecker struct {
+    FnCheckContext* ctx
+    OpChecker* ops
+    AssignRules* assign
+    TypePrinter* printer
+}
+
+public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, AssignRules* assign, TypePrinter* printer) {
+    this.ctx = ctx;
+    this.ops = ops;
+    this.assign = assign;
+    this.printer = printer;
+}
+
+f<bool> BinaryChecker.isUnresolved(const TypedExpr& expr) {
+    return isUnresolvedExpr(*this.ctx.types, expr);
+}
+
+f<TypedExpr> BinaryChecker.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+// A struct operand needs the lookup of an overloaded operator (5b) or a struct rule (5c): the check of the body is incomplete then
+f<bool> BinaryChecker.hasStructOperand(const TypedExpr& expr) {
+    TypeStore& store = *this.ctx.types;
+    if is(store, removeReferenceWrapper(store, expr.valueType), TypeKind::STRUCT) {
+        this.ctx.markUnsupported();
+        return true;
+    }
+    return false;
+}
+
+// The SIR of one step of a chain: `||` and `&&` have nodes of their own
+f<SirId> BinaryChecker.makeStep(OpKind op, const TypedExpr& lhs, const TypedExpr& rhs, OpRuleId rule, const QualType& resultType, NodeId node, bool rhsFirst) {
+    const Span span = this.ctx.getSpan(node);
+    if op == OpKind::LOGICAL_OR {
+        LogicalOrNode logical;
+        logical.lhs = lhs.node;
+        logical.rhs = rhs.node;
+        return this.ctx.sir.addLogicalOr(logical, resultType, span);
+    }
+    if op == OpKind::LOGICAL_AND {
+        LogicalAndNode logical;
+        logical.lhs = lhs.node;
+        logical.rhs = rhs.node;
+        return this.ctx.sir.addLogicalAnd(logical, resultType, span);
+    }
+    PrimBinaryNode binary;
+    binary.lhs = lhs.node;
+    binary.rhs = rhs.node;
+    binary.opRule = rule;
+    binary.rhsFirst = rhsFirst;
+    return this.ctx.sir.addPrimBinary(binary, resultType, span);
+}
+
+/**
+ * A chain of operands that are visited from left to right: `||`, `&&`, `|`, `^`, `&`, the shifts and the additive and multiplicative operators. The first
+ * operand is checked as it is. The others of `||` and `&&` get a scope of their own (a temporary of the operand lives only as long as the operand), all
+ * the others are checked like the first one
+ *
+ * @param node The node of the chain
+ * @param operands The operands
+ * @param opKinds The operator between operand `i` and `i + 1`
+ * @param scoped Whether the operands after the first one get a scope of their own
+ */
+// legacy: TC:4132-4242 (logical, bitwise), 4307-4418 (shift, additive, multiplicative)
+public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& operands, const Vector<OpKind>& opKinds, bool scoped) {
+    IExprChecker* exprs = this.ctx.exprs;
+    if operands.count == 1u {
+        return exprs.checkExpr(this.ctx.ast.getChild(operands, 0u));
+    }
+    TypedExpr current = exprs.checkExpr(this.ctx.ast.getChild(operands, 0u));
+    if this.isUnresolved(current) {
+        return current;
+    }
+    ConstChain chain;
+    chain.begin(*this.ctx.consts, current);
+    bool failed = false;
+    for unsigned int i = 0u; i < operands.count - 1u; i++ {
+        const NodeId rhsNode = this.ctx.ast.getChild(operands, i + 1u);
+        const TypedExpr rhs = scoped ? exprs.checkConditionExpr(rhsNode) : exprs.checkExpr(rhsNode);
+        if this.isUnresolved(rhs) {
+            return rhs;
+        }
+        if failed {
+            continue;
+        }
+        const OpKind op = opKinds.get(i);
+        if this.hasStructOperand(current) || this.hasStructOperand(rhs) {
+            return this.unresolved();
+        }
+        const QualType dividend = current.valueType;
+        OpRuleId rule;
+        const QualType resultType = this.ops.checkBinary(node, op, current.valueType, rhs.valueType, "", true, rule);
+        if op == OpKind::DIV || op == OpKind::REM {
+            checkIntegerDivisionByZero(*this.ctx, dividend, rhs, rhsNode);
+        }
+        if isUnresolvedType(*this.ctx.types, resultType) {
+            failed = true;
+            continue;
+        }
+        chain.step(*this.ctx.consts, op, rhs);
+        current = makeTemporaryExpr(this.makeStep(op, current, rhs, rule, resultType, node, false), resultType);
+    }
+    if failed {
+        return this.unresolved();
+    }
+    chain.finish(*this.ctx.consts, current);
+    return current;
+}
+
+/**
+ * `==`, `!=`, `<`, `>`, `<=` and `>=`. The right operand is checked before the left one, like legacy does, so its diagnostics come first
+ */
+// legacy: TC:4244-4305 (visitEqualityExpr, visitRelationalExpr), without the request of the string runtime for the comparison of two strings (5g)
+public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange& operands, OpKind op) {
+    IExprChecker* exprs = this.ctx.exprs;
+    if operands.count == 1u {
+        return exprs.checkExpr(this.ctx.ast.getChild(operands, 0u));
+    }
+    const TypedExpr rhs = exprs.checkExpr(this.ctx.ast.getChild(operands, 1u));
+    if this.isUnresolved(rhs) {
+        return rhs;
+    }
+    const TypedExpr lhs = exprs.checkExpr(this.ctx.ast.getChild(operands, 0u));
+    if this.isUnresolved(lhs) {
+        return lhs;
+    }
+    if this.hasStructOperand(lhs) || this.hasStructOperand(rhs) {
+        return this.unresolved();
+    }
+    OpRuleId rule;
+    const QualType resultType = this.ops.checkBinary(node, op, lhs.valueType, rhs.valueType, "", true, rule);
+    if isUnresolvedType(*this.ctx.types, resultType) {
+        return this.unresolved();
+    }
+    TypedExpr outExpr = makeTemporaryExpr(this.makeStep(op, lhs, rhs, rule, resultType, node, true), resultType);
+    ConstChain chain;
+    chain.begin(*this.ctx.consts, lhs);
+    chain.step(*this.ctx.consts, op, rhs);
+    chain.finish(*this.ctx.consts, outExpr);
+    return outExpr;
+}
+
+/**
+ * The ternary operator `cond ? a : b`, and `cond ?: b` that takes the condition as the first value. The branches get a scope each. The condition is checked for
+ * bool only after both branches, so the errors inside the branches come first (legacy quirk)
+ */
+// legacy: TC:3966-4130, without the struct part (copy constructors of the sides, 5c) and the cleanups of the branches (5i)
+public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
+    IExprChecker* exprs = this.ctx.exprs;
+    TypeStore& store = *this.ctx.types;
+    const astn::TernaryExprNode& node = this.ctx.ast.getTernaryExpr(id);
+    if !isNodeId(node.falseExpr) {
+        return exprs.checkExpr(node.condition);
+    }
+    const TypedExpr condition = exprs.checkExpr(node.condition);
+    if this.isUnresolved(condition) {
+        return condition;
+    }
+    const bool isShortened = !isNodeId(node.trueExpr);
+    TypedExpr trueSide = condition;
+    if !isShortened {
+        trueSide = exprs.checkConditionExpr(node.trueExpr);
+        if this.isUnresolved(trueSide) {
+            return trueSide;
+        }
+    }
+    const TypedExpr falseSide = exprs.checkConditionExpr(node.falseExpr);
+    if this.isUnresolved(falseSide) {
+        return falseSide;
+    }
+    if this.hasStructOperand(trueSide) || this.hasStructOperand(falseSide) {
+        return this.unresolved();
+    }
+    if !is(store, removeReferenceWrapper(store, condition.valueType), TypeKind::BOOL) {
+        this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node.condition, String("Condition operand in ternary must be a bool"));
+        return this.unresolved();
+    }
+    const QualType trueNoRef = removeReferenceWrapper(store, trueSide.valueType);
+    const QualType falseNoRef = removeReferenceWrapper(store, falseSide.valueType);
+    if !matchesQual(store, trueNoRef, falseNoRef, false, true, false) {
+        String message = String("True and false operands in ternary must be of same data type. Got ");
+        message += this.printer.getName(trueSide.valueType, true);
+        message += " and ";
+        message += this.printer.getName(falseSide.valueType, true);
+        this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, id, message);
+        return this.unresolved();
+    }
+    // The result is a reference if one of the sides is one, or if both sides are variables. A literal has no entry, so it does not count as a variable, and no
+    // operand is an anonymous temporary before the structs (5c)
+    QualType resultType = trueSide.valueType;
+    if isRef(store, trueSide.valueType) {
+        resultType = trueSide.valueType;
+    } else if isRef(store, falseSide.valueType) {
+        resultType = falseSide.valueType;
+    } else if !trueSide.isTemporary && !falseSide.isTemporary {
+        DerivationError derivationError = DerivationError::NONE;
+        resultType = toRef(store, trueSide.valueType, false, derivationError);
+    }
+    resultType.quals.set(QUAL_CONST, trueSide.valueType.quals.isConst() || falseSide.valueType.quals.isConst());
+    TernaryNode ternary;
+    ternary.cond = condition.node;
+    ternary.thenExpr = trueSide.node;
+    ternary.elseExpr = falseSide.node;
+    ternary.mode = trueSide.isConstant && falseSide.isConstant ? TernaryMode::SELECT : TernaryMode::BRANCH;
+    TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addTernary(ternary, resultType, this.ctx.getSpan(id)), resultType);
+    // The value of a constant ternary is the chosen side
+    if condition.isConstant && trueSide.isConstant && falseSide.isConstant {
+        outExpr.isConstant = true;
+        outExpr.constant = this.ctx.consts.get(condition.constant).asBool() ? trueSide.constant : falseSide.constant;
+        outExpr.containsDouble = condition.containsDouble || trueSide.containsDouble || falseSide.containsDouble;
+    } else if (condition.isConstant || condition.isConstantWithoutValue) && (trueSide.isConstant || trueSide.isConstantWithoutValue) &&
+        (falseSide.isConstant || falseSide.isConstantWithoutValue) {
+        outExpr.isConstantWithoutValue = true;
+    }
+    return outExpr;
+}
+
+// The rule table operator of an assignment operator
+f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
+    switch op {
+        case AssignOp::OP_ASSIGN: { return OpKind::ASSIGN; }
+        case AssignOp::OP_PLUS_EQUAL: { return OpKind::PLUS_EQUAL; }
+        case AssignOp::OP_MINUS_EQUAL: { return OpKind::MINUS_EQUAL; }
+        case AssignOp::OP_MUL_EQUAL: { return OpKind::MUL_EQUAL; }
+        case AssignOp::OP_DIV_EQUAL: { return OpKind::DIV_EQUAL; }
+        case AssignOp::OP_REM_EQUAL: { return OpKind::REM_EQUAL; }
+        case AssignOp::OP_SHL_EQUAL: { return OpKind::SHL_EQUAL; }
+        case AssignOp::OP_SHR_EQUAL: { return OpKind::SHR_EQUAL; }
+        case AssignOp::OP_AND_EQUAL: { return OpKind::AND_EQUAL; }
+        case AssignOp::OP_OR_EQUAL: { return OpKind::OR_EQUAL; }
+        case AssignOp::OP_XOR_EQUAL: { return OpKind::XOR_EQUAL; }
+        default: { panic(Error("AssignExpr fall-through")); }
+    }
+}
+
+/**
+ * An assignment `lhs = rhs` or a compound assignment `lhs += rhs`. The right hand side is checked first. The value of the expression is a temporary of the
+ * type that the operator gives. The variable that is assigned is initialized, also after an error (legacy goes on after a hard error), and a `dyn`
+ * variable takes the type of the value
+ */
+// legacy: TC:3833-3964 (visitAssignExpr), OR:903-979 (compound assignments)
+public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
+    IExprChecker* exprs = this.ctx.exprs;
+    TypeStore& store = *this.ctx.types;
+    const astn::AssignExprNode& node = this.ctx.ast.getAssignExpr(id);
+    const TypedExpr rhs = exprs.checkExpr(node.rhs);
+    if this.isUnresolved(rhs) {
+        return rhs;
+    }
+    const TypedExpr lhs = exprs.checkExpr(node.lhs);
+    if this.isUnresolved(lhs) {
+        return lhs;
+    }
+    if this.hasStructOperand(lhs) || this.hasStructOperand(rhs) {
+        return this.unresolved();
+    }
+    const OpKind op = this.getAssignOpKind(node.op);
+    QualType rhsType;
+    SirId valueNode = noSirId();
+    if op == OpKind::ASSIGN {
+        rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, rhs, false, false, "");
+        AssignNode assign;
+        assign.lhs = lhs.node;
+        assign.rhs = rhs.node;
+        assign.kind = AssignKind::STORE;
+        valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
+    } else {
+        this.ops.ensureNoConstAssign(id, lhs.valueType, false, false);
+        OpRuleId rule;
+        rhsType = this.ops.checkBinary(id, op, lhs.valueType, rhs.valueType, "", true, rule);
+        if op == OpKind::DIV_EQUAL || op == OpKind::REM_EQUAL {
+            checkIntegerDivisionByZero(*this.ctx, lhs.valueType, rhs, node.rhs);
+        }
+        if !isUnresolvedType(store, rhsType) {
+            // The compound operator reads the place and the assignment writes it: both use the node of the place
+            TypedExpr operation = makeTemporaryExpr(this.makeStep(op, lhs, rhs, rule, rhsType, id, true), rhsType);
+            AssignNode assign;
+            assign.lhs = lhs.node;
+            assign.rhs = operation.node;
+            assign.kind = AssignKind::STORE;
+            valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
+        }
+    }
+    if lhs.local != noLocalId() {
+        LocalInfo& local = this.ctx.getLocal(lhs.local);
+        if is(store, lhs.valueType, TypeKind::DYN) || is(store, local.valueType, TypeKind::DYN) {
+            local.valueType = rhsType;
+        }
+        local.lifecycle.update(LifecycleState::INITIALIZED);
+    }
+    if isUnresolvedType(store, rhsType) {
+        return this.unresolved();
+    }
+    return makeTemporaryExpr(valueNode, rhsType);
+}

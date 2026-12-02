@@ -8,10 +8,14 @@ import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
+import "@/sema/check/body-checker";
+import "@/sema/consteval/const-pool";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/ops/ops-rules";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
+import "@/sema/sir/sir-body-table";
 import "@/source/source-manager";
 
 /**
@@ -27,6 +31,9 @@ public type PipelineHooks struct : IFrontEndHooks {
     const ResolvedOptions* options
     const SourceManager* sourceManager
     IFileSystem* fs
+    OpRuleTable ops // The rules of the operators, built once for the compilation
+    public SirBodyTable bodies // The checked bodies of the functions
+    public ConstPool consts // The constants that the bodies refer to, so it lives as long as they do
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -79,5 +86,13 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
     functionOptions.generateTestMain = this.options.generateTestMain;
     preparer.setFunctionOptions(functionOptions);
     preparer.prepare(syntax.entry);
-    return !preparer.isFatal();
+    if preparer.isFatal() {
+        return false;
+    }
+    // The bodies of the functions of a user module. A std module is trusted and its bodies hold what the checker does not know yet (calls, structs)
+    if !this.loader.graph.get(module).isStd {
+        BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, &this.ops, &this.bodies, &this.consts);
+        bodyChecker.checkModule(syntax.entry);
+    }
+    return true;
 }
