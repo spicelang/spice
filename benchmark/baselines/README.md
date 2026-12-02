@@ -28,7 +28,7 @@ python benchmark/run-benchmarks.py run --compiler legacy=build/spice --suite ful
 
 - Commit: `41ee4a7` (`main` after WP 0.5), stage0 0.30.2.
 - Machine: 4 vCPUs of an Intel Xeon @ 2.10 GHz, Linux 6.18, ASLR off (`setarch`), LLVM 23 from the Ubuntu packages.
-- The nightly `Benchmark` workflow uses the pinned LLVM 23.1.6 source build. **Instruction counts, sizes and peak memory
+- The nightly `Benchmark` workflow uses the pinned LLVM 23.1.7 source build. **Instruction counts, sizes and peak memory
   usage differ slightly between the two LLVM builds. Wall times and stage times differ by machine.** Compare candidates
   only against a baseline of the same machine and LLVM build (re-record it with the command above), or against the
   nightly Bencher history.
