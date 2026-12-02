@@ -54,7 +54,7 @@ type CallKind enum {
  * The checker of the call of a function or procedure by its name (plan section 5.10). It evaluates the arguments, finds the function with the overload
  * resolution of `sema/overload`, and checks the visibility and the use of the returned value. The result is a SIR `Call`.
  *
- * Calls of later work packages mark the body as incomplete instead of being checked: `asm` (5b.4) and the builtins that need structs (see `BuiltinChecker`), the
+ * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the
  * calls through a receiver, a method or a struct (5c), the generic calls (5d) and the calls through a function pointer (5f).
  */
 // legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall), 5386-5466 (visitOrdinaryFctCall)

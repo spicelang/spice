@@ -1,0 +1,285 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/asm-checker";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+
+// Tests of the check of inline assembly. The first three are the unit tests of `typechecker/inline-asm.spice`, the others have the diagnostics of the cases of
+// test/test-files/typechecker/builtins (error-asm-*) and TC:6493-6591.
+
+// ─── the parser of the constraints and the template (the unit tests of legacy) ─
+
+#[test]
+f<bool> testParseAsmConstraints() {
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    assert parseAsmConstraints(String(""), constraints, errorMessage);
+    assert constraints.isEmpty();
+
+    assert parseAsmConstraints(String("=r,0,r,~{memory},~{cc}"), constraints, errorMessage);
+    assert constraints.getSize() == 5ul;
+    const AsmConstraint& output = constraints.get(0ul);
+    assert output.isDirectOutput();
+    assert output.hasTiedInput;
+    const AsmConstraint& tiedInput = constraints.get(1ul);
+    assert tiedInput.tiedOutputIdx == 0l;
+    assert tiedInput.hasArg();
+    const AsmConstraint& clobber = constraints.get(3ul);
+    assert clobber.kind == AsmConstraintKind::CLOBBER;
+    assert !clobber.hasArg();
+
+    Vector<AsmConstraint> indirect;
+    assert parseAsmConstraints(String("=*m,=&{rax},*m,@3Upa,^Rg"), indirect, errorMessage);
+    const AsmConstraint& indirectOutput = indirect.get(0ul);
+    assert indirectOutput.isIndirect;
+    assert indirectOutput.hasArg();
+    const AsmConstraint& registerOutput = indirect.get(1ul);
+    assert registerOutput.isDirectOutput();
+    const AsmConstraint& indirectInput = indirect.get(2ul);
+    assert indirectInput.isIndirect;
+    return true;
+}
+
+#[test]
+f<bool> testParseAsmConstraintsErrors() {
+    const string[14] invalid = ["r,,r", "r,", "~memory", "!i", "=", "=&&r", "&r", "#r", "=r,1", "r,0", "=*m,0", "=r,0,0", "r,=r", "~{memory},r"];
+    for unsigned long i = 0ul; i < len(invalid); i++ {
+        Vector<AsmConstraint> constraints;
+        String errorMessage;
+        assert !parseAsmConstraints(String(invalid[i]), constraints, errorMessage);
+        assert !errorMessage.isEmpty();
+    }
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    assert !parseAsmConstraints(String("=r,=r"), constraints, errorMessage);
+    assert errorMessage == "Only one direct output is supported. Use indirect outputs ('=*m') for further results";
+    return true;
+}
+
+#[test]
+f<bool> testVerifyAsmTemplate() {
+    String errorMessage;
+    assert verifyAsmTemplate(String("addl $2, $0"), 3ul, errorMessage);
+    assert verifyAsmTemplate(String("movq $$42, ${0:q} # ${:comment} ${:uid}"), 1ul, errorMessage);
+    assert verifyAsmTemplate(String("$(movl$|mov$) $0"), 1ul, errorMessage);
+    assert verifyAsmTemplate(String("nop"), 0ul, errorMessage);
+
+    const string[8] invalid = ["movq $42, $0", "mov $1", "mov $", "${0", "${0:}", "${:foo}", "$($(", "$(mov"];
+    for unsigned long i = 0ul; i < len(invalid); i++ {
+        String message;
+        assert !verifyAsmTemplate(String(invalid[i]), 1ul, message);
+        assert !message.isEmpty();
+    }
+    return true;
+}
+
+// A `${:` that is not closed, and an operand modifier behind the operand number
+#[test]
+f<bool> testVerifyAsmTemplateKeepsTheLegacyMessages() {
+    String message;
+    assert !verifyAsmTemplate(String("${:uid"), 0ul, message);
+    assert message == "Unterminated '${:' expression";
+    assert !verifyAsmTemplate(String("${:foo}"), 0ul, message);
+    assert message == "Unknown special string '${:foo}'. Valid ones are '${:uid}', '${:comment}' and '${:private}'";
+    assert !verifyAsmTemplate(String("movq $42, %rax"), 0ul, message);
+    assert message == "Operand $42 does not exist, the asm has 0 operand(s). Use '$$' for a literal '$'";
+    assert !verifyAsmTemplate(String("$x"), 1ul, message);
+    assert message == "'$' must be followed by an operand number. Use '$$' for a literal '$'";
+    assert !verifyAsmTemplate(String("${0:"), 1ul, message);
+    assert message == "Missing operand modifier after ':'";
+    return true;
+}
+
+// ─── the check of the call ───────────────────────────────────────────────────
+
+// Whether a body has an `InlineAsm` node, and how many operands it has
+f<bool> hasInlineAsm(const BuiltinRun& run, unsigned int body, unsigned int operands) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::INLINE_ASM && sir.getInlineAsm(id).operands.count == operands {
+            return true;
+        }
+    }
+    return false;
+}
+
+#[test]
+f<bool> testAsmWithOperandsIsAnInlineAsmNode() {
+    BuiltinRunOptions options;
+    BuiltinRun add = BuiltinRun("f<int> test(int a, int b) {\n    unsafe {\n        return asm<int>(\"addl $2, $0\", \"=r,0,r\", a, b);\n    }\n}\n", options);
+    assert add.isClean() && add.isComplete(0u) && hasInlineAsm(add, 0u, 2u);
+    // The strings are the ones of the arguments
+    assert add.hasString("addl $2, $0") && add.hasString("=r,0,r");
+    BuiltinRun fence = BuiltinRun("p test() {\n    unsafe {\n        asm(\"mfence\", \"~{memory}\");\n    }\n}\n", options);
+    assert fence.isClean() && fence.isComplete(0u) && hasInlineAsm(fence, 0u, 0u);
+    // An indirect output takes a pointer, an input a value
+    BuiltinRun indirect = BuiltinRun("p test(int* target, long value) {\n    unsafe {\n        asm(\"movq $1, $0\", \"=*m,r\", target, value);\n    }\n}\n", options);
+    assert indirect.isClean() && indirect.isComplete(0u) && hasInlineAsm(indirect, 0u, 2u);
+    // The operands can be enums, pointers, bools and chars
+    BuiltinRun kinds = BuiltinRun("p test(char c, bool b, byte* ptr) {\n    unsafe {\n        asm(\"nop\", \"r,r,r\", c, b, ptr);\n    }\n}\n", options);
+    assert kinds.isClean() && kinds.isComplete(0u) && hasInlineAsm(kinds, 0u, 3u);
+    return true;
+}
+
+// legacy case builtins/error-asm-safe-context
+#[test]
+f<bool> testAsmNeedsAnUnsafeBlock() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    asm(\"nop\", \"\");\n}\n", options);
+    assert run.reported("Inline assembly is an unsafe operation. Use unsafe blocks if you know what you are doing.");
+    return true;
+}
+
+// legacy case builtins/error-asm-compile-time
+#[test]
+f<bool> testAsmStringsHaveToBeKnownAtCompileTime() {
+    BuiltinRunOptions options;
+    const string known = "Asm template must be known at compile time, like a string literal or a const global variable";
+    const string knownConstraints = "Asm constraints must be known at compile time, like a string literal or a const global variable";
+    BuiltinRun templateRun = BuiltinRun("p test() {\n    string text = \"nop\";\n    unsafe {\n        asm(text, \"\");\n    }\n}\n", options);
+    assert templateRun.reported(known);
+    BuiltinRun constraints = BuiltinRun("p test() {\n    string text = \"\";\n    unsafe {\n        asm(\"nop\", text);\n    }\n}\n", options);
+    assert constraints.reported(knownConstraints);
+    BuiltinRun noString = BuiltinRun("p test() {\n    unsafe {\n        asm(1, \"\");\n    }\n}\n", options);
+    assert noString.reported("Asm template must be a string");
+    // A mutable global, and a const that is local
+    BuiltinRun mutableGlobal = BuiltinRun("string TEXT = \"\";\n\np test() {\n    unsafe {\n        asm(\"nop\", TEXT);\n    }\n}\n", options);
+    assert mutableGlobal.reported(knownConstraints);
+    BuiltinRun localConst = BuiltinRun("p test() {\n    const string text = \"\";\n    unsafe {\n        asm(\"nop\", text);\n    }\n}\n", options);
+    assert localConst.reported(knownConstraints);
+    return true;
+}
+
+// A const global holds a string that legacy reads. The checker does not evaluate globals yet, so the call is left to a later package, and a template that is
+// reported before it is still reported
+#[test]
+f<bool> testAsmWithConstGlobalStringsLeavesTheBodyIncomplete() {
+    BuiltinRunOptions options;
+    BuiltinRun both = BuiltinRun("const string TEMPLATE = \"nop\";\nconst string CONSTRAINTS = \"\";\n\np test() {\n    unsafe {\n        asm(TEMPLATE, CONSTRAINTS);\n    }\n}\n", options);
+    assert both.isClean() && !both.isComplete(0u);
+    BuiltinRun parenthesized = BuiltinRun("const string TEMPLATE = \"nop\";\n\np test() {\n    unsafe {\n        asm((TEMPLATE), \"\");\n    }\n}\n", options);
+    assert parenthesized.isClean() && !parenthesized.isComplete(0u);
+    // The constraints of a deferred template are still checked
+    BuiltinRun constraints = BuiltinRun("const string TEMPLATE = \"nop\";\n\np test() {\n    string text = \"\";\n    unsafe {\n        asm(TEMPLATE, text);\n    }\n}\n", options);
+    assert constraints.reported("Asm constraints must be known at compile time, like a string literal or a const global variable");
+    return true;
+}
+
+// legacy case builtins/error-asm-constraints
+#[test]
+f<bool> testAsmReportsInvalidConstraintsAtTheConstraintString() {
+    BuiltinRunOptions options;
+    BuiltinRun empty = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"r,,r\");\n    }\n}\n", options);
+    assert empty.reported("Empty constraint");
+    BuiltinRun comma = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"r,\");\n    }\n}\n", options);
+    assert comma.reported("The constraint string must not end with a comma");
+    BuiltinRun clobber = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"~memory\");\n    }\n}\n", options);
+    assert clobber.reported("Clobber constraint '~memory' must name the clobbered register or memory in braces, like '~{memory}'");
+    BuiltinRun label = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"!i\");\n    }\n}\n", options);
+    assert label.reported("Label constraint '!i' is not supported");
+    BuiltinRun early = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"&r\", a);\n    }\n}\n", options);
+    assert early.reported("Constraint '&r' uses the early clobber modifier '&', which is only allowed once on outputs");
+    BuiltinRun unterminated = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"={rax\");\n    }\n}\n", options);
+    assert unterminated.reported("Constraint '={rax' contains an unterminated register name");
+    BuiltinRun tied = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"=r,1\", a);\n    }\n}\n", options);
+    assert tied.reported("Constraint '1' ties the input to operand 1, which is no output");
+    BuiltinRun order = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"r,=r\", a);\n    }\n}\n", options);
+    assert order.reported("Output constraints must come before input and clobber constraints");
+    BuiltinRun late = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"~{memory},r\", a);\n    }\n}\n", options);
+    assert late.reported("Input constraints must come before clobber constraints");
+    BuiltinRun twice = BuiltinRun("p test() {\n    unsafe {\n        const int x = asm<int>(\"nop\", \"=r,=r\");\n    }\n}\n", options);
+    assert twice.reported("Only one direct output is supported. Use indirect outputs ('=*m') for further results");
+    return true;
+}
+
+// legacy case builtins/error-asm-template
+#[test]
+f<bool> testAsmReportsInvalidTemplatesAtTheTemplateString() {
+    BuiltinRunOptions options;
+    BuiltinRun escape = BuiltinRun("p test() {\n    unsafe {\n        asm(\"movq $42, %rax\", \"\");\n    }\n}\n", options);
+    assert escape.reported("Operand $42 does not exist, the asm has 0 operand(s). Use '$$' for a literal '$'");
+    BuiltinRun operand = BuiltinRun("p test() {\n    unsafe {\n        const int x = asm<int>(\"movl $1, $0\", \"=r\");\n    }\n}\n", options);
+    assert operand.reported("Operand $1 does not exist, the asm has 1 operand(s). Use '$$' for a literal '$'");
+    BuiltinRun braces = BuiltinRun("p test() {\n    unsafe {\n        const int y = asm<int>(\"movl $$1, ${0\", \"=r\");\n    }\n}\n", options);
+    assert braces.reported("Unterminated '${' expression");
+    BuiltinRun special = BuiltinRun("p test() {\n    unsafe {\n        asm(\"${:foo}\", \"\");\n    }\n}\n", options);
+    assert special.reported("Unknown special string '${:foo}'. Valid ones are '${:uid}', '${:comment}' and '${:private}'");
+    BuiltinRun variant = BuiltinRun("p test() {\n    unsafe {\n        asm(\"$(movl\", \"\");\n    }\n}\n", options);
+    assert variant.reported("Unterminated variant '$('");
+    return true;
+}
+
+// legacy case builtins/error-asm-signature
+#[test]
+f<bool> testAsmChecksTheResultTypeAgainstTheDirectOutput() {
+    BuiltinRunOptions options;
+    BuiltinRun missing = BuiltinRun("p test() {\n    unsafe {\n        asm(\"movl $$1, $0\", \"=r\");\n    }\n}\n", options);
+    assert missing.reported("The constraints contain a direct output, so the result type has to be given as template type, like asm<int>(...)");
+    BuiltinRun surplus = BuiltinRun("p test() {\n    unsafe {\n        const int x = asm<int>(\"nop\", \"\");\n    }\n}\n", options);
+    assert surplus.reported("A result type is given, but the constraints contain no direct output like '=r'");
+    BuiltinRun invalid = BuiltinRun("type Pair struct {\n    int first\n    int second\n}\n\np test() {\n    unsafe {\n        const Pair x = asm<Pair>(\"nop\", \"=r\");\n    }\n}\n", options);
+    assert invalid.reported("The result type of inline assembly must be a primitive, pointer or enum type, but got 'Pair'");
+    return true;
+}
+
+// legacy case builtins/error-asm-operands
+#[test]
+f<bool> testAsmChecksTheOperandsAgainstTheirConstraints() {
+    BuiltinRunOptions options;
+    BuiltinRun few = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"r,r\", a);\n    }\n}\n", options);
+    assert few.reported("The constraints require 2 operand(s), but got 1");
+    BuiltinRun many = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"r\", a, a);\n    }\n}\n", options);
+    assert many.reported("The constraints require 1 operand(s), but got 2");
+    BuiltinRun indirect = BuiltinRun("p test(int a) {\n    unsafe {\n        asm(\"nop\", \"=*m\", a);\n    }\n}\n", options);
+    assert indirect.reported("Indirect operands ('*') expect a pointer to the memory, but got 'int'");
+    BuiltinRun immutable = BuiltinRun("p test() {\n    const int c = 3;\n    unsafe {\n        asm(\"nop\", \"=*m\", &c);\n    }\n}\n", options);
+    assert immutable.reported("Trying to assign value to an immutable variable of type int");
+    BuiltinRun operand = BuiltinRun("p test(int[2] numbers) {\n    unsafe {\n        asm(\"nop\", \"r\", numbers);\n    }\n}\n", options);
+    assert operand.reported("Operands of inline assembly must be of a primitive, pointer or enum type, but got 'int[]'");
+    BuiltinRun tied = BuiltinRun("p test(long b) {\n    unsafe {\n        const int x = asm<int>(\"nop\", \"=r,0\", b);\n    }\n}\n", options);
+    assert tied.reported("The input tied to the output has to be of the result type 'int', but got 'long'");
+    return true;
+}
+
+// A const output is read through a pointer to const, but an input through a pointer to const is fine
+#[test]
+f<bool> testAsmAcceptsAPointerToConstForInputs() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test(const int* source) {\n    unsafe {\n        asm(\"nop\", \"*m\", source);\n    }\n}\n", options);
+    assert run.isClean() && run.isComplete(0u) && hasInlineAsm(run, 0u, 1u);
+    return true;
+}
+
+// legacy case builtins/error-asm-tpde: the check comes last, so the other errors win
+#[test]
+f<bool> testAsmIsRejectedByTheTpdeBackend() {
+    BuiltinRunOptions options;
+    options.tpde = true;
+    BuiltinRun run = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"\");\n    }\n}\n", options);
+    assert run.reported("The TPDE backend does not support inline assembly");
+    BuiltinRun both = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"=r\");\n    }\n}\n", options);
+    assert both.reported("The constraints contain a direct output, so the result type has to be given as template type, like asm<int>(...)");
+    return true;
+}
+
+// The counts of the builtin table: two arguments at least, one template type at most
+#[test]
+f<bool> testAsmCountsComeFirst() {
+    BuiltinRunOptions options;
+    BuiltinRun few = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\");\n    }\n}\n", options);
+    assert few.reported("This builtin expects between 2 and 4294967295 argument(s), but got 1");
+    BuiltinRun types = BuiltinRun("p test() {\n    unsafe {\n        asm<int, int>(\"nop\", \"\");\n    }\n}\n", options);
+    assert types.reported("This builtin expects between 0 and 1 template type(s), but got 2");
+    return true;
+}
