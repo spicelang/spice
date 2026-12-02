@@ -1,0 +1,567 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+import "std/text/print";
+import "std/type/type-conversion";
+import "std/type/types";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/check/body-checker";
+import "@/sema/check/builtin-checker";
+import "@/sema/check/builtin-data";
+import "@/sema/check/builtin-env";
+import "@/sema/check/call-services";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/ops/ops-rules";
+import "@/sema/overload/candidate-index";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the checker of the builtin functions. The expectations are the diagnostics of legacy (TC:5986-7013) and the cases of
+// test/test-files/typechecker/builtins and typechecker/freestanding.
+
+type BuiltinSink struct : IDiagnosticSink {
+    Vector<String> messages
+    Vector<bool> warnings
+}
+
+public p BuiltinSink.report(FileId file, const Diagnostic& diagnostic) {
+    this.messages.pushBack(diagnostic.message);
+    this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
+}
+
+type BuiltinLocations struct : IDeclLocations {}
+
+f<String> BuiltinLocations.getLocation(DeclId decl) {
+    return "L" + toString(decl.index + 1u) + "C1";
+}
+
+// A x86-64 like layout, so that the sizes are known
+type X86Layout struct : ITargetLayout {}
+
+f<ScalarLayout> X86Layout.getScalarLayout(TypeKind kind) {
+    switch kind {
+        case TypeKind::DOUBLE, TypeKind::LONG, TypeKind::PTR: { return ScalarLayout(8ul, 8ul); }
+        case TypeKind::INT: { return ScalarLayout(4ul, 4ul); }
+        case TypeKind::SHORT: { return ScalarLayout(2ul, 2ul); }
+        default: { return ScalarLayout(1ul, 1ul); }
+    }
+}
+
+/**
+ * The options of a run, that the builtins depend on
+ */
+type BuiltinRunOptions struct {
+    bool freestanding = false
+    bool targetHasOs = true
+    bool tpde = false
+    bool withLayout = true
+    Map<String, String> buildVars
+}
+
+/**
+ * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
+ */
+type BuiltinRun struct {
+    SourceManager sourceManager
+    BuiltinSink sink
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FakeFileSystem fs
+    OpRuleTable ops
+    SirBodyTable bodies
+    ConstPool consts
+    CallServices services
+    BuiltinLocations locations
+    X86Layout layout
+    BuiltinRunOptions options
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+}
+
+p BuiltinRun.ctor(const string text, const BuiltinRunOptions& options) {
+    this.options = options;
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.sink);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.sink, true);
+    if !isNodeId(this.root) {
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("Parse error: %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    IDiagnosticSink* sinkPtr = &this.sink;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, sinkPtr, input);
+    const bool collected = collector.collect();
+    assert collected;
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file);
+    const bool prepared = preparer.prepare(this.root);
+    if !prepared {
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("Prepare error: %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    assert prepared;
+    assert this.sink.messages.isEmpty();
+    this.services.init(&this.sema, this.interner);
+    IDeclLocations* locationsPtr = &this.locations;
+    this.services.refresh(locationsPtr);
+    this.services.options.freestanding = this.options.freestanding;
+    this.services.options.targetHasOs = this.options.targetHasOs;
+    this.services.options.tpdeBackend = this.options.tpde;
+    this.services.options.targetTriple = String("x86_64-unknown-none");
+    this.services.options.buildVars = &this.options.buildVars;
+    if this.options.withLayout {
+        ITargetLayout* layoutPtr = &this.layout;
+        this.services.options.layout = layoutPtr;
+    }
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
+        &this.consts, &this.services);
+    checker.checkModule(this.root);
+}
+
+// Whether the checks reported exactly these messages, in this order
+f<bool> BuiltinRun.reported(const string first, const string second = "") {
+    const unsigned long expected = second[0] == '\0' ? 1ul : 2ul;
+    bool ok = this.sink.messages.getSize() == expected && this.sink.messages.get(0ul) == first;
+    if ok && expected == 2ul {
+        ok = this.sink.messages.get(1ul) == second;
+    }
+    if !ok {
+        printf("Expected '%s' and '%s', got %lu messages:\n", first, second, this.sink.messages.getSize());
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("  %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+f<bool> BuiltinRun.isClean() {
+    if !this.sink.messages.isEmpty() {
+        printf("Expected no messages, got:\n");
+        for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+            printf("  %s\n", this.sink.messages.get(i).getRaw());
+        }
+    }
+    return this.sink.messages.isEmpty();
+}
+
+f<bool> BuiltinRun.isComplete(unsigned int body) {
+    return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
+}
+
+// The values of the constant nodes of a kind in a body, in the order of their nodes
+f<Vector<long>> BuiltinRun.constants(unsigned int body, ConstKind kind) {
+    Vector<long> values;
+    const SirStore& sir = this.bodies.get(Id<SirBodyTag>(body)).store;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) != SirKind::CONST {
+            continue;
+        }
+        const ConstValue value = this.consts.get(sir.getConst(id).value);
+        if value.kind == kind {
+            values.pushBack(value.bits);
+        }
+    }
+    return values;
+}
+
+// Whether a body has a `Builtin` node of a kind
+f<bool> BuiltinRun.hasBuiltin(unsigned int body, BuiltinKind kind) {
+    const SirStore& sir = this.bodies.get(Id<SirBodyTag>(body)).store;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::BUILTIN && sir.getBuiltin(id).kind == kind {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the pool has a string of this text
+f<bool> BuiltinRun.hasString(const string text) {
+    for unsigned long i = 0ul; i < this.consts.getStringCount(); i++ {
+        if this.consts.getString(Id<StringTag>(cast<unsigned int>(i))) == text {
+            return true;
+        }
+    }
+    return false;
+}
+
+f<BuiltinRun*> noBuiltinRun() {
+    return nil<BuiltinRun*>;
+}
+
+// ─── the counts that every builtin shares ─────────────────────────────────────
+
+// legacy cases builtins/error-len, error-move, error-syscall-arg-count, error-typeid
+#[test]
+f<bool> testCountsOfTemplateTypesAndArguments() {
+    BuiltinRunOptions options;
+    BuiltinRun len = BuiltinRun("p test() {\n    len<int>(5);\n}\n", options);
+    assert len.reported("This builtin expects no template type(s), but got 1");
+    BuiltinRun move = BuiltinRun("p test() {\n    int a = 1;\n    int b = 2;\n    move(a, b);\n}\n", options);
+    assert move.reported("This builtin expects 1 argument(s), but got 2");
+    BuiltinRun syscall = BuiltinRun("p test() {\n    syscall(1s, 1, 2, 3, 4, 5, 6, 7);\n}\n", options);
+    assert syscall.reported("This builtin expects between 1 and 7 argument(s), but got 8");
+    // No maximum prints the largest unsigned int, like legacy
+    BuiltinRun printfNone = BuiltinRun("p test() {\n    printf();\n}\n", options);
+    assert printfNone.reported("This builtin expects between 1 and 4294967295 argument(s), but got 0");
+    BuiltinRun noArgs = BuiltinRun("p test() {\n    __source_line(1);\n}\n", options);
+    assert noArgs.reported("This builtin expects no argument(s), but got 1");
+    BuiltinRun templateRange = BuiltinRun("p test() {\n    typeid<double, int>();\n}\n", options);
+    assert templateRange.reported("This builtin expects between 0 and 1 template type(s), but got 2");
+    return true;
+}
+
+// legacy case builtins/error-typeid: the call takes either template types or arguments
+#[test]
+f<bool> testEitherTemplateTypesOrArguments() {
+    BuiltinRunOptions options;
+    BuiltinRun none = BuiltinRun("p test() {\n    typeid();\n}\n", options);
+    assert none.reported("This builtin expects either template types or arguments, but got none");
+    BuiltinRun both = BuiltinRun("p test() {\n    typeid<short>(8s);\n}\n", options);
+    assert both.reported("This builtin expects either template types or arguments, but got both");
+    return true;
+}
+
+// ─── printf ───────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testPrintfChecksThePlaceholders() {
+    BuiltinRunOptions options;
+    BuiltinRun ok = BuiltinRun("p test() {\n    printf(\"%d %s %f %c %p %5.2f %%\\n\", 1, \"x\", 1.0, 'c', \"s\", 2.5);\n    printf(\"100%\");\n}\n", options);
+    assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::PRINTF);
+    // legacy case builtins/error-printf
+    BuiltinRun more = BuiltinRun("p test() {\n    printf(\"%d %d\", 1);\n}\n", options);
+    assert more.reported("The placeholder string contains more placeholders than arguments");
+    BuiltinRun less = BuiltinRun("p test() {\n    printf(\"%d\", 1, 2);\n}\n", options);
+    assert less.reported("The placeholder string contains less placeholders than arguments");
+    // legacy case builtins/error-printf-invalid-placeholder
+    BuiltinRun invalid = BuiltinRun("p test() {\n    printf(\"%q\", 1);\n}\n", options);
+    assert invalid.reported("The placeholder string contains an invalid placeholder");
+    BuiltinRun incomplete = BuiltinRun("p test() {\n    printf(\"%5\", 1);\n}\n", options);
+    assert incomplete.reported("The placeholder string contains an invalid placeholder");
+    return true;
+}
+
+#[test]
+f<bool> testPrintfReportsTheTypeOfTheArgument() {
+    BuiltinRunOptions options;
+    BuiltinRun chr = BuiltinRun("p test() {\n    printf(\"%c\", 1);\n}\n", options);
+    assert chr.reported("The placeholder string expects char, but got int");
+    BuiltinRun integer = BuiltinRun("p test() {\n    printf(\"%d\", 1.5);\n}\n", options);
+    assert integer.reported("The placeholder string expects int, short, long, byte or bool, but got double");
+    BuiltinRun real = BuiltinRun("p test() {\n    printf(\"%f\", 1);\n}\n", options);
+    assert real.reported("The placeholder string expects double, but got int");
+    BuiltinRun text = BuiltinRun("p test() {\n    printf(\"%s\", 1);\n}\n", options);
+    assert text.reported("The placeholder string expects string, String, char* or char[], but got int");
+    BuiltinRun pointer = BuiltinRun("p test() {\n    printf(\"%p\", 1);\n}\n", options);
+    assert pointer.reported("The placeholder string expects pointer, array or string, but got int");
+    return true;
+}
+
+// legacy case freestanding/error-printf
+#[test]
+f<bool> testPrintfNeedsALibcInFreestandingMode() {
+    BuiltinRunOptions options;
+    options.freestanding = true;
+    BuiltinRun run = BuiltinRun("p test() {\n    printf(\"x\");\n}\n", options);
+    assert run.reported("The printf builtin needs a hosted libc");
+    return true;
+}
+
+// ─── len, move, panic ─────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testLenOfAnArrayIsItsSize() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("f<long> test(int[3] arr) {\n    return len(arr);\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> values = run.constants(0u, ConstKind::LONG);
+    assert values.getSize() == 1ul && values.get(0ul) == 3l;
+    return true;
+}
+
+#[test]
+f<bool> testLenOfAStringIsEvaluatedAtRunTime() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("f<long> test() {\n    return len(\"abc\");\n}\n", options);
+    assert run.isClean() && run.isComplete(0u) && run.hasBuiltin(0u, BuiltinKind::LEN);
+    BuiltinRun error = BuiltinRun("f<long> test() {\n    return len(5);\n}\n", options);
+    assert error.reported("The len builtin can only work on arrays or strings");
+    return true;
+}
+
+#[test]
+f<bool> testMoveIsABuiltinOfTheValue() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    int a = 1;\n    move(a);\n}\n", options);
+    assert run.isClean() && run.isComplete(0u) && run.hasBuiltin(0u, BuiltinKind::MOVE);
+    return true;
+}
+
+// legacy case builtins/error-panic
+#[test]
+f<bool> testPanicNeedsAnError() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    panic(123);\n}\n", options);
+    assert run.reported("The panic builtin can only work with errors");
+    return true;
+}
+
+// ─── syscall ──────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testSyscallChecksTheNumber() {
+    BuiltinRunOptions options;
+    BuiltinRun ok = BuiltinRun("f<long> test() {\n    return syscall(1s, 2, \"x\");\n}\n", options);
+    assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::SYSCALL);
+    // legacy case builtins/error-syscall
+    BuiltinRun wrongType = BuiltinRun("p test() {\n    syscall('c');\n}\n", options);
+    assert wrongType.reported("Syscall number must be of type short");
+    BuiltinRun range = BuiltinRun("p test() {\n    syscall(440s);\n}\n", options);
+    assert range.reported("Only syscall numbers between 0 and 439 are supported");
+    BuiltinRun negative = BuiltinRun("p test() {\n    syscall(-1s);\n}\n", options);
+    assert negative.reported("Only syscall numbers between 0 and 439 are supported");
+    return true;
+}
+
+// legacy cases builtins/error-syscall-tpde and freestanding/error-syscall-without-os
+#[test]
+f<bool> testSyscallNeedsAnAssemblerAndAnOs() {
+    BuiltinRunOptions tpdeOptions;
+    tpdeOptions.tpde = true;
+    BuiltinRun tpde = BuiltinRun("p test() {\n    syscall(1s);\n}\n", tpdeOptions);
+    assert tpde.reported("The TPDE backend does not support inline assembly, which the syscall builtin uses");
+    BuiltinRunOptions noOsOptions;
+    noOsOptions.targetHasOs = false;
+    BuiltinRun noOs = BuiltinRun("p test() {\n    syscall(1s);\n}\n", noOsOptions);
+    assert noOs.reported("The syscall builtin needs an OS kernel, but the target x86_64-unknown-none has none");
+    return true;
+}
+
+// ─── the low level builtins ───────────────────────────────────────────────────
+
+#[test]
+f<bool> testStdErrAndFrameAddress() {
+    BuiltinRunOptions options;
+    BuiltinRun ok = BuiltinRun("p test() {\n    byte* a = __stderr();\n    byte* b = __frame_address();\n}\n", options);
+    assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::STDERR) && ok.hasBuiltin(0u, BuiltinKind::FRAME_ADDRESS);
+    // legacy case freestanding/error-stderr
+    BuiltinRunOptions freestanding;
+    freestanding.freestanding = true;
+    BuiltinRun error = BuiltinRun("p test() {\n    __stderr();\n}\n", freestanding);
+    assert error.reported("The stderr builtin needs a hosted libc");
+    return true;
+}
+
+#[test]
+f<bool> testVolatileLoadAndStore() {
+    BuiltinRunOptions options;
+    BuiltinRun ok = BuiltinRun("p test(int* ptr) {\n    int value = __volatile_load(ptr);\n    __volatile_store(ptr, value + 1);\n}\n", options);
+    assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::VOLATILE_LOAD) && ok.hasBuiltin(0u, BuiltinKind::VOLATILE_STORE);
+    // legacy case builtins/error-volatile-load-store
+    BuiltinRun noPointer = BuiltinRun("p test() {\n    __volatile_load(5);\n}\n", options);
+    assert noPointer.reported("__volatile_load expects a pointer to a primitive, enum or pointer type as its first argument, but got 'int'");
+    BuiltinRun mismatch = BuiltinRun("p test(int* ptr) {\n    __volatile_store(ptr, 1.5);\n}\n", options);
+    assert mismatch.reported("Value type 'double' does not match the pointee type 'int'");
+    BuiltinRun constant = BuiltinRun("p test(const int* ptr) {\n    __volatile_store(ptr, 1);\n}\n", options);
+    assert constant.reported("Trying to assign value to an immutable variable of type int");
+    return true;
+}
+
+// ─── the builtins that fold ───────────────────────────────────────────────────
+
+#[test]
+f<bool> testSizeOfAndAlignOfUseTheLayoutOfTheTarget() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test(long value) {\n    long a = sizeof<int>();\n    long b = alignof<double>();\n    long c = sizeof(value);\n    long d = sizeof<int[3]>();\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> values = run.constants(0u, ConstKind::LONG);
+    assert values.getSize() == 4ul && values.get(0ul) == 4l && values.get(1ul) == 8l && values.get(2ul) == 8l && values.get(3ul) == 12l;
+    // Without the layout of the target, the calls are left to the code generation
+    BuiltinRunOptions noLayout;
+    noLayout.withLayout = false;
+    BuiltinRun later = BuiltinRun("p test() {\n    long a = sizeof<int>();\n}\n", noLayout);
+    assert later.isClean() && !later.isComplete(0u);
+    return true;
+}
+
+// legacy cases builtins/error-sizeof and error-alignof
+#[test]
+f<bool> testSizeOfNeedsAType() {
+    BuiltinRunOptions options;
+    BuiltinRun none = BuiltinRun("p test() {\n    sizeof();\n}\n", options);
+    assert none.reported("This builtin expects either template types or arguments, but got none");
+    BuiltinRun dynType = BuiltinRun("p test() {\n    sizeof<dyn>();\n}\n", options);
+    assert dynType.reported("Cannot use sizeof on a dyn or unresolved type");
+    BuiltinRun alignDyn = BuiltinRun("p test() {\n    alignof<dyn>();\n}\n", options);
+    assert alignDyn.reported("Cannot use alignof on a dyn or unresolved type");
+    return true;
+}
+
+#[test]
+f<bool> testTypeIdAndTypeName() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    long a = typeid<int>();\n    long b = typeid<int>();\n    long c = typeid<long>();\n    string d = typename<int*>();\n    string e = typename<double>();\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> hashes = run.constants(0u, ConstKind::LONG);
+    assert hashes.getSize() == 3ul && hashes.get(0ul) == hashes.get(1ul) && hashes.get(0ul) != hashes.get(2ul);
+    assert run.hasString("int*") && run.hasString("double");
+    // Every call adds a string, also for a name that exists
+    BuiltinRun twice = BuiltinRun("p test() {\n    string a = typename<int>();\n    string b = typename<int>();\n}\n", options);
+    assert twice.consts.getStringCount() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testIsSameAndIsHeap() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    bool a = __is_same<int, int>();\n    bool b = __is_same<int, long>();\n    bool c = __is_same<int, int, int>();\n    bool d = __is_heap<heap int*>();\n    bool e = __is_heap<int*>();\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> values = run.constants(0u, ConstKind::BOOL);
+    assert values.getSize() == 5ul && values.get(0ul) == 1l && values.get(1ul) == 0l && values.get(2ul) == 1l && values.get(3ul) == 1l && values.get(4ul) == 0l;
+    BuiltinRun count = BuiltinRun("p test() {\n    __is_same<int>();\n}\n", options);
+    assert count.reported("This builtin expects between 2 and 4294967295 template type(s), but got 1");
+    return true;
+}
+
+#[test]
+f<bool> testSourceLocation() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    long line = __source_line();\n    long col = __source_column();\n    string file = __source_file();\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> values = run.constants(0u, ConstKind::LONG);
+    assert values.getSize() == 2ul && values.get(0ul) == 2l && values.get(1ul) == 16l;
+    assert run.hasString("./source.spice");
+    return true;
+}
+
+// legacy cases builtins/success-build-vars and error-get-build-var
+#[test]
+f<bool> testGetBuildVar() {
+    BuiltinRunOptions options;
+    options.buildVars.upsert(String("name"), String("value"));
+    options.buildVars.upsert(String("count"), String(" 42abc"));
+    options.buildVars.upsert(String("flag"), String("true"));
+    options.buildVars.upsert(String("bad"), String("abc"));
+    BuiltinRun run = BuiltinRun("p test() {\n    string a = __get_build_var<string>(\"name\");\n    int b = __get_build_var<int>(\"count\");\n    bool c = __get_build_var<bool>(\"flag\");\n    int d = __get_build_var<int>(\"missing\", 7);\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> ints = run.constants(0u, ConstKind::INT);
+    // The default 7 is a constant of its own, and so is the value of the build variable
+    bool hasValue = false;
+    bool hasDefault = false;
+    for unsigned long i = 0ul; i < ints.getSize(); i++ {
+        hasValue = hasValue || ints.get(i) == 42l;
+        hasDefault = hasDefault || ints.get(i) == 7l;
+    }
+    assert hasValue && hasDefault;
+    assert run.hasString("value");
+    BuiltinRun missing = BuiltinRun("p test() {\n    __get_build_var<int>(\"missing\");\n}\n", options);
+    assert missing.reported("Build var with this name was not provided");
+    BuiltinRun bad = BuiltinRun("p test() {\n    __get_build_var<int>(\"bad\");\n}\n", options);
+    assert bad.reported("Error while parsing the provided value to the requested type");
+    BuiltinRun wrongType = BuiltinRun("p test() {\n    __get_build_var<long>(\"name\");\n}\n", options);
+    assert wrongType.reported("Build var type must be string, int or bool");
+    BuiltinRun name = BuiltinRun("p test(string var) {\n    __get_build_var<int>(var);\n}\n", options);
+    assert name.reported("Var name must be known at compile time");
+    BuiltinRun defaultType = BuiltinRun("p test() {\n    __get_build_var<int>(\"x\", \"s\");\n}\n", options);
+    assert defaultType.reported("Default value type must be the same as the requested type");
+    return true;
+}
+
+// ─── what is left to later packages ───────────────────────────────────────────
+
+#[test]
+f<bool> testBuiltinsOfLaterPackagesLeaveTheBodyIncomplete() {
+    BuiltinRunOptions options;
+    BuiltinRun trace = BuiltinRun("p test() {\n    __err_trace_buffer();\n}\n", options);
+    assert trace.isClean() && !trace.isComplete(0u);
+    BuiltinRun offset = BuiltinRun("p test() {\n    __offsetof(1, 2);\n}\n", options);
+    assert offset.isClean() && !offset.isComplete(0u);
+    // The counts are checked before the builtin is left to its package
+    BuiltinRun count = BuiltinRun("p test() {\n    __offsetof(1);\n}\n", options);
+    assert count.reported("This builtin expects 2 argument(s), but got 1");
+    return true;
+}
+
+// The names and the hashes of a struct, and a struct as argument of a builtin, are left to 5c
+#[test]
+f<bool> testBuiltinsOfStructsLeaveTheBodyIncomplete() {
+    BuiltinRunOptions options;
+    BuiltinRun name = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typename<S>();\n}\n", options);
+    assert name.isClean() && !name.isComplete(0u);
+    BuiltinRun id = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typeid<S>();\n}\n", options);
+    assert id.isClean() && !id.isComplete(0u);
+    BuiltinRun size = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S>();\n}\n", options);
+    assert size.isClean() && !size.isComplete(0u);
+    BuiltinRun array = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S[2]>();\n}\n", options);
+    assert array.isClean() && !array.isComplete(0u);
+    BuiltinRun argument = BuiltinRun("type S struct {\n    int a\n}\n\np test(S value) {\n    sizeof(value);\n}\n", options);
+    assert argument.isClean() && !argument.isComplete(0u);
+    return true;
+}
+
+// The hash of a pointer or an array does not depend on the order in which the types were made
+#[test]
+f<bool> testTypeIdOfPointersAndArraysIsStructural() {
+    BuiltinRunOptions options;
+    BuiltinRun first = BuiltinRun("p test() {\n    long a = typeid<int*>();\n    long b = typeid<int[3]>();\n    long c = typeid<int&>();\n}\n", options);
+    BuiltinRun second = BuiltinRun("p test(double* unused) {\n    long a = typeid<int[3]>();\n    long b = typeid<int&>();\n    long c = typeid<int*>();\n}\n", options);
+    assert first.isClean() && second.isClean();
+    const Vector<long> firstHashes = first.constants(0u, ConstKind::LONG);
+    const Vector<long> secondHashes = second.constants(0u, ConstKind::LONG);
+    assert firstHashes.getSize() == 3ul && secondHashes.getSize() == 3ul;
+    assert firstHashes.get(0ul) == secondHashes.get(2ul) && firstHashes.get(1ul) == secondHashes.get(0ul) && firstHashes.get(2ul) == secondHashes.get(1ul);
+    assert firstHashes.get(0ul) != firstHashes.get(1ul) && firstHashes.get(1ul) != firstHashes.get(2ul) && firstHashes.get(0ul) != firstHashes.get(2ul);
+    return true;
+}
+
+#[test]
+f<bool> testPrintfAcceptsPointersAndArraysForStringPlaceholders() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test(char* text, char[4] chars, int[2] numbers) {\n    printf(\"%s %s %p %p\", text, chars, numbers, text);\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}

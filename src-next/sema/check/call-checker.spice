@@ -8,6 +8,8 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/modules/graph/module-graph";
 import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-checker";
+import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-util";
 import "@/sema/check/expr-util";
@@ -34,6 +36,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
+import "@/source/source-manager";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-expr" as astn;
@@ -51,8 +54,8 @@ type CallKind enum {
  * The checker of the call of a function or procedure by its name (plan section 5.10). It evaluates the arguments, finds the function with the overload
  * resolution of `sema/overload`, and checks the visibility and the use of the returned value. The result is a SIR `Call`.
  *
- * Calls of later work packages mark the body as incomplete instead of being checked: the builtins (5b.3, 5b.4), the calls through a receiver, a method or a
- * struct (5c), the generic calls (5d) and the calls through a function pointer (5f).
+ * Calls of later work packages mark the body as incomplete instead of being checked: `asm` (5b.4) and the builtins that need structs (see `BuiltinChecker`), the
+ * calls through a receiver, a method or a struct (5c), the generic calls (5d) and the calls through a function pointer (5f).
  */
 // legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall), 5386-5466 (visitOrdinaryFctCall)
 public type CallChecker struct {
@@ -65,10 +68,11 @@ public type CallChecker struct {
     TypePrinter* printer
     Interner* interner
     ModuleId module
+    BuiltinChecker builtinChecker
 }
 
 public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, FunctionMatcher* matcher, const BuiltinTable* builtins,
-    const RuntimeCatalog* runtime, TypePrinter* printer, Interner* interner, ModuleId module) {
+    const RuntimeCatalog* runtime, TypePrinter* printer, Interner* interner, ModuleId module, const SourceManager* sources, const BuiltinOptions* options) {
     this.ctx = ctx;
     this.sema = sema;
     this.resolver = resolver;
@@ -78,6 +82,7 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.printer = printer;
     this.interner = interner;
     this.module = module;
+    this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options));
 }
 
 f<String> CallChecker.text(Symbol symbol) {
@@ -111,12 +116,23 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     if !this.checkArgs(node, args, argNodes) {
         return this.unresolved();
     }
-    if !this.checkTemplateTypes(node) {
+    Vector<QualType> templateTypes;
+    Vector<NodeId> templateTypeNodes;
+    if !this.checkTemplateTypes(node, templateTypes, templateTypeNodes) {
         return this.unresolved();
     }
-    // 5b.3, 5b.4: the builtins. The name is the full one, so `foo::printf` is no builtin
+    // The builtins. The name is the full one, so `foo::printf` is no builtin
     BuiltinKind builtin;
     if this.builtins.find(node.fqFunctionName, builtin) {
+        BuiltinCall builtinCall = BuiltinCall(call, builtin);
+        builtinCall.args = args;
+        builtinCall.argNodes = argNodes;
+        builtinCall.templateTypes = templateTypes;
+        builtinCall.templateTypeNodes = templateTypeNodes;
+        return this.builtinChecker.check(builtinCall);
+    }
+    // 5d: a call with template types is a generic call or the construction of a generic struct
+    if !templateTypes.isEmpty() {
         return this.unsupported();
     }
     const CallKind kind = this.getCallKind(node);
@@ -153,9 +169,9 @@ f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& 
     return true;
 }
 
-// The template types have to be concrete. A call with template types is a generic call or the construction of a generic struct (5d)
+// The template types have to be concrete. They go to the builtin or, for any other call, to the generic call or the construction of a generic struct (5d)
 // legacy: TC:5055-5071
-f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node) {
+f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node, Vector<QualType>& templateTypes, Vector<NodeId>& templateTypeNodes) {
     if !isNodeId(node.templateTypeLst) {
         return true;
     }
@@ -170,9 +186,10 @@ f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node) {
             this.ctx.softError(SemanticErrorType::EXPECTED_NON_GENERIC_TYPE, typeNode, String("You must specify a concrete type here"));
             return false;
         }
+        templateTypes.pushBack(templateType);
+        templateTypeNodes.pushBack(typeNode);
     }
-    this.ctx.markUnsupported();
-    return false;
+    return true;
 }
 
 // Whether a runtime module declares a type or a function of the name

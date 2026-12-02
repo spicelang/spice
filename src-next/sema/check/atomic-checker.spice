@@ -96,7 +96,8 @@ f<String> AtomicChecker.getNumberText(const String& text, bool isNegative) {
 // The text of a char or string literal without its quotes
 f<String> AtomicChecker.getQuotedText(const String& text) {
     assert text.getLength() >= 2l;
-    return text.getSubstring(1ul, cast<long>(text.getLength()) - 1l);
+    // The second argument is the length: the text without both quotes
+    return text.getSubstring(1ul, cast<long>(text.getLength()) - 2l);
 }
 
 f<TypedExpr> AtomicChecker.makeConstantExpr(SirId node, const QualType& valueType, const ConstValue& value, bool containsDouble) {

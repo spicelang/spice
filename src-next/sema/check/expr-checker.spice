@@ -10,6 +10,7 @@ import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/assign-rules";
 import "@/sema/check/atomic-checker";
 import "@/sema/check/binary-checker";
+import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-checker";
 import "@/sema/check/fn-check-context";
@@ -63,9 +64,11 @@ public type ExprChecker struct : IExprChecker {
  * @param matcher The overload resolution of the calls
  * @param builtins The names of the builtin functions
  * @param runtime The names that the runtime modules declare
+ * @param options The options of the compilation that the builtins depend on
  */
 public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
-    ModuleId module, const OpRuleTable* table, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime) {
+    ModuleId module, const OpRuleTable* table, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime,
+    const BuiltinOptions* options) {
     this.ctx = ctx;
     this.resolver = resolver;
     this.ops = OpChecker(ctx, printer, table);
@@ -73,7 +76,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, printer);
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
-    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module);
+    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options);
 }
 
 f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {

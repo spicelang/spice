@@ -202,7 +202,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     IRelationsEnv* envPtr = &env;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
     ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
-        &this.calls.builtins, &this.calls.runtime);
+        &this.calls.builtins, &this.calls.runtime, &this.calls.options);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
     StmtChecker stmts = StmtChecker(&ctx);

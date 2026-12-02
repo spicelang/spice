@@ -1,0 +1,121 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+import "std/type/types";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/builtin-data";
+import "@/sema/check/builtin-env";
+import "@/sema/check/builtin-meta";
+import "@/sema/check/builtin-printf";
+import "@/sema/check/builtin-runtime";
+import "@/sema/check/typed-expr";
+import "@/sema/sir/sir-enums";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The checker of the calls of the builtin functions (plan section 5.10). It does what `visitBuiltinCall` of legacy does: the checks of the counts that all builtins
+ * share, then the checks of the builtin itself. A builtin that folds to a constant is a `Const` node with the value on the result, so that the operators and the
+ * compile-time `if` fold it further, and one that is evaluated at run time is a `Builtin` node.
+ *
+ * Left to later work packages, as an unresolved expression and an incomplete body: `asm` (5b.4), and the builtins that need structs, interfaces or generics:
+ * `__offsetof`, `__implements_interface`, `__is_trivially_*`, `__new`, `__placement_new` and `__err_trace_buffer` (5c to 5e). `sizeof`, `alignof` and `typeid`
+ * of a type that is not a primitive are left as well, and so are `sizeof` and `alignof` as long as the target layout is not injected (phase 6)
+ */
+// legacy: typechecker/type-checker.spice:5997-6055 (visitBuiltinCall)
+public type BuiltinChecker struct {
+    BuiltinEnv env
+}
+
+public p BuiltinChecker.ctor(const BuiltinEnv& env) {
+    this.env = env;
+}
+
+/**
+ * @param min The minimum count
+ * @param max The maximum count, `UINT_MAX_VALUE` for no limit. The text prints the limit as a number, like legacy
+ * @param actual The count of the call
+ * @param suffix What is counted
+ * @return The text of the error
+ */
+// legacy: TC:5986-5995 (buildBuiltinCountErrorMessage)
+public f<String> buildBuiltinCountErrorMessage(unsigned int min, unsigned int max, unsigned long actual, string suffix) {
+    String expected;
+    if min == max {
+        expected = min == 0u ? String("no") : toString(cast<unsigned long>(min));
+    } else {
+        expected = "between " + toString(cast<unsigned long>(min)) + " and " + toString(cast<unsigned long>(max));
+    }
+    return "This builtin expects " + expected + " " + suffix + ", but got " + toString(actual);
+}
+
+/**
+ * The checks of the counts that every builtin has in common. Each failing one is a soft error at the call
+ *
+ * @return Whether the call passed them
+ */
+// legacy: TC:6002-6023
+f<bool> BuiltinChecker.checkCounts(const BuiltinCall& call) {
+    const BuiltinInfo info = getBuiltinInfo(call.kind);
+    const unsigned long numTemplateTypes = call.templateTypes.getSize();
+    if numTemplateTypes < cast<unsigned long>(info.minTemplateTypes) || numTemplateTypes > cast<unsigned long>(info.maxTemplateTypes) {
+        const String message = buildBuiltinCountErrorMessage(info.minTemplateTypes, info.maxTemplateTypes, numTemplateTypes, "template type(s)");
+        this.env.ctx.softError(SemanticErrorType::BUILTIN_TEMPLATE_TYPE_COUNT_MISMATCH, call.node, message);
+        return false;
+    }
+    const unsigned long numArgs = call.args.getSize();
+    if numArgs < cast<unsigned long>(info.minArgs) || numArgs > cast<unsigned long>(info.maxArgs) {
+        const String message = buildBuiltinCountErrorMessage(info.minArgs, info.maxArgs, numArgs, "argument(s)");
+        this.env.ctx.softError(SemanticErrorType::BUILTIN_ARG_COUNT_MISMATCH, call.node, message);
+        return false;
+    }
+    if info.allTemplateTypesOrAllArgs {
+        if numTemplateTypes > 0ul && numArgs > 0ul {
+            this.env.ctx.softError(SemanticErrorType::BUILTIN_SIGNATURE_MISMATCH, call.node,
+                String("This builtin expects either template types or arguments, but got both"));
+            return false;
+        }
+        if numTemplateTypes == 0ul && numArgs == 0ul {
+            this.env.ctx.softError(SemanticErrorType::BUILTIN_SIGNATURE_MISMATCH, call.node,
+                String("This builtin expects either template types or arguments, but got none"));
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param call The call, with its arguments and template types evaluated
+ * @return The checked call. An unresolved expression if an error was reported, or the builtin belongs to a later work package
+ */
+// legacy: TC:5997-6055 (visitBuiltinCall)
+public f<TypedExpr> BuiltinChecker.check(const BuiltinCall& call) {
+    if !this.checkCounts(call) {
+        return this.env.unresolved();
+    }
+    switch call.kind {
+        case BuiltinKind::PRINTF: { return checkPrintf(this.env, call); }
+        case BuiltinKind::SIZEOF: { return checkSizeOf(this.env, call); }
+        case BuiltinKind::ALIGNOF: { return checkAlignOf(this.env, call); }
+        case BuiltinKind::TYPEID: { return checkTypeId(this.env, call); }
+        case BuiltinKind::TYPENAME: { return checkTypeName(this.env, call); }
+        case BuiltinKind::LEN: { return checkLen(this.env, call); }
+        case BuiltinKind::MOVE: { return checkMove(this.env, call); }
+        case BuiltinKind::PANIC: { return checkPanic(this.env, call); }
+        case BuiltinKind::SYSCALL: { return checkSyscall(this.env, call); }
+        case BuiltinKind::IS_SAME: { return checkIsSame(this.env, call); }
+        case BuiltinKind::GET_BUILD_VAR: { return checkGetBuildVar(this.env, call); }
+        case BuiltinKind::IS_HEAP: { return checkIsHeap(this.env, call); }
+        case BuiltinKind::SOURCE_FILE: { return checkSourceFile(this.env, call); }
+        case BuiltinKind::SOURCE_LINE: { return checkSourceLine(this.env, call); }
+        case BuiltinKind::SOURCE_COLUMN: { return checkSourceColumn(this.env, call); }
+        case BuiltinKind::STDERR: { return checkStdErr(this.env, call); }
+        case BuiltinKind::FRAME_ADDRESS: { return checkFrameAddress(this.env, call); }
+        case BuiltinKind::VOLATILE_LOAD: { return checkVolatileLoad(this.env, call); }
+        case BuiltinKind::VOLATILE_STORE: { return checkVolatileStore(this.env, call); }
+        // 5b.4: asm. 5c to 5e: the builtins that need structs, interfaces or generics
+        default: { return this.env.unsupported(); }
+    }
+}

@@ -1,0 +1,195 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/diag/codes";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-data";
+import "@/sema/check/builtin-env";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// The checks of the builtins that are evaluated at run time or take a value: `len`, `move`, `panic`, `syscall`, `__stderr`, `__frame_address` and the volatile
+// accesses. The result of each is a `Builtin` node, except `len` of an array, which folds.
+
+/**
+ * `len` of an array is its size, a constant. `len` of a string is evaluated at run time and needs the string runtime module
+ */
+// legacy: TC:6363-6387 (visitBuiltinLenCall), IRG:5518-5523, 5650-5664
+public f<TypedExpr> checkLen(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType argType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
+    if !isArray(store, argType) && !is(store, argType, TypeKind::STRING) {
+        return env.softError(SemanticErrorType::EXPECTED_ARRAY_TYPE, call.argNodes.get(0ul), String("The len builtin can only work on arrays or strings"));
+    }
+    const QualType resultType = makeSimpleQualType(store, TypeKind::LONG);
+    if isArray(store, argType) {
+        return env.constResult(call, resultType, makeConstLong(cast<long>(store.get(argType.id).arraySize)));
+    }
+    // A string needs the string runtime module. The hooks know whether the module of the call is that one
+    env.resolver.requestRuntimeModule(RuntimeModule::STRING_RT);
+    Vector<unsigned long> argIndexes;
+    argIndexes.pushBack(0ul);
+    return env.runtimeResult(call, resultType, argIndexes);
+}
+
+/**
+ * `move` turns a value into an rvalue of the type `T&&`, so that it binds to the parameters of a move constructor and a move assignment. It moves nothing. It has no
+ * checks of its own
+ */
+// legacy: TC:6394-6401 (visitBuiltinMoveCall), IRG:5666-5672
+public f<TypedExpr> checkMove(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType argType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
+    DerivationError error = DerivationError::NONE;
+    const QualType resultType = toRef(store, argType, true, error);
+    if error != DerivationError::NONE {
+        // `Type.toRef` ends the compilation at once in legacy
+        env.ctx.hardError(SemanticErrorType::DYN_REFERENCES_NOT_ALLOWED, call.node, String(getDerivationErrorMessage(error)));
+        return env.unresolved();
+    }
+    Vector<unsigned long> argIndexes;
+    argIndexes.pushBack(0ul);
+    return env.runtimeResult(call, resultType, argIndexes);
+}
+
+/**
+ * `panic` takes an `Error` and ends the control flow. The `Error` is a struct, and a call with a struct as argument is left to 5c by the call checker, so the only
+ * call that is checked here is the one with an argument that is no error. 5c adds the request of the stack trace runtime module
+ * (`options.printsStackTraceOnAbort`) and the result of the call with the `Error`
+ */
+// legacy: TC:6403-6423 (visitBuiltinPanicCall)
+public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType argType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
+    if isUnresolvedType(store, argType) {
+        return env.unresolved();
+    }
+    // `isErrorObj` is a struct named `Error`, so no argument that gets here is one
+    return env.softError(SemanticErrorType::EXPECTED_ERROR_TYPE, call.argNodes.get(0ul), String("The panic builtin can only work with errors"));
+}
+
+/**
+ * `syscall`: the number is a `short` between 0 and 439 (if it is known), the backend supports inline assembly, and the target has an OS kernel. The other
+ * arguments are not checked. The order of the checks is the one of legacy
+ */
+// legacy: TC:6425-6457 (visitBuiltinSyscallCall), IRG:5782-5833
+public f<TypedExpr> checkSyscall(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const TypedExpr number = call.args.get(0ul);
+    // The number is no reference to a short: the type is not unwrapped
+    if !is(store, number.valueType, TypeKind::SHORT) {
+        return env.softError(SemanticErrorType::INVALID_SYSCALL_NUMBER_TYPE, call.argNodes.get(0ul), String("Syscall number must be of type short"));
+    }
+    // See https://www.chromium.org/chromium-os/developer-library/reference/linux-constants/syscalls/
+    if number.isConstant {
+        const short value = env.ctx.consts.get(number.constant).asShort();
+        if value < 0s || value > 439s {
+            return env.softError(SemanticErrorType::SYSCALL_NUMBER_OUT_OF_RANGE, call.node, String("Only syscall numbers between 0 and 439 are supported"));
+        }
+    }
+    // The syscall is lowered to inline assembly, which the TPDE backend cannot compile
+    if env.options.tpdeBackend {
+        return env.softError(SemanticErrorType::UNSUPPORTED_BY_BACKEND, call.node,
+            String("The TPDE backend does not support inline assembly, which the syscall builtin uses"));
+    }
+    // A target without OS has no kernel to call
+    if !env.options.targetHasOs {
+        return env.softError(SemanticErrorType::UNSUPPORTED_IN_FREESTANDING_MODE, call.node,
+            String("The syscall builtin needs an OS kernel, but the target ") + env.options.targetTriple + " has none");
+    }
+    return env.runtimeResult(call, makeSimpleQualType(store, TypeKind::LONG), allArgs(call));
+}
+
+/**
+ * `__stderr` is a `byte*` to the stderr stream of the C library, which a freestanding build does not have
+ */
+// legacy: TC:6927-6937 (visitBuiltinStdErrCall), IRG:6079
+public f<TypedExpr> checkStdErr(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    if env.options.freestanding {
+        return env.softError(SemanticErrorType::UNSUPPORTED_IN_FREESTANDING_MODE, call.node, String("The stderr builtin needs a hosted libc"));
+    }
+    DerivationError error = DerivationError::NONE;
+    const QualType resultType = toPtr(store, makeSimpleQualType(store, TypeKind::BYTE), error);
+    return env.runtimeResult(call, resultType, Vector<unsigned long>());
+}
+
+/**
+ * `__frame_address` is the frame address of the calling function, a `byte*`
+ */
+// legacy: TC:6945-6950 (visitBuiltinFrameAddressCall), IRG:6037-6049
+public f<TypedExpr> checkFrameAddress(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    DerivationError error = DerivationError::NONE;
+    const QualType resultType = toPtr(store, makeSimpleQualType(store, TypeKind::BYTE), error);
+    return env.runtimeResult(call, resultType, Vector<unsigned long>());
+}
+
+/**
+ * The pointer argument of `__volatile_load` and `__volatile_store`. Only a pointer to a primitive, an enum or a pointer is accepted, because a volatile access of
+ * a whole struct would skip its copy and move semantics
+ *
+ * @param pointee Receives the type that the pointer points to, with its qualifiers
+ * @return Whether the argument is such a pointer. If not, a soft error was reported
+ */
+// legacy: TC:6960-6975 (checkBuiltinVolatilePtrArg)
+f<bool> checkVolatilePtrArg(BuiltinEnv& env, const BuiltinCall& call, QualType& pointee) {
+    TypeStore& store = *env.ctx.types;
+    const QualType ptrArgType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
+    if isPtr(store, ptrArgType) {
+        pointee = getContained(store, ptrArgType);
+        if isPrimitive(store, pointee) || isPtr(store, pointee) || is(store, pointee, TypeKind::ENUM) {
+            return true;
+        }
+    }
+    env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(0ul),
+        String(getBuiltinName(call.kind)) + " expects a pointer to a primitive, enum or pointer type as its first argument, but got '" + env.typeName(ptrArgType) + "'");
+    return false;
+}
+
+/**
+ * `__volatile_load` reads the value behind a pointer, and the read is not elided, duplicated or reordered against other volatile accesses
+ */
+// legacy: TC:6984-6990 (visitBuiltinVolatileLoadCall), IRG:6051-6059
+public f<TypedExpr> checkVolatileLoad(BuiltinEnv& env, const BuiltinCall& call) {
+    QualType pointee;
+    if !checkVolatilePtrArg(env, call, pointee) {
+        return env.unresolved();
+    }
+    Vector<unsigned long> argIndexes;
+    argIndexes.pushBack(0ul);
+    return env.runtimeResult(call, toNonConst(pointee), argIndexes);
+}
+
+/**
+ * `__volatile_store` writes a value to a pointer. The pointee is not const, and the value has the type of the pointee
+ */
+// legacy: TC:6996-7013 (visitBuiltinVolatileStoreCall), IRG:6061-6072
+public f<TypedExpr> checkVolatileStore(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    QualType pointee;
+    if !checkVolatilePtrArg(env, call, pointee) {
+        return env.unresolved();
+    }
+    // A store through a pointer to a const value is rejected like an assignment to it
+    if isConst(store, pointee) {
+        return env.softError(SemanticErrorType::REASSIGN_CONST_VARIABLE, call.argNodes.get(0ul),
+            String("Trying to assign value to an immutable variable of type ") + env.typeName(pointee, true));
+    }
+    pointee = toNonConst(pointee);
+    const QualType valueType = toNonConst(removeReferenceWrapper(store, call.args.get(1ul).valueType));
+    if !matchesQual(store, pointee, valueType, false, false, true) {
+        return env.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(1ul),
+            String("Value type '") + env.typeName(valueType) + "' does not match the pointee type '" + env.typeName(pointee) + "'");
+    }
+    return env.runtimeResult(call, makeSimpleQualType(store, TypeKind::DYN), allArgs(call));
+}
