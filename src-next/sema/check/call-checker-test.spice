@@ -425,7 +425,7 @@ f<bool> testUnusedReturnValueOfAnExternalFunction() {
 // A builtin, a call with template types and a call through a variable of a struct or function type leave the body incomplete without a message
 #[test]
 f<bool> testCallsOfLaterPackagesLeaveTheBodyIncomplete() {
-    CallRun builtin = CallRun("f<int> test() {\n    printf(\"x\");\n}\n");
+    CallRun builtin = CallRun("f<int> test() {\n    __err_trace_buffer();\n}\n");
     assert builtin.isClean() && !builtin.isComplete(0u);
     CallRun templateTypes = CallRun("type T dyn;\n\np generic<T>(T a) {}\n\np test() {\n    generic<int>(1);\n}\n");
     assert templateTypes.isClean() && !templateTypes.isComplete(0u);

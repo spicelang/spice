@@ -284,3 +284,14 @@ public f<TypeId> TypeStore.getNamed(TypeKind kind, Symbol name) {
     node.name = name;
     return this.intern(node);
 }
+
+/**
+ * @param store The type store
+ * @param id A type
+ * @return The hash of the type that `typeid` returns. It is the key hash of the store, so it differs from the hash of legacy and depends on the order in which
+ * the types were made (plan section 8.8)
+ */
+// legacy: global/type-registry.spice:222-286 (getTypeHash)
+public f<Hash> getTypeHash(const TypeStore& store, TypeId id) {
+    return hashNode(store.get(id));
+}

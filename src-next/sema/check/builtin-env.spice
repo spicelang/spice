@@ -1,0 +1,192 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/source/location";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+
+// What the checks of the builtin functions share: the options of the compilation that a builtin depends on, the call that is checked, and the helpers that build
+// its result (plan section 5.10).
+
+/**
+ * The options of the compilation that the builtins ask about. The sema layer may not import the driver, so the pipeline hands over the few values
+ */
+// legacy: `cliOptions` of the type checker (freestanding, targetHasOs, backend, buildVars, printsStackTraceOnAbort, targetTriple)
+public type BuiltinOptions struct {
+    public bool freestanding // No hosted libc: `printf` and `__stderr` are errors
+    public bool targetHasOs // False for a target without an OS kernel: `syscall` is an error
+    public bool tpdeBackend // The TPDE backend cannot compile inline assembly, which `syscall` uses
+    public bool printsStackTraceOnAbort // `panic` prints the stack trace, so it needs the stack trace runtime module
+    public String targetTriple
+    public const Map<String, String>* buildVars // The `--build-var` values, nil for none
+    public ITargetLayout* layout // The layout of the scalars of the target, nil until the code generation provides it (phase 6): `sizeof` and `alignof` are left out then
+}
+
+public p BuiltinOptions.ctor() {
+    this.freestanding = false;
+    this.targetHasOs = true;
+    this.tpdeBackend = false;
+    this.printsStackTraceOnAbort = false;
+    this.buildVars = nil<const Map<String, String>*>;
+    this.layout = nil<ITargetLayout*>;
+}
+
+/**
+ * A call of a builtin function whose arguments and template types are evaluated (`visitFctCall` does that before it looks for the builtin, TC:5034-5071)
+ */
+public type BuiltinCall struct {
+    public NodeId node // The `FCT_CALL` node
+    public BuiltinKind kind
+    public Vector<TypedExpr> args
+    public Vector<NodeId> argNodes
+    public Vector<QualType> templateTypes
+    public Vector<NodeId> templateTypeNodes
+}
+
+public p BuiltinCall.ctor(NodeId node, BuiltinKind kind) {
+    this.node = node;
+    this.kind = kind;
+}
+
+/**
+ * The services of the checks of the builtins, which the files of the checks share
+ */
+public type BuiltinEnv struct {
+    public FnCheckContext* ctx
+    public TypeResolver* resolver
+    public TypePrinter* printer
+    public const SourceManager* sources
+    public const BuiltinOptions* options
+}
+
+public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinter* printer, const SourceManager* sources, const BuiltinOptions* options) {
+    this.ctx = ctx;
+    this.resolver = resolver;
+    this.printer = printer;
+    this.sources = sources;
+    this.options = options;
+}
+
+public f<TypeStore&> BuiltinEnv.types() {
+    return *this.ctx.types;
+}
+
+/**
+ * @return The name of a type as legacy prints it (`QualType.getName`)
+ */
+public f<String> BuiltinEnv.typeName(const QualType& qualType, bool withSize = false) {
+    return this.printer.getName(qualType, withSize);
+}
+
+/**
+ * Report a soft error at a node and return the unresolved result
+ */
+// legacy: TC:508-512 (softErrorER)
+public f<TypedExpr> BuiltinEnv.softError(SemanticErrorType errorType, NodeId node, const String& message) {
+    this.ctx.softError(errorType, node, message);
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+/**
+ * A construct that a later work package checks: the body is incomplete and the call has no result
+ */
+public f<TypedExpr> BuiltinEnv.unsupported() {
+    this.ctx.markUnsupported();
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+public f<TypedExpr> BuiltinEnv.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+/**
+ * The result of a builtin that folds to a constant: a `Const` node, and the value on the expression, so that the operators and the compile-time `if` fold it
+ * further (legacy: `setCompileTimeValue` on the call node). The arguments are not part of the SIR, the code generation uses the value as soon as there is one
+ *
+ * @param call The call
+ * @param resultType The type of the call
+ * @param value The folded value
+ */
+// legacy: TC:6080-6088 (builtinResult, setCompileTimeValue), IRG:5518-5523
+public f<TypedExpr> BuiltinEnv.constResult(const BuiltinCall& call, const QualType& resultType, const ConstValue& value) {
+    ConstNode constNode;
+    constNode.value = this.ctx.consts.add(value);
+    TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, resultType, this.ctx.getSpan(call.node)), resultType);
+    expr.isConstant = true;
+    expr.constant = constNode.value;
+    return expr;
+}
+
+/**
+ * The result of a builtin that is evaluated at run time: a `Builtin` node with the arguments that the code generation needs
+ *
+ * @param call The call
+ * @param resultType The type of the call
+ * @param argIndexes The arguments that the node keeps, in order
+ */
+public f<TypedExpr> BuiltinEnv.runtimeResult(const BuiltinCall& call, const QualType& resultType, const Vector<unsigned long>& argIndexes) {
+    Vector<SirId> argIds;
+    for unsigned long i = 0ul; i < argIndexes.getSize(); i++ {
+        argIds.pushBack(call.args.get(argIndexes.get(i)).node);
+    }
+    BuiltinNode node;
+    node.kind = call.kind;
+    node.args = this.ctx.sir.addChildren(argIds);
+    return makeTemporaryExpr(this.ctx.sir.addBuiltin(node, resultType, this.ctx.getSpan(call.node)), resultType);
+}
+
+/**
+ * @return All arguments of the call, as the arguments of its `Builtin` node
+ */
+public f<Vector<unsigned long>> allArgs(const BuiltinCall& call) {
+    Vector<unsigned long> indexes;
+    for unsigned long i = 0ul; i < call.args.getSize(); i++ {
+        indexes.pushBack(i);
+    }
+    return indexes;
+}
+
+/**
+ * @return The type of the template type of the call, or the type of its first argument (`sizeof(int)` and `sizeof<int>()`)
+ */
+// legacy: TC:6065-6071 (getTemplateTypeOrArgType)
+public f<QualType> getTemplateTypeOrArgType(const BuiltinCall& call) {
+    if !call.templateTypes.isEmpty() {
+        return call.templateTypes.get(0ul);
+    }
+    return call.args.get(0ul).valueType;
+}
+
+/**
+ * @param qualType A type
+ * @return Whether the type has a base that is no primitive and no string: a struct, interface, union, enum, function or something that is not known. The size,
+ * the hash and the name of such a type belong to the work packages of the structs (5c to 5f)
+ */
+public f<bool> BuiltinEnv.isBeyondPrimitives(const QualType& qualType) {
+    switch getKind(*this.ctx.types, getBaseType(*this.ctx.types, qualType.id)) {
+        case TypeKind::DOUBLE, TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::STRING: { return false; }
+        default: { return true; }
+    }
+}

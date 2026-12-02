@@ -13,6 +13,7 @@ import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/check/body-checker";
+import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
 import "@/sema/consteval/const-pool";
 import "@/sema/collect/collector";
@@ -108,6 +109,7 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
         }
     }
     // The bodies of the functions of the user modules. A std module is trusted and its bodies hold what the checker does not know yet (structs, generics)
+    this.configureBuiltins();
     LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
     IDeclLocations* locationsPtr = &locations;
     this.calls.refresh(locationsPtr);
@@ -125,6 +127,17 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     }
     // A hard error ends the compilation here, where legacy checks for it behind the visit of the modules
     return !hardErrorReported;
+}
+
+// What the builtins ask about the compilation. The layout of the target comes with the code generation (phase 6), until then `sizeof` and `alignof` are left out
+p PipelineHooks.configureBuiltins() {
+    BuiltinOptions& builtins = this.calls.options;
+    builtins.freestanding = this.options.freestanding;
+    builtins.targetHasOs = this.options.targetHasOs;
+    builtins.tpdeBackend = this.options.backend == Backend::TPDE;
+    builtins.printsStackTraceOnAbort = this.options.printsStackTraceOnAbort();
+    builtins.targetTriple = String(this.options.targetTriple.value);
+    builtins.buildVars = &this.options.buildVars;
 }
 
 // The preparation of the declarations of one module

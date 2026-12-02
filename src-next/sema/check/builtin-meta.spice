@@ -1,0 +1,263 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/map";
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/builtin-env";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/location";
+import "@/source/source-manager";
+
+// The checks of the builtins that fold to a constant: the properties of a type (`sizeof`, `alignof`, `typeid`, `typename`, `__is_same`, `__is_heap`), the build
+// variables and the source location. Legacy sets the value on the call node while it checks it, so that a compile-time `if` can use it.
+
+/**
+ * @return Whether the layout of the type needs the element lists of a struct, union or function: those come with 5c to 5f
+ */
+f<bool> involvesAggregate(const TypeStore& store, TypeId id) {
+    TypeId current = id;
+    while true {
+        const TypeNode& node = store.get(current);
+        switch node.kind {
+            // An array of an unknown size is a pointer
+            case TypeKind::ARRAY: {
+                if node.arraySize == ARRAY_SIZE_UNKNOWN {
+                    return false;
+                }
+                current = node.inner;
+            }
+            case TypeKind::STRUCT, TypeKind::INTERFACE, TypeKind::UNION, TypeKind::FUNCTION, TypeKind::PROCEDURE: { return true; }
+            default: { return false; }
+        }
+    }
+    return false;
+}
+
+/**
+ * The size or the alignment of a type, a `long` constant
+ *
+ * @param env The services of the builtin checks
+ * @param call The call
+ * @param isSize Whether it is `sizeof` and not `alignof`
+ */
+// legacy: TC:6210-6246 (visitBuiltinSizeOfCall, visitBuiltinAlignOfCall)
+f<TypedExpr> checkTypeLayoutQuery(BuiltinEnv& env, const BuiltinCall& call, bool isSize) {
+    TypeStore& store = *env.ctx.types;
+    const QualType qualType = getTemplateTypeOrArgType(call);
+    if isUnresolvedType(store, qualType) || is(store, qualType, TypeKind::DYN) {
+        const string name = isSize ? "sizeof" : "alignof";
+        return env.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, call.node, String("Cannot use ") + name + " on a dyn or unresolved type");
+    }
+    // The layout comes from the target, which the code generation provides (phase 6), and a struct needs its element list (5c)
+    if env.options.layout == nil<ITargetLayout*> || involvesAggregate(store, qualType.id) {
+        return env.unsupported();
+    }
+    ScalarLayout layout;
+    if !getTypeLayout(env.options.layout, nil<IAggregateShapes*>, store, qualType.id, layout) {
+        return env.unsupported();
+    }
+    const unsigned long value = isSize ? layout.size : layout.align;
+    return env.constResult(call, makeSimpleQualType(store, TypeKind::LONG), makeConstLong(cast<long>(value)));
+}
+
+public f<TypedExpr> checkSizeOf(BuiltinEnv& env, const BuiltinCall& call) {
+    return checkTypeLayoutQuery(env, call, true);
+}
+
+public f<TypedExpr> checkAlignOf(BuiltinEnv& env, const BuiltinCall& call) {
+    return checkTypeLayoutQuery(env, call, false);
+}
+
+/**
+ * `typeid` is the hash of the type, a `long` constant. The hash of the new type store differs from the one of legacy (deviations log), and it depends on the
+ * order in which the types were made as soon as a name is part of it, so only the types that are made of primitives get a value here
+ */
+// legacy: TC:6337-6348 (visitBuiltinTypeIdCall)
+public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType qualType = getTemplateTypeOrArgType(call);
+    if env.isBeyondPrimitives(qualType) {
+        return env.unsupported();
+    }
+    return env.constResult(call, makeSimpleQualType(store, TypeKind::LONG), makeConstLong(cast<long>(getTypeHash(store, qualType.id))));
+}
+
+/**
+ * `typename` is the name of the type, a string constant. Every call adds a string to the pool, also for a name that exists already, like legacy
+ */
+// legacy: TC:6350-6361 (visitBuiltinTypeNameCall)
+public f<TypedExpr> checkTypeName(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType qualType = getTemplateTypeOrArgType(call);
+    const StringId name = env.ctx.consts.addString(env.typeName(qualType));
+    return env.constResult(call, makeSimpleQualType(store, TypeKind::STRING), makeConstString(name));
+}
+
+/**
+ * `__is_same` is whether all template types match the first one, ignoring their qualifiers
+ */
+// legacy: TC:6590-6607 (visitBuiltinIsSameCall)
+public f<TypedExpr> checkIsSame(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType first = call.templateTypes.get(0ul);
+    bool same = true;
+    for unsigned long i = 1ul; i < call.templateTypes.getSize(); i++ {
+        if !matchesQual(store, call.templateTypes.get(i), first, false, true, false) {
+            same = false;
+            break;
+        }
+    }
+    return env.constResult(call, makeSimpleQualType(store, TypeKind::BOOL), makeConstBool(same));
+}
+
+/**
+ * `__is_heap` is whether the template type has the `heap` qualifier
+ */
+// legacy: TC:6764-6773 (visitBuiltinIsHeap)
+public f<TypedExpr> checkIsHeap(BuiltinEnv& env, const BuiltinCall& call) {
+    Qualifiers quals = call.templateTypes.get(0ul).quals;
+    return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::BOOL), makeConstBool(quals.isHeap()));
+}
+
+// The text of an int like `std::stoi`: leading white space, a sign, the digits, anything behind them is ignored. The value has to fit an int
+// legacy: TC:6625-6664 (parseIntLikeStoi)
+f<bool> parseIntLikeStoi(const String& input, int& output) {
+    const unsigned long length = input.getLength();
+    unsigned long idx = 0ul;
+    char c = '\0';
+    while idx < length {
+        c = input[idx];
+        if c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\f' && c != '\v' {
+            break;
+        }
+        idx++;
+    }
+    bool isNegative = false;
+    if idx < length {
+        c = input[idx];
+        if c == '+' || c == '-' {
+            isNegative = c == '-';
+            idx++;
+        }
+    }
+    long value = 0l;
+    unsigned long digitCount = 0ul;
+    while idx < length {
+        c = input[idx];
+        if c < '0' || c > '9' {
+            break;
+        }
+        value = value * 10l + cast<long>(cast<int>(c) - cast<int>('0'));
+        if value > 2147483648l {
+            return false; // Out of range
+        }
+        digitCount++;
+        idx++;
+    }
+    if digitCount == 0ul {
+        return false; // Invalid argument
+    }
+    if isNegative {
+        value = -value;
+    }
+    if value > 2147483647l {
+        return false; // Out of range
+    }
+    output = cast<int>(value);
+    return true;
+}
+
+/**
+ * `__get_build_var<T>(name, default)` is the value of a `--build-var` as a `string`, `int` or `bool`, or the default value. The name and the default are constants
+ */
+// legacy: TC:6666-6729 (visitBuiltinGetBuildVarCall)
+public f<TypedExpr> checkGetBuildVar(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType requestedType = call.templateTypes.get(0ul);
+    if !is(store, requestedType, TypeKind::STRING) && !is(store, requestedType, TypeKind::INT) && !is(store, requestedType, TypeKind::BOOL) {
+        return env.softError(SemanticErrorType::BUILTIN_SIGNATURE_MISMATCH, call.templateTypeNodes.get(0ul), String("Build var type must be string, int or bool"));
+    }
+    const TypedExpr varName = call.args.get(0ul);
+    if !is(store, varName.valueType, TypeKind::STRING) {
+        return env.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(0ul), String("Build var name must be a string"));
+    }
+    if !varName.isConstant {
+        return env.softError(SemanticErrorType::EXPECTED_COMPILE_TIME_VALUE, call.argNodes.get(0ul), String("Var name must be known at compile time"));
+    }
+    const bool hasDefaultValue = call.args.getSize() == 2ul;
+    ConstValue defaultValue;
+    if hasDefaultValue {
+        const TypedExpr defaultExpr = call.args.get(1ul);
+        if !matchesQual(store, defaultExpr.valueType, requestedType, false, true, true) {
+            return env.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(1ul),
+                String("Default value type must be the same as the requested type"));
+        }
+        if !defaultExpr.isConstant {
+            return env.softError(SemanticErrorType::EXPECTED_COMPILE_TIME_VALUE, call.argNodes.get(1ul), String("Default value must be known at compile time"));
+        }
+        defaultValue = env.ctx.consts.get(defaultExpr.constant);
+    }
+    const String name = String(env.ctx.consts.getString(env.ctx.consts.get(varName.constant).asStringId()));
+    const bool isProvided = env.options.buildVars != nil<const Map<String, String>*> && env.options.buildVars.contains(name);
+    if isProvided {
+        const String buildVarValue = String(env.options.buildVars.get(name));
+        if is(store, requestedType, TypeKind::STRING) {
+            return env.constResult(call, requestedType, makeConstString(env.ctx.consts.addString(buildVarValue)));
+        }
+        if is(store, requestedType, TypeKind::INT) {
+            // An invalid value is rejected
+            int value = 0;
+            if !parseIntLikeStoi(buildVarValue, value) {
+                return env.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.node,
+                    String("Error while parsing the provided value to the requested type"));
+            }
+            return env.constResult(call, requestedType, makeConstInt(value));
+        }
+        return env.constResult(call, requestedType, makeConstBool(buildVarValue == "true"));
+    }
+    if !hasDefaultValue {
+        return env.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(0ul), String("Build var with this name was not provided"));
+    }
+    return env.constResult(call, requestedType, defaultValue);
+}
+
+/**
+ * `__source_file` is the path of the file of the call, relative to the main file, a string constant
+ */
+// legacy: TC:6876-6885 (visitBuiltinSourceFileCall)
+public f<TypedExpr> checkSourceFile(BuiltinEnv& env, const BuiltinCall& call) {
+    const Span span = env.ctx.getSpan(call.node);
+    const StringId path = env.ctx.consts.addString(getPrettyFilePath(*env.sources, span.file));
+    return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::STRING), makeConstString(path));
+}
+
+/**
+ * `__source_line` is the line of the call, a `long` constant
+ */
+// legacy: TC:6887-6895 (visitBuiltinSourceLineCall)
+public f<TypedExpr> checkSourceLine(BuiltinEnv& env, const BuiltinCall& call) {
+    const LineAndColumn location = env.sources.getLineAndColumn(env.ctx.getSpan(call.node));
+    return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::LONG), makeConstLong(cast<long>(location.line)));
+}
+
+/**
+ * `__source_column` is the column of the call, a `long` constant
+ */
+// legacy: TC:6897-6905 (visitBuiltinSourceColumnCall)
+public f<TypedExpr> checkSourceColumn(BuiltinEnv& env, const BuiltinCall& call) {
+    const LineAndColumn location = env.sources.getLineAndColumn(env.ctx.getSpan(call.node));
+    return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::LONG), makeConstLong(cast<long>(location.col)));
+}

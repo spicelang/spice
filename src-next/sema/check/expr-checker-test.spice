@@ -337,10 +337,10 @@ f<bool> testBodyOfMainIsReallyChecked() {
     return true;
 }
 
-// A builtin is checked by 5b.3: until then the check of the body goes on behind it, and the diagnostics of the rest of the body are still reported
+// A builtin of a later package is not checked yet: the check of the body goes on behind it, and the diagnostics of the rest of the body are still reported
 #[test]
 f<bool> testBuiltinIsNotCheckedYetAndTheRestOfTheBodyIs() {
-    ExprRun run = ExprRun("p test() {\n    printf(\"x\");\n    int a = 1;\n    a = \"s\";\n}\n");
+    ExprRun run = ExprRun("p test() {\n    __err_trace_buffer();\n    int a = 1;\n    a = \"s\";\n}\n");
     assert run.reported("Cannot apply '=' operator on types int and string");
     assert run.bodies.get(Id<SirBodyTag>(0u)).hasErrors;
     return true;
@@ -349,7 +349,7 @@ f<bool> testBuiltinIsNotCheckedYetAndTheRestOfTheBodyIs() {
 // The check for a missing return needs the whole body, so it is skipped if a construct was not checked
 #[test]
 f<bool> testMissingReturnIsNotReportedForAnIncompleteBody() {
-    ExprRun run = ExprRun("f<int> test() {\n    printf(\"x\");\n}\n");
+    ExprRun run = ExprRun("f<int> test() {\n    __err_trace_buffer();\n}\n");
     assert run.isClean();
     return true;
 }

@@ -1,0 +1,143 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/builtin-env";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The check of `printf`: the placeholders of the template string against the types of the arguments.
+
+// legacy: TC:6091-6093 (isPrintfFlag)
+f<bool> isPrintfFlag(char c) {
+    return c == '-' || c == '+' || c == ' ' || c == '#' || c == '0';
+}
+
+// legacy: TC:6096-6098 (isDecimalDigit)
+f<bool> isPrintfDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+/**
+ * @param argType The type of an argument, without a reference wrapper
+ * @param specifier The conversion specifier of its placeholder
+ * @param expected Receives what the placeholder expects, if the type does not fit
+ * @return Whether the type fits the specifier. An unknown specifier does not
+ */
+// legacy: TC:6163-6198
+f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char specifier, string& expected) {
+    const TypeStore& store = *env.ctx.types;
+    switch specifier {
+        case 'c': {
+            expected = "char";
+            return is(store, argType, TypeKind::CHAR);
+        }
+        case 'd', 'i', 'l', 'o', 'u', 'x', 'X': {
+            expected = "int, short, long, byte or bool";
+            return is(store, argType, TypeKind::INT) || is(store, argType, TypeKind::SHORT) || is(store, argType, TypeKind::LONG) || is(store, argType, TypeKind::BYTE) ||
+                is(store, argType, TypeKind::BOOL);
+        }
+        case 'a', 'A', 'f', 'F', 'e', 'E', 'g', 'G': {
+            expected = "double";
+            return is(store, argType, TypeKind::DOUBLE);
+        }
+        case 's': {
+            // A `String` object is a struct, so it never gets here: an argument of a struct type leaves the call to 5c
+            expected = "string, String, char* or char[]";
+            return is(store, argType, TypeKind::STRING) || isPtrTo(*env.ctx.types, argType, TypeKind::CHAR) || isArrayOf(*env.ctx.types, argType, TypeKind::CHAR);
+        }
+        case 'p': {
+            expected = "pointer, array or string";
+            return isPtr(store, argType) || isArray(store, argType) || is(store, argType, TypeKind::STRING);
+        }
+        default: {
+            expected = "";
+            return false;
+        }
+    }
+}
+
+/**
+ * The check of a `printf` call: not in freestanding mode, the template string is a constant, and every placeholder has an argument of a type that fits it. The
+ * result is an `int` and not folded. The arguments are `Builtin` arguments of the node
+ *
+ * @param env The services of the builtin checks
+ * @param call The call
+ */
+// legacy: TC:6100-6208 (visitBuiltinPrintfCall)
+public f<TypedExpr> checkPrintf(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    // There is no libc to print with in freestanding mode
+    if env.options.freestanding {
+        return env.softError(SemanticErrorType::UNSUPPORTED_IN_FREESTANDING_MODE, call.node, String("The printf builtin needs a hosted libc"));
+    }
+    // The template string. Legacy asserts that the first argument is a string with a value (a variable as template string ends the compiler in an assertion)
+    const TypedExpr first = call.args.get(0ul);
+    assert is(store, first.valueType, TypeKind::STRING) && first.isConstant;
+    const String templated = String(env.ctx.consts.getString(env.ctx.consts.get(first.constant).asStringId()));
+    const long templatedSize = cast<long>(templated.getLength());
+    const unsigned long argCount = call.args.getSize();
+
+    // The assignment types have to match the placeholders
+    unsigned long placeholderCount = 0ul;
+    long index = templated.find('%');
+    while index != -1l && index != templatedSize - 1l {
+        // An escaped percent sign (%%) takes no argument
+        if templated[cast<unsigned long>(index + 1l)] == '%' {
+            index = templated.find('%', cast<unsigned long>(index + 2l));
+            continue;
+        }
+        // The conversion specifier is behind the optional flags, the field width and the precision (the `04` of `%04d`), which the C printf gets as they are
+        long specifierIndex = index + 1l;
+        while specifierIndex < templatedSize && isPrintfFlag(templated[cast<unsigned long>(specifierIndex)]) {
+            specifierIndex++;
+        }
+        while specifierIndex < templatedSize && isPrintfDigit(templated[cast<unsigned long>(specifierIndex)]) {
+            specifierIndex++;
+        }
+        if specifierIndex < templatedSize && templated[cast<unsigned long>(specifierIndex)] == '.' {
+            specifierIndex++;
+            while specifierIndex < templatedSize && isPrintfDigit(templated[cast<unsigned long>(specifierIndex)]) {
+                specifierIndex++;
+            }
+        }
+        if specifierIndex >= templatedSize {
+            return env.softError(SemanticErrorType::PRINTF_TYPE_ERROR, call.node, String("The placeholder string contains an invalid placeholder"));
+        }
+        // There has to be an argument for it
+        if argCount - 1ul <= placeholderCount {
+            return env.softError(SemanticErrorType::PRINTF_ARG_COUNT_ERROR, call.node,
+                String("The placeholder string contains more placeholders than arguments"));
+        }
+        QualType argType = call.args.get(placeholderCount + 1ul).valueType;
+        if isUnresolvedType(store, argType) {
+            return env.unresolved();
+        }
+        argType = removeReferenceWrapper(store, argType);
+        const char specifier = templated[cast<unsigned long>(specifierIndex)];
+        string expected = "";
+        if !fitsPrintfSpecifier(env, argType, specifier, expected) {
+            // An unknown specifier is reported at the call, a type that does not fit at the argument
+            if expected[0] == '\0' {
+                return env.softError(SemanticErrorType::PRINTF_TYPE_ERROR, call.node, String("The placeholder string contains an invalid placeholder"));
+            }
+            return env.softError(SemanticErrorType::PRINTF_TYPE_ERROR, call.argNodes.get(placeholderCount + 1ul),
+                String("The placeholder string expects ") + expected + ", but got " + env.typeName(argType));
+        }
+        placeholderCount++;
+        index = templated.find('%', cast<unsigned long>(specifierIndex + 1l)); // The conversion specifier can be skipped as well
+    }
+    // The number of the placeholders has to match the number of the arguments
+    if placeholderCount < argCount - 1ul {
+        return env.softError(SemanticErrorType::PRINTF_ARG_COUNT_ERROR, call.node, String("The placeholder string contains less placeholders than arguments"));
+    }
+    return env.runtimeResult(call, makeSimpleQualType(store, TypeKind::INT), allArgs(call));
+}
