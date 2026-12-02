@@ -34,8 +34,10 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
+import "@/source/location";
 import "@/source/source-file";
 import "@/source/source-manager";
+import "@/source/span";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/lexer/lexer";
@@ -45,26 +47,28 @@ import "@/syntax/parser/parser";
 // Tests of the checker of the builtin functions. The expectations are the diagnostics of legacy (TC:5986-7013) and the cases of
 // test/test-files/typechecker/builtins and typechecker/freestanding.
 
-type BuiltinSink struct : IDiagnosticSink {
+public type BuiltinSink struct : IDiagnosticSink {
     Vector<String> messages
+    Vector<Span> spans
     Vector<bool> warnings
 }
 
 public p BuiltinSink.report(FileId file, const Diagnostic& diagnostic) {
     this.messages.pushBack(diagnostic.message);
+    this.spans.pushBack(diagnostic.span);
     this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
 }
 
-type BuiltinLocations struct : IDeclLocations {}
+public type BuiltinLocations struct : IDeclLocations {}
 
-f<String> BuiltinLocations.getLocation(DeclId decl) {
+public f<String> BuiltinLocations.getLocation(DeclId decl) {
     return "L" + toString(decl.index + 1u) + "C1";
 }
 
 // A x86-64 like layout, so that the sizes are known
-type X86Layout struct : ITargetLayout {}
+public type X86Layout struct : ITargetLayout {}
 
-f<ScalarLayout> X86Layout.getScalarLayout(TypeKind kind) {
+public f<ScalarLayout> X86Layout.getScalarLayout(TypeKind kind) {
     switch kind {
         case TypeKind::DOUBLE, TypeKind::LONG, TypeKind::PTR: { return ScalarLayout(8ul, 8ul); }
         case TypeKind::INT: { return ScalarLayout(4ul, 4ul); }
@@ -76,18 +80,18 @@ f<ScalarLayout> X86Layout.getScalarLayout(TypeKind kind) {
 /**
  * The options of a run, that the builtins depend on
  */
-type BuiltinRunOptions struct {
-    bool freestanding = false
-    bool targetHasOs = true
-    bool tpde = false
-    bool withLayout = true
-    Map<String, String> buildVars
+public type BuiltinRunOptions struct {
+    public bool freestanding = false
+    public bool targetHasOs = true
+    public bool tpde = false
+    public bool withLayout = true
+    public Map<String, String> buildVars
 }
 
 /**
  * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
  */
-type BuiltinRun struct {
+public type BuiltinRun struct {
     SourceManager sourceManager
     BuiltinSink sink
     Interner interner
@@ -95,7 +99,7 @@ type BuiltinRun struct {
     SemaContext sema
     FakeFileSystem fs
     OpRuleTable ops
-    SirBodyTable bodies
+    public SirBodyTable bodies
     ConstPool consts
     CallServices services
     BuiltinLocations locations
@@ -107,7 +111,7 @@ type BuiltinRun struct {
     ModuleId module
 }
 
-p BuiltinRun.ctor(const string text, const BuiltinRunOptions& options) {
+public p BuiltinRun.ctor(const string text, const BuiltinRunOptions& options) {
     this.options = options;
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
@@ -160,7 +164,7 @@ p BuiltinRun.ctor(const string text, const BuiltinRunOptions& options) {
 }
 
 // Whether the checks reported exactly these messages, in this order
-f<bool> BuiltinRun.reported(const string first, const string second = "") {
+public f<bool> BuiltinRun.reported(const string first, const string second = "") {
     const unsigned long expected = second[0] == '\0' ? 1ul : 2ul;
     bool ok = this.sink.messages.getSize() == expected && this.sink.messages.get(0ul) == first;
     if ok && expected == 2ul {
@@ -175,7 +179,7 @@ f<bool> BuiltinRun.reported(const string first, const string second = "") {
     return ok;
 }
 
-f<bool> BuiltinRun.isClean() {
+public f<bool> BuiltinRun.isClean() {
     if !this.sink.messages.isEmpty() {
         printf("Expected no messages, got:\n");
         for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
@@ -185,7 +189,12 @@ f<bool> BuiltinRun.isClean() {
     return this.sink.messages.isEmpty();
 }
 
-f<bool> BuiltinRun.isComplete(unsigned int body) {
+// The 1-based line and column where the message of an index was reported
+public f<LineAndColumn> BuiltinRun.locationOf(unsigned long index) {
+    return this.sourceManager.getLineAndColumn(this.sink.spans.get(index));
+}
+
+public f<bool> BuiltinRun.isComplete(unsigned int body) {
     return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
 }
 
@@ -219,7 +228,7 @@ f<bool> BuiltinRun.hasBuiltin(unsigned int body, BuiltinKind kind) {
 }
 
 // Whether the pool has a string of this text
-f<bool> BuiltinRun.hasString(const string text) {
+public f<bool> BuiltinRun.hasString(const string text) {
     for unsigned long i = 0ul; i < this.consts.getStringCount(); i++ {
         if this.consts.getString(Id<StringTag>(cast<unsigned int>(i))) == text {
             return true;

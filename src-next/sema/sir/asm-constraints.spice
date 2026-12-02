@@ -1,0 +1,402 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// The syntax of inline assembly in the LLVM syntax: the constraint string and the operand references of the template. LLVM does not verify them when it builds the
+// assembly, so an invalid one would only be an assertion or a crash in the back end. This is the port of `typechecker/inline-asm.spice`. It needs nothing but the
+// std, and it lives next to the `InlineAsm` node because the check (`sema/check/asm-checker`) and the code generation (phase 6) both read it.
+
+/**
+ * The kind of an inline assembly constraint
+ */
+public type AsmConstraintKind enum {
+    OUTPUT,
+    INPUT,
+    CLOBBER
+}
+
+/**
+ * One comma-separated entry of an inline assembly constraint string in the LLVM syntax
+ */
+public type AsmConstraint struct {
+    public AsmConstraintKind kind = AsmConstraintKind::INPUT
+    public bool isIndirect = false // The operand is passed as a pointer to the memory that the asm reads or writes (`*`)
+    public long tiedOutputIdx = -1l // The index of the output constraint that this input is tied to, or -1
+    public bool hasTiedInput = false // An output constraint that an input is tied to
+}
+
+public p AsmConstraint.ctor() {}
+
+/**
+ * @return Whether this is an output that is the result of the asm call
+ */
+public f<bool> AsmConstraint.isDirectOutput() {
+    return this.kind == AsmConstraintKind::OUTPUT && !this.isIndirect;
+}
+
+/**
+ * @return Whether the operand of this constraint is an argument of the asm call (indirect outputs and inputs)
+ */
+public f<bool> AsmConstraint.hasArg() {
+    return this.kind != AsmConstraintKind::CLOBBER && !this.isDirectOutput();
+}
+
+// legacy: inline-asm.spice:44-46 (isAsmDigit)
+f<bool> isAsmDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+// legacy: inline-asm.spice:49-51 (getAsmDigitValue)
+f<unsigned long> getAsmDigitValue(char c) {
+    return cast<unsigned long>(cast<int>(c) - cast<int>('0'));
+}
+
+/**
+ * Parse the prefixes and the modifiers of a constraint: `~`, `=`, `!`, `*`, and the modifiers `&` and `%`
+ *
+ * @param str The constraint string
+ * @param entry The text of the entry, for the messages
+ * @param i The position in the string, advanced behind what was parsed
+ * @param end The end of the entry (exclusive)
+ * @param constraint Receives the kind and the indirection
+ * @param errorMessage Receives the message, if the entry is invalid
+ * @return Valid or not
+ */
+// legacy: inline-asm.spice:73-123 (the first half of parseAsmConstraint)
+f<bool> parseAsmConstraintPrefix(const String& str, const String& entry, unsigned long& i, unsigned long end, AsmConstraint& constraint, String& errorMessage) {
+    if str[i] == '~' {
+        constraint.kind = AsmConstraintKind::CLOBBER;
+        i++;
+        if i == end || str[i] != '{' {
+            errorMessage = "Clobber constraint '" + entry + "' must name the clobbered register or memory in braces, like '~{memory}'";
+            return false;
+        }
+    } else if str[i] == '=' {
+        constraint.kind = AsmConstraintKind::OUTPUT;
+        i++;
+    } else if str[i] == '!' {
+        errorMessage = "Label constraint '" + entry + "' is not supported";
+        return false;
+    }
+    if i < end && str[i] == '*' {
+        constraint.isIndirect = true;
+        i++;
+    }
+
+    // The modifiers
+    bool isEarlyClobber = false;
+    bool isCommutative = false;
+    while i < end {
+        const char c = str[i];
+        if c == '&' {
+            if constraint.kind != AsmConstraintKind::OUTPUT || isEarlyClobber {
+                errorMessage = "Constraint '" + entry + "' uses the early clobber modifier '&', which is only allowed once on outputs";
+                return false;
+            }
+            isEarlyClobber = true;
+        } else if c == '%' {
+            if constraint.kind == AsmConstraintKind::CLOBBER || isCommutative {
+                errorMessage = "Constraint '" + entry + "' uses the commutative modifier '%', which is only allowed once on inputs and outputs";
+                return false;
+            }
+            isCommutative = true;
+        } else if c == '#' || c == '*' {
+            errorMessage = "Constraint '" + entry + "' uses the unsupported modifier '" + c + "'";
+            return false;
+        } else {
+            break;
+        }
+        i++;
+    }
+    if i == end {
+        errorMessage = "Constraint '" + entry + "' does not contain a constraint code";
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Parse the number of a tied operand (`0` in `=r,0`) and tie the input to its output
+ *
+ * @param str The constraint string
+ * @param entry The text of the entry, for the messages
+ * @param i The position of the first digit, advanced behind the number
+ * @param end The end of the entry (exclusive)
+ * @param constraints The constraints parsed so far. The output gets its mark
+ * @param constraint The input that is tied
+ * @param errorMessage Receives the message, if the entry is invalid
+ * @return Valid or not
+ */
+// legacy: inline-asm.spice:134-160 (the tied operand of parseAsmConstraint)
+f<bool> parseAsmTiedOperand(const String& str, const String& entry, unsigned long& i, unsigned long end, Vector<AsmConstraint>& constraints, AsmConstraint& constraint,
+    String& errorMessage) {
+    long outputIdx = 0l;
+    while i < end && isAsmDigit(str[i]) {
+        outputIdx = outputIdx * 10l + cast<long>(getAsmDigitValue(str[i]));
+        i++;
+    }
+    if constraint.kind != AsmConstraintKind::INPUT {
+        errorMessage = "Constraint '" + entry + "' ties an operand, which is only allowed on inputs";
+        return false;
+    }
+    if outputIdx >= cast<long>(constraints.getSize()) || constraints.get(cast<unsigned long>(outputIdx)).kind != AsmConstraintKind::OUTPUT {
+        errorMessage = "Constraint '" + entry + "' ties the input to operand " + toString(outputIdx) + ", which is no output";
+        return false;
+    }
+    AsmConstraint& output = constraints.get(cast<unsigned long>(outputIdx));
+    if output.isIndirect {
+        errorMessage = "Constraint '" + entry + "' ties the input to an indirect output, which is not supported";
+        return false;
+    }
+    if output.hasTiedInput {
+        errorMessage = "Constraint '" + entry + "' ties the input to output " + toString(outputIdx) + ", which already has a tied input";
+        return false;
+    }
+    output.hasTiedInput = true;
+    constraint.tiedOutputIdx = outputIdx;
+    return true;
+}
+
+/**
+ * Parse a single entry of a constraint string, mirroring `llvm::InlineAsm::ConstraintInfo::Parse`
+ *
+ * @param str The constraint string
+ * @param start The start index of the entry
+ * @param end The end index of the entry (exclusive)
+ * @param constraints The constraints parsed so far, receives the new constraint
+ * @param errorMessage Receives the error message, if the entry is invalid
+ * @return Valid or not
+ */
+// legacy: inline-asm.spice:63-189 (parseAsmConstraint)
+f<bool> parseAsmConstraint(const String& str, unsigned long start, unsigned long end, Vector<AsmConstraint>& constraints, String& errorMessage) {
+    const String entry = str.getSubstring(start, cast<long>(end - start));
+    if start == end {
+        errorMessage = String("Empty constraint");
+        return false;
+    }
+    AsmConstraint constraint;
+    unsigned long i = start;
+    if !parseAsmConstraintPrefix(str, entry, i, end, constraint, errorMessage) {
+        return false;
+    }
+
+    // The constraint codes
+    while i < end {
+        const char c = str[i];
+        if c == '{' { // A physical register
+            const long closeIdx = str.find('}', i);
+            if closeIdx == -1l || cast<unsigned long>(closeIdx) >= end {
+                errorMessage = "Constraint '" + entry + "' contains an unterminated register name";
+                return false;
+            }
+            i = cast<unsigned long>(closeIdx) + 1ul;
+        } else if isAsmDigit(c) { // A tied operand
+            if !parseAsmTiedOperand(str, entry, i, end, constraints, constraint, errorMessage) {
+                return false;
+            }
+        } else if c == '|' {
+            errorMessage = "Constraint '" + entry + "' uses multiple alternatives, which are not supported";
+            return false;
+        } else if c == '^' { // A two-letter constraint code
+            if i + 3ul > end {
+                errorMessage = "Constraint '" + entry + "' contains an incomplete '^' constraint code";
+                return false;
+            }
+            i += 3ul;
+        } else if c == '@' { // A constraint code with the given number of letters
+            if i + 1ul >= end || !isAsmDigit(str[i + 1ul]) || str[i + 1ul] == '0' || i + 2ul + getAsmDigitValue(str[i + 1ul]) > end {
+                errorMessage = "Constraint '" + entry + "' contains an invalid '@' constraint code";
+                return false;
+            }
+            i += 2ul + getAsmDigitValue(str[i + 1ul]);
+        } else { // A single-letter constraint code
+            i++;
+        }
+    }
+    constraints.pushBack(constraint);
+    return true;
+}
+
+/**
+ * Parse an inline assembly constraint string in the LLVM syntax and verify its structure, mirroring `llvm::InlineAsm::ParseConstraints` and
+ * `llvm::InlineAsm::verify`
+ *
+ * @param str The constraint string
+ * @param constraints Receives the parsed constraints
+ * @param errorMessage Receives the error message, if the constraint string is invalid
+ * @return Valid or not
+ */
+// legacy: inline-asm.spice:200-250 (parseAsmConstraints)
+public f<bool> parseAsmConstraints(const String& str, Vector<AsmConstraint>& constraints, String& errorMessage) {
+    // Split the constraint string at the commas and parse each entry
+    const unsigned long length = str.getLength();
+    unsigned long start = 0ul;
+    while start < length {
+        long end = str.find(',', start);
+        if end == -1l {
+            end = cast<long>(length);
+        }
+        if !parseAsmConstraint(str, start, cast<unsigned long>(end), constraints, errorMessage) {
+            return false;
+        }
+        start = cast<unsigned long>(end) + 1ul;
+        if start == length {
+            errorMessage = String("The constraint string must not end with a comma");
+            return false;
+        }
+    }
+
+    // Verify the order of outputs, inputs and clobbers
+    unsigned long numDirectOutputs = 0ul;
+    unsigned long numInputs = 0ul;
+    unsigned long numClobbers = 0ul;
+    for unsigned long i = 0ul; i < constraints.getSize(); i++ {
+        const AsmConstraint& constraint = constraints.get(i);
+        if constraint.kind == AsmConstraintKind::OUTPUT {
+            if numInputs > 0ul || numClobbers > 0ul {
+                errorMessage = String("Output constraints must come before input and clobber constraints");
+                return false;
+            }
+            if !constraint.isIndirect {
+                numDirectOutputs++;
+            }
+        } else if constraint.kind == AsmConstraintKind::INPUT {
+            if numClobbers > 0ul {
+                errorMessage = String("Input constraints must come before clobber constraints");
+                return false;
+            }
+            numInputs++;
+        } else {
+            numClobbers++;
+        }
+    }
+    if numDirectOutputs > 1ul {
+        errorMessage = String("Only one direct output is supported. Use indirect outputs ('=*m') for further results");
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Verify the special strings and the dialect variants of a template: `$$`, `$(`, `$|`, `$)` and `${:uid}`
+ *
+ * @param str The template
+ * @param i The position behind a `$`, advanced behind what was consumed
+ * @param inVariant Whether a variant is open
+ * @param errorMessage Receives the message, if the template is invalid
+ * @param isHandled Receives whether the text at the position was one of them
+ * @return Valid or not
+ */
+// legacy: inline-asm.spice:277-327 (the first half of verifyAsmTemplate)
+f<bool> verifyAsmTemplateEscape(const String& str, unsigned long& i, bool& inVariant, String& errorMessage, bool& isHandled) {
+    const unsigned long length = str.getLength();
+    isHandled = true;
+    if i < length && str[i] == '$' {
+        i++;
+        return true;
+    }
+    if i < length && str[i] == '(' {
+        if inVariant {
+            errorMessage = String("Nested variants '$(' are not allowed");
+            return false;
+        }
+        inVariant = true;
+        i++;
+        return true;
+    }
+    if i < length && (str[i] == '|' || str[i] == ')') {
+        if str[i] == ')' {
+            inVariant = false;
+        }
+        i++;
+        return true;
+    }
+    // Special strings like `${:uid}`
+    if i + 1ul < length && str[i] == '{' && str[i + 1ul] == ':' {
+        const long closeIdx = str.find('}', i + 1ul);
+        if closeIdx == -1l {
+            errorMessage = String("Unterminated '${:' expression");
+            return false;
+        }
+        const String special = str.getSubstring(i + 2ul, closeIdx - cast<long>(i) - 2l);
+        if special != "uid" && special != "comment" && special != "private" {
+            errorMessage = "Unknown special string '${:" + special + "}'. Valid ones are '${:uid}', '${:comment}' and '${:private}'";
+            return false;
+        }
+        i = cast<unsigned long>(closeIdx) + 1ul;
+        return true;
+    }
+    isHandled = false;
+    return true;
+}
+
+/**
+ * Verify the operand references of an inline assembly template string in the LLVM syntax, mirroring the operand handling of `llvm::AsmPrinter::emitInlineAsm`.
+ * LLVM aborts the whole compilation with a fatal error on an invalid reference
+ *
+ * @param str The template string
+ * @param numOperands The number of operands (all constraints except for the clobbers)
+ * @param errorMessage Receives the error message, if the template string is invalid
+ * @return Valid or not
+ */
+// legacy: inline-asm.spice:262-365 (verifyAsmTemplate)
+public f<bool> verifyAsmTemplate(const String& str, unsigned long numOperands, String& errorMessage) {
+    const unsigned long length = str.getLength();
+    bool inVariant = false;
+    unsigned long i = 0ul;
+    while i < length {
+        if str[i] != '$' {
+            i++;
+            continue;
+        }
+        i++; // Consume the '$'
+        bool isHandled = false;
+        if !verifyAsmTemplateEscape(str, i, inVariant, errorMessage, isHandled) {
+            return false;
+        }
+        if isHandled {
+            continue;
+        }
+
+        // An operand reference, `$0` or `${0:w}`
+        const bool hasBraces = i < length && str[i] == '{';
+        if hasBraces {
+            i++;
+        }
+        if i == length || !isAsmDigit(str[i]) {
+            errorMessage = String("'$' must be followed by an operand number. Use '$$' for a literal '$'");
+            return false;
+        }
+        unsigned long operandIdx = 0ul;
+        while i < length && isAsmDigit(str[i]) {
+            operandIdx = operandIdx * 10ul + getAsmDigitValue(str[i]);
+            i++;
+        }
+        if operandIdx >= numOperands {
+            errorMessage = "Operand $" + toString(operandIdx) + " does not exist, the asm has " + toString(numOperands) + " operand(s). Use '$$' for a literal '$'";
+            return false;
+        }
+        if hasBraces {
+            if i < length && str[i] == ':' { // An operand modifier like `${0:w}`
+                i++;
+                if i == length {
+                    errorMessage = String("Missing operand modifier after ':'");
+                    return false;
+                }
+                i++;
+            }
+            if i == length || str[i] != '}' {
+                errorMessage = String("Unterminated '${' expression");
+                return false;
+            }
+            i++;
+        }
+    }
+    if inVariant {
+        errorMessage = String("Unterminated variant '$('");
+        return false;
+    }
+    return true;
+}

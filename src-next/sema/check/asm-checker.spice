@@ -1,0 +1,222 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/builtin-env";
+import "@/sema/check/expr-util";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-pool";
+import "@/sema/consteval/const-value";
+import "@/sema/sir/asm-constraints";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The check of inline assembly (`asm`), plan section 5.10: the template and the constraints in the LLVM syntax (parsed by `sema/sir/asm-constraints`), the result
+// type, and the operands.
+
+/**
+ * How a string argument that has to be known at compile time came out
+ */
+type AsmStringArg enum {
+    KNOWN, // The value is read
+    REPORTED, // An error was reported
+    DEFERRED // A const global: its value is not evaluated yet, so the call is left to a later package
+}
+
+/**
+ * @return Whether a value of the type can be an operand or the result of inline assembly
+ */
+// legacy: TC:6460-6462 (isValidAsmOperandType)
+f<bool> isValidAsmOperandType(const TypeStore& store, const QualType& qualType) {
+    return isPrimitive(store, qualType) || isPtr(store, qualType) || is(store, qualType, TypeKind::ENUM);
+}
+
+/**
+ * Read a string argument of a builtin call that has to be known at compile time
+ *
+ * Legacy also accepts a direct reference to a const global with a value (`getCompileTimeValueOrConstRef`). The checker does not evaluate globals yet, so such a
+ * reference is deferred instead of reported, like the other constructs of later packages
+ *
+ * @param env The services of the builtin checks
+ * @param call The call
+ * @param argIdx The index of the argument
+ * @param description The description of the argument for the messages
+ * @param value Receives the string value
+ */
+// legacy: TC:6473-6489 (getCompileTimeStringArg)
+f<AsmStringArg> getCompileTimeStringArg(BuiltinEnv& env, const BuiltinCall& call, unsigned long argIdx, string description, String& value) {
+    const TypedExpr arg = call.args.get(argIdx);
+    if !is(*env.ctx.types, arg.valueType, TypeKind::STRING) {
+        env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(argIdx), String(description) + " must be a string");
+        return AsmStringArg::REPORTED;
+    }
+    if !arg.isConstant {
+        if env.ctx.sir.getKind(arg.node) == SirKind::GLOBAL_REF && isConst(*env.ctx.types, arg.valueType) {
+            return AsmStringArg::DEFERRED;
+        }
+        env.ctx.softError(SemanticErrorType::EXPECTED_COMPILE_TIME_VALUE, call.argNodes.get(argIdx),
+            String(description) + " must be known at compile time, like a string literal or a const global variable");
+        return AsmStringArg::REPORTED;
+    }
+    value = String(env.ctx.consts.getString(env.ctx.consts.get(arg.constant).asStringId()));
+    return AsmStringArg::KNOWN;
+}
+
+/**
+ * Check the operand of an indirect constraint (a pointer to the memory) or a direct one (a primitive, a pointer or an enum), and the type of a tied input
+ *
+ * @return Whether the operand is valid. If not, a soft error was reported
+ */
+// legacy: TC:6556-6585 (the loop over the operands of visitBuiltinAsmCall)
+f<bool> checkAsmOperand(BuiltinEnv& env, const BuiltinCall& call, const AsmConstraint& constraint, unsigned long argIdx, const QualType& resultType) {
+    TypeStore& store = *env.ctx.types;
+    const NodeId argNode = call.argNodes.get(argIdx);
+    const QualType argType = removeReferenceWrapper(store, call.args.get(argIdx).valueType);
+    if constraint.isIndirect {
+        if !isPtr(store, argType) {
+            env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, argNode,
+                String("Indirect operands ('*') expect a pointer to the memory, but got '") + env.typeName(argType) + "'");
+            return false;
+        }
+        // Writing through a pointer to a const value is rejected the same way as an assignment to it
+        const QualType pointeeType = getContained(store, argType);
+        if constraint.kind == AsmConstraintKind::OUTPUT && isConst(store, pointeeType) {
+            env.ctx.softError(SemanticErrorType::REASSIGN_CONST_VARIABLE, argNode,
+                String("Trying to assign value to an immutable variable of type ") + env.typeName(pointeeType, true));
+            return false;
+        }
+        return true;
+    }
+    if !isValidAsmOperandType(store, argType) {
+        env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, argNode,
+            String("Operands of inline assembly must be of a primitive, pointer or enum type, but got '") + env.typeName(argType) + "'");
+        return false;
+    }
+    // A tied input shares the register with its output, so both need the same type
+    if constraint.tiedOutputIdx != -1l && !matchesQual(store, toNonConst(argType), resultType, false, true, true) {
+        env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, argNode,
+            String("The input tied to the output has to be of the result type '") + env.typeName(resultType) + "', but got '" + env.typeName(argType) + "'");
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The check of an `asm` call. The template type is the type of the direct output. The arguments behind the template and the constraint string are the operands of
+ * the indirect outputs and the inputs, in the order of their constraints. The result is an `InlineAsm` node with those operands
+ *
+ * @param env The services of the builtin checks
+ * @param call The call
+ */
+// legacy: TC:6493-6591 (visitBuiltinAsmCall), IRG:5853-5898
+public f<TypedExpr> checkAsm(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    if !env.ctx.doesAllowUnsafeOperations() {
+        return env.softError(SemanticErrorType::UNSAFE_OPERATION_IN_SAFE_CONTEXT, call.node,
+            String("Inline assembly is an unsafe operation. Use unsafe blocks if you know what you are doing."));
+    }
+
+    // The template and the constraints are passed to LLVM verbatim, so they have to be known at compile time
+    String asmString;
+    String constraintString;
+    const AsmStringArg templateArg = getCompileTimeStringArg(env, call, 0ul, "Asm template", asmString);
+    if templateArg == AsmStringArg::REPORTED {
+        return env.unresolved();
+    }
+    const AsmStringArg constraintArg = getCompileTimeStringArg(env, call, 1ul, "Asm constraints", constraintString);
+    if constraintArg == AsmStringArg::REPORTED {
+        return env.unresolved();
+    }
+    if templateArg == AsmStringArg::DEFERRED || constraintArg == AsmStringArg::DEFERRED {
+        return env.unsupported();
+    }
+
+    // Verify the constraints and the template, since LLVM would crash or abort on invalid ones
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    if !parseAsmConstraints(constraintString, constraints, errorMessage) {
+        return env.softError(SemanticErrorType::INVALID_ASM_CONSTRAINTS, call.argNodes.get(1ul), errorMessage);
+    }
+    unsigned long numOperands = 0ul;
+    unsigned long numOperandArgs = 0ul;
+    bool hasDirectOutput = false;
+    for unsigned long i = 0ul; i < constraints.getSize(); i++ {
+        const AsmConstraint& constraint = constraints.get(i);
+        if constraint.kind != AsmConstraintKind::CLOBBER {
+            numOperands++;
+        }
+        if constraint.hasArg() {
+            numOperandArgs++;
+        }
+        if constraint.isDirectOutput() {
+            hasDirectOutput = true;
+        }
+    }
+    if !verifyAsmTemplate(asmString, numOperands, errorMessage) {
+        return env.softError(SemanticErrorType::INVALID_ASM_TEMPLATE, call.argNodes.get(0ul), errorMessage);
+    }
+
+    // The result type against the direct output
+    const bool hasTemplateType = !call.templateTypes.isEmpty();
+    QualType resultType = makeSimpleQualType(store, TypeKind::DYN);
+    if hasTemplateType {
+        resultType = call.templateTypes.get(0ul);
+        if !isValidAsmOperandType(store, resultType) {
+            return env.softError(SemanticErrorType::BUILTIN_SIGNATURE_MISMATCH, call.templateTypeNodes.get(0ul),
+                String("The result type of inline assembly must be a primitive, pointer or enum type, but got '") + env.typeName(resultType) + "'");
+        }
+    }
+    if hasDirectOutput && !hasTemplateType {
+        return env.softError(SemanticErrorType::BUILTIN_SIGNATURE_MISMATCH, call.node,
+            String("The constraints contain a direct output, so the result type has to be given as template type, like asm<int>(...)"));
+    }
+    if !hasDirectOutput && hasTemplateType {
+        return env.softError(SemanticErrorType::BUILTIN_SIGNATURE_MISMATCH, call.node,
+            String("A result type is given, but the constraints contain no direct output like '=r'"));
+    }
+
+    // The operands against their constraints
+    const unsigned long numArgs = call.args.getSize() - 2ul;
+    if numArgs != numOperandArgs {
+        return env.softError(SemanticErrorType::BUILTIN_ARG_COUNT_MISMATCH, call.node,
+            String("The constraints require ") + toString(numOperandArgs) + " operand(s), but got " + toString(numArgs));
+    }
+    Vector<unsigned long> operandIndexes;
+    unsigned long argIdx = 2ul;
+    for unsigned long i = 0ul; i < constraints.getSize(); i++ {
+        const AsmConstraint& constraint = constraints.get(i);
+        if !constraint.hasArg() {
+            continue;
+        }
+        if !checkAsmOperand(env, call, constraint, argIdx, resultType) {
+            return env.unresolved();
+        }
+        operandIndexes.pushBack(argIdx);
+        argIdx++;
+    }
+
+    // TPDE cannot compile inline assembly
+    if env.options.tpdeBackend {
+        return env.softError(SemanticErrorType::UNSUPPORTED_BY_BACKEND, call.node, String("The TPDE backend does not support inline assembly"));
+    }
+
+    Vector<SirId> operandIds;
+    for unsigned long i = 0ul; i < operandIndexes.getSize(); i++ {
+        operandIds.pushBack(call.args.get(operandIndexes.get(i)).node);
+    }
+    InlineAsmNode node;
+    node.operands = env.ctx.sir.addChildren(operandIds);
+    node.asmTemplate = env.ctx.consts.get(call.args.get(0ul).constant).asStringId();
+    node.constraints = env.ctx.consts.get(call.args.get(1ul).constant).asStringId();
+    return makeTemporaryExpr(env.ctx.sir.addInlineAsm(node, resultType, env.ctx.getSpan(call.node)), resultType);
+}
