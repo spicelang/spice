@@ -1,0 +1,120 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+
+// The candidate index (plan section 5.8): the functions, procedures and methods that a name can refer to in one scope, in the order of their declaration.
+// It replaces the scan over `scope.functions` of legacy and is built once, after the collection. The scope of a free function is the module that declares it, the
+// scope of a method is its owner, a struct or an interface.
+//
+// Legacy walks its candidates in the order of the function ids, which are the name and the source location as text, and the lists of one id in the order
+// of a hash map. The order of declaration is the same except for lines with different numbers of digits (`...:9:1` sorts behind `...:10:1`), and it decides
+// only which of several matches an ambiguity reports first and which rejection of several is reported (the last one wins). See the deviations log.
+
+/**
+ * The declarations of one name in one scope
+ */
+public type CandidateList struct {
+    public Vector<DeclId> decls
+}
+
+public p CandidateList.ctor() {}
+
+/**
+ * The index of all callable declarations, by scope and name
+ */
+// legacy: typechecker/function-manager.spice:28-29 (the functions of a scope, keyed by `name:codeLoc`)
+public type CandidateIndex struct {
+    UnorderedMap<unsigned long, unsigned int> byKey // The position in `lists`
+    Vector<CandidateList> lists
+}
+
+public p CandidateIndex.ctor() {}
+
+// The key of a list: the name, the index of the scope, and whether the scope is an owner (a struct or interface) or a module
+f<unsigned long> getCandidateKey(Symbol name, unsigned int scope, bool isOwner) {
+    return (cast<unsigned long>(name.index) << 32ul) | (cast<unsigned long>(scope) << 1ul) | (isOwner ? 1ul : 0ul);
+}
+
+p CandidateIndex.addCandidate(Symbol name, unsigned int scope, bool isOwner, DeclId decl) {
+    const unsigned long key = getCandidateKey(name, scope, isOwner);
+    if this.byKey.contains(key) {
+        this.lists[this.byKey.get(key)].decls.pushBack(decl);
+        return;
+    }
+    CandidateList list;
+    list.decls.pushBack(decl);
+    this.byKey.upsert(key, cast<unsigned int>(this.lists.getSize()));
+    this.lists.pushBack(list);
+}
+
+/**
+ * Index the functions, procedures, methods and external functions of the declarations. The main function is no candidate: it has no instance, and a call of it is
+ * not supported
+ *
+ * @param decls All declarations of the compilation
+ */
+public p CandidateIndex.build(const DeclTable& decls) {
+    this.byKey.clear();
+    this.lists = Vector<CandidateList>();
+    for unsigned long i = 0ul; i < decls.size(); i++ {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = decls.headers.get(i);
+        if header.kind == DeclKind::EXT {
+            this.addCandidate(header.name, header.module.index, false, id);
+            continue;
+        }
+        if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE {
+            continue;
+        }
+        const FunctionDecl& function = decls.functions.get(header.slot);
+        if function.isMain {
+            continue;
+        }
+        if function.isMethod() {
+            this.addCandidate(header.name, function.owner.index, true, id);
+        } else {
+            this.addCandidate(header.name, header.module.index, false, id);
+        }
+    }
+}
+
+/**
+ * @param module The module that declares a free function
+ * @param name Name of the function
+ * @return The declarations of the name in the module, or nil if there is none. The pointer is valid until the index is built again
+ */
+public f<const CandidateList*> CandidateIndex.findInModule(ModuleId module, Symbol name) {
+    const unsigned long key = getCandidateKey(name, module.index, false);
+    if !this.byKey.contains(key) {
+        return nil<const CandidateList*>;
+    }
+    return &this.lists[this.byKey.get(key)];
+}
+
+/**
+ * @param owner The struct or interface that declares a method
+ * @param name Name of the method
+ * @return The declarations of the name in the owner, or nil if there is none. The pointer is valid until the index is built again
+ */
+public f<const CandidateList*> CandidateIndex.findInOwner(DeclId owner, Symbol name) {
+    const unsigned long key = getCandidateKey(name, owner.index, true);
+    if !this.byKey.contains(key) {
+        return nil<const CandidateList*>;
+    }
+    return &this.lists[this.byKey.get(key)];
+}
+
+/**
+ * @return The number of lists (names in scopes) of the index
+ */
+public f<unsigned long> CandidateIndex.getListCount() {
+    return this.lists.getSize();
+}

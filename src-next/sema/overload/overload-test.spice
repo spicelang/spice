@@ -1,0 +1,617 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/model/resolved";
+import "@/sema/overload/arg-matcher";
+import "@/sema/overload/candidate-index";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/overload/specificity";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// Tests of the overload resolution. The facts come from the reading of function-manager.spice and type-matcher.spice in legacy, and they are compared with the
+// diagnostics of the corpus when the call checker lands (plan 5b.2).
+
+/**
+ * The tables of a test, with a matcher on them. Built in place: the matcher points into it
+ */
+type OverloadRun struct {
+    TypeStore store
+    Interner interner
+    DeclTable decls
+    InstanceTable instances
+    ResolvedTables resolved
+    AnalysisTables analysis
+    CandidateIndex index
+    ModelEnv env
+    FunctionMatcher matcher
+    unsigned long nextCustomId
+}
+
+p OverloadRun.ctor() {
+    this.env = ModelEnv(&this.store, &this.decls, &this.instances);
+    IRelationsEnv* envPtr = &this.env;
+    this.matcher = FunctionMatcher(&this.store, &this.decls, &this.instances, &this.resolved, &this.analysis, &this.index, envPtr);
+    this.nextCustomId = 1ul;
+}
+
+f<QualType> OverloadRun.simple(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+f<QualType> OverloadRun.constOf(const QualType& qualType) {
+    QualType answer = qualType;
+    answer.quals.set(QUAL_CONST, true);
+    return answer;
+}
+
+f<QualType> OverloadRun.ref(const QualType& qualType) {
+    DerivationError error;
+    return toRef(this.store, qualType, false, error);
+}
+
+f<QualType> OverloadRun.rvalueRef(const QualType& qualType) {
+    DerivationError error;
+    return toRef(this.store, qualType, true, error);
+}
+
+f<QualType> OverloadRun.constRef(const QualType& qualType) {
+    DerivationError error;
+    return toConstRef(this.store, qualType, error);
+}
+
+f<Vector<QualType>> params1(const QualType& a) {
+    Vector<QualType> params;
+    params.pushBack(a);
+    return params;
+}
+
+f<Vector<QualType>> params2(const QualType& a, const QualType& b) {
+    Vector<QualType> params;
+    params.pushBack(a);
+    params.pushBack(b);
+    return params;
+}
+
+// A function, procedure or method with one instance. `owner` is `noDeclId()` for a free function
+f<DeclId> OverloadRun.addFunction(const string name, unsigned int module, DeclId owner, const QualType& thisType, const Vector<QualType>& params, bool isVararg) {
+    FunctionDecl decl;
+    decl.owner = owner;
+    decl.flags.isVararg = isVararg;
+    const DeclId id = this.decls.addFunction(this.interner.intern(name), makeModuleId(module), makeNodeId(1u), true, decl);
+    const FunctionInstanceId instanceId = this.instances.addFunction(id, Vector<QualType>(), params.getSize());
+    FunctionInstance& instance = this.instances.functions.get(instanceId);
+    instance.thisType = thisType;
+    instance.paramTypes = params;
+    return id;
+}
+
+f<DeclId> OverloadRun.addFree(const string name, unsigned int module, const Vector<QualType>& params) {
+    return this.addFunction(name, module, noDeclId(), QualType(), params, false);
+}
+
+// A struct with its preset instance and the interfaces that it implements. Returns the type
+f<TypeId> OverloadRun.addStruct(const string name, unsigned int module, const Vector<QualType>& interfaces, DeclId& declOut) {
+    StructDecl decl;
+    decl.customTypeId = this.nextCustomId++;
+    const Symbol symbol = this.interner.intern(name);
+    declOut = this.decls.addStruct(symbol, makeModuleId(module), makeNodeId(1u), true, decl);
+    const TypeId typeId = this.store.getNominal(TypeKind::STRUCT, symbol, decl.customTypeId, Vector<QualType>());
+    const StructInstanceId id = this.instances.addStruct(declOut, typeId, Vector<QualType>(), true);
+    this.instances.structs.get(id).interfaceTypes = interfaces;
+    return typeId;
+}
+
+f<TypeId> OverloadRun.addInterface(const string name, unsigned int module) {
+    InterfaceDecl decl;
+    decl.customTypeId = this.nextCustomId++;
+    const Symbol symbol = this.interner.intern(name);
+    const DeclId declId = this.decls.addInterface(symbol, makeModuleId(module), makeNodeId(1u), true, decl);
+    const TypeId typeId = this.store.getNominal(TypeKind::INTERFACE, symbol, decl.customTypeId, Vector<QualType>());
+    this.instances.addInterface(declId, typeId, Vector<QualType>(), true);
+    return typeId;
+}
+
+f<OverloadResult> OverloadRun.callFree(const string name, unsigned int module, const Vector<RequestedArg>& args, bool strict = false) {
+    this.index.build(this.decls);
+    OverloadRequest request;
+    request.module = makeModuleId(module);
+    request.name = this.interner.intern(name);
+    request.thisType = this.simple(TypeKind::DYN);
+    request.args = args;
+    request.strict = strict;
+    return this.matcher.match(request);
+}
+
+f<OverloadResult> OverloadRun.callMethod(const string name, DeclId owner, const QualType& thisType, const Vector<RequestedArg>& args) {
+    this.index.build(this.decls);
+    OverloadRequest request;
+    request.owner = owner;
+    request.name = this.interner.intern(name);
+    request.thisType = thisType;
+    request.args = args;
+    return this.matcher.match(request);
+}
+
+f<Vector<RequestedArg>> args1(const QualType& a, bool isTemporary = false) {
+    Vector<RequestedArg> args;
+    args.pushBack(RequestedArg(a, isTemporary));
+    return args;
+}
+
+f<Vector<RequestedArg>> args2(const QualType& a, const QualType& b) {
+    Vector<RequestedArg> args;
+    args.pushBack(RequestedArg(a, false));
+    args.pushBack(RequestedArg(b, false));
+    return args;
+}
+
+// ─── the candidate index ──────────────────────────────────────────────────────
+
+#[test]
+f<bool> testIndexSeparatesModulesAndOwners() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const DeclId first = run.addFree("f", 0u, params1(intType));
+    const DeclId second = run.addFree("f", 0u, params1(run.simple(TypeKind::LONG)));
+    const DeclId otherModule = run.addFree("f", 1u, params1(intType));
+    DeclId ownerDecl;
+    const TypeId owner = run.addStruct("S", 0u, Vector<QualType>(), ownerDecl);
+    const DeclId method = run.addFunction("f", 0u, ownerDecl, QualType(owner, getDefaultQualifiers(TypeKind::STRUCT)), params1(intType), false);
+    run.index.build(run.decls);
+
+    // The overloads of one scope are in the order of the declaration, the other module and the owner have lists of their own
+    const CandidateList* inModule = run.index.findInModule(makeModuleId(0u), run.interner.intern("f"));
+    assert inModule != nil<const CandidateList*> && inModule.decls.getSize() == 2ul;
+    assert inModule.decls.get(0ul) == first && inModule.decls.get(1ul) == second;
+    const CandidateList* inOther = run.index.findInModule(makeModuleId(1u), run.interner.intern("f"));
+    assert inOther != nil<const CandidateList*> && inOther.decls.getSize() == 1ul && inOther.decls.get(0ul) == otherModule;
+    const CandidateList* inOwner = run.index.findInOwner(ownerDecl, run.interner.intern("f"));
+    assert inOwner != nil<const CandidateList*> && inOwner.decls.getSize() == 1ul && inOwner.decls.get(0ul) == method;
+    assert run.index.getListCount() == 3ul;
+    // Nothing is found for another name, and a method is no member of its module
+    assert run.index.findInModule(makeModuleId(0u), run.interner.intern("g")) == nil<const CandidateList*>;
+    assert run.index.findInOwner(ownerDecl, run.interner.intern("g")) == nil<const CandidateList*>;
+    return true;
+}
+
+#[test]
+f<bool> testIndexSkipsMainAndTypes() {
+    OverloadRun run;
+    FunctionDecl mainDecl;
+    mainDecl.isMain = true;
+    run.decls.addFunction(run.interner.intern("main"), makeModuleId(0u), makeNodeId(1u), false, mainDecl);
+    DeclId structDecl;
+    run.addStruct("S", 0u, Vector<QualType>(), structDecl);
+    run.index.build(run.decls);
+    assert run.index.getListCount() == 0ul;
+    // Building again starts from scratch
+    run.addFree("f", 0u, Vector<QualType>());
+    run.index.build(run.decls);
+    run.index.build(run.decls);
+    assert run.index.getListCount() == 1ul;
+    return true;
+}
+
+// ─── matching ─────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testMatchPicksTheOverloadOfTheArgumentType() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType doubleType = run.simple(TypeKind::DOUBLE);
+    run.addFree("f", 0u, params1(intType));
+    const DeclId second = run.addFree("f", 0u, params1(doubleType));
+    const OverloadResult answer = run.callFree("f", 0u, args1(doubleType));
+    assert answer.isFound() && !answer.isAmbiguous() && answer.matches.get(0ul).decl == second;
+    assert isFunctionInstanceId(answer.matches.get(0ul).instance) && !answer.matches.get(0ul).forceSubstantiation;
+    // No overload takes a string
+    assert !run.callFree("f", 0u, args1(run.simple(TypeKind::STRING))).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testMatchNeedsTheNumberOfArguments() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("f", 0u, params2(intType, intType));
+    assert !run.callFree("f", 0u, args1(intType)).isFound();
+    assert !run.callFree("f", 0u, Vector<RequestedArg>()).isFound();
+    assert run.callFree("f", 0u, args2(intType, intType)).isFound();
+    // The scope is exact: the function is not found from another module
+    assert !run.callFree("f", 1u, args2(intType, intType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testVarargTakesExtraArguments() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType stringType = run.simple(TypeKind::STRING);
+    run.addFunction("log", 0u, noDeclId(), QualType(), params1(stringType), true);
+    // The declared parameters are mandatory, the extras need an instance of their own and are not checked
+    assert !run.callFree("log", 0u, Vector<RequestedArg>()).isFound();
+    const OverloadResult plain = run.callFree("log", 0u, args1(stringType));
+    assert plain.isFound() && !plain.matches.get(0ul).forceSubstantiation;
+    const OverloadResult extra = run.callFree("log", 0u, args2(stringType, run.simple(TypeKind::DOUBLE)));
+    assert extra.isFound() && extra.matches.get(0ul).forceSubstantiation;
+    // The declared parameters are still checked
+    assert !run.callFree("log", 0u, args2(intType, intType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testLambdaWithCapturesForcesAnInstance() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    Vector<QualType> signature;
+    signature.pushBack(intType);
+    const QualType plainFn = QualType(run.store.getFunction(TypeKind::FUNCTION, signature, false), getDefaultQualifiers(TypeKind::FUNCTION));
+    const QualType capturingFn = QualType(run.store.getFunction(TypeKind::FUNCTION, signature, true), getDefaultQualifiers(TypeKind::FUNCTION));
+    run.addFree("apply", 0u, params1(plainFn));
+    // The captures do not count for the matching, but the call needs an instance that has them
+    assert !run.callFree("apply", 0u, args1(plainFn)).matches.get(0ul).forceSubstantiation;
+    const OverloadResult capturing = run.callFree("apply", 0u, args1(capturingFn));
+    assert capturing.isFound() && capturing.matches.get(0ul).forceSubstantiation;
+    return true;
+}
+
+#[test]
+f<bool> testMethodsAreFoundThroughTheOwnerAndTheTypeOfThis() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    DeclId ownerDecl;
+    const TypeId owner = run.addStruct("S", 0u, Vector<QualType>(), ownerDecl);
+    DeclId otherDecl;
+    const TypeId other = run.addStruct("T", 0u, Vector<QualType>(), otherDecl);
+    const QualType ownerType = QualType(owner, getDefaultQualifiers(TypeKind::STRUCT));
+    const QualType otherType = QualType(other, getDefaultQualifiers(TypeKind::STRUCT));
+    const DeclId method = run.addFunction("get", 0u, ownerDecl, ownerType, params1(intType), false);
+    run.addFree("get", 0u, params1(intType));
+    const OverloadResult found = run.callMethod("get", ownerDecl, ownerType, args1(intType));
+    assert found.isFound() && found.matches.get(0ul).decl == method;
+    // The receiver has to be the owner, and a free function has no receiver
+    assert !run.callMethod("get", ownerDecl, otherType, args1(intType)).isFound();
+    assert !run.callMethod("get", ownerDecl, run.simple(TypeKind::DYN), args1(intType)).isFound();
+    // The free function of the same name is found by the request of a function, not the method
+    const OverloadResult free = run.callFree("get", 0u, args1(intType));
+    assert free.isFound() && free.matches.get(0ul).decl != method;
+    // A const receiver finds the method, unless the matching is strict (issue #1827)
+    const QualType constOwner = run.constOf(ownerType);
+    assert run.callMethod("get", ownerDecl, constOwner, args1(intType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testGenericDefaultAndNewInstancesAreNoCandidates() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    // A generic function is matched by the instantiation (5d)
+    FunctionDecl generic;
+    generic.templateParams.pushBack(GenericParamDecl(run.interner.intern("T")));
+    const DeclId genericId = run.decls.addFunction(run.interner.intern("id"), makeModuleId(0u), makeNodeId(1u), true, generic);
+    const FunctionInstanceId genericInstance = run.instances.addFunction(genericId, params1(intType), 1ul);
+    run.instances.functions.get(genericInstance).paramTypes = params1(intType);
+    assert !run.callFree("id", 0u, args1(intType)).isFound();
+    // An interface method with a body is reached through the signature of the interface
+    FunctionDecl defaultMethod;
+    defaultMethod.flags.isInterfaceDefaultMethod = true;
+    const DeclId defaultId = run.decls.addFunction(run.interner.intern("d"), makeModuleId(0u), makeNodeId(1u), true, defaultMethod);
+    const FunctionInstanceId defaultInstance = run.instances.addFunction(defaultId, Vector<QualType>(), 1ul);
+    run.instances.functions.get(defaultInstance).paramTypes = params1(intType);
+    assert !run.callFree("d", 0u, args1(intType)).isFound();
+    // An instance of the current round of the instantiation is no candidate yet
+    const DeclId plain = run.addFree("n", 0u, params1(intType));
+    assert run.callFree("n", 0u, args1(intType)).isFound();
+    run.analysis.functionState(Id<FunctionInstance>(run.instances.getInstanceIndex(plain, 0ul))).isNewlyInserted = true;
+    run.matcher.invalidate();
+    assert !run.callFree("n", 0u, args1(intType)).isFound();
+    return true;
+}
+
+// ─── const, temporaries and rejections ────────────────────────────────────────
+
+#[test]
+f<bool> testConstArgumentToNonConstReferenceIsNoMatch() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("takeRef", 0u, params1(run.ref(intType)));
+    // A const lvalue cannot be passed to a reference to non-const: no binding rejection, the function is not found
+    const OverloadResult answer = run.callFree("takeRef", 0u, args1(run.constOf(intType)));
+    assert !answer.isFound() && answer.rejection == BindingRejection::NONE;
+    assert run.callFree("takeRef", 0u, args1(intType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testTemporaryToNonConstReferenceIsARejection() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("takeRef", 0u, params1(run.ref(intType)));
+    const OverloadResult answer = run.callFree("takeRef", 0u, args1(intType, true));
+    assert !answer.isFound() && answer.rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+    assert getBindingRejectionErrorType(answer.rejection) == SemanticErrorType::TEMP_TO_NON_CONST_REF;
+    assert String(getBindingRejectionMessage(answer.rejection)) == "Temporary values can only be bound to const reference parameters";
+    // A const reference takes the temporary
+    run.addFree("takeConstRef", 0u, params1(run.constRef(intType)));
+    assert run.callFree("takeConstRef", 0u, args1(intType, true)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testRvalueReferenceRejections() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("takeMove", 0u, params1(run.rvalueRef(intType)));
+    run.addFree("takeRef", 0u, params1(run.ref(intType)));
+    // An lvalue cannot be passed to an rvalue reference
+    const OverloadResult lvalue = run.callFree("takeMove", 0u, args1(intType));
+    assert !lvalue.isFound() && lvalue.rejection == BindingRejection::LVALUE_TO_RVALUE_REF;
+    assert getBindingRejectionErrorType(lvalue.rejection) == SemanticErrorType::LVALUE_TO_RVALUE_REF;
+    assert String(getBindingRejectionMessage(lvalue.rejection)) == "LValues cannot be bound to RValue reference parameters. Use move() to move from them";
+    // The answer of move() is an rvalue reference: it cannot be passed to a reference to non-const
+    const OverloadResult moved = run.callFree("takeRef", 0u, args1(run.rvalueRef(intType)));
+    assert !moved.isFound() && moved.rejection == BindingRejection::MOVED_VALUE_TO_NON_CONST_REF;
+    assert String(getBindingRejectionMessage(moved.rejection)) == "RValues can only be bound to const or RValue reference parameters";
+    assert getBindingRejectionErrorType(moved.rejection) == SemanticErrorType::TEMP_TO_NON_CONST_REF;
+    // It is passed to an rvalue reference
+    assert run.callFree("takeMove", 0u, args1(run.rvalueRef(intType))).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testRejectionIsIgnoredWhenAnotherCandidateMatches() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("f", 0u, params1(run.ref(intType)));
+    run.addFree("f", 0u, params1(run.constRef(intType)));
+    const OverloadResult answer = run.callFree("f", 0u, args1(intType, true));
+    assert answer.isFound() && !answer.isAmbiguous() && answer.rejection == BindingRejection::NONE;
+    return true;
+}
+
+f<Vector<RequestedArg>> tempAndLvalue(const QualType& a, const QualType& b) {
+    Vector<RequestedArg> args;
+    args.pushBack(RequestedArg(a, true));
+    args.pushBack(RequestedArg(b, false));
+    return args;
+}
+
+#[test]
+f<bool> testTheLastRejectionWins() {
+    // `f(int&, int)` rejects the temporary in front, `f(int, int&&)` rejects the lvalue behind it. Nothing matches, and the candidate that comes last decides
+    OverloadRun first;
+    const QualType intFirst = first.simple(TypeKind::INT);
+    first.addFree("f", 0u, params2(first.ref(intFirst), intFirst));
+    first.addFree("f", 0u, params2(intFirst, first.rvalueRef(intFirst)));
+    const OverloadResult lastIsLvalue = first.callFree("f", 0u, tempAndLvalue(intFirst, intFirst));
+    assert !lastIsLvalue.isFound() && lastIsLvalue.rejection == BindingRejection::LVALUE_TO_RVALUE_REF;
+    OverloadRun second;
+    const QualType intSecond = second.simple(TypeKind::INT);
+    second.addFree("f", 0u, params2(intSecond, second.rvalueRef(intSecond)));
+    second.addFree("f", 0u, params2(second.ref(intSecond), intSecond));
+    const OverloadResult lastIsTemporary = second.callFree("f", 0u, tempAndLvalue(intSecond, intSecond));
+    assert !lastIsTemporary.isFound() && lastIsTemporary.rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+    return true;
+}
+
+#[test]
+f<bool> testTypeMismatchOfALaterArgumentHidesTheRejection() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType longType = run.simple(TypeKind::LONG);
+    run.addFree("g", 0u, params2(run.ref(intType), longType));
+    // The first argument cannot be bound, and the second one has the wrong type: the candidate fails on the type, so there is no rejection
+    const OverloadResult mismatch = run.callFree("g", 0u, tempAndLvalue(intType, intType));
+    assert !mismatch.isFound() && mismatch.rejection == BindingRejection::NONE;
+    // With the right type the rejection stands
+    assert run.callFree("g", 0u, tempAndLvalue(intType, longType)).rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+    return true;
+}
+
+// ─── the tie-break ────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testNonConstOverloadWinsForANonConstLvalue() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const DeclId plain = run.addFree("f", 0u, params1(run.ref(intType)));
+    const DeclId constant = run.addFree("f", 0u, params1(run.constRef(intType)));
+    // Both match a non-const lvalue, the one that needs no constify wins
+    const OverloadResult lvalue = run.callFree("f", 0u, args1(intType));
+    assert lvalue.considered.getSize() == 2ul && lvalue.matches.getSize() == 1ul && lvalue.matches.get(0ul).decl == plain;
+    // A const lvalue only matches the const reference (the other loses on the const of the pointee)
+    const OverloadResult constLvalue = run.callFree("f", 0u, args1(run.constOf(intType)));
+    assert constLvalue.matches.getSize() == 1ul && constLvalue.matches.get(0ul).decl == constant && constLvalue.considered.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testRvalueReferenceWinsForAnRvalue() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("f", 0u, params1(run.constRef(intType)));
+    const DeclId moving = run.addFree("f", 0u, params1(run.rvalueRef(intType)));
+    // The rvalue reference is preferred for a temporary, and does not match an lvalue at all
+    const OverloadResult temporary = run.callFree("f", 0u, args1(intType, true));
+    assert temporary.matches.getSize() == 1ul && temporary.matches.get(0ul).decl == moving;
+    const OverloadResult lvalue = run.callFree("f", 0u, args1(intType));
+    assert lvalue.matches.getSize() == 1ul && lvalue.matches.get(0ul).decl != moving;
+    return true;
+}
+
+#[test]
+f<bool> testExactTypeBeatsAnUpcast() {
+    OverloadRun run;
+    const TypeId shape = run.addInterface("Shape", 0u);
+    const QualType shapeType = QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE));
+    DeclId circleDecl;
+    const TypeId circle = run.addStruct("Circle", 0u, params1(shapeType), circleDecl);
+    const QualType circleType = QualType(circle, getDefaultQualifiers(TypeKind::STRUCT));
+    const DeclId asShape = run.addFree("draw", 0u, params1(run.ref(shapeType)));
+    const DeclId asCircle = run.addFree("draw", 0u, params1(run.ref(circleType)));
+    // `draw(Circle&)` and `draw(Shape&)` both take a circle, the upcast costs 1000
+    const OverloadResult both = run.callFree("draw", 0u, args1(circleType));
+    assert both.considered.getSize() == 2ul && both.matches.getSize() == 1ul && both.matches.get(0ul).decl == asCircle;
+    // Without the exact overload the upcast is taken
+    OverloadRun only;
+    const TypeId shapeOnly = only.addInterface("Shape", 0u);
+    const QualType shapeOnlyType = QualType(shapeOnly, getDefaultQualifiers(TypeKind::INTERFACE));
+    DeclId circleOnlyDecl;
+    const TypeId circleOnly = only.addStruct("Circle", 0u, params1(shapeOnlyType), circleOnlyDecl);
+    const DeclId onlyShape = only.addFree("draw", 0u, params1(only.ref(shapeOnlyType)));
+    const OverloadResult upcast = only.callFree("draw", 0u, args1(QualType(circleOnly, getDefaultQualifiers(TypeKind::STRUCT))));
+    assert upcast.matches.getSize() == 1ul && upcast.matches.get(0ul).decl == onlyShape;
+    return true;
+}
+
+#[test]
+f<bool> testPenaltiesOfTheScoring() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType constInt = run.constOf(intType);
+    // A constify costs 1, a loss of const 100 (a value parameter takes the const argument, since the copy is a new value)
+    assert scoreSpecificity(run.store, params1(constInt), args1(intType)) == CONSTIFY_PENALTY;
+    assert scoreSpecificity(run.store, params1(intType), args1(constInt)) == CONST_LOSS_PENALTY;
+    assert scoreSpecificity(run.store, params1(intType), args1(intType)) == 0u;
+    // An rvalue prefers an rvalue reference over a reference: the temporary costs 1 for the const reference, which is a constify as well
+    assert scoreSpecificity(run.store, params1(run.constRef(intType)), args1(intType, true)) == 2u * CONSTIFY_PENALTY;
+    assert scoreSpecificity(run.store, params1(run.rvalueRef(intType)), args1(intType, true)) == 0u;
+    // The penalties add up over the arguments, and the extra arguments of a vararg function cost nothing
+    assert scoreSpecificity(run.store, params2(constInt, intType), args2(intType, constInt)) == CONSTIFY_PENALTY + CONST_LOSS_PENALTY;
+    assert scoreSpecificity(run.store, params1(intType), args2(intType, run.constOf(run.simple(TypeKind::DOUBLE)))) == 0u;
+    return true;
+}
+
+#[test]
+f<bool> testIdenticalCandidatesAreAmbiguous() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    // The declaration check rejects this: the tables are filled by hand
+    const DeclId first = run.addFree("f", 0u, params1(intType));
+    const DeclId second = run.addFree("f", 0u, params1(intType));
+    const OverloadResult answer = run.callFree("f", 0u, args1(intType));
+    assert answer.isAmbiguous() && answer.matches.getSize() == 2ul;
+    // The first of them in the order of the declaration is the one that the call goes on with
+    assert answer.matches.get(0ul).decl == first && answer.matches.get(1ul).decl == second;
+    return true;
+}
+
+#[test]
+f<bool> testOrdinaryFunctionBeatsAVarargMatch() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFunction("g", 0u, noDeclId(), QualType(), params1(intType), true);
+    const DeclId ordinary = run.addFree("g", 0u, params2(intType, intType));
+    const OverloadResult answer = run.callFree("g", 0u, args2(intType, intType));
+    assert answer.considered.getSize() == 2ul && answer.matches.getSize() == 1ul && answer.matches.get(0ul).decl == ordinary;
+    return true;
+}
+
+// ─── external functions ───────────────────────────────────────────────────────
+
+// An external function: a declaration of the kind EXT with the function type that the preparation sets, and no instance
+f<DeclId> OverloadRun.addExt(const string name, unsigned int module, const Vector<QualType>& params, bool isVararg) {
+    ExtDecl decl;
+    decl.isVararg = isVararg;
+    const DeclId id = this.decls.addExt(this.interner.intern(name), makeModuleId(module), makeNodeId(1u), true, decl);
+    Vector<QualType> signature;
+    signature.pushBack(this.simple(TypeKind::DYN));
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        signature.pushBack(params.get(i));
+    }
+    this.resolved.setDeclType(id, QualType(this.store.getFunction(TypeKind::PROCEDURE, signature, false), getDefaultQualifiers(TypeKind::PROCEDURE)));
+    return id;
+}
+
+#[test]
+f<bool> testExternalFunctionsMatchByTheirType() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType stringType = run.simple(TypeKind::STRING);
+    const DeclId fixed = run.addExt("putInt", 0u, params1(intType), false);
+    const DeclId vararg = run.addExt("printf", 0u, params1(stringType), true);
+    const OverloadResult found = run.callFree("putInt", 0u, args1(intType));
+    assert found.isFound() && found.matches.get(0ul).decl == fixed && !isFunctionInstanceId(found.matches.get(0ul).instance);
+    assert !run.callFree("putInt", 0u, args1(stringType)).isFound();
+    assert !run.callFree("putInt", 0u, args2(intType, intType)).isFound();
+    const OverloadResult extra = run.callFree("printf", 0u, args2(stringType, intType));
+    assert extra.isFound() && extra.matches.get(0ul).decl == vararg && extra.matches.get(0ul).forceSubstantiation;
+    // An external function has no receiver, and its parameters are found again for the tie-break
+    DeclId ownerDecl;
+    const TypeId owner = run.addStruct("S", 0u, Vector<QualType>(), ownerDecl);
+    assert !run.callMethod("putInt", ownerDecl, QualType(owner, getDefaultQualifiers(TypeKind::STRUCT)), args1(intType)).isFound();
+    assert run.matcher.getParamTypes(found.matches.get(0ul)).getSize() == 1ul;
+    return true;
+}
+
+// ─── the cache ────────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testCacheAnswersTheSameRequestAgain() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("f", 0u, params1(run.ref(intType)));
+    const OverloadResult first = run.callFree("f", 0u, args1(intType, true));
+    assert run.matcher.misses == 1ul && run.matcher.hits == 0ul;
+    // The same request is a hit, and the rejection is kept with the answer
+    const OverloadResult second = run.callFree("f", 0u, args1(intType, true));
+    assert run.matcher.hits == 1ul && second.rejection == first.rejection && second.rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+    // Every part of the request is part of the key: the temporary flag, the strictness and the scope
+    assert run.callFree("f", 0u, args1(intType, false)).isFound();
+    run.callFree("f", 0u, args1(intType, true), true);
+    run.callFree("f", 1u, args1(intType, true));
+    assert run.matcher.hits == 1ul && run.matcher.misses == 4ul;
+    return true;
+}
+
+#[test]
+f<bool> testNewInstanceVoidsTheCache() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    run.addFree("f", 0u, params1(intType));
+    assert run.callFree("f", 0u, args2(intType, intType)).isFound() == false;
+    // The call is made again after another overload was declared: legacy invalidates its cache of mismatches in the same way
+    run.addFree("f", 0u, params2(intType, intType));
+    assert run.callFree("f", 0u, args2(intType, intType)).isFound();
+    assert run.matcher.hits == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testRequestsAreComparedCompletelyAndNotByHash() {
+    OverloadRequest a;
+    a.name = noSymbol();
+    a.args.pushBack(RequestedArg(QualType(makeTypeId(3u), Qualifiers(0u)), false));
+    OverloadRequest b = a;
+    assert isSameRequest(a, b) && hashRequest(a) == hashRequest(b);
+    // The public qualifier does not count, const does
+    b.args.get(0ul).valueType.quals.set(QUAL_PUBLIC, true);
+    assert isSameRequest(a, b) && hashRequest(a) == hashRequest(b);
+    b.args.get(0ul).valueType.quals.set(QUAL_CONST, true);
+    assert !isSameRequest(a, b);
+    OverloadRequest strict = a;
+    strict.strict = true;
+    assert !isSameRequest(a, strict) && hashRequest(a) != hashRequest(strict);
+    OverloadRequest temporary = a;
+    temporary.args.get(0ul).isTemporary = true;
+    assert !isSameRequest(a, temporary) && hashRequest(a) != hashRequest(temporary);
+    return true;
+}
