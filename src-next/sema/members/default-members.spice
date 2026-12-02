@@ -137,10 +137,11 @@ f<bool> DefaultMembers.isFullyManifested(StructInstanceId instance, Vector<Struc
         if !is(this.sema.types, fieldTypes.get(i), TypeKind::STRUCT) {
             continue;
         }
-        // A type without an instance cannot be decided by anyone: the instantiation (5d) does
+        // A struct of a module that is not prepared yet has no instance. The preset of a generic struct answers for its instantiations, so this is the circular
+        // import: the struct waits until the module is prepared and its struct decided
         StructInstanceId fieldStruct;
         if !this.queries.findStructOfType(fieldTypes.get(i), fieldStruct) {
-            continue;
+            return false;
         }
         if !this.sema.analysis.getStructState(fieldStruct).implicitDefaultMembersDecided {
             return false;

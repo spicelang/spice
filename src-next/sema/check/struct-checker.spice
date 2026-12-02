@@ -9,6 +9,7 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
+import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -73,13 +74,20 @@ public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* in
  *
  * @param def A `STRUCT_DEF` node
  */
-// legacy: typechecker/type-checker.spice:1146-1176 (visitStructDefCheck: the body preambles)
+// legacy: typechecker/type-checker.spice:1047-1050, 1146-1176 (visitStructDefCheck: the fallback decision, the body preambles)
 public p StructChecker.checkStructDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul || !this.sema.decls.getStruct(decl).templateParams.isEmpty() {
         return; // 5d: the manifestations of a generic struct
     }
-    const StructInstance& instance = this.sema.instances.structs.get(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul)));
+    const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
+    // A struct that is still undecided is decided now, without a move constructor, before its members are checked
+    if !this.sema.analysis.getStructState(id).implicitDefaultMembersDecided {
+        DefaultMembers members;
+        members.init(this.sema, this.interner);
+        members.decideOrQueue(id, false);
+    }
+    const StructInstance& instance = this.sema.instances.structs.get(id);
     const StructDefNode& node = this.ast.getStructDef(def);
     if this.isImplicit(this.queries.findDefaultCtor(instance)) {
         this.checkFieldCalls(instance, node, this.queries.ctorName, false, false);

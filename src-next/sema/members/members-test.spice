@@ -329,6 +329,19 @@ f<bool> testQueueKeepsTheMoveCtorOfAnEarlierRequest() {
 }
 
 #[test]
+f<bool> testStructWithAFieldStructOfAnUnpreparedModuleWaits() {
+    // The struct of the field has no instance yet, because its module is not prepared (a circular import). The struct is queued, not decided as if the field
+    // needed nothing
+    MemberRun run = MemberRun("type S struct {\n    int x\n}\n", false);
+    assert run.ok;
+    StructInstance& instance = run.structOf("S");
+    instance.fieldTypes.pushBack(QualType(run.sema.types.getNominal(TypeKind::STRUCT, run.sym("Later"), 9999ul, Vector<QualType>()), getDefaultQualifiers(TypeKind::STRUCT)));
+    run.members.decideOrQueue(run.idOf("S"), true);
+    assert !run.sema.analysis.getStructState(run.idOf("S")).implicitDefaultMembersDecided && run.structOf("S").methods.isEmpty();
+    return true;
+}
+
+#[test]
 f<bool> testChainOfStructsIsDecidedFromTheInside() {
     MemberRun run = MemberRun("type C struct {\n    heap int* data\n}\ntype B struct {\n    C c\n}\ntype A struct {\n    B b\n}\n");
     assert run.ok;

@@ -22,7 +22,7 @@ import "@/syntax/ast/ast-node";
  * compile-time `if` fold it further, and one that is evaluated at run time is a `Builtin` node.
  *
  * Left to later work packages, as an unresolved expression and an incomplete body: the builtins that need structs, interfaces or generics:
- * `__offsetof`, `__implements_interface`, `__is_trivially_*`, `__new`, `__placement_new` and `__err_trace_buffer` (5c to 5e). `sizeof`, `alignof` and `typeid`
+ * `__offsetof`, `__implements_interface`, `__new`, `__placement_new` and `__err_trace_buffer` (5c.2 to 5e). `sizeof`, `alignof` and `typeid`
  * of a type that is not a primitive are left as well, and so are `sizeof` and `alignof` as long as the target layout is not injected (phase 6)
  */
 // legacy: typechecker/type-checker.spice:5997-6055 (visitBuiltinCall)
