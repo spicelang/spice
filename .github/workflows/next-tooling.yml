@@ -36,6 +36,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install the generator dependencies
+        run: pip install -r tools/gen/requirements.txt
+
       - name: Check generated files
         run: python tools/gen/generate.py --check
 
