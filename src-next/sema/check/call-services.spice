@@ -2,6 +2,7 @@
 
 // Own imports
 import "@/base/interner";
+import "@/modules/graph/module-graph";
 import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
@@ -25,12 +26,14 @@ public type CallServices struct {
     public BuiltinTable builtins
     public RuntimeCatalog runtime // The names that a runtime module declares
     public BuiltinOptions options // What the builtins ask about the compilation
+    public ModuleGraph* graph // The imports of the modules, for the visibility of fields. Set by the pipeline, nil without a loader
     SemaContext* sema
     unsigned long indexedDecls // The number of declarations the index was built for
 }
 
 public p CallServices.ctor() {
     this.indexedDecls = 0ul;
+    this.graph = nil<ModuleGraph*>;
 }
 
 /**

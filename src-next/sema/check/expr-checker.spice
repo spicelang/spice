@@ -14,6 +14,7 @@ import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-checker";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
 import "@/sema/check/typed-expr";
 import "@/sema/check/unary-checker";
@@ -47,6 +48,7 @@ public type ExprChecker struct : IExprChecker {
     AssignRules assign
     BinaryChecker binary
     UnaryChecker unary
+    MemberChecker members
     AtomicChecker atomic
     CallChecker calls
 }
@@ -65,16 +67,18 @@ public type ExprChecker struct : IExprChecker {
  * @param builtins The names of the builtin functions
  * @param runtime The names that the runtime modules declare
  * @param options The options of the compilation that the builtins depend on
+ * @param graph The imports of the modules, for the visibility of fields. Nil if there is no loader
  */
 public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
     ModuleId module, const OpRuleTable* table, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime,
-    const BuiltinOptions* options) {
+    const BuiltinOptions* options, ModuleGraph* graph) {
     this.ctx = ctx;
     this.resolver = resolver;
     this.ops = OpChecker(ctx, printer, table);
     this.assign = AssignRules(ctx, &this.ops, printer, env);
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, printer);
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
+    this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options);
 }
@@ -154,7 +158,10 @@ public f<TypedExpr> ExprChecker.checkExpr(NodeId expr) {
         }
         case AstNodeKind::POSTFIX_UNARY_EXPR: {
             const PostfixUnaryExprNode& node = ast.getPostfixUnaryExpr(expr);
-            return node.op == PostfixUnaryOp::OP_NONE ? this.checkExpr(node.operand) : this.unary.checkPostfix(expr);
+            if node.op == PostfixUnaryOp::OP_NONE {
+                return this.checkExpr(node.operand);
+            }
+            return node.op == PostfixUnaryOp::OP_MEMBER_ACCESS ? this.members.checkMemberAccess(expr) : this.unary.checkPostfix(expr);
         }
         case AstNodeKind::ATOMIC_EXPR: { return this.checkAtomic(expr); }
         case AstNodeKind::VALUE: { return this.checkValue(expr); }

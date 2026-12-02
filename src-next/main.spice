@@ -72,6 +72,8 @@ import "@/sema/check/control-flow-test";
 import "@/sema/check/expr-checker";
 import "@/sema/check/expr-checker-test";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/member-checker";
+import "@/sema/check/member-checker-test";
 import "@/sema/check/stmt-checker";
 import "@/sema/check/stmt-checker-test";
 import "@/sema/check/struct-checker";

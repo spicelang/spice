@@ -101,7 +101,8 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
         lhsKind == TypeKind::PROCEDURE) && matchesQual(store, lhsType, rhsType, false, true, true) {
         return rhsType;
     }
-    if lhsKind == TypeKind::STRUCT && matchesQual(store, lhsType, rhsType, false, false, true) {
+    // A struct of the same type is assigned straight away, whatever the qualifiers are (`const` and `public` of a field): `matches(rhsType, false, true, true)`
+    if lhsKind == TypeKind::STRUCT && matchesQual(store, lhsType, rhsType, false, true, true) {
         this.ctx.markUnsupported(); // 5c: performStructAssign
         return this.ops.getUnresolved();
     }
