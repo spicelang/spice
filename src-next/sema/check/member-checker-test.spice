@@ -7,7 +7,6 @@ import "std/type/type-conversion";
 // Own imports
 import "@/base/id";
 import "@/sema/check/builtin-checker-test";
-import "@/sema/model/decl-id";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
@@ -17,9 +16,10 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
+import "@/sema/types/type-store";
 
 // Tests of the member access on structs and unions. The expectations are the diagnostics of legacy (TC:4587-4676) and the cases of test/test-files/typechecker
-// (structs, unions, operators, interfaces). The module of a run is the only one, so the visibility of a field of another module is left to the reference cases.
+// (structs, unions, operators, interfaces). The module of a run is the only one, so the visibility of a field of another module (`isImportedBy`) is not covered here: no case of the corpus reaches it through the member access either, a two-module case comes with the first work package that has a module graph in its tests.
 
 // The paths of the `FieldAccess` nodes of a body in the order of their creation, as texts like `1,0`
 f<Vector<String>> getFieldPaths(const BuiltinRun& run, unsigned int body) {
@@ -148,6 +148,9 @@ f<bool> testFieldOfAConstStructIsConst() {
     assert pointer.isClean() && pointer.isComplete(0u);
     BuiltinRun read = BuiltinRun("type IntBox struct {\n    int value\n}\n\nf<int> test(const IntBox& box) {\n    return box.value;\n}\n", options);
     assert read.isClean() && read.isComplete(0u);
+    // A const reference makes the field const as well, so it cannot be assigned
+    BuiltinRun viaReference = BuiltinRun("type IntBox struct {\n    int value\n}\n\np test(const IntBox& box) {\n    box.value = 3;\n}\n", options);
+    assert viaReference.reported("Trying to assign value to an immutable variable of type int");
     return true;
 }
 
@@ -261,13 +264,37 @@ f<bool> testUnknownFieldOfAUnion() {
 
 // ─── the side tables ──────────────────────────────────────────────────────────
 
-// A field that was accessed is used for all manifestations of its declaration. Another field of the declaration, and another declaration, are not
+// Whether a field of the struct or union at the index of the instances was marked as used
+f<bool> isStructFieldUsed(BuiltinRun& run, unsigned int structIndex, unsigned long orderIndex) {
+    return run.sema.analysis.isFieldUsed(run.sema.instances.structs.get(Id<StructInstance>(structIndex)).typeId, orderIndex);
+}
+
+f<bool> isUnionFieldUsed(BuiltinRun& run, unsigned int unionIndex, unsigned long orderIndex) {
+    return run.sema.analysis.isFieldUsed(run.sema.instances.unions.get(Id<UnionInstance>(unionIndex)).typeId, orderIndex);
+}
+
+// An access marks the field that it names, and no other one. The field of a composed struct is marked in the struct that declares it
 // legacy: TC:4624, 4664 (`memberEntry.used = true`)
 #[test]
-f<bool> testFieldMarksAreKeptPerDeclarationAndPosition() {
+f<bool> testAccessMarksTheFieldAsUsed() {
+    BuiltinRunOptions options;
+    BuiltinRun plain = BuiltinRun("type S struct {\n    int a\n    long b\n}\n\nf<long> test(S s) {\n    return s.b;\n}\n", options);
+    assert plain.isClean() && isStructFieldUsed(plain, 0u, 1ul) && !isStructFieldUsed(plain, 0u, 0ul);
+    BuiltinRun composed = BuiltinRun("type B struct {\n    int y\n}\n\ntype C struct {\n    int shared\n    compose B b\n}\n\nf<int> test(C c) {\n    return c.y;\n}\n", options);
+    assert composed.isClean() && isStructFieldUsed(composed, 0u, 0ul);
+    // The composed field itself is only a way to the field, legacy does not mark it
+    assert !isStructFieldUsed(composed, 1u, 0ul) && !isStructFieldUsed(composed, 1u, 1ul);
+    BuiltinRun unionRun = BuiltinRun("type U union {\n    int a\n    double b\n}\n\nf<double> test(U& u) {\n    return u.b;\n}\n", options);
+    assert unionRun.isClean() && isUnionFieldUsed(unionRun, 0u, 1ul) && !isUnionFieldUsed(unionRun, 0u, 0ul);
+    return true;
+}
+
+// The marks are per type and position: the same position of another type is not marked
+#[test]
+f<bool> testFieldMarksAreKeptPerTypeAndPosition() {
     AnalysisTables tables;
-    const DeclId first = makeDeclId(1u);
-    const DeclId second = makeDeclId(2u);
+    const TypeId first = makeTypeId(1u);
+    const TypeId second = makeTypeId(2u);
     assert !tables.isFieldUsed(first, 0ul);
     tables.markFieldUsed(first, 2ul);
     assert tables.isFieldUsed(first, 2ul) && !tables.isFieldUsed(first, 0ul) && !tables.isFieldUsed(second, 2ul);

@@ -6,7 +6,6 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
-import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -58,7 +57,7 @@ public type AnalysisTables struct {
     Vector<NominalInstanceState> structs
     Vector<NominalInstanceState> interfaces
     Vector<NominalInstanceState> unions
-    UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per declaration of the struct or union: the manifestations of a generic type share them
+    UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
     bool frozen
 }
 
@@ -113,26 +112,26 @@ public f<NominalInstanceState&> AnalysisTables.unionState(UnionInstanceId id) {
     return this.unions[id.index];
 }
 
-// The key of a field: the declaration of the struct or union and the position among its members
-f<unsigned long> getFieldKey(DeclId decl, unsigned long orderIndex) {
-    return (cast<unsigned long>(decl.index) << 32ul) | orderIndex;
+// The key of a field: the struct or union type and the position among its members
+f<unsigned long> getFieldKey(TypeId owner, unsigned long orderIndex) {
+    return (cast<unsigned long>(owner.index) << 32ul) | orderIndex;
 }
 
 /**
- * Note that a field was accessed by name. The access to a field of any manifestation counts for all of them, like the field entry of legacy, which the scopes of the
- * manifestations share. The warning for an unused field (5h) reads the mark
+ * Note that a field was accessed by name. Legacy copies the symbol table of a generic struct for each manifestation, so every manifestation has its own field
+ * entries and its own mark. The warning for an unused field (5h) reads the mark
  *
- * @param decl The struct or union declaration that declares the field
- * @param orderIndex The position of the field among the members of the declaration, the implicit fields of the interfaces included
+ * @param owner The struct or union type that declares the field
+ * @param orderIndex The position of the field among the members of the type, the implicit fields of the interfaces included
  */
-// legacy: typechecker/type-checker.spice:4624, 4664 (`memberEntry.used = true`)
-public p AnalysisTables.markFieldUsed(DeclId decl, unsigned long orderIndex) {
+// legacy: typechecker/type-checker.spice:4624, 4664 (`memberEntry.used = true`), symboltablebuilder/symbol-table.spice:51-55 (copyContentsFrom)
+public p AnalysisTables.markFieldUsed(TypeId owner, unsigned long orderIndex) {
     assert !this.frozen;
-    this.usedFields.upsert(getFieldKey(decl, orderIndex), true);
+    this.usedFields.upsert(getFieldKey(owner, orderIndex), true);
 }
 
-public f<bool> AnalysisTables.isFieldUsed(DeclId decl, unsigned long orderIndex) {
-    return this.usedFields.contains(getFieldKey(decl, orderIndex));
+public f<bool> AnalysisTables.isFieldUsed(TypeId owner, unsigned long orderIndex) {
+    return this.usedFields.contains(getFieldKey(owner, orderIndex));
 }
 
 /**

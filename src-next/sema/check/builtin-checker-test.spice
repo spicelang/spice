@@ -96,7 +96,7 @@ public type BuiltinRun struct {
     BuiltinSink sink
     Interner interner
     AstStore store
-    SemaContext sema
+    public SemaContext sema
     FakeFileSystem fs
     OpRuleTable ops
     public SirBodyTable bodies

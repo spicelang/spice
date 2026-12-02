@@ -32,7 +32,7 @@ import "@/syntax/ast/nodes-expr" as astn;
 
 /**
  * The checks of the casts and of the prefix and postfix operators (plan section 5.10): the cast, `-`, `++`, `--`, `!`, `~`, the dereference and the address of,
- * the subscript, and the postfix `++` and `--`. Member access and `!` are checked by the checkers of the structs and results (5c, 5g).
+ * the subscript, and the postfix `++` and `--`. The member access is checked by the `MemberChecker`, `!` by the checker of the results (5g).
  *
  * The result of an operator is a temporary: legacy lets `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
  * a temporary (5a.5 decision, see the deviations log). A dereference and a subscript are places.
@@ -250,7 +250,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
  * The postfix operators `[index]`, `++` and `--`. The subscript checks, in the order of legacy: the index type, the type of the operand, the unsafe block for a
  * pointer and the compile-time bounds of an array. Each of them ends the visit
  */
-// legacy: TC:4516-4779 (visitPostfixUnaryExpr), without the member access and the error propagation
+// legacy: TC:4516-4779 (visitPostfixUnaryExpr), without the member access (`MemberChecker`) and the error propagation
 public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::PostfixUnaryExprNode& node = this.ctx.ast.getPostfixUnaryExpr(id);
@@ -286,7 +286,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             outExpr.containsDouble = operand.containsDouble;
             return outExpr;
         }
-        default: { // Member access: 5c, error propagation: 5g
+        default: { // The error propagation: 5g. The member access is dispatched to the `MemberChecker`
             this.ctx.markUnsupported();
             return this.unresolved();
         }

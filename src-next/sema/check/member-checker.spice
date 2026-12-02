@@ -14,7 +14,6 @@ import "@/sema/collect/sema-context";
 import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
-import "@/sema/model/member-queries";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-store";
@@ -56,7 +55,7 @@ public p MemberChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter*
     this.interner = interner;
     this.module = module;
     this.graph = graph;
-    this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names, MemberQueries(&sema.types, &sema.decls, &sema.instances, interner));
+    this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names);
 }
 
 f<TypedExpr> MemberChecker.unresolved() {
@@ -72,7 +71,7 @@ f<String> MemberChecker.text(Symbol symbol) {
 // legacy: scope.spice:528-530 (isImportedBy), source-file.spice:1040-1047 (imports)
 f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
     ModuleId declModule;
-    if this.graph == nil<ModuleGraph*> || !this.fields.getDeclModule(*this.ctx.types, aggregate, declModule) {
+    if this.graph == nil<ModuleGraph*> || !this.fields.getDeclModule(aggregate, declModule) {
         return false;
     }
     return this.graph.imports(this.module, declModule);
@@ -123,7 +122,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     }
     if found == FieldLookupResult::MISSING {
         this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id,
-            String("Field '") + this.text(node.identifier) + "' not found in struct " + this.text(this.fields.getDeclName(store, lhsBase)));
+            String("Field '") + this.text(node.identifier) + "' not found in struct " + this.text(this.fields.getDeclName(lhsBase)));
         return this.unresolved();
     }
     // Only the field that was found is checked, not the composed fields on the way to it
@@ -131,7 +130,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
         return this.unresolved();
     }
-    this.sema.analysis.markFieldUsed(field.ownerDecl, field.orderIndex);
+    this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
     QualType memberType = field.fieldType;
     // A field of a const struct cannot be modified either. This does not apply to pointer and reference fields: their const belongs to the pointee or the referent
     if isConst(store, lhsBase) && !isPtr(store, memberType) && !isRef(store, memberType) {
@@ -175,14 +174,14 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
     }
     if found == FieldLookupResult::MISSING {
         this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id,
-            String("Field '") + this.text(node.identifier) + "' not found in union " + this.text(this.fields.getDeclName(store, lhsBase)));
+            String("Field '") + this.text(node.identifier) + "' not found in union " + this.text(this.fields.getDeclName(lhsBase)));
         return this.unresolved();
     }
     if this.isImportedBy(lhsBase) && !field.fieldType.quals.isPublic() {
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
         return this.unresolved();
     }
-    this.sema.analysis.markFieldUsed(field.ownerDecl, field.orderIndex);
+    this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
     // 5g: a read of an inactive field panics and prints the stack trace, so the runtime module of the stack trace is requested here when the options ask for it
     if this.reportInvalidFieldType(id, node.identifier, field.fieldType) {
         return this.unresolved();
