@@ -635,9 +635,12 @@ f<bool> testBreakOverloadTieKeepsTheBestInTheirOrder() {
     singleScore.pushBack(5u);
     breakOverloadTie(single, singleScore);
     assert single.getSize() == 1ul;
-    // Among equal scores the matches that need no instance of their own win
+    // Among equal scores the matches that need no instance of their own win. The scores are the two of the matches that are left, so only the secondary tie-break decides
+    Vector<unsigned int> equalScores;
+    equalScores.pushBack(0u);
+    equalScores.pushBack(0u);
     matches.get(0ul).forceSubstantiation = true;
-    breakOverloadTie(matches, scores);
+    breakOverloadTie(matches, equalScores);
     assert matches.getSize() == 1ul && matches.get(0ul).decl == makeDeclId(3u);
     return true;
 }
