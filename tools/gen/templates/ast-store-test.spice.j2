@@ -1,0 +1,15 @@
+{% include "_file-start.j2" %}
+{% for p in parts %}
+#[test]
+f<bool> testAddAndGetEveryKind{{ p.number }}() {
+    AstStore store;
+{% for e in p.entries %}
+    const NodeId id{{ e.index }} = store.add{{ e.node.name }}({{ e.node.struct }}(), Span());
+    assert store.getKind(id{{ e.index }}) == AstNodeKind::{{ e.node.kind }} && id{{ e.index }}.index == {{ e.local }}u;
+    assert store.get{{ e.node.name }}(id{{ e.index }}).header.id == id{{ e.index }} && store.get{{ e.node.name }}(id{{ e.index }}).header.kind == AstNodeKind::{{ e.node.kind }};
+{% endfor %}
+    assert store.getNodeCount() == {{ p.entries | length }}u;
+    return true;
+}
+
+{% endfor %}

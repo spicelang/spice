@@ -1,0 +1,28 @@
+{% include "_file-start.j2" %}
+{% for n in nodes %}
+/**
+ * Node {{ n.kind }}
+ */
+public type {{ n.struct }} struct {
+    public SirHeader header
+{% for m in n.members %}
+{% if m.form == "child" %}
+    public SirId {{ m.name }} // {{ m.kinds }}{{ " (optional)" if m.optional else "" }}
+{% elif m.form == "list" %}
+    public SirRange {{ m.name }} // {{ m.kinds }}
+{% elif m.form == "ids" %}
+    public IdRange {{ m.name }} // {{ m.type }}
+{% else %}
+    public {{ m.type }} {{ m.name }}
+{% endif %}
+{% endfor %}
+}
+
+public p {{ n.struct }}.ctor() {
+    this.header = SirHeader(SirKind::{{ n.kind }});
+{% for m in n.members %}
+    this.{{ m.name }} = {{ m.init }};
+{% endfor %}
+}
+
+{% endfor %}

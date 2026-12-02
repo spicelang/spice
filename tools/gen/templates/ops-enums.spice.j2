@@ -1,0 +1,53 @@
+{% from "_macros.j2" import enum_block, enum_name_fn %}
+{% include "_file-start.j2" %}
+{{ enum_block("OpKind", op_names, "An operator that the rule table covers. Prefix and postfix `++` and `--` are four operators") -}}
+/**
+ * @return Number of operator kinds
+ */
+public f<unsigned int> getOpKindCount() {
+    return {{ ops | length }}u;
+}
+
+{{ enum_block("LoweringKind", lowering, "The recipe that codegen switches over to emit an operator (IR:225-1027)") -}}
+{{ enum_block("OperandPrep", preps, "How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for LHS_FIRST, LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 573-610, 873)") -}}
+{{ enum_block("ResultSel", ["KIND", "LHS_TYPE", "RHS_TYPE"], "What the result of a row is: a type of the default qualifiers of `resultKind`, or the whole type of an operand") -}}
+{{ enum_block("SignPolicy", ["NONE", "LHS", "BOTH"], "Which operands make the result unsigned (`applyIntegerSignedness` of legacy, L:1455-1468)") -}}
+{% for f in flags %}
+public const unsigned int OPF_{{ f.name }} = {{ f.value }}u;
+{% endfor %}
+
+/**
+ * The properties of an operator that its rows share
+ */
+public type OpInfo struct {
+    public string symbol
+    public string overloadName
+    public bool isUnary
+    public bool preserveQuals
+    public SignPolicy sign
+}
+
+public p OpInfo.ctor(string symbol, string overloadName, bool isUnary, bool preserveQuals, SignPolicy sign) {
+    this.symbol = symbol;
+    this.overloadName = overloadName;
+    this.isUnary = isUnary;
+    this.preserveQuals = preserveQuals;
+    this.sign = sign;
+}
+
+/**
+ * @param op Operator kind
+ * @return The symbol, the name of the overload function (empty if the operator cannot be overloaded) and the result rules
+ */
+public f<OpInfo> getOpInfo(OpKind op) {
+    switch op {
+{% for op in ops %}
+        case OpKind::{{ op.name }}: { return OpInfo("{{ op.symbol }}", "{{ op.overload }}", {{ "true" if op.unary else "false" }}, {{ "true" if op.preserve else "false" }}, SignPolicy::{{ op.sign | upper }}); }
+{% endfor %}
+    }
+    panic(Error("Unknown operator kind"));
+}
+
+{{ enum_name_fn("OpKind", op_names) -}}
+{{ enum_name_fn("LoweringKind", lowering) -}}
+{{ enum_name_fn("OperandPrep", preps) -}}

@@ -1,0 +1,47 @@
+{% include "_file-start.j2" %}
+/**
+ * Visitor of the AST for tools (the dot printer, the formatter, the linter). The default of every method visits the children.
+ * The passes of the compiler dispatch with a switch on the kind instead (plan section 3.2), because no pass needs this indirection
+ */
+public type IAstVisitor interface {
+    public f<const AstStore*> getAstStore();
+    public p visit(NodeId id);
+    public p visitChildren(NodeId id);
+{% for n in nodes %}
+    public p visit{{ n.name }}(NodeId id);
+{% endfor %}
+}
+
+public p IAstVisitor.visit(NodeId id) {
+    acceptAstNode(*this.getAstStore(), id, this);
+}
+
+public p IAstVisitor.visitChildren(NodeId id) {
+    Vector<NodeId> children;
+    collectChildren(*this.getAstStore(), id, children);
+    foreach NodeId child : children {
+        this.visit(child);
+    }
+}
+
+{% for n in nodes %}
+public p IAstVisitor.visit{{ n.name }}(NodeId id) {
+    this.visitChildren(id);
+}
+
+{% endfor %}
+/**
+ * Call the visit method of the kind of a node
+ *
+ * @param store Store of the node
+ * @param id Id of the node
+ * @param visitor Visitor to call
+ */
+public p acceptAstNode(const AstStore& store, NodeId id, IAstVisitor* visitor) {
+    switch store.getKind(id) {
+{% for n in nodes %}
+        case AstNodeKind::{{ n.kind }}: { visitor.visit{{ n.name }}(id); }
+{% endfor %}
+        default: { panic(Error("Unknown AST node kind")); }
+    }
+}

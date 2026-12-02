@@ -38,6 +38,7 @@ python build.py --sources src-next --output-name spice-next
 python test/run-tests.py --compiler build/spice-next --variant next --filter '<filter>'
 python tools/diff_compilers.py --legacy build/spice --next build/spice-next --scope <scope>
 python tools/check_layering.py src-next
+pip install -r tools/gen/requirements.txt  # once: the generators render Jinja2 templates
 python tools/gen/generate.py --check
 ```
 

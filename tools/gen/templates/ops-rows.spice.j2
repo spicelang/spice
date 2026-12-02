@@ -1,0 +1,39 @@
+{% include "_file-start.j2" %}
+{% for op in ops %}
+/**
+ * Append the rows of the operator {{ op.name }} ({{ op.rules | length }}), in the order of `ops.def`. The order is the id of a row, so the table
+ * constructor has to call the functions in the order of the operators
+ *
+ * @param rules The rows of the table so far
+ */
+// legacy: {{ op.legacy }}
+public p add{{ op.camel }}Rules(Vector<OpRule>& rules) {
+{% for r in op.rules %}
+    rules.pushBack(OpRule(OpKind::{{ r.op }}, TypeKind::{{ r.lhs }}, TypeKind::{{ r.rhs }}, ResultSel::{{ r.result_sel }}, TypeKind::{{ r.result_kind }}, {{ r.flags }}, LoweringKind::{{ r.lowering }}, OperandPrep::{{ r.prep }}));
+{% endfor %}
+}
+
+/**
+ * @param lhs Kind of the lhs operand of {{ op.name }}
+ * @param rhs Kind of the rhs operand, INVALID for a unary operator
+ * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
+ */
+// legacy: {{ op.legacy }}
+public f<unsigned int> find{{ op.camel }}Rule(TypeKind lhs, TypeKind rhs) {
+    switch lhs {
+{% for g in op.by_lhs %}
+        case TypeKind::{{ g.lhs }}: {
+            switch rhs {
+{% for e in g.entries %}
+                case TypeKind::{{ e.rhs }}: { return {{ e.index }}u; }
+{% endfor %}
+                default: {}
+            }
+        }
+{% endfor %}
+        default: {}
+    }
+    return UINT_MAX_VALUE;
+}
+
+{% endfor %}

@@ -1,0 +1,31 @@
+{% include "_file-start.j2" %}
+/**
+ * A row of the rule table: the result and the lowering of an operator for two operand kinds. `resultKind` is the kind of a fresh result
+ * type (`ResultSel::KIND`) and INVALID for the others. For a unary operator `rhs` is INVALID
+ */
+public type OpRule struct {
+    public OpKind op
+    public TypeKind lhs
+    public TypeKind rhs
+    public ResultSel resultSel
+    public TypeKind resultKind
+    public unsigned int flags
+    public LoweringKind lowering
+    public OperandPrep prep
+}
+
+public p OpRule.ctor(OpKind op, TypeKind lhs, TypeKind rhs, ResultSel resultSel, TypeKind resultKind, unsigned int flags, LoweringKind lowering,
+    OperandPrep prep) {
+    this.op = op;
+    this.lhs = lhs;
+    this.rhs = rhs;
+    this.resultSel = resultSel;
+    this.resultKind = resultKind;
+    this.flags = flags;
+    this.lowering = lowering;
+    this.prep = prep;
+}
+
+public f<bool> OpRule.hasFlag(unsigned int flag) {
+    return (this.flags & flag) != 0u;
+}

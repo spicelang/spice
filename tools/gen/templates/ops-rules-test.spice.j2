@@ -1,0 +1,32 @@
+{% include "_file-start.j2" %}
+f<unsigned long> countRulesOf(const OpRuleTable& table, OpKind op) {
+    result = 0ul;
+    for unsigned int i = 0u; i < cast<unsigned int>(table.getCount()); i++ {
+        if table.get(Id<OpRuleTag>(i)).op == op {
+            result++;
+        }
+    }
+}
+
+#[test]
+f<bool> testEveryRuleIsFoundByItsKey() {
+    OpRuleTable table;
+    assert table.getCount() == {{ total }}ul;
+    for unsigned int i = 0u; i < cast<unsigned int>(table.getCount()); i++ {
+        const OpRuleId id = Id<OpRuleTag>(i);
+        const OpRule& rule = table.get(id);
+        assert table.find(rule.op, rule.lhs, rule.rhs) == id;
+    }
+    assert table.find(OpKind::PLUS, TypeKind::STRING, TypeKind::STRING) == noOpRuleId();
+    return true;
+}
+
+#[test]
+f<bool> testRowCountsOfTheOperators() {
+    OpRuleTable table;
+    assert getOpKindCount() == {{ ops | length }}u;
+{% for op in ops %}
+    assert countRulesOf(table, OpKind::{{ op.name }}) == {{ op.rules | length }}ul;
+{% endfor %}
+    return true;
+}

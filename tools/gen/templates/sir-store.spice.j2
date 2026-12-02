@@ -1,0 +1,85 @@
+{% include "_file-start.j2" %}
+/**
+ * All nodes of a body or module. Every kind has an IdVec of its own, so that a node needs no more memory than its fields. The node
+ * table maps a SirId to the kind and the index in that vector, the child array holds the lists of children and the id array the lists
+ * of entity ids. Nodes are only added while a body is checked. The lowering passes and codegen read them.
+ */
+public type SirStore struct {
+    IdVec<SirNodeEntry> nodes
+    Vector<SirId> childArray
+    Vector<unsigned int> idArray
+{% for n in nodes %}
+    IdVec<{{ n.struct }}> {{ n.var }}
+{% endfor %}
+}
+
+public const f<unsigned int> SirStore.getNodeCount() {
+    return cast<unsigned int>(this.nodes.size());
+}
+
+public const f<SirKind> SirStore.getKind(SirId id) {
+    return this.nodes.get(Id<SirNodeEntry>(id.index)).kind;
+}
+
+/**
+ * Store the children of a list field next to each other
+ *
+ * @param items Ids of the children, in order
+ * @return Range of the child array that holds them
+ */
+public f<SirRange> SirStore.addChildren(const Vector<SirId>& items) {
+    const unsigned int start = cast<unsigned int>(this.childArray.getSize());
+    foreach SirId item : items {
+        this.childArray.pushBack(item);
+    }
+    return SirRange(start, cast<unsigned int>(items.getSize()));
+}
+
+public const f<SirId> SirStore.getChild(const SirRange& range, unsigned int i) {
+    assert i < range.count;
+    return this.childArray.get(range.start + i);
+}
+
+/**
+ * Store a list of entity ids next to each other. The ids are stored as their indices
+ *
+ * @param items Indices of the ids, in order
+ * @return Range of the id array that holds them
+ */
+public f<IdRange> SirStore.addIds(const Vector<unsigned int>& items) {
+    const unsigned int start = cast<unsigned int>(this.idArray.getSize());
+    foreach unsigned int item : items {
+        this.idArray.pushBack(item);
+    }
+    return IdRange(start, cast<unsigned int>(items.getSize()));
+}
+
+public const f<unsigned int> SirStore.getIdIndex(const IdRange& range, unsigned int i) {
+    assert i < range.count;
+    return this.idArray.get(range.start + i);
+}
+
+{% for l in id_lists %}
+public const f<{{ l.type }}> SirStore.get{{ l.type }}(const IdRange& range, unsigned int i) {
+    return {{ l.ctor }}(this.getIdIndex(range, i));
+}
+
+{% endfor %}
+{% for n in nodes %}
+// Add a {{ n.kind }} node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.add{{ n.name }}({{ n.struct }} node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::{{ n.kind }}, cast<unsigned int>(this.{{ n.var }}.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<{{ n.struct }}> _nodeId = this.{{ n.var }}.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<{{ n.struct }}&> SirStore.get{{ n.name }}(SirId id) {
+    assert this.getKind(id) == SirKind::{{ n.kind }};
+    return this.{{ n.var }}.get(Id<{{ n.struct }}>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+{% endfor %}

@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from generate import header  # noqa: E402
 from templating import render  # noqa: E402
 
 NAME = "diagnostics"
@@ -66,5 +65,4 @@ def generate(root: Path) -> dict[str, str]:
         {"family": family, "enum": enum, "members": [{"name": name, "prefix": prefix} for name, prefix in members]}
         for family, enum, members in families
     ]
-    text = render("diagnostics-codes.spice.j2", header=header(GENERATOR, DEF_PATH).rstrip("\n"), families=context)
-    return {OUT_PATH: text.rstrip("\n") + "\n"}
+    return {OUT_PATH: render("diagnostics-codes.spice.j2", GENERATOR, DEF_PATH, families=context)}
