@@ -64,7 +64,7 @@ f<TypedExpr> BinaryChecker.unresolved() {
 // A struct operand needs the lookup of an overloaded operator (5b) or a struct rule (5c): the check of the body is incomplete then
 f<bool> BinaryChecker.hasStructOperand(const TypedExpr& expr) {
     TypeStore& store = *this.ctx.types;
-    if isBase(store, removeReferenceWrapper(store, expr.valueType), TypeKind::STRUCT) {
+    if is(store, removeReferenceWrapper(store, expr.valueType), TypeKind::STRUCT) {
         this.ctx.markUnsupported();
         return true;
     }
@@ -132,7 +132,7 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
         }
         const QualType dividend = current.valueType;
         OpRuleId rule;
-        const QualType resultType = this.ops.checkBinary(node, op, current.valueType, rhs.valueType, "", rule);
+        const QualType resultType = this.ops.checkBinary(node, op, current.valueType, rhs.valueType, "", true, rule);
         if op == OpKind::DIV || op == OpKind::REM {
             checkIntegerDivisionByZero(*this.ctx, dividend, rhs, rhsNode);
         }
@@ -171,7 +171,7 @@ public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange&
         return this.unresolved();
     }
     OpRuleId rule;
-    const QualType resultType = this.ops.checkBinary(node, op, lhs.valueType, rhs.valueType, "", rule);
+    const QualType resultType = this.ops.checkBinary(node, op, lhs.valueType, rhs.valueType, "", true, rule);
     if isUnresolvedType(*this.ctx.types, resultType) {
         return this.unresolved();
     }
@@ -228,19 +228,16 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
         this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, id, message);
         return this.unresolved();
     }
-    // The result is a reference if one of the sides is one, or if both sides are variables
+    // The result is a reference if one of the sides is one, or if both sides are variables. A literal has no entry, so it does not count as a variable, and no
+    // operand is an anonymous temporary before the structs (5c)
     QualType resultType = trueSide.valueType;
-    const bool isTrueTemp = trueSide.isTemporary && !isRef(store, trueSide.valueType);
-    const bool isFalseTemp = falseSide.isTemporary && !isRef(store, falseSide.valueType);
-    if !isTrueTemp && !isFalseTemp {
-        if isRef(store, trueSide.valueType) {
-            resultType = trueSide.valueType;
-        } else if isRef(store, falseSide.valueType) {
-            resultType = falseSide.valueType;
-        } else if !trueSide.isTemporary && !falseSide.isTemporary {
-            DerivationError derivationError = DerivationError::NONE;
-            resultType = toRef(store, trueSide.valueType, false, derivationError);
-        }
+    if isRef(store, trueSide.valueType) {
+        resultType = trueSide.valueType;
+    } else if isRef(store, falseSide.valueType) {
+        resultType = falseSide.valueType;
+    } else if !trueSide.isTemporary && !falseSide.isTemporary {
+        DerivationError derivationError = DerivationError::NONE;
+        resultType = toRef(store, trueSide.valueType, false, derivationError);
     }
     resultType.quals.set(QUAL_CONST, trueSide.valueType.quals.isConst() || falseSide.valueType.quals.isConst());
     TernaryNode ternary;
@@ -310,7 +307,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     } else {
         this.ops.ensureNoConstAssign(id, lhs.valueType, false, false);
         OpRuleId rule;
-        rhsType = this.ops.checkBinary(id, op, lhs.valueType, rhs.valueType, "", rule);
+        rhsType = this.ops.checkBinary(id, op, lhs.valueType, rhs.valueType, "", true, rule);
         if op == OpKind::DIV_EQUAL || op == OpKind::REM_EQUAL {
             checkIntegerDivisionByZero(*this.ctx, lhs.valueType, rhs, node.rhs);
         }

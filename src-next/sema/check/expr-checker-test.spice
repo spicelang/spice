@@ -61,6 +61,7 @@ type ExprRun struct {
     FakeFileSystem fs
     OpRuleTable ops
     SirBodyTable bodies
+    ConstPool consts
     FileId file
     TokenStream stream
     NodeId root
@@ -96,7 +97,7 @@ p ExprRun.ctor(const string text) {
     const bool prepared = preparer.prepare(this.root);
     assert prepared;
     assert this.sink.messages.isEmpty();
-    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies);
+    BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies, &this.consts);
     checker.checkModule(this.root);
 }
 
@@ -331,6 +332,89 @@ f<bool> testCallIsNotCheckedYetAndTheRestOfTheBodyIs() {
 f<bool> testMissingReturnIsNotReportedForAnIncompleteBody() {
     ExprRun run = ExprRun("p other() {}\n\nf<int> test() {\n    other();\n}\n");
     assert run.isClean();
+    return true;
+}
+
+// A literal has no entry in legacy, so the reference comes from the variable on either side
+#[test]
+f<bool> testTernaryWithALiteralKeepsTheReferenceOfTheVariable() {
+    ExprRun run = ExprRun("p test(int& r, bool b) {\n    int& first = b ? r : 0;\n    int& second = b ? 0 : r;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// The assignment rule looks at the reference target as it is: a const value does not bind to a mutable reference
+#[test]
+f<bool> testConstValueDoesNotBindToAMutableReference() {
+    ExprRun run = ExprRun("p test() {\n    const int x = 1;\n    int& r = x;\n}\n");
+    assert run.sink.messages.getSize() == 1ul;
+    assert run.sink.messages.get(0ul).contains("Cannot apply '=' operator on types");
+    return true;
+}
+
+#[test]
+f<bool> testPointerToConstCanBeReassigned() {
+    ExprRun run = ExprRun("p test() {\n    const int x = 1;\n    const int y = 2;\n    const int* ptr = &x;\n    ptr = &y;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// A pointer to a struct is a pointer: its operators are the ones of pointers
+#[test]
+f<bool> testPointersToStructsUseThePointerRules() {
+    ExprRun run = ExprRun("type Item struct {\n    int value\n}\n\np test(Item* left, Item* right) {\n    bool c = left >= right;\n    left++;\n}\n");
+    assert run.reported("Cannot apply '++' operator on type Item* as this is an unsafe operation. Please use unsafe blocks if you know what you are doing.");
+    return true;
+}
+
+#[test]
+f<bool> testBodyWithAReportedErrorIsMarked() {
+    ExprRun run = ExprRun("p test() {\n    assert 1;\n}\n");
+    assert run.sink.messages.getSize() == 1ul;
+    assert run.bodies.get(Id<SirBodyTag>(0u)).hasErrors;
+    return true;
+}
+
+#[test]
+f<bool> testCommentBetweenTheSignAndTheDigits() {
+    ExprRun run = ExprRun("p test() {\n    int a = 8 / - /* note */ 2;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+#[test]
+f<bool> testMainBodyIsKeptInTheTable() {
+    ExprRun run = ExprRun("f<int> main() {\n    return 0;\n}\n");
+    assert run.isClean();
+    assert isSirBodyId(run.bodies.getMain());
+    return true;
+}
+
+#[test]
+f<bool> testSkippedOperandNeedsNoValue() {
+    ConstPool consts;
+    TypedExpr first;
+    first.isConstant = true;
+    first.constant = consts.add(makeConstBool(true));
+    // Constant, but without a value, like `1.0 / 0.0 == 1.0`
+    TypedExpr noValue;
+    noValue.isConstantWithoutValue = true;
+    ConstChain chain;
+    chain.begin(consts, first);
+    chain.step(consts, OpKind::LOGICAL_OR, noValue);
+    TypedExpr out;
+    chain.finish(consts, out);
+    assert out.isConstant && consts.get(out.constant).asBool();
+    // An operand that is needed makes the fold valueless, but it stays constant
+    TypedExpr second;
+    second.isConstant = true;
+    second.constant = consts.add(makeConstBool(true));
+    ConstChain needed;
+    needed.begin(consts, second);
+    needed.step(consts, OpKind::LOGICAL_AND, noValue);
+    TypedExpr outNeeded;
+    needed.finish(consts, outNeeded);
+    assert !outNeeded.isConstant && outNeeded.isConstantWithoutValue;
     return true;
 }
 

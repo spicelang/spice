@@ -60,14 +60,32 @@ public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const Source
     this.module = module;
 }
 
+// The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
+f<String> AtomicChecker.skipTrivia(const String& text) {
+    String rest = text;
+    while rest.getLength() > 0ul {
+        const char first = rest[0];
+        if first == ' ' || first == '\t' || first == '\n' || first == '\r' {
+            rest = rest.getSubstring(1ul);
+        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '*' {
+            const long close = rest.find("*/", 2ul);
+            rest = close < 0l ? String() : rest.getSubstring(cast<unsigned long>(close) + 2ul);
+        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '/' {
+            const long lineEnd = rest.find("\n", 2ul);
+            rest = lineEnd < 0l ? String() : rest.getSubstring(cast<unsigned long>(lineEnd) + 1ul);
+        } else {
+            break;
+        }
+    }
+    return rest;
+}
+
 // The digits of a number literal: without the sign, the spaces behind it and the suffixes `s` and `l`. The `u` stays, the decoder takes it
 f<String> AtomicChecker.getNumberText(const String& text, bool isNegative) {
     String digits = text;
     if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
         digits = digits.getSubstring(1ul);
-        while digits.getLength() > 0ul && (digits[0] == ' ' || digits[0] == '\t' || digits[0] == '\n' || digits[0] == '\r') {
-            digits = digits.getSubstring(1ul);
-        }
+        digits = this.skipTrivia(digits);
     }
     while digits.getLength() > 0ul && (digits[digits.getLength() - 1ul] == 's' || digits[digits.getLength() - 1ul] == 'l') {
         digits = digits.getSubstring(0ul, cast<long>(digits.getLength() - 1ul));
@@ -277,5 +295,9 @@ public f<TypedExpr> AtomicChecker.checkNil(NodeId valueNode, NodeId typeNode) {
         this.ctx.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, typeNode, String("Nil must have an explicit type"));
         return makeUnresolvedExpr(store);
     }
-    return makeTemporaryExpr(this.ctx.sir.addNil(NilNode(), nilType, this.ctx.getSpan(valueNode)), nilType);
+    // A typed nil has the compile-time value zero, so `nil<int*> == nil<int*>` folds
+    TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addNil(NilNode(), nilType, this.ctx.getSpan(valueNode)), nilType);
+    expr.isConstant = true;
+    expr.constant = this.ctx.consts.add(makeConstLong(0l));
+    return expr;
 }

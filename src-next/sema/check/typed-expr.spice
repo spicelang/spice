@@ -20,6 +20,7 @@ public type TypedExpr struct {
     public LocalId local // The local variable that the expression names, `noLocalId()` for any other expression. Assignments and `++` mark it as initialized
     public bool isConstant // The expression folds to a constant, that `constant` holds
     public ConstId constant
+    public bool isConstantWithoutValue // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
     public bool containsDouble // A double constant is among the operands that folded into the constant (legacy: `containsDoubleConstant`)
 }
 
@@ -30,6 +31,7 @@ public p TypedExpr.ctor() {
     this.isConstant = false;
     this.constant = noConstId();
     this.containsDouble = false;
+    this.isConstantWithoutValue = false;
 }
 
 /**

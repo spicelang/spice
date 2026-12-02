@@ -138,6 +138,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addCast(castNode, check.result, this.ctx.getSpan(id)), check.result);
     // A cast does not convert the value of a constant (legacy folds the operand unchanged)
     outExpr.isConstant = src.isConstant;
+    outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
     outExpr.constant = src.constant;
     outExpr.containsDouble = src.containsDouble;
     return outExpr;
@@ -161,7 +162,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
     if this.isUnresolved(operand) {
         return operand;
     }
-    if isBase(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `~`, 5c: struct operands
+    if is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `~`, 5c: struct operands
         this.ctx.markUnsupported();
         return this.unresolved();
     }
@@ -259,7 +260,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
     switch node.op {
         case PostfixUnaryOp::OP_SUBSCRIPT: { return this.checkSubscript(id, node, operand); }
         case PostfixUnaryOp::OP_PLUS_PLUS, PostfixUnaryOp::OP_MINUS_MINUS: {
-            if isBase(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overloads of `++` and `--`
+            if is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overloads of `++` and `--`
                 this.ctx.markUnsupported();
                 return this.unresolved();
             }
@@ -278,6 +279,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
             // The postfix `++` and `--` of a constant give the operand unchanged
             outExpr.isConstant = operand.isConstant;
+            outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
             outExpr.constant = operand.constant;
             outExpr.containsDouble = operand.containsDouble;
             return outExpr;
@@ -295,7 +297,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     if this.isUnresolved(index) {
         return index;
     }
-    if isBase(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `[]`
+    if is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `[]`
         this.ctx.markUnsupported();
         return this.unresolved();
     }

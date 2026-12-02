@@ -47,7 +47,7 @@ public p OpChecker.ensureNoConstAssign(NodeId node, const QualType& lhs, bool is
     if isDecl || isReturn {
         return;
     }
-    if !removeReferenceWrapper(*this.ctx.types, lhs).quals.isConst() {
+    if !isConst(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, lhs)) {
         return;
     }
     String message = String("Trying to assign value to an immutable variable of type ");
@@ -82,14 +82,15 @@ public p OpChecker.ensureUnsafeAllowedBinary(NodeId node, string name, const Qua
  * @param lhsIn Type of the lhs operand, with its reference wrapper
  * @param rhsIn Type of the rhs operand, with its reference wrapper
  * @param customPrefix The prefix of the message of an assignment-like check, or an empty string
+ * @param unwrapOperands Whether the reference wrappers of the operands are removed before the lookup. The operators do, the assignment does not
  * @param rule Receives the row, `noOpRuleId()` after an error
  * @return The result type, or the unresolved type after the hard error
  */
 // legacy: OR:1470-1494 (validateBinaryOperation), OR:1028-1262 (the special cases before it, which the rows of ops.def cover)
-public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType& lhsIn, const QualType& rhsIn, string customPrefix, OpRuleId& rule) {
+public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType& lhsIn, const QualType& rhsIn, string customPrefix, bool unwrapOperands, OpRuleId& rule) {
     TypeStore& store = *this.ctx.types;
-    const QualType lhs = removeReferenceWrapper(store, lhsIn);
-    const QualType rhs = removeReferenceWrapper(store, rhsIn);
+    const QualType lhs = unwrapOperands ? removeReferenceWrapper(store, lhsIn) : lhsIn;
+    const QualType rhs = unwrapOperands ? removeReferenceWrapper(store, rhsIn) : rhsIn;
     const OpInfo info = getOpInfo(op);
     rule = lookupOpRule(store, *this.table, op, lhs, rhs);
     if rule == noOpRuleId() {

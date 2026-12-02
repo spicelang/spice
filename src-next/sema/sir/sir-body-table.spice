@@ -28,9 +28,20 @@ public p SirBody.ctor() {
  */
 public type SirBodyTable struct {
     Vector<SirBody> bodies
+    SirBodyId mainBody // The body of the main function, which has no instance: `noSirBodyId()` if there is none
 }
 
-public p SirBodyTable.ctor() {}
+public p SirBodyTable.ctor() {
+    this.mainBody = noSirBodyId();
+}
+
+public p SirBodyTable.setMain(SirBodyId body) {
+    this.mainBody = body;
+}
+
+public const f<SirBodyId> SirBodyTable.getMain() {
+    return this.mainBody;
+}
 
 /**
  * @param body The checked body, which the table copies

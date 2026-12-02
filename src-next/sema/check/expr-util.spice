@@ -68,14 +68,16 @@ public f<FoldOp> getFoldOp(OpKind op) {
  */
 // legacy: AST:3310-3390 (hasCompileTimeValue), AST:3404-3659 (getCompileTimeValue)
 public type ConstChain struct {
-    bool valid
+    bool structural // All operands so far are constants
+    bool hasValue // And the fold has a value
     bool decided
     bool containsDouble
     ConstValue value
 }
 
 public p ConstChain.ctor() {
-    this.valid = false;
+    this.structural = false;
+    this.hasValue = false;
     this.decided = false;
     this.containsDouble = false;
 }
@@ -84,10 +86,11 @@ public p ConstChain.ctor() {
  * @param first The first operand
  */
 public p ConstChain.begin(const ConstPool& consts, const TypedExpr& first) {
-    this.valid = first.isConstant;
+    this.structural = first.isConstant || first.isConstantWithoutValue;
+    this.hasValue = first.isConstant;
     this.decided = false;
     this.containsDouble = first.containsDouble;
-    if this.valid {
+    if this.hasValue {
         this.value = consts.get(first.constant);
     }
 }
@@ -98,11 +101,11 @@ public p ConstChain.begin(const ConstPool& consts, const TypedExpr& first) {
  * @param operand The next operand
  */
 public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& operand) {
-    if !this.valid {
+    if !this.structural {
         return;
     }
-    if !operand.isConstant {
-        this.valid = false;
+    if !operand.isConstant && !operand.isConstantWithoutValue {
+        this.structural = false;
         return;
     }
     this.containsDouble = this.containsDouble || operand.containsDouble;
@@ -110,14 +113,19 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
         return;
     }
     const FoldOp foldOp = getFoldOp(op);
-    if shortCircuits(foldOp, this.value) {
+    // An operand that is behind a deciding one is not evaluated, so it needs no value
+    if this.hasValue && shortCircuits(foldOp, this.value) {
         this.decided = true;
         this.value = makeConstBool(this.value.asBool());
         return;
     }
+    if !this.hasValue || !operand.isConstant {
+        this.hasValue = false;
+        return;
+    }
     const FoldResult folded = foldBinary(foldOp, this.value, consts.get(operand.constant));
     if folded.divisionByZero {
-        this.valid = false;
+        this.hasValue = false;
         return;
     }
     this.value = folded.value;
@@ -127,9 +135,10 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
  * Store the folded value in the result
  */
 public p ConstChain.finish(ConstPool& consts, TypedExpr& out) {
-    out.isConstant = this.valid;
+    out.isConstant = this.structural && this.hasValue;
+    out.isConstantWithoutValue = this.structural && !this.hasValue;
     out.containsDouble = this.containsDouble;
-    if this.valid {
+    if out.isConstant {
         out.constant = consts.add(this.value);
     }
 }

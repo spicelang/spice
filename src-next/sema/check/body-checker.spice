@@ -73,11 +73,11 @@ public type BodyChecker struct {
     FileId file
     const OpRuleTable* ops
     SirBodyTable* bodies
-    ConstPool consts
+    ConstPool* consts // The pool of the compilation: the stored bodies refer to it
 }
 
 public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sources, ModuleId module,
-    FileId file, const OpRuleTable* ops, SirBodyTable* bodies) {
+    FileId file, const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts) {
     this.ast = ast;
     this.sema = sema;
     this.interner = interner;
@@ -87,6 +87,7 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
     this.file = file;
     this.ops = ops;
     this.bodies = bodies;
+    this.consts = consts;
 }
 
 /**
@@ -159,7 +160,7 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
     for unsigned long i = 1ul; i < signature.getSize(); i++ {
         paramTypes.pushBack(signature.get(i));
     }
-    const SirBodyId body = this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, signature.get(0ul), paramTypes, paramTypes.getSize());
+    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, signature.get(0ul), paramTypes, paramTypes.getSize()));
 }
 
 f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& returnType, const Vector<QualType>& paramTypes, unsigned long arity) {
@@ -171,14 +172,13 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         default: { body = this.ast.getMainFctDef(def).body; }
     }
     SirBody checked;
-    ConstPool* constsPtr = &this.consts;
     SemaCallTargets targets = SemaCallTargets(this.sema);
     ICallTargets* targetsPtr = &targets;
     TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
-    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, constsPtr, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
     ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
@@ -193,6 +193,6 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
         stmts.checkMissingReturn(checked.root, def);
     }
-    checked.hasErrors = !isSirId(checked.root) || ctx.unsupported;
+    checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.errored;
     return this.bodies.add(checked);
 }

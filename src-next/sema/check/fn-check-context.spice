@@ -82,6 +82,7 @@ public type FnCheckContext struct {
     Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`
     Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
     LocalId resultLocal
+    public bool errored // An error was reported in this body: its SIR is incomplete
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
 }
 
@@ -97,6 +98,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.flow = ControlFlowAnalyzer(sir, consts, calls);
     this.resultLocal = noLocalId();
     this.unsupported = false;
+    this.errored = false;
 }
 
 /**
@@ -252,6 +254,7 @@ public p FnCheckContext.markUnsupported() {
  */
 // legacy: TC:501-504 (softError)
 public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, const String& message) {
+    this.errored = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
     diagnostic.soft = true;
     this.sink.report(this.file, diagnostic);
@@ -263,6 +266,7 @@ public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, cons
  */
 // legacy: TC:496-499 (throwSemanticError), error-manager.spice:66-75 (addHardError)
 public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, const String& message) {
+    this.errored = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
     this.sink.report(this.file, diagnostic);
 }

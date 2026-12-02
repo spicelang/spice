@@ -36,7 +36,7 @@ public p AssignRules.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* prin
 }
 
 f<bool> AssignRules.isStructLike(const QualType& qualType) {
-    return isBase(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, qualType), TypeKind::STRUCT);
+    return is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, qualType), TypeKind::STRUCT);
 }
 
 /**
@@ -124,5 +124,6 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     }
     // The rules of the operator `=`: the same base type, the qualifiers of the target
     OpRuleId rule;
-    return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, customPrefix, rule);
+    // The rule of `=` looks at the types as they are: a reference target is a REF there, so it is not the rule of its referenced type
+    return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, customPrefix, false, rule);
 }
