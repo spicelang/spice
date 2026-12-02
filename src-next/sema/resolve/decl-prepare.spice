@@ -207,7 +207,7 @@ f<bool> containsValue(const Vector<unsigned int>& values, unsigned int value) {
  */
 // legacy: typechecker/type-checker.spice:2052-2106 (visitEnumDefPrepare)
 p DeclPreparer.prepareEnumDef(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }
@@ -255,7 +255,7 @@ p DeclPreparer.prepareEnumDef(NodeId def) {
  */
 // legacy: typechecker/type-checker.spice:2160-2192 (visitAliasDefPrepare)
 p DeclPreparer.prepareAliasDef(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }
@@ -270,7 +270,7 @@ p DeclPreparer.prepareAliasDef(NodeId def) {
  */
 // legacy: typechecker/type-checker.spice:2194-2247 (visitGlobalVarDefPrepare)
 p DeclPreparer.prepareGlobalVarDef(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }
@@ -327,7 +327,7 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
  */
 // legacy: typechecker/type-checker.spice:2249-2332 (visitExtDeclPrepare)
 p DeclPreparer.prepareExtDecl(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }

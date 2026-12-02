@@ -25,11 +25,12 @@ import "@/source/span";
 // Tests of the control flow analysis. The expectations are `returnsOnAllControlPaths` of legacy (AST:3053-3214), also where it looks wrong: the plan reproduces
 // a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`.
 
-// The function that does not return in these tests is the one with the instance index 9
+// The function that does not return in these tests is the declaration with the index 9. The instance of a call is another one, so the tests show that the
+// declaration is what the analysis asks for
 type FakeTargets struct : ICallTargets {}
 
-f<bool> FakeTargets.isNoReturn(FunctionInstanceId callee, DeclId calleeDecl) {
-    return callee.index == 9u;
+f<bool> FakeTargets.isNoReturn(DeclId calleeDecl) {
+    return calleeDecl.index == 9u;
 }
 
 type FlowRun struct {
@@ -103,9 +104,10 @@ f<SirId> FlowRun.panicCall() {
     return this.sir.addBuiltin(node, QualType(), Span());
 }
 
-f<SirId> FlowRun.call(unsigned int instance) {
+f<SirId> FlowRun.call(unsigned int decl) {
     CallNode node;
-    node.callee = Id<FunctionInstance>(instance);
+    node.callee = Id<FunctionInstance>(decl + 100u);
+    node.calleeDecl = makeDeclId(decl);
     return this.sir.addCall(node, QualType(), Span());
 }
 

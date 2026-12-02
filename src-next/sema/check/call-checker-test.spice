@@ -391,6 +391,34 @@ f<bool> testDisabledNoReturnAttributeDoesNotEndThePath() {
     return true;
 }
 
+// ─── external functions ───────────────────────────────────────────────────────
+
+// An external function has no instance: the call names its declaration, and the attribute of the declaration decides whether the call ends the path
+#[test]
+f<bool> testCallOfAnExternalFunction() {
+    CallRun run = CallRun("ext f<int> getValue(int a);\n\np test() {\n    int x = getValue(1);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    CallRun wrongType = CallRun("ext f<int> getValue(int a);\n\np test() {\n    getValue(\"text\");\n}\n");
+    assert wrongType.reported("Function/procedure 'getValue(string)' could not be found");
+    return true;
+}
+
+#[test]
+f<bool> testCallOfANoReturnExternalFunctionEndsThePath() {
+    CallRun run = CallRun("#[core.compiler.noReturn]\next p exit(int code);\n\nf<int> check(int c) {\n    if c > 0 {\n        return c;\n    }\n    exit(1);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    CallRun returning = CallRun("ext p log(int code);\n\nf<int> check(int c) {\n    if c > 0 {\n        return c;\n    }\n    log(1);\n}\n");
+    assert returning.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+#[test]
+f<bool> testUnusedReturnValueOfAnExternalFunction() {
+    CallRun run = CallRun("ext f<int> getValue(int a);\n\np test() {\n    getValue(1);\n}\n");
+    assert run.reported("The return value of the function call is unused") && run.sink.warnings.get(0ul);
+    return true;
+}
+
 // ─── what is left to later work packages ──────────────────────────────────────
 
 // A builtin, a call with template types and a call through a variable of a struct or function type leave the body incomplete without a message
@@ -402,6 +430,16 @@ f<bool> testCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     assert templateTypes.isClean() && !templateTypes.isComplete(0u);
     CallRun pointer = CallRun("p target() {}\n\np test() {\n    p() fn = target;\n    fn();\n}\n");
     assert pointer.isClean() && !pointer.isComplete(1u);
+    return true;
+}
+
+// The name of a type that a runtime module declares is not known until the module is loaded, so the call is left to 5g and the name is no error
+#[test]
+f<bool> testNameOfARuntimeModuleLeavesTheCallToLaterPackages() {
+    CallRun run = CallRun("p test() {\n    Error(\"x\");\n}\n");
+    assert run.isClean() && !run.isComplete(0u);
+    CallRun unknown = CallRun("p test() {\n    Unknown(\"x\");\n}\n");
+    assert unknown.reported("Function/procedure/struct 'Unknown' could not be found");
     return true;
 }
 

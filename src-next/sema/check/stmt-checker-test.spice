@@ -62,8 +62,8 @@ public p StmtSink.report(FileId file, const Diagnostic& diagnostic) {
 // The function with the instance index 9 does not return
 type StmtTargets struct : ICallTargets {}
 
-f<bool> StmtTargets.isNoReturn(FunctionInstanceId callee, DeclId calleeDecl) {
-    return callee.index == 9u;
+f<bool> StmtTargets.isNoReturn(DeclId calleeDecl) {
+    return calleeDecl.index == 9u;
 }
 
 /**
@@ -125,7 +125,8 @@ f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     TypedExpr other;
     if text == "stop()" {
         CallNode node;
-        node.callee = Id<FunctionInstance>(9u);
+        node.callee = Id<FunctionInstance>(109u);
+        node.calleeDecl = makeDeclId(9u);
         other.valueType = makeSimpleQualType(types, TypeKind::INT);
         other.node = this.ctx.sir.addCall(node, other.valueType, Span());
         other.isTemporary = true;

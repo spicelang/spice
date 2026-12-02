@@ -125,7 +125,7 @@ f<Span> FunctionPreparer.getSpan(NodeId node) {
  * @param def A `FCT_DEF`, `PROC_DEF` or `MAIN_FCT_DEF` node
  */
 public p FunctionPreparer.prepare(NodeId def) {
-    const DeclId decl = this.sema.decls.findByNode(def);
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
         return;
     }

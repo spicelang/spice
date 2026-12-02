@@ -51,7 +51,7 @@ p SemaCallTargets.ctor(const SemaContext* sema) {
     this.sema = sema;
 }
 
-public f<bool> SemaCallTargets.isNoReturn(FunctionInstanceId callee, DeclId calleeDecl) {
+public f<bool> SemaCallTargets.isNoReturn(DeclId calleeDecl) {
     const DeclHeader& header = this.sema.decls.get(calleeDecl);
     if header.kind == DeclKind::EXT {
         return this.sema.decls.getExt(calleeDecl).flags.isNoReturn;
@@ -111,7 +111,7 @@ public p BodyChecker.checkModule(NodeId entry) {
         if kind != AstNodeKind::FCT_DEF && kind != AstNodeKind::PROC_DEF && kind != AstNodeKind::MAIN_FCT_DEF {
             continue;
         }
-        const DeclId decl = this.sema.decls.findByNode(def);
+        const DeclId decl = this.sema.decls.findByNode(this.module, def);
         if !isDeclId(decl) {
             continue;
         }

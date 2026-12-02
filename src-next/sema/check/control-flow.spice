@@ -18,7 +18,7 @@ import "@/sema/sir/sir-store";
  */
 // legacy: model/function.spice (isNoReturn)
 public type ICallTargets interface {
-    public f<bool> isNoReturn(FunctionInstanceId callee, DeclId calleeDecl);
+    public f<bool> isNoReturn(DeclId calleeDecl);
 }
 
 /**
@@ -159,7 +159,7 @@ public f<bool> ControlFlowAnalyzer.returnsOnAllPaths(SirId node) {
             return false;
         }
         case SirKind::BUILTIN: { return this.sir.getBuiltin(node).kind == BuiltinKind::PANIC; }
-        case SirKind::CALL: { return this.calls != nil<ICallTargets*> && this.calls.isNoReturn(this.sir.getCall(node).callee, this.sir.getCall(node).calleeDecl); }
+        case SirKind::CALL: { return this.calls != nil<ICallTargets*> && this.calls.isNoReturn(this.sir.getCall(node).calleeDecl); }
         default: { return false; }
     }
 }

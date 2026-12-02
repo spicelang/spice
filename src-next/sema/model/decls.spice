@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "std/type/types";
 
@@ -296,6 +297,11 @@ public p ExtDecl.ctor() {
     this.isVararg = false;
 }
 
+// The key of a node in the table of the nodes: the nodes of different modules have the same ids
+f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
+    return (cast<unsigned long>(module.index) << 32ul) | cast<unsigned long>(node.index);
+}
+
 /**
  * All declarations of a compilation, in the order in which the collector added them
  */
@@ -310,7 +316,7 @@ public type DeclTable struct {
     public Vector<AliasDecl> aliases
     public Vector<GlobalVarDecl> globals
     public Vector<ExtDecl> exts
-    IdMap<AstNode, DeclId> byNode // The declaration of a definition node, for the passes that walk the syntax
+    UnorderedMap<unsigned long, DeclId> byNode // The declaration of a definition node, for the passes that walk the syntax. The key is the module and the node: a node id is an index into the syntax of one module
 }
 
 public p DeclTable.ctor() {}
@@ -326,7 +332,7 @@ f<DeclId> DeclTable.addHeader(DeclKind kind, unsigned long slot, Symbol name, Mo
     this.headers.pushBack(header);
     const DeclId id = makeDeclId(cast<unsigned int>(this.headers.getSize() - 1ul));
     if isNodeId(node) {
-        this.byNode.upsert(node, id);
+        this.byNode.upsert(getNodeKey(module, node), id);
     }
     return id;
 }
@@ -403,14 +409,16 @@ public f<DeclId> DeclTable.addExt(Symbol name, ModuleId module, NodeId node, boo
 }
 
 /**
+ * @param module The module whose syntax the node belongs to
  * @param node A definition node of the syntax
  * @return The declaration that the collector made of the node, or `noDeclId()` if it made none (a duplicate, a generic type definition)
  */
-public f<DeclId> DeclTable.findByNode(NodeId node) {
-    if !this.byNode.contains(node) {
+public f<DeclId> DeclTable.findByNode(ModuleId module, NodeId node) {
+    const unsigned long key = getNodeKey(module, node);
+    if !this.byNode.contains(key) {
         return noDeclId();
     }
-    return this.byNode.get(node);
+    return this.byNode.get(key);
 }
 
 public const f<unsigned long> DeclTable.size() {

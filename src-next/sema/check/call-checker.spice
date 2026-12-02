@@ -208,7 +208,8 @@ f<CallKind> CallChecker.getCallKind(const astn::FctCallNode& node) {
         if isUnresolvedType(store, globalType) {
             return CallKind::UNRESOLVED;
         }
-        if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) {
+        if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) || isBase(store, globalType, TypeKind::FUNCTION) ||
+            isBase(store, globalType, TypeKind::PROCEDURE) {
             return CallKind::LATER_PACKAGE;
         }
     }
@@ -240,8 +241,8 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
         }
         return this.unresolved();
     }
-    // 5c: a struct as target is a constructor call, an alias may name one
-    if entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::ALIAS {
+    // 5c: a struct as target is a constructor call, so is an interface in legacy, and an alias may name one
+    if entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ALIAS {
         return this.unsupported();
     }
     OverloadRequest request;
