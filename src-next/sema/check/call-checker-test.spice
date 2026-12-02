@@ -13,6 +13,7 @@ import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/sema/check/body-checker";
+import "@/sema/check/builtin-data";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-services";
 import "@/sema/collect/collector";
