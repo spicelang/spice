@@ -1,0 +1,401 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/model-env";
+import "@/sema/model/triviality";
+import "@/sema/overload/overload-types";
+import "@/sema/members/member-lookup";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The implicit members of the structs (plan section 5.11): the default constructor, the copy constructor, the move constructor and the destructor that the compiler
+// adds to a struct that needs one. A struct needs one if a field needs a call to be constructed, copied, moved or destructed, so the fields of a struct are decided
+// before the struct itself. Which of them a struct gets decides the triviality of its type, and the code generator calls them.
+//
+// The decisions of a module are taken behind its preparation, in the order of the declarations. A struct whose field struct is not decided yet waits in a queue and
+// is decided when that one is. The members are methods of the struct instance, with `implicitDefault` set, and declarations without a syntax node: legacy puts
+// them into the scope of the struct the same way. All of them are public.
+//
+// Differences that the model implies:
+// - The decisions of the name registry (the declared constructors and destructors, also the ones that are not prepared yet) are the `declaresMethod` scan of the
+//   declarations. Legacy overwrites the registry entry of the constructor with the one of the implicit copy constructor, which has no counterpart here.
+// - Only the preset instance of a generic struct is decided. A concrete instantiation (`Box<int>`) has no instance before 5d, so the preset answers for it where a
+//   field has such a type. The decisions of the manifestations (`matchStruct` of legacy) belong to the instantiation.
+// - A field of a heap type that is no pointer asserts in legacy. It is skipped here.
+
+/**
+ * A struct that waits for the decisions about the structs of its fields
+ */
+// legacy: global/global-resource-manager.spice:74 (pendingStructDefaultMemberDecisions)
+type PendingDecision struct {
+    StructInstanceId instance
+    bool withMoveCtor
+}
+
+p PendingDecision.ctor() {
+    this.withMoveCtor = true;
+}
+
+p PendingDecision.ctor(StructInstanceId instance, bool withMoveCtor) {
+    this.instance = instance;
+    this.withMoveCtor = withMoveCtor;
+}
+
+/**
+ * The decisions about the implicit members, and the queue of the structs that wait. It lives as long as the compilation does, because the queue spans the modules.
+ * It must not be moved after it is built
+ */
+public type DefaultMembers struct {
+    SemaContext* sema
+    MemberQueries queries
+    ModelEnv env
+    Vector<PendingDecision> pending
+}
+
+public p DefaultMembers.ctor() {
+    this.sema = nil<SemaContext*>;
+}
+
+public p DefaultMembers.init(SemaContext* sema, Interner* interner) {
+    this.sema = sema;
+    this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
+    this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+}
+
+/**
+ * @return The queries over the methods, with the implicit members among them
+ */
+public f<MemberQueries&> DefaultMembers.getQueries() {
+    return this.queries;
+}
+
+// ─── the order of the decisions ───────────────────────────────────────────────
+
+/**
+ * Decide the implicit members of the structs of a module, in the order of their declarations
+ *
+ * @param module The module that was prepared
+ */
+// legacy: typechecker/type-checker.spice:213-216 (visitEntry: the sweep over the manifestations of the root scope)
+public p DefaultMembers.sweepModule(ModuleId module) {
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = this.sema.decls.get(decl);
+        if header.kind != DeclKind::STRUCT || header.module != module || this.sema.instances.getInstanceCount(decl) == 0ul {
+            continue;
+        }
+        this.decideOrQueue(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul)), true);
+    }
+}
+
+/**
+ * Decide the implicit members of a struct, or queue it until the structs of its fields are decided. A struct is decided once
+ *
+ * @param instance The struct
+ * @param withMoveCtor Whether the struct may get a move constructor
+ */
+// legacy: typechecker/type-checker.spice:7084-7124 (createImplicitDefaultMembers)
+public p DefaultMembers.decideOrQueue(StructInstanceId instance, bool withMoveCtor) {
+    if this.sema.analysis.getStructState(instance).implicitDefaultMembersDecided {
+        return;
+    }
+    Vector<StructInstanceId> visited;
+    if !this.isFullyManifested(instance, visited) {
+        for unsigned long i = 0ul; i < this.pending.getSize(); i++ {
+            if this.pending.get(i).instance == instance {
+                this.pending[i].withMoveCtor = this.pending.get(i).withMoveCtor || withMoveCtor;
+                return;
+            }
+        }
+        this.pending.pushBack(PendingDecision(instance, withMoveCtor));
+        return;
+    }
+    this.decide(instance, withMoveCtor);
+    this.drain();
+}
+
+// Whether the structs of all fields are decided, and so are the ones of their fields. A struct that holds itself on the way counts as decided
+// legacy: typechecker/type-checker.spice:7033-7058 (structFullyManifested)
+f<bool> DefaultMembers.isFullyManifested(StructInstanceId instance, Vector<StructInstanceId>& visited) {
+    const Vector<QualType> fieldTypes = this.sema.instances.structs.get(instance).fieldTypes;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        if !is(this.sema.types, fieldTypes.get(i), TypeKind::STRUCT) {
+            continue;
+        }
+        // A struct of a module that is not prepared yet has no instance. The preset of a generic struct answers for its instantiations, so this is the circular
+        // import: the struct waits until the module is prepared and its struct decided
+        StructInstanceId fieldStruct;
+        if !this.queries.findStructOfType(fieldTypes.get(i), fieldStruct) {
+            return false;
+        }
+        if !this.sema.analysis.getStructState(fieldStruct).implicitDefaultMembersDecided {
+            return false;
+        }
+        bool seen = false;
+        for unsigned long j = 0ul; j < visited.getSize(); j++ {
+            seen = seen || visited.get(j) == fieldStruct;
+        }
+        if seen {
+            continue;
+        }
+        visited.pushBack(fieldStruct);
+        if !this.isFullyManifested(fieldStruct, visited) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Decide the structs of the queue that can be decided, until a pass decides none
+// legacy: typechecker/type-checker.spice:7240-7273 (drainPendingImplicitDefaultMemberDecisions)
+p DefaultMembers.drain() {
+    bool progressed = true;
+    while progressed {
+        progressed = false;
+        const Vector<PendingDecision> snapshot = this.pending;
+        for unsigned long i = 0ul; i < snapshot.getSize(); i++ {
+            const PendingDecision entry = snapshot.get(i);
+            if this.sema.analysis.getStructState(entry.instance).implicitDefaultMembersDecided {
+                continue;
+            }
+            Vector<StructInstanceId> visited;
+            if !this.isFullyManifested(entry.instance, visited) {
+                continue;
+            }
+            this.decide(entry.instance, entry.withMoveCtor);
+            progressed = true;
+        }
+        Vector<PendingDecision> remaining;
+        for unsigned long i = 0ul; i < this.pending.getSize(); i++ {
+            if !this.sema.analysis.getStructState(this.pending.get(i).instance).implicitDefaultMembersDecided {
+                remaining.pushBack(this.pending.get(i));
+            }
+        }
+        this.pending = remaining;
+    }
+}
+
+/**
+ * Decide the members of a struct whose field structs are decided, in the order of legacy: constructor, copy constructor, move constructor, destructor
+ */
+// legacy: typechecker/type-checker.spice:7133-7143 (decideDefaultMembers)
+public p DefaultMembers.decide(StructInstanceId instance, bool withMoveCtor) {
+    this.sema.analysis.structState(instance).implicitDefaultMembersDecided = true;
+    this.decideCtor(instance);
+    this.decideCopyCtor(instance);
+    if withMoveCtor {
+        this.decideMoveCtor(instance);
+    }
+    this.decideDtor(instance);
+}
+
+// ─── the decisions ────────────────────────────────────────────────────────────
+
+// The struct of a field type that the decisions look into, of the kind struct only: an array or a pointer of structs is no field to construct
+f<bool> DefaultMembers.getFieldStruct(const QualType& fieldType, StructInstanceId& out) {
+    return is(this.sema.types, fieldType, TypeKind::STRUCT) && this.queries.findStructOfType(fieldType, out);
+}
+
+// The method of a field struct that a lookup finds. The decisions match strictly and mark what they find as used
+f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId fieldStruct, Symbol name, const QualType& fieldType, const Vector<RequestedArg>& args) {
+    IRelationsEnv* relations = &this.env;
+    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries,
+        this.sema.instances.structs.get(fieldStruct), name, fieldType, args, true, true);
+}
+
+/**
+ * The default constructor. A struct gets one if it has a field with a default value or a field that needs a constructor, or a vtable, and no constructor of its own
+ */
+// legacy: typechecker/type-checker.spice:7355-7451 (createDefaultCtorIfRequired)
+p DefaultMembers.decideCtor(StructInstanceId instance) {
+    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    if this.queries.hasCtor(structInstance, CtorQuery::ANY) || this.queries.declaresMethod(structInstance.decl, this.queries.ctorName) {
+        return;
+    }
+    const StructDecl& structDecl = this.sema.decls.getStruct(structInstance.decl);
+    const Vector<QualType> fieldTypes = structInstance.fieldTypes;
+    bool hasFieldsWithDefaultValue = false;
+    bool hasFieldsToConstruct = false;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType fieldType = fieldTypes.get(i);
+        // A reference cannot be set by a constructor that the compiler writes
+        if isRef(this.sema.types, fieldType) {
+            return;
+        }
+        hasFieldsWithDefaultValue = hasFieldsWithDefaultValue || isNodeId(structDecl.fields.get(i).defaultValue);
+        StructInstanceId fieldStruct;
+        if !this.getFieldStruct(fieldType, fieldStruct) {
+            continue;
+        }
+        const bool isCtorCallRequired = !isTriviallyConstructible(this.queries, fieldType);
+        bool hasCtor = false;
+        if hasAnyGenericParts(this.sema.types, fieldType) {
+            hasCtor = isFunctionInstanceId(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)));
+        } else {
+            hasCtor = isFunctionInstanceId(this.lookupInField(fieldStruct, this.queries.ctorName, fieldType, Vector<RequestedArg>()));
+        }
+        if !hasCtor && isCtorCallRequired {
+            return;
+        }
+        hasFieldsToConstruct = hasFieldsToConstruct || hasCtor;
+    }
+    if !hasFieldsWithDefaultValue && !hasFieldsToConstruct && !this.queries.emitsVTable(structInstance) {
+        return;
+    }
+    this.addImplicitMember(instance, this.queries.ctorName, Vector<QualType>());
+}
+
+/**
+ * The copy constructor. A struct gets one if a field needs a copy constructor or is a heap pointer, or the struct has a vtable, and it has none
+ */
+// legacy: typechecker/type-checker.spice:7462-7532 (createDefaultCopyCtorIfRequired)
+p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
+    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    if this.queries.hasCtor(structInstance, CtorQuery::COPY) {
+        return;
+    }
+    const Vector<QualType> fieldTypes = structInstance.fieldTypes;
+    bool copyCtorRequired = false;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType fieldType = fieldTypes.get(i);
+        StructInstanceId fieldStruct;
+        if this.getFieldStruct(fieldType, fieldStruct) {
+            const bool fieldRequiresCopyCtor = !isTriviallyCopyable(this.queries, fieldType);
+            if !hasAnyGenericParts(this.sema.types, fieldType) {
+                const Vector<RequestedArg> args = getConstRefArg(this.sema.types, fieldType);
+                const FunctionInstanceId copyCtor = this.lookupInField(fieldStruct, this.queries.ctorName, fieldType, args);
+                if !isFunctionInstanceId(copyCtor) && fieldRequiresCopyCtor {
+                    return;
+                }
+            }
+            copyCtorRequired = copyCtorRequired || fieldRequiresCopyCtor;
+        }
+        if fieldType.quals.isHeap() && isPtr(this.sema.types, fieldType) {
+            copyCtorRequired = true;
+        }
+    }
+    if !copyCtorRequired && !this.queries.emitsVTable(structInstance) {
+        return;
+    }
+    DerivationError error;
+    Vector<QualType> params;
+    params.pushBack(toConstRef(this.sema.types, this.getThisType(instance), error));
+    this.addImplicitMember(instance, this.queries.ctorName, params);
+}
+
+/**
+ * The move constructor. A struct gets one if a field has a move constructor or is a heap pointer, and it has neither a move constructor nor a copy constructor of
+ * its source. A vtable alone is no reason
+ */
+// legacy: typechecker/type-checker.spice:7544-7620 (createDefaultMoveCtorIfRequired)
+p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
+    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    // A preset of a generic struct is no complete type
+    if !this.sema.decls.getStruct(structInstance.decl).templateParams.isEmpty() {
+        return;
+    }
+    if this.queries.hasCtor(structInstance, CtorQuery::MOVE) || this.queries.hasCtor(structInstance, CtorQuery::USER_COPY) {
+        return;
+    }
+    const Vector<QualType> fieldTypes = structInstance.fieldTypes;
+    bool moveCtorRequired = false;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType fieldType = fieldTypes.get(i);
+        StructInstanceId fieldStruct;
+        if this.getFieldStruct(fieldType, fieldStruct) {
+            moveCtorRequired = moveCtorRequired || this.queries.hasCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
+        }
+        if fieldType.quals.isHeap() && isPtr(this.sema.types, fieldType) {
+            moveCtorRequired = true;
+        }
+    }
+    if !moveCtorRequired {
+        return;
+    }
+    DerivationError error;
+    Vector<QualType> params;
+    params.pushBack(toRef(this.sema.types, toNonConst(this.getThisType(instance)), true, error));
+    this.addImplicitMember(instance, this.queries.ctorName, params);
+}
+
+/**
+ * The destructor. A struct gets one if a field owns memory or needs a destructor, and it has none
+ */
+// legacy: typechecker/type-checker.spice:7631-7700 (createDefaultDtorIfRequired)
+p DefaultMembers.decideDtor(StructInstanceId instance) {
+    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    if this.queries.hasDtor(structInstance) || this.queries.declaresMethod(structInstance.decl, this.queries.dtorName) {
+        return;
+    }
+    const Vector<QualType> fieldTypes = structInstance.fieldTypes;
+    bool hasFieldsToDeAllocate = false;
+    bool hasFieldsToDestruct = false;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType fieldType = fieldTypes.get(i);
+        hasFieldsToDeAllocate = hasFieldsToDeAllocate || needsDeAllocation(this.sema.types, fieldType);
+        StructInstanceId fieldStruct;
+        if !this.getFieldStruct(fieldType, fieldStruct) {
+            continue;
+        }
+        if hasAnyGenericParts(this.sema.types, fieldType) {
+            hasFieldsToDestruct = hasFieldsToDestruct || this.queries.hasDtor(this.sema.instances.structs.get(fieldStruct));
+        } else {
+            hasFieldsToDestruct = hasFieldsToDestruct ||
+                isFunctionInstanceId(this.lookupInField(fieldStruct, this.queries.dtorName, fieldType, Vector<RequestedArg>()));
+        }
+    }
+    if !hasFieldsToDeAllocate && !hasFieldsToDestruct {
+        return;
+    }
+    this.addImplicitMember(instance, this.queries.dtorName, Vector<QualType>());
+}
+
+// ─── the members ──────────────────────────────────────────────────────────────
+
+// The type of `this` of the members of a struct
+f<QualType> DefaultMembers.getThisType(StructInstanceId instance) {
+    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    QualType thisType = QualType(structInstance.typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    thisType.quals.set(QUAL_PUBLIC, this.sema.decls.get(structInstance.decl).isPublic);
+    return thisType;
+}
+
+/**
+ * Add a member to a struct: a procedure without a syntax node, public, that is a method of the struct and of its instance
+ *
+ * @param name `ctor` or `dtor`
+ * @param params The types of the parameters: the one of the copy and of the move constructor, none for the others
+ */
+// legacy: typechecker/type-checker.spice:7284-7344 (createDefaultStructMethod)
+p DefaultMembers.addImplicitMember(StructInstanceId instance, Symbol name, const Vector<QualType>& params) {
+    const DeclId owner = this.sema.instances.structs.get(instance).decl;
+    const ModuleId module = this.sema.decls.get(owner).module;
+    const QualType thisType = this.getThisType(instance);
+    FunctionDecl decl;
+    decl.owner = owner;
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        decl.params.pushBack(ParamDecl());
+    }
+    const DeclId member = this.sema.decls.addFunction(name, module, noNodeId(), true, decl);
+    const FunctionInstanceId id = this.sema.instances.addFunction(member, Vector<QualType>(), params.getSize());
+    FunctionInstance& function = this.sema.instances.functions.get(id);
+    function.thisType = thisType;
+    function.paramTypes = params;
+    function.implicitDefault = true;
+    this.sema.instances.structs.get(instance).methods.pushBack(id);
+}

@@ -12,6 +12,7 @@ import "@/sema/check/control-flow";
 import "@/sema/check/expr-checker";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/stmt-checker";
+import "@/sema/check/struct-checker";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
@@ -108,6 +109,12 @@ public p BodyChecker.checkModule(NodeId entry) {
     for unsigned int i = 0u; i < defs.count; i++ {
         const NodeId def = this.ast.getChild(defs, i);
         const AstNodeKind kind = this.ast.getKind(def);
+        if kind == AstNodeKind::STRUCT_DEF {
+            StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+            structs.checkStructDef(def);
+            this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+            continue;
+        }
         if kind != AstNodeKind::FCT_DEF && kind != AstNodeKind::PROC_DEF && kind != AstNodeKind::MAIN_FCT_DEF {
             continue;
         }

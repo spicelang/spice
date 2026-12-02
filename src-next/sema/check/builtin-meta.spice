@@ -12,6 +12,8 @@ import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
 import "@/sema/model/body-ids";
+import "@/sema/model/triviality";
+import "@/sema/sir/sir-enums";
 import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
@@ -134,6 +136,22 @@ public f<TypedExpr> checkIsSame(BuiltinEnv& env, const BuiltinCall& call) {
 public f<TypedExpr> checkIsHeap(BuiltinEnv& env, const BuiltinCall& call) {
     Qualifiers quals = call.templateTypes.get(0ul).quals;
     return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::BOOL), makeConstBool(quals.isHeap()));
+}
+
+/**
+ * `__is_trivially_constructible`, `__is_trivially_copyable` and `__is_trivially_destructible` are whether the template type needs no call of a constructor, copy
+ * constructor or destructor. The answer is the one of the implicit members at the time of the check, which are decided before any body is checked
+ */
+// legacy: TC:6731-6762 (visitBuiltinIsTriviallyConstructible, visitBuiltinIsTriviallyCopyable, visitBuiltinIsTriviallyDestructible)
+public f<TypedExpr> checkIsTrivially(BuiltinEnv& env, const BuiltinCall& call) {
+    const QualType templateType = call.templateTypes.get(0ul);
+    bool answer = false;
+    switch call.kind {
+        case BuiltinKind::IS_TRIVIALLY_CONSTRUCTIBLE: { answer = isTriviallyConstructible(env.members, templateType); }
+        case BuiltinKind::IS_TRIVIALLY_COPYABLE: { answer = isTriviallyCopyable(env.members, templateType); }
+        default: { answer = isTriviallyDestructible(env.members, templateType); }
+    }
+    return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::BOOL), makeConstBool(answer));
 }
 
 // The text of an int like `std::stoi`: leading white space, a sign, the digits, anything behind them is ignored. The value has to fit an int

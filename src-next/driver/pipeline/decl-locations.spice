@@ -28,7 +28,11 @@ public p LoaderDeclLocations.ctor(const ModuleLoader* loader, const DeclTable* d
 }
 
 public f<String> LoaderDeclLocations.getLocation(DeclId decl) {
-    const DeclHeader& header = this.decls.get(decl);
+    DeclHeader header = this.decls.get(decl);
+    // An implicit member of a struct has no syntax: legacy keys it with the location of the struct
+    if !isNodeId(header.node) && (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) && this.decls.getFunction(decl).isMethod() {
+        header = this.decls.get(this.decls.getFunction(decl).owner);
+    }
     if !isNodeId(header.node) {
         return String("L0C0");
     }

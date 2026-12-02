@@ -1,0 +1,94 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/analysis";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/overload/arg-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/overload/specificity";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// The lookup of a method of a struct by the decisions about the implicit members and by the checks of their calls (plan section 5.11). The candidate index and the
+// matcher of the calls are built after the preparation, when the decisions have to be taken already, so this scans the methods of the struct instance and matches
+// them like the matcher does. The implicit members of a struct are methods of its instance, so a lookup finds them too.
+
+/**
+ * The arguments of a lookup for a copy constructor: one lvalue of the type, as `const T&`
+ *
+ * @return The argument list
+ */
+public f<Vector<RequestedArg>> getConstRefArg(TypeStore& store, const QualType& valueType) {
+    DerivationError error;
+    Vector<RequestedArg> args;
+    args.pushBack(RequestedArg(toConstRef(store, valueType, error), false));
+    return args;
+}
+
+/**
+ * Find the method of a struct that matches the arguments. The candidates are matched in the order of the methods, the ties are broken like the matcher of the
+ * calls does. Every candidate that matches counts as used, like legacy marks them
+ *
+ * @param store The type store
+ * @param instances The instances of the compilation
+ * @param decls The declarations
+ * @param analysis Receives the marks of use
+ * @param env The relations of the types
+ * @param queries The scans over the methods
+ * @param owner The struct to look in
+ * @param name The name of the method
+ * @param thisType The type of `this`, the type of the struct
+ * @param args The arguments
+ * @param strict Match the qualifiers strictly
+ * @param markUsed Whether the match counts as used. Legacy's `lookupFunction` does not
+ * @return The method, `noFunctionInstanceId()` if none matches
+ */
+// legacy: typechecker/function-manager.spice:366-546 (matchFunction), 613-632 (lookupFunction)
+public f<FunctionInstanceId> lookupMethod(TypeStore& store, const InstanceTable& instances, const DeclTable& decls, AnalysisTables& analysis, IRelationsEnv* env,
+    MemberQueries& queries, const StructInstance& owner, Symbol name, const QualType& thisType, const Vector<RequestedArg>& args, bool strict, bool markUsed) {
+    Vector<OverloadMatch> matches;
+    for unsigned long i = 0ul; i < owner.methods.getSize(); i++ {
+        const FunctionInstanceId id = owner.methods.get(i);
+        if !queries.isNamed(id, name) {
+            continue;
+        }
+        const FunctionInstance& method = instances.functions.get(id);
+        if method.isSubstantiation || !method.templateTypes.isEmpty() || !matchThisType(store, env, method.thisType, thisType, strict) {
+            continue;
+        }
+        const bool isVararg = decls.getFunction(method.decl).flags.isVararg;
+        const ArgMatch outcome = matchArgTypes(store, env, method.paramTypes, isVararg, args, strict);
+        if !outcome.matched {
+            continue;
+        }
+        OverloadMatch match;
+        match.decl = method.decl;
+        match.instance = id;
+        match.forceSubstantiation = outcome.forceSubstantiation;
+        matches.pushBack(match);
+    }
+    if matches.isEmpty() {
+        return noFunctionInstanceId();
+    }
+    if markUsed {
+        for unsigned long i = 0ul; i < matches.getSize(); i++ {
+            analysis.functionState(matches.get(i).instance).used = true;
+        }
+    }
+    if matches.getSize() > 1ul {
+        Vector<unsigned int> scores;
+        for unsigned long i = 0ul; i < matches.getSize(); i++ {
+            scores.pushBack(scoreSpecificity(store, instances.functions.get(matches.get(i).instance).paramTypes, args));
+        }
+        breakOverloadTie(matches, scores);
+    }
+    return matches.get(0ul).instance;
+}

@@ -477,6 +477,18 @@ f<bool> testIsSameAndIsHeap() {
 }
 
 #[test]
+f<bool> testIsTriviallyOfStructs() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    int x\n}\np S.ctor() {}\ntype P struct {\n    int y\n}\np test() {\n    bool a = __is_trivially_constructible<S>();\n    bool b = __is_trivially_constructible<P>();\n    bool c = __is_trivially_copyable<S>();\n    bool d = __is_trivially_destructible<S>();\n    bool e = __is_trivially_constructible<int&>();\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> values = run.constants(0u, ConstKind::BOOL);
+    assert values.getSize() == 5ul && values.get(0ul) == 0l && values.get(1ul) == 1l && values.get(2ul) == 1l && values.get(3ul) == 1l && values.get(4ul) == 0l;
+    BuiltinRun count = BuiltinRun("p test() {\n    __is_trivially_copyable<int, int>();\n}\n", options);
+    assert count.reported("This builtin expects 1 template type(s), but got 2");
+    return true;
+}
+
+#[test]
 f<bool> testSourceLocation() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("p test() {\n    long line = __source_line();\n    long col = __source_column();\n    string file = __source_file();\n}\n", options);
