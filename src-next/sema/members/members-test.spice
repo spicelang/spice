@@ -1,0 +1,438 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/members/default-members";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/triviality";
+import "@/sema/names/module-scope";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the decisions about the implicit members of the structs and of the triviality queries. The legacy compiler has no builtin tests for them: the expectations
+// come from its code (type-checker.spice, `createDefault*IfRequired`, and qual-type.spice, `isTrivially*`) and from the cases of test/test-files/irgenerator/structs,
+// that the ratchet runs through the binary.
+
+/**
+ * A text that is parsed, collected and prepared as the one module of a compilation, and whose structs are decided. It is built in place
+ */
+type MemberRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    FakeFileSystem fs
+    DefaultMembers members
+    bool ok
+}
+
+p MemberRun.ctor(const string text, bool sweep = true) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    assert collector.collect();
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    this.ok = preparer.prepare(this.root);
+    this.members.init(&this.sema, &this.interner);
+    if sweep {
+        this.members.sweepModule(this.module);
+    }
+    this.engine.flushSoftErrors(this.sourceManager);
+}
+
+f<Symbol> MemberRun.sym(const string name) {
+    return this.interner.intern(name);
+}
+
+f<DeclId> MemberRun.declOf(const string name) {
+    ScopeEntry entry;
+    const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
+    assert found;
+    return entry.decl;
+}
+
+f<StructInstanceId> MemberRun.idOf(const string name) {
+    const DeclId decl = this.declOf(name);
+    assert this.sema.instances.getInstanceCount(decl) == 1ul;
+    return Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
+}
+
+f<StructInstance&> MemberRun.structOf(const string name) {
+    return this.sema.instances.structs.get(this.idOf(name));
+}
+
+// The type of the struct, as a field or a template type
+f<QualType> MemberRun.typeOf(const string name) {
+    return QualType(this.structOf(name).typeId, getDefaultQualifiers(TypeKind::STRUCT));
+}
+
+// The number of methods of the struct with the name that the compiler added
+f<unsigned long> MemberRun.countImplicit(const string structName, const string method) {
+    const StructInstance& instance = this.structOf(structName);
+    const Symbol name = this.sym(method);
+    unsigned long count = 0ul;
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        const FunctionInstance& function = this.sema.instances.functions.get(instance.methods.get(i));
+        if this.sema.decls.get(function.decl).name == name && function.implicitDefault {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The implicit member of the kind, `noFunctionInstanceId()` if the struct has none
+f<bool> MemberRun.hasImplicit(const string structName, CtorQuery query) {
+    const FunctionInstanceId id = this.members.getQueries().findCtor(this.structOf(structName), query);
+    return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
+}
+
+f<bool> MemberRun.hasImplicitDtor(const string structName) {
+    const FunctionInstanceId id = this.members.getQueries().findDtor(this.structOf(structName));
+    return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
+}
+
+f<bool> MemberRun.hasImplicitDefaultCtor(const string structName) {
+    const FunctionInstanceId id = this.members.getQueries().findDefaultCtor(this.structOf(structName));
+    return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
+}
+
+// ─── the default constructor ──────────────────────────────────────────────────
+
+#[test]
+f<bool> testPlainStructGetsNoMembers() {
+    MemberRun run = MemberRun("type S struct {\n    int x\n    double y\n}\n");
+    assert run.ok;
+    assert run.structOf("S").methods.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testFieldWithDefaultValueGetsDefaultCtor() {
+    MemberRun run = MemberRun("type S struct {\n    int x = 5\n}\n");
+    assert run.ok;
+    const StructInstance& instance = run.structOf("S");
+    assert instance.methods.getSize() == 1ul && run.hasImplicitDefaultCtor("S");
+    const FunctionInstance& ctor = run.sema.instances.functions.get(instance.methods.get(0ul));
+    // A procedure without parameters, public, and a method of the struct that has no syntax
+    assert ctor.implicitDefault && ctor.paramTypes.isEmpty() && !isTypeId(ctor.returnType.id) && ctor.thisType.id == instance.typeId;
+    const DeclHeader header = run.sema.decls.get(ctor.decl);
+    assert header.isPublic && !isNodeId(header.node) && header.kind == DeclKind::PROCEDURE;
+    assert run.sema.decls.getFunction(ctor.decl).owner == run.declOf("S");
+    return true;
+}
+
+#[test]
+f<bool> testVTableGetsDefaultCtorAndCopyCtorButNoMoveCtor() {
+    MemberRun run = MemberRun("type I interface {\n    p run();\n}\ntype S struct : I {\n    int x\n}\np S.run() {}\n");
+    assert run.ok;
+    assert run.hasImplicitDefaultCtor("S") && run.hasImplicit("S", CtorQuery::COPY) && !run.hasImplicit("S", CtorQuery::MOVE) && !run.hasImplicitDtor("S");
+    return true;
+}
+
+#[test]
+f<bool> testUserCtorBlocksTheDefaultCtor() {
+    MemberRun run = MemberRun("type S struct {\n    int x = 1\n}\np S.ctor(int x) {}\n");
+    assert run.ok;
+    assert !run.hasImplicitDefaultCtor("S") && run.countImplicit("S", "ctor") == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testUserCtorDeclaredLaterBlocksTheDefaultCtor() {
+    // The sweep runs behind the whole module, so a constructor after the struct counts
+    MemberRun run = MemberRun("type S struct {\n    int x = 1\n}\np S.helper() {}\np S.ctor(int x) {}\n");
+    assert run.ok;
+    assert run.countImplicit("S", "ctor") == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testUserCopyCtorBlocksTheDefaultCtor() {
+    // Legacy counts any constructor, also a copy constructor
+    MemberRun run = MemberRun("type S struct {\n    int x = 1\n}\np S.ctor(const S& other) {}\n");
+    assert run.ok;
+    assert !run.hasImplicitDefaultCtor("S");
+    return true;
+}
+
+#[test]
+f<bool> testReferenceFieldPreventsTheDefaultCtor() {
+    MemberRun run = MemberRun("type S struct {\n    int& ref\n    int x = 1\n}\n");
+    assert run.ok;
+    assert !run.hasImplicitDefaultCtor("S");
+    return true;
+}
+
+#[test]
+f<bool> testFieldStructWithCtorGivesTheOuterStructADefaultCtor() {
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor() {}\ntype Outer struct {\n    Inner inner\n}\n");
+    assert run.ok;
+    assert run.hasImplicitDefaultCtor("Outer") && !run.hasImplicitDefaultCtor("Inner");
+    // The constructor of the field is used by the decision
+    const StructInstance& inner = run.structOf("Inner");
+    assert run.sema.analysis.getFunctionState(inner.methods.get(0ul)).used;
+    return true;
+}
+
+#[test]
+f<bool> testFieldStructWithoutNoArgsCtorPreventsTheDefaultCtor() {
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor(int x) {}\ntype Outer struct {\n    Inner inner\n    int y = 2\n}\n");
+    assert run.ok;
+    // The field needs a call that does not exist: no constructor, the declaration of a variable reports it
+    assert !run.hasImplicitDefaultCtor("Outer");
+    return true;
+}
+
+#[test]
+f<bool> testArrayOfStructsIsNoFieldToConstruct() {
+    // Legacy only looks at fields whose type is a struct, not at arrays of them
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor() {}\ntype Outer struct {\n    Inner[2] inners\n}\n");
+    assert run.ok;
+    assert !run.hasImplicitDefaultCtor("Outer");
+    return true;
+}
+
+// ─── the copy constructor ─────────────────────────────────────────────────────
+
+#[test]
+f<bool> testHeapPointerGetsCopyMoveCtorAndDtor() {
+    MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\n");
+    assert run.ok;
+    assert run.hasImplicit("S", CtorQuery::COPY) && run.hasImplicit("S", CtorQuery::MOVE) && run.hasImplicitDtor("S") && !run.hasImplicitDefaultCtor("S");
+    // The parameter of the copy constructor is `const S&`, the one of the move constructor `S&&`
+    const StructInstance& instance = run.structOf("S");
+    const MemberQueries& queries = run.members.getQueries();
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(0ul))) == CtorKind::COPY;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(1ul))) == CtorKind::MOVE;
+    return true;
+}
+
+#[test]
+f<bool> testUserCopyCtorBlocksTheMoveCtorOnly() {
+    MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\np S.ctor(const S& other) {}\n");
+    assert run.ok;
+    assert !run.hasImplicit("S", CtorQuery::COPY) && !run.hasImplicit("S", CtorQuery::MOVE) && run.hasImplicitDtor("S");
+    return true;
+}
+
+#[test]
+f<bool> testUserMoveCtorBlocksTheImplicitOne() {
+    MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\np S.ctor(S&& other) {}\n");
+    assert run.ok;
+    assert run.hasImplicit("S", CtorQuery::COPY) && !run.hasImplicit("S", CtorQuery::MOVE);
+    return true;
+}
+
+#[test]
+f<bool> testUserDtorBlocksTheImplicitDtor() {
+    MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\np S.dtor() {}\n");
+    assert run.ok;
+    assert !run.hasImplicitDtor("S") && run.countImplicit("S", "dtor") == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testFieldStructWithCopyCtorGivesTheOuterStructOne() {
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor(const Inner& other) {}\ntype Outer struct {\n    Inner inner\n}\n");
+    assert run.ok;
+    assert run.hasImplicit("Outer", CtorQuery::COPY) && !run.hasImplicit("Outer", CtorQuery::MOVE);
+    return true;
+}
+
+#[test]
+f<bool> testFieldStructWithMoveCtorGivesTheOuterStructAMoveCtor() {
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor(Inner&& other) {}\ntype Outer struct {\n    Inner inner\n}\n");
+    assert run.ok;
+    // The move constructor of the field is no reason for a copy constructor: the field is trivially copyable
+    assert run.hasImplicit("Outer", CtorQuery::MOVE) && !run.hasImplicit("Outer", CtorQuery::COPY);
+    return true;
+}
+
+#[test]
+f<bool> testFieldStructWithDtorGivesTheOuterStructADtor() {
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.dtor() {}\ntype Outer struct {\n    Inner inner\n}\n");
+    assert run.ok;
+    assert run.hasImplicitDtor("Outer");
+    return true;
+}
+
+// ─── the order of the decisions ───────────────────────────────────────────────
+
+#[test]
+f<bool> testStructWaitsForTheStructOfItsField() {
+    // A circular import leads to a struct that is swept before the struct of its field. Here the decisions are asked for in that order
+    MemberRun run = MemberRun("type Inner struct {\n    heap int* data\n}\ntype Outer struct {\n    Inner inner\n}\n", false);
+    assert run.ok;
+    run.members.decideOrQueue(run.idOf("Outer"), true);
+    // `Outer` waits: nothing is decided yet
+    assert run.structOf("Outer").methods.isEmpty() && !run.sema.analysis.getStructState(run.idOf("Outer")).implicitDefaultMembersDecided;
+    run.members.decideOrQueue(run.idOf("Inner"), true);
+    // The decision about `Inner` drains the queue
+    assert run.hasImplicitDtor("Inner") && run.hasImplicitDtor("Outer");
+    assert run.hasImplicit("Outer", CtorQuery::COPY) && run.hasImplicit("Outer", CtorQuery::MOVE);
+    assert run.sema.analysis.getStructState(run.idOf("Outer")).implicitDefaultMembersDecided;
+    return true;
+}
+
+#[test]
+f<bool> testQueueKeepsTheMoveCtorOfAnEarlierRequest() {
+    MemberRun run = MemberRun("type Inner struct {\n    heap int* data\n}\ntype Outer struct {\n    Inner inner\n}\n", false);
+    assert run.ok;
+    // The first request wants a move constructor, the second does not: the entry keeps what either asked for
+    run.members.decideOrQueue(run.idOf("Outer"), true);
+    run.members.decideOrQueue(run.idOf("Outer"), false);
+    run.members.decideOrQueue(run.idOf("Inner"), true);
+    assert run.hasImplicit("Outer", CtorQuery::MOVE);
+    return true;
+}
+
+#[test]
+f<bool> testChainOfStructsIsDecidedFromTheInside() {
+    MemberRun run = MemberRun("type C struct {\n    heap int* data\n}\ntype B struct {\n    C c\n}\ntype A struct {\n    B b\n}\n");
+    assert run.ok;
+    assert run.hasImplicitDtor("A") && run.hasImplicitDtor("B") && run.hasImplicitDtor("C");
+    return true;
+}
+
+#[test]
+f<bool> testMembersAreDecidedOnce() {
+    MemberRun run = MemberRun("type S struct {\n    heap int* data\n}\n");
+    assert run.ok;
+    const unsigned long before = run.structOf("S").methods.getSize();
+    run.members.sweepModule(run.module);
+    assert run.structOf("S").methods.getSize() == before && run.countImplicit("S", "dtor") == 1ul;
+    return true;
+}
+
+// ─── triviality ───────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testTrivialityOfPrimitivesAndStructs() {
+    MemberRun run = MemberRun("type Plain struct {\n    int x\n}\ntype WithCtor struct {\n    int x\n}\np WithCtor.ctor() {}\ntype WithHeap struct {\n    heap int* data\n}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    const QualType intType = makeSimpleQualType(run.sema.types, TypeKind::INT);
+    assert isTriviallyConstructible(queries, intType) && isTriviallyCopyable(queries, intType) && isTriviallyDestructible(queries, intType);
+    const QualType plain = run.typeOf("Plain");
+    assert isTriviallyConstructible(queries, plain) && isTriviallyCopyable(queries, plain) && isTriviallyDestructible(queries, plain);
+    const QualType withCtor = run.typeOf("WithCtor");
+    assert !isTriviallyConstructible(queries, withCtor) && isTriviallyCopyable(queries, withCtor) && isTriviallyDestructible(queries, withCtor);
+    // A struct with a heap pointer is only trivially constructible: its implicit copy constructor and destructor are decided
+    const QualType withHeap = run.typeOf("WithHeap");
+    assert isTriviallyConstructible(queries, withHeap) && !isTriviallyCopyable(queries, withHeap) && !isTriviallyDestructible(queries, withHeap);
+    return true;
+}
+
+#[test]
+f<bool> testReferenceIsNotTriviallyConstructible() {
+    MemberRun run = MemberRun("type S struct {\n    int& ref\n}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    // A reference cannot be default-initialized, but it can be copied and destructed with a copy of the pointer
+    assert !isTriviallyConstructible(queries, run.typeOf("S")) && isTriviallyCopyable(queries, run.typeOf("S")) && isTriviallyDestructible(queries, run.typeOf("S"));
+    return true;
+}
+
+#[test]
+f<bool> testDefaultValueAndVTableAreNotTriviallyConstructible() {
+    MemberRun run = MemberRun("type I interface {\n    p run();\n}\ntype WithDefault struct {\n    int x = 1\n}\ntype WithVTable struct : I {\n    int x\n}\np WithVTable.run() {}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    assert !isTriviallyConstructible(queries, run.typeOf("WithDefault")) && !isTriviallyConstructible(queries, run.typeOf("WithVTable"));
+    return true;
+}
+
+#[test]
+f<bool> testTrivialityLooksIntoFieldsAndArrays() {
+    MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor() {}\np Inner.dtor() {}\ntype Outer struct {\n    Inner inner\n}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    const QualType outer = run.typeOf("Outer");
+    assert !isTriviallyConstructible(queries, outer) && !isTriviallyDestructible(queries, outer) && isTriviallyCopyable(queries, outer);
+    // The element type of an array decides
+    DerivationError error;
+    const QualType array = toArr(run.sema.types, run.typeOf("Inner"), 3ul, false, error);
+    assert !isTriviallyConstructible(queries, array) && !isTriviallyDestructible(queries, array) && isTriviallyCopyable(queries, array);
+    return true;
+}
+
+#[test]
+f<bool> testOwnedByValueParam() {
+    MemberRun run = MemberRun("type Plain struct {\n    int x\n}\ntype WithHeap struct {\n    heap int* data\n}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    assert !isOwnedByValueParam(queries, run.typeOf("Plain")) && isOwnedByValueParam(queries, run.typeOf("WithHeap"));
+    assert !isOwnedByValueParam(queries, makeSimpleQualType(run.sema.types, TypeKind::INT));
+    return true;
+}
+
+#[test]
+f<bool> testStructThatHoldsItselfBehindAnArrayOfPointersTerminates() {
+    // Legacy looks through the pointers of an array type and would run in circles
+    MemberRun run = MemberRun("type Node struct {\n    Node*[2] next\n}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    assert isTriviallyConstructible(queries, run.typeOf("Node")) && isTriviallyCopyable(queries, run.typeOf("Node"));
+    return true;
+}
+
+// ─── the queries over the methods ─────────────────────────────────────────────
+
+#[test]
+f<bool> testCtorKinds() {
+    MemberRun run = MemberRun("type S struct {\n    int x\n}\np S.ctor() {}\np S.ctor(int x) {}\np S.ctor(const S& other) {}\np S.ctor(S&& other) {}\np S.ctor(S* other) {}\n");
+    assert run.ok;
+    const StructInstance& instance = run.structOf("S");
+    const MemberQueries& queries = run.members.getQueries();
+    assert instance.methods.getSize() == 5ul;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(0ul))) == CtorKind::OTHER;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(1ul))) == CtorKind::OTHER;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(2ul))) == CtorKind::COPY;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(3ul))) == CtorKind::MOVE;
+    assert queries.getCtorKind(run.sema.instances.functions.get(instance.methods.get(4ul))) == CtorKind::OTHER;
+    assert queries.hasCtor(instance, CtorQuery::USER_COPY) && queries.hasCtor(instance, CtorQuery::MOVE) && queries.hasCtor(instance, CtorQuery::ANY_NON_COPY_NON_MOVE);
+    assert isFunctionInstanceId(queries.findDefaultCtor(instance)) && !queries.hasDtor(instance);
+    return true;
+}

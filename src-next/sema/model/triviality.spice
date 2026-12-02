@@ -1,0 +1,158 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The triviality of a type (plan section 5.11): whether it needs a call to construct, copy or destruct it. The answers depend on the methods that a struct has, the
+// implicit ones included, so they are only final for a struct once the decisions about its implicit members are taken. They are not cached, like in legacy.
+//
+// Legacy recurses without a guard. A struct that holds itself behind an array of pointers (`Node*[2]`) would run in circles, because legacy looks through the
+// pointers of an array type. A struct that is on the way already adds nothing here: its answer is the one of the first visit.
+
+// Legacy looks through all wrappers of an array: the base of `Foo*[3]` is `Foo`
+// legacy: symboltablebuilder/qual-type.spice:515, 555, 597 (getBase)
+f<QualType> getTrivialityElement(const MemberQueries& queries, const QualType& qualType) {
+    return getBase(*queries.store, qualType);
+}
+
+// Whether the struct is on the way already. Otherwise it is added to the way
+f<bool> isOnTheWay(Vector<TypeId>& visiting, TypeId structType) {
+    for unsigned long i = 0ul; i < visiting.getSize(); i++ {
+        if visiting.get(i) == structType {
+            return true;
+        }
+    }
+    visiting.pushBack(structType);
+    return false;
+}
+
+f<bool> isTriviallyConstructibleOn(MemberQueries& queries, const QualType& qualType, Vector<TypeId>& visiting) {
+    // References cannot be default-initialized
+    if isRef(*queries.store, qualType) {
+        return false;
+    }
+    if isArray(*queries.store, qualType) {
+        return isTriviallyConstructibleOn(queries, getTrivialityElement(queries, qualType), visiting);
+    }
+    if !is(*queries.store, qualType, TypeKind::STRUCT) || isOnTheWay(visiting, qualType.id) {
+        return true;
+    }
+    // A concrete instantiation has no instance before 5d, and legacy would instantiate it
+    StructInstanceId id;
+    if !queries.findStructOfType(qualType, id) {
+        return true;
+    }
+    const StructInstance& instance = queries.instances.structs.get(id);
+    if queries.hasCtor(instance, CtorQuery::ANY_NON_COPY_NON_MOVE) || queries.emitsVTable(instance) {
+        return false;
+    }
+    const StructDecl& structDecl = queries.decls.getStruct(instance.decl);
+    for unsigned long i = 0ul; i < structDecl.fields.getSize(); i++ {
+        if isNodeId(structDecl.fields.get(i).defaultValue) {
+            return false;
+        }
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if !isTriviallyConstructibleOn(queries, instance.fieldTypes.get(i), visiting) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param qualType A type
+ * @return Whether constructing a value of the type needs no call of a constructor. A reference needs one, a struct if it has a constructor that is neither a copy
+ *         nor a move constructor, a vtable or a field with a default value, or if a field needs one
+ */
+// legacy: symboltablebuilder/qual-type.spice:509-542 (isTriviallyConstructible)
+public f<bool> isTriviallyConstructible(MemberQueries& queries, const QualType& qualType) {
+    Vector<TypeId> visiting;
+    return isTriviallyConstructibleOn(queries, qualType, visiting);
+}
+
+f<bool> isTriviallyCopyableOn(MemberQueries& queries, const QualType& qualType, Vector<TypeId>& visiting) {
+    if isArray(*queries.store, qualType) {
+        return isTriviallyCopyableOn(queries, getTrivialityElement(queries, qualType), visiting);
+    }
+    if !is(*queries.store, qualType, TypeKind::STRUCT) || isOnTheWay(visiting, qualType.id) {
+        return true;
+    }
+    StructInstanceId id;
+    if !queries.findStructOfType(qualType, id) {
+        return true;
+    }
+    const StructInstance& instance = queries.instances.structs.get(id);
+    if queries.hasCtor(instance, CtorQuery::COPY) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if !isTriviallyCopyableOn(queries, instance.fieldTypes.get(i), visiting) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param qualType A type
+ * @return Whether a value of the type can be copied bit by bit: a struct needs a copy constructor, or a field that needs one. A reference, a pointer and a heap
+ *         pointer are trivially copyable, the struct that holds a heap pointer is not, because it gets an implicit copy constructor
+ */
+// legacy: symboltablebuilder/qual-type.spice:551-572 (isTriviallyCopyable)
+public f<bool> isTriviallyCopyable(MemberQueries& queries, const QualType& qualType) {
+    Vector<TypeId> visiting;
+    return isTriviallyCopyableOn(queries, qualType, visiting);
+}
+
+/**
+ * @param qualType A type
+ * @return Whether a by-value parameter of the type is owned by the called function: the caller passes a copy that it does not destruct
+ */
+// legacy: symboltablebuilder/qual-type.spice:583-585 (isOwnedByValueParam)
+public f<bool> isOwnedByValueParam(MemberQueries& queries, const QualType& qualType) {
+    return is(*queries.store, qualType, TypeKind::STRUCT) && !isTriviallyCopyable(queries, qualType);
+}
+
+f<bool> isTriviallyDestructibleOn(MemberQueries& queries, const QualType& qualType, Vector<TypeId>& visiting) {
+    if isArray(*queries.store, qualType) {
+        return isTriviallyDestructibleOn(queries, getTrivialityElement(queries, qualType), visiting);
+    }
+    if !is(*queries.store, qualType, TypeKind::STRUCT) || isOnTheWay(visiting, qualType.id) {
+        return true;
+    }
+    StructInstanceId id;
+    if !queries.findStructOfType(qualType, id) {
+        return true;
+    }
+    const StructInstance& instance = queries.instances.structs.get(id);
+    if queries.hasDtor(instance) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if !isTriviallyDestructibleOn(queries, instance.fieldTypes.get(i), visiting) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param qualType A type
+ * @return Whether destructing a value of the type needs no call of a destructor: a struct needs a destructor, or a field that needs one
+ */
+// legacy: symboltablebuilder/qual-type.spice:594-613 (isTriviallyDestructible)
+public f<bool> isTriviallyDestructible(MemberQueries& queries, const QualType& qualType) {
+    Vector<TypeId> visiting;
+    return isTriviallyDestructibleOn(queries, qualType, visiting);
+}

@@ -1,0 +1,180 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/members/member-lookup";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/model-env";
+import "@/sema/model/signatures";
+import "@/sema/overload/overload-types";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-stmt";
+
+// The checks of a struct definition (plan section 5.11, `visitStructDefCheck` of legacy), as far as they concern the implicit members. The bodies of the
+// implicit members are made of calls: the constructor of a struct calls the constructors of the fields that need one, the copy constructor their copy
+// constructors, the move constructor their move constructors and the destructor their destructors. A callee that is private to another module is an error at the
+// field, a hard one, like in legacy.
+//
+// Not in 5c.1: the checks that the struct implements its interfaces (5e), and the SIR of the implicit bodies (the code generation builds the calls itself, from the
+// same decisions).
+
+/**
+ * The checker of the struct definitions of one module
+ */
+// legacy: typechecker/type-checker.spice:1030-1193 (visitStructDefCheck), 7731-7932 (create*BodyPreamble), 324-332 (ensureImplicitCallVisibility)
+public type StructChecker struct {
+    const AstStore* ast
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    ModuleId module
+    FileId file
+    MemberQueries queries
+    ModelEnv env
+    public bool hardErrorReported // A callee of an implicit member is not visible: legacy ends the compilation behind the visit of the module
+}
+
+public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, ModuleId module, FileId file) {
+    this.ast = ast;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.module = module;
+    this.file = file;
+    this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
+    this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    this.hardErrorReported = false;
+}
+
+/**
+ * Check a struct definition: the calls that its implicit members make
+ *
+ * @param def A `STRUCT_DEF` node
+ */
+// legacy: typechecker/type-checker.spice:1146-1176 (visitStructDefCheck: the body preambles)
+public p StructChecker.checkStructDef(NodeId def) {
+    const DeclId decl = this.sema.decls.findByNode(this.module, def);
+    if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul || !this.sema.decls.getStruct(decl).templateParams.isEmpty() {
+        return; // 5d: the manifestations of a generic struct
+    }
+    const StructInstance& instance = this.sema.instances.structs.get(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul)));
+    const StructDefNode& node = this.ast.getStructDef(def);
+    if this.isImplicit(this.queries.findDefaultCtor(instance)) {
+        this.checkFieldCalls(instance, node, this.queries.ctorName, false, false);
+    }
+    if this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
+        this.checkFieldCalls(instance, node, this.queries.ctorName, true, false);
+    }
+    if this.isImplicit(this.queries.findCtor(instance, CtorQuery::MOVE)) {
+        this.checkMoveCalls(instance, node);
+    }
+    if this.isImplicit(this.queries.findDtor(instance)) {
+        this.checkFieldCalls(instance, node, this.queries.dtorName, false, true);
+    }
+}
+
+// Whether the method exists and is one that the compiler added
+f<bool> StructChecker.isImplicit(FunctionInstanceId method) {
+    return isFunctionInstanceId(method) && this.sema.instances.functions.get(method).implicitDefault;
+}
+
+// The span of the field with the index
+f<Span> StructChecker.getFieldSpan(const StructDefNode& node, unsigned long index) {
+    return getHeader(*this.ast, this.ast.getChild(node.fields, cast<unsigned int>(index))).span;
+}
+
+/**
+ * The calls of the constructor, the copy constructor and the destructor: a lookup in the struct of every field, the destructor in the reverse order of the
+ * fields. The lookups do not need to match strictly here, and they mark the callee as used
+ */
+// legacy: typechecker/type-checker.spice:7731-7778, 7784-7822, 7873-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createDtorBodyPreamble)
+p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefNode& node, Symbol name, bool isCopy, bool isReverse) {
+    const Vector<QualType> fieldTypes = instance.fieldTypes;
+    for unsigned long step = 0ul; step < fieldTypes.getSize(); step++ {
+        const unsigned long index = isReverse ? fieldTypes.getSize() - 1ul - step : step;
+        const QualType fieldType = fieldTypes.get(index);
+        // A constructor does not set a reference
+        if is(this.sema.types, fieldType, TypeKind::REF) && name == this.queries.ctorName && !isCopy {
+            continue;
+        }
+        StructInstanceId fieldStruct;
+        if !is(this.sema.types, fieldType, TypeKind::STRUCT) || hasAnyGenericParts(this.sema.types, fieldType) || !this.queries.findStructOfType(fieldType, fieldStruct) {
+            continue;
+        }
+        Vector<RequestedArg> args;
+        if isCopy {
+            args = getConstRefArg(this.sema.types, fieldType);
+        }
+        const FunctionInstanceId callee = this.lookup(fieldStruct, name, fieldType, args);
+        this.ensureVisible(callee, node, index);
+    }
+}
+
+/**
+ * The calls of the move constructor: the move constructor of the field struct, if it has one
+ */
+// legacy: typechecker/type-checker.spice:7828-7865 (createMoveCtorBodyPreamble)
+p StructChecker.checkMoveCalls(const StructInstance& instance, const StructDefNode& node) {
+    const Vector<QualType> fieldTypes = instance.fieldTypes;
+    for unsigned long index = 0ul; index < fieldTypes.getSize(); index++ {
+        const QualType fieldType = fieldTypes.get(index);
+        StructInstanceId fieldStruct;
+        if !is(this.sema.types, fieldType, TypeKind::STRUCT) || hasAnyGenericParts(this.sema.types, fieldType) || !this.queries.findStructOfType(fieldType, fieldStruct) {
+            continue;
+        }
+        const FunctionInstanceId callee = this.queries.findCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
+        if isFunctionInstanceId(callee) {
+            this.sema.analysis.functionState(callee).used = true;
+        }
+        this.ensureVisible(callee, node, index);
+    }
+}
+
+f<FunctionInstanceId> StructChecker.lookup(StructInstanceId fieldStruct, Symbol name, const QualType& fieldType, const Vector<RequestedArg>& args) {
+    IRelationsEnv* relations = &this.env;
+    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries,
+        this.sema.instances.structs.get(fieldStruct), name, fieldType, args, false, true);
+}
+
+/**
+ * A procedure that the compiler calls implicitly has to be public if it belongs to another module
+ */
+// legacy: typechecker/type-checker.spice:324-332 (ensureImplicitCallVisibility)
+p StructChecker.ensureVisible(FunctionInstanceId callee, const StructDefNode& node, unsigned long fieldIndex) {
+    if !isFunctionInstanceId(callee) {
+        return;
+    }
+    const FunctionInstance& function = this.sema.instances.functions.get(callee);
+    const DeclHeader header = this.sema.decls.get(function.decl);
+    if header.isPublic || header.module == this.module {
+        return;
+    }
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    const String signature = getFunctionInstanceSignature(printer, this.sema.types, *this.interner, header.name, function);
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INSUFFICIENT_VISIBILITY), this.getFieldSpan(node, fieldIndex),
+        "Procedure '" + signature + "' is called implicitly here, but has insufficient visibility");
+    this.sink.report(this.file, diagnostic);
+    this.hardErrorReported = true;
+}

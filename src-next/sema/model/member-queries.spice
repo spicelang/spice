@@ -1,0 +1,224 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The questions that the decisions about the implicit members of a struct, the triviality of a type and the lookup of a constructor ask of the methods of a struct
+// instance (plan section 5.11). Legacy answers them with scans over the functions of the scope of the struct (`hasAnyCtor`, `hasCopyCtor`, `hasDtor`, ... in
+// function-manager.spice:841-1045). The instance holds the same functions, the ones of the source in the order of their preparation and the implicit ones that the
+// decisions add behind them, so the scans are the same.
+
+/**
+ * The kind of a constructor by its parameters
+ */
+// legacy: typechecker/function-manager.spice:841-875 (isCopyCtorSignature, isMoveCtorSignature), 877-898 (CtorKind)
+public type CtorKind enum {
+    OTHER, // Neither of the two below, which includes the default constructor
+    COPY, // The only parameter is a `const T&`
+    MOVE // The only parameter is a non-const `T&&`
+}
+
+/**
+ * What to look for in the methods of a struct. The constructors are the methods that are named `ctor`
+ */
+public type CtorQuery enum {
+    ANY, // Any constructor
+    ANY_NON_COPY_NON_MOVE,
+    COPY,
+    USER_COPY, // A copy constructor that the source declares
+    MOVE
+}
+
+/**
+ * The scans over the methods of the structs. It holds pointers to the tables of the compilation, so it must not be moved after it is built
+ */
+public type MemberQueries struct {
+    public TypeStore* store
+    public const DeclTable* decls
+    public const InstanceTable* instances
+    public Symbol ctorName
+    public Symbol dtorName
+}
+
+public p MemberQueries.ctor(TypeStore* store, const DeclTable* decls, const InstanceTable* instances, Interner* interner) {
+    this.store = store;
+    this.decls = decls;
+    this.instances = instances;
+    this.ctorName = interner.intern("ctor");
+    this.dtorName = interner.intern("dtor");
+}
+
+/**
+ * @param instance A method of a struct
+ * @return The kind of the constructor by its parameter. The referenced type is compared without the qualifiers: `Foo*&&` is no move constructor of `Foo`
+ */
+// legacy: typechecker/function-manager.spice:841-875 (hasSingleSelfRefParam, isCopyCtorSignature, isMoveCtorSignature)
+public f<CtorKind> MemberQueries.getCtorKind(const FunctionInstance& instance) {
+    if instance.paramTypes.getSize() != 1ul {
+        return CtorKind::OTHER;
+    }
+    const QualType paramType = instance.paramTypes.get(0ul);
+    if !isRef(*this.store, paramType) {
+        return CtorKind::OTHER;
+    }
+    const QualType referenced = getContained(*this.store, paramType);
+    if !matchesQual(*this.store, referenced, instance.thisType, false, true, true) {
+        return CtorKind::OTHER;
+    }
+    if isConstRef(*this.store, paramType) && !isRValueRef(*this.store, paramType) {
+        return CtorKind::COPY;
+    }
+    if isRValueRef(*this.store, paramType) && !isConstRef(*this.store, paramType) {
+        return CtorKind::MOVE;
+    }
+    return CtorKind::OTHER;
+}
+
+/**
+ * @param method A method of a struct
+ * @return Whether the method has the name
+ */
+public f<bool> MemberQueries.isNamed(FunctionInstanceId method, Symbol name) {
+    return this.decls.get(this.instances.functions.get(method).decl).name == name;
+}
+
+/**
+ * Look for a constructor in the methods of a struct
+ *
+ * @param instance The struct
+ * @param query The kind of constructor to look for
+ * @return The first such constructor, `noFunctionInstanceId()` if there is none
+ */
+// legacy: typechecker/function-manager.spice:877-1010 (hasCtor, hasAnyCtor, hasAnyNonCopyCtor, hasCopyCtor, hasUserCopyCtor, hasMoveCtor, findMoveCtor)
+public f<FunctionInstanceId> MemberQueries.findCtor(const StructInstance& instance, CtorQuery query) {
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        const FunctionInstanceId id = instance.methods.get(i);
+        if !this.isNamed(id, this.ctorName) {
+            continue;
+        }
+        const FunctionInstance& method = this.instances.functions.get(id);
+        const CtorKind kind = this.getCtorKind(method);
+        switch query {
+            case CtorQuery::ANY: { return id; }
+            case CtorQuery::ANY_NON_COPY_NON_MOVE: {
+                if kind == CtorKind::OTHER {
+                    return id;
+                }
+            }
+            case CtorQuery::COPY: {
+                if kind == CtorKind::COPY {
+                    return id;
+                }
+            }
+            case CtorQuery::USER_COPY: {
+                if kind == CtorKind::COPY && !method.implicitDefault {
+                    return id;
+                }
+            }
+            case CtorQuery::MOVE: {
+                if kind == CtorKind::MOVE {
+                    return id;
+                }
+            }
+        }
+    }
+    return noFunctionInstanceId();
+}
+
+public f<bool> MemberQueries.hasCtor(const StructInstance& instance, CtorQuery query) {
+    return isFunctionInstanceId(this.findCtor(instance, query));
+}
+
+/**
+ * @return The constructor that takes no parameters, `noFunctionInstanceId()` if the struct has none
+ */
+// legacy: typechecker/function-manager.spice:1018-1028 (hasDefaultCtor)
+public f<FunctionInstanceId> MemberQueries.findDefaultCtor(const StructInstance& instance) {
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        const FunctionInstanceId id = instance.methods.get(i);
+        if this.isNamed(id, this.ctorName) && this.instances.functions.get(id).paramTypes.isEmpty() {
+            return id;
+        }
+    }
+    return noFunctionInstanceId();
+}
+
+/**
+ * @return The destructor, `noFunctionInstanceId()` if the struct has none
+ */
+// legacy: typechecker/function-manager.spice:1036-1045 (hasDtor)
+public f<FunctionInstanceId> MemberQueries.findDtor(const StructInstance& instance) {
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        const FunctionInstanceId id = instance.methods.get(i);
+        if this.isNamed(id, this.dtorName) {
+            return id;
+        }
+    }
+    return noFunctionInstanceId();
+}
+
+public f<bool> MemberQueries.hasDtor(const StructInstance& instance) {
+    return isFunctionInstanceId(this.findDtor(instance));
+}
+
+/**
+ * @param structDecl A struct declaration
+ * @param name The name of a method
+ * @return Whether the source declares a method of the name, also one that is not prepared yet. This is the answer of the name registry of legacy, which the
+ *         collection fills before any preparation
+ */
+// legacy: typechecker/type-checker.spice:7374-7378, 7647-7652 (the entry `<struct>.ctor` / `<struct>.dtor` of the name registry)
+public f<bool> MemberQueries.declaresMethod(DeclId structDecl, Symbol name) {
+    const Vector<DeclId>& methods = this.decls.getStruct(structDecl).methods;
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const DeclId method = methods.get(i);
+        if this.decls.get(method).name == name && isNodeId(this.decls.get(method).node) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Find the instance of a struct type. A concrete instantiation (`Box<int>`) has no instance before the instantiation (5d): the preset instance of its declaration
+ * answers for it then
+ *
+ * @param structType A type of the kind struct
+ * @param out Receives the instance
+ * @return Whether there is one
+ */
+public f<bool> MemberQueries.findStructOfType(const QualType& structType, StructInstanceId& out) {
+    if this.instances.findStruct(structType.id, out) {
+        return true;
+    }
+    const unsigned long customTypeId = this.store.get(structType.id).typeId;
+    for unsigned long i = 0ul; i < this.instances.structs.size(); i++ {
+        const StructInstanceId candidate = Id<StructInstance>(cast<unsigned int>(i));
+        if this.store.get(this.instances.structs.get(candidate).typeId).typeId == customTypeId {
+            out = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return Whether the struct has a vtable pointer that the constructor has to set: it implements an interface, or the attribute asks for it
+ */
+// legacy: typechecker/type-checker.spice:1840-1848 (the `emitVTable` of the definition node after the preparation)
+public f<bool> MemberQueries.emitsVTable(const StructInstance& instance) {
+    const StructDecl& structDecl = this.decls.getStruct(instance.decl);
+    return structDecl.emitVTable || structDecl.hasInterfaces();
+}

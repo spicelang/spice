@@ -19,6 +19,7 @@ import "@/sema/consteval/const-pool";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/ops/ops-rules";
+import "@/sema/members/default-members";
 import "@/sema/overload/candidate-index";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
@@ -42,6 +43,7 @@ public type PipelineHooks struct : IFrontEndHooks {
     public SirBodyTable bodies // The checked bodies of the functions
     public ConstPool consts // The constants that the bodies refer to, so it lives as long as they do
     CallServices calls // The candidates and the matcher of the calls, over all modules
+    DefaultMembers members // The decisions about the implicit members of the structs, and the queue of the structs that wait for them
     Vector<ModuleId> collected // The modules in the order of their front end, which is the order of the preparation and of the bodies
 }
 
@@ -56,6 +58,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.sink = sink;
     this.options = options;
     this.calls.init(sema, *interner);
+    this.members.init(sema, interner);
 }
 
 public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
@@ -151,5 +154,10 @@ f<bool> PipelineHooks.prepareModule(ModuleId module) {
     functionOptions.generateTestMain = this.options.generateTestMain;
     preparer.setFunctionOptions(functionOptions);
     preparer.prepare(syntax.entry);
-    return !preparer.isFatal();
+    if preparer.isFatal() {
+        return false;
+    }
+    // The implicit members of the structs of the module, behind the preparation of its methods
+    this.members.sweepModule(module);
+    return true;
 }

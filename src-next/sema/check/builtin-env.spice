@@ -12,6 +12,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
+import "@/sema/model/member-queries";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -79,9 +80,12 @@ public type BuiltinEnv struct {
     public TypePrinter* printer
     public const SourceManager* sources
     public const BuiltinOptions* options
+    public MemberQueries members // The methods of the structs, for the builtins that ask about the triviality of a type
 }
 
-public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinter* printer, const SourceManager* sources, const BuiltinOptions* options) {
+public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinter* printer, const SourceManager* sources, const BuiltinOptions* options,
+    const MemberQueries& members) {
+    this.members = members;
     this.ctx = ctx;
     this.resolver = resolver;
     this.printer = printer;
