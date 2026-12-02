@@ -288,10 +288,18 @@ public f<TypeId> TypeStore.getNamed(TypeKind kind, Symbol name) {
 /**
  * @param store The type store
  * @param id A type
- * @return The hash of the type that `typeid` returns. It is the key hash of the store, so it differs from the hash of legacy and depends on the order in which
- * the types were made (plan section 8.8)
+ * @return The hash that `typeid` returns. A pointer, reference and array hashes its kind and the hash of the type it wraps, and a primitive its kind, so these
+ * do not depend on the order in which the types were made. Any other type is hashed by its key, which contains ids. The values differ from the ones of legacy
  */
 // legacy: global/type-registry.spice:222-286 (getTypeHash)
 public f<Hash> getTypeHash(const TypeStore& store, TypeId id) {
-    return hashNode(store.get(id));
+    const TypeNode& node = store.get(id);
+    if node.kind != TypeKind::PTR && node.kind != TypeKind::REF && node.kind != TypeKind::ARRAY {
+        return hashNode(node);
+    }
+    Hash hash = hashMix(getKindOrdinal(node.kind));
+    hash = combineHashes(hash, getTypeHash(store, node.inner));
+    hash = combineHashes(hash, hashMix(node.flag ? 1ul : 0ul));
+    hash = combineHashes(hash, hashMix(node.arraySize));
+    return hash;
 }

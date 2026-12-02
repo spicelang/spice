@@ -29,11 +29,13 @@ f<bool> isPrintfDigit(char c) {
 /**
  * @param argType The type of an argument, without a reference wrapper
  * @param specifier The conversion specifier of its placeholder
- * @param expected Receives what the placeholder expects, if the type does not fit
+ * @param isKnown Receives whether the specifier is one that printf knows
+ * @param expected Receives what the placeholder expects
  * @return Whether the type fits the specifier. An unknown specifier does not
  */
 // legacy: TC:6163-6198
-f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char specifier, string& expected) {
+f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char specifier, bool& isKnown, string& expected) {
+    isKnown = true;
     const TypeStore& store = *env.ctx.types;
     switch specifier {
         case 'c': {
@@ -50,7 +52,7 @@ f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char speci
             return is(store, argType, TypeKind::DOUBLE);
         }
         case 's': {
-            // A `String` object is a struct, so it never gets here: an argument of a struct type leaves the call to 5c
+            // A `String` object is a struct: a call with a struct as argument is left to 5c by the call checker
             expected = "string, String, char* or char[]";
             return is(store, argType, TypeKind::STRING) || isPtrTo(*env.ctx.types, argType, TypeKind::CHAR) || isArrayOf(*env.ctx.types, argType, TypeKind::CHAR);
         }
@@ -59,6 +61,7 @@ f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char speci
             return isPtr(store, argType) || isArray(store, argType) || is(store, argType, TypeKind::STRING);
         }
         default: {
+            isKnown = false;
             expected = "";
             return false;
         }
@@ -123,10 +126,11 @@ public f<TypedExpr> checkPrintf(BuiltinEnv& env, const BuiltinCall& call) {
         }
         argType = removeReferenceWrapper(store, argType);
         const char specifier = templated[cast<unsigned long>(specifierIndex)];
+        bool isKnown = true;
         string expected = "";
-        if !fitsPrintfSpecifier(env, argType, specifier, expected) {
+        if !fitsPrintfSpecifier(env, argType, specifier, isKnown, expected) {
             // An unknown specifier is reported at the call, a type that does not fit at the argument
-            if expected[0] == '\0' {
+            if !isKnown {
                 return env.softError(SemanticErrorType::PRINTF_TYPE_ERROR, call.node, String("The placeholder string contains an invalid placeholder"));
             }
             return env.softError(SemanticErrorType::PRINTF_TYPE_ERROR, call.argNodes.get(placeholderCount + 1ul),

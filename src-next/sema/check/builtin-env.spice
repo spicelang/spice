@@ -89,10 +89,6 @@ public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinte
     this.options = options;
 }
 
-public f<TypeStore&> BuiltinEnv.types() {
-    return *this.ctx.types;
-}
-
 /**
  * @return The name of a type as legacy prints it (`QualType.getName`)
  */
@@ -181,12 +177,9 @@ public f<QualType> getTemplateTypeOrArgType(const BuiltinCall& call) {
 
 /**
  * @param qualType A type
- * @return Whether the type has a base that is no primitive and no string: a struct, interface, union, enum, function or something that is not known. The size,
- * the hash and the name of such a type belong to the work packages of the structs (5c to 5f)
+ * @return Whether the type has a base that is no primitive: a struct, interface, union, enum, function or something that is not known. The size, the hash and
+ * the name of such a type belong to the work packages of the structs (5c to 5f)
  */
 public f<bool> BuiltinEnv.isBeyondPrimitives(const QualType& qualType) {
-    switch getKind(*this.ctx.types, getBaseType(*this.ctx.types, qualType.id)) {
-        case TypeKind::DOUBLE, TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL, TypeKind::STRING: { return false; }
-        default: { return true; }
-    }
+    return !isPrimitiveKind(getKind(*this.ctx.types, getBaseType(*this.ctx.types, qualType.id)));
 }

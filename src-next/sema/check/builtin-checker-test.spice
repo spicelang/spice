@@ -525,3 +525,43 @@ f<bool> testBuiltinsOfLaterPackagesLeaveTheBodyIncomplete() {
     assert count.reported("This builtin expects 2 argument(s), but got 1");
     return true;
 }
+
+// The names and the hashes of a struct, and a struct as argument of a builtin, are left to 5c
+#[test]
+f<bool> testBuiltinsOfStructsLeaveTheBodyIncomplete() {
+    BuiltinRunOptions options;
+    BuiltinRun name = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typename<S>();\n}\n", options);
+    assert name.isClean() && !name.isComplete(0u);
+    BuiltinRun id = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typeid<S>();\n}\n", options);
+    assert id.isClean() && !id.isComplete(0u);
+    BuiltinRun size = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S>();\n}\n", options);
+    assert size.isClean() && !size.isComplete(0u);
+    BuiltinRun array = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S[2]>();\n}\n", options);
+    assert array.isClean() && !array.isComplete(0u);
+    BuiltinRun argument = BuiltinRun("type S struct {\n    int a\n}\n\np test(S value) {\n    sizeof(value);\n}\n", options);
+    assert argument.isClean() && !argument.isComplete(0u);
+    return true;
+}
+
+// The hash of a pointer or an array does not depend on the order in which the types were made
+#[test]
+f<bool> testTypeIdOfPointersAndArraysIsStructural() {
+    BuiltinRunOptions options;
+    BuiltinRun first = BuiltinRun("p test() {\n    long a = typeid<int*>();\n    long b = typeid<int[3]>();\n    long c = typeid<int&>();\n}\n", options);
+    BuiltinRun second = BuiltinRun("p test(double* unused) {\n    long a = typeid<int[3]>();\n    long b = typeid<int&>();\n    long c = typeid<int*>();\n}\n", options);
+    assert first.isClean() && second.isClean();
+    const Vector<long> firstHashes = first.constants(0u, ConstKind::LONG);
+    const Vector<long> secondHashes = second.constants(0u, ConstKind::LONG);
+    assert firstHashes.getSize() == 3ul && secondHashes.getSize() == 3ul;
+    assert firstHashes.get(0ul) == secondHashes.get(2ul) && firstHashes.get(1ul) == secondHashes.get(0ul) && firstHashes.get(2ul) == secondHashes.get(1ul);
+    assert firstHashes.get(0ul) != firstHashes.get(1ul) && firstHashes.get(1ul) != firstHashes.get(2ul) && firstHashes.get(0ul) != firstHashes.get(2ul);
+    return true;
+}
+
+#[test]
+f<bool> testPrintfAcceptsPointersAndArraysForStringPlaceholders() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test(char* text, char[4] chars, int[2] numbers) {\n    printf(\"%s %s %p %p\", text, chars, numbers, text);\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}

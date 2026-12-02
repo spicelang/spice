@@ -62,9 +62,9 @@ public f<TypedExpr> checkMove(BuiltinEnv& env, const BuiltinCall& call) {
 }
 
 /**
- * `panic` takes an `Error` and ends the control flow. The `Error` is a struct, and an argument of a struct type leaves the call to 5c, so the only call that is
- * checked here is the one with an argument that is no error. 5c adds the request of the stack trace runtime module (`options.printsStackTraceOnAbort`) and the
- * result of the call with the `Error`
+ * `panic` takes an `Error` and ends the control flow. The `Error` is a struct, and a call with a struct as argument is left to 5c by the call checker, so the only
+ * call that is checked here is the one with an argument that is no error. 5c adds the request of the stack trace runtime module
+ * (`options.printsStackTraceOnAbort`) and the result of the call with the `Error`
  */
 // legacy: TC:6403-6423 (visitBuiltinPanicCall)
 public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
@@ -73,10 +73,7 @@ public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
     if isUnresolvedType(store, argType) {
         return env.unresolved();
     }
-    // 5c: `isErrorObj` is a struct that is named `Error`
-    if is(store, argType, TypeKind::STRUCT) {
-        return env.unsupported();
-    }
+    // `isErrorObj` is a struct named `Error`, so no argument that gets here is one
     return env.softError(SemanticErrorType::EXPECTED_ERROR_TYPE, call.argNodes.get(0ul), String("The panic builtin can only work with errors"));
 }
 

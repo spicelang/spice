@@ -82,8 +82,8 @@ public f<TypedExpr> checkAlignOf(BuiltinEnv& env, const BuiltinCall& call) {
 }
 
 /**
- * `typeid` is the hash of the type, a `long` constant. The hash of the new type store differs from the one of legacy (deviations log), and it depends on the
- * order in which the types were made as soon as a name is part of it, so only the types that are made of primitives get a value here
+ * `typeid` is the hash of the type, a `long` constant. The hash of the new type store differs from the one of legacy (deviations log). The hash of a name depends
+ * on the order in which the types were made, so only the types that are made of primitives get a value here
  */
 // legacy: TC:6337-6348 (visitBuiltinTypeIdCall)
 public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
@@ -96,12 +96,16 @@ public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
 }
 
 /**
- * `typename` is the name of the type, a string constant. Every call adds a string to the pool, also for a name that exists already, like legacy
+ * `typename` is the name of the type, a string constant. Every call adds a string to the pool, also for a name that exists already, like legacy. The name of a
+ * struct, enum or function is left to the packages that check them: its spelling depends on the disambiguation of equal names
  */
 // legacy: TC:6350-6361 (visitBuiltinTypeNameCall)
 public f<TypedExpr> checkTypeName(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType qualType = getTemplateTypeOrArgType(call);
+    if env.isBeyondPrimitives(qualType) {
+        return env.unsupported();
+    }
     const StringId name = env.ctx.consts.addString(env.typeName(qualType));
     return env.constResult(call, makeSimpleQualType(store, TypeKind::STRING), makeConstString(name));
 }
