@@ -32,9 +32,11 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * and builds the SIR statements. It asks the expression checker for everything inside an expression. A statement that bails out returns `noSirId()`, and the
  * list around it leaves it out. The SIR of a body with an error is not used.
  *
- * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the struct no-args constructor and the unknown struct type of a
- * declaration (5c.2e), the lifetimes of the temporaries that a declaration or a return takes over (5c.3) and the
- * checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
+ * The unknown struct type of a declaration (`Unknown struct type 'S'. Forgot to import?`) is not checked: legacy reports it for a struct type without a body
+ * scope only, and every struct type of the `TypeStore` names its declaration.
+ *
+ * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the lifetimes of the temporaries that a declaration or a return takes over
+ * (5c.3) and the checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
  * scope ends (`sema/lower`) and the statements foreach and switch.
  */
 // legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
@@ -156,7 +158,9 @@ f<SirId> StmtChecker.checkExprStmt(NodeId id) {
 
 /**
  * A declaration of a variable or a parameter. The initializer is checked before the data type. The variable is declared and initialized in every case,
- * also without an initializer and with an unresolved type, like legacy does (a declared struct without initializer is initialized for the destructor)
+ * also without an initializer and with an unresolved type, like legacy does (a declared struct without initializer is initialized for the destructor). The
+ * exception is a struct without initializer that has no constructor without arguments, but needs one. A struct without initializer that has one is
+ * constructed with it (`InitKind::DEFAULT`), every other variable without initializer is zero-initialized
  */
 // legacy: TC:2870-2973 (visitDeclStmt)
 f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
@@ -166,6 +170,7 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
     TypedExpr rhs;
     QualType localType;
     StructAssignment outcome;
+    FunctionInstanceId defaultCtor = noFunctionInstanceId();
     if hasInit {
         rhs = this.ctx.exprs.checkExpr(node.assignExpr);
         localType = this.ctx.exprs.resolveDataType(node.dataType);
@@ -188,6 +193,12 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
         if !this.isUnresolved(localType) && isRef(types, localType) && !node.isFctParam && !node.isForEachItem {
             this.ctx.softError(SemanticErrorType::REFERENCE_WITHOUT_INITIALIZER, id, String("References must always be initialized directly"));
         }
+        // A struct is constructed with its constructor without arguments. Without one, like in legacy, the variable keeps the invalid type of its declaration
+        // and is not initialized, so a use of it is the error of a symbol that is used before it is declared
+        if is(types, localType, TypeKind::STRUCT) && !node.isFctParam && !node.isForEachItem && !this.ctx.exprs.checkDefaultCtor(id, localType, defaultCtor) {
+            const LocalId failed = this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
+            return noSirId();
+        }
     }
     // The type of a parameter in the body: an rvalue reference is an lvalue reference there
     QualType entryType = localType;
@@ -206,6 +217,9 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
             decl.kind = outcome.isMove ? InitKind::MOVE : InitKind::COPY;
             decl.ctorFn = outcome.ctor;
         }
+    } else if isFunctionInstanceId(defaultCtor) {
+        decl.kind = InitKind::DEFAULT;
+        decl.ctorFn = defaultCtor;
     } else {
         decl.kind = InitKind::ZERO;
     }

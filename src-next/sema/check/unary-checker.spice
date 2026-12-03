@@ -162,7 +162,8 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
     if this.isUnresolved(operand) {
         return operand;
     }
-    if is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `~`, 5c: struct operands
+    // 5b: the overload of `~`. The other operators have no overload, so the rules of a struct operand are those of any other type
+    if node.op == PrefixUnaryOp::OP_BITWISE_NOT && is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) {
         this.ctx.markUnsupported();
         return this.unresolved();
     }

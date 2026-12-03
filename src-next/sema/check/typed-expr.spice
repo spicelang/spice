@@ -11,7 +11,8 @@ import "@/syntax/ast/ast-node";
 
 /**
  * The result of checking an expression (plan section 5.10): the SIR node, its type and what the statements ask about it. It replaces the `ExprResult` of
- * legacy, which was returned through `Any`. The symbol table entry of legacy is not part of it yet: the temporaries and the lifetimes come with `sema/lifetime`.
+ * legacy, which was returned through `Any`. The symbol table entry of legacy is not part of it: the locals are `local`, the anonymous entries of the temporaries
+ * `hasAnonymousEntry`, and the lifetimes come with `sema/lifetime`.
  */
 // legacy: typechecker/expr-result.spice
 public type TypedExpr struct {
@@ -23,6 +24,9 @@ public type TypedExpr struct {
     public ConstId constant
     public bool isConstantWithoutValue // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
     public bool containsDouble // A double constant is among the operands that folded into the constant (legacy: `containsDoubleConstant`)
+    // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns (legacy: the anonymous entry of
+    // `insertAnonymous`). A by-value argument takes it over instead of copying it. 5c.3 tracks its lifetime
+    public bool hasAnonymousEntry
 }
 
 public p TypedExpr.ctor() {
@@ -33,6 +37,7 @@ public p TypedExpr.ctor() {
     this.constant = noConstId();
     this.containsDouble = false;
     this.isConstantWithoutValue = false;
+    this.hasAnonymousEntry = false;
 }
 
 /**
@@ -119,4 +124,14 @@ public type IExprChecker interface {
      * @return The type of the variable after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error that was reported
      */
     public f<QualType> checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome);
+
+    /**
+     * The constructor without arguments of a struct variable that is declared without a value. A struct that is not trivially constructible needs one
+     *
+     * @param node The declaration, the node of the error
+     * @param structType The declared struct
+     * @param ctor Receives the constructor, none if the struct has none or has no instance (5d, the body is incomplete then)
+     * @return Whether the variable can be constructed. An error was reported otherwise
+     */
+    public f<bool> checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor);
 }

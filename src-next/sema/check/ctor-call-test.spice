@@ -1,0 +1,217 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/check/struct-rules-test";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+
+// Tests of the constructor calls (`S(1)`, `s.ctor(1)`, the delegation `this.ctor(1)`), of the structs that are passed to and returned from calls, and of the
+// constructor without arguments of a declaration. The expectations are the order of legacy and the cases `typechecker/structs/*` of the corpus. The function
+// `test` is the last body that is checked.
+
+// Two constructors, one without and one with arguments
+const string CTORS = "type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 0;\n}\n\np S.ctor(int value) {\n    this.value = value;\n}\n\n";
+// A copy constructor, so a copy of it is a call
+const string COPYABLE_ARG = "type C struct {\n    int x\n}\n\np C.ctor(const C& other) {}\n\n";
+// A copy and a move constructor
+const string MOVABLE_ARG = "type M struct {\n    int x\n}\n\np M.ctor(const M& other) {}\n\np M.ctor(M&& other) {}\n\n";
+// A copy constructor and a destructor: a temporary of it has an anonymous entry, which a by-value parameter takes over
+const string DESTRUCTIBLE_ARG = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\n";
+
+// The number of constructor calls, on a target place (`s.ctor()`) or on a new temporary (`S()`)
+f<unsigned long> countCtorCalls(BuiltinRun& run, unsigned int body, bool withTarget) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::CTOR_CALL && isSirId(sir.getCtorCall(id).targetPlace) == withTarget && isFunctionInstanceId(sir.getCtorCall(id).ctorFn) {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of arguments that are passed in a way, with a constructor or without
+f<unsigned long> countArgs(BuiltinRun& run, unsigned int body, ArgPassing passing, bool withCtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::ARG && sir.getArg(id).passing == passing && isFunctionInstanceId(sir.getArg(id).ctorFn) == withCtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of declarations of a kind, with a constructor or without
+f<unsigned long> countDeclsOf(BuiltinRun& run, unsigned int body, InitKind kind, bool withCtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::DECL && sir.getDecl(id).kind == kind && isFunctionInstanceId(sir.getDecl(id).ctorFn) == withCtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The name of a struct as target is a constructor call on a new temporary, which a declaration takes over
+#[test]
+f<bool> testCtorCallByTheNameOfTheStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CTORS) + "p test() {\n    S a = S();\n    S b = S(1);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countCtorCalls(run, run.getLastBody(), false) == 2ul && countCtorCalls(run, run.getLastBody(), true) == 0ul;
+    assert countDeclsOf(run, run.getLastBody(), InitKind::DIRECT, false) == 2ul;
+    return true;
+}
+
+// legacy cases structs/error-constructor-not-found and error-constructor-wrong-args: the signature has the struct as type of `this`
+#[test]
+f<bool> testCtorThatIsNotFound() {
+    BuiltinRunOptions options;
+    BuiltinRun wrongArgs = BuiltinRun((String(CTORS) + "p test() {\n    S a = S(true);\n}\n").getRaw(), options);
+    assert wrongArgs.reported("Function/procedure 'S.ctor(bool)' could not be found");
+    BuiltinRun none = BuiltinRun("type T struct {\n    int value\n}\n\np T.ctor(int value) {}\n\np test() {\n    dyn t = T();\n}\n", options);
+    assert none.reported("Function/procedure 'T.ctor()' could not be found");
+    return true;
+}
+
+// A struct that is not generic takes no template types. The construction of a generic struct needs the instantiation (5d)
+#[test]
+f<bool> testCtorCallWithTemplateTypes() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CTORS) + "p test() {\n    dyn s = S<int>();\n}\n").getRaw(), options);
+    assert run.reported("Could not find struct candidate for struct 'S<int>'. Do the template types match?");
+    BuiltinRun generic = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>();\n}\n", options);
+    assert generic.isClean() && !generic.isComplete(generic.getLastBody());
+    return true;
+}
+
+// legacy cases aliases/error-alias-with-template-list-*-ctor-call: an alias of the module names the struct, and brings its own template types
+#[test]
+f<bool> testAliasAsTargetOfACtorCall() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CTORS) + "type A alias S;\n\np test() {\n    A a = A(1);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody()) && countCtorCalls(run, run.getLastBody(), false) == 1ul;
+    BuiltinRun templateList = BuiltinRun((String(CTORS) + "type A alias S;\n\np test() {\n    dyn a = A<int>();\n}\n").getRaw(), options);
+    assert templateList.reported("The aliased type 'S' does not take template types");
+    // An alias of a type that is no struct fails an assertion in legacy
+    BuiltinRun primitive = BuiltinRun("type A alias int;\n\np test() {\n    dyn a = A(1);\n}\n", options);
+    assert primitive.isClean() && !primitive.isComplete(0u);
+    return true;
+}
+
+// A constructor delegates to another one of its struct with `this.ctor(...)` as first statement. The call constructs the struct of `this` again
+#[test]
+f<bool> testCtorDelegation() {
+    BuiltinRunOptions options;
+    const string delegating = "p S.ctor(int value, bool flag) {\n    this.ctor(value);\n}\n\n";
+    BuiltinRun run = BuiltinRun((String(CTORS) + delegating).getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody()) && countCtorCalls(run, run.getLastBody(), true) == 1ul;
+    // A parenthesized call is a delegation as well
+    BuiltinRun parentheses = BuiltinRun((String(CTORS) + "p S.ctor(int value, bool flag) {\n    (this.ctor(value));\n}\n\n").getRaw(), options);
+    assert parentheses.isClean() && parentheses.isComplete(parentheses.getLastBody());
+    return true;
+}
+
+// legacy cases structs/error-ctor-delegation-*: only as first statement, not nested, and the arguments must not access `this`
+#[test]
+f<bool> testInvalidCtorDelegation() {
+    BuiltinRunOptions options;
+    const string notFirst = "p S.ctor(int value, bool flag) {\n    this.value = 1;\n    this.ctor(value);\n}\n\n";
+    BuiltinRun second = BuiltinRun((String(CTORS) + notFirst).getRaw(), options);
+    assert second.reported("A ctor can only call another ctor of the same struct as its first statement");
+    const string nested = "p S.ctor(int value, bool flag) {\n    if flag {\n        this.ctor(value);\n    }\n}\n\n";
+    BuiltinRun inBlock = BuiltinRun((String(CTORS) + nested).getRaw(), options);
+    assert inBlock.reported("A ctor can only call another ctor of the same struct as its first statement");
+    const string accessThis = "p S.ctor(int value, bool flag) {\n    this.ctor(this.value);\n}\n\n";
+    BuiltinRun args = BuiltinRun((String(CTORS) + accessThis).getRaw(), options);
+    assert args.reported("The args of a delegating ctor call must not access 'this'");
+    return true;
+}
+
+// A constructor that is called like a method on a struct constructs it again. One that does not exist is not found, with the struct as type of `this`
+#[test]
+f<bool> testCtorCalledAsAMethod() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CTORS) + "p test(S& s) {\n    s.ctor(2);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody()) && countCtorCalls(run, run.getLastBody(), true) == 1ul;
+    BuiltinRun missing = BuiltinRun("type T struct {\n    int value\n}\n\np T.ctor(int value) {}\n\np test(T& t) {\n    t.ctor();\n}\n", options);
+    assert missing.reported("Function/procedure 'T.ctor()' could not be found");
+    return true;
+}
+
+// A struct that is passed by value to a parameter that owns it is copied with the copy constructor, the result of `move` with the move constructor. A trivial
+// struct is passed as it is, a reference parameter takes it by reference
+#[test]
+f<bool> testStructArgumentIsCopiedOrMoved() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(COPYABLE_ARG) + "p take(C c) {}\n\np test(C a) {\n    take(a);\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody()) && countArgs(copy, copy.getLastBody(), ArgPassing::BY_COPY, true) == 1ul;
+    BuiltinRun moved = BuiltinRun((String(MOVABLE_ARG) + "p take(M m) {}\n\np test(M a) {\n    take(move(a));\n}\n").getRaw(), options);
+    assert moved.isClean() && moved.isComplete(moved.getLastBody()) && countArgs(moved, moved.getLastBody(), ArgPassing::BY_MOVE, true) == 1ul;
+    BuiltinRun trivial = BuiltinRun("type T struct {\n    int x\n}\n\np take(T t) {}\n\np test(T a) {\n    take(a);\n}\n", options);
+    assert trivial.isClean() && trivial.isComplete(trivial.getLastBody()) && countArgs(trivial, trivial.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    BuiltinRun reference = BuiltinRun((String(COPYABLE_ARG) + "p take(const C& c) {}\n\np test(C a) {\n    take(a);\n}\n").getRaw(), options);
+    assert reference.isClean() && reference.isComplete(reference.getLastBody());
+    assert countArgs(reference, reference.getLastBody(), ArgPassing::BY_REF, false) == 1ul;
+    return true;
+}
+
+// A temporary that needs a destructor is taken over by the called function, unless it is external. A temporary without a destructor has no anonymous entry
+// in legacy, so it is copied
+#[test]
+f<bool> testTemporaryArgumentIsTakenOver() {
+    BuiltinRunOptions options;
+    BuiltinRun literal = BuiltinRun((String(DESTRUCTIBLE_ARG) + "p take(D d) {}\n\np test() {\n    take(D{1});\n}\n").getRaw(), options);
+    assert literal.isClean() && literal.isComplete(literal.getLastBody());
+    assert countArgs(literal, literal.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    BuiltinRun returned = BuiltinRun((String(DESTRUCTIBLE_ARG) + "f<D> make() {\n    return D{1};\n}\n\np take(D d) {}\n\np test() {\n    take(make());\n}\n").getRaw(),
+        options);
+    assert returned.isClean() && returned.isComplete(returned.getLastBody());
+    assert countArgs(returned, returned.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    BuiltinRun external = BuiltinRun((String(DESTRUCTIBLE_ARG) + "ext p take(D);\n\np test() {\n    take(D{1});\n}\n").getRaw(), options);
+    assert external.isClean() && external.isComplete(external.getLastBody());
+    assert countArgs(external, external.getLastBody(), ArgPassing::BY_COPY, true) == 1ul;
+    BuiltinRun noDtor = BuiltinRun((String(COPYABLE_ARG) + "p take(C c) {}\n\np test() {\n    take(C{1});\n}\n").getRaw(), options);
+    assert noDtor.isClean() && noDtor.isComplete(noDtor.getLastBody());
+    assert countArgs(noDtor, noDtor.getLastBody(), ArgPassing::BY_COPY, true) == 1ul;
+    return true;
+}
+
+// A variable of a struct without a value is constructed with the constructor without arguments. A struct that needs a constructor and has none is an error,
+// and the variable stays undeclared
+#[test]
+f<bool> testDefaultCtorOfADeclaration() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CTORS) + "p test() {\n    S s;\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody()) && countDeclsOf(run, run.getLastBody(), InitKind::DEFAULT, true) == 1ul;
+    BuiltinRun trivial = BuiltinRun("type T struct {\n    int x\n}\n\np test() {\n    T t;\n}\n", options);
+    assert trivial.isClean() && trivial.isComplete(0u) && countDeclsOf(trivial, 0u, InitKind::ZERO, false) == 1ul;
+    const string defaultValue = "type V struct {\n    int x = 1\n}\n\np V.ctor(const V& other) {}\n\n";
+    BuiltinRun missing = BuiltinRun((String(defaultValue) + "f<int> test() {\n    V v;\n    return v.x;\n}\n").getRaw(), options);
+    assert missing.reported("Struct 'V' is not trivially constructible and has no no-args constructor.", "Symbol 'v' was used before declared.");
+    return true;
+}
+
+// The prefix operators on a struct follow the rules of any other type: `&` takes its address, `-` is no match. `~` may be overloaded (5b)
+#[test]
+f<bool> testPrefixOperatorsOnAStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun address = BuiltinRun("type T struct {\n    int x\n}\n\np test(T t) {\n    T* ptr = &t;\n}\n", options);
+    assert address.isClean() && address.isComplete(0u);
+    BuiltinRun minus = BuiltinRun("type T struct {\n    int x\n}\n\np test(T t) {\n    dyn n = -t;\n}\n", options);
+    assert minus.reported("Cannot apply '-' operator on type T");
+    BuiltinRun bitwiseNot = BuiltinRun("type T struct {\n    int x\n}\n\np test(T t) {\n    dyn n = ~t;\n}\n", options);
+    assert bitwiseNot.isClean() && !bitwiseNot.isComplete(0u);
+    return true;
+}

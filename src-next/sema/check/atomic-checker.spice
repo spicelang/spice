@@ -218,6 +218,11 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         if isUnresolvedType(store, localType) {
             return makeUnresolvedExpr(store);
         }
+        // A struct variable without the constructor that it needs keeps the invalid type of its declaration
+        if getKind(store, localType.id) == TypeKind::INVALID {
+            this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(node.fqIdentifier) + "' was used before declared.");
+            return makeUnresolvedExpr(store);
+        }
         // The check looks at the base type: a pointer or array of primitives is fine
         const QualType localBase = getBase(store, localType);
         if !isExtendedPrimitive(store, localBase) && !is(store, localBase, TypeKind::DYN) {

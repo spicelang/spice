@@ -212,6 +212,12 @@ public f<QualType> StmtFake.checkAssignment(AssignmentMode mode, NodeId node, co
     return makeSimpleQualType(types, TypeKind::UNRESOLVED);
 }
 
+// The fake has no structs
+public f<bool> StmtFake.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {
+    ctor = noFunctionInstanceId();
+    return true;
+}
+
 /**
  * A parsed function or procedure with everything to check its body. It is built in place: the context points into it
  */
