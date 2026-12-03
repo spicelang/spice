@@ -27,6 +27,7 @@ import "@/sema/resolve/decl-prepare";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/source/source-file";
@@ -37,8 +38,8 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the call checker and the table of the builtins. The expectations are the diagnostics of legacy (TC:5015-5466, function-manager.spice:366-546) and the
-// cases of test/test-files/typechecker (function-calls, functions, references).
+// Tests of the call checker and the table of the builtins. The expectations are the diagnostics of legacy (TC:5015-5567, function-manager.spice:366-546) and the
+// cases of test/test-files/typechecker (function-calls, functions, methods, references).
 
 /**
  * Collects what the checkers report
@@ -84,6 +85,14 @@ type CallRun struct {
 }
 
 p CallRun.ctor(const string text) {
+    this.init(text);
+}
+
+p CallRun.ctor(const String& text) {
+    this.init(text.getRaw());
+}
+
+p CallRun.init(const string text) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);
@@ -116,6 +125,9 @@ p CallRun.ctor(const string text) {
         }
     }
     assert prepared;
+    for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
+        printf("Prepare message: %s\n", this.sink.messages.get(i).getRaw());
+    }
     assert this.sink.messages.isEmpty();
     this.services.init(&this.sema, this.interner);
     IDeclLocations* locationsPtr = &this.locations;
@@ -450,5 +462,147 @@ f<bool> testGenericCandidateLeavesTheCallToTheInstantiation() {
     CallRun run = CallRun("type T dyn;\n\np both(int a) {}\n\np both<T>(T a) {}\n\np test() {\n    both(1);\n    missing();\n}\n");
     assert run.reported("Function/procedure/struct 'missing' could not be found");
     assert !run.isComplete(1u);
+    return true;
+}
+
+// ─── methods ──────────────────────────────────────────────────────────────────
+
+// Whether a body has the call of a method, whose receiver is a node of the kind. A receiver that is a field access has the number of indices in its path
+f<bool> hasMethodCall(CallRun& run, unsigned int body, SirKind receiverKind, unsigned int pathLength = 0u) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) != SirKind::CALL || !isSirId(sir.getCall(id).receiver) {
+            continue;
+        }
+        const SirId receiver = sir.getCall(id).receiver;
+        if sir.getKind(receiver) != receiverKind {
+            continue;
+        }
+        if receiverKind != SirKind::FIELD_ACCESS || sir.getFieldAccess(receiver).fieldPath.count == pathLength {
+            return true;
+        }
+    }
+    return false;
+}
+
+#[test]
+f<bool> testMethodCallOnALocalHasTheLocalAsReceiver() {
+    CallRun run = CallRun("type S struct {\n    int value\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\nf<int> test(S& s) {\n    return s.get();\n}\n");
+    assert run.isClean();
+    assert run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    assert hasMethodCall(run, 1u, SirKind::LOCAL_REF);
+    return true;
+}
+
+// `this` is the pointer to the struct, and a pointer to a struct is a receiver as well: the code generation dereferences it
+#[test]
+f<bool> testMethodCallThroughThisAndThroughAPointer() {
+    CallRun run = CallRun(String("type S struct {\n    int value\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\nf<int> S.twice() {\n    S* self = this;\n    return this.get() * 2;\n}\n\n") +
+        "f<int> test(S* ptr) {\n    return ptr.twice();\n}\n");
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    assert hasMethodCall(run, 1u, SirKind::LOCAL_REF) && hasMethodCall(run, 2u, SirKind::LOCAL_REF);
+    CallRun wrongType = CallRun("type S struct {\n    int value\n}\n\np S.set() {\n    int x = this;\n}\n");
+    assert wrongType.sink.messages.getSize() == 1ul && wrongType.sink.messages.get(0ul).contains("int and S*");
+    return true;
+}
+
+// The fragments between the local and the method are fields, a composed field is looked through. Each one is a field access on the receiver
+#[test]
+f<bool> testMethodCallThroughFields() {
+    CallRun run = CallRun(String("type Inner struct {\n    int value\n}\n\nf<int> Inner.get() {\n    return this.value;\n}\n\ntype Outer struct {\n    Inner inner\n}\n\n") +
+        "type Composed struct {\n    int other\n    compose Outer outer\n}\n\nf<int> test(Outer& outer, Composed* composed) {\n    return outer.inner.get() + composed.inner.get();\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    assert hasMethodCall(run, 1u, SirKind::FIELD_ACCESS, 1u) && hasMethodCall(run, 1u, SirKind::FIELD_ACCESS, 2u);
+    return true;
+}
+
+// legacy cases methods/error-method-not-existing, error-this-field-not-existing and error-method-on-non-callable-field
+#[test]
+f<bool> testMethodOrFieldThatIsNotFound() {
+    const string structs = "type Inner struct {\n    int value\n}\n\nf<int> Inner.get() {\n    return this.value;\n}\n\ntype Outer struct {\n    Inner inner\n    int count\n}\n\n";
+    CallRun method = CallRun(String(structs) + "f<int> test(Outer& outer) {\n    return outer.inner.missing(1);\n}\n");
+    assert method.reported("Function/procedure 'Inner.missing(int)' could not be found");
+    CallRun member = CallRun(String(structs) + "f<int> test(Outer& outer) {\n    return outer.nothing.get();\n}\n");
+    assert member.reported("The type 'Outer' does not have a member with the name 'nothing'");
+    CallRun noStruct = CallRun(String(structs) + "f<int> test(Outer& outer) {\n    return outer.count.get();\n}\n");
+    assert noStruct.reported("Cannot call a method on 'count', since it is no struct or interface");
+    // A field that is no function pointer is no callee either
+    CallRun field = CallRun(String(structs) + "f<int> test(Outer& outer) {\n    return outer.count();\n}\n");
+    assert field.reported("Function/procedure 'Outer.count()' could not be found");
+    return true;
+}
+
+// legacy case methods/error-method-on-non-struct-expr. The receiver is checked before the arguments, the type of the receiver behind them
+#[test]
+f<bool> testMethodCallOnTheValueOfAnExpression() {
+    const string number = "f<int> number() {\n    return 1;\n}\n\n";
+    CallRun noStruct = CallRun(String(number) + "f<int> test() {\n    return number().abs();\n}\n");
+    assert noStruct.reported("Cannot call a method on a value of type 'int', since it is no struct or interface");
+    CallRun receiverFirst = CallRun(String(number) + "f<int> test() {\n    return missing().abs(undefinedVariable);\n}\n");
+    assert receiverFirst.reported("Function/procedure/struct 'missing' could not be found");
+    CallRun argsFirst = CallRun(String(number) + "f<int> test() {\n    return number().abs(undefinedVariable);\n}\n");
+    assert argsFirst.reported("The variable 'undefinedVariable' could not be found");
+    // A method that returns a reference to the struct is a receiver of the next call
+    CallRun chained = CallRun(String("type S struct {\n    int value\n}\n\nf<S&> S.self() {\n    return *this;\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\n") +
+        "f<int> test(S& s) {\n    return s.self().get() + s.self().missing(2);\n}\n");
+    assert chained.reported("Function/procedure 'S.missing(int)' could not be found");
+    assert hasMethodCall(chained, 2u, SirKind::CALL);
+    return true;
+}
+
+// legacy cases methods/error-field-without-this and error-method-on-field-without-this: the body of a method sees the fields of its struct, behind the locals
+#[test]
+f<bool> testFieldWithoutThis() {
+    const string structs = "type Inner struct {\n    int value\n}\n\nf<int> Inner.get() {\n    return this.value;\n}\n\ntype Outer struct {\n    Inner inner\n    int count\n}\n\n";
+    CallRun variable = CallRun(String(structs) + "f<int> Outer.getCount() {\n    return count;\n}\n");
+    assert variable.reported("The symbol 'count' could not be found. Missing 'this.' prefix?");
+    CallRun call = CallRun(String(structs) + "f<int> Outer.getValue() {\n    return inner.get();\n}\n");
+    assert call.reported("The symbol 'inner' could not be found. Missing 'this.' prefix?");
+    // A function that is no method does not see the fields
+    CallRun function = CallRun(String(structs) + "f<int> getCount() {\n    return count;\n}\n");
+    assert function.reported("The variable 'count' could not be found");
+    // A field of a function type is reported the same way. A field of a composed struct is not in the scope of the struct
+    CallRun pointer = CallRun("type S struct {\n    p() callback\n}\n\np S.run() {\n    dyn c = callback;\n}\n");
+    assert pointer.reported("The symbol 'callback' could not be found. Missing 'this.' prefix?");
+    CallRun composed = CallRun(String(structs) + "type Composed struct {\n    compose Outer outer\n}\n\nf<int> Composed.getCount() {\n    return count;\n}\n");
+    assert composed.reported("The variable 'count' could not be found");
+    return true;
+}
+
+// A constructor runs the constructors of its struct fields first. The initialization of a field and the delegation to another constructor belong to 5c.2e and 5c.3
+#[test]
+f<bool> testConstructorBodies() {
+    CallRun plain = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n");
+    assert plain.isClean() && plain.isComplete(0u);
+    CallRun fieldInit = CallRun("type Inner struct {\n    int value\n}\n\ntype Outer struct {\n    Inner inner\n}\n\np Outer.ctor(Inner& other) {\n    this.inner = other;\n}\n");
+    assert fieldInit.isClean() && !fieldInit.isComplete(0u);
+    CallRun delegation = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n\np S.ctor(int v) {\n    this.ctor();\n}\n");
+    assert delegation.isClean() && delegation.isComplete(0u) && !delegation.isComplete(1u);
+    return true;
+}
+
+#[test]
+f<bool> testUnusedReturnValueOfAMethod() {
+    CallRun run = CallRun("type S struct {\n    int value\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\np test(S& s) {\n    s.get();\n}\n");
+    assert run.reported("The return value of the function call is unused") && run.sink.warnings.get(0ul);
+    return true;
+}
+
+// A generic method, a call through an interface, a function pointer field and a constructor that is called like a method leave the body incomplete
+#[test]
+f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
+    const string structDef = "type S struct {\n    int value\n    p() callback\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\n";
+    CallRun templateTypes = CallRun(String(structDef) + "f<int> test(S& s) {\n    return s.get<int>();\n}\n");
+    assert templateTypes.isClean() && !templateTypes.isComplete(1u);
+    CallRun pointerField = CallRun(String(structDef) + "p test(S& s) {\n    s.callback();\n}\n");
+    assert pointerField.isClean() && !pointerField.isComplete(1u);
+    CallRun ctor = CallRun(String(structDef) + "p test(S& s) {\n    s.ctor();\n}\n");
+    assert ctor.isClean() && !ctor.isComplete(1u);
+    // An interface by value has no implementation to call
+    CallRun byValue = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet getter) {\n    return getter.get();\n}\n");
+    assert byValue.reported("Cannot call a method on an interface");
+    CallRun throughInterface = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet* getter) {\n    return getter.get();\n}\n");
+    assert throughInterface.isClean() && !throughInterface.isComplete(0u);
     return true;
 }

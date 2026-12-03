@@ -40,6 +40,9 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
+const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
+const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
+
 /**
  * Which callees do not return: the `noReturn` functions of the declarations
  */
@@ -61,11 +64,12 @@ public f<bool> SemaCallTargets.isNoReturn(DeclId calleeDecl) {
 }
 
 /**
- * The driver of the body check of one module (plan section 5.10): it checks the body of every function, procedure and main function that has instances,
- * in the order of the declarations, into a SIR body of its own. The sequence per instance is the one of legacy `checkFctOrProcDef`: the `result` variable, the
- * parameters, the body and, for a function, the check for a missing return.
+ * The driver of the body check of one module (plan section 5.10): it checks the body of every function, procedure, method and main function that has
+ * instances, in the order of the declarations, into a SIR body of its own. The sequence per instance is the one of legacy `checkFctOrProcDef`: the `this`
+ * variable of a method, the `result` variable, the parameters, the preamble of a constructor, the body and, for a function, the check for a missing return.
  *
- * Not in 5a.5: methods (5c), generic functions and the instances that the calls create (5d), and the statements that are not checked yet.
+ * Not checked yet: the generic functions, the methods of generic structs and the instances that the calls create (5d), the default methods of interfaces (5e),
+ * and the statements that are not checked yet.
  */
 // legacy: typechecker/type-checker.spice:783-802 (visitMainFctDefCheck), 804-897 (visitFctDefCheck, visitProcDefCheck, checkFctOrProcDef)
 public type BodyChecker struct {
@@ -123,8 +127,8 @@ public p BodyChecker.checkModule(NodeId entry) {
             continue;
         }
         const FunctionDecl& function = this.sema.decls.getFunction(decl);
-        if function.isMethod() || !function.templateParams.isEmpty() {
-            continue; // 5c: methods, 5d: generic functions
+        if !function.templateParams.isEmpty() || (function.isMethod() && !this.isCheckedOwner(function.owner)) {
+            continue; // 5d: generic functions and the methods of generic structs, 5e: the default methods of interfaces
         }
         if kind == AstNodeKind::MAIN_FCT_DEF {
             this.checkMain(def, decl);
@@ -140,6 +144,11 @@ public p BodyChecker.checkModule(NodeId entry) {
             this.sema.analysis.functionState(instance).alreadyTypeChecked = true;
         }
     }
+}
+
+// Whether the bodies of the methods of the owner are checked: those of a struct that is not generic
+f<bool> BodyChecker.isCheckedOwner(DeclId owner) {
+    return this.sema.decls.get(owner).kind == DeclKind::STRUCT && this.sema.decls.getStruct(owner).templateParams.isEmpty();
 }
 
 // All parameters of the declaration are bound in the body, also the optional ones that this arity omits: legacy visits the whole parameter list for each
@@ -168,9 +177,18 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, const Vector<QualT
     }
 }
 
+// The body of a method sees the fields of its struct by name and has the `this` variable, a pointer to the struct. A procedure named `ctor` is a constructor
+// legacy: STB:183-191 (isCtorScope, the `this` variable), TC:1357-1361 (the type of `this`)
+p BodyChecker.declareThis(FnCheckContext& ctx, DeclId decl, AstNodeKind kind, const QualType& thisType) {
+    ctx.ownerType = thisType;
+    ctx.isCtorBody = kind == AstNodeKind::PROC_DEF && this.sema.decls.get(decl).name == this.interner.intern(CTOR_NAME);
+    DerivationError error;
+    ctx.declareThis(this.interner.intern(THIS_NAME), toPtr(this.sema.types, thisType, error));
+}
+
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
     const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
-    const SirBodyId body = this.checkBody(def, kind, decl, instance.returnType, instance.paramTypes, instance.arity);
+    const SirBodyId body = this.checkBody(def, kind, decl, instance.thisType, instance.returnType, instance.paramTypes, instance.arity);
     this.sema.instances.functions.get(instanceId).body = body;
 }
 
@@ -189,10 +207,15 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
     for unsigned long i = 1ul; i < signature.getSize(); i++ {
         paramTypes.pushBack(signature.get(i));
     }
-    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, signature.get(0ul), paramTypes, paramTypes.getSize()));
+    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize()));
 }
 
-f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& returnType, const Vector<QualType>& paramTypes, unsigned long arity) {
+/**
+ * @param thisType The struct of a method, `noTypeId()` for a function or procedure that is no method
+ */
+// legacy: TC:820-897 (checkFctOrProcDef)
+f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& thisType, const QualType& returnType,
+    const Vector<QualType>& paramTypes, unsigned long arity) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     NodeId body = noNodeId();
     switch kind {
@@ -214,11 +237,19 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     ctx.exprs = exprsPtr;
     StmtChecker stmts = StmtChecker(&ctx);
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    if isTypeId(thisType.id) {
+        this.declareThis(ctx, decl, kind, thisType);
+    }
     const bool isFunction = kind == AstNodeKind::FCT_DEF || kind == AstNodeKind::MAIN_FCT_DEF;
     if isFunction {
         const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
     }
     this.declareParams(ctx, decl, paramTypes, arity);
+    if ctx.isCtorBody {
+        StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+        structs.checkCtorPreamble(function.owner);
+        this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+    }
     checked.root = stmts.checkStmtLst(body);
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
         stmts.checkMissingReturn(checked.root, def);

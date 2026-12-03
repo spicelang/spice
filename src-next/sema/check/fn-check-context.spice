@@ -62,7 +62,9 @@ public p LocalInfo.ctor() {
  * The state that the checkers of a body share (plan section 5.10): the scope stack with the locals, the unsafe, loop and case state that the scopes imply,
  * the services (types, AST, SIR, constants, diagnostics) and the expression checker that the statements ask. One context checks one body.
  *
- * The first scope is the one of the function, procedure or lambda. Its locals are the parameters, `result` and what the body declares in it.
+ * The first scope is the one of the function, procedure or lambda. Its locals are `this` (of a method), `result`, the parameters and what the body declares in
+ * it, in this order, like legacy inserts them. The scope of the struct, that legacy puts between the body of a method and the global scope, is the owner type: the
+ * fields of the struct are found by name there, so that a field without `this.` is reported.
  *
  * The scope queries see the scopes of this body only. Legacy walks up through the scopes of an enclosing function too, so a `break` in a lambda inside a loop
  * and a lambda inside an unsafe block are accepted there. The lambda checker of 5f has to decide how a lambda body sees them.
@@ -82,6 +84,9 @@ public type FnCheckContext struct {
     Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`
     Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
     LocalId resultLocal
+    LocalId thisLocal
+    public QualType ownerType // The struct of a method, whose fields the body sees by name (legacy: the scope of the struct). `noTypeId()` for a function
+    public bool isCtorBody // The body of a constructor of a struct (legacy: `isCtorScope`, a procedure method named `ctor`)
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
@@ -98,6 +103,8 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.exprs = exprs;
     this.flow = ControlFlowAnalyzer(sir, consts, calls);
     this.resultLocal = noLocalId();
+    this.thisLocal = noLocalId();
+    this.isCtorBody = false;
     this.unsupported = false;
     this.errored = false;
     this.hardErrored = false;
@@ -164,6 +171,32 @@ public f<LocalId> FnCheckContext.declareResult(Symbol name, const QualType& resu
     this.resultLocal = id;
     this.flow.setResultLocal(id);
     return id;
+}
+
+/**
+ * Declare the `this` variable of a method in the scope of the method, as the first local of the body. It holds the pointer to the struct and is never set to
+ * initialized, like in legacy
+ *
+ * @param name The symbol `this`
+ * @param thisType The pointer to the struct
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice:189-191 (the implicit `this` variable), TC:1357-1361 (its type)
+public p FnCheckContext.declareThis(Symbol name, const QualType& thisType) {
+    this.thisLocal = this.declareLocal(name, thisType, noNodeId(), false);
+}
+
+/**
+ * @return The `this` variable of the method that is checked, or `noLocalId()` for a function or procedure that is no method
+ */
+public f<LocalId> FnCheckContext.lookupThisVar() {
+    return this.thisLocal;
+}
+
+/**
+ * @return Whether the body is the one of a method: it sees the fields of its struct by name
+ */
+public f<bool> FnCheckContext.hasOwner() {
+    return isTypeId(this.ownerType.id);
 }
 
 public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {

@@ -115,14 +115,14 @@ f<bool> testStructFieldsAreTakenOverOrCopied() {
     assert nested.isClean() && nested.isComplete(0u);
     assert countKind(nested, 0u, SirKind::STRUCT_LIT) == 2ul && countFieldCtors(nested, 0u) == 0ul;
     BuiltinRun temporary = BuiltinRun((String(COPYABLE) + holder + "p test() {\n    H h = H{C{1}, 5};\n}\n").getRaw(), options);
-    assert temporary.isClean() && temporary.isComplete(0u);
-    assert countFieldCtors(temporary, 0u) == 0ul;
+    assert temporary.isClean() && temporary.isComplete(temporary.getLastBody());
+    assert countFieldCtors(temporary, temporary.getLastBody()) == 0ul;
     BuiltinRun lvalue = BuiltinRun((String(COPYABLE) + holder + "p test(C c) {\n    H h = H{c, 5};\n}\n").getRaw(), options);
-    assert lvalue.isClean() && lvalue.isComplete(0u);
-    assert countFieldCtors(lvalue, 0u) == 1ul;
+    assert lvalue.isClean() && lvalue.isComplete(lvalue.getLastBody());
+    assert countFieldCtors(lvalue, lvalue.getLastBody()) == 1ul;
     BuiltinRun reference = BuiltinRun((String(COPYABLE) + holder + "p test(const C& c) {\n    H h = H{c, 5};\n}\n").getRaw(), options);
-    assert reference.isClean() && reference.isComplete(0u);
-    assert countFieldCtors(reference, 0u) == 1ul;
+    assert reference.isClean() && reference.isComplete(reference.getLastBody());
+    assert countFieldCtors(reference, reference.getLastBody()) == 1ul;
     return true;
 }
 
@@ -133,11 +133,11 @@ f<bool> testFieldOfAReference() {
     BuiltinRunOptions options;
     const string holder = "type H struct {\n    M m\n    int n\n}\n\n";
     BuiltinRun moved = BuiltinRun((String(MOVABLE) + holder + "p test(M m) {\n    H h = H{move(m), 5};\n}\n").getRaw(), options);
-    assert moved.isClean() && moved.isComplete(0u);
-    assert countFieldCtors(moved, 0u) == 1ul;
+    assert moved.isClean() && moved.isComplete(moved.getLastBody());
+    assert countFieldCtors(moved, moved.getLastBody()) == 1ul;
     BuiltinRun call = BuiltinRun((String(MOVABLE) + holder + "f<M&> get(M& m) {\n    return m;\n}\n\np test(M m) {\n    H h = H{get(m), 5};\n}\n").getRaw(), options);
     assert call.isClean();
-    assert countFieldCtors(call, 1u) == 0ul;
+    assert countFieldCtors(call, call.getLastBody()) == 0ul;
     return true;
 }
 

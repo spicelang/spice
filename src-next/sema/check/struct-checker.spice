@@ -103,6 +103,23 @@ public p StructChecker.checkStructDef(NodeId def) {
     }
 }
 
+/**
+ * The preamble of a constructor that the source declares: the fields that are structs are constructed with their constructor that takes no arguments before the
+ * body runs. It is checked for every instance of the constructor, before its body. The lifecycle of the fields that legacy sets here (all fields but the
+ * references are initialized) belongs to the lifetimes (5c.3)
+ *
+ * @param structDecl The struct that declares the constructor. It is not generic
+ */
+// legacy: typechecker/type-checker.spice:869-872 (checkFctOrProcDef), 7731-7778 (createCtorBodyPreamble)
+public p StructChecker.checkCtorPreamble(DeclId structDecl) {
+    if this.sema.instances.getInstanceCount(structDecl) == 0ul {
+        return;
+    }
+    const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, 0ul));
+    const StructDefNode& node = this.ast.getStructDef(this.sema.decls.get(structDecl).node);
+    this.checkFieldCalls(this.sema.instances.structs.get(id), node, this.queries.ctorName, false, false);
+}
+
 // Whether the method exists and is one that the compiler added
 f<bool> StructChecker.isImplicit(FunctionInstanceId method) {
     return isFunctionInstanceId(method) && this.sema.instances.functions.get(method).implicitDefault;

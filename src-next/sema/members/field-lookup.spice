@@ -86,20 +86,14 @@ f<QualType> FieldLookup.getMemberType(const StructInstance& instance, unsigned l
  */
 // legacy: model/struct.spice:119-155 (lookupInComposedFields)
 public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& structType, Symbol name, FieldRef& out) {
-    StructInstanceId id;
-    if !this.instances.findStruct(structType.id, id) {
-        return FieldLookupResult::NO_INSTANCE;
+    const FieldLookupResult own = this.lookupOwnField(structType, name, out);
+    if own != FieldLookupResult::MISSING {
+        return own;
     }
+    StructInstanceId id;
+    const bool _ = this.instances.findStruct(structType.id, id);
     const StructInstance& instance = this.instances.structs.get(id);
     MemberTable& members = this.names.getMemberTable(instance.decl);
-    MemberEntry member;
-    if members.lookupStrict(name, member) {
-        out.fieldType = this.getMemberType(instance, member.orderIndex);
-        out.path.pushBack(this.getElementIndex(instance, member.orderIndex));
-        out.orderIndex = member.orderIndex;
-        out.ownerType = instance.typeId;
-        return FieldLookupResult::FOUND;
-    }
     // The field is not in this struct: look into the composed fields, which are plain struct fields (the resolver rejects `compose` on anything else)
     for unsigned long i = 0ul; i < members.byOrder.getSize(); i++ {
         const MemberEntry entry = members.byOrder.get(i);
@@ -115,6 +109,34 @@ public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& struct
         const unsigned long dropped = out.path.popBack();
     }
     return FieldLookupResult::MISSING;
+}
+
+/**
+ * Find a field of the struct itself, not of its composed fields: the names that the scope of the struct holds in legacy. The body of a method sees them, so that
+ * the checker can tell that `this.` is missing
+ *
+ * @param structType A type of the kind struct
+ * @param name The name of the field
+ * @param out Receives the field and the path to it
+ * @return Whether the field was found, is missing, or the struct has no instance
+ */
+// legacy: symboltablebuilder/scope.spice (lookupStrict in the scope of the struct)
+public f<FieldLookupResult> FieldLookup.lookupOwnField(const QualType& structType, Symbol name, FieldRef& out) {
+    StructInstanceId id;
+    if !this.instances.findStruct(structType.id, id) {
+        return FieldLookupResult::NO_INSTANCE;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
+    MemberTable& members = this.names.getMemberTable(instance.decl);
+    MemberEntry member;
+    if !members.lookupStrict(name, member) {
+        return FieldLookupResult::MISSING;
+    }
+    out.fieldType = this.getMemberType(instance, member.orderIndex);
+    out.path.pushBack(this.getElementIndex(instance, member.orderIndex));
+    out.orderIndex = member.orderIndex;
+    out.ownerType = instance.typeId;
+    return FieldLookupResult::FOUND;
 }
 
 /**

@@ -131,9 +131,9 @@ f<bool> testSynthesizedVTablePointerShiftsTheFields() {
 f<bool> testImplicitInterfaceFieldCountsInTheOrder() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type ICounter interface {\n    p increment();\n}\n\ntype Counter struct : ICounter {\n    int count\n}\n\np Counter.increment() {}\n\nf<int> test(Counter c) {\n    return c.count;\n}\n", options);
-    // The method is not checked yet (5c.2d), so the body of `test` is the first one
-    assert run.isClean() && run.isComplete(0u);
-    assert hasPaths(getFieldPaths(run, 0u), "1");
+    // The body of the method comes first, the one of `test` second
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
+    assert hasPaths(getFieldPaths(run, 1u), "1");
     return true;
 }
 

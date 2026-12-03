@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/diag/codes";
 import "@/sema/check/assign-rules";
+import "@/sema/check/call-util";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
@@ -297,6 +298,15 @@ p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const Struct
     assign.dtorFn = this.structs.decideTargetDtor(id, lhs, outcome);
 }
 
+// Whether the left-hand side of an assignment is a direct reference or struct field of `this` in a constructor
+// legacy: TC:3879-3884 (isDecl, isFieldInitAssign)
+f<bool> BinaryChecker.isFieldInitOfThis(NodeId lhsNode, const TypedExpr& lhs) {
+    if !this.ctx.isCtorBody || !isDirectFieldOfThis(*this.ctx.ast, lhsNode, this.ctx.getLocal(this.ctx.lookupThisVar()).name) {
+        return false;
+    }
+    return isRef(*this.ctx.types, lhs.valueType) || is(*this.ctx.types, lhs.valueType, TypeKind::STRUCT);
+}
+
 /**
  * An assignment `lhs = rhs` or a compound assignment `lhs += rhs`. The right hand side is checked first. The value of the expression is a temporary of the
  * type that the operator gives. The variable that is assigned is initialized, also after an error (legacy goes on after a hard error), and a `dyn`
@@ -318,6 +328,12 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     const OpKind op = this.getAssignOpKind(node.op);
     // 5b: the compound assignments of structs look for an overloaded operator
     if op != OpKind::ASSIGN && (this.hasStructOperand(lhs) || this.hasStructOperand(rhs)) {
+        return this.unresolved();
+    }
+    // 5c.3: in a constructor, an assignment to a reference or struct field of `this` that is not initialized yet binds or constructs it (`isDecl` of legacy).
+    // Whether it is, the lifecycle of the field decides: the preamble initializes the other fields, and every assignment initializes its field
+    if op == OpKind::ASSIGN && this.isFieldInitOfThis(node.lhs, lhs) {
+        this.ctx.markUnsupported();
         return this.unresolved();
     }
     QualType rhsType;

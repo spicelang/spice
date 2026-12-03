@@ -4,10 +4,12 @@
 import "std/data/vector";
 
 // Own imports
+import "@/base/interner";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr";
 
 // Helpers of the call checker that read the syntax only.
 
@@ -63,4 +65,38 @@ public f<bool> hasReturnValueReceiver(const AstStore& ast, NodeId call) {
     // The condition of the assign expression: it has a right-hand side, or it is no statement
     const NodeId assignParent = getHeader(ast, current).parent;
     return getChildCount(ast, current) > 1ul || !isNodeId(assignParent) || ast.getKind(assignParent) != AstNodeKind::EXPR_STMT;
+}
+
+/**
+ * Whether an expression is a direct field of `this`, like `this.field`
+ *
+ * @param ast Syntax of the module
+ * @param expr An expression node
+ * @param thisName The symbol `this`
+ */
+// legacy: ast/ast-nodes.spice:2495-2509 (isDirectFieldOfThis)
+public f<bool> isDirectFieldOfThis(const AstStore& ast, NodeId expr, Symbol thisName) {
+    if ast.getKind(expr) != AstNodeKind::POSTFIX_UNARY_EXPR {
+        return false;
+    }
+    const PostfixUnaryExprNode& postfix = ast.getPostfixUnaryExpr(expr);
+    if postfix.op != PostfixUnaryOp::OP_MEMBER_ACCESS || ast.getKind(postfix.operand) != AstNodeKind::ATOMIC_EXPR {
+        return false;
+    }
+    return ast.getAtomicExpr(postfix.operand).fqIdentifier == thisName;
+}
+
+/**
+ * Whether a call is the call of another constructor of the struct on `this`, like `this.ctor(...)`
+ *
+ * @param node The call
+ * @param thisName The symbol `this`
+ * @param ctorName The symbol `ctor`
+ */
+// legacy: ast/ast-nodes.spice:2541-2547 (isCtorCallOnThis)
+public f<bool> isCtorCallOnThis(const FctCallNode& node, Symbol thisName, Symbol ctorName) {
+    if isNodeId(node.receiverExpr) || isNodeId(node.calleeExpr) {
+        return false;
+    }
+    return node.nameFragments.size() == 2u && node.nameFragments.get(0u) == thisName && node.nameFragments.get(1u) == ctorName;
 }
