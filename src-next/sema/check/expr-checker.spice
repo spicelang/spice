@@ -17,6 +17,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
+import "@/sema/check/scope-cleanup";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/check/unary-checker";
@@ -27,6 +28,7 @@ import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rules";
 import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-ids";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
@@ -49,6 +51,7 @@ public type ExprChecker struct : IExprChecker {
     TypeResolver* resolver
     OpChecker ops
     StructAssign structs
+    CleanupPlanner cleanup
     AssignRules assign
     BinaryChecker binary
     UnaryChecker unary
@@ -81,6 +84,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.resolver = resolver;
     this.ops = OpChecker(ctx, printer, table);
     this.structs = StructAssign(ctx, sema, printer, interner, module, graph, env);
+    this.cleanup = CleanupPlanner(ctx, &this.structs);
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer);
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
@@ -226,14 +230,31 @@ f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
 
 /**
  * @param expr The condition of a statement, or an operand that has a scope of its own
- * @return The checked expression. The expression has a scope of its own, which its temporaries live in. The cleanup at the end of that scope is 5c.3c
+ * @return The checked expression. The expression has a scope of its own, which its temporaries live in. The temporaries that nobody took over are destructed at its end
  */
-// legacy: TC:8162-8170 (visitInExprScope), without the cleanup
+// legacy: TC:8162-8170 (visitInExprScope)
 public f<TypedExpr> ExprChecker.checkConditionExpr(NodeId expr) {
     this.ctx.enterScope(ScopeKind::EXPR_BODY);
+    const unsigned int scope = this.ctx.getScopeId();
     const TypedExpr checked = this.checkExpr(expr);
     this.ctx.leaveScope();
+    // An expression that is not resolved yet is visited again in legacy, which is when its temporaries are known
+    if !isUnresolvedExpr(*this.ctx.types, checked) {
+        this.cleanup.closeExpression(scope, checked.node);
+    }
     return checked;
+}
+
+// The end of a statement list or a loop head, see `CleanupPlanner.closeStatements`
+// legacy: typechecker/type-checker.spice:8088-8123 (doScopeCleanup)
+public p ExprChecker.closeStmtScope(NodeId errorNode, SirId node) {
+    this.cleanup.closeStatements(errorNode, node);
+}
+
+// The end of an expression scope, see `CleanupPlanner.closeExpression`
+// legacy: typechecker/type-checker.spice:8131-8153 (doExprScopeCleanup)
+public p ExprChecker.closeExprScope(unsigned int scope, SirId node) {
+    this.cleanup.closeExpression(scope, node);
 }
 
 public f<QualType> ExprChecker.resolveDataType(NodeId dataType) {

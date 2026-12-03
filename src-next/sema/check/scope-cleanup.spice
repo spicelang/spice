@@ -1,0 +1,215 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/fn-check-context";
+import "@/sema/check/struct-assign";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/temps";
+import "@/sema/model/triviality";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * A local or temporary that goes out of scope, before the decision whether something is done to it
+ */
+type CleanupCandidate struct {
+    bool isTemp
+    LocalId local
+    TempId temp
+    NodeId declNode
+}
+
+p CleanupCandidate.ctor() {
+    this.isTemp = false;
+    this.local = noLocalId();
+    this.temp = noTempId();
+    this.declNode = noNodeId();
+}
+
+/**
+ * Decides what the end of a scope destructs and frees, where legacy decides it: at the end of a statement list, of the head of a loop and of an expression scope
+ * (plan section 5.9). The decision depends on the state of the lifetimes at that moment, and the lookup of a destructor reports the hard error of a destructor
+ * that is not visible, so both stay in the checker. The result is a `ScopeCleanup` in the context, which `sema/lower` turns into the drops of the exits.
+ *
+ * A heap pointer, string or function that is not moved from is freed. A struct that is initialized is destructed. A temporary that nobody took over is
+ * destructed. The parameter `this`, the implicit `result` and a parameter that does not own its argument are never cleaned up.
+ *
+ * Left to later work packages: the fields that a destructor destructs (5c.3d), the request of the memory runtime module and the memory and string runtime
+ * modules that free nothing (5g), and the cleanups of the foreach loop head (5g).
+ */
+// legacy: typechecker/type-checker.spice:8015-8027 (implicitlyCallStructDtor), 8055-8153 (sortByReverseDeclarationOrder, doScopeCleanup, doExprScopeCleanup)
+public type CleanupPlanner struct {
+    FnCheckContext* ctx
+    StructAssign* structs
+}
+
+public p CleanupPlanner.ctor(FnCheckContext* ctx, StructAssign* structs) {
+    this.ctx = ctx;
+    this.structs = structs;
+}
+
+// legacy: scope.spice:652-691 (getVarsGoingOutOfScope, the locals of the scope without `this`, the implicit `result` and the parameters that own nothing)
+p CleanupPlanner.collectLocals(Vector<CleanupCandidate>& out) {
+    const Vector<unsigned int> indices = this.ctx.getScopeLocals();
+    const LocalId thisLocal = this.ctx.lookupThisVar();
+    for unsigned long i = 0ul; i < indices.getSize(); i++ {
+        const LocalId id = Id<LocalTag>(indices.get(i));
+        const LocalInfo& info = this.ctx.getLocal(id);
+        if id == thisLocal || info.isResult {
+            continue;
+        }
+        if info.isParam && !isOwnedByValueParam(this.structs.queries, info.valueType) {
+            continue;
+        }
+        CleanupCandidate candidate;
+        candidate.local = id;
+        candidate.declNode = info.declNode;
+        out.pushBack(candidate);
+    }
+}
+
+// legacy: scope.spice:652-691 (the anonymous entries of the scope are part of its variables)
+p CleanupPlanner.collectTemps(unsigned int scope, Vector<CleanupCandidate>& out) {
+    const Vector<TempId> temps = this.ctx.lifetime.getTrackedTemps(scope);
+    for unsigned long i = 0ul; i < temps.getSize(); i++ {
+        CleanupCandidate candidate;
+        candidate.isTemp = true;
+        candidate.temp = temps.get(i);
+        candidate.declNode = this.ctx.lifetime.getTemps().get(cast<unsigned long>(temps.get(i).index)).declNode;
+        out.pushBack(candidate);
+    }
+}
+
+// legacy: type-checker.spice:8071-8079 (isDeclaredAfter): by the position of the declaration, then by the id of its node. The file is not compared, like legacy
+f<bool> CleanupPlanner.isDeclaredAfter(const CleanupCandidate& a, const CleanupCandidate& b) {
+    const unsigned int aStart = isNodeId(a.declNode) ? this.ctx.getSpan(a.declNode).start : 0u;
+    const unsigned int bStart = isNodeId(b.declNode) ? this.ctx.getSpan(b.declNode).start : 0u;
+    if aStart != bStart {
+        return aStart > bStart;
+    }
+    return a.declNode.index > b.declNode.index;
+}
+
+// legacy: type-checker.spice:8055-8069 (sortByReverseDeclarationOrder): a stable insertion sort, so that equal keys keep their order
+f<Vector<CleanupCandidate>> CleanupPlanner.sortByReverseDeclarationOrder(const Vector<CleanupCandidate>& candidates) {
+    Vector<CleanupCandidate> sorted;
+    for unsigned long i = 0ul; i < candidates.getSize(); i++ {
+        const CleanupCandidate current = candidates.get(i);
+        unsigned long position = sorted.getSize();
+        while position > 0ul && this.isDeclaredAfter(current, sorted.get(position - 1ul)) {
+            position--;
+        }
+        sorted.insertAt(position, current);
+    }
+    return sorted;
+}
+
+/**
+ * @return Whether a local of this type is freed at the end of its scope
+ */
+// legacy: type-checker.spice:8097 (`isHeap() && isOneOf([TY_PTR, TY_STRING, TY_FUNCTION, TY_PROCEDURE])`)
+f<bool> CleanupPlanner.isFreedType(const QualType& localType) {
+    TypeStore& store = *this.ctx.types;
+    if !localType.quals.isHeap() {
+        return false;
+    }
+    return isPtr(store, localType) || is(store, localType, TypeKind::STRING) || is(store, localType, TypeKind::FUNCTION) || is(store, localType, TypeKind::PROCEDURE);
+}
+
+// The decision for one local, in the order of legacy: the free of a heap type, then the destructor of an initialized struct
+// legacy: type-checker.spice:8097-8123 (doScopeCleanup)
+p CleanupPlanner.planLocal(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
+    TypeStore& store = *this.ctx.types;
+    const QualType localType = this.ctx.getLocal(candidate.local).valueType;
+    if this.isFreedType(localType) {
+        // 5g: the memory and string runtime modules free nothing, and the free asks for the memory runtime module
+        if this.ctx.lifetime.isInOwningState(candidate.local) {
+            plan.frees.pushBack(candidate.local);
+        }
+        return;
+    }
+    if !is(store, localType, TypeKind::STRUCT) || !this.ctx.lifetime.isInitialized(candidate.local) {
+        return;
+    }
+    const FunctionInstanceId dtor = this.structs.implicitDtor(localType, isNodeId(candidate.declNode) ? candidate.declNode : errorNode);
+    if isFunctionInstanceId(dtor) {
+        CleanupEntry entry;
+        entry.local = candidate.local;
+        entry.dtor = dtor;
+        plan.dtors.pushBack(entry);
+    }
+}
+
+// The decision for one temporary. A statement list reports a destructor that is not visible, an expression scope does not
+// legacy: type-checker.spice:8114-8123 (doScopeCleanup), 8143-8151 (doExprScopeCleanup)
+p CleanupPlanner.planTemp(const CleanupCandidate& candidate, bool isStatementScope, NodeId errorNode, ScopeCleanup& plan) {
+    const QualType tempType = this.ctx.lifetime.getTemps().get(cast<unsigned long>(candidate.temp.index)).valueType;
+    if !is(*this.ctx.types, tempType, TypeKind::STRUCT) {
+        return;
+    }
+    FunctionInstanceId dtor;
+    if isStatementScope {
+        dtor = this.structs.implicitDtor(tempType, isNodeId(candidate.declNode) ? candidate.declNode : errorNode);
+    } else {
+        dtor = this.structs.lookupDtor(tempType);
+    }
+    if isFunctionInstanceId(dtor) {
+        CleanupEntry entry;
+        entry.isTemp = true;
+        entry.temp = candidate.temp;
+        entry.dtor = dtor;
+        plan.dtors.pushBack(entry);
+    }
+}
+
+p CleanupPlanner.plan(const Vector<CleanupCandidate>& candidates, bool isStatementScope, unsigned int scope, NodeId errorNode, SirId node) {
+    ScopeCleanup plan;
+    plan.scope = scope;
+    plan.node = node.index;
+    for unsigned long i = 0ul; i < candidates.getSize(); i++ {
+        const CleanupCandidate candidate = candidates.get(i);
+        if candidate.isTemp {
+            this.planTemp(candidate, isStatementScope, errorNode, plan);
+        } else {
+            this.planLocal(candidate, errorNode, plan);
+        }
+    }
+    if !plan.dtors.isEmpty() || !plan.frees.isEmpty() {
+        this.ctx.cleanups.pushBack(plan);
+    }
+}
+
+/**
+ * The end of a statement list or of a loop head: the locals and the temporaries of the current scope
+ *
+ * @param errorNode The node that the error of a destructor that is not visible is reported at, if the variable has no declaration
+ * @param node The SIR node of the construct
+ */
+// legacy: type-checker.spice:8088-8123 (doScopeCleanup)
+public p CleanupPlanner.closeStatements(NodeId errorNode, SirId node) {
+    Vector<CleanupCandidate> candidates;
+    this.collectLocals(candidates);
+    this.collectTemps(this.ctx.getScopeId(), candidates);
+    this.plan(this.sortByReverseDeclarationOrder(candidates), true, this.ctx.getScopeId(), errorNode, node);
+}
+
+/**
+ * The end of an expression scope: the temporaries that nobody took over
+ *
+ * @param scope The serial number of the scope
+ * @param node The SIR node of the expression
+ */
+// legacy: type-checker.spice:8131-8153 (doExprScopeCleanup)
+public p CleanupPlanner.closeExpression(unsigned int scope, SirId node) {
+    Vector<CleanupCandidate> candidates;
+    this.collectTemps(scope, candidates);
+    this.plan(this.sortByReverseDeclarationOrder(candidates), false, scope, noNodeId(), node);
+}

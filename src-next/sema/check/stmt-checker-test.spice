@@ -168,6 +168,10 @@ f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     return other;
 }
 
+public p StmtFake.closeStmtScope(NodeId errorNode, SirId node) {}
+
+public p StmtFake.closeExprScope(unsigned int scope, SirId node) {}
+
 public f<TypedExpr> StmtFake.checkConditionExpr(NodeId expr) {
     return this.typeExpr(expr, "c:");
 }

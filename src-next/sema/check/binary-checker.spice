@@ -189,11 +189,21 @@ public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange&
     return outExpr;
 }
 
+// A branch of the ternary operator has an expression scope, whose cleanup waits for the type of the result
+// legacy: TC:4101-4106 (visitTernaryBranch)
+f<TypedExpr> BinaryChecker.checkBranch(NodeId branch, unsigned int& scope) {
+    this.ctx.enterScope(ScopeKind::EXPR_BODY);
+    scope = this.ctx.getScopeId();
+    const TypedExpr checked = this.ctx.exprs.checkExpr(branch);
+    this.ctx.leaveScope();
+    return checked;
+}
+
 /**
  * The ternary operator `cond ? a : b`, and `cond ?: b` that takes the condition as the first value. The branches get a scope each. The condition is checked for
  * bool only after both branches, so the errors inside the branches come first (legacy quirk)
  */
-// legacy: TC:3966-4130, without the struct part (copy constructors of the sides, 5c) and the cleanups of the branches (5i)
+// legacy: TC:3966-4130, without the struct part (copy constructors of the sides, 5c)
 public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     IExprChecker* exprs = this.ctx.exprs;
     TypeStore& store = *this.ctx.types;
@@ -207,13 +217,15 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     }
     const bool isShortened = !isNodeId(node.trueExpr);
     TypedExpr trueSide = condition;
+    unsigned int trueScope = 0u;
     if !isShortened {
-        trueSide = exprs.checkConditionExpr(node.trueExpr);
+        trueSide = this.checkBranch(node.trueExpr, trueScope);
         if this.isUnresolved(trueSide) {
             return trueSide;
         }
     }
-    const TypedExpr falseSide = exprs.checkConditionExpr(node.falseExpr);
+    unsigned int falseScope = 0u;
+    const TypedExpr falseSide = this.checkBranch(node.falseExpr, falseScope);
     if this.isUnresolved(falseSide) {
         return falseSide;
     }
@@ -252,6 +264,14 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     ternary.elseExpr = falseSide.node;
     ternary.mode = trueSide.isConstant && falseSide.isConstant ? TernaryMode::SELECT : TernaryMode::BRANCH;
     TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addTernary(ternary, resultType, this.ctx.getSpan(id)), resultType);
+    // The temporaries of the branches are destructed at the end of their scopes, unless the result is a reference to one of them: they leak then, which is the safe
+    // choice in legacy (TC:4107-4121)
+    if !isRef(store, resultType) {
+        if !isShortened {
+            exprs.closeExprScope(trueScope, trueSide.node);
+        }
+        exprs.closeExprScope(falseScope, falseSide.node);
+    }
     // The value of a constant ternary is the chosen side
     if condition.isConstant && trueSide.isConstant && falseSide.isConstant {
         outExpr.isConstant = true;

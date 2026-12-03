@@ -25,11 +25,10 @@ import "@/syntax/ast/ast-node";
  *
  * The anonymous temporaries are tracked by `TempId`: a call or an instantiation that makes a struct with a destructor inserts one in the scope that it is checked
  * in, and whoever takes the value over (a declaration, an assignment, a field, a return, a by-value argument) removes it from the tracking again. What is left
- * at the end of a scope is destructed there (5c.3c). Legacy finds an entry by its name and inserts it once per node, because it checks a body more than once.
+ * at the end of a scope is destructed there (`CleanupPlanner`, 5c.3c). Legacy finds an entry by its name and inserts it once per node, because it checks a body more than once.
  * Here a body is checked once, so every insert makes a new temporary.
  *
- * Left to the work packages that follow (plan row 5c): the cleanups at the end of the scopes (5c.3c) and the state of the fields of a struct in its constructors
- * (5c.3d).
+ * Left to the work package that follows (plan row 5c): the state of the fields of a struct in its constructors (5c.3d).
  */
 // legacy: symboltablebuilder/lifecycle.spice, symbol-table-entry.spice:81-96 (updateState)
 public type LifetimeTracker struct {

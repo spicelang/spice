@@ -1,11 +1,16 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/type/types";
 
 // Own imports
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
+
+// This file also holds the plan of the cleanup that the checker records for a scope (`ScopeCleanup`), because it names the temporaries and the locals that it lists.
 
 /**
  * The anonymous entry of a temporary that a body tracks (plan section 5.9): a struct that a call or an instantiation makes, which has a destructor. The entry says
@@ -37,4 +42,43 @@ public p TempInfo.ctor() {
 // legacy: type-checker.spice:5283 (ULONG_MAX_VALUE)
 public inline f<unsigned int> argCopySuffix() {
     return UINT_MAX_VALUE;
+}
+
+/**
+ * What the end of a scope destructs: a local or a temporary of the scope, with the destructor that the checker looked up
+ */
+// legacy: ast-nodes.spice:1173-1176 (ResourcesForManifestationToCleanup.dtorFunctionsToCall), scope.spice:83 (temporaryDtorsToCall)
+public type CleanupEntry struct {
+    public bool isTemp // A temporary (`temp`), or a local (`local`)
+    public LocalId local
+    public TempId temp
+    public FunctionInstanceId dtor
+}
+
+public p CleanupEntry.ctor() {
+    this.isTemp = false;
+    this.local = noLocalId();
+    this.temp = noTempId();
+    this.dtor = noFunctionInstanceId();
+}
+
+/**
+ * The cleanup that the checker decided for a scope, at the point where legacy decides it (the end of a statement list, a loop head or an expression scope). The
+ * lists are in the order that legacy destructs in: reverse declaration order, the destructors first and then the frees. `sema/lower` turns them into the drops
+ * and frees of every exit of the scope. A scope without any cleanup has no entry.
+ *
+ * `scope` is the serial number of the scope (`FnCheckContext.getScopeId`) and `node` the index of the SIR node of the construct that the scope belongs to: the block
+ * of a statement list, the loop of a head scope or the expression of an expression scope.
+ */
+// legacy: ast-nodes.spice:1173-1176 (ResourcesForManifestationToCleanup), type-checker.spice:8088-8153 (doScopeCleanup, doExprScopeCleanup)
+public type ScopeCleanup struct {
+    public unsigned int scope
+    public unsigned int node
+    public Vector<CleanupEntry> dtors // The locals and temporaries that are destructed
+    public Vector<LocalId> frees // The heap pointers, strings and functions that are freed
+}
+
+public p ScopeCleanup.ctor() {
+    this.scope = 0u;
+    this.node = UINT_MAX_VALUE;
 }
