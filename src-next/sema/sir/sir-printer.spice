@@ -336,7 +336,9 @@ p writeArg(StringStream& out, const SirStore& store, SirId id) {
 p writeCall(StringStream& out, const SirStore& store, SirId id) {
     const CallNode& node = store.getCall(id);
     out << "Call(";
-    out << "args=";
+    out << "receiver=";
+    writeSirIndex(out, node.receiver.index);
+    out << ", args=";
     writeSirChildren(out, store, node.args);
     out << ", callee=";
     writeSirIndex(out, node.callee.index);

@@ -33,6 +33,7 @@ public p ArgNode.ctor() {
  */
 public type CallNode struct {
     public SirHeader header
+    public SirId receiver // EXPR (optional)
     public SirRange args // ARG
     public FunctionInstanceId callee
     public DeclId calleeDecl
@@ -41,6 +42,7 @@ public type CallNode struct {
 
 public p CallNode.ctor() {
     this.header = SirHeader(SirKind::CALL);
+    this.receiver = noSirId();
     this.args = SirRange();
     this.callee = noFunctionInstanceId();
     this.calleeDecl = noDeclId();

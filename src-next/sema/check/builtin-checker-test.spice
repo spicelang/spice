@@ -199,6 +199,12 @@ public f<bool> BuiltinRun.isComplete(unsigned int body) {
     return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
 }
 
+// The body that was checked last: the one of the function that the source declares last. The methods are checked as well, in the order of their declaration
+public f<unsigned int> BuiltinRun.getLastBody() {
+    assert this.bodies.getCount() > 0ul;
+    return cast<unsigned int>(this.bodies.getCount() - 1ul);
+}
+
 // The values of the constant nodes of a kind in a body, in the order of their nodes
 public f<Vector<long>> BuiltinRun.constants(unsigned int body, ConstKind kind) {
     Vector<long> values;
@@ -487,8 +493,9 @@ f<bool> testIsSameAndIsHeap() {
 f<bool> testIsTriviallyOfStructs() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type S struct {\n    int x\n}\np S.ctor() {}\ntype P struct {\n    int y\n}\np test() {\n    bool a = __is_trivially_constructible<S>();\n    bool b = __is_trivially_constructible<P>();\n    bool c = __is_trivially_copyable<S>();\n    bool d = __is_trivially_destructible<S>();\n    bool e = __is_trivially_constructible<int&>();\n}\n", options);
-    assert run.isClean() && run.isComplete(0u);
-    const Vector<long> values = run.constants(0u, ConstKind::BOOL);
+    // The body of the constructor comes first
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
+    const Vector<long> values = run.constants(1u, ConstKind::BOOL);
     assert values.getSize() == 5ul && values.get(0ul) == 0l && values.get(1ul) == 1l && values.get(2ul) == 1l && values.get(3ul) == 1l && values.get(4ul) == 0l;
     BuiltinRun count = BuiltinRun("p test() {\n    __is_trivially_copyable<int, int>();\n}\n", options);
     assert count.reported("This builtin expects 1 template type(s), but got 2");

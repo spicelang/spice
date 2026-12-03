@@ -143,6 +143,7 @@ node ARG call
   field ctorFn: FunctionInstanceId
 
 node CALL call
+  child receiver?: EXPR
   list args: ARG
   field callee: FunctionInstanceId
   field calleeDecl: DeclId

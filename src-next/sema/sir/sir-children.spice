@@ -145,6 +145,7 @@ p collectArgChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
 
 p collectCallChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const CallNode& node = store.getCall(id);
+    pushChild(out, node.receiver);
     pushChildRange(store, out, node.args);
 }
 

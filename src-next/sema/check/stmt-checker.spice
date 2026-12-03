@@ -33,7 +33,7 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * list around it leaves it out. The SIR of a body with an error is not used.
  *
  * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the struct no-args constructor and the unknown struct type of a
- * declaration (5c.2d), the lifetimes of the temporaries that a declaration or a return takes over (5c.3) and the
+ * declaration (5c.2e), the lifetimes of the temporaries that a declaration or a return takes over (5c.3) and the
  * checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
  * scope ends (`sema/lower`) and the statements foreach and switch.
  */

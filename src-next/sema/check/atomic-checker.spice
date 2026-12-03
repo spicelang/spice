@@ -13,6 +13,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
+import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -41,8 +42,11 @@ import "@/syntax/literal/literal";
  * A name with a scope (`Enum::ITEM`, `alias::GLOBAL`) is no special case, like in legacy: it skips the lookup of the locals and is found in the name registry
  * under its qualified text.
  *
- * Not in 5c.2b: a function as a value (5f), the capture of a variable by a lambda (5f), the missing `this.` prefix of a field (5c.2d, with the bodies of the
- * methods) and the expression-based calls, array and struct initializers and lambdas (5b to 5f).
+ * In the body of a method, a name without a scope that is no local can be a field of the struct of the method: that is an error, the field is accessed through
+ * `this.` only. Legacy finds it in the scope of the struct, between the body and the global scope, so a field hides a global of the same name.
+ *
+ * Not here: a function as a value (5f) and the capture of a variable by a lambda (5f). The calls, the struct instantiations, the array initializers and the
+ * lambdas have checkers of their own.
  */
 // legacy: typechecker/type-checker.spice:4781-4984 (visitAtomicExpr, visitValue, visitConstant)
 public type AtomicChecker struct {
@@ -52,6 +56,7 @@ public type AtomicChecker struct {
     const Interner* interner
     TypePrinter* printer
     ModuleId module
+    FieldLookup fields
 }
 
 public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const SourceManager* sources, const Interner* interner, TypePrinter* printer,
@@ -62,6 +67,7 @@ public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const Source
     this.interner = interner;
     this.printer = printer;
     this.module = module;
+    this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names);
 }
 
 // The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
@@ -227,8 +233,45 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         expr.local = local;
         return expr;
     }
+    // The fields of the struct of a method come behind the locals and before the globals
+    if node.nameFragments.size() == 1u && this.ctx.hasOwner() {
+        FieldRef field;
+        if this.fields.lookupOwnField(this.ctx.ownerType, node.fqIdentifier, field) == FieldLookupResult::FOUND {
+            return this.checkFieldWithoutThis(id, node.fqIdentifier, field);
+        }
+    }
     assert node.nameFragments.size() > 0u;
     return this.checkGlobal(id, node.fqIdentifier, node.nameFragments.get(node.nameFragments.size() - 1u));
+}
+
+/**
+ * A field of the struct of the method, named without `this.`. The checks of legacy for the entry of a variable run in their order, so a field that is no
+ * extended primitive is reported as a symbol that cannot be accessed. The last one is always an error: the field is accessed through `this` only
+ *
+ * @param name The name of the field
+ */
+// legacy: TC:4824-4869 (visitAtomicExpr, for an entry in the scope of a struct)
+f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const FieldRef& field) {
+    TypeStore& store = *this.ctx.types;
+    this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
+    const QualType fieldType = field.fieldType;
+    // A field whose type was never set (legacy: the invalid type) is used before it is declared, one whose type failed to resolve gives no error of its own
+    if fieldType.id == noTypeId() || getKind(store, fieldType.id) == TypeKind::INVALID {
+        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(name) + "' was used before declared.");
+        return makeUnresolvedExpr(store);
+    }
+    if isUnresolvedType(store, fieldType) {
+        return makeUnresolvedExpr(store);
+    }
+    const QualType fieldBase = getBase(store, fieldType);
+    if !isExtendedPrimitive(store, fieldBase) && !is(store, fieldBase, TypeKind::DYN) {
+        this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id,
+            String("A symbol of type ") + this.printer.getName(fieldType, false) + " cannot be accessed here");
+        return makeUnresolvedExpr(store);
+    }
+    this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id,
+        String("The symbol '") + this.text(name) + "' could not be found. Missing 'this.' prefix?");
+    return makeUnresolvedExpr(store);
 }
 
 /**

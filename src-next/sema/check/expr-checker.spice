@@ -71,7 +71,7 @@ public type ExprChecker struct : IExprChecker {
  * @param builtins The names of the builtin functions
  * @param runtime The names that the runtime modules declare
  * @param options The options of the compilation that the builtins depend on
- * @param graph The imports of the modules, for the visibility of fields. Nil if there is no loader
+ * @param graph The imports of the modules, for the visibility of fields and methods. Nil if there is no loader
  */
 public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
     ModuleId module, const OpRuleTable* table, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins, const RuntimeCatalog* runtime,
@@ -86,7 +86,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, printer, interner, module, graph);
-    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options);
+    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options, graph);
 }
 
 f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {
@@ -172,6 +172,7 @@ public f<TypedExpr> ExprChecker.checkExpr(NodeId expr) {
         case AstNodeKind::ATOMIC_EXPR: { return this.checkAtomic(expr); }
         case AstNodeKind::VALUE: { return this.checkValue(expr); }
         case AstNodeKind::CONSTANT: { return this.atomic.checkConstant(expr); }
+        case AstNodeKind::FCT_CALL: { return this.calls.checkCall(expr); } // A call on the result of an expression is a postfix of it, not a value
         default: {
             this.ctx.markUnsupported();
             return makeUnresolvedExpr(*this.ctx.types);
