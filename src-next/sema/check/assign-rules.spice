@@ -4,8 +4,11 @@
 import "@/diag/codes";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
+import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
+import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/ops/ops-enums";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -17,20 +20,22 @@ import "@/syntax/ast/ast-node";
 
 /**
  * The result type of an assignment, a declaration with initializer and a return statement (plan section 5.8). It is the shared core of `visitAssignExpr`,
- * `visitDeclStmt` and `visitReturnStmt` of legacy. The rules that need structs (`performStructAssign`: temporary stealing, the return value optimization and the
- * copy and move constructors) come with 5c. A struct is asked for before any rule runs, so no wrong type is returned for it.
+ * `visitDeclStmt` and `visitReturnStmt` of legacy. The rules for structs (`performStructAssign`: taking over a temporary, the return value optimization and the
+ * copy and move constructors) are the ones of `StructAssign`. Their decision is returned with the type: the statements and the `InitChecker` put it into the SIR.
  */
 // legacy: typechecker/op-rule-manager.spice:631-734 (getAssignResultType), 805-860 (getAssignResultTypeCommon)
 public type AssignRules struct {
     FnCheckContext* ctx
     OpChecker* ops
+    StructAssign* structs
     TypePrinter* printer
     IRelationsEnv* env
 }
 
-public p AssignRules.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* printer, IRelationsEnv* env) {
+public p AssignRules.ctor(FnCheckContext* ctx, OpChecker* ops, StructAssign* structs, TypePrinter* printer, IRelationsEnv* env) {
     this.ctx = ctx;
     this.ops = ops;
+    this.structs = structs;
     this.printer = printer;
     this.env = env;
 }
@@ -43,15 +48,17 @@ f<bool> AssignRules.isStructLike(const QualType& qualType) {
  * @param node The node of the diagnostics
  * @param lhsType Type of the target
  * @param isLhsTemporary Whether the target has no place of its own (`1 = x`)
+ * @param lhsLocal The variable that the target names, none for a declaration, a return and a target that is no variable
  * @param rhs The value
  * @param isDecl Whether it initializes a variable or a field
  * @param isReturn Whether it is the value of a return statement
  * @param customPrefix The prefix of the message for a type that does not fit, or an empty string
+ * @param outcome Receives what the struct rules decided, if one applied
  * @return The type of the target after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error
  */
 // legacy: OR:631-734
-public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& lhsType, bool isLhsTemporary, const TypedExpr& rhs, bool isDecl, bool isReturn,
-    string customPrefix) {
+public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& lhsType, bool isLhsTemporary, LocalId lhsLocal, const TypedExpr& rhs, bool isDecl,
+    bool isReturn, string customPrefix, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
     if isLhsTemporary {
@@ -62,9 +69,8 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     if is(store, lhsType, TypeKind::DYN) {
         if isRValueRef(store, rhsType) {
             const QualType stripped = removeReferenceWrapper(store, rhsType);
-            if this.isStructLike(stripped) { // 5c: performStructAssign
-                this.ctx.markUnsupported();
-                return this.ops.getUnresolved();
+            if this.isStructLike(stripped) {
+                return this.structs.perform(node, stripped, rhs, isDecl, isReturn, outcome);
             }
             return stripped;
         }
@@ -78,7 +84,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
         }
         TypedExpr asLvalue = rhs;
         asLvalue.valueType = toLValueRef(store, rhsType);
-        return this.getAssignResultType(node, lhsType, isLhsTemporary, asLvalue, isDecl, isReturn, customPrefix);
+        return this.getAssignResultType(node, lhsType, isLhsTemporary, lhsLocal, asLvalue, isDecl, isReturn, customPrefix, outcome);
     }
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
     // Pointers and references take the type of the value if the types match
@@ -89,9 +95,8 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     if isRef(store, rhsType) {
         const QualType rhsNonRef = toNonConst(getContained(store, rhsType));
         if matchesQual(store, lhsType, rhsNonRef, false, false, true) {
-            if this.isStructLike(lhsType) { // 5c: performStructAssign
-                this.ctx.markUnsupported();
-                return this.ops.getUnresolved();
+            if this.isStructLike(lhsType) {
+                return this.structs.perform(node, rhsNonRef, rhs, isDecl, isReturn, outcome);
             }
             return lhsType;
         }
@@ -103,8 +108,16 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     }
     // A struct of the same type is assigned straight away, whatever the qualifiers are (`const` and `public` of a field): `matches(rhsType, false, true, true)`
     if lhsKind == TypeKind::STRUCT && matchesQual(store, lhsType, rhsType, false, true, true) {
-        this.ctx.markUnsupported(); // 5c: performStructAssign
-        return this.ops.getUnresolved();
+        return this.structs.perform(node, rhsType, rhs, isDecl, isReturn, outcome);
+    }
+    // Assigning through a reference that is bound to a struct runs the struct rules on the referenced value: neither a rebind nor a bit copy, or the referent
+    // would share the members of the value that it is assigned
+    if !isDecl && !isReturn && isRef(store, lhsType) && lhsLocal != noLocalId() {
+        const QualType contained = getContained(store, lhsType);
+        if is(store, contained, TypeKind::STRUCT) && this.ctx.getLocal(lhsLocal).lifecycle.getCurrentState() == LifecycleState::INITIALIZED &&
+            matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
+            return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
+        }
     }
     // The conversions that need no operator rule
     ConversionError conversionError = ConversionError::NONE;
@@ -120,11 +133,84 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     }
     // Assign through a reference: the rules of the referenced type decide
     if !isDecl && !isReturn && isRef(store, lhsType) {
-        const QualType inner = this.getAssignResultType(node, getContained(store, lhsType), isLhsTemporary, rhs, isDecl, isReturn, customPrefix);
+        const QualType inner = this.getAssignResultType(node, getContained(store, lhsType), isLhsTemporary, lhsLocal, rhs, isDecl, isReturn, customPrefix, outcome);
         return isUnresolvedType(store, inner) ? inner : lhsType;
     }
     // The rules of the operator `=`: the same base type, the qualifiers of the target
     OpRuleId rule;
     // The rule of `=` looks at the types as they are: a reference target is a REF there, so it is not the rule of its referenced type
     return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, customPrefix, false, rule);
+}
+
+/**
+ * The assignment of the value of a field in a struct instantiation. A field is constructed, so the struct rules decide with `isDecl` set, and a reference
+ * that is the value of a field is copied through the copy constructor by its type, because a call that returns a reference has no variable. The rules that
+ * are not about structs are the ones of the declaration, with the message that names the field
+ *
+ * @param node The node of the diagnostics: the value
+ * @param lhsType The declared type of the field
+ * @param rhs The value
+ * @param imm Whether the value is an immediate: a literal or an expression of literals
+ * @param outcome Receives what the struct rules decided
+ * @return The type after the assignment, or the unresolved type after an error that was reported
+ */
+// legacy: OR:736-803 (getFieldAssignResultType)
+public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualType& lhsType, const TypedExpr& rhs, bool imm, StructAssignment& outcome) {
+    TypeStore& store = *this.ctx.types;
+    const QualType rhsType = rhs.valueType;
+    // Pointers and arrays of the same type. 5c.3: a heap pointer on the right hand side is moved from
+    if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id && lhsType.quals.equals(rhsType.quals) {
+        return rhsType;
+    }
+    if is(store, lhsType, TypeKind::STRUCT) && matchesQual(store, lhsType, rhsType, false, true, true) {
+        return this.structs.perform(node, rhsType, rhs, true, false, outcome);
+    }
+    // A union is always trivially copyable
+    if is(store, lhsType, TypeKind::UNION) && matchesQual(store, lhsType, rhsType, false, true, true) {
+        return rhsType;
+    }
+    if isRef(store, rhsType) {
+        const QualType contained = getContained(store, rhsType);
+        if matchesQual(store, lhsType, contained, false, false, true) {
+            if is(store, toNonConst(contained), TypeKind::STRUCT) {
+                if !this.decideFieldOfReference(node, contained, rhs, outcome) {
+                    return this.ops.getUnresolved();
+                }
+            }
+            return lhsType;
+        }
+        // The same match once more, for the value that the reference refers to. It decides like the one above for a struct, so it only differs for the types that are
+        // no struct
+        const QualType rhsNonRef = toNonConst(contained);
+        if matchesQual(store, lhsType, rhsNonRef, false, false, true) {
+            if is(store, rhsNonRef, TypeKind::STRUCT) {
+                return this.structs.perform(node, rhsNonRef, rhs, true, false, outcome);
+            }
+            return rhsNonRef;
+        }
+    }
+    if isConstRef(store, lhsType) && imm {
+        return rhsType;
+    }
+    return this.getAssignResultType(node, lhsType, false, noLocalId(), rhs, true, false, "Given type of the field value does not match declaration", outcome);
+}
+
+// A struct that a reference refers to initializes a field: the rvalue reference is moved, any other one is copied, except for the value of a call (no variable)
+// legacy: OR:764-779
+f<bool> AssignRules.decideFieldOfReference(NodeId node, const QualType& contained, const TypedExpr& rhs, StructAssignment& outcome) {
+    TypeStore& store = *this.ctx.types;
+    const QualType structType = toNonConst(contained);
+    StructInstanceId instance;
+    if !this.structs.findInstance(structType, instance) {
+        this.ctx.markUnsupported(); // 5d: a manifestation of a generic struct has no instance yet
+        return false;
+    }
+    outcome.isStruct = true;
+    if isRValueRef(store, rhs.valueType) {
+        outcome.ctor = this.structs.implicitMoveCtor(contained, node);
+    } else if !rhs.isTemporary {
+        outcome.ctor = this.structs.implicitCopyCtor(structType, node);
+    }
+    outcome.isMove = this.structs.isMoveCtor(outcome.ctor);
+    return true;
 }

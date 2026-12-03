@@ -118,10 +118,11 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     // The arguments come first, before the template types and the kind of the call
     Vector<TypedExpr> args;
     Vector<NodeId> argNodes;
-    // The builtins. The name is the full one, so `foo::printf` is no builtin. `__offsetof` reads the types of its arguments, so they may be structs
+    // The builtins. The name is the full one, so `foo::printf` is no builtin. `__offsetof` reads the types of its arguments and `move` only turns the type of its
+    // argument into an rvalue reference: neither copies a struct, so the arguments may be structs
     BuiltinKind builtin;
     const bool isBuiltin = this.builtins.find(node.fqFunctionName, builtin);
-    if !this.checkArgs(node, args, argNodes, isBuiltin && builtin == BuiltinKind::OFFSETOF) {
+    if !this.checkArgs(node, args, argNodes, isBuiltin && (builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE)) {
         return this.unresolved();
     }
     Vector<QualType> templateTypes;

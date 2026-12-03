@@ -109,7 +109,7 @@ f<bool> testRangesOfTheStore() {
 f<bool> testTextForm() {
     TestBody body;
     assert String(printSirNode(body.store, body.binary)) == "PrimBinary(lhs=#0, rhs=#1, opRule=-, rhsFirst=true)";
-    assert String(printSirNode(body.store, body.returnStmt)) == "Return(value=-, cleanups=[], mode=DIRECT)";
+    assert String(printSirNode(body.store, body.returnStmt)) == "Return(value=-, cleanups=[], mode=DIRECT, ctorFn=-)";
     assert String(printSirNode(body.store, body.block)) == "Block(statements=[#5, #6], exitCleanups=[], locals=[0, 1], isUnsafe=false)";
     assert String(printSirNode(body.store, body.localRef)) == "LocalRef(local=-)";
     return true;
@@ -140,6 +140,6 @@ f<bool> testNodesAreWrittenToOneStream() {
     printSirNodeTo(out, body.store, body.constant);
     out << '\n';
     printSirNodeTo(out, body.store, body.returnStmt);
-    assert out.str() == "Const(value=-)\nReturn(value=-, cleanups=[], mode=DIRECT)";
+    assert out.str() == "Const(value=-)\nReturn(value=-, cleanups=[], mode=DIRECT, ctorFn=-)";
     return true;
 }

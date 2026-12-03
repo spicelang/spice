@@ -22,6 +22,7 @@ import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
+import "@/sema/names/name-registry";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
@@ -225,6 +226,12 @@ f<bool> BuiltinRun.hasBuiltin(unsigned int body, BuiltinKind kind) {
         }
     }
     return false;
+}
+
+// Whether the registry of the module has a name
+public f<bool> BuiltinRun.hasName(const string name) {
+    NameEntry entry;
+    return this.sema.names.peek(this.module, this.interner.intern(name), entry);
 }
 
 // Whether the pool has a string of this text

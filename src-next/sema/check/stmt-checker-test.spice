@@ -198,7 +198,7 @@ public f<QualType> StmtFake.resolveDataType(NodeId dataType) {
     return makeSimpleQualType(types, TypeKind::UNRESOLVED);
 }
 
-public f<QualType> StmtFake.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value) {
+public f<QualType> StmtFake.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome) {
     TypeStore& types = *this.ctx.types;
     this.log.pushBack(mode == AssignmentMode::DECLARATION ? String("a:decl") : String("a:return"));
     const TypeKind targetKind = getKind(types, target.id);

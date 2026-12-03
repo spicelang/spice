@@ -9,10 +9,12 @@ import "@/sema/check/assign-rules";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
+import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/ops/ops-enums";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -35,21 +37,23 @@ import "@/syntax/ast/nodes-expr" as astn;
  * through the `OpChecker` and build the SIR operator nodes. An operand that stays unresolved ends the visit, a hard error does not (legacy goes on with the
  * unresolved result, and the operands behind are still visited).
  *
- * Not in 5a.5, because they belong to later work packages: the lookup of an overloaded operator (5b), the struct rules of the assignment and the ternary (5c),
- * the lifetime of the operands (5c, 5i) and the capture of a lambda in a field (5f).
+ * Not checked here, because they belong to later work packages: the lookup of an overloaded operator (5b), the struct rules of the ternary (5c.2e), the
+ * lifetime of the operands (5c.3, 5i) and the capture of a lambda in a field (5f). The assignment `=` of structs is checked, the compound assignments are not.
  */
 // legacy: typechecker/type-checker.spice:3833-4418
 public type BinaryChecker struct {
     FnCheckContext* ctx
     OpChecker* ops
     AssignRules* assign
+    StructAssign* structs
     TypePrinter* printer
 }
 
-public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, AssignRules* assign, TypePrinter* printer) {
+public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, AssignRules* assign, StructAssign* structs, TypePrinter* printer) {
     this.ctx = ctx;
     this.ops = ops;
     this.assign = assign;
+    this.structs = structs;
     this.printer = printer;
 }
 
@@ -277,6 +281,23 @@ f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
 }
 
 /**
+ * What an assignment of a struct does with the value: take over a temporary, call the copy or move constructor, or copy it bit by bit, and call the destructor
+ * of the value that it overwrites. The lowering guards the destructor against the assignment of a variable to itself
+ */
+// legacy: typechecker/type-checker.spice:3885-3918 (visitAssignExpr: rhsMoveCtor, lhsDtorFct), ir-generator.spice:1079-1148 (doAssignment)
+p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const StructAssignment& outcome, AssignNode& assign) {
+    if outcome.stealsTemporary {
+        assign.kind = AssignKind::STEAL_TEMPORARY;
+    } else if isFunctionInstanceId(outcome.ctor) {
+        assign.kind = outcome.isMove ? AssignKind::MOVE_ASSIGN : AssignKind::COPY_ASSIGN;
+        assign.fnInstance = outcome.ctor;
+    } else {
+        assign.kind = AssignKind::MEMCPY;
+    }
+    assign.dtorFn = this.structs.decideTargetDtor(id, lhs, outcome);
+}
+
+/**
  * An assignment `lhs = rhs` or a compound assignment `lhs += rhs`. The right hand side is checked first. The value of the expression is a temporary of the
  * type that the operator gives. The variable that is assigned is initialized, also after an error (legacy goes on after a hard error), and a `dyn`
  * variable takes the type of the value
@@ -294,18 +315,23 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if this.isUnresolved(lhs) {
         return lhs;
     }
-    if this.hasStructOperand(lhs) || this.hasStructOperand(rhs) {
+    const OpKind op = this.getAssignOpKind(node.op);
+    // 5b: the compound assignments of structs look for an overloaded operator
+    if op != OpKind::ASSIGN && (this.hasStructOperand(lhs) || this.hasStructOperand(rhs)) {
         return this.unresolved();
     }
-    const OpKind op = this.getAssignOpKind(node.op);
     QualType rhsType;
     SirId valueNode = noSirId();
     if op == OpKind::ASSIGN {
-        rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, rhs, false, false, "");
+        StructAssignment outcome;
+        rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, lhs.local, rhs, false, false, "", outcome);
         AssignNode assign;
         assign.lhs = lhs.node;
         assign.rhs = rhs.node;
         assign.kind = AssignKind::STORE;
+        if outcome.isStruct && !isUnresolvedType(store, rhsType) {
+            this.decideStructAssign(id, lhs, outcome, assign);
+        }
         valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
     } else {
         this.ops.ensureNoConstAssign(id, lhs.valueType, false, false);

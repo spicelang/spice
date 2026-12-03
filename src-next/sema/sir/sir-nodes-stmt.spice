@@ -225,6 +225,7 @@ public type ReturnNode struct {
     public SirId value // EXPR (optional)
     public SirRange cleanups // DROP or FREE or LIFETIME_END
     public ReturnMode mode
+    public FunctionInstanceId ctorFn
 }
 
 public p ReturnNode.ctor() {
@@ -232,6 +233,7 @@ public p ReturnNode.ctor() {
     this.value = noSirId();
     this.cleanups = SirRange();
     this.mode = ReturnMode::DIRECT;
+    this.ctorFn = noFunctionInstanceId();
 }
 
 /**

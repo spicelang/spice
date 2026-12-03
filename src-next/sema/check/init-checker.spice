@@ -1,0 +1,220 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/assign-rules";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/struct-assign";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/names/ambiguity-message";
+import "@/sema/names/name-registry";
+import "@/sema/names/name-tables";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr" as astn;
+
+/**
+ * The check of the initializers (plan section 5.10): the instantiation of a struct, `Struct{1, true}`. It passes the values of all fields, or of none, to the
+ * struct. No constructor is called for the struct itself, the lowering stores the fields one by one. What the check decides is the copy or move constructor for
+ * the value of each field (`FIELD_INIT.ctorFn`), by the struct rules. `Struct{}` has no values: the lowering takes the default value of each field.
+ *
+ * Left to later work packages, the construct is unresolved and the body incomplete: an alias and a generic struct, a template list and a generic type name
+ * (5d), the array initialization and the lambdas (5c.2f, 5f). The tracking of the temporary that the instantiation is (an anonymous entry if the struct needs a
+ * destructor) and of the temporaries that its fields take over comes with the lifetimes (5c.3).
+ */
+// legacy: typechecker/type-checker.spice:5644-5805 (visitStructInstantiation)
+public type InitChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    AssignRules* assign
+    TypePrinter* printer
+    const Interner* interner
+    ModuleId module
+    ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
+}
+
+public p InitChecker.ctor(FnCheckContext* ctx, SemaContext* sema, AssignRules* assign, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.assign = assign;
+    this.printer = printer;
+    this.interner = interner;
+    this.module = module;
+    this.graph = graph;
+}
+
+f<TypedExpr> InitChecker.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+f<TypedExpr> InitChecker.unsupported() {
+    this.ctx.markUnsupported();
+    return this.unresolved();
+}
+
+f<TypedExpr> InitChecker.softError(SemanticErrorType code, NodeId node, const String& message) {
+    this.ctx.softError(code, node, message);
+    return this.unresolved();
+}
+
+/**
+ * Find the struct that the instantiation names. The name is looked up in the registry of the module. A name that is no struct is not found, an ambiguous one
+ * says so, and a struct of another module has to be public
+ *
+ * @param id The instantiation
+ * @param node Its node
+ * @param decl Receives the declaration of the struct
+ * @return Whether the struct is found and visible, else the result to return (unresolved)
+ */
+// legacy: TC:5648-5681
+f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& node, DeclId& decl, TypedExpr& failure) {
+    // 5d: a generic type name of the file (`T{}`) takes the struct that the substitution has for it
+    if node.nameFragments.size() == 1u && this.sema.resolved.findGenericType(this.module, node.fqStructName) < this.sema.resolved.genericTypes.getSize() {
+        failure = this.unsupported();
+        return false;
+    }
+    NameEntry entry;
+    if !this.sema.names.lookup(this.module, node.fqStructName, entry) {
+        if this.sema.names.isAmbiguous(this.module, node.fqStructName) {
+            failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqStructName));
+            return false;
+        }
+        failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(node.fqStructName)) + "'");
+        return false;
+    }
+    if entry.kind == DeclKind::ALIAS { // 5d: the aliased type, with its template types
+        failure = this.unsupported();
+        return false;
+    }
+    if entry.kind != DeclKind::STRUCT {
+        failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(node.fqStructName)) + "'");
+        return false;
+    }
+    const DeclHeader header = this.sema.decls.get(entry.decl);
+    // Legacy asks the direct imports only
+    if !header.isPublic && header.module != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, header.module) {
+        failure = this.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Struct '") + String(this.interner.get(node.fqStructName)) + "' has insufficient visibility");
+        return false;
+    }
+    decl = entry.decl;
+    return true;
+}
+
+/**
+ * The instantiation `Struct{...}`
+ *
+ * @param id A `STRUCT_INSTANTIATION` node
+ * @return A temporary of the struct type. A construct that is left to a later work package, or an error, gives the unresolved result
+ */
+// legacy: TC:5644-5805 (visitStructInstantiation)
+public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::StructInstantiationNode& node = this.ctx.ast.getStructInstantiation(id);
+    DeclId decl;
+    TypedExpr failure;
+    if !this.findStruct(id, node, decl, failure) {
+        return failure;
+    }
+    const StructDecl& structDecl = this.sema.decls.getStruct(decl);
+    if isNodeId(node.templateTypeLst) || !structDecl.templateParams.isEmpty() {
+        return this.unsupported(); // 5d: the template types and the manifestation of a generic struct
+    }
+    const Vector<QualType> noTemplateTypes;
+    const TypeId typeId = store.getNominal(TypeKind::STRUCT, this.sema.decls.get(decl).name, structDecl.customTypeId, noTemplateTypes);
+    StructInstanceId instanceId;
+    if !this.sema.instances.findStruct(typeId, instanceId) {
+        return this.unsupported(); // The struct is not prepared: its module is not checked yet
+    }
+    const StructInstance& instance = this.sema.instances.structs.get(instanceId);
+    // The constructor, that would set the vtable, is not called by an instantiation
+    if !instance.interfaceTypes.isEmpty() {
+        return this.softError(SemanticErrorType::INVALID_STRUCT_INSTANTIATION, id, String("Struct instantiations for inheriting structs are forbidden"));
+    }
+    Vector<SirId> fieldInits;
+    if isNodeId(node.fieldLst) {
+        if !this.checkFields(node.fieldLst, instance, fieldInits) {
+            return this.unresolved();
+        }
+    } else if this.hasReferenceField(instance) {
+        return this.softError(SemanticErrorType::REFERENCE_WITHOUT_INITIALIZER, id,
+            String("The struct takes at least one reference field. You need to instantiate it with all fields."));
+    }
+    // The type of the value has no public qualifier, to not have public local variables
+    QualType structType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    structType.quals.set(QUAL_PUBLIC, false);
+    this.sema.analysis.structState(instanceId).used = true;
+    // 5c.3: an anonymous entry that tracks the destructor call, if the struct is not trivially destructible
+    StructLitNode literal;
+    literal.fieldInits = this.ctx.sir.addChildren(fieldInits);
+    literal.structInstance = instanceId;
+    return makeTemporaryExpr(this.ctx.sir.addStructLit(literal, structType, this.ctx.getSpan(id)), structType);
+}
+
+f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if isRef(*this.ctx.types, instance.fieldTypes.get(i)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * The values of the fields. All fields get one, or the instantiation is wrong. The values are checked in order, the first one that is unresolved ends the check
+ * without a message. A value of the wrong type is a hard error, the check goes on
+ *
+ * @param fieldLst The `ARG_LST` node
+ * @param instance The struct
+ * @param fieldInits Receives the `FIELD_INIT` nodes
+ * @return Whether all values are resolved
+ */
+// legacy: TC:5727-5778
+f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance, Vector<SirId>& fieldInits) {
+    const ChildRange range = this.ctx.ast.getArgLst(fieldLst).args;
+    if instance.fieldTypes.getSize() != cast<unsigned long>(range.count) {
+        this.ctx.softError(SemanticErrorType::NUMBER_OF_FIELDS_NOT_MATCHING, fieldLst, String("You've passed too less/many field values. Pass either none or all of them"));
+        return false;
+    }
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId valueNode = this.ctx.ast.getChild(range, i);
+        const TypedExpr value = this.ctx.exprs.checkExpr(valueNode);
+        if isUnresolvedExpr(*this.ctx.types, value) {
+            return false;
+        }
+        StructAssignment outcome;
+        // 5c.3: the temporary that the field takes over stops being tracked (`deleteAnonymous` of legacy)
+        const QualType fieldType = instance.fieldTypes.get(cast<unsigned long>(i));
+        const QualType assigned = this.assign.getFieldAssignResultType(valueNode, fieldType, value, value.isConstant, outcome);
+        if isUnresolvedType(*this.ctx.types, assigned) && this.ctx.unsupported {
+            continue; // The rule is left to a later work package: the body is incomplete
+        }
+        FieldInitNode fieldInit;
+        fieldInit.expr = value.node;
+        fieldInit.fieldIndex = Id<FieldTag>(i);
+        fieldInit.ctorFn = outcome.ctor;
+        fieldInits.pushBack(this.ctx.sir.addFieldInit(fieldInit, fieldType, this.ctx.getSpan(valueNode)));
+    }
+    return true;
+}
