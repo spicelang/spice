@@ -81,16 +81,15 @@ public f<bool> checkPlacementPointer(BuiltinEnv& env, const BuiltinCall& call, c
 /**
  * @param isHeap Whether the pointer is a heap pointer: the result of `__new`, which allocates, and not the one of `__placement_new`
  * @param pointerType Receives the pointer to the template type
- * @return Whether the type can be pointed to. A hard error was reported otherwise: `Type.toPtr` ends the compilation at once in legacy
+ * @return Whether the type can be pointed to. An error that ends the compilation at once was reported otherwise, like `Type.toPtr` of legacy
  */
 // legacy: TC:6831-6833, 6873, symboltablebuilder/type.spice:372-382 (toPtr)
 public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const QualType& templateType, bool isHeap, QualType& pointerType) {
     DerivationError error = DerivationError::NONE;
     pointerType = toPtr(*env.ctx.types, templateType, error);
     if error != DerivationError::NONE {
-        const SemanticErrorType code = error == DerivationError::REF_POINTERS_ARE_NOT_ALLOWED ? SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED
-            : SemanticErrorType::DYN_POINTERS_NOT_ALLOWED;
-        env.ctx.hardError(code, call.node, String(getDerivationErrorMessage(error)));
+        env.resolver.reportDerivationError(error, env.ctx.getSpan(call.node));
+        env.ctx.errored = true;
         return false;
     }
     // Only `__new` makes the pointer a heap pointer, the placement keeps the qualifiers of the template type

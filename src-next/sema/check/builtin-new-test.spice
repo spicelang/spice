@@ -178,6 +178,16 @@ f<bool> testPlacementNewErrors() {
     return true;
 }
 
+// `Type.toPtr` ends the compilation at once in legacy: a reference as template type has no pointer
+#[test]
+f<bool> testNewOfAReference() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    __new<int&>();\n}\n", options);
+    assert run.reported("Pointers to references are not allowed. Use pointer instead");
+    assert !run.isComplete(run.getLastBody());
+    return true;
+}
+
 // A struct without an instance (a manifestation of a generic struct) is left to 5d
 #[test]
 f<bool> testNewOfAGenericStruct() {
