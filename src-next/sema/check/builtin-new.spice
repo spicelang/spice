@@ -1,0 +1,132 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/builtin-env";
+import "@/sema/check/expr-util";
+import "@/sema/check/typed-expr";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+
+// The checks of `__new<T>(args)` and `__placement_new<T>(ptr, args)` that need no constructor lookup: the arguments of a type that is no struct, the first
+// argument of the placement and the result. The lookup of the constructor of a struct, and the `Arg` nodes of its arguments, are in `CallChecker.checkNewCall`,
+// because they need the overload matcher and the struct rules.
+
+/**
+ * @param call The call
+ * @param first The index of the first argument that goes to the constructor: 0 for `__new`, 1 for `__placement_new` (the argument before it is the pointer)
+ * @param structType The struct to construct
+ * @return Whether the arguments are a single value of the struct itself, i.e. a copy. It is no match of the constructors then
+ */
+// legacy: TC:570-579 (isCopyCtorCall)
+public f<bool> isCopyCtorCall(BuiltinEnv& env, const BuiltinCall& call, unsigned long first, const QualType& structType) {
+    if call.args.getSize() - first != 1ul {
+        return false;
+    }
+    TypeStore& store = *env.ctx.types;
+    const QualType argType = toNonConst(removeReferenceWrapper(store, call.args.get(first).valueType));
+    return matchesQual(store, structType, argType, false, false, true);
+}
+
+/**
+ * The value that a type that is no struct is initialized with has to be of that type, the qualifiers apart from `const` included. The error is a soft one at the
+ * call
+ *
+ * @param arg The value
+ * @param templateType The type to construct
+ * @return Whether the value matches
+ */
+// legacy: TC:6820-6829 (visitBuiltinNewCall), 6862-6871 (visitBuiltinPlacementNewCall)
+public f<bool> checkNewValue(BuiltinEnv& env, const BuiltinCall& call, const TypedExpr& arg, const QualType& templateType) {
+    TypeStore& store = *env.ctx.types;
+    const QualType argType = toNonConst(removeReferenceWrapper(store, arg.valueType));
+    if matchesQual(store, templateType, argType, false, false, true) {
+        return true;
+    }
+    env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.node,
+        String("Argument type '") + env.typeName(argType) + "' does not match template type '" + env.typeName(templateType) + "'");
+    return false;
+}
+
+/**
+ * The first argument of `__placement_new` is a `byte*` or a pointer to the template type. The pointer may be a heap pointer: only the type is compared, not the
+ * qualifiers. The error is a soft one at the argument
+ *
+ * @return Whether the argument is such a pointer
+ */
+// legacy: TC:6844-6851 (visitBuiltinPlacementNewCall)
+public f<bool> checkPlacementPointer(BuiltinEnv& env, const BuiltinCall& call, const QualType& templateType) {
+    TypeStore& store = *env.ctx.types;
+    const QualType pointerType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
+    const bool isBytePtr = isPtrTo(store, pointerType, TypeKind::BYTE);
+    const bool isTypePtr = isPtr(store, pointerType) && getContained(store, pointerType).id == templateType.id;
+    if isBytePtr || isTypePtr {
+        return true;
+    }
+    env.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.argNodes.get(0ul), String("__placement_new expects a 'byte*' or 'T*' as its first argument"));
+    return false;
+}
+
+/**
+ * @param isHeap Whether the pointer is a heap pointer: the result of `__new`, which allocates, and not the one of `__placement_new`
+ * @param pointerType Receives the pointer to the template type
+ * @return Whether the type can be pointed to. A hard error was reported otherwise: `Type.toPtr` ends the compilation at once in legacy
+ */
+// legacy: TC:6831-6833, 6873, symboltablebuilder/type.spice:372-382 (toPtr)
+public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const QualType& templateType, bool isHeap, QualType& pointerType) {
+    DerivationError error = DerivationError::NONE;
+    pointerType = toPtr(*env.ctx.types, templateType, error);
+    if error != DerivationError::NONE {
+        const SemanticErrorType code = error == DerivationError::REF_POINTERS_ARE_NOT_ALLOWED ? SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED
+            : SemanticErrorType::DYN_POINTERS_NOT_ALLOWED;
+        env.ctx.hardError(code, call.node, String(getDerivationErrorMessage(error)));
+        return false;
+    }
+    pointerType.quals.set(QUAL_HEAP, isHeap);
+    return true;
+}
+
+/**
+ * The argument of a construction that needs no constructor: the single value that is stored. Legacy takes the first argument only and ignores the others
+ *
+ * @param first The index of the first argument that goes to the constructor
+ * @param argIds Receives the `Arg` node of the value, none for a type that is initialized with its default value
+ */
+// legacy: IRG:5942-5948, 5984-5990 (the store of `args.front()`)
+public p addNewValueArg(BuiltinEnv& env, const BuiltinCall& call, unsigned long first, Vector<SirId>& argIds) {
+    if call.args.getSize() <= first {
+        return;
+    }
+    const TypedExpr& value = call.args.get(first);
+    ArgNode arg;
+    arg.expr = value.node;
+    arg.passing = ArgPassing::BY_VALUE;
+    argIds.pushBack(env.ctx.sir.addArg(arg, value.valueType, env.ctx.getSpan(call.argNodes.get(first))));
+}
+
+/**
+ * The result of the call: a `NewCall` node, which is a temporary of the pointer type
+ *
+ * @param placement The pointer of `__placement_new`, none for `__new`
+ * @param ctor The constructor, none if the type needs none
+ * @param argIds The `Arg` nodes of the values that go to the constructor
+ */
+// legacy: TC:6080-6088 (builtinResult)
+public f<TypedExpr> buildNewResult(BuiltinEnv& env, const BuiltinCall& call, const QualType& resultType, SirId placement, FunctionInstanceId ctor, const Vector<SirId>& argIds) {
+    NewCallNode node;
+    node.placement = placement;
+    node.args = env.ctx.sir.addChildren(argIds);
+    node.ctorFn = ctor;
+    return makeTemporaryExpr(env.ctx.sir.addNewCall(node, resultType, env.ctx.getSpan(call.node)), resultType);
+}

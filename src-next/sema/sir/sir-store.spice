@@ -55,6 +55,7 @@ public type SirStore struct {
     IdVec<VirtualCallNode> virtualCallNodes
     IdVec<FnPtrCallNode> fnPtrCallNodes
     IdVec<CtorCallNode> ctorCallNodes
+    IdVec<NewCallNode> newCallNodes
     IdVec<OpOverloadCallNode> opOverloadCallNodes
     IdVec<BuiltinNode> builtinNodes
     IdVec<InlineAsmNode> inlineAsmNodes
@@ -616,6 +617,22 @@ public f<SirId> SirStore.addCtorCall(CtorCallNode node, const QualType& valueTyp
 public const f<CtorCallNode&> SirStore.getCtorCall(SirId id) {
     assert this.getKind(id) == SirKind::CTOR_CALL;
     return this.ctorCallNodes.get(Id<CtorCallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a NEW_CALL node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addNewCall(NewCallNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::NEW_CALL, cast<unsigned int>(this.newCallNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<NewCallNode> _nodeId = this.newCallNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<NewCallNode&> SirStore.getNewCall(SirId id) {
+    assert this.getKind(id) == SirKind::NEW_CALL;
+    return this.newCallNodes.get(Id<NewCallNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
 }
 
 // Add a OP_OVERLOAD_CALL node. The header is completed here: the id, the type and the span

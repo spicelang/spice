@@ -251,6 +251,7 @@ public type SirKind enum {
     VIRTUAL_CALL,
     FN_PTR_CALL,
     CTOR_CALL,
+    NEW_CALL,
     OP_OVERLOAD_CALL,
     BUILTIN,
     INLINE_ASM,
@@ -284,7 +285,7 @@ public type SirKind enum {
  * @return Number of node kinds without INVALID
  */
 public f<unsigned int> getSirKindCount() {
-    return 57u;
+    return 58u;
 }
 
 /**
@@ -326,6 +327,7 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::VIRTUAL_CALL: { return "VirtualCall"; }
         case SirKind::FN_PTR_CALL: { return "FnPtrCall"; }
         case SirKind::CTOR_CALL: { return "CtorCall"; }
+        case SirKind::NEW_CALL: { return "NewCall"; }
         case SirKind::OP_OVERLOAD_CALL: { return "OpOverloadCall"; }
         case SirKind::BUILTIN: { return "Builtin"; }
         case SirKind::INLINE_ASM: { return "InlineAsm"; }
@@ -359,8 +361,8 @@ public f<string> getSirKindName(SirKind kind) {
 
 #[test]
 f<bool> testSirKinds() {
-    assert getSirKindCount() == 57u;
-    assert cast<unsigned int>(SirKind::UNREACHABLE) == 57u;
+    assert getSirKindCount() == 58u;
+    assert cast<unsigned int>(SirKind::UNREACHABLE) == 58u;
     assert String(getSirKindName(SirKind::LOCAL_REF)) == "LocalRef";
     assert String(getSirKindName(SirKind::UNREACHABLE)) == "Unreachable";
     assert String(getConvKindName(ConvKind::CHAR_PTR_TO_STRING)) == "CHAR_PTR_TO_STRING";

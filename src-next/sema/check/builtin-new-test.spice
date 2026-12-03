@@ -1,0 +1,175 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+
+// Tests of `__new` and `__placement_new`. The expectations are the order of legacy and the cases `typechecker/builtins/error-new` and `error-placement-new` of
+// the corpus. The function `test` is the last body that is checked.
+
+// A struct with a constructor, which `__new<S>()` has no match for
+const string CTOR_STRUCT = "type S struct {\n    int value\n}\n\np S.ctor(int value) {\n    this.value = value;\n}\n\n";
+// A struct that needs no constructor
+const string TRIVIAL_STRUCT = "type T struct {\n    int x\n    int y\n}\n\n";
+// A struct that is copied by its copy constructor, so a parameter of it owns its argument
+const string COPYABLE = "type C struct {\n    int x\n}\n\np C.ctor(const C& other) {}\n\n";
+
+// The number of `NewCall` nodes with and without a placement, and with and without a constructor
+f<unsigned long> countNewCalls(BuiltinRun& run, unsigned int body, bool withPlacement, bool withCtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::NEW_CALL && isSirId(sir.getNewCall(id).placement) == withPlacement && isFunctionInstanceId(sir.getNewCall(id).ctorFn) == withCtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of arguments of the `NewCall` nodes that are passed in a way, with a constructor or without
+f<unsigned long> countNewArgs(BuiltinRun& run, unsigned int body, ArgPassing passing, bool withCtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::ARG && sir.getArg(id).passing == passing && isFunctionInstanceId(sir.getArg(id).ctorFn) == withCtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// Whether the type of the result of the last `NewCall` is a heap pointer
+f<bool> isNewResultHeap(BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    bool isHeap = false;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::NEW_CALL {
+            isHeap = getSirHeader(sir, id).valueType.quals.isHeap();
+        }
+    }
+    return isHeap;
+}
+
+// A type that is no struct takes no argument or one value of the type. The result is a heap pointer, the value is stored without a constructor
+#[test]
+f<bool> testNewOfAPrimitive() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    heap int* a = __new<int>();\n    heap int* b = __new<int>(5);\n}\n", options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countNewCalls(run, run.getLastBody(), false, false) == 2ul && countNewArgs(run, run.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    assert isNewResultHeap(run, run.getLastBody());
+    return true;
+}
+
+// legacy case builtins/error-new, and the argument that does not match the template type. A `long` is no `int`: the types have to be the same
+#[test]
+f<bool> testNewOfAPrimitiveWithWrongArguments() {
+    BuiltinRunOptions options;
+    BuiltinRun tooMany = BuiltinRun("p test() {\n    heap int* a = __new<int>(123, 321);\n}\n", options);
+    assert tooMany.reported("Expected no or 1 argument for __new on primitive type, got 2");
+    BuiltinRun mismatch = BuiltinRun("p test() {\n    heap long* a = __new<long>(1);\n}\n", options);
+    assert mismatch.reported("Argument type 'int' does not match template type 'long'");
+    return true;
+}
+
+// A struct is constructed by the constructor that its arguments select
+#[test]
+f<bool> testNewOfAStructWithACtor() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CTOR_STRUCT) + "p test() {\n    heap S* s = __new<S>(1);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countNewCalls(run, run.getLastBody(), false, true) == 1ul && countNewArgs(run, run.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    return true;
+}
+
+// legacy case builtins/error-new: a struct that needs a constructor and has none for the arguments. Arguments that no constructor takes, for a struct that is
+// not trivially constructible, are not found either
+#[test]
+f<bool> testNewOfAStructWithoutAMatchingCtor() {
+    BuiltinRunOptions options;
+    BuiltinRun none = BuiltinRun((String(CTOR_STRUCT) + "p test() {\n    __new<S>();\n}\n").getRaw(), options);
+    assert none.reported("No matching constructor found for type 'S'");
+    BuiltinRun wrong = BuiltinRun((String(CTOR_STRUCT) + "p test() {\n    __new<S>(true);\n}\n").getRaw(), options);
+    assert wrong.reported("No matching constructor found for type 'S'");
+    return true;
+}
+
+// A struct that needs no constructor is constructed bit by bit: without arguments by its default value, with one value of its own type by a copy. The
+// constructor of another module is not checked for its visibility
+#[test]
+f<bool> testNewOfATrivialStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL_STRUCT) + "p test(T t) {\n    heap T* a = __new<T>();\n    heap T* b = __new<T>(t);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countNewCalls(run, run.getLastBody(), false, false) == 2ul && countNewArgs(run, run.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    return true;
+}
+
+// A parameter that owns its struct gets a copy of the argument, made by the copy constructor, also of a temporary. A reference parameter takes the argument
+// as it is. Legacy looks the copy constructors up for all parameters
+#[test]
+f<bool> testNewArgumentsOfTheCtor() {
+    BuiltinRunOptions options;
+    const string owner = "type H struct {\n    int x\n}\n\np H.ctor(C c) {}\n\np H.ctor(bool flag, const C& c) {}\n\n";
+    BuiltinRun byValue = BuiltinRun((String(COPYABLE) + owner + "p test(C a) {\n    heap H* h = __new<H>(a);\n}\n").getRaw(), options);
+    assert byValue.isClean() && byValue.isComplete(byValue.getLastBody());
+    assert countNewCalls(byValue, byValue.getLastBody(), false, true) == 1ul && countNewArgs(byValue, byValue.getLastBody(), ArgPassing::BY_COPY, true) == 1ul;
+    BuiltinRun temporary = BuiltinRun((String(COPYABLE) + owner + "p test() {\n    heap H* h = __new<H>(C{1});\n}\n").getRaw(), options);
+    assert temporary.isClean() && temporary.isComplete(temporary.getLastBody());
+    assert countNewArgs(temporary, temporary.getLastBody(), ArgPassing::BY_COPY, true) == 1ul;
+    BuiltinRun byRef = BuiltinRun((String(COPYABLE) + owner + "p test(C a) {\n    heap H* h = __new<H>(true, a);\n}\n").getRaw(), options);
+    assert byRef.isClean() && byRef.isComplete(byRef.getLastBody());
+    assert countNewArgs(byRef, byRef.getLastBody(), ArgPassing::BY_REF, false) == 1ul && countNewArgs(byRef, byRef.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    return true;
+}
+
+// The pointer of the placement is the first argument. It is a `byte*` or a pointer to the template type, the result is a pointer that is no heap pointer
+#[test]
+f<bool> testPlacementNew() {
+    BuiltinRunOptions options;
+    const string body = "p test(byte* storage) {\n    heap S* s = __new<S>(1);\n    S* a = __placement_new<S>(s, 2);\n    S* b = __placement_new<S>(storage, 3);\n}\n";
+    BuiltinRun run = BuiltinRun((String(CTOR_STRUCT) + body).getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countNewCalls(run, run.getLastBody(), true, true) == 2ul && countNewCalls(run, run.getLastBody(), false, true) == 1ul;
+    BuiltinRun primitive = BuiltinRun("p test(int* target) {\n    __placement_new<int>(target);\n    __placement_new<int>(target, 3);\n}\n", options);
+    assert primitive.isClean() && primitive.isComplete(primitive.getLastBody());
+    assert countNewCalls(primitive, primitive.getLastBody(), true, false) == 2ul && countNewArgs(primitive, primitive.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    return true;
+}
+
+// legacy case builtins/error-placement-new: the count of the arguments includes the pointer, the pointer is checked at its own node before the rest, and a
+// struct without a matching constructor is reported at the call
+#[test]
+f<bool> testPlacementNewErrors() {
+    BuiltinRunOptions options;
+    BuiltinRun tooMany = BuiltinRun("p test(int* target) {\n    __placement_new<int>(target, 123, 321);\n}\n", options);
+    assert tooMany.reported("Expected 1 or 2 arguments for __placement_new, got 3");
+    BuiltinRun wrongPointer = BuiltinRun((String(CTOR_STRUCT) + "p test() {\n    int i;\n    __placement_new<S>(&i);\n}\n").getRaw(), options);
+    assert wrongPointer.reported("__placement_new expects a 'byte*' or 'T*' as its first argument");
+    assert wrongPointer.locationOf(0ul).line == 11u && wrongPointer.locationOf(0ul).col == 24u;
+    BuiltinRun noCtor = BuiltinRun((String(CTOR_STRUCT) + "p test(S* s) {\n    __placement_new<S>(s);\n}\n").getRaw(), options);
+    assert noCtor.reported("No matching constructor found for type 'S'");
+    BuiltinRun mismatch = BuiltinRun("p test(int* target) {\n    __placement_new<int>(target, true);\n}\n", options);
+    assert mismatch.reported("Argument type 'bool' does not match template type 'int'");
+    return true;
+}
+
+// A struct without an instance (a manifestation of a generic struct) is left to 5d
+#[test]
+f<bool> testNewOfAGenericStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    heap G<int>* g = __new<G<int>>();\n}\n", options);
+    assert run.isClean() && !run.isComplete(run.getLastBody());
+    return true;
+}

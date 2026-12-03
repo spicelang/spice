@@ -22,13 +22,15 @@ import "@/syntax/ast/ast-node";
  * share, then the checks of the builtin itself. A builtin that folds to a constant is a `Const` node with the value on the result, so that the operators and the
  * compile-time `if` fold it further, and one that is evaluated at run time is a `Builtin` node.
  *
- * Left to later work packages, as an unresolved expression and an incomplete body: the builtins that need structs, interfaces or generics:
- * `__implements_interface`, `__new`, `__placement_new` and `__err_trace_buffer` (5c.2f to 5e). `sizeof`, `alignof` and `typeid`
+ * `__new` and `__placement_new` are checked by `CallChecker` (`checkNewCall`), which does the counts of this checker first.
+ *
+ * Left to later work packages, as an unresolved expression and an incomplete body: the builtins that need interfaces or generics:
+ * `__implements_interface` and `__err_trace_buffer` (5e, 5g). `sizeof`, `alignof` and `typeid`
  * of a type that is not a primitive are left as well, and so are `sizeof` and `alignof` as long as the target layout is not injected (phase 6)
  */
 // legacy: typechecker/type-checker.spice:5997-6055 (visitBuiltinCall)
 public type BuiltinChecker struct {
-    BuiltinEnv env
+    public BuiltinEnv env // The services of the checks. `CallChecker` checks `__new` and `__placement_new` with them, because those need its constructor lookup
 }
 
 public p BuiltinChecker.ctor(const BuiltinEnv& env) {
@@ -59,7 +61,7 @@ public f<String> buildBuiltinCountErrorMessage(unsigned int min, unsigned int ma
  * @return Whether the call passed them
  */
 // legacy: TC:6002-6023
-f<bool> BuiltinChecker.checkCounts(const BuiltinCall& call) {
+public f<bool> BuiltinChecker.checkCounts(const BuiltinCall& call) {
     const BuiltinInfo info = getBuiltinInfo(call.kind);
     const unsigned long numTemplateTypes = call.templateTypes.getSize();
     if numTemplateTypes < cast<unsigned long>(info.minTemplateTypes) || numTemplateTypes > cast<unsigned long>(info.maxTemplateTypes) {
