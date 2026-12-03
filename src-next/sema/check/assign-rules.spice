@@ -88,6 +88,9 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
     // Pointers and references take the type of the value if the types match
     if (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
+        // A heap pointer that is assigned to a heap pointer hands its memory over
+        // 5c.3d: a field on the right hand side is moved from too (legacy: `rhs.entry` can be a field entry)
+        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
         return rhsType;
     }
     // A reference on the right hand side is read as the value it refers to
@@ -113,7 +116,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     // would share the members of the value that it is assigned
     if !isDecl && !isReturn && isRef(store, lhsType) && lhsLocal != noLocalId() {
         const QualType contained = getContained(store, lhsType);
-        if is(store, contained, TypeKind::STRUCT) && this.ctx.getLocal(lhsLocal).lifecycle.getCurrentState() == LifecycleState::INITIALIZED &&
+        if is(store, contained, TypeKind::STRUCT) && this.ctx.lifetime.isInitialized(lhsLocal) &&
             matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
         }
@@ -157,8 +160,10 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
 public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualType& lhsType, const TypedExpr& rhs, bool imm, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
-    // Pointers and arrays of the same type. 5c.3: a heap pointer on the right hand side is moved from
+    // Pointers and arrays of the same type. A heap pointer on the right hand side is moved from
     if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id && lhsType.quals.equals(rhsType.quals) {
+        // 5c.3d: a field on the right hand side is moved from too (legacy: `rhs.entry` can be a field entry)
+        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
         return rhsType;
     }
     if is(store, lhsType, TypeKind::STRUCT) && matchesQual(store, lhsType, rhsType, false, true, true) {

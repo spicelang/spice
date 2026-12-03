@@ -16,11 +16,13 @@ public type SirBody struct {
     public SirStore store
     public SirId root // The block of the body, `noSirId()` if the check failed
     public bool hasErrors // The check reported an error: the SIR is incomplete and no later phase uses it
+    public bool resultInitialized // `result` is INITIALIZED after the check, so the code generation allocates it (legacy: `resultEntry.isInitialized()`). A moved `result` is not
 }
 
 public p SirBody.ctor() {
     this.root = noSirId();
     this.hasErrors = false;
+    this.resultInitialized = false;
 }
 
 /**

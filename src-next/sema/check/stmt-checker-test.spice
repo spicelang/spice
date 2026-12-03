@@ -145,7 +145,7 @@ f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
         if text == "b = true" {
             const bool found = this.lookup(String("b"), target);
         } else {
-            this.ctx.getLocal(target).lifecycle.update(LifecycleState::INITIALIZED);
+            this.ctx.lifetime.initialize(target);
         }
         LocalRefNode place;
         place.local = target;
@@ -294,6 +294,13 @@ f<LocalInfo&> StmtRun.local(const string name) {
     return this.ctx.getLocal(id);
 }
 
+f<bool> StmtRun.isInitialized(const string name) {
+    LocalId id;
+    const bool found = this.ctx.lookupLocal(this.interner.intern(name), id);
+    assert found;
+    return this.ctx.lifetime.isInitialized(id);
+}
+
 f<bool> StmtRun.logIs(const string expected) {
     String joined;
     for unsigned long i = 0ul; i < this.fake.log.getSize(); i++ {
@@ -319,7 +326,7 @@ f<bool> testDeclarations() {
     // A `dyn` variable takes the type of the value, but a copy is not const
     assert run.kindOf(run.local("d").valueType, TypeKind::INT) && !run.local("d").valueType.quals.isConst();
     // legacy quirk: a variable is initialized as soon as it is declared, also without a value
-    assert run.local("e").lifecycle.getCurrentState() == LifecycleState::INITIALIZED && run.local("a").lifecycle.getCurrentState() == LifecycleState::INITIALIZED;
+    assert run.isInitialized("e") && run.isInitialized("a");
     const DeclNode& withValue = run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 0u));
     assert withValue.kind == InitKind::DIRECT && isSirId(withValue.init);
     const DeclNode& withoutValue = run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 3u));

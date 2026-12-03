@@ -36,7 +36,7 @@ import "@/syntax/ast/ast-node";
  * `InitChecker` ask this one. It holds pointers to the state of the compilation and must not be moved after it is built.
  *
  * Not decided here, with the work package that decides it: an overloaded `operator=` (5b, the body is incomplete), and a generic struct (5d, its
- * manifestation has no instance). The tracking of the temporaries that are taken over (`deleteAnonymous` of legacy) comes with the lifetimes (5c.3).
+ * manifestation has no instance). The tracking of the temporaries that are taken over (`deleteAnonymous` of legacy) comes with the lifetimes (5c.3b).
  */
 // legacy: typechecker/op-rule-manager.spice:862-900 (performStructAssign), typechecker/type-checker.spice:324-332, 7957-8006 (implicitlyCallStruct*)
 public type StructAssign struct {
@@ -216,7 +216,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     outcome.isStruct = true;
-    // A temporary is taken over by the target. 5c.3: the temporary stops being tracked (`deleteAnonymous` of legacy)
+    // A temporary is taken over by the target. 5c.3b: the temporary stops being tracked (`deleteAnonymous` of legacy)
     if !isRef(store, value.valueType) && value.isTemporary {
         outcome.stealsTemporary = true;
         return structType;
@@ -237,7 +237,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
 /**
  * The destructor that an assignment calls on the value it overwrites. Only a variable that holds a value is overwritten, outside of an unsafe block (code
  * there manages the lifetimes itself), and only if the struct has a destructor and the assignment copies or moves into it, or takes a temporary over. The
- * places that are no variable (a field, an element, a dereference) need the state of their lifetime, that comes with 5c.3: they leave the body incomplete if
+ * places that are no variable (a field, an element, a dereference) need the state of their lifetime, that comes with 5c.3d: they leave the body incomplete if
  * the assignment could call a destructor
  *
  * @param node The node of the error of the visibility
@@ -257,11 +257,11 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
         return noFunctionInstanceId();
     }
     if lhs.local == noLocalId() {
-        this.ctx.markUnsupported(); // 5c.3: the state of a field, an element and a dereference
+        this.ctx.markUnsupported(); // 5c.3d: the state of a field, an element and a dereference
         return noFunctionInstanceId();
     }
     const LocalInfo& target = this.ctx.getLocal(lhs.local);
-    bool overwrites = target.lifecycle.getCurrentState() == LifecycleState::INITIALIZED;
+    bool overwrites = this.ctx.lifetime.isInitialized(lhs.local);
     // A temporary that is taken over also needs the target to be constructed in every case: `result` is only constructed by assigning it
     if !isFunctionInstanceId(outcome.ctor) && target.isResult {
         overwrites = false;

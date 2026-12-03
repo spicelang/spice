@@ -1,0 +1,67 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/id";
+import "@/sema/lifetime/lifetime-tracker";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Tests of the tracker of the lifetimes. The facts are the ones of legacy: a local is declared, initialized by its value and moved only by a heap pointer.
+
+f<LocalId> makeLocalId(unsigned int index) {
+    return Id<LocalTag>(index);
+}
+
+// A local starts as declared, which owns its memory but has no value. Initializing it gives it one, moving it takes its memory away
+#[test]
+f<bool> testStateOfALocal() {
+    LifetimeTracker tracker;
+    tracker.declare(makeLocalId(0u));
+    tracker.declare(makeLocalId(1u));
+    assert tracker.getState(makeLocalId(0u)) == LifecycleState::DECLARED && tracker.isInOwningState(makeLocalId(0u)) && !tracker.isInitialized(makeLocalId(0u));
+    tracker.initialize(makeLocalId(0u));
+    assert tracker.isInitialized(makeLocalId(0u)) && tracker.isInOwningState(makeLocalId(0u)) && tracker.getState(makeLocalId(1u)) == LifecycleState::DECLARED;
+    tracker.markMoved(makeLocalId(0u));
+    assert tracker.getState(makeLocalId(0u)) == LifecycleState::MOVED && !tracker.isInOwningState(makeLocalId(0u)) && !tracker.isInitialized(makeLocalId(0u));
+    // A moved local that is assigned again has a value again
+    tracker.initialize(makeLocalId(0u));
+    assert tracker.isInitialized(makeLocalId(0u));
+    return true;
+}
+
+// legacy: OR:670-678. A heap pointer that is assigned to a heap pointer is moved from. Only if the value is a local, and both sides are heap pointers
+#[test]
+f<bool> testHeapPointerIsMoved() {
+    TypeStore store;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const TypeId ptrId = store.getPtr(intId);
+    QualType heapPtr = QualType(ptrId, Qualifiers(QUAL_SIGNED | QUAL_HEAP));
+    const QualType plainPtr = QualType(ptrId, Qualifiers(QUAL_SIGNED));
+    const QualType intType = QualType(intId, Qualifiers(QUAL_SIGNED | QUAL_HEAP));
+    DerivationError error;
+    const QualType refToPtr = toRef(store, heapPtr, false, error);
+    const LocalId local = makeLocalId(0u);
+    LifetimeTracker tracker;
+    tracker.declare(local);
+    tracker.initialize(local);
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, local);
+    assert tracker.getState(local) == LifecycleState::MOVED;
+    // A value that names no local has no state to change
+    tracker.initialize(local);
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, noLocalId());
+    assert tracker.isInitialized(local);
+    // Either side without the heap qualifier, or a value that is no pointer, moves nothing
+    tracker.moveHeapPointer(store, plainPtr, heapPtr, local);
+    tracker.moveHeapPointer(store, heapPtr, plainPtr, local);
+    tracker.moveHeapPointer(store, heapPtr, intType, local);
+    tracker.moveHeapPointer(store, intType, heapPtr, local);
+    assert tracker.isInitialized(local);
+    // A reference to a heap pointer is read as the pointer
+    tracker.moveHeapPointer(store, heapPtr, refToPtr, local);
+    assert tracker.getState(local) == LifecycleState::MOVED;
+    return true;
+}

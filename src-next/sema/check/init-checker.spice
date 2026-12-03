@@ -37,7 +37,7 @@ import "@/syntax/ast/nodes-expr" as astn;
  *
  * Left to later work packages, the construct is unresolved and the body incomplete: an alias and a generic struct, a template list and a generic type name
  * (5d), the array initialization and the lambdas (5c.2f, 5f). The instantiation of a struct that needs a destructor is a temporary with an anonymous entry
- * (`TypedExpr.hasAnonymousEntry`). Its lifetime and the one of the temporaries that its fields take over are tracked with the lifetimes (5c.3).
+ * (`TypedExpr.hasAnonymousEntry`). Its lifetime and the one of the temporaries that its fields take over are tracked with the lifetimes (5c.3b).
  */
 // legacy: typechecker/type-checker.spice:5644-5805 (visitStructInstantiation)
 public type InitChecker struct {
@@ -167,7 +167,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     literal.fieldInits = this.ctx.sir.addChildren(fieldInits);
     literal.structInstance = instanceId;
     TypedExpr literalExpr = makeTemporaryExpr(this.ctx.sir.addStructLit(literal, structType, this.ctx.getSpan(id)), structType);
-    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5794-5798). 5c.3 tracks the destructor call
+    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5794-5798). 5c.3b tracks the destructor call
     literalExpr.hasAnonymousEntry = !isTriviallyDestructible(this.structs.queries, structType);
     return literalExpr;
 }
@@ -204,7 +204,7 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance,
             return false;
         }
         StructAssignment outcome;
-        // 5c.3: the temporary that the field takes over stops being tracked (`deleteAnonymous` of legacy)
+        // 5c.3b: the temporary that the field takes over stops being tracked (`deleteAnonymous` of legacy)
         const QualType fieldType = instance.fieldTypes.get(cast<unsigned long>(i));
         // The flag is sticky: tell whether this rule left the decision to a later work package, not an earlier construct
         const bool unsupportedBefore = this.ctx.unsupported;
