@@ -88,29 +88,29 @@ f<QualType> unwrapOperand(TypeStore& store, const QualType& qualType) {
 }
 
 /**
- * The structs that the accesses of the chain are applied to. The second argument is checked already, so its SIR is a nest of `FieldAccess` nodes, one for each
- * access, and the type of the operand of an access is the type of the `base` of its node
+ * The types that the accesses of the chain are applied to. The second argument is checked already, so its SIR is a nest of `FieldAccess` nodes (`UnionFieldAccess`
+ * for a union), one for each access, and the type of the operand of an access is the type of the `base` of its node. The types are not required to be structs
+ * here: the check of the root comes first in legacy, and the assertion that the operand is a struct is part of the loop over the accesses
  *
  * @param secondArg The checked second argument
  * @param chain The accesses, the leaf first
- * @param steps Receives the field and the struct of each access, in the order of the chain
- * @return Whether the SIR has the shape of the chain: a union field has no `FieldAccess`
+ * @param steps Receives the field and the operand type (without references and pointers) of each access, in the order of the chain
+ * @return Whether the SIR has the shape of the chain
  */
-// legacy: TC:6303-6309 (getOperandType and the assertion that it is a struct)
+// legacy: TC:6294-6309 (getOperandType)
 f<bool> readSteps(BuiltinEnv& env, const AstStore& ast, const TypedExpr& secondArg, const Vector<NodeId>& chain, Vector<OffsetOfStep>& steps) {
     TypeStore& store = *env.ctx.types;
     SirId current = secondArg.node;
     for unsigned long i = 0ul; i < chain.getSize(); i++ {
-        if env.ctx.sir.getKind(current) != SirKind::FIELD_ACCESS {
-            return false;
+        SirId base;
+        switch env.ctx.sir.getKind(current) {
+            case SirKind::FIELD_ACCESS: { base = env.ctx.sir.getFieldAccess(current).base; }
+            case SirKind::UNION_FIELD_ACCESS: { base = env.ctx.sir.getUnionFieldAccess(current).base; }
+            default: { return false; }
         }
-        const SirId base = env.ctx.sir.getFieldAccess(current).base;
         OffsetOfStep step;
         step.field = ast.getPostfixUnaryExpr(chain.get(i)).identifier;
         step.structType = unwrapOperand(store, getSirHeader(*env.ctx.sir, base).valueType);
-        if !is(store, step.structType, TypeKind::STRUCT) {
-            return false;
-        }
         steps.pushBack(step);
         current = base;
     }
@@ -148,7 +148,7 @@ public f<TypedExpr> checkOffsetOf(BuiltinEnv& env, const BuiltinCall& call) {
     }
     Vector<OffsetOfStep> steps;
     if !readSteps(env, ast, call.args.get(1ul), chain, steps) {
-        return env.unsupported(); // A union on the way: legacy fails an assertion
+        return env.unsupported();
     }
 
     // The base of the chain has to be the struct of the first argument. Only the types are compared, not the variables
@@ -159,6 +159,9 @@ public f<TypedExpr> checkOffsetOf(BuiltinEnv& env, const BuiltinCall& call) {
     Vector<FieldRef> fields;
     for unsigned long i = 0ul; i < steps.getSize(); i++ {
         const OffsetOfStep step = steps.get(i);
+        if !is(store, step.structType, TypeKind::STRUCT) {
+            return env.unsupported(); // A union on the way: legacy fails an assertion
+        }
         FieldRef field;
         const FieldLookupResult found = env.fields.lookupStructField(step.structType, step.field, field);
         if found == FieldLookupResult::NO_INSTANCE { // A manifestation of a generic struct that the instantiation (5d) has not made

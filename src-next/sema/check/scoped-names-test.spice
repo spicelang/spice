@@ -43,3 +43,26 @@ f<bool> testEnumNameIsNoValue() {
     assert run.reported("'Color' is a type and cannot be used as a value");
     return true;
 }
+
+// An item has no compile-time value in the checker: the comparison of two items is not folded, where the comparison of two literals is. A loop condition that
+// folds is stored as a constant node, which makes the difference visible
+#[test]
+f<bool> testEnumItemsDoNotFold() {
+    BuiltinRunOptions options;
+    BuiltinRun items = BuiltinRun((String(COLOR) + "p test() {\n    while Color::RED == Color::GREEN {}\n}\n").getRaw(), options);
+    assert items.isClean() && items.isComplete(0u);
+    assert items.constants(0u, ConstKind::BOOL).getSize() == 0ul;
+    BuiltinRun literals = BuiltinRun("p test() {\n    while 0 == 5 {}\n}\n", options);
+    assert literals.isClean() && literals.isComplete(0u);
+    assert literals.constants(0u, ConstKind::BOOL).getSize() == 1ul;
+    return true;
+}
+
+// A call with a struct argument is still left to 5c.2e, only `__offsetof` takes structs
+#[test]
+f<bool> testStructArgumentsOfOtherCallsAreStillLeftOut() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    int a\n}\n\np take(S value) {}\n\np test(S s) {\n    take(s);\n}\n", options);
+    assert run.isClean() && !run.isComplete(1u);
+    return true;
+}

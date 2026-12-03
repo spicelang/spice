@@ -118,7 +118,10 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     // The arguments come first, before the template types and the kind of the call
     Vector<TypedExpr> args;
     Vector<NodeId> argNodes;
-    if !this.checkArgs(node, args, argNodes, this.takesStructArgs(node)) {
+    // The builtins. The name is the full one, so `foo::printf` is no builtin. `__offsetof` reads the types of its arguments, so they may be structs
+    BuiltinKind builtin;
+    const bool isBuiltin = this.builtins.find(node.fqFunctionName, builtin);
+    if !this.checkArgs(node, args, argNodes, isBuiltin && builtin == BuiltinKind::OFFSETOF) {
         return this.unresolved();
     }
     Vector<QualType> templateTypes;
@@ -126,9 +129,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     if !this.checkTemplateTypes(node, templateTypes, templateTypeNodes) {
         return this.unresolved();
     }
-    // The builtins. The name is the full one, so `foo::printf` is no builtin
-    BuiltinKind builtin;
-    if this.builtins.find(node.fqFunctionName, builtin) {
+    if isBuiltin {
         BuiltinCall builtinCall = BuiltinCall(call, builtin);
         builtinCall.args = args;
         builtinCall.argNodes = argNodes;
@@ -148,12 +149,6 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
         return this.unsupported();
     }
     return this.checkOrdinaryCall(call, node, args, argNodes);
-}
-
-// Whether the call is one whose arguments may be structs in this package: `__offsetof` reads the types of its arguments and passes no struct on
-f<bool> CallChecker.takesStructArgs(const astn::FctCallNode& node) {
-    BuiltinKind builtin;
-    return this.builtins.find(node.fqFunctionName, builtin) && builtin == BuiltinKind::OFFSETOF;
 }
 
 // The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own, and so does one that involves a struct, unless

@@ -94,3 +94,19 @@ f<bool> testOffsetOfWithoutLayoutIsLeftToLater() {
     assert error.reported("The member access must be rooted in the struct passed as first argument");
     return true;
 }
+
+// legacy compares the root before it asserts that the operands are structs: a union as the base is the error of the root. A union on the way, with the right
+// root, is left to a later package (legacy fails an assertion)
+#[test]
+f<bool> testOffsetOfWithAUnionBase() {
+    BuiltinRunOptions options;
+    const string unions = "type U union {\n    int x\n    long y\n}\n\ntype W struct {\n    U u\n}\n\n";
+    BuiltinRun rooted = BuiltinRun((String(STRUCTS) + unions + "p test(S s, U u) {\n    __offsetof(s, u.x);\n}\n").getRaw(), options);
+    assert rooted.reported("The member access must be rooted in the struct passed as first argument");
+    BuiltinRun onTheWay = BuiltinRun((String(unions) + "p test(W w) {\n    __offsetof(w, w.u.x);\n}\n").getRaw(), options);
+    assert onTheWay.isClean() && !onTheWay.isComplete(0u);
+    // The union itself is a field of the struct
+    BuiltinRun field = BuiltinRun((String(unions) + "p test(W w) {\n    long a = __offsetof(w, w.u);\n}\n").getRaw(), options);
+    assert field.isClean() && field.isComplete(0u);
+    return true;
+}

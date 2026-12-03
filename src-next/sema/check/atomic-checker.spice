@@ -227,6 +227,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         expr.local = local;
         return expr;
     }
+    assert node.nameFragments.size() > 0u;
     return this.checkGlobal(id, node.fqIdentifier, node.nameFragments.get(node.nameFragments.size() - 1u));
 }
 
@@ -239,7 +240,8 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
 // legacy: TC:2091-2101 (the type and the value of an item, visitEnumDefPrepare), IRG:4365-4373 (the constant)
 f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symbol itemName) {
     TypeStore& store = *this.ctx.types;
-    if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum was not prepared: the reason was reported
+    if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum was not prepared, so the values are not known: the body is incomplete
+        this.ctx.markUnsupported();
         return makeUnresolvedExpr(store);
     }
     const EnumDecl& enumDecl = this.sema.decls.getEnum(entry.decl);
@@ -250,7 +252,7 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
             continue;
         }
         if cast<unsigned long>(item.position) >= values.values.getSize() {
-            break;
+            break; // Not valued
         }
         const QualType itemType = makeSimpleQualType(store, TypeKind::INT);
         ConstNode constNode;
@@ -258,6 +260,8 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
         // 5h: the `used` mark of the item
         return makeTemporaryExpr(this.ctx.sir.addConst(constNode, itemType, this.ctx.getSpan(id)), itemType);
     }
+    // The registry has the item, so the declaration has it too: the item has no value only if the enum has not been prepared completely
+    this.ctx.markUnsupported();
     return makeUnresolvedExpr(store);
 }
 
