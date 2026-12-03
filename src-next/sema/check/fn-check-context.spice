@@ -82,6 +82,7 @@ public type FnCheckContext struct {
     public IExprChecker* exprs
     public ControlFlowAnalyzer flow
     public LifetimeTracker lifetime // The state of the locals: declared, initialized or moved
+    public Vector<ScopeCleanup> cleanups // What the ends of the scopes destruct and free, in the order in which the scopes were closed
     Vector<LocalInfo> locals
     Vector<ScopeKind> frameKinds // The open scopes, outermost first
     Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`

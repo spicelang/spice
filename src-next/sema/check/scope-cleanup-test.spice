@@ -1,0 +1,155 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/instances";
+import "@/sema/model/temps";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+
+// Tests of the cleanup that the checker decides at the end of the scopes: which locals and temporaries are destructed and freed, in which order, and at which
+// scope. The expectations are `doScopeCleanup` and `doExprScopeCleanup` of legacy. The function `test` is the last body that is checked.
+
+// A struct with a destructor, so a variable of it is destructed. `T` has none
+const string CLEANUP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype T struct {\n    int x\n}\n\nf<D> make() {\n    return D{1};\n}\n\nf<bool> check(const D& d) {\n    return true;\n}\n\n";
+
+// The cleanups of the last body, in the order in which the scopes were closed
+f<Vector<ScopeCleanup>> getCleanups(BuiltinRun& run) {
+    return run.bodies.get(Id<SirBodyTag>(run.getLastBody())).cleanups;
+}
+
+f<unsigned long> countDtors(const Vector<ScopeCleanup>& cleanups) {
+    unsigned long count = 0ul;
+    for unsigned long i = 0ul; i < cleanups.getSize(); i++ {
+        count += cleanups.get(i).dtors.getSize();
+    }
+    return count;
+}
+
+f<unsigned long> countFrees(const Vector<ScopeCleanup>& cleanups) {
+    unsigned long count = 0ul;
+    for unsigned long i = 0ul; i < cleanups.getSize(); i++ {
+        count += cleanups.get(i).frees.getSize();
+    }
+    return count;
+}
+
+// The body has to be checked without an error
+f<bool> checkCleanup(const string source, unsigned long scopes, unsigned long dtors, unsigned long frees) {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + source).getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    const bool ok = run.isClean() && run.isComplete(run.getLastBody()) && cleanups.getSize() == scopes && countDtors(cleanups) == dtors && countFrees(cleanups) == frees;
+    if !ok {
+        printf("Expected %lu scopes, %lu dtors and %lu frees in:\n%s\n", scopes, dtors, frees, source);
+    }
+    return ok;
+}
+
+// A variable of a struct with a destructor is destructed at the end of its scope, a variable without one and a reference are not
+#[test]
+f<bool> testStructLocalIsDestructed() {
+    assert checkCleanup("p test() {\n    D d = D{1};\n}\n", 1ul, 1ul, 0ul);
+    assert checkCleanup("p test() {\n    T t = T{1};\n}\n", 0ul, 0ul, 0ul);
+    assert checkCleanup("p test(D& other) {\n    D& r = other;\n}\n", 0ul, 0ul, 0ul);
+    return true;
+}
+
+// The locals are destructed in the reverse order of their declaration
+#[test]
+f<bool> testReverseDeclarationOrder() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    D a = D{1};\n    D b = D{2};\n    D c = D{3};\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).dtors.getSize() == 3ul;
+    const Vector<CleanupEntry>& dtors = cleanups.get(0ul).dtors;
+    assert !dtors.get(0ul).isTemp && dtors.get(0ul).local.index == 2u && dtors.get(1ul).local.index == 1u && dtors.get(2ul).local.index == 0u;
+    assert isFunctionInstanceId(dtors.get(0ul).dtor);
+    return true;
+}
+
+// A temporary that nobody took over is destructed at the end of the scope. One that a declaration took over is not destructed twice
+#[test]
+f<bool> testTemporaryIsDestructedUnlessTakenOver() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    const D& r = make();\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).dtors.getSize() == 1ul && cleanups.get(0ul).dtors.get(0ul).isTemp;
+    assert checkCleanup("p test() {\n    D d = make();\n}\n", 1ul, 1ul, 0ul);
+    return true;
+}
+
+// A heap pointer is freed, unless it was moved from: the pointer that it was assigned to is freed instead
+#[test]
+f<bool> testHeapPointerIsFreedUnlessMoved() {
+    assert checkCleanup("p test() {\n    heap int* a = __new<int>(1);\n}\n", 1ul, 0ul, 1ul);
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    heap int* a = __new<int>(1);\n    heap int* b = a;\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).frees.getSize() == 1ul && cleanups.get(0ul).frees.get(0ul).index == 1u;
+    return true;
+}
+
+// A parameter that owns its argument is destructed, a reference parameter and a parameter of a trivial struct are not. The implicit `result` never is
+#[test]
+f<bool> testParametersAndResult() {
+    assert checkCleanup("p test(D d) {}\n", 1ul, 1ul, 0ul);
+    assert checkCleanup("p test(const D& d) {}\n", 0ul, 0ul, 0ul);
+    assert checkCleanup("p test(T t) {}\n", 0ul, 0ul, 0ul);
+    assert checkCleanup("f<D> test() {\n    return make();\n}\n", 0ul, 0ul, 0ul);
+    return true;
+}
+
+// Every statement list has its own cleanup, at the block that it belongs to
+#[test]
+f<bool> testNestedScopesHaveTheirOwnCleanup() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    D outer = D{1};\n    if true {\n        D inner = D{2};\n    }\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    assert run.isClean() && cleanups.getSize() == 2ul && cleanups.get(0ul).scope != cleanups.get(1ul).scope;
+    // The inner scope is closed first, then the body of the function
+    assert cleanups.get(0ul).dtors.get(0ul).local.index == 1u && cleanups.get(1ul).dtors.get(0ul).local.index == 0u;
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).store;
+    assert sir.getKind(makeSirId(cleanups.get(0ul).node)) == SirKind::BLOCK && sir.getKind(makeSirId(cleanups.get(1ul).node)) == SirKind::BLOCK;
+    return true;
+}
+
+// The variable of a for loop head is cleaned up with the loop, after its body
+#[test]
+f<bool> testForLoopHead() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    for D d = D{1}; d.x < 3; d.x++ {\n        break;\n    }\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).dtors.getSize() == 1ul;
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).store;
+    assert sir.getKind(makeSirId(cleanups.get(0ul).node)) == SirKind::FOR;
+    return true;
+}
+
+// The temporaries of a condition are destructed at the end of the condition, not of the statement list
+#[test]
+f<bool> testConditionTemporary() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    if check(make()) {}\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = getCleanups(run);
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).dtors.getSize() == 1ul && cleanups.get(0ul).dtors.get(0ul).isTemp;
+    // The scope of the condition, not the one of the function body
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).store;
+    assert sir.getKind(makeSirId(cleanups.get(0ul).node)) == SirKind::CALL;
+    return true;
+}
+
+// The temporaries of the branches of a ternary are destructed after the result is known, unless the result is a reference to a branch: they leak then
+#[test]
+f<bool> testTernaryBranchTemporary() {
+    assert checkCleanup("p test() {\n    bool b = true ? check(make()) : false;\n}\n", 1ul, 1ul, 0ul);
+    assert checkCleanup("p test() {\n    bool c = true;\n    bool b = c ? false : check(make());\n}\n", 1ul, 1ul, 0ul);
+    assert checkCleanup("p test() {\n    bool c = true;\n    bool b = c ? check(make()) : check(make());\n}\n", 2ul, 2ul, 0ul);
+    assert checkCleanup("p test() {\n    bool c = true;\n    int a = 1;\n    int b = 2;\n    int& r = c ? (check(make()) ? a : b) : b;\n}\n", 0ul, 0ul, 0ul);
+    return true;
+}

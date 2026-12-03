@@ -36,7 +36,7 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * scope only, and every struct type of the `TypeStore` names its declaration.
  *
  * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the checks for a returned reference or address of a local, the capturing
- * lambda that is returned, the runtime module of an assert, the cleanups at the scope ends (`sema/lower`, with the data of 5c.3c) and the statements foreach and
+ * lambda that is returned, the runtime module of an assert, the instructions of the cleanups at the scope ends (`sema/lower`, with the plans of `sema/check/scope-cleanup`) and the statements foreach and
  * switch. A temporary that a declaration or a return takes over is dropped from the tracking of `LifetimeTracker`.
  */
 // legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
@@ -93,7 +93,7 @@ f<SirId> StmtChecker.makeBlock(const Vector<SirId>& items, NodeId node, bool isU
  * @param isUnsafe Whether the list is the body of an unsafe block
  * @return The block
  */
-// legacy: TC:2848-2868 (visitStmtLst), without the scope cleanup
+// legacy: TC:2848-2868 (visitStmtLst)
 public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
     const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
     Vector<SirId> items;
@@ -116,7 +116,10 @@ public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
             unreachable = true;
         }
     }
-    return this.makeBlock(items, list, isUnsafe);
+    const SirId block = this.makeBlock(items, list, isUnsafe);
+    // What the scope destructs and frees at its end, also if the rest of the statements was skipped as unreachable (legacy: TC:2865)
+    this.ctx.exprs.closeStmtScope(list, block);
+    return block;
 }
 
 /**
@@ -453,7 +456,7 @@ f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
  * A for loop. The variable lives in the head scope, the body has a scope of its own. The step is checked before the body, though it runs after it. A
  * condition that is unresolved or no bool stops the check of the step and the body
  */
-// legacy: TC:3143-3171 (visitForLoop), without the cleanup of the head. The head scope has no block: its variable is the local of the DECL in `init`
+// legacy: TC:3143-3171 (visitForLoop). The head scope has no block: its variable is the local of the DECL in `init`
 f<SirId> StmtChecker.checkForLoop(NodeId id) {
     const astn::ForLoopNode& node = this.ctx.ast.getForLoop(id);
     this.ctx.enterScope(ScopeKind::LOOP_HEAD);
@@ -469,8 +472,11 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
     this.ctx.enterScope(ScopeKind::FOR_BODY);
     loop.body = this.checkStmtLst(node.body);
     this.ctx.leaveScope();
+    const SirId forLoop = this.ctx.sir.addFor(loop, QualType(), this.ctx.getSpan(id));
+    // The variables of the head are cleaned up after the body (legacy: TC:3168)
+    this.ctx.exprs.closeStmtScope(id, forLoop);
     this.ctx.leaveScope();
-    return this.ctx.sir.addFor(loop, QualType(), this.ctx.getSpan(id));
+    return forLoop;
 }
 
 /**

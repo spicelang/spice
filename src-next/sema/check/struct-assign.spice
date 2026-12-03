@@ -140,6 +140,16 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
 
 /**
  * @param structType The struct to destruct
+ * @return The destructor without the check of its visibility, none if the struct has none
+ */
+// legacy: typechecker/type-checker.spice:8148 (implicitlyCallStructMethod of doExprScopeCleanup, which checks nothing)
+public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType) {
+    const Vector<RequestedArg> noArgs;
+    return this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs);
+}
+
+/**
+ * @param structType The struct to destruct
  * @param node The node of the error of the visibility
  * @return The destructor, none if the struct has none
  */

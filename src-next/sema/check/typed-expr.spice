@@ -117,6 +117,22 @@ public type IExprChecker interface {
     public f<TypedExpr> checkConditionExpr(NodeId expr);
 
     /**
+     * Decide the cleanup at the end of the statement list or the loop head that is the current scope: what its locals and temporaries destruct and free
+     *
+     * @param errorNode The node that an error at a variable without declaration is reported at
+     * @param node The SIR node of the construct that the scope belongs to
+     */
+    public p closeStmtScope(NodeId errorNode, SirId node);
+
+    /**
+     * Decide the cleanup at the end of an expression scope: the destructors of its temporaries
+     *
+     * @param scope The serial number of the scope, which is left already
+     * @param node The SIR node of the expression
+     */
+    public p closeExprScope(unsigned int scope, SirId node);
+
+    /**
      * @param dataType A data type node
      * @return The type, with the qualifiers of the node. An unresolved type if it could not be resolved (legacy: `getDataType`)
      */

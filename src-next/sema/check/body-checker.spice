@@ -154,7 +154,7 @@ f<bool> BodyChecker.isCheckedOwner(DeclId owner) {
 // All parameters of the declaration are bound in the body, also the optional ones that this arity omits: legacy visits the whole parameter list for each
 // manifestation. The types of the first `arity` come from the instance, the others from the function type of the declaration. An rvalue reference is an lvalue
 // reference in the body
-p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, const Vector<QualType>& paramTypes, unsigned long arity) {
+p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, const Vector<QualType>& paramTypes, unsigned long arity) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     Vector<QualType> declared;
     if this.sema.resolved.hasDeclType(decl) {
@@ -172,7 +172,9 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, const Vector<QualT
         if !isUnresolvedType(this.sema.types, paramType) {
             paramType = toLValueRef(this.sema.types, paramType);
         }
-        const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, noNodeId(), true);
+        // The declaration of a parameter is its node in the parameter list: the scope end sorts the locals by it
+        const NodeId declNode = isNodeId(paramLst) ? this.ast.getChild(this.ast.getParamLst(paramLst).params, cast<unsigned int>(i)) : noNodeId();
+        const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, true);
         ctx.lifetime.initialize(local);
     }
 }
@@ -218,10 +220,20 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     const Vector<QualType>& paramTypes, unsigned long arity) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     NodeId body = noNodeId();
+    NodeId paramLst = noNodeId();
     switch kind {
-        case AstNodeKind::FCT_DEF: { body = this.ast.getFctDef(def).body; }
-        case AstNodeKind::PROC_DEF: { body = this.ast.getProcDef(def).body; }
-        default: { body = this.ast.getMainFctDef(def).body; }
+        case AstNodeKind::FCT_DEF: {
+            body = this.ast.getFctDef(def).body;
+            paramLst = this.ast.getFctDef(def).paramLst;
+        }
+        case AstNodeKind::PROC_DEF: {
+            body = this.ast.getProcDef(def).body;
+            paramLst = this.ast.getProcDef(def).paramLst;
+        }
+        default: {
+            body = this.ast.getMainFctDef(def).body;
+            paramLst = this.ast.getMainFctDef(def).paramLst;
+        }
     }
     SirBody checked;
     SemaCallTargets targets = SemaCallTargets(this.sema);
@@ -244,7 +256,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if isFunction {
         const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
     }
-    this.declareParams(ctx, decl, paramTypes, arity);
+    this.declareParams(ctx, decl, paramLst, paramTypes, arity);
     if ctx.isCtorBody {
         StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
         structs.checkCtorPreamble(function.owner);
@@ -257,6 +269,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.errored;
     checked.resultInitialized = ctx.isResultInitialized();
     checked.temps = ctx.lifetime.getTemps();
+    checked.cleanups = ctx.cleanups;
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored;
     return this.bodies.add(checked);
 }
