@@ -2,6 +2,7 @@
 
 // Own imports
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -66,6 +67,28 @@ public type AssignmentMode enum {
 }
 
 /**
+ * What the struct rules of an assignment decided for a struct value (plan section 5.8): the copy or move constructor that the target is constructed or assigned
+ * with, or that the value is a temporary that the target takes over. A value that no struct rule looked at (no struct, or a `dyn` target that copies a
+ * struct lvalue, like legacy) has no decision, `isStruct` is false then.
+ */
+// legacy: OR:862-900 (performStructAssign: the `Pair<QualType, Function*>` that it returns)
+public type StructAssignment struct {
+    public bool isStruct // A struct rule decided
+    public FunctionInstanceId ctor // The copy or move constructor, `noFunctionInstanceId()` for a bit copy, a stolen temporary and the return value optimization
+    public bool isMove // The constructor is a move constructor
+    public bool stealsTemporary // The value is a temporary that the target takes over
+    public bool isReturnOptimized // The value is a local that a return passes on without a copy (the return value optimization)
+}
+
+public p StructAssignment.ctor() {
+    this.isStruct = false;
+    this.ctor = noFunctionInstanceId();
+    this.isMove = false;
+    this.stealsTemporary = false;
+    this.isReturnOptimized = false;
+}
+
+/**
  * What the statement checker asks the expression checker (5a.5). The statements only know the order in which they ask
  */
 public type IExprChecker interface {
@@ -92,7 +115,8 @@ public type IExprChecker interface {
      * @param node The node of the error: the declaration, or the returned expression
      * @param target The declared type, or the return type
      * @param value The value to assign
+     * @param outcome Receives what the struct rules decided
      * @return The type of the variable after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error that was reported
      */
-    public f<QualType> checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value);
+    public f<QualType> checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome);
 }

@@ -279,6 +279,7 @@ node RETURN stmt
   child value?: EXPR
   list cleanups: DROP|FREE|LIFETIME_END
   field mode: ReturnMode
+  field ctorFn: FunctionInstanceId
 
 node ASSERT stmt
   child cond: EXPR

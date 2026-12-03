@@ -169,14 +169,14 @@ f<bool> testFieldOfAGenericManifestationIsLeftToTheInstantiation() {
     return true;
 }
 
-// A struct field is copied into a variable of its type, whatever the qualifiers of the field are: `public` and the `const` of a const struct do not count. The copy
-// itself is the work of 5c.2c, so the body is left incomplete without a message
+// A struct field is copied into a variable of its type, whatever the qualifiers of the field are: `public` and the `const` of a const struct do not count. The
+// struct rules of the assignment decide the copy (5c.2c), so the body is complete
 // legacy: OR:698 (`matches(rhsType, false, true, true)`)
 #[test]
 f<bool> testStructFieldIsCopiedWhateverItsQualifiers() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type Inner struct {\n    int n\n}\n\ntype Outer struct {\n    public Inner inner\n}\n\nf<int> test(const Outer& o) {\n    Inner copy = o.inner;\n    return 0;\n}\n", options);
-    assert run.isClean() && !run.isComplete(0u);
+    assert run.isClean() && run.isComplete(0u);
     return true;
 }
 

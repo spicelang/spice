@@ -10,6 +10,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";
@@ -32,7 +33,7 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * list around it leaves it out. The SIR of a body with an error is not used.
  *
  * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the struct no-args constructor and the unknown struct type of a
- * declaration, the copy and move constructors and the temporaries that a declaration or a return takes over, the return value optimization and the
+ * declaration (5c.2d), the lifetimes of the temporaries that a declaration or a return takes over (5c.3) and the
  * checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
  * scope ends (`sema/lower`) and the statements foreach and switch.
  */
@@ -164,12 +165,13 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
     const bool hasInit = isNodeId(node.assignExpr);
     TypedExpr rhs;
     QualType localType;
+    StructAssignment outcome;
     if hasInit {
         rhs = this.ctx.exprs.checkExpr(node.assignExpr);
         localType = this.ctx.exprs.resolveDataType(node.dataType);
         if !this.isUnresolved(localType) && !isUnresolvedExpr(types, rhs) {
             const bool isDeclaredConst = localType.quals.isConst();
-            localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, id, localType, rhs);
+            localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, id, localType, rhs, outcome);
             if !this.isUnresolved(localType) {
                 // The variable is const if it was declared const. A copy of a value is not const, but a pointer or reference keeps its qualifiers
                 if isDeclaredConst {
@@ -199,6 +201,11 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
     if hasInit && !isUnresolvedExpr(types, rhs) {
         decl.init = rhs.node;
         decl.kind = InitKind::DIRECT;
+        // A struct is copied or moved with the constructor that the struct rules chose. A temporary is taken over and a trivial struct is copied bit by bit
+        if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
+            decl.kind = outcome.isMove ? InitKind::MOVE : InitKind::COPY;
+            decl.ctorFn = outcome.ctor;
+        }
     } else {
         decl.kind = InitKind::ZERO;
     }
@@ -241,11 +248,18 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     if isUnresolvedExpr(types, rhs) {
         return this.failedReturn(id);
     }
-    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs);
+    StructAssignment outcome;
+    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs, outcome);
     if this.isUnresolved(assigned) {
         return this.failedReturn(id);
     }
     ret.value = rhs.node;
+    // A struct that the return copies into the result is copied with the constructor of the struct rules. A temporary and a local that the return optimization
+    // passes on are the result themselves
+    if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
+        ret.mode = ReturnMode::COPY_TO_SRET;
+        ret.ctorFn = outcome.ctor;
+    }
     return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
 }
 

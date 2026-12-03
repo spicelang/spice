@@ -1,0 +1,186 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/check/struct-rules-test";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+
+// Tests of the struct instantiation `Struct{...}` (legacy TC:5644-5805). The expectations are the diagnostics of legacy and the cases
+// `typechecker/structs/error-struct-*` and `error-reference-field-without-initializer` of the corpus. The structs of the tests are declared before their use, like
+// the file of a case.
+
+const string TRIVIAL = "type T struct {\n    int x\n    bool y\n}\n\n";
+const string COPYABLE = "type C struct {\n    int x\n}\n\np C.ctor(const C& other) {}\n\n";
+const string MOVABLE = "type M struct {\n    int x\n}\n\np M.ctor(const M& other) {}\n\np M.ctor(M&& other) {}\n\n";
+
+// All fields get a value, in the order of the declaration. The value is a temporary of the struct type
+#[test]
+f<bool> testInstantiationWithAllFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{1, true};\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    assert countKind(run, 0u, SirKind::STRUCT_LIT) == 1ul && countKind(run, 0u, SirKind::FIELD_INIT) == 2ul;
+    assert countFieldCtors(run, 0u) == 0ul;
+    return true;
+}
+
+// A struct without values takes the defaults of its fields, the lowering knows them: no field gets a node
+#[test]
+f<bool> testInstantiationWithoutValues() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{};\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    assert countKind(run, 0u, SirKind::STRUCT_LIT) == 1ul && countKind(run, 0u, SirKind::FIELD_INIT) == 0ul;
+    return true;
+}
+
+// legacy case structs/error-struct-passed-too-many-less-values: pass either none or all of the fields. The count is checked before any value is visited
+#[test]
+f<bool> testNumberOfFieldsHasToMatch() {
+    BuiltinRunOptions options;
+    BuiltinRun less = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{1};\n}\n").getRaw(), options);
+    assert less.reported("You've passed too less/many field values. Pass either none or all of them");
+    BuiltinRun more = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{1, true, 3};\n}\n").getRaw(), options);
+    assert more.reported("You've passed too less/many field values. Pass either none or all of them");
+    // The values are not visited then, so an error inside of one is not reported
+    BuiltinRun unvisited = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{unknownName};\n}\n").getRaw(), options);
+    assert unvisited.reported("You've passed too less/many field values. Pass either none or all of them");
+    return true;
+}
+
+// legacy case structs/error-struct-fields-match-declaration: a hard error with the types of the field and of the value
+#[test]
+f<bool> testValueOfTheWrongType() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type F struct {\n    double* d\n}\n\np test() {\n    F value = F{1.0};\n}\n", options);
+    assert run.reported("Given type of the field value does not match declaration. Expected double* but got double");
+    assert run.locationOf(0ul).col == 17u;
+    return true;
+}
+
+// A value that is unresolved ends the check without a message of its own
+#[test]
+f<bool> testUnresolvedValueEndsTheCheck() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{unknownName, true};\n}\n").getRaw(), options);
+    assert run.reported("The variable 'unknownName' could not be found");
+    return true;
+}
+
+// legacy case structs/error-referenced-undefined-struct
+#[test]
+f<bool> testUndefinedStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    dyn m = Missing{1};\n}\n", options);
+    assert run.reported("Cannot find struct 'Missing'");
+    BuiltinRun notAStruct = BuiltinRun("type Color enum {\n    RED\n}\n\np test() {\n    dyn m = Color{1};\n}\n", options);
+    assert notAStruct.reported("Cannot find struct 'Color'");
+    return true;
+}
+
+// legacy case structs/error-reference-field-without-initializer
+#[test]
+f<bool> testReferenceFieldNeedsAValue() {
+    BuiltinRunOptions options;
+    const string reference = "type R struct {\n    int& r\n}\n\n";
+    BuiltinRun none = BuiltinRun((String(reference) + "p test() {\n    R r = R{};\n}\n").getRaw(), options);
+    assert none.reported("The struct takes at least one reference field. You need to instantiate it with all fields.");
+    BuiltinRun all = BuiltinRun((String(reference) + "p test(int x) {\n    R r = R{x};\n}\n").getRaw(), options);
+    assert all.isClean() && all.isComplete(0u);
+    // A legacy quirk, kept (D1): a reference that is passed to a reference field is no match, the rule of `=` sees two references
+    BuiltinRun twoRefs = BuiltinRun((String(reference) + "p test(int& x) {\n    R r = R{x};\n}\n").getRaw(), options);
+    assert twoRefs.reported("Given type of the field value does not match declaration. Expected int& but got int&");
+    return true;
+}
+
+// legacy case structs/error-inheriting-struct-instantiation: the constructor, that would set the vtable pointer, is not called
+#[test]
+f<bool> testInheritingStructCannotBeInstantiated() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type Visitable interface {\n    p print();\n}\n\ntype S struct : Visitable {\n    int f1\n}\n\np S.print() {}\n\np test() {\n    S s = S{1};\n}\n", options);
+    assert run.reported("Struct instantiations for inheriting structs are forbidden");
+    return true;
+}
+
+// A struct that is a field takes the temporary over. A value that belongs to someone else is copied with the copy constructor, also through a reference
+#[test]
+f<bool> testStructFieldsAreTakenOverOrCopied() {
+    BuiltinRunOptions options;
+    const string holder = "type H struct {\n    C c\n    int n\n}\n\n";
+    BuiltinRun nested = BuiltinRun((String(TRIVIAL) + "type O struct {\n    T t\n    int n\n}\n\np test() {\n    O o = O{T{1, true}, 5};\n}\n").getRaw(), options);
+    assert nested.isClean() && nested.isComplete(0u);
+    assert countKind(nested, 0u, SirKind::STRUCT_LIT) == 2ul && countFieldCtors(nested, 0u) == 0ul;
+    BuiltinRun temporary = BuiltinRun((String(COPYABLE) + holder + "p test() {\n    H h = H{C{1}, 5};\n}\n").getRaw(), options);
+    assert temporary.isClean() && temporary.isComplete(0u);
+    assert countFieldCtors(temporary, 0u) == 0ul;
+    BuiltinRun lvalue = BuiltinRun((String(COPYABLE) + holder + "p test(C c) {\n    H h = H{c, 5};\n}\n").getRaw(), options);
+    assert lvalue.isClean() && lvalue.isComplete(0u);
+    assert countFieldCtors(lvalue, 0u) == 1ul;
+    BuiltinRun reference = BuiltinRun((String(COPYABLE) + holder + "p test(const C& c) {\n    H h = H{c, 5};\n}\n").getRaw(), options);
+    assert reference.isClean() && reference.isComplete(0u);
+    assert countFieldCtors(reference, 0u) == 1ul;
+    return true;
+}
+
+// The value of a field that is an rvalue reference to a struct is moved, with the move constructor. The value of a call that returns a reference has no variable, so
+// it is not copied
+#[test]
+f<bool> testFieldOfAReference() {
+    BuiltinRunOptions options;
+    const string holder = "type H struct {\n    M m\n    int n\n}\n\n";
+    BuiltinRun moved = BuiltinRun((String(MOVABLE) + holder + "p test(M m) {\n    H h = H{move(m), 5};\n}\n").getRaw(), options);
+    assert moved.isClean() && moved.isComplete(0u);
+    assert countFieldCtors(moved, 0u) == 1ul;
+    BuiltinRun call = BuiltinRun((String(MOVABLE) + holder + "f<M&> get(M& m) {\n    return m;\n}\n\np test(M m) {\n    H h = H{get(m), 5};\n}\n").getRaw(), options);
+    assert call.isClean();
+    assert countFieldCtors(call, 1u) == 0ul;
+    return true;
+}
+
+// Only the conversions of legacy run for a value that is no struct: a function pointer is no match for a function pointer field (legacy quirk), and an rvalue reference is no match for a
+// reference field (the full rules of the assignment would take them)
+#[test]
+f<bool> testFieldValueOfAnotherKindIsAnError() {
+    BuiltinRunOptions options;
+    BuiltinRun function = BuiltinRun("type S struct {\n    p() fp\n}\n\np test(p() g) {\n    S s = S{g};\n}\n", options);
+    assert function.reported("Given type of the field value does not match declaration. Expected p() but got p()");
+    BuiltinRun moved = BuiltinRun("type R struct {\n    int& r\n}\n\np test(int x) {\n    R v = R{move(x)};\n}\n", options);
+    assert moved.reported("Given type of the field value does not match declaration. Expected int& but got int&&");
+    return true;
+}
+
+// A hard error of a field does not end the check: the next field is checked as well
+#[test]
+f<bool> testErrorOfAFieldDoesNotEndTheCheck() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type F struct {\n    double* d\n    int* i\n}\n\np test() {\n    F value = F{1.0, 2.0};\n}\n", options);
+    assert run.reported("Given type of the field value does not match declaration. Expected double* but got double",
+        "Given type of the field value does not match declaration. Expected int* but got double");
+    return true;
+}
+
+// A generic struct needs the instantiation of 5d, an alias too: the body is incomplete
+#[test]
+f<bool> testGenericStructsAndAliasesAreLeftTo5d() {
+    BuiltinRunOptions options;
+    BuiltinRun generic = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T v\n}\n\np test() {\n    dyn g = G<int>{1};\n}\n", options);
+    assert generic.isClean() && !generic.isComplete(0u);
+    BuiltinRun aliased = BuiltinRun((String(TRIVIAL) + "type A alias T;\n\np test() {\n    dyn a = A{1, true};\n}\n").getRaw(), options);
+    assert aliased.isClean() && !aliased.isComplete(0u);
+    return true;
+}
+
+// The instance of the struct counts as used
+#[test]
+f<bool> testInstantiationMarksTheStructAsUsed() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL) + "p test() {\n    T t = T{1, true};\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    StructInstanceId instance = Id<StructInstance>(0u);
+    assert run.sema.analysis.structState(instance).used;
+    return true;
+}

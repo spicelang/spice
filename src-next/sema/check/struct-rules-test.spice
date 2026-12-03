@@ -1,0 +1,242 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+
+// Tests of the struct rules of the assignment (`performStructAssign`, legacy OR:862-900) and of the decisions that the declarations, the assignments and the
+// returns take from them. The expectations are the order of legacy and the cases `typechecker/structs/*` of the corpus. The bodies of the methods are not checked
+// yet (5c.2d), so the constructors and destructors of the structs here are declared, not implemented.
+
+// A struct that needs no call to be copied or destructed
+const string TRIVIAL = "type T struct {\n    int x\n    bool y\n}\n\n";
+// A copy constructor, so every copy of it is a call
+const string COPYABLE = "type C struct {\n    int x\n}\n\np C.ctor(const C& other) {}\n\n";
+// A copy and a move constructor
+const string MOVABLE = "type M struct {\n    int x\n}\n\np M.ctor(const M& other) {}\n\np M.ctor(M&& other) {}\n\n";
+// A copy constructor and a destructor, so overwriting a value calls the destructor
+const string DESTRUCTIBLE = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\n";
+
+public f<unsigned long> countKind(BuiltinRun& run, unsigned int body, SirKind kind) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        if sir.getKind(makeSirId(i)) == kind {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of assignments of a kind, that call a destructor on the overwritten value or not
+f<unsigned long> countAssigns(BuiltinRun& run, unsigned int body, AssignKind kind, bool withDtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::ASSIGN && sir.getAssign(id).kind == kind && isFunctionInstanceId(sir.getAssign(id).dtorFn) == withDtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of assignments of a kind that call a constructor
+f<unsigned long> countAssignCtors(BuiltinRun& run, unsigned int body, AssignKind kind) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::ASSIGN && sir.getAssign(id).kind == kind && isFunctionInstanceId(sir.getAssign(id).fnInstance) {
+            count++;
+        }
+    }
+    return count;
+}
+
+f<unsigned long> countDecls(BuiltinRun& run, unsigned int body, InitKind kind, bool withCtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::DECL && sir.getDecl(id).kind == kind && isFunctionInstanceId(sir.getDecl(id).ctorFn) == withCtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of the values of the fields of an instantiation that a constructor copies or moves
+public f<unsigned long> countFieldCtors(BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::FIELD_INIT && isFunctionInstanceId(sir.getFieldInit(id).ctorFn) {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The number of returns that copy their value with a constructor
+f<unsigned long> countReturnCtors(BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::RETURN && isFunctionInstanceId(sir.getReturn(id).ctorFn) {
+            count++;
+        }
+    }
+    return count;
+}
+
+// A declaration copies a struct with its copy constructor. A struct that needs none is copied bit by bit, and a temporary is taken over
+#[test]
+f<bool> testDeclarationCopiesWithTheCopyCtor() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(COPYABLE) + "p test(C a) {\n    C b = a;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(0u);
+    assert countDecls(copy, 0u, InitKind::COPY, true) == 1ul;
+    BuiltinRun trivial = BuiltinRun((String(TRIVIAL) + "p test(T a) {\n    T b = a;\n}\n").getRaw(), options);
+    assert trivial.isClean() && trivial.isComplete(0u);
+    assert countDecls(trivial, 0u, InitKind::COPY, true) == 0ul && countDecls(trivial, 0u, InitKind::MOVE, true) == 0ul;
+    BuiltinRun temporary = BuiltinRun((String(COPYABLE) + "p test() {\n    C b = C{1};\n}\n").getRaw(), options);
+    assert temporary.isClean() && temporary.isComplete(0u);
+    assert countDecls(temporary, 0u, InitKind::COPY, true) == 0ul && countDecls(temporary, 0u, InitKind::DIRECT, false) == 1ul;
+    return true;
+}
+
+// The result of `move` is an rvalue reference: it is moved with the move constructor, or copied if the struct has none (legacy: the copy ctor accepts rvalues)
+#[test]
+f<bool> testMoveUsesTheMoveCtorOrFallsBackToTheCopyCtor() {
+    BuiltinRunOptions options;
+    BuiltinRun moved = BuiltinRun((String(MOVABLE) + "p test(M a) {\n    M b = move(a);\n}\n").getRaw(), options);
+    assert moved.isClean() && moved.isComplete(0u);
+    assert countDecls(moved, 0u, InitKind::MOVE, true) == 1ul && countDecls(moved, 0u, InitKind::COPY, true) == 0ul;
+    BuiltinRun copied = BuiltinRun((String(COPYABLE) + "p test(C a) {\n    C b = move(a);\n}\n").getRaw(), options);
+    assert copied.isClean() && copied.isComplete(0u);
+    assert countDecls(copied, 0u, InitKind::COPY, true) == 1ul;
+    BuiltinRun trivial = BuiltinRun((String(TRIVIAL) + "p test(T a) {\n    T b = move(a);\n}\n").getRaw(), options);
+    assert trivial.isClean() && trivial.isComplete(0u);
+    assert countDecls(trivial, 0u, InitKind::COPY, true) == 0ul && countDecls(trivial, 0u, InitKind::MOVE, true) == 0ul;
+    // An assignment moves the same way
+    BuiltinRun assign = BuiltinRun((String(MOVABLE) + "p test(M a, M b) {\n    b = move(a);\n}\n").getRaw(), options);
+    assert assign.isClean() && assign.isComplete(0u);
+    assert countAssignCtors(assign, 0u, AssignKind::MOVE_ASSIGN) == 1ul;
+    return true;
+}
+
+// An assignment of a struct: the copy constructor, the bit copy of a trivial struct, and the temporary that the target takes over
+#[test]
+f<bool> testAssignmentOfStructs() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(COPYABLE) + "p test(C a, C b) {\n    b = a;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(0u);
+    assert countAssigns(copy, 0u, AssignKind::COPY_ASSIGN, false) == 1ul && countAssignCtors(copy, 0u, AssignKind::COPY_ASSIGN) == 1ul;
+    BuiltinRun trivial = BuiltinRun((String(TRIVIAL) + "p test(T a, T b) {\n    b = a;\n}\n").getRaw(), options);
+    assert trivial.isClean() && trivial.isComplete(0u);
+    assert countAssigns(trivial, 0u, AssignKind::MEMCPY, false) == 1ul;
+    BuiltinRun temporary = BuiltinRun((String(TRIVIAL) + "p test(T b) {\n    b = T{1, true};\n}\n").getRaw(), options);
+    assert temporary.isClean() && temporary.isComplete(0u);
+    assert countAssigns(temporary, 0u, AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    return true;
+}
+
+// The destructor of the overwritten value is called if the struct has one and the assignment copies, moves or takes over. Not in an unsafe block, and not for the
+// first value of a variable
+#[test]
+f<bool> testAssignmentDestructsTheOverwrittenValue() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a, D b) {\n    b = a;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(0u);
+    assert countAssigns(copy, 0u, AssignKind::COPY_ASSIGN, true) == 1ul;
+    BuiltinRun steal = BuiltinRun((String(DESTRUCTIBLE) + "p test(D b) {\n    b = D{1};\n}\n").getRaw(), options);
+    assert steal.isClean() && steal.isComplete(0u);
+    assert countAssigns(steal, 0u, AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    BuiltinRun unsafeBlock = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a, D b) {\n    unsafe {\n        b = a;\n    }\n}\n").getRaw(), options);
+    assert unsafeBlock.isClean() && unsafeBlock.isComplete(0u);
+    assert countAssigns(unsafeBlock, 0u, AssignKind::COPY_ASSIGN, false) == 1ul;
+    // A declaration ends with the variable holding a value (legacy marks it INITIALIZED, whatever the initializer), so the assignment destructs the old one
+    BuiltinRun first = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a) {\n    D b;\n    b = a;\n}\n").getRaw(), options);
+    assert first.isClean() && first.isComplete(0u);
+    assert countAssigns(first, 0u, AssignKind::COPY_ASSIGN, true) == 1ul;
+    return true;
+}
+
+// A field, an element and a dereference need the state of their lifetime (5c.3) to tell whether they hold a value: the body is incomplete if the destructor
+// could be called. A trivially destructible one is complete
+#[test]
+f<bool> testAssignmentToAPlaceThatIsNoVariable() {
+    BuiltinRunOptions options;
+    const string holder = "type H struct {\n    D d\n    T t\n}\n\n";
+    BuiltinRun field = BuiltinRun((String(TRIVIAL) + DESTRUCTIBLE + holder + "p test(H h, D a) {\n    h.d = a;\n}\n").getRaw(), options);
+    assert field.isClean() && !field.isComplete(0u);
+    BuiltinRun trivial = BuiltinRun((String(TRIVIAL) + DESTRUCTIBLE + holder + "p test(H h, T a) {\n    h.t = a;\n}\n").getRaw(), options);
+    assert trivial.isClean() && trivial.isComplete(0u);
+    assert countAssigns(trivial, 0u, AssignKind::MEMCPY, false) == 1ul;
+    return true;
+}
+
+// Assigning through a reference that is bound to a struct runs the struct rules on the referenced value
+#[test]
+f<bool> testAssignThroughAReference() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(COPYABLE) + "p test(C& r, C a) {\n    r = a;\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    assert countAssignCtors(run, 0u, AssignKind::COPY_ASSIGN) == 1ul;
+    return true;
+}
+
+// An overloaded `operator=` is looked up by the operator checks of 5b: until then the assignment is left out. A declaration never looks for it
+#[test]
+f<bool> testOverloadedAssignOperatorIsLeftTo5b() {
+    BuiltinRunOptions options;
+    const string overload = "type O struct {\n    int x\n}\n\np operator=(O& lhs, const O& rhs) {}\n\n";
+    BuiltinRun assign = BuiltinRun((String(overload) + "p test(O a, O b) {\n    b = a;\n}\n").getRaw(), options);
+    assert assign.isClean() && assign.hasName("op.assign") && !assign.isComplete(1u);
+    BuiltinRun decl = BuiltinRun((String(overload) + "p test(O a) {\n    O b = a;\n}\n").getRaw(), options);
+    assert decl.isClean() && decl.isComplete(1u);
+    return true;
+}
+
+// A return that passes on a local is not copied (return value optimization). A value that belongs to someone else is copied with the copy constructor
+#[test]
+f<bool> testReturnOfStructs() {
+    BuiltinRunOptions options;
+    BuiltinRun local = BuiltinRun((String(COPYABLE) + "f<C> test(C a) {\n    return a;\n}\n").getRaw(), options);
+    assert local.isClean() && local.isComplete(0u);
+    assert countKind(local, 0u, SirKind::RETURN) == 1ul && countReturnCtors(local, 0u) == 0ul;
+    BuiltinRun reference = BuiltinRun((String(COPYABLE) + "f<C> test(const C& r) {\n    return r;\n}\n").getRaw(), options);
+    assert reference.isClean() && reference.isComplete(0u);
+    assert countReturnCtors(reference, 0u) == 1ul;
+    BuiltinRun temporary = BuiltinRun((String(COPYABLE) + "f<C> test() {\n    return C{1};\n}\n").getRaw(), options);
+    assert temporary.isClean() && temporary.isComplete(0u);
+    assert countReturnCtors(temporary, 0u) == 0ul;
+    return true;
+}
+
+// legacy case structs/error-struct-types-not-matching: another struct is no match, the rule of `=` reports it
+#[test]
+f<bool> testAssignmentOfAnotherStructIsAnError() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type A struct {\n    int x\n}\n\ntype B struct {\n    int x\n}\n\np test(A a, B b) {\n    a = b;\n}\n", options);
+    assert run.reported("Cannot apply '=' operator on types A and B");
+    return true;
+}
+
+// legacy case structs/error-const-struct-reassign
+#[test]
+f<bool> testConstStructCannotBeReassigned() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL) + "p test(T a) {\n    const T b = a;\n    b = a;\n}\n").getRaw(), options);
+    assert run.reported("Trying to assign value to an immutable variable of type T");
+    return true;
+}

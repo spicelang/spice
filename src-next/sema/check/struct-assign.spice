@@ -1,0 +1,273 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/members/member-lookup";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/signatures";
+import "@/sema/model/triviality";
+import "@/sema/overload/overload-types";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The struct rules of the assignment (plan section 5.8): what a struct value is copied, moved or taken over with when it initializes a variable, a field or a
+ * return value, or overwrites a variable. The decision is a copy or move constructor of the struct (a lookup like the call of a method), the take over of a
+ * temporary, or a bit copy. The constructors are called implicitly, so one that belongs to another module has to be public (a hard error, the check goes on).
+ *
+ * The struct rules are the same for a declaration, an assignment, a return and the fields of a struct instantiation, so the assignment rules and the
+ * `InitChecker` ask this one. It holds pointers to the state of the compilation and must not be moved after it is built.
+ *
+ * Not decided here, with the work package that decides it: an overloaded `operator=` (5b, the body is incomplete), and a generic struct (5d, its
+ * manifestation has no instance). The tracking of the temporaries that are taken over (`deleteAnonymous` of legacy) comes with the lifetimes (5c.3).
+ */
+// legacy: typechecker/op-rule-manager.spice:862-900 (performStructAssign), typechecker/type-checker.spice:324-332, 7957-8006 (implicitlyCallStruct*)
+public type StructAssign struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    TypePrinter* printer
+    const Interner* interner
+    ModuleId module
+    ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
+    IRelationsEnv* env
+    public MemberQueries queries
+    Symbol assignOperator // The name of the functions that overload `=`
+    unsigned long scannedDecls // The number of declarations that the last scan for such a function looked at
+    bool hasAssignOperator // Whether the scan found one
+}
+
+public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph, IRelationsEnv* env) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.printer = printer;
+    this.interner = interner;
+    this.module = module;
+    this.graph = graph;
+    this.env = env;
+    this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
+    this.assignOperator = interner.intern("op.assign");
+    this.scannedDecls = 0ul;
+    this.hasAssignOperator = false;
+}
+
+/**
+ * @param structType A struct type
+ * @param out Receives the instance of the struct
+ * @return Whether the struct has an instance. A manifestation of a generic struct has none before the instantiation (5d)
+ */
+public f<bool> StructAssign.findInstance(const QualType& structType, StructInstanceId& out) {
+    return this.sema.instances.findStruct(structType.id, out);
+}
+
+/**
+ * A procedure that the compiler calls implicitly has to be public if it belongs to a module that the current one imports. The error is a hard one, and the
+ * check goes on with the procedure
+ *
+ * @param callee The procedure, or none
+ * @param node The node of the error
+ */
+// legacy: typechecker/type-checker.spice:324-332 (ensureImplicitCallVisibility)
+public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
+    if !isFunctionInstanceId(callee) {
+        return;
+    }
+    const FunctionInstance& function = this.sema.instances.functions.get(callee);
+    const DeclHeader header = this.sema.decls.get(function.decl);
+    if header.isPublic || header.module == this.module || this.graph == nil<ModuleGraph*> || !this.graph.imports(this.module, header.module) {
+        return;
+    }
+    const String signature = getFunctionInstanceSignature(*this.printer, this.sema.types, *this.interner, header.name, function);
+    this.ctx.hardError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Procedure '") + signature + "' is called implicitly here, but has insufficient visibility");
+}
+
+// The method of a struct that matches the arguments, strictly, and counts as used. A struct type that is not a value of the struct itself (no instance) has none
+// legacy: typechecker/type-checker.spice:7957-7969 (implicitlyCallStructMethod)
+f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Symbol name, const Vector<RequestedArg>& args) {
+    StructInstanceId id;
+    if !this.findInstance(structType, id) {
+        return noFunctionInstanceId();
+    }
+    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, this.env, this.queries, this.sema.instances.structs.get(id), name,
+        toNonConst(structType), args, true, true);
+}
+
+/**
+ * @param structType The struct to copy
+ * @param node The node of the error of the visibility
+ * @return The copy constructor, none if the struct has no constructor that takes a `const T&` (a bit copy then)
+ */
+// legacy: typechecker/type-checker.spice:7996-8006 (implicitlyCallStructCopyCtor)
+public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& structType, NodeId node) {
+    const QualType unwrapped = removeReferenceWrapper(this.sema.types, structType);
+    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped));
+    this.ensureVisible(ctor, node);
+    return ctor;
+}
+
+/**
+ * @param structType The struct to move, a plain struct or the rvalue reference to it
+ * @param node The node of the error of the visibility
+ * @return The move constructor. A struct without one takes the copy constructor, which accepts an rvalue too. None if the struct has no constructor for it
+ */
+// legacy: typechecker/type-checker.spice:7978-7988 (implicitlyCallStructMoveCtor)
+public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& structType, NodeId node) {
+    TypeStore& store = this.sema.types;
+    const QualType unwrapped = removeReferenceWrapper(store, structType);
+    DerivationError error;
+    Vector<RequestedArg> args;
+    args.pushBack(RequestedArg(toRef(store, unwrapped, true, error), true));
+    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, args);
+    this.ensureVisible(ctor, node);
+    return ctor;
+}
+
+/**
+ * @param structType The struct to destruct
+ * @param node The node of the error of the visibility
+ * @return The destructor, none if the struct has none
+ */
+// legacy: typechecker/type-checker.spice:3915-3916 (implicitlyCallStructMethod for the destructor, ensureImplicitCallVisibility)
+public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structType, NodeId node) {
+    const Vector<RequestedArg> noArgs;
+    const FunctionInstanceId dtor = this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs);
+    this.ensureVisible(dtor, node);
+    return dtor;
+}
+
+/**
+ * @param ctor A constructor that was looked up, or none
+ * @return Whether it is a move constructor. The lookup of a move gives the copy constructor if the struct has no move constructor
+ */
+public f<bool> StructAssign.isMoveCtor(FunctionInstanceId ctor) {
+    return isFunctionInstanceId(ctor) && this.queries.getCtorKind(this.sema.instances.functions.get(ctor)) == CtorKind::MOVE;
+}
+
+/**
+ * Whether the value of a return statement can be passed on without a copy: a local variable of the body itself that the statement returns as it is. A field,
+ * a global and a value that is reached through a variable belong to someone else and are copied
+ */
+// legacy: typechecker/type-checker.spice:3603-3626 (isReturnValueOptimizable)
+public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
+    TypeStore& store = this.sema.types;
+    if value.isTemporary || isRef(store, value.valueType) || value.local == noLocalId() {
+        return false;
+    }
+    return matchesQual(store, this.ctx.getLocal(value.local).valueType, value.valueType, false, true, true);
+}
+
+/**
+ * Whether a function that overloads the operator `=` is declared anywhere in the compilation. Legacy looks in all source files (OR:1350-1441), so the names that
+ * the module imports directly are not enough. The scan is cached until a declaration is added
+ */
+f<bool> StructAssign.isAssignOperatorDeclared() {
+    const DeclTable& decls = this.sema.decls;
+    const unsigned long size = decls.size();
+    for unsigned long i = this.scannedDecls; i < size && !this.hasAssignOperator; i++ {
+        const DeclHeader header = decls.get(makeDeclId(cast<unsigned int>(i)));
+        if (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) && header.name == this.assignOperator {
+            this.hasAssignOperator = true;
+        }
+    }
+    this.scannedDecls = size;
+    return this.hasAssignOperator;
+}
+
+/**
+ * Decide how a struct value is copied, moved or taken over, in the order of legacy: an overloaded `operator=`, the take over of a temporary, the return value
+ * optimization, the move constructor of an rvalue reference, the copy constructor
+ *
+ * @param node The node of the error of the visibility
+ * @param structType The type of the value without the reference
+ * @param value The value
+ * @param isDecl Whether it initializes a variable or a field
+ * @param isReturn Whether it is the value of a return statement
+ * @param outcome Receives the decision
+ * @return The type, or the unresolved type if the decision is left to a later work package (the body is marked incomplete then)
+ */
+// legacy: typechecker/op-rule-manager.spice:862-900 (performStructAssign)
+public f<QualType> StructAssign.perform(NodeId node, const QualType& structType, const TypedExpr& value, bool isDecl, bool isReturn, StructAssignment& outcome) {
+    TypeStore& store = this.sema.types;
+    StructInstanceId id;
+    if !this.findInstance(structType, id) {
+        this.ctx.markUnsupported(); // 5d: a manifestation of a generic struct has no instance yet
+        return makeSimpleQualType(store, TypeKind::UNRESOLVED);
+    }
+    // 5b: the lookup of an overloaded `operator=` (`isOperatorOverloadingFctAvailable`) belongs to the operator checks. A compilation that has a function that
+    // overloads it is left to them, whether the target holds a value or not, because the checker does not track that for every kind of place yet
+    if !isDecl && !isReturn && this.isAssignOperatorDeclared() {
+        this.ctx.markUnsupported();
+        return makeSimpleQualType(store, TypeKind::UNRESOLVED);
+    }
+    outcome.isStruct = true;
+    // A temporary is taken over by the target. 5c.3: the temporary stops being tracked (`deleteAnonymous` of legacy)
+    if !isRef(store, value.valueType) && value.isTemporary {
+        outcome.stealsTemporary = true;
+        return structType;
+    }
+    if isReturn && this.isReturnValueOptimizable(value) {
+        outcome.isReturnOptimized = true;
+        return structType;
+    }
+    if isRValueRef(store, value.valueType) {
+        outcome.ctor = this.implicitMoveCtor(value.valueType, node);
+    } else {
+        outcome.ctor = this.implicitCopyCtor(structType, node);
+    }
+    outcome.isMove = this.isMoveCtor(outcome.ctor);
+    return structType;
+}
+
+/**
+ * The destructor that an assignment calls on the value it overwrites. Only a variable that holds a value is overwritten, outside of an unsafe block (code
+ * there manages the lifetimes itself), and only if the struct has a destructor and the assignment copies or moves into it, or takes a temporary over. The
+ * places that are no variable (a field, an element, a dereference) need the state of their lifetime, that comes with 5c.3: they leave the body incomplete if
+ * the assignment could call a destructor
+ *
+ * @param node The node of the error of the visibility
+ * @param lhs The target of the assignment
+ * @param outcome What the struct rules decided
+ * @return The destructor, none if the assignment calls none
+ */
+// legacy: typechecker/type-checker.spice:3895-3918 (visitAssignExpr: lhsDtorFct), 3532-3544 (isDestructibleTempStealTarget), 3557-3592 (isAlwaysConstructedLvalue)
+public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const TypedExpr& lhs, const StructAssignment& outcome) {
+    TypeStore& store = this.sema.types;
+    const QualType lhsStruct = toNonConst(removeReferenceWrapper(store, lhs.valueType));
+    if !outcome.isStruct || !is(store, lhsStruct, TypeKind::STRUCT) || this.ctx.doesAllowUnsafeOperations() || isTriviallyDestructible(this.queries, lhsStruct) {
+        return noFunctionInstanceId();
+    }
+    const bool takesTemporary = outcome.stealsTemporary;
+    if !isFunctionInstanceId(outcome.ctor) && !takesTemporary {
+        return noFunctionInstanceId();
+    }
+    if lhs.local == noLocalId() {
+        this.ctx.markUnsupported(); // 5c.3: the state of a field, an element and a dereference
+        return noFunctionInstanceId();
+    }
+    const LocalInfo& target = this.ctx.getLocal(lhs.local);
+    bool overwrites = target.lifecycle.getCurrentState() == LifecycleState::INITIALIZED;
+    // A temporary that is taken over also needs the target to be constructed in every case: `result` is only constructed by assigning it
+    if !isFunctionInstanceId(outcome.ctor) && target.isResult {
+        overwrites = false;
+    }
+    if !overwrites {
+        return noFunctionInstanceId();
+    }
+    return this.implicitDtor(lhsStruct, node);
+}
