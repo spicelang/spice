@@ -122,7 +122,7 @@ public f<TypedExpr> BuiltinChecker.check(const BuiltinCall& call) {
         case BuiltinKind::VOLATILE_LOAD: { return checkVolatileLoad(this.env, call); }
         case BuiltinKind::VOLATILE_STORE: { return checkVolatileStore(this.env, call); }
         case BuiltinKind::OFFSETOF: { return checkOffsetOf(this.env, call); }
-        // 5c.2c to 5e: the builtins that need struct values, interfaces or generics
+        // `__new` and `__placement_new` are checked by `CallChecker` and never get here. 5e, 5g: the builtins that need interfaces or the error trace
         default: { return this.env.unsupported(); }
     }
 }

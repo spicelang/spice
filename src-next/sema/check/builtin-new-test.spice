@@ -116,6 +116,16 @@ f<bool> testNewOfATrivialStruct() {
     return true;
 }
 
+// Legacy takes the first argument of a struct that is trivially constructible, whatever the other arguments are, and ignores no argument that a constructor takes
+#[test]
+f<bool> testNewOfATrivialStructWithAnyArgument() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TRIVIAL_STRUCT) + "p test() {\n    heap T* t = __new<T>(5);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countNewCalls(run, run.getLastBody(), false, false) == 1ul && countNewArgs(run, run.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;
+    return true;
+}
+
 // A parameter that owns its struct gets a copy of the argument, made by the copy constructor, also of a temporary. A reference parameter takes the argument
 // as it is. Legacy looks the copy constructors up for all parameters
 #[test]
@@ -142,6 +152,9 @@ f<bool> testPlacementNew() {
     BuiltinRun run = BuiltinRun((String(CTOR_STRUCT) + body).getRaw(), options);
     assert run.isClean() && run.isComplete(run.getLastBody());
     assert countNewCalls(run, run.getLastBody(), true, true) == 2ul && countNewCalls(run, run.getLastBody(), false, true) == 1ul;
+    // The pointer of the placement is no heap pointer, unlike the result of `__new`
+    BuiltinRun noHeap = BuiltinRun("p test(int* target) {\n    __placement_new<int>(target, 3);\n}\n", options);
+    assert noHeap.isClean() && !isNewResultHeap(noHeap, noHeap.getLastBody());
     BuiltinRun primitive = BuiltinRun("p test(int* target) {\n    __placement_new<int>(target);\n    __placement_new<int>(target, 3);\n}\n", options);
     assert primitive.isClean() && primitive.isComplete(primitive.getLastBody());
     assert countNewCalls(primitive, primitive.getLastBody(), true, false) == 2ul && countNewArgs(primitive, primitive.getLastBody(), ArgPassing::BY_VALUE, false) == 1ul;

@@ -93,7 +93,10 @@ public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const 
         env.ctx.hardError(code, call.node, String(getDerivationErrorMessage(error)));
         return false;
     }
-    pointerType.quals.set(QUAL_HEAP, isHeap);
+    // Only `__new` makes the pointer a heap pointer, the placement keeps the qualifiers of the template type
+    if isHeap {
+        pointerType.quals.set(QUAL_HEAP, true);
+    }
     return true;
 }
 
