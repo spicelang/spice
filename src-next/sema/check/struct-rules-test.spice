@@ -6,7 +6,6 @@ import "std/data/vector";
 // Own imports
 import "@/sema/check/builtin-checker-test";
 import "@/sema/model/instances";
-import "@/sema/model/body-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
@@ -165,9 +164,10 @@ f<bool> testAssignmentDestructsTheOverwrittenValue() {
     BuiltinRun unsafeBlock = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a, D b) {\n    unsafe {\n        b = a;\n    }\n}\n").getRaw(), options);
     assert unsafeBlock.isClean() && unsafeBlock.isComplete(0u);
     assert countAssigns(unsafeBlock, 0u, AssignKind::COPY_ASSIGN, false) == 1ul;
-    // A declaration without initializer holds no value yet: the first assignment destructs nothing
+    // A declaration ends with the variable holding a value (legacy marks it INITIALIZED, whatever the initializer), so the assignment destructs the old one
     BuiltinRun first = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a) {\n    D b;\n    b = a;\n}\n").getRaw(), options);
-    assert first.isClean();
+    assert first.isClean() && first.isComplete(0u);
+    assert countAssigns(first, 0u, AssignKind::COPY_ASSIGN, true) == 1ul;
     return true;
 }
 

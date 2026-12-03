@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:11:
+Referenced undefined struct: Cannot find struct 'E'
+
+7  E e = E{1};
+         ^^^^

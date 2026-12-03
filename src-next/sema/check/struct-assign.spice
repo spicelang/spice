@@ -13,14 +13,13 @@ import "@/sema/collect/sema-context";
 import "@/sema/members/member-lookup";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/signatures";
 import "@/sema/model/triviality";
-import "@/sema/names/name-registry";
-import "@/sema/names/name-tables";
 import "@/sema/overload/overload-types";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
@@ -50,6 +49,8 @@ public type StructAssign struct {
     IRelationsEnv* env
     public MemberQueries queries
     Symbol assignOperator // The name of the functions that overload `=`
+    unsigned long scannedDecls // The number of declarations that the last scan for such a function looked at
+    bool hasAssignOperator // Whether the scan found one
 }
 
 public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph, IRelationsEnv* env) {
@@ -62,6 +63,8 @@ public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* 
     this.env = env;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
     this.assignOperator = interner.intern("op.assign");
+    this.scannedDecls = 0ul;
+    this.hasAssignOperator = false;
 }
 
 /**
@@ -170,6 +173,23 @@ public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
 }
 
 /**
+ * Whether a function that overloads the operator `=` is declared anywhere in the compilation. Legacy looks in all source files (OR:1350-1441), so the names that
+ * the module imports directly are not enough. The scan is cached until a declaration is added
+ */
+f<bool> StructAssign.isAssignOperatorDeclared() {
+    const DeclTable& decls = this.sema.decls;
+    const unsigned long size = decls.size();
+    for unsigned long i = this.scannedDecls; i < size && !this.hasAssignOperator; i++ {
+        const DeclHeader header = decls.get(makeDeclId(cast<unsigned int>(i)));
+        if (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) && header.name == this.assignOperator {
+            this.hasAssignOperator = true;
+        }
+    }
+    this.scannedDecls = size;
+    return this.hasAssignOperator;
+}
+
+/**
  * Decide how a struct value is copied, moved or taken over, in the order of legacy: an overloaded `operator=`, the take over of a temporary, the return value
  * optimization, the move constructor of an rvalue reference, the copy constructor
  *
@@ -189,10 +209,9 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         this.ctx.markUnsupported(); // 5d: a manifestation of a generic struct has no instance yet
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
-    // 5b: the lookup of an overloaded `operator=` (`isOperatorOverloadingFctAvailable`) belongs to the operator checks. A module that sees a function that overloads
-    // it is left to them, whether the target holds a value or not, because the checker does not track that for every kind of place yet
-    NameEntry overload;
-    if !isDecl && !isReturn && this.sema.names.peek(this.module, this.assignOperator, overload) {
+    // 5b: the lookup of an overloaded `operator=` (`isOperatorOverloadingFctAvailable`) belongs to the operator checks. A compilation that has a function that
+    // overloads it is left to them, whether the target holds a value or not, because the checker does not track that for every kind of place yet
+    if !isDecl && !isReturn && this.isAssignOperatorDeclared() {
         this.ctx.markUnsupported();
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }

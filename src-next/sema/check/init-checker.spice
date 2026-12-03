@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -11,28 +10,22 @@ import "@/modules/graph/module-graph";
 import "@/sema/check/assign-rules";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
-import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
-import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/name-registry";
-import "@/sema/names/name-tables";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-value";
-import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
-import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
-import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-expr" as astn;
 
 /**
@@ -206,8 +199,13 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance,
         StructAssignment outcome;
         // 5c.3: the temporary that the field takes over stops being tracked (`deleteAnonymous` of legacy)
         const QualType fieldType = instance.fieldTypes.get(cast<unsigned long>(i));
+        // The flag is sticky: tell whether this rule left the decision to a later work package, not an earlier construct
+        const bool unsupportedBefore = this.ctx.unsupported;
+        this.ctx.unsupported = false;
         const QualType assigned = this.assign.getFieldAssignResultType(valueNode, fieldType, value, value.isConstant, outcome);
-        if isUnresolvedType(*this.ctx.types, assigned) && this.ctx.unsupported {
+        const bool leftToLater = this.ctx.unsupported;
+        this.ctx.unsupported = unsupportedBefore || leftToLater;
+        if isUnresolvedType(*this.ctx.types, assigned) && leftToLater {
             continue; // The rule is left to a later work package: the body is incomplete
         }
         FieldInitNode fieldInit;

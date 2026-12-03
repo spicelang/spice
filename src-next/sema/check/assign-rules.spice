@@ -10,7 +10,6 @@ import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/ops/ops-enums";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
@@ -192,7 +191,20 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     if isConstRef(store, lhsType) && imm {
         return rhsType;
     }
-    return this.getAssignResultType(node, lhsType, false, noLocalId(), rhs, true, false, "Given type of the field value does not match declaration", outcome);
+    // The conversions that need no operator rule, then the rule of `=`. Legacy does not run the full assignment rules here (OR:794-802)
+    ConversionError conversionError = ConversionError::NONE;
+    const CommonConversion conversion = getCommonConversion(store, this.env, lhsType, rhsType, rhs.isTemporary, true, false, conversionError);
+    if conversionError != ConversionError::NONE {
+        const SemanticErrorType code = conversionError == ConversionError::TEMP_TO_NON_CONST_REF ? SemanticErrorType::TEMP_TO_NON_CONST_REF :
+            SemanticErrorType::RETURN_OF_TEMPORARY_VALUE;
+        this.ctx.hardError(code, node, String(getConversionErrorMessage(conversionError)));
+        return this.ops.getUnresolved();
+    }
+    if conversion != CommonConversion::NONE {
+        return lhsType;
+    }
+    OpRuleId rule;
+    return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, "Given type of the field value does not match declaration", false, rule);
 }
 
 // A struct that a reference refers to initializes a field: the rvalue reference is moved, any other one is copied, except for the value of a call (no variable)

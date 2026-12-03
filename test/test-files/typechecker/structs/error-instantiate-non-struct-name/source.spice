@@ -1,0 +1,8 @@
+type E enum {
+    A,
+    B
+}
+
+f<int> main() {
+    E e = E{1};
+}
