@@ -137,7 +137,7 @@ f<bool> testFieldOfAReference() {
     assert countFieldCtors(moved, moved.getLastBody()) == 1ul;
     BuiltinRun call = BuiltinRun((String(MOVABLE) + holder + "f<M&> get(M& m) {\n    return m;\n}\n\np test(M m) {\n    H h = H{get(m), 5};\n}\n").getRaw(), options);
     assert call.isClean();
-    assert countFieldCtors(call, 1u) == 0ul;
+    assert countFieldCtors(call, call.getLastBody()) == 0ul;
     return true;
 }
 
