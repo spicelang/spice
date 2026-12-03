@@ -1,0 +1,45 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/consteval/const-value";
+
+// Tests of the names with a scope (`Enum::ITEM`). The expectations are the diagnostics of legacy (TC:4797-4902). The harness has one module, so the names of an
+// import (`alias::GLOBAL`, the visibility of a global through its alias, the text of the ambiguity of two imports) are covered by the corpus cases
+// `typechecker/imports/*` of the ratchet and by the tests of `getAmbiguousNameMessage` in `names-test`.
+
+const string COLOR = "type Color enum {\n    RED,\n    GREEN = 5,\n    BLUE\n}\n\n";
+
+// An item is an `int` constant of its value. The items without a value take the first free ones, counted from 0
+#[test]
+f<bool> testEnumItemIsAnIntConstant() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(COLOR) + "f<int> test() {\n    int a = Color::RED;\n    int b = Color::GREEN;\n    int c = Color::BLUE;\n    return a + b + c;\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> items = run.constants(0u, ConstKind::INT);
+    assert items.getSize() == 3ul && items.get(0ul) == 0l && items.get(1ul) == 5l && items.get(2ul) == 1l;
+    return true;
+}
+
+// An item that the enum does not have is not found. The text names the qualified name
+#[test]
+f<bool> testUnknownEnumItemIsNotFound() {
+    BuiltinRunOptions options;
+    BuiltinRun item = BuiltinRun((String(COLOR) + "f<int> test() {\n    return Color::PURPLE;\n}\n").getRaw(), options);
+    assert item.reported("The variable 'Color::PURPLE' could not be found");
+    BuiltinRun scope = BuiltinRun((String(COLOR) + "f<int> test() {\n    return Shade::RED;\n}\n").getRaw(), options);
+    assert scope.reported("The variable 'Shade::RED' could not be found");
+    return true;
+}
+
+// The name of the enum alone is a type, not a value (legacy case variables/error-type-name-as-value)
+#[test]
+f<bool> testEnumNameIsNoValue() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(COLOR) + "f<int> test() {\n    dyn value = Color;\n    return 0;\n}\n").getRaw(), options);
+    assert run.reported("'Color' is a type and cannot be used as a value");
+    return true;
+}

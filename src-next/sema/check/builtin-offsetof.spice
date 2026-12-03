@@ -1,0 +1,188 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/builtin-env";
+import "@/sema/check/typed-expr";
+import "@/sema/consteval/const-value";
+import "@/sema/members/field-lookup";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr" as astn;
+
+// `__offsetof(s, s.a.b)`: the offset of a field of a struct in bytes, a `long` constant. Legacy checks it and folds it in the type checker, the code generation only
+// emits the constant, so the result is a `Const` node like the one of `sizeof`.
+
+/**
+ * One member access of the chain `s.a.b`: the name of the field, and the struct that the field is looked up in
+ */
+type OffsetOfStep struct {
+    Symbol field
+    QualType structType // Without the references and pointers on the way
+}
+
+/**
+ * Find the member access that the second argument is made of: the node itself, or the one behind a chain of nodes with a single child
+ *
+ * @param leaf Receives the node of the access that selects the field
+ * @return Whether there is one and it is a member access
+ */
+// legacy: TC:6262-6275
+f<bool> findLeafAccess(const AstStore& ast, NodeId argument, NodeId& leaf) {
+    NodeId node = argument;
+    while ast.getKind(node) != AstNodeKind::POSTFIX_UNARY_EXPR {
+        Vector<NodeId> children;
+        collectChildren(ast, node, children);
+        if children.getSize() != 1ul {
+            return false;
+        }
+        node = children.get(0ul);
+    }
+    leaf = node;
+    return ast.getPostfixUnaryExpr(node).op == PostfixUnaryOp::OP_MEMBER_ACCESS;
+}
+
+/**
+ * Collect the accesses from the leaf towards the base, `s.a.b` is `.b` then `.a`
+ *
+ * @param chain Receives the nodes of the accesses, the leaf first
+ * @return Whether all of them are plain member accesses
+ */
+// legacy: TC:6278-6291
+f<bool> collectChain(const AstStore& ast, NodeId leaf, Vector<NodeId>& chain) {
+    chain.pushBack(leaf);
+    while true {
+        const NodeId operand = ast.getPostfixUnaryExpr(chain.get(chain.getSize() - 1ul)).operand;
+        if ast.getKind(operand) != AstNodeKind::POSTFIX_UNARY_EXPR {
+            return true;
+        }
+        if ast.getPostfixUnaryExpr(operand).op != PostfixUnaryOp::OP_MEMBER_ACCESS {
+            return false;
+        }
+        chain.pushBack(operand);
+    }
+    return true;
+}
+
+// The type of an operand as the member access sees it: no reference, no pointer
+f<QualType> unwrapOperand(TypeStore& store, const QualType& qualType) {
+    return autoDereference(store, removeReferenceWrapper(store, qualType));
+}
+
+/**
+ * The structs that the accesses of the chain are applied to. The second argument is checked already, so its SIR is a nest of `FieldAccess` nodes, one for each
+ * access, and the type of the operand of an access is the type of the `base` of its node
+ *
+ * @param secondArg The checked second argument
+ * @param chain The accesses, the leaf first
+ * @param steps Receives the field and the struct of each access, in the order of the chain
+ * @return Whether the SIR has the shape of the chain: a union field has no `FieldAccess`
+ */
+// legacy: TC:6303-6309 (getOperandType and the assertion that it is a struct)
+f<bool> readSteps(BuiltinEnv& env, const AstStore& ast, const TypedExpr& secondArg, const Vector<NodeId>& chain, Vector<OffsetOfStep>& steps) {
+    TypeStore& store = *env.ctx.types;
+    SirId current = secondArg.node;
+    for unsigned long i = 0ul; i < chain.getSize(); i++ {
+        if env.ctx.sir.getKind(current) != SirKind::FIELD_ACCESS {
+            return false;
+        }
+        const SirId base = env.ctx.sir.getFieldAccess(current).base;
+        OffsetOfStep step;
+        step.field = ast.getPostfixUnaryExpr(chain.get(i)).identifier;
+        step.structType = unwrapOperand(store, getSirHeader(*env.ctx.sir, base).valueType);
+        if !is(store, step.structType, TypeKind::STRUCT) {
+            return false;
+        }
+        steps.pushBack(step);
+        current = base;
+    }
+    return true;
+}
+
+/**
+ * The offset of a field of a struct, a `long` constant. The offsets of the accesses on the way are added up: `s._fieldE.b` is the offset of `b` in its struct
+ * plus the offset of `_fieldE` in `s`. The diagnostics come first, because they need no layout. As long as the code generation does not provide the layout
+ * of the target (phase 6), the result of a call that passes them is left to a later package
+ */
+// legacy: TC:6248-6329 (visitBuiltinOffsetOfCall), 6332-6335 (getOperandType)
+public f<TypedExpr> checkOffsetOf(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const AstStore& ast = *env.ctx.ast;
+    assert call.args.getSize() == 2ul;
+    const NodeId firstNode = call.argNodes.get(0ul);
+    const NodeId secondNode = call.argNodes.get(1ul);
+
+    // The first argument is a value of a struct, or a pointer or reference to one
+    const QualType structType = unwrapOperand(store, call.args.get(0ul).valueType);
+    if !is(store, structType, TypeKind::STRUCT) {
+        return env.softError(SemanticErrorType::EXPECTED_STRUCT_TYPE, firstNode, String("The offsetof builtin expects a struct as its first argument"));
+    }
+
+    // The second argument is a chain of plain member accesses
+    NodeId leaf;
+    if !findLeafAccess(ast, secondNode, leaf) {
+        return env.softError(SemanticErrorType::INVALID_MEMBER_ACCESS, secondNode,
+            String("The offsetof builtin expects a struct member access as its second argument"));
+    }
+    Vector<NodeId> chain;
+    if !collectChain(ast, leaf, chain) {
+        return env.softError(SemanticErrorType::INVALID_MEMBER_ACCESS, secondNode, String("The offsetof builtin only supports plain member accesses"));
+    }
+    Vector<OffsetOfStep> steps;
+    if !readSteps(env, ast, call.args.get(1ul), chain, steps) {
+        return env.unsupported(); // A union on the way: legacy fails an assertion
+    }
+
+    // The base of the chain has to be the struct of the first argument. Only the types are compared, not the variables
+    if !matchesQual(store, steps.get(steps.getSize() - 1ul).structType, structType, false, true, false) {
+        return env.softError(SemanticErrorType::INVALID_MEMBER_ACCESS, secondNode, String("The member access must be rooted in the struct passed as first argument"));
+    }
+
+    Vector<FieldRef> fields;
+    for unsigned long i = 0ul; i < steps.getSize(); i++ {
+        const OffsetOfStep step = steps.get(i);
+        FieldRef field;
+        const FieldLookupResult found = env.fields.lookupStructField(step.structType, step.field, field);
+        if found == FieldLookupResult::NO_INSTANCE { // A manifestation of a generic struct that the instantiation (5d) has not made
+            return env.unsupported();
+        }
+        if found == FieldLookupResult::MISSING {
+            return env.softError(SemanticErrorType::REFERENCED_UNDEFINED_FIELD, secondNode,
+                String("Field '") + String(env.interner.get(step.field)) + "' not found in struct " + String(env.interner.get(env.fields.getDeclName(step.structType))));
+        }
+        fields.pushBack(field);
+    }
+
+    // The layout of the target comes with the code generation (phase 6)
+    if env.options.layout == nil<ITargetLayout*> {
+        return env.unsupported();
+    }
+    IAggregateShapes* shapes = &env.shapes;
+    unsigned long offset = 0ul;
+    for unsigned long i = 0ul; i < steps.getSize(); i++ {
+        unsigned long fieldOffset = 0ul;
+        if !getFieldOffset(env.options.layout, shapes, store, steps.get(i).structType.id, fields.get(i).path, fieldOffset) {
+            return env.unsupported();
+        }
+        offset += fieldOffset;
+    }
+    return env.constResult(call, makeSimpleQualType(store, TypeKind::LONG), makeConstLong(cast<long>(offset)));
+}

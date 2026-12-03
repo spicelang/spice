@@ -1,0 +1,96 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/consteval/const-value";
+
+// Tests of `__offsetof`. The expectations are the diagnostics of legacy (TC:6248-6329) and the cases `typechecker/builtins/error-offsetof*` and
+// `irgenerator/builtins/success-offsetof` of the corpus. The layout of the tests is the x86-64 one of `X86Layout`.
+
+const string STRUCTS = "type Inner struct {\n    int a\n    long b\n}\n\ntype S struct {\n    int a\n    long b\n    Inner c\n    short d\n}\n\ntype O struct {\n    Inner[2] inners\n}\n\n";
+
+// The offsets of the fields, of a field of a nested struct (the offsets on the way are added up) and through a pointer and a reference
+#[test]
+f<bool> testOffsetOfFieldsOfAStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(STRUCTS) + "p test(S s, S* ptr, S& ref) {\n    long a = __offsetof(s, s.a);\n    long b = __offsetof(s, s.b);\n    long c = __offsetof(s, s.c);\n    long d = __offsetof(s, s.d);\n    long e = __offsetof(s, s.c.b);\n    long viaPtr = __offsetof(ptr, ptr.d);\n    long viaRef = __offsetof(ref, ref.b);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> offsets = run.constants(0u, ConstKind::LONG);
+    assert offsets.getSize() == 7ul;
+    assert offsets.get(0ul) == 0l && offsets.get(1ul) == 8l && offsets.get(2ul) == 16l && offsets.get(3ul) == 32l;
+    assert offsets.get(4ul) == 24l && offsets.get(5ul) == 32l && offsets.get(6ul) == 8l;
+    return true;
+}
+
+// Legacy compares the types of the first argument and the base of the chain, not the variables
+#[test]
+f<bool> testOffsetOfAcceptsAnotherVariableOfTheSameStruct() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(STRUCTS) + "p test(S s, S other) {\n    long a = __offsetof(s, other.b);\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    const Vector<long> offsets = run.constants(0u, ConstKind::LONG);
+    assert offsets.getSize() == 1ul && offsets.get(0ul) == 8l;
+    return true;
+}
+
+// legacy case builtins/error-offsetof: the first argument has to be a struct
+#[test]
+f<bool> testOffsetOfExpectsAStructAsFirstArgument() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(STRUCTS) + "p test(S s) {\n    __offsetof(123, s.a);\n}\n").getRaw(), options);
+    assert run.reported("The offsetof builtin expects a struct as its first argument");
+    assert run.locationOf(0ul).col == 16u;
+    return true;
+}
+
+// legacy case builtins/error-offsetof: the second argument has to be a member access
+#[test]
+f<bool> testOffsetOfExpectsAMemberAccessAsSecondArgument() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(STRUCTS) + "p test(S s) {\n    __offsetof(s, s);\n}\n").getRaw(), options);
+    assert run.reported("The offsetof builtin expects a struct member access as its second argument");
+    assert run.locationOf(0ul).col == 19u;
+    // A subscript at the end is no member access either
+    BuiltinRun subscript = BuiltinRun((String(STRUCTS) + "p test(S s, int[2] numbers) {\n    __offsetof(s, numbers[0]);\n}\n").getRaw(), options);
+    assert subscript.reported("The offsetof builtin expects a struct member access as its second argument");
+    return true;
+}
+
+// legacy case builtins/error-offsetof-member-chain: a subscript on the way, and a base that is another struct
+#[test]
+f<bool> testOffsetOfAcceptsPlainMemberAccessesOnly() {
+    BuiltinRunOptions options;
+    BuiltinRun chain = BuiltinRun((String(STRUCTS) + "p test(O o) {\n    __offsetof(o, o.inners[0].a);\n}\n").getRaw(), options);
+    assert chain.reported("The offsetof builtin only supports plain member accesses");
+    BuiltinRun rooted = BuiltinRun((String(STRUCTS) + "p test(S s, Inner other) {\n    __offsetof(s, other.b);\n}\n").getRaw(), options);
+    assert rooted.reported("The member access must be rooted in the struct passed as first argument");
+    return true;
+}
+
+// The count is checked before the arguments are looked at
+#[test]
+f<bool> testOffsetOfChecksTheCounts() {
+    BuiltinRunOptions options;
+    BuiltinRun none = BuiltinRun("p test() {\n    __offsetof();\n}\n", options);
+    assert none.reported("This builtin expects 2 argument(s), but got 0");
+    BuiltinRun one = BuiltinRun((String(STRUCTS) + "p test(S s) {\n    __offsetof(s);\n}\n").getRaw(), options);
+    assert one.reported("This builtin expects 2 argument(s), but got 1");
+    BuiltinRun noStruct = BuiltinRun("p test() {\n    __offsetof(1, 2);\n}\n", options);
+    assert noStruct.reported("The offsetof builtin expects a struct as its first argument");
+    return true;
+}
+
+// Without the layout of the target (phase 6) the call is left to the code generation, after its diagnostics
+#[test]
+f<bool> testOffsetOfWithoutLayoutIsLeftToLater() {
+    BuiltinRunOptions noLayout;
+    noLayout.withLayout = false;
+    BuiltinRun later = BuiltinRun((String(STRUCTS) + "p test(S s) {\n    long a = __offsetof(s, s.b);\n}\n").getRaw(), noLayout);
+    assert later.isClean() && !later.isComplete(0u);
+    BuiltinRun error = BuiltinRun((String(STRUCTS) + "p test(S s, Inner other) {\n    __offsetof(s, other.b);\n}\n").getRaw(), noLayout);
+    assert error.reported("The member access must be rooted in the struct passed as first argument");
+    return true;
+}

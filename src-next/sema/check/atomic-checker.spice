@@ -16,6 +16,7 @@ import "@/sema/consteval/const-value";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 import "@/sema/sir/sir-ids";
@@ -34,11 +35,14 @@ import "@/syntax/ast/nodes-expr" as astn;
 import "@/syntax/literal/literal";
 
 /**
- * The checks of the atomic expressions that need no call, struct or lambda: the literals, the name of a local or global variable, the typed `nil` and the
- * parenthesized expression. The literals were validated by the parser, so they are decoded here without checks.
+ * The checks of the atomic expressions that need no call, struct or lambda: the literals, the name of a local or global variable, the name of an enum item, the
+ * typed `nil` and the parenthesized expression. The literals were validated by the parser, so they are decoded here without checks.
  *
- * Not in 5a.5: a function as a value (5f), a name with a scope or member path (5c), the capture of a variable by a lambda (5f), the missing `this.` prefix of a
- * field (5c) and the expression-based calls, array and struct initializers and lambdas (5b to 5f).
+ * A name with a scope (`Enum::ITEM`, `alias::GLOBAL`) is no special case, like in legacy: it skips the lookup of the locals and is found in the name registry
+ * under its qualified text.
+ *
+ * Not in 5c.2b: a function as a value (5f), the capture of a variable by a lambda (5f), the missing `this.` prefix of a field (5c.2d, with the bodies of the
+ * methods) and the expression-based calls, array and struct initializers and lambdas (5b to 5f).
  */
 // legacy: typechecker/type-checker.spice:4781-4984 (visitAtomicExpr, visitValue, visitConstant)
 public type AtomicChecker struct {
@@ -201,12 +205,9 @@ f<String> AtomicChecker.text(Symbol symbol) {
 public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::AtomicExprNode& node = this.ctx.ast.getAtomicExpr(id);
-    if node.nameFragments.size() != 1u { // 5c: a name with a scope or member path
-        this.ctx.markUnsupported();
-        return makeUnresolvedExpr(store);
-    }
+    // A name with a scope skips the locals: legacy looks up the scopes for a single fragment only (TC:4805)
     LocalId local;
-    if this.ctx.lookupLocal(node.fqIdentifier, local) {
+    if node.nameFragments.size() == 1u && this.ctx.lookupLocal(node.fqIdentifier, local) {
         const QualType localType = this.ctx.getLocal(local).valueType;
         if isUnresolvedType(store, localType) {
             return makeUnresolvedExpr(store);
@@ -226,10 +227,46 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         expr.local = local;
         return expr;
     }
-    return this.checkGlobal(id, node.fqIdentifier);
+    return this.checkGlobal(id, node.fqIdentifier, node.nameFragments.get(node.nameFragments.size() - 1u));
 }
 
-f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name) {
+/**
+ * The value of an enum item: a `Const` of type `int`. The type of the entry of an item is `int` in legacy, not the enum, and the checker sets no compile-time
+ * value on it, so the operators and the compile-time `if` do not fold it. The code generation takes the value from the node
+ *
+ * @param itemName The last fragment of the name
+ */
+// legacy: TC:2091-2101 (the type and the value of an item, visitEnumDefPrepare), IRG:4365-4373 (the constant)
+f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symbol itemName) {
+    TypeStore& store = *this.ctx.types;
+    if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum was not prepared: the reason was reported
+        return makeUnresolvedExpr(store);
+    }
+    const EnumDecl& enumDecl = this.sema.decls.getEnum(entry.decl);
+    const EnumItemValues& values = this.sema.resolved.getEnumValues(entry.decl);
+    for unsigned long i = 0ul; i < enumDecl.items.getSize(); i++ {
+        const EnumItemDecl& item = enumDecl.items.get(i);
+        if item.name != itemName {
+            continue;
+        }
+        if cast<unsigned long>(item.position) >= values.values.getSize() {
+            break;
+        }
+        const QualType itemType = makeSimpleQualType(store, TypeKind::INT);
+        ConstNode constNode;
+        constNode.value = this.ctx.consts.add(makeConstInt(cast<int>(values.values.get(cast<unsigned long>(item.position)))));
+        // 5h: the `used` mark of the item
+        return makeTemporaryExpr(this.ctx.sir.addConst(constNode, itemType, this.ctx.getSpan(id)), itemType);
+    }
+    return makeUnresolvedExpr(store);
+}
+
+/**
+ * @param name The full name, as the registry knows it: `alias::GLOBAL`, `Enum::ITEM` or `GLOBAL`
+ * @param entryName The last fragment: the name of the declaration, which some of the messages print
+ */
+// legacy: TC:4810-4902 (the registry branch of visitAtomicExpr)
+f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     NameEntry entry;
     if !this.sema.names.lookup(this.module, name, entry) {
@@ -240,11 +277,14 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name) {
             return makeUnresolvedExpr(store);
         }
         if this.sema.names.isAmbiguous(this.module, name) {
-            this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, String("Ambiguous symbol '") + this.text(name) + "'");
+            this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, name));
         } else {
             this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id, String("The variable '") + this.text(name) + "' could not be found");
         }
         return makeUnresolvedExpr(store);
+    }
+    if entry.kind == DeclKind::ENUM_ITEM {
+        return this.checkEnumItem(id, entry, entryName);
     }
     if entry.kind != DeclKind::GLOBAL_VAR {
         const bool isType = entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ENUM ||
@@ -257,7 +297,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name) {
         return makeUnresolvedExpr(store);
     }
     if !this.sema.resolved.hasDeclType(entry.decl) {
-        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(name) + "' was used before declared.");
+        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
     }
     const QualType globalType = this.sema.resolved.getDeclType(entry.decl);
@@ -271,7 +311,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name) {
         return makeUnresolvedExpr(store);
     }
     if entry.owner != this.module && !globalType.quals.isPublic() {
-        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(name) + "' due to its private visibility");
+        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(entryName) + "' due to its private visibility");
         return makeUnresolvedExpr(store);
     }
     GlobalRefNode ref;

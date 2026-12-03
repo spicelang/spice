@@ -659,6 +659,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
         this.warnIfShadowing(item.itemName, itemId);
         EnumItemDecl itemDecl;
         itemDecl.name = item.itemName;
+        itemDecl.position = i;
         this.sema.decls.getEnum(id).items.pushBack(itemDecl);
         const Symbol qualified = this.interner.intern(this.text(node.enumName) + SCOPE_ACCESS_TOKEN + this.text(item.itemName));
         this.sema.names.addOwnName(this.input.module, qualified, id, DeclKind::ENUM_ITEM);

@@ -12,7 +12,9 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
+import "@/sema/members/field-lookup";
 import "@/sema/model/member-queries";
+import "@/sema/model/model-env";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -80,12 +82,18 @@ public type BuiltinEnv struct {
     public TypePrinter* printer
     public const SourceManager* sources
     public const BuiltinOptions* options
+    public const Interner* interner
     public MemberQueries members // The methods of the structs, for the builtins that ask about the triviality of a type
+    public FieldLookup fields // The fields of the structs, for `__offsetof`
+    public ModelEnv shapes // The elements of the structs, for the offsets of their fields. The interface of it is taken where it is used: the environment is copied
 }
 
 public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinter* printer, const SourceManager* sources, const BuiltinOptions* options,
-    const MemberQueries& members) {
+    const Interner* interner, const MemberQueries& members, const FieldLookup& fields, const ModelEnv& shapes) {
+    this.interner = interner;
     this.members = members;
+    this.fields = fields;
+    this.shapes = shapes;
     this.ctx = ctx;
     this.resolver = resolver;
     this.printer = printer;
