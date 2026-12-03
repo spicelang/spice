@@ -385,6 +385,18 @@ p writeCtorCall(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
+p writeNewCall(StringStream& out, const SirStore& store, SirId id) {
+    const NewCallNode& node = store.getNewCall(id);
+    out << "NewCall(";
+    out << "placement=";
+    writeSirIndex(out, node.placement.index);
+    out << ", args=";
+    writeSirChildren(out, store, node.args);
+    out << ", ctorFn=";
+    writeSirIndex(out, node.ctorFn.index);
+    out << ")";
+}
+
 p writeOpOverloadCall(StringStream& out, const SirStore& store, SirId id) {
     const OpOverloadCallNode& node = store.getOpOverloadCall(id);
     out << "OpOverloadCall(";
@@ -723,6 +735,7 @@ public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
         case SirKind::VIRTUAL_CALL: { writeVirtualCall(out, store, id); }
         case SirKind::FN_PTR_CALL: { writeFnPtrCall(out, store, id); }
         case SirKind::CTOR_CALL: { writeCtorCall(out, store, id); }
+        case SirKind::NEW_CALL: { writeNewCall(out, store, id); }
         case SirKind::OP_OVERLOAD_CALL: { writeOpOverloadCall(out, store, id); }
         case SirKind::BUILTIN: { writeBuiltin(out, store, id); }
         case SirKind::INLINE_ASM: { writeInlineAsm(out, store, id); }

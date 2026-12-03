@@ -167,6 +167,12 @@ p collectCtorCallChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     pushChildRange(store, out, node.args);
 }
 
+p collectNewCallChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const NewCallNode& node = store.getNewCall(id);
+    pushChild(out, node.placement);
+    pushChildRange(store, out, node.args);
+}
+
 p collectOpOverloadCallChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const OpOverloadCallNode& node = store.getOpOverloadCall(id);
     pushChildRange(store, out, node.operands);
@@ -342,6 +348,7 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::VIRTUAL_CALL: { return &store.getVirtualCall(id).header; }
         case SirKind::FN_PTR_CALL: { return &store.getFnPtrCall(id).header; }
         case SirKind::CTOR_CALL: { return &store.getCtorCall(id).header; }
+        case SirKind::NEW_CALL: { return &store.getNewCall(id).header; }
         case SirKind::OP_OVERLOAD_CALL: { return &store.getOpOverloadCall(id).header; }
         case SirKind::BUILTIN: { return &store.getBuiltin(id).header; }
         case SirKind::INLINE_ASM: { return &store.getInlineAsm(id).header; }
@@ -412,6 +419,7 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::VIRTUAL_CALL: { collectVirtualCallChildren(store, id, out); }
         case SirKind::FN_PTR_CALL: { collectFnPtrCallChildren(store, id, out); }
         case SirKind::CTOR_CALL: { collectCtorCallChildren(store, id, out); }
+        case SirKind::NEW_CALL: { collectNewCallChildren(store, id, out); }
         case SirKind::OP_OVERLOAD_CALL: { collectOpOverloadCallChildren(store, id, out); }
         case SirKind::BUILTIN: { collectBuiltinChildren(store, id, out); }
         case SirKind::INLINE_ASM: { collectInlineAsmChildren(store, id, out); }

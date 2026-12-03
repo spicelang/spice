@@ -166,6 +166,14 @@ node CTOR_CALL call
   list args: ARG
   field ctorFn: FunctionInstanceId
 
+# `__new<T>(args)` and `__placement_new<T>(ptr, args)`. The value type is `T*` (a heap pointer for `__new`), so `T` is its contained type.
+# `__new` allocates `sizeof(T)` bytes, `__placement_new` constructs in the memory that `placement` points to. Both construct the value by the constructor
+# `ctorFn`. Without one (`ctorFn` is none: a type that needs no constructor), the single argument is stored, or the default value of `T` if there is none
+node NEW_CALL call
+  child placement?: EXPR
+  list args: ARG
+  field ctorFn: FunctionInstanceId
+
 node OP_OVERLOAD_CALL call
   list operands: EXPR
   field fnInstance: FunctionInstanceId

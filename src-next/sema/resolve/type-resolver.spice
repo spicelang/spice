@@ -176,8 +176,8 @@ public p TypeResolver.abortWithError(SemanticErrorType code, const Span& span, c
     this.sink.report(this.file, diagnostic);
 }
 
-// The error of a derivation that legacy raises in `Type.toPtr`, `toRef` and `toArr`
-p TypeResolver.reportDerivationError(DerivationError error, const Span& span) {
+// The error of a derivation that legacy raises in `Type.toPtr`, `toRef` and `toArr`: it ends the compilation at once
+public p TypeResolver.reportDerivationError(DerivationError error, const Span& span) {
     SemanticErrorType code = SemanticErrorType::DYN_POINTERS_NOT_ALLOWED;
     switch error {
         case DerivationError::REF_POINTERS_ARE_NOT_ALLOWED: { code = SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED; }

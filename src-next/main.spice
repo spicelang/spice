@@ -66,6 +66,7 @@ import "@/sema/check/asm-checker";
 import "@/sema/check/asm-checker-test";
 import "@/sema/check/body-checker";
 import "@/sema/check/builtin-checker-test";
+import "@/sema/check/builtin-new-test";
 import "@/sema/check/builtin-offsetof-test";
 import "@/sema/check/call-checker-test";
 import "@/sema/check/control-flow";

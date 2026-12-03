@@ -101,6 +101,23 @@ public p CtorCallNode.ctor() {
 }
 
 /**
+ * Node NEW_CALL
+ */
+public type NewCallNode struct {
+    public SirHeader header
+    public SirId placement // EXPR (optional)
+    public SirRange args // ARG
+    public FunctionInstanceId ctorFn
+}
+
+public p NewCallNode.ctor() {
+    this.header = SirHeader(SirKind::NEW_CALL);
+    this.placement = noSirId();
+    this.args = SirRange();
+    this.ctorFn = noFunctionInstanceId();
+}
+
+/**
  * Node OP_OVERLOAD_CALL
  */
 public type OpOverloadCallNode struct {

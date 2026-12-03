@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -10,6 +11,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/builtin-checker";
 import "@/sema/check/builtin-env";
+import "@/sema/check/builtin-new";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-util";
 import "@/sema/check/expr-util";
@@ -165,10 +167,12 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     Vector<NodeId> argNodes;
     // The builtins. The name is the full one, so `foo::printf` is no builtin, and neither is a method on an expression. `__offsetof` reads the types of its
     // arguments and `move` only turns the type of its argument into an rvalue reference, so their arguments may be structs. The other builtins that take a struct
-    // value are left to the packages that `BuiltinChecker` names
+    // value are left to the packages that `BuiltinChecker` names. `__new` and `__placement_new` construct a struct from them
     BuiltinKind builtin;
     const bool isBuiltin = !hasReceiver && this.builtins.find(node.fqFunctionName, builtin);
-    if !this.checkArgs(node, args, argNodes, !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE) {
+    const bool allowStructs = !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE || builtin == BuiltinKind::NEW ||
+        builtin == BuiltinKind::PLACEMENT_NEW;
+    if !this.checkArgs(node, args, argNodes, allowStructs) {
         return this.unresolved();
     }
     Vector<QualType> templateTypes;
@@ -182,6 +186,9 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
         builtinCall.argNodes = argNodes;
         builtinCall.templateTypes = templateTypes;
         builtinCall.templateTypeNodes = templateTypeNodes;
+        if builtin == BuiltinKind::NEW || builtin == BuiltinKind::PLACEMENT_NEW {
+            return this.checkNewCall(builtinCall);
+        }
         return this.builtinChecker.check(builtinCall);
     }
     if hasReceiver {
@@ -658,6 +665,154 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     // A struct that needs a destructor is a temporary with an anonymous entry. 5c.3 tracks the destructor call
     ctorExpr.hasAnonymousEntry = !isTriviallyDestructible(this.structs.queries, structType);
     return ctorExpr;
+}
+
+/**
+ * `__new<T>(args)` allocates a `T` on the heap and constructs it, `__placement_new<T>(ptr, args)` constructs it in the memory that `ptr` points to (a `byte*` or a
+ * `T*`). A struct is constructed by a constructor that the arguments select, or bit by bit if it needs none. Any other type takes no argument or one value of the
+ * type. The result is `T*`, a heap pointer for `__new`. Each error is a soft one at the call, except that of the pointer of the placement, which is at the pointer
+ *
+ * @param call The call, with its arguments and template type evaluated
+ * @return The `NewCall`. An unresolved expression if an error was reported, or the struct has no instance (5d)
+ */
+// legacy: TC:6808-6874 (visitBuiltinNewCall, visitBuiltinPlacementNewCall)
+f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
+    if !this.builtinChecker.checkCounts(call) {
+        return this.unresolved();
+    }
+    BuiltinEnv& env = this.builtinChecker.env;
+    const bool isPlacement = call.kind == BuiltinKind::PLACEMENT_NEW;
+    const QualType templateType = call.templateTypes.get(0ul);
+    if isPlacement && !checkPlacementPointer(env, call, templateType) {
+        return this.unresolved();
+    }
+    // The arguments that go to the constructor follow the pointer of the placement
+    const unsigned long first = isPlacement ? 1ul : 0ul;
+    FunctionInstanceId ctor = noFunctionInstanceId();
+    Vector<SirId> argIds;
+    if is(*this.ctx.types, templateType, TypeKind::STRUCT) {
+        if !this.checkNewCtor(call, templateType, first, ctor, argIds) {
+            return this.unresolved();
+        }
+    } else {
+        if call.args.getSize() > first + 1ul {
+            const String message = isPlacement ? String("Expected 1 or 2 arguments for __placement_new, got ") : String("Expected no or 1 argument for __new on primitive type, got ");
+            this.ctx.softError(SemanticErrorType::BUILTIN_ARG_TYPE_MISMATCH, call.node, message + toString(call.args.getSize()));
+            return this.unresolved();
+        }
+        if call.args.getSize() == first + 1ul && !checkNewValue(env, call, call.args.get(first), templateType) {
+            return this.unresolved();
+        }
+        addNewValueArg(env, call, first, argIds);
+    }
+    QualType resultType;
+    if !getNewResultType(env, call, templateType, !isPlacement, resultType) {
+        return this.unresolved();
+    }
+    return buildNewResult(env, call, resultType, isPlacement ? call.args.get(0ul).node : noSirId(), ctor, argIds);
+}
+
+/**
+ * The constructor of a struct that `__new` or `__placement_new` constructs: the match among its constructors, like the call of a method, but without a check of
+ * its visibility (legacy matches the function directly). Without a match, a struct that needs no constructor takes the single value of its own type, or none.
+ * Legacy takes it for a struct that is trivially constructible whatever the arguments are, which stores the first argument (`__new<Empty>(5)`)
+ *
+ * @param first The index of the first argument that goes to the constructor
+ * @param ctor Receives the constructor, none for a struct that needs none
+ * @param argIds Receives the `Arg` nodes of the arguments of the constructor
+ * @return Whether the struct can be constructed. An error was reported, or the struct belongs to a later package (the body is incomplete)
+ */
+// legacy: TC:6784-6806 (checkBuiltinNewCtor)
+f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& structType, unsigned long first, FunctionInstanceId& ctor, Vector<SirId>& argIds) {
+    BuiltinEnv& env = this.builtinChecker.env;
+    StructInstanceId instanceId;
+    // 5d: the manifestation of a generic struct. A struct of a module that is not prepared yet has no instance either
+    if !this.sema.instances.findStruct(structType.id, instanceId) {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    OverloadRequest request;
+    request.owner = this.sema.instances.structs.get(instanceId).decl;
+    request.name = this.ctorName;
+    request.thisType = structType;
+    for unsigned long i = first; i < call.args.getSize(); i++ {
+        request.args.pushBack(RequestedArg(call.args.get(i).valueType, call.args.get(i).isTemporary));
+    }
+    const OverloadResult answer = this.matcher.match(request);
+    if answer.skippedGeneric {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    if !answer.isFound() {
+        if answer.rejection != BindingRejection::NONE {
+            this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call.node, String(getBindingRejectionMessage(answer.rejection)));
+        }
+        const bool isCopy = isCopyCtorCall(env, call, first, structType);
+        if !isCopy && !isTriviallyConstructible(this.structs.queries, structType) {
+            this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, call.node, String("No matching constructor found for type '") + env.typeName(structType) + "'");
+            return false;
+        }
+        if isCopy && !isTriviallyCopyable(this.structs.queries, structType) {
+            this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, call.node, String("No matching copy constructor found for type '") + env.typeName(structType) + "'");
+            return false;
+        }
+        addNewValueArg(env, call, first, argIds);
+        return true;
+    }
+    if answer.isAmbiguous() {
+        this.reportAmbiguity(call.node, request, answer);
+    }
+    this.markUsed(answer);
+    const OverloadMatch match = answer.matches.get(0ul);
+    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    ctor = match.instance;
+    return this.buildNewArgs(call, match, first, argIds);
+}
+
+/**
+ * The `Arg` of each argument of the constructor of `__new` and `__placement_new`. Legacy does not decide the copies per argument like a call: a reference
+ * parameter takes the argument by reference, and a parameter that owns its struct always gets a copy, which the copy constructor makes, also from a temporary. The
+ * copy constructors are looked up for all parameters first, with the hard error of their visibility
+ *
+ * @param argIds Receives the `Arg` nodes
+ * @return Whether all arguments are built. The body was marked as incomplete otherwise (a struct without an instance as parameter, 5d)
+ */
+// legacy: TC:342-349 (matchCopyCtorsForOwnedParams), IRG:5920-5936, 6581-6589 (the arguments of the constructor, generateOwnedArgValue)
+f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& match, unsigned long first, Vector<SirId>& argIds) {
+    TypeStore& store = *this.ctx.types;
+    const Vector<QualType> params = this.matcher.getParamTypes(match);
+    Vector<FunctionInstanceId> copyCtors;
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        FunctionInstanceId copyCtor = noFunctionInstanceId();
+        if isOwnedByValueParam(this.structs.queries, params.get(i)) {
+            if !this.hasInstance(params.get(i)) {
+                this.ctx.markUnsupported();
+                return false;
+            }
+            copyCtor = this.structs.implicitCopyCtor(toNonConst(params.get(i)), call.node);
+        }
+        copyCtors.pushBack(copyCtor);
+    }
+    for unsigned long i = first; i < call.args.getSize(); i++ {
+        const TypedExpr& value = call.args.get(i);
+        const unsigned long paramIndex = i - first;
+        ArgNode arg;
+        arg.expr = value.node;
+        arg.passing = ArgPassing::BY_VALUE;
+        if paramIndex < params.getSize() {
+            if isRef(store, params.get(paramIndex)) {
+                arg.passing = ArgPassing::BY_REF;
+            } else if isFunctionInstanceId(copyCtors.get(paramIndex)) {
+                arg.passing = ArgPassing::BY_COPY;
+                arg.ctorFn = copyCtors.get(paramIndex);
+            }
+        }
+        argIds.pushBack(this.ctx.sir.addArg(arg, value.valueType, this.ctx.getSpan(call.argNodes.get(i))));
+    }
+    return true;
 }
 
 /**
