@@ -562,6 +562,11 @@ f<bool> testFieldWithoutThis() {
     // A function that is no method does not see the fields
     CallRun function = CallRun(String(structs) + "f<int> getCount() {\n    return count;\n}\n");
     assert function.reported("The variable 'count' could not be found");
+    // A field of a function type is reported the same way. A field of a composed struct is not in the scope of the struct
+    CallRun pointer = CallRun("type S struct {\n    p() callback\n}\n\np S.run() {\n    dyn c = callback;\n}\n");
+    assert pointer.reported("The symbol 'callback' could not be found. Missing 'this.' prefix?");
+    CallRun composed = CallRun(String(structs) + "type Composed struct {\n    compose Outer outer\n}\n\nf<int> Composed.getCount() {\n    return count;\n}\n");
+    assert composed.reported("The variable 'count' could not be found");
     return true;
 }
 
@@ -594,6 +599,9 @@ f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     assert pointerField.isClean() && !pointerField.isComplete(1u);
     CallRun ctor = CallRun(String(structDef) + "p test(S& s) {\n    s.ctor();\n}\n");
     assert ctor.isClean() && !ctor.isComplete(1u);
+    // An interface by value has no implementation to call
+    CallRun byValue = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet getter) {\n    return getter.get();\n}\n");
+    assert byValue.reported("Cannot call a method on an interface");
     CallRun throughInterface = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet* getter) {\n    return getter.get();\n}\n");
     assert throughInterface.isClean() && !throughInterface.isComplete(0u);
     return true;

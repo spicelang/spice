@@ -57,6 +57,7 @@ type CallKind enum {
 
 const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
 const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
+const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spice:29 (RESULTOBJ_NAME)
 
 /**
  * The checker of the call of a function or procedure by its name and of the call of a method (plan section 5.10). It evaluates the arguments, finds the function
@@ -86,6 +87,7 @@ public type CallChecker struct {
     FieldLookup fields
     Symbol thisName
     Symbol ctorName
+    Symbol resultName
     BuiltinChecker builtinChecker
 }
 
@@ -105,6 +107,7 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names);
     this.thisName = interner.intern(THIS_NAME);
     this.ctorName = interner.intern(CTOR_NAME);
+    this.resultName = interner.intern(RESULT_NAME);
     this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options, interner,
         MemberQueries(&sema.types, &sema.decls, &sema.instances, interner), FieldLookup(&sema.decls, &sema.instances, &sema.names),
         ModelEnv(&sema.types, &sema.decls, &sema.instances)));
@@ -651,17 +654,23 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     callNode.callee = match.instance;
     callNode.calleeDecl = match.decl;
     const TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
-    this.checkDiscardedResult(call, match);
+    this.checkDiscardedResult(call, match, returnType);
     return callExpr;
 }
 
 // The returned value of a function is not used. That is a warning, unless the function is marked to ignore it
 // legacy: TC:5334-5361
-p CallChecker.checkDiscardedResult(NodeId call, const OverloadMatch& match) {
+p CallChecker.checkDiscardedResult(NodeId call, const OverloadMatch& match, const QualType& returnType) {
     if !this.isFunction(match.decl) || hasReturnValueReceiver(*this.ctx.ast, call) {
         return;
     }
-    // 5g: a discarded `Result` is an error
+    // 5g: a discarded `Result` is an error, also through a reference (`isResultObj` of the type without the reference). The value of a struct does not get
+    // here (5c.2e), so it is the reference to a struct that is named `Result`
+    const QualType unwrapped = removeReferenceWrapper(*this.ctx.types, returnType);
+    if is(*this.ctx.types, unwrapped, TypeKind::STRUCT) && this.ctx.types.get(unwrapped.id).name == this.resultName {
+        this.ctx.markUnsupported();
+        return;
+    }
     const DeclKind kind = this.sema.decls.get(match.decl).kind;
     const bool ignored = kind == DeclKind::EXT ? this.sema.decls.getExt(match.decl).flags.ignoreUnusedReturnValue
         : this.sema.decls.getFunction(match.decl).flags.ignoreUnusedReturnValue;

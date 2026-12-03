@@ -48,7 +48,6 @@ public type LocalInfo struct {
     public NodeId declNode // The declaration, `noNodeId()` for the `result` variable
     public bool isParam
     public bool isResult
-    public bool isThis // The `this` variable of a method: the first local of its body, the pointer to the struct
     public Lifecycle lifecycle
 }
 
@@ -57,7 +56,6 @@ public p LocalInfo.ctor() {
     this.declNode = noNodeId();
     this.isParam = false;
     this.isResult = false;
-    this.isThis = false;
 }
 
 /**
@@ -183,11 +181,8 @@ public f<LocalId> FnCheckContext.declareResult(Symbol name, const QualType& resu
  * @param thisType The pointer to the struct
  */
 // legacy: symboltablebuilder/symbol-table-builder.spice:189-191 (the implicit `this` variable), TC:1357-1361 (its type)
-public f<LocalId> FnCheckContext.declareThis(Symbol name, const QualType& thisType) {
-    const LocalId id = this.declareLocal(name, thisType, noNodeId(), false);
-    this.locals.get(id.index).isThis = true;
-    this.thisLocal = id;
-    return id;
+public p FnCheckContext.declareThis(Symbol name, const QualType& thisType) {
+    this.thisLocal = this.declareLocal(name, thisType, noNodeId(), false);
 }
 
 /**
