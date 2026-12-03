@@ -155,8 +155,7 @@ public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType)
  */
 // legacy: typechecker/type-checker.spice:3915-3916 (implicitlyCallStructMethod for the destructor, ensureImplicitCallVisibility)
 public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structType, NodeId node) {
-    const Vector<RequestedArg> noArgs;
-    const FunctionInstanceId dtor = this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs);
+    const FunctionInstanceId dtor = this.lookupDtor(structType);
     this.ensureVisible(dtor, node);
     return dtor;
 }

@@ -153,3 +153,25 @@ f<bool> testTernaryBranchTemporary() {
     assert checkCleanup("p test() {\n    bool c = true;\n    int a = 1;\n    int b = 2;\n    int& r = c ? (check(make()) ? a : b) : b;\n}\n", 0ul, 0ul, 0ul);
     return true;
 }
+
+// A heap pointer that was only declared owns nothing yet, but its state counts as owning, so it is freed (legacy: DECLARED and INITIALIZED)
+#[test]
+f<bool> testDeclaredHeapPointerIsFreed() {
+    assert checkCleanup("p test() {\n    heap int* a;\n}\n", 1ul, 0ul, 1ul);
+    return true;
+}
+
+// A heap string is freed, a pointer that is not on the heap is not
+#[test]
+f<bool> testOnlyHeapResourcesAreFreed() {
+    assert checkCleanup("p test() {\n    heap string s = \"a\";\n}\n", 1ul, 0ul, 1ul);
+    assert checkCleanup("p test() {\n    int x = 1;\n    int* ptr = &x;\n}\n", 0ul, 0ul, 0ul);
+    return true;
+}
+
+// The condition of a while loop is an expression scope of its own
+#[test]
+f<bool> testWhileConditionTemporary() {
+    assert checkCleanup("p test() {\n    while check(make()) {\n        break;\n    }\n}\n", 1ul, 1ul, 0ul);
+    return true;
+}

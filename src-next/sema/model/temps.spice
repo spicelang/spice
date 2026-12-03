@@ -10,6 +10,8 @@ import "@/sema/model/instances";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
+// This file also holds the plan of the cleanup that the checker records for a scope (`ScopeCleanup`), because it names the temporaries and the locals that it lists.
+
 /**
  * The anonymous entry of a temporary that a body tracks (plan section 5.9): a struct that a call or an instantiation makes, which has a destructor. The entry says
  * where the temporary lives and whether somebody took it over. The `TempId` of a temporary is its index in the table of the body.
