@@ -1,0 +1,40 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/types";
+
+// Own imports
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The anonymous entry of a temporary that a body tracks (plan section 5.9): a struct that a call or an instantiation makes, which has a destructor. The entry says
+ * where the temporary lives and whether somebody took it over. The `TempId` of a temporary is its index in the table of the body.
+ *
+ * The scope is the serial number of the lexical scope that the temporary was made in, the scopes of a body are numbered in the order they are opened. It is
+ * what decides which scope end destructs the temporary. `producer` is the index of the SIR node that makes the value (`SirId.index`: the layers below the
+ * checker do not know the SIR ids), and the node of an argument copy is its `Arg`.
+ */
+// legacy: symboltablebuilder/symbol-table-entry.spice (an entry with `anonymous`), symbol-table.spice:124-157 (insertAnonymous, the name of an anonymous entry)
+public type TempInfo struct {
+    public NodeId declNode // The node that makes the temporary: a call, an instantiation or the argument of an argument copy
+    public unsigned int suffix // Tells apart the temporaries of one node: 0 for the value of the node, `argCopySuffix()` for the copy of an argument
+    public QualType valueType
+    public unsigned int scope
+    public unsigned int producer
+    public bool taken // Somebody took the temporary over, so its scope does not destruct it (legacy: the entry was deleted)
+}
+
+public p TempInfo.ctor() {
+    this.declNode = noNodeId();
+    this.suffix = 0u;
+    this.scope = 0u;
+    this.producer = UINT_MAX_VALUE;
+    this.taken = false;
+}
+
+// The suffix of the copy that the caller makes of the argument of an external function. The function does not destruct its by-value parameters, so the caller has to
+// legacy: type-checker.spice:5283 (ULONG_MAX_VALUE)
+public inline f<unsigned int> argCopySuffix() {
+    return UINT_MAX_VALUE;
+}

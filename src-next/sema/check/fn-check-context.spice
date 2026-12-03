@@ -11,6 +11,8 @@ import "@/sema/check/control-flow";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/lifetime/lifetime-tracker";
+import "@/sema/model/temps";
+import "@/sema/sir/sir-ids";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-store";
@@ -83,6 +85,8 @@ public type FnCheckContext struct {
     Vector<LocalInfo> locals
     Vector<ScopeKind> frameKinds // The open scopes, outermost first
     Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`
+    Vector<unsigned int> frameIds // For each open scope: its serial number, which the temporaries refer to
+    unsigned int nextScopeId // The serial number of the next scope that is opened
     Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
     LocalId resultLocal
     LocalId thisLocal
@@ -103,6 +107,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.file = file;
     this.exprs = exprs;
     this.flow = ControlFlowAnalyzer(sir, consts, calls);
+    this.nextScopeId = 0u;
     this.resultLocal = noLocalId();
     this.thisLocal = noLocalId();
     this.isCtorBody = false;
@@ -117,6 +122,8 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
 public p FnCheckContext.enterScope(ScopeKind kind) {
     this.frameKinds.pushBack(kind);
     this.frameStarts.pushBack(this.visible.getSize());
+    this.frameIds.pushBack(this.nextScopeId);
+    this.nextScopeId++;
 }
 
 /**
@@ -129,7 +136,62 @@ public p FnCheckContext.leaveScope() {
         const LocalId dropped = this.visible.popBack();
     }
     const unsigned long droppedStart = this.frameStarts.popBack();
+    const unsigned int droppedId = this.frameIds.popBack();
     const ScopeKind droppedKind = this.frameKinds.popBack();
+}
+
+/**
+ * @return The serial number of the innermost scope. The temporaries that are made now live in it
+ */
+public f<unsigned int> FnCheckContext.getScopeId() {
+    assert !this.frameIds.isEmpty();
+    return this.frameIds.back();
+}
+
+/**
+ * Track a temporary in the current scope: a struct that a call or an instantiation makes and that needs a destructor
+ *
+ * @param declNode The node that makes it
+ * @param tempType The type of the value
+ * @param producer The SIR node that makes the value
+ * @return The id of the temporary
+ */
+// legacy: symboltablebuilder/symbol-table.spice:124-139 (insertAnonymous on the current scope)
+public f<TempId> FnCheckContext.addTemp(NodeId declNode, const QualType& tempType, SirId producer) {
+    return this.lifetime.insertTemp(declNode, 0u, tempType, this.getScopeId(), producer.index);
+}
+
+/**
+ * The copy that the caller makes of an argument of an external function, which it has to destruct: the copy gets a temporary of its own
+ *
+ * @param argNode The argument expression
+ * @param copyType The type of the copy
+ * @param arg The `Arg` node
+ */
+// legacy: typechecker/type-checker.spice:5281-5285 (insertAnonymous with the suffix ULONG_MAX_VALUE)
+public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& copyType, SirId arg) {
+    return this.lifetime.insertTemp(argNode, argCopySuffix(), copyType, this.getScopeId(), arg.index);
+}
+
+/**
+ * Take a temporary over: whoever stores it, passes it on or returns it makes it its own, so the scope end does not destruct it. Nothing happens for a value that is
+ * no tracked temporary, or if the current scope is not the one of the temporary (legacy: `deleteAnonymous` of the current scope)
+ */
+// legacy: symboltablebuilder/symbol-table.spice:338-342 (deleteAnonymous)
+public p FnCheckContext.takeOverTemp(TempId temp) {
+    if temp != noTempId() {
+        this.lifetime.takeOverTemp(temp, this.getScopeId());
+    }
+}
+
+/**
+ * Take a temporary over in the scope that it lives in, like the by-value argument of a call does (legacy remembers the scope of the entry when it checks the argument)
+ */
+// legacy: typechecker/type-checker.spice:5048-5050, 5271-5278
+public p FnCheckContext.takeOverTempInOwnScope(TempId temp) {
+    if temp != noTempId() {
+        this.lifetime.takeOverTemp(temp, this.lifetime.getTempScope(temp));
+    }
 }
 
 /**

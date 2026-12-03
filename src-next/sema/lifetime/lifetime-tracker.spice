@@ -6,10 +6,12 @@ import "std/data/vector";
 // Own imports
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/temps";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
 
 /**
  * The tracker of the lifetimes of the locals of one body (plan section 5.9). It owns the state of every local: declared, initialized or moved. The checkers
@@ -21,12 +23,18 @@ import "@/sema/types/type-store";
  * `isInitialized`. What the state decides is mostly data for the code generation: whether a local is destructed or freed at the end of its scope, and whether the
  * function assigns its `result`.
  *
- * Left to the work packages that follow (plan row 5c): the anonymous temporaries (5c.3b), the cleanups at the end of the scopes (5c.3c) and the state of the
- * fields of a struct in its constructors (5c.3d).
+ * The anonymous temporaries are tracked by `TempId`: a call or an instantiation that makes a struct with a destructor inserts one in the scope that it is checked
+ * in, and whoever takes the value over (a declaration, an assignment, a field, a return, a by-value argument) removes it from the tracking again. What is left
+ * at the end of a scope is destructed there (5c.3c). Legacy finds an entry by its name and inserts it once per node, because it checks a body more than once.
+ * Here a body is checked once, so every insert makes a new temporary.
+ *
+ * Left to the work packages that follow (plan row 5c): the cleanups at the end of the scopes (5c.3c) and the state of the fields of a struct in its constructors
+ * (5c.3d).
  */
 // legacy: symboltablebuilder/lifecycle.spice, symbol-table-entry.spice:81-96 (updateState)
 public type LifetimeTracker struct {
     Vector<Lifecycle> locals // By the index of the local, in the order of the declarations
+    Vector<TempInfo> temps // By the index of the temporary, in the order in which the checkers made them
 }
 
 public p LifetimeTracker.ctor() {}
@@ -104,4 +112,84 @@ public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsTy
         return;
     }
     this.markMoved(rhsLocal);
+}
+
+/**
+ * Start tracking a temporary
+ *
+ * @param declNode The node that makes it
+ * @param suffix 0, or `argCopySuffix()` for the copy of an argument
+ * @param tempType The type of the value, a struct
+ * @param scope The scope that it lives in (the one that is open while it is made)
+ * @param producer The index of the SIR node that makes the value
+ * @return The id of the temporary
+ */
+// legacy: symboltablebuilder/symbol-table.spice:124-139 (insertAnonymous: the entry is initialized and used)
+public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix, const QualType& tempType, unsigned int scope, unsigned int producer) {
+    TempInfo info;
+    info.declNode = declNode;
+    info.suffix = suffix;
+    info.valueType = tempType;
+    info.scope = scope;
+    info.producer = producer;
+    const TempId id = Id<TempTag>(cast<unsigned int>(this.temps.getSize()));
+    this.temps.pushBack(info);
+    return id;
+}
+
+/**
+ * Stop tracking a temporary that somebody took over. The call has to name the scope that the temporary was inserted in: legacy deletes the entry by its name in the
+ * scope that is current, and does nothing if that scope has no such entry (`SymbolTable.deleteAnonymous`). So a temporary of another scope stays tracked
+ *
+ * @param temp The temporary
+ * @param scope The scope that the caller deletes in
+ * @return Whether the temporary was removed
+ */
+// legacy: symboltablebuilder/symbol-table.spice:338-342 (deleteAnonymous)
+public f<bool> LifetimeTracker.takeOverTemp(TempId temp, unsigned int scope) {
+    assert temp.index < this.temps.getSize();
+    TempInfo& info = this.temps.get(cast<unsigned long>(temp.index));
+    if info.taken || info.scope != scope {
+        return false;
+    }
+    info.taken = true;
+    return true;
+}
+
+/**
+ * @return The scope that the temporary was inserted in
+ */
+public f<unsigned int> LifetimeTracker.getTempScope(TempId temp) {
+    assert temp.index < this.temps.getSize();
+    return this.temps.get(cast<unsigned long>(temp.index)).scope;
+}
+
+/**
+ * @return Whether the temporary is still tracked: nobody took it over
+ */
+public f<bool> LifetimeTracker.isTempTracked(TempId temp) {
+    assert temp.index < this.temps.getSize();
+    return !this.temps.get(cast<unsigned long>(temp.index)).taken;
+}
+
+/**
+ * @return The temporaries of the scope that are still tracked, in the order in which they were inserted
+ */
+// legacy: symboltablebuilder/scope.spice:652-690 (getVarsGoingOutOfScope, the anonymous entries of it)
+public f<Vector<TempId>> LifetimeTracker.getTrackedTemps(unsigned int scope) {
+    Vector<TempId> tracked;
+    for unsigned long i = 0ul; i < this.temps.getSize(); i++ {
+        const TempInfo& info = this.temps.get(i);
+        if !info.taken && info.scope == scope {
+            tracked.pushBack(Id<TempTag>(cast<unsigned int>(i)));
+        }
+    }
+    return tracked;
+}
+
+/**
+ * @return All temporaries of the body, the ones that were taken over included
+ */
+public f<const Vector<TempInfo>&> LifetimeTracker.getTemps() {
+    return this.temps;
 }

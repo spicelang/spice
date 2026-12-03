@@ -188,6 +188,11 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
         } else {
             localType = makeSimpleQualType(types, TypeKind::UNRESOLVED);
         }
+        // The variable takes the temporary over, unless it only refers to it. The struct rules did that already for a struct, which makes this a no-op then
+        // legacy: TC:2930-2934
+        if !isRef(types, localType) {
+            this.ctx.takeOverTemp(rhs.temp);
+        }
     } else {
         localType = this.ctx.exprs.resolveDataType(node.dataType);
         if !this.isUnresolved(localType) && isRef(types, localType) && !node.isFctParam && !node.isForEachItem {
@@ -265,6 +270,9 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     }
     StructAssignment outcome;
     const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs, outcome);
+    // The returned temporary is the result: the caller destructs it. A reference as result takes it over too, and so does an assignment that failed
+    // legacy: TC:3041-3045
+    this.ctx.takeOverTemp(rhs.temp);
     if this.isUnresolved(assigned) {
         return this.failedReturn(id);
     }

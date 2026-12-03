@@ -1,0 +1,81 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/instances";
+import "@/sema/model/temps";
+import "@/base/id";
+import "@/sema/sir/sir-ids";
+
+// Tests of the anonymous temporaries: which values the checkers track, who takes them over, and the scope that a condition gives them. The expectations are the
+// anonymous entries of legacy (`insertAnonymous` and `deleteAnonymous`). The function `test` is the last body that is checked.
+
+// A struct with a destructor: a temporary of it is tracked. `T` has none
+const string TEMP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype T struct {\n    int x\n}\n\nf<D> make() {\n    return D{1};\n}\n\nf<T> makeT() {\n    return T{1};\n}\n\n";
+
+// The temporaries of the last body, the ones that were taken over or the others
+f<unsigned long> countTemps(BuiltinRun& run, bool taken) {
+    const Vector<TempInfo>& temps = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).temps;
+    unsigned long count = 0ul;
+    for unsigned long i = 0ul; i < temps.getSize(); i++ {
+        if temps.get(i).taken == taken {
+            count++;
+        }
+    }
+    return count;
+}
+
+f<bool> checkTemps(const string source, unsigned long tracked, unsigned long takenOver) {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TEMP_TYPES) + source).getRaw(), options);
+    const bool ok = run.isClean() && run.isComplete(run.getLastBody()) && countTemps(run, false) == tracked && countTemps(run, true) == takenOver;
+    if !ok {
+        printf("Expected %lu tracked and %lu taken over temporaries in:\n%s\n", tracked, takenOver, source);
+    }
+    return ok;
+}
+
+// A call that returns a struct with a destructor, and an instantiation of one, make a temporary. A struct without a destructor makes none, and neither does a
+// call that returns a reference or a primitive
+#[test]
+f<bool> testWhichValuesAreTemporaries() {
+    assert checkTemps("p test() {\n    const D& r = make();\n}\n", 1ul, 0ul);
+    assert checkTemps("p test() {\n    const D& r = D{1};\n}\n", 1ul, 0ul);
+    assert checkTemps("p test() {\n    const T& r = makeT();\n}\n", 0ul, 0ul);
+    return true;
+}
+
+// A declaration, a return and the field of an instantiation take a temporary over. A reference that is bound to it does not: the scope destructs it
+#[test]
+f<bool> testTemporaryIsTakenOver() {
+    assert checkTemps("p test() {\n    D d = make();\n}\n", 0ul, 1ul);
+    assert checkTemps("p test() {\n    D d = D{1};\n}\n", 0ul, 1ul);
+    assert checkTemps("f<D> test() {\n    return make();\n}\n", 0ul, 1ul);
+    assert checkTemps("type S struct {\n    D d\n}\n\np test() {\n    S s = S{make()};\n}\n", 0ul, 2ul);
+    return true;
+}
+
+// A by-value parameter that owns the argument takes the temporary over. An external function does not destruct it: the temporary stays, and the copy that the
+// caller makes is a temporary of its own. A reference parameter takes nothing over
+#[test]
+f<bool> testTemporaryArgument() {
+    assert checkTemps("p take(D d) {}\n\np test() {\n    take(make());\n}\n", 0ul, 1ul);
+    assert checkTemps("ext p take(D);\n\np test() {\n    take(make());\n}\n", 2ul, 0ul);
+    assert checkTemps("p take(const D& d) {}\n\np test() {\n    take(make());\n}\n", 1ul, 0ul);
+    return true;
+}
+
+// The condition of a statement has a scope of its own, so its temporaries do not live in the scope of the statement
+#[test]
+f<bool> testConditionHasItsOwnScope() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TEMP_TYPES) + "f<bool> check(const D& d) {\n    return true;\n}\n\np test() {\n    const D& r = make();\n    if check(make()) {}\n}\n").getRaw(),
+        options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    const Vector<TempInfo>& temps = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).temps;
+    assert temps.getSize() == 2ul && temps.get(0ul).scope != temps.get(1ul).scope;
+    return true;
+}

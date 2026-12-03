@@ -5,6 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/sema/model/instances";
+import "@/sema/model/temps";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
@@ -16,6 +17,7 @@ public type SirBody struct {
     public SirStore store
     public SirId root // The block of the body, `noSirId()` if the check failed
     public bool hasErrors // The check reported an error: the SIR is incomplete and no later phase uses it
+    public Vector<TempInfo> temps // The anonymous temporaries of the body, by `TempId`. The ones that nobody took over are destructed at the end of their scope
     public bool resultInitialized // `result` is INITIALIZED after the check, so the code generation allocates it (legacy: `resultEntry.isInitialized()`). A moved `result` is not
 }
 

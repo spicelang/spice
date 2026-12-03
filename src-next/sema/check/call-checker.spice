@@ -75,8 +75,8 @@ const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spi
  * A constructor is called by the name of its struct (`S(1)`, or an alias of the module that names it), which constructs a temporary of the struct, or as a
  * method on a struct (`s.ctor(1)`, and the delegation `this.ctor(1)` as first statement of a constructor). Both are a `CtorCall`, the second one with the
  * receiver as its target. A struct that is passed by value to a parameter that owns it is copied or moved by the constructor of the `Arg`, or taken over if it is
- * a temporary. The lifetimes of the temporaries and the copies (`insertAnonymous` and `deleteAnonymous` of legacy) are tracked by 5c.3, `TypedExpr` only marks
- * the temporary that needs a destructor.
+ * a temporary. The lifetimes of the temporaries and the copies (`insertAnonymous` and `deleteAnonymous` of legacy) are tracked by `LifetimeTracker`, and
+ * `TypedExpr.temp` names the temporary that needs a destructor.
  *
  * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the generic
  * calls and the structs without an instance (5d), the calls through an interface (5e) and the calls through a function pointer (5f).
@@ -662,8 +662,10 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     ctorCall.args = this.ctx.sir.addChildren(argIds);
     ctorCall.ctorFn = match.instance;
     TypedExpr ctorExpr = makeTemporaryExpr(this.ctx.sir.addCtorCall(ctorCall, structType, this.ctx.getSpan(call)), structType);
-    // A struct that needs a destructor is a temporary with an anonymous entry. 5c.3 tracks the destructor call
-    ctorExpr.hasAnonymousEntry = !isTriviallyDestructible(this.structs.queries, structType);
+    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327, `returnType = thisType` of a constructor call)
+    if !isTriviallyDestructible(this.structs.queries, structType) {
+        ctorExpr.temp = this.ctx.addTemp(call, structType, ctorExpr.node);
+    }
     return ctorExpr;
 }
 
@@ -992,22 +994,32 @@ f<bool> CallChecker.buildArgs(NodeId call, const OverloadMatch& match, const Vec
         ArgNode arg;
         arg.expr = value.node;
         arg.passing = ArgPassing::BY_VALUE;
+        bool copyNeedsDtor = false;
         // The variadic arguments of an external function have no parameter
         if i < params.getSize() {
             const QualType& param = params.get(i);
             const QualType valueType = removeReferenceWrapper(store, value.valueType);
             if isOwnedByValueParam(this.structs.queries, param) && is(store, valueType, TypeKind::STRUCT) {
-                if isExtCallee || isRef(store, value.valueType) || !value.hasAnonymousEntry {
+                if isExtCallee || isRef(store, value.valueType) || !value.hasTemp() {
                     arg.ctorFn = isRValueRef(store, value.valueType) ? this.structs.implicitMoveCtor(valueType, call) : this.structs.implicitCopyCtor(valueType, call);
                     if isFunctionInstanceId(arg.ctorFn) {
                         arg.passing = this.structs.isMoveCtor(arg.ctorFn) ? ArgPassing::BY_MOVE : ArgPassing::BY_COPY;
                     }
+                    // An external function does not destruct its by-value parameters, so the copy is a temporary that the caller destructs
+                    copyNeedsDtor = isExtCallee;
+                } else {
+                    // The temporary moves into the parameter: the called function owns it, so the caller must not destruct it any more
+                    this.ctx.takeOverTempInOwnScope(value.temp);
                 }
             } else if isRef(store, param) {
                 arg.passing = ArgPassing::BY_REF;
             }
         }
-        argIds.pushBack(this.ctx.sir.addArg(arg, value.valueType, this.ctx.getSpan(argNodes.get(i))));
+        const SirId argId = this.ctx.sir.addArg(arg, value.valueType, this.ctx.getSpan(argNodes.get(i)));
+        argIds.pushBack(argId);
+        if copyNeedsDtor {
+            const TempId copy = this.ctx.addArgCopyTemp(argNodes.get(i), removeReferenceWrapper(store, value.valueType), argId);
+        }
     }
     return true;
 }
@@ -1044,8 +1056,10 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     callNode.callee = match.instance;
     callNode.calleeDecl = match.decl;
     TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
-    // A struct that needs a destructor is a temporary with an anonymous entry. 5c.3 tracks the destructor call
-    callExpr.hasAnonymousEntry = is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType);
+    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327). A reference is no struct and has none
+    if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {
+        callExpr.temp = this.ctx.addTemp(call, returnType, callExpr.node);
+    }
     this.checkDiscardedResult(call, match, returnType);
     return callExpr;
 }
