@@ -173,7 +173,7 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, const Vector<QualT
             paramType = toLValueRef(this.sema.types, paramType);
         }
         const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, noNodeId(), true);
-        ctx.getLocal(local).lifecycle.update(LifecycleState::INITIALIZED);
+        ctx.lifetime.initialize(local);
     }
 }
 
@@ -255,6 +255,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         stmts.checkMissingReturn(checked.root, def);
     }
     checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.errored;
+    checked.resultAssigned = ctx.isResultAssigned();
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored;
     return this.bodies.add(checked);
 }

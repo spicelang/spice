@@ -1,0 +1,109 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+/**
+ * The tracker of the lifetimes of the locals of one body (plan section 5.9). It owns the state of every local: declared, initialized or moved. The checkers
+ * call it at the points where legacy updates the lifecycle of a symbol table entry, so the state is not scattered over the places that happen to touch it.
+ *
+ * The state is flow-insensitive, like in legacy: it changes in the order in which the checkers visit the body, with no join at an `if`, a loop or a `switch`.
+ * Nothing here reports a diagnostic. The two errors of `Lifecycle.update` are internal ones of legacy (a local is never set to dead), and the only
+ * diagnostic that depends on the state, `Return without value, but result variable is not initialized yet`, is the one of the statement checker, which asks
+ * `isInitialized`. What the state decides is mostly data for the code generation: whether a local is destructed or freed at the end of its scope, and whether the
+ * function assigns its `result`.
+ *
+ * Left to the work packages that follow (plan row 5c): the anonymous temporaries (5c.3b), the cleanups at the end of the scopes (5c.3c) and the state of the
+ * fields of a struct in its constructors (5c.3d).
+ */
+// legacy: symboltablebuilder/lifecycle.spice, symbol-table-entry.spice:81-96 (updateState)
+public type LifetimeTracker struct {
+    Vector<Lifecycle> locals // By the index of the local, in the order of the declarations
+}
+
+public p LifetimeTracker.ctor() {}
+
+/**
+ * Start the lifetime of a local. The locals are declared in the order of their ids
+ *
+ * @param local The next local of the body
+ */
+// legacy: symboltablebuilder/symbol-table.spice:103 (insert: the entry is declared)
+public p LifetimeTracker.declare(LocalId local) {
+    assert local.index == this.locals.getSize();
+    Lifecycle lifecycle;
+    const LifecycleError error = lifecycle.update(LifecycleState::DECLARED);
+    assert error == LifecycleError::NONE;
+    this.locals.pushBack(lifecycle);
+}
+
+// The only errors of a change of the state are the ones of the dead state, which nothing sets
+p LifetimeTracker.change(LocalId local, LifecycleState state) {
+    assert local.index < this.locals.getSize();
+    const LifecycleError error = this.locals.get(local.index).update(state);
+    assert error == LifecycleError::NONE;
+}
+
+/**
+ * The local has its value: it is declared with one, assigned, incremented or decremented, or it is a parameter
+ */
+// legacy: TC:2970, 3960, 4477, 4491, 4689, 4704 (updateState(INITIALIZED))
+public p LifetimeTracker.initialize(LocalId local) {
+    this.change(local, LifecycleState::INITIALIZED);
+}
+
+/**
+ * The local was moved away: it can still be read, but does not own its memory anymore
+ */
+// legacy: OR:676, 751 (updateState(MOVED))
+public p LifetimeTracker.markMoved(LocalId local) {
+    this.change(local, LifecycleState::MOVED);
+}
+
+public f<LifecycleState> LifetimeTracker.getState(LocalId local) {
+    assert local.index < this.locals.getSize();
+    return this.locals.get(local.index).getCurrentState();
+}
+
+/**
+ * @return Whether the local has a value. A moved one has none
+ */
+// legacy: symbol-table-entry.spice:121 (isInitialized)
+public f<bool> LifetimeTracker.isInitialized(LocalId local) {
+    return this.getState(local) == LifecycleState::INITIALIZED;
+}
+
+/**
+ * @return Whether the local is declared or initialized: it owns its memory, which its scope frees
+ */
+// legacy: lifecycle.spice:89 (isInOwningState)
+public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
+    return this.locals.get(local.index).isInOwningState();
+}
+
+/**
+ * The assignment of a heap pointer to a heap pointer hands the memory over: the local on the right hand side is moved from, so its scope does not free it. The
+ * rule is the one of an assignment, a declaration and a return alike. Only a local is moved from: the right hand side of another kind has no state
+ *
+ * @param lhsType The type of the target
+ * @param rhsType The type of the value, with its reference if it has one
+ * @param rhsLocal The local that the value names, `noLocalId()` for any other expression
+ * @return Whether the local was moved from
+ */
+// legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
+public f<bool> LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, LocalId rhsLocal) {
+    if rhsLocal == noLocalId() || !isPtr(store, lhsType) || !lhsType.quals.isHeap() || !isPtr(store, removeReferenceWrapper(store, rhsType)) ||
+        !rhsType.quals.isHeap() {
+        return false;
+    }
+    this.markMoved(rhsLocal);
+    return true;
+}

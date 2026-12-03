@@ -372,7 +372,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         if is(store, lhs.valueType, TypeKind::DYN) || is(store, local.valueType, TypeKind::DYN) {
             local.valueType = rhsType;
         }
-        local.lifecycle.update(LifecycleState::INITIALIZED);
+        this.ctx.lifetime.initialize(lhs.local);
     }
     if isUnresolvedType(store, rhsType) {
         return this.unresolved();

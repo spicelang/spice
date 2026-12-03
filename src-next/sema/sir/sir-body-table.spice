@@ -16,11 +16,13 @@ public type SirBody struct {
     public SirStore store
     public SirId root // The block of the body, `noSirId()` if the check failed
     public bool hasErrors // The check reported an error: the SIR is incomplete and no later phase uses it
+    public bool resultAssigned // The function assigns its `result` variable somewhere, so the code generation allocates it (legacy: the state of `result` after the check)
 }
 
 public p SirBody.ctor() {
     this.root = noSirId();
     this.hasErrors = false;
+    this.resultAssigned = false;
 }
 
 /**

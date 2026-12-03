@@ -103,6 +103,7 @@ import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
 import "@/sema/members/members-test";
 import "@/sema/model/analysis";
+import "@/sema/lifetime/lifetime-tracker-test";
 import "@/sema/model/analysis-test";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";

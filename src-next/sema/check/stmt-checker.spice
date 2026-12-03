@@ -207,7 +207,7 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
         entryType = toLValueRef(types, localType);
     }
     const LocalId local = this.ctx.declareLocal(node.varName, entryType, id, node.isFctParam);
-    this.ctx.getLocal(local).lifecycle.update(LifecycleState::INITIALIZED);
+    this.ctx.lifetime.initialize(local);
     DeclNode decl;
     decl.local = local;
     if hasInit && !isUnresolvedExpr(types, rhs) {
@@ -252,7 +252,7 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
         return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
     }
     const LocalInfo& resultInfo = this.ctx.getLocal(resultLocal);
-    if !hasValue && resultInfo.lifecycle.getCurrentState() != LifecycleState::INITIALIZED {
+    if !hasValue && !this.ctx.lifetime.isInitialized(resultLocal) {
         this.ctx.softError(SemanticErrorType::RETURN_WITHOUT_VALUE_RESULT, id, String("Return without value, but result variable is not initialized yet"));
         return this.failedReturn(id);
     }

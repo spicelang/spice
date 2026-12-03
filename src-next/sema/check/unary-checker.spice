@@ -147,7 +147,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
 // The operand of `++` and `--` was written, so it is initialized from now on
 p UnaryChecker.markWritten(const TypedExpr& operand) {
     if operand.local != noLocalId() {
-        this.ctx.getLocal(operand.local).lifecycle.update(LifecycleState::INITIALIZED);
+        this.ctx.lifetime.initialize(operand.local);
     }
 }
 

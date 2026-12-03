@@ -10,6 +10,7 @@ import "@/diag/diagnostic";
 import "@/sema/check/control-flow";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
+import "@/sema/lifetime/lifetime-tracker";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-store";
@@ -48,7 +49,6 @@ public type LocalInfo struct {
     public NodeId declNode // The declaration, `noNodeId()` for the `result` variable
     public bool isParam
     public bool isResult
-    public Lifecycle lifecycle
 }
 
 public p LocalInfo.ctor() {
@@ -79,6 +79,7 @@ public type FnCheckContext struct {
     public FileId file
     public IExprChecker* exprs
     public ControlFlowAnalyzer flow
+    public LifetimeTracker lifetime // The state of the locals: declared, initialized or moved
     Vector<LocalInfo> locals
     Vector<ScopeKind> frameKinds // The open scopes, outermost first
     Vector<unsigned long> frameStarts // For each open scope: where its locals start in `visible`
@@ -154,8 +155,8 @@ public f<LocalId> FnCheckContext.declareLocal(Symbol name, const QualType& local
     info.valueType = localType;
     info.declNode = declNode;
     info.isParam = isParam;
-    info.lifecycle.update(LifecycleState::DECLARED);
     const LocalId id = Id<LocalTag>(cast<unsigned int>(this.locals.getSize()));
+    this.lifetime.declare(id);
     this.locals.pushBack(info);
     this.visible.pushBack(id);
     return id;
@@ -197,6 +198,14 @@ public f<LocalId> FnCheckContext.lookupThisVar() {
  */
 public f<bool> FnCheckContext.hasOwner() {
     return isTypeId(this.ownerType.id);
+}
+
+/**
+ * @return Whether the body assigned its `result` variable anywhere. Legacy decides the allocation of `result` by its state at the end of the check
+ */
+// legacy: IRG:1794, 1831, 1977, 2046, 5177, 5243 (the state of `result` after the type checking)
+public f<bool> FnCheckContext.isResultAssigned() {
+    return this.resultLocal != noLocalId() && this.lifetime.isInitialized(this.resultLocal);
 }
 
 public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {

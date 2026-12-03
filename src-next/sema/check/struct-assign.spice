@@ -261,7 +261,7 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
         return noFunctionInstanceId();
     }
     const LocalInfo& target = this.ctx.getLocal(lhs.local);
-    bool overwrites = target.lifecycle.getCurrentState() == LifecycleState::INITIALIZED;
+    bool overwrites = this.ctx.lifetime.isInitialized(lhs.local);
     // A temporary that is taken over also needs the target to be constructed in every case: `result` is only constructed by assigning it
     if !isFunctionInstanceId(outcome.ctor) && target.isResult {
         overwrites = false;
