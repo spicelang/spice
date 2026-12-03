@@ -394,6 +394,33 @@ f<bool> testBodyWithAReportedErrorIsMarked() {
     return true;
 }
 
+// legacy: the allocation of `result` depends on its state after the check (IRG:1794). A `return x` does not initialize it, an assignment and `++` do
+#[test]
+f<bool> testResultIsInitializedByAssignmentOnly() {
+    ExprRun returned = ExprRun("f<int> test() {\n    return 1;\n}\n");
+    assert returned.isClean() && !returned.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    ExprRun assigned = ExprRun("f<int> test() {\n    result = 1;\n    return result;\n}\n");
+    assert assigned.isClean() && assigned.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    ExprRun incremented = ExprRun("f<int> test() {\n    result++;\n}\n");
+    assert incremented.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    ExprRun procedure = ExprRun("p test() {\n}\n");
+    assert procedure.isClean() && !procedure.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    return true;
+}
+
+// legacy: OR:670-678. A heap pointer that is assigned to a heap pointer is moved from. A `result` that is moved from is not initialized at the end, a plain
+// pointer or a pointer without the heap qualifier on the target does not move
+#[test]
+f<bool> testHeapPointerAssignmentMovesTheSource() {
+    ExprRun moved = ExprRun("f<heap int*> test() {\n    result = __new<int>(1);\n    heap int* other = result;\n}\n");
+    assert moved.isClean() && !moved.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    ExprRun reassigned = ExprRun("f<heap int*> test() {\n    result = __new<int>(1);\n    heap int* other = __new<int>(2);\n    other = result;\n}\n");
+    assert reassigned.isClean() && !reassigned.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    ExprRun plain = ExprRun("f<heap int*> test() {\n    result = __new<int>(1);\n    int* other = result;\n}\n");
+    assert plain.bodies.get(Id<SirBodyTag>(0u)).resultInitialized;
+    return true;
+}
+
 #[test]
 f<bool> testCommentBetweenTheSignAndTheDigits() {
     ExprRun run = ExprRun("p test() {\n    int a = 8 / - /* note */ 2;\n}\n");

@@ -41,21 +41,27 @@ f<bool> testHeapPointerIsMoved() {
     const TypeId ptrId = store.getPtr(intId);
     QualType heapPtr = QualType(ptrId, Qualifiers(QUAL_SIGNED | QUAL_HEAP));
     const QualType plainPtr = QualType(ptrId, Qualifiers(QUAL_SIGNED));
-    LifetimeTracker tracker;
-    tracker.declare(makeLocalId(0u));
-    tracker.initialize(makeLocalId(0u));
-    assert tracker.moveHeapPointer(store, heapPtr, heapPtr, makeLocalId(0u)) && tracker.getState(makeLocalId(0u)) == LifecycleState::MOVED;
-    tracker.initialize(makeLocalId(0u));
-    // A value that names no local has no state to change
-    assert !tracker.moveHeapPointer(store, heapPtr, heapPtr, noLocalId());
-    // Either side without the heap qualifier, or a value that is no pointer, moves nothing
-    assert !tracker.moveHeapPointer(store, plainPtr, heapPtr, makeLocalId(0u)) && !tracker.moveHeapPointer(store, heapPtr, plainPtr, makeLocalId(0u));
     const QualType intType = QualType(intId, Qualifiers(QUAL_SIGNED | QUAL_HEAP));
-    assert !tracker.moveHeapPointer(store, heapPtr, intType, makeLocalId(0u)) && !tracker.moveHeapPointer(store, intType, heapPtr, makeLocalId(0u));
-    assert tracker.isInitialized(makeLocalId(0u));
-    // A reference to a heap pointer is read as the pointer
     DerivationError error;
     const QualType refToPtr = toRef(store, heapPtr, false, error);
-    assert tracker.moveHeapPointer(store, heapPtr, refToPtr, makeLocalId(0u)) && tracker.getState(makeLocalId(0u)) == LifecycleState::MOVED;
+    const LocalId local = makeLocalId(0u);
+    LifetimeTracker tracker;
+    tracker.declare(local);
+    tracker.initialize(local);
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, local);
+    assert tracker.getState(local) == LifecycleState::MOVED;
+    // A value that names no local has no state to change
+    tracker.initialize(local);
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, noLocalId());
+    assert tracker.isInitialized(local);
+    // Either side without the heap qualifier, or a value that is no pointer, moves nothing
+    tracker.moveHeapPointer(store, plainPtr, heapPtr, local);
+    tracker.moveHeapPointer(store, heapPtr, plainPtr, local);
+    tracker.moveHeapPointer(store, heapPtr, intType, local);
+    tracker.moveHeapPointer(store, intType, heapPtr, local);
+    assert tracker.isInitialized(local);
+    // A reference to a heap pointer is read as the pointer
+    tracker.moveHeapPointer(store, heapPtr, refToPtr, local);
+    assert tracker.getState(local) == LifecycleState::MOVED;
     return true;
 }

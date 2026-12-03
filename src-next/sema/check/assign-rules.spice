@@ -89,7 +89,8 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     // Pointers and references take the type of the value if the types match
     if (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
         // A heap pointer that is assigned to a heap pointer hands its memory over
-        const bool moved = this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
+        // 5c.3d: a field on the right hand side is moved from too (legacy: `rhs.entry` can be a field entry)
+        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
         return rhsType;
     }
     // A reference on the right hand side is read as the value it refers to
@@ -161,7 +162,8 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     const QualType rhsType = rhs.valueType;
     // Pointers and arrays of the same type. A heap pointer on the right hand side is moved from
     if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id && lhsType.quals.equals(rhsType.quals) {
-        const bool moved = this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
+        // 5c.3d: a field on the right hand side is moved from too (legacy: `rhs.entry` can be a field entry)
+        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
         return rhsType;
     }
     if is(store, lhsType, TypeKind::STRUCT) && matchesQual(store, lhsType, rhsType, false, true, true) {

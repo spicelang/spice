@@ -86,7 +86,7 @@ public f<bool> LifetimeTracker.isInitialized(LocalId local) {
  */
 // legacy: lifecycle.spice:89 (isInOwningState)
 public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
-    return this.locals.get(local.index).isInOwningState();
+    return this.getState(local) == LifecycleState::DECLARED || this.getState(local) == LifecycleState::INITIALIZED;
 }
 
 /**
@@ -96,14 +96,12 @@ public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
  * @param lhsType The type of the target
  * @param rhsType The type of the value, with its reference if it has one
  * @param rhsLocal The local that the value names, `noLocalId()` for any other expression
- * @return Whether the local was moved from
- */
+  */
 // legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
-public f<bool> LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, LocalId rhsLocal) {
+public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, LocalId rhsLocal) {
     if rhsLocal == noLocalId() || !isPtr(store, lhsType) || !lhsType.quals.isHeap() || !isPtr(store, removeReferenceWrapper(store, rhsType)) ||
         !rhsType.quals.isHeap() {
-        return false;
+        return;
     }
     this.markMoved(rhsLocal);
-    return true;
 }

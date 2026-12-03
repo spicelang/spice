@@ -255,7 +255,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         stmts.checkMissingReturn(checked.root, def);
     }
     checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.errored;
-    checked.resultAssigned = ctx.isResultAssigned();
+    checked.resultInitialized = ctx.isResultInitialized();
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored;
     return this.bodies.add(checked);
 }

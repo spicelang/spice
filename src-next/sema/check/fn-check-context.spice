@@ -201,10 +201,11 @@ public f<bool> FnCheckContext.hasOwner() {
 }
 
 /**
- * @return Whether the body assigned its `result` variable anywhere. Legacy decides the allocation of `result` by its state at the end of the check
+ * @return Whether `result` is INITIALIZED at the end of the check. Legacy decides the allocation of `result` by this state, so a `result` that was moved from (a
+ * heap pointer assigned to a heap pointer) is not
  */
 // legacy: IRG:1794, 1831, 1977, 2046, 5177, 5243 (the state of `result` after the type checking)
-public f<bool> FnCheckContext.isResultAssigned() {
+public f<bool> FnCheckContext.isResultInitialized() {
     return this.resultLocal != noLocalId() && this.lifetime.isInitialized(this.resultLocal);
 }
 
