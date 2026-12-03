@@ -20,7 +20,9 @@ import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/members/field-lookup";
 import "@/sema/model/member-queries";
+import "@/sema/model/model-env";
 import "@/sema/model/signatures";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
@@ -83,8 +85,9 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.printer = printer;
     this.interner = interner;
     this.module = module;
-    this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options,
-        MemberQueries(&sema.types, &sema.decls, &sema.instances, interner)));
+    this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options, interner,
+        MemberQueries(&sema.types, &sema.decls, &sema.instances, interner), FieldLookup(&sema.decls, &sema.instances, &sema.names),
+        ModelEnv(&sema.types, &sema.decls, &sema.instances)));
 }
 
 f<String> CallChecker.text(Symbol symbol) {
@@ -115,7 +118,10 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     // The arguments come first, before the template types and the kind of the call
     Vector<TypedExpr> args;
     Vector<NodeId> argNodes;
-    if !this.checkArgs(node, args, argNodes) {
+    // The builtins. The name is the full one, so `foo::printf` is no builtin. `__offsetof` reads the types of its arguments, so they may be structs
+    BuiltinKind builtin;
+    const bool isBuiltin = this.builtins.find(node.fqFunctionName, builtin);
+    if !this.checkArgs(node, args, argNodes, isBuiltin && builtin == BuiltinKind::OFFSETOF) {
         return this.unresolved();
     }
     Vector<QualType> templateTypes;
@@ -123,9 +129,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     if !this.checkTemplateTypes(node, templateTypes, templateTypeNodes) {
         return this.unresolved();
     }
-    // The builtins. The name is the full one, so `foo::printf` is no builtin
-    BuiltinKind builtin;
-    if this.builtins.find(node.fqFunctionName, builtin) {
+    if isBuiltin {
         BuiltinCall builtinCall = BuiltinCall(call, builtin);
         builtinCall.args = args;
         builtinCall.argNodes = argNodes;
@@ -147,10 +151,10 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     return this.checkOrdinaryCall(call, node, args, argNodes);
 }
 
-// The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own, and so does one that involves a struct: the
-// mapping of its type to the module of the callee and the copy of a struct that is passed by value belong to 5c
+// The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own, and so does one that involves a struct, unless
+// the call takes struct arguments: the mapping of its type to the module of the callee and the copy of a struct that is passed by value belong to 5c.2e
 // legacy: TC:5034-5052
-f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& args, Vector<NodeId>& argNodes) {
+f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& args, Vector<NodeId>& argNodes, bool allowStructs) {
     if !isNodeId(node.argLst) {
         return true;
     }
@@ -161,7 +165,7 @@ f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& 
         if isUnresolvedExpr(*this.ctx.types, arg) {
             return false;
         }
-        if isBase(*this.ctx.types, arg.valueType, TypeKind::STRUCT) {
+        if !allowStructs && isBase(*this.ctx.types, arg.valueType, TypeKind::STRUCT) {
             this.ctx.markUnsupported();
             return false;
         }

@@ -43,7 +43,7 @@ public f<bool> isQualifiableImportName(const string importName) {
  * @return Message, e.g. `'COUNTER' is exposed by both 'source1' and 'source2'. Please qualify it, e.g. 's1::COUNTER'`
  */
 // legacy: source-file.spice:1199-1248 (getAmbiguousNameMessage)
-public f<String> getAmbiguousNameMessage(NameTables& tables, Interner& interner, ModuleId module, Symbol name) {
+public f<String> getAmbiguousNameMessage(NameTables& tables, const Interner& interner, ModuleId module, Symbol name) {
     NameRegistry& registry = tables.get(module).registry;
     assert registry.isAmbiguous(name);
 

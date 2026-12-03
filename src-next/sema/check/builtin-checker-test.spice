@@ -199,7 +199,7 @@ public f<bool> BuiltinRun.isComplete(unsigned int body) {
 }
 
 // The values of the constant nodes of a kind in a body, in the order of their nodes
-f<Vector<long>> BuiltinRun.constants(unsigned int body, ConstKind kind) {
+public f<Vector<long>> BuiltinRun.constants(unsigned int body, ConstKind kind) {
     Vector<long> values;
     const SirStore& sir = this.bodies.get(Id<SirBodyTag>(body)).store;
     for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
@@ -539,11 +539,9 @@ f<bool> testBuiltinsOfLaterPackagesLeaveTheBodyIncomplete() {
     BuiltinRunOptions options;
     BuiltinRun trace = BuiltinRun("p test() {\n    __err_trace_buffer();\n}\n", options);
     assert trace.isClean() && !trace.isComplete(0u);
-    BuiltinRun offset = BuiltinRun("p test() {\n    __offsetof(1, 2);\n}\n", options);
-    assert offset.isClean() && !offset.isComplete(0u);
     // The counts are checked before the builtin is left to its package
-    BuiltinRun count = BuiltinRun("p test() {\n    __offsetof(1);\n}\n", options);
-    assert count.reported("This builtin expects 2 argument(s), but got 1");
+    BuiltinRun count = BuiltinRun("p test() {\n    __implements_interface();\n}\n", options);
+    assert count.reported("This builtin expects 2 template type(s), but got 0");
     return true;
 }
 

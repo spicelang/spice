@@ -243,11 +243,13 @@ public p UnionDecl.ctor() {
 public type EnumItemDecl struct {
     public Symbol name
     public NodeId value // `noNodeId()`: the value follows the previous item
+    public unsigned int position // The index among the item nodes of the enum, which is the index into `EnumItemValues`. A duplicate name has no declaration, so this is not the index into `EnumDecl.items`
 }
 
 public p EnumItemDecl.ctor() {
     this.name = noSymbol();
     this.value = noNodeId();
+    this.position = 0u;
 }
 
 // legacy: ast/ast-nodes.spice (ASTEnumDefNode)
