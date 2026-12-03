@@ -10,12 +10,14 @@ import "@/modules/graph/module-graph";
 import "@/sema/check/assign-rules";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/triviality";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/name-registry";
 import "@/sema/sir/sir-ids";
@@ -34,24 +36,27 @@ import "@/syntax/ast/nodes-expr" as astn;
  * the value of each field (`FIELD_INIT.ctorFn`), by the struct rules. `Struct{}` has no values: the lowering takes the default value of each field.
  *
  * Left to later work packages, the construct is unresolved and the body incomplete: an alias and a generic struct, a template list and a generic type name
- * (5d), the array initialization and the lambdas (5c.2f, 5f). The tracking of the temporary that the instantiation is (an anonymous entry if the struct needs a
- * destructor) and of the temporaries that its fields take over comes with the lifetimes (5c.3).
+ * (5d), the array initialization and the lambdas (5c.2f, 5f). The instantiation of a struct that needs a destructor is a temporary with an anonymous entry
+ * (`TypedExpr.hasAnonymousEntry`). Its lifetime and the one of the temporaries that its fields take over are tracked with the lifetimes (5c.3).
  */
 // legacy: typechecker/type-checker.spice:5644-5805 (visitStructInstantiation)
 public type InitChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
     AssignRules* assign
+    StructAssign* structs // The triviality of the struct
     TypePrinter* printer
     const Interner* interner
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
 }
 
-public p InitChecker.ctor(FnCheckContext* ctx, SemaContext* sema, AssignRules* assign, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph) {
+public p InitChecker.ctor(FnCheckContext* ctx, SemaContext* sema, AssignRules* assign, StructAssign* structs, TypePrinter* printer, Interner* interner,
+    ModuleId module, ModuleGraph* graph) {
     this.ctx = ctx;
     this.sema = sema;
     this.assign = assign;
+    this.structs = structs;
     this.printer = printer;
     this.interner = interner;
     this.module = module;
@@ -158,11 +163,13 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     QualType structType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
     structType.quals.set(QUAL_PUBLIC, false);
     this.sema.analysis.structState(instanceId).used = true;
-    // 5c.3: an anonymous entry that tracks the destructor call, if the struct is not trivially destructible
     StructLitNode literal;
     literal.fieldInits = this.ctx.sir.addChildren(fieldInits);
     literal.structInstance = instanceId;
-    return makeTemporaryExpr(this.ctx.sir.addStructLit(literal, structType, this.ctx.getSpan(id)), structType);
+    TypedExpr literalExpr = makeTemporaryExpr(this.ctx.sir.addStructLit(literal, structType, this.ctx.getSpan(id)), structType);
+    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5794-5798). 5c.3 tracks the destructor call
+    literalExpr.hasAnonymousEntry = !isTriviallyDestructible(this.structs.queries, structType);
+    return literalExpr;
 }
 
 f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {

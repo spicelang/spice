@@ -159,8 +159,10 @@ node FN_PTR_CALL call
   child callee: EXPR
   list args: ARG
 
+# The target place is the struct, or a pointer or reference to it, like the receiver of a call (`this.ctor(1)`, `s.ctor()`).
+# Without one, the call constructs a temporary of its type (`S(1)`)
 node CTOR_CALL call
-  child targetPlace: EXPR
+  child targetPlace?: EXPR
   list args: ARG
   field ctorFn: FunctionInstanceId
 

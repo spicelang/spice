@@ -70,6 +70,7 @@ import "@/sema/check/builtin-offsetof-test";
 import "@/sema/check/call-checker-test";
 import "@/sema/check/control-flow";
 import "@/sema/check/control-flow-test";
+import "@/sema/check/ctor-call-test";
 import "@/sema/check/expr-checker";
 import "@/sema/check/expr-checker-test";
 import "@/sema/check/fn-check-context";

@@ -22,6 +22,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/check/unary-checker";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rules";
 import "@/sema/overload/function-matcher";
@@ -85,8 +86,8 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
-    this.inits = InitChecker(ctx, sema, &this.assign, printer, interner, module, graph);
-    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options, graph);
+    this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);
+    this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options, graph, &this.structs);
 }
 
 f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {
@@ -245,4 +246,8 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
         return this.assign.getAssignResultType(node, target, false, noLocalId(), value, true, false, "", outcome);
     }
     return this.assign.getAssignResultType(node, target, false, noLocalId(), value, false, true, "Passed wrong data type to return statement", outcome);
+}
+
+public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {
+    return this.calls.checkDefaultCtor(node, structType, ctor);
 }

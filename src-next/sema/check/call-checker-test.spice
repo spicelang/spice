@@ -570,7 +570,8 @@ f<bool> testFieldWithoutThis() {
     return true;
 }
 
-// A constructor runs the constructors of its struct fields first. The initialization of a field and the delegation to another constructor belong to 5c.2e and 5c.3
+// A constructor runs the constructors of its struct fields first. The initialization of a field belongs to 5c.3. The delegation to another constructor is
+// checked like the call of a method (see ctor-call-test)
 #[test]
 f<bool> testConstructorBodies() {
     CallRun plain = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n");
@@ -578,7 +579,7 @@ f<bool> testConstructorBodies() {
     CallRun fieldInit = CallRun("type Inner struct {\n    int value\n}\n\ntype Outer struct {\n    Inner inner\n}\n\np Outer.ctor(Inner& other) {\n    this.inner = other;\n}\n");
     assert fieldInit.isClean() && !fieldInit.isComplete(0u);
     CallRun delegation = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n\np S.ctor(int v) {\n    this.ctor();\n}\n");
-    assert delegation.isClean() && delegation.isComplete(0u) && !delegation.isComplete(1u);
+    assert delegation.isClean() && delegation.isComplete(0u) && delegation.isComplete(1u);
     return true;
 }
 
@@ -589,7 +590,8 @@ f<bool> testUnusedReturnValueOfAMethod() {
     return true;
 }
 
-// A generic method, a call through an interface, a function pointer field and a constructor that is called like a method leave the body incomplete
+// A generic method, a call through an interface and a function pointer field leave the body incomplete. A constructor that is called like a method is a
+// method call: the struct has none without arguments here
 #[test]
 f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     const string structDef = "type S struct {\n    int value\n    p() callback\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\n";
@@ -598,7 +600,7 @@ f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     CallRun pointerField = CallRun(String(structDef) + "p test(S& s) {\n    s.callback();\n}\n");
     assert pointerField.isClean() && !pointerField.isComplete(1u);
     CallRun ctor = CallRun(String(structDef) + "p test(S& s) {\n    s.ctor();\n}\n");
-    assert ctor.isClean() && !ctor.isComplete(1u);
+    assert ctor.reported("Function/procedure 'S.ctor()' could not be found");
     // An interface by value has no implementation to call
     CallRun byValue = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet getter) {\n    return getter.get();\n}\n");
     assert byValue.reported("Cannot call a method on an interface");

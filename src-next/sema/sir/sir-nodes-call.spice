@@ -88,7 +88,7 @@ public p FnPtrCallNode.ctor() {
  */
 public type CtorCallNode struct {
     public SirHeader header
-    public SirId targetPlace // EXPR
+    public SirId targetPlace // EXPR (optional)
     public SirRange args // ARG
     public FunctionInstanceId ctorFn
 }

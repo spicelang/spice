@@ -538,7 +538,7 @@ f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomData
  * @return The message for a template list on an alias
  */
 // legacy: typechecker/type-checker.spice:165-178 (getAliasWithTemplateListMessage)
-f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& aliased) {
+public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& aliased) {
     const TypeNode& base = this.sema.types.get(getBase(this.sema.types, aliased).id);
     if base.templateTypes.isEmpty() {
         return "The aliased type '" + this.printer.getName(aliased) + "' does not take template types";

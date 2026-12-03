@@ -100,3 +100,92 @@ public f<bool> isCtorCallOnThis(const FctCallNode& node, Symbol thisName, Symbol
     }
     return node.nameFragments.size() == 2u && node.nameFragments.get(0u) == thisName && node.nameFragments.get(1u) == ctorName;
 }
+
+// Whether a node or one of its children names `this`: a variable `this` or a call whose name starts with it, like `this.get()`
+// legacy: ast/ast-nodes.spice:2517-2533 (accessesThis)
+f<bool> accessesThis(const AstStore& ast, NodeId node, Symbol thisName) {
+    const AstNodeKind kind = ast.getKind(node);
+    if kind == AstNodeKind::ATOMIC_EXPR && ast.getAtomicExpr(node).fqIdentifier == thisName {
+        return true;
+    }
+    if kind == AstNodeKind::FCT_CALL {
+        const FctCallNode& call = ast.getFctCall(node);
+        if call.nameFragments.size() > 0u && call.nameFragments.get(0u) == thisName {
+            return true;
+        }
+    }
+    Vector<NodeId> children;
+    collectChildren(ast, node, children);
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        if accessesThis(ast, children.get(i), thisName) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Whether the arguments of a call access `this`
+ *
+ * @param ast Syntax of the module
+ * @param node The call
+ * @param thisName The symbol `this`
+ */
+// legacy: ast/ast-nodes.spice:2555-2557 (argsAccessThis)
+public f<bool> argsAccessThis(const AstStore& ast, const FctCallNode& node, Symbol thisName) {
+    return isNodeId(node.argLst) && accessesThis(ast, node.argLst, thisName);
+}
+
+/**
+ * The call of another constructor of the struct on `this` that is the first statement of a body, like `this.ctor(...);` or `(this.ctor(...));`. A constructor
+ * that starts with one delegates the initialization of the fields to the called constructor
+ *
+ * @param ast Syntax of the module
+ * @param body The `STMT_LST` of the body
+ * @param thisName The symbol `this`
+ * @param ctorName The symbol `ctor`
+ * @return The `FCT_CALL` node, or `noNodeId()` if the body does not start with such a call
+ */
+// legacy: ast/ast-nodes.spice:2566-2598 (getLeadingCtorCall)
+public f<NodeId> getLeadingCtorCall(const AstStore& ast, NodeId body, Symbol thisName, Symbol ctorName) {
+    const ChildRange statements = ast.getStmtLst(body).statements;
+    if statements.count == 0u {
+        return noNodeId();
+    }
+    const NodeId stmt = ast.getChild(statements, 0u);
+    if ast.getKind(stmt) != AstNodeKind::EXPR_STMT {
+        return noNodeId();
+    }
+    NodeId expr = ast.getExprStmt(stmt).expr;
+    if ast.getKind(expr) != AstNodeKind::ATOMIC_EXPR {
+        return noNodeId();
+    }
+    // The parentheses around the call are atomic expressions with an inner expression
+    while isNodeId(ast.getAtomicExpr(expr).assignExpr) {
+        expr = ast.getAtomicExpr(expr).assignExpr;
+        if ast.getKind(expr) != AstNodeKind::ATOMIC_EXPR {
+            return noNodeId();
+        }
+    }
+    const NodeId value = ast.getAtomicExpr(expr).value;
+    if !isNodeId(value) || !isNodeId(ast.getValue(value).fctCall) {
+        return noNodeId();
+    }
+    const NodeId call = ast.getValue(value).fctCall;
+    return isCtorCallOnThis(ast.getFctCall(call), thisName, ctorName) ? call : noNodeId();
+}
+
+/**
+ * @param ast Syntax of the module
+ * @param node A node inside of the body of a procedure
+ * @return The `PROC_DEF` around the node
+ */
+// legacy: TC:4997-5001 (checkCtorDelegation: the search of the enclosing constructor)
+public f<NodeId> getEnclosingProcDef(const AstStore& ast, NodeId node) {
+    NodeId current = getHeader(ast, node).parent;
+    while ast.getKind(current) != AstNodeKind::PROC_DEF {
+        current = getHeader(ast, current).parent;
+        assert isNodeId(current);
+    }
+    return current;
+}
