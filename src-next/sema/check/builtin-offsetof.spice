@@ -34,9 +34,14 @@ import "@/syntax/ast/nodes-expr" as astn;
 /**
  * One member access of the chain `s.a.b`: the name of the field, and the struct that the field is looked up in
  */
-type OffsetOfStep struct {
-    Symbol field
-    QualType structType // Without the references and pointers on the way
+public type OffsetOfStep struct {
+    public Symbol field
+    public QualType structType // Without the references and pointers on the way
+}
+
+// The members are public because `Vector` of another module instantiates the type (plan section 4.3, spike of WP 1.1)
+public p OffsetOfStep.ctor() {
+    this.field = noSymbol();
 }
 
 /**
