@@ -93,3 +93,47 @@ f<bool> testTemporaryIsTrackedUntilTakenOver() {
     assert tracker.getTemps().get(1ul).producer == 8u;
     return true;
 }
+
+// legacy: symbol-table-entry.spice:89-121. The entry of a field names the struct that declares it and its position. A field is declared until something writes it,
+// the state is kept per field of the owner, and an expression without an entry has no state
+#[test]
+f<bool> testStateOfAFieldEntry() {
+    TypeStore store;
+    const TypeId owner = store.getSimple(TypeKind::INT); // Any id: the tracker only names the owner by it
+    const TypeId other = store.getPtr(owner);
+    AnalysisTables analysis;
+    LifetimeTracker tracker;
+    tracker.bindFields(&analysis);
+    const PlaceEntry first = makeFieldEntry(owner, 0ul);
+    const PlaceEntry second = makeFieldEntry(owner, 1ul);
+    assert first.isField() && !first.isLocal() && !first.isNone() && noEntry().isNone();
+    assert !tracker.isEntryInitialized(first) && tracker.isEntryInOwningState(first) && tracker.getFieldState(owner, 0ul) == LifecycleState::DECLARED;
+    tracker.initializeEntry(first);
+    assert tracker.isEntryInitialized(first) && tracker.isEntryInOwningState(first);
+    assert !tracker.isEntryInitialized(second) && !tracker.isEntryInitialized(makeFieldEntry(other, 0ul));
+    // An entry that names nothing has no state and keeps no state
+    assert !tracker.isEntryInitialized(noEntry()) && !tracker.isEntryInOwningState(noEntry());
+    tracker.initializeEntry(noEntry());
+    assert !tracker.isEntryInitialized(second);
+    return true;
+}
+
+// A heap pointer that is read from a field moves the field: the state is the one of the field in the struct, and the field is no owner of its memory any more
+#[test]
+f<bool> testHeapPointerOfAFieldEntryIsMoved() {
+    TypeStore store;
+    const TypeId intId = store.getSimple(TypeKind::INT);
+    const QualType heapPtr = QualType(store.getPtr(intId), Qualifiers(QUAL_SIGNED | QUAL_HEAP));
+    AnalysisTables analysis;
+    LifetimeTracker tracker;
+    tracker.bindFields(&analysis);
+    const PlaceEntry field = makeFieldEntry(intId, 2ul);
+    tracker.initializeEntry(field);
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, field);
+    assert tracker.getFieldState(intId, 2ul) == LifecycleState::MOVED && !tracker.isEntryInOwningState(field) && !tracker.isEntryInitialized(field);
+    assert tracker.getFieldState(intId, 1ul) == LifecycleState::DECLARED;
+    // Written again, the field holds a value again
+    tracker.initializeEntry(field);
+    assert tracker.isEntryInitialized(field);
+    return true;
+}

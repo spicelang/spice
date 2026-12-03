@@ -68,15 +68,6 @@ public p LifetimeTracker.initializeField(TypeId owner, unsigned long orderIndex)
 }
 
 /**
- * The struct definition is checked: all of its members start over as declared
- */
-// legacy: TC:1179 (resetFieldSymbolsToDeclared)
-public p LifetimeTracker.resetFields(TypeId owner, unsigned long count) {
-    assert this.analysis != nil<AnalysisTables*>;
-    this.analysis.resetFieldStates(owner, count);
-}
-
-/**
  * @return Whether the field is declared or initialized: a field that holds a heap resource frees it in the destructor then
  */
 // legacy: lifecycle.spice:89 (isInOwningState)

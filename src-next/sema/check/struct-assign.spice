@@ -219,7 +219,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     // 5b: the lookup of an overloaded `operator=` (`isOperatorOverloadingFctAvailable`) belongs to the operator checks. A compilation that has a function that
-    // overloads it is left to them, whether the target holds a value or not, because the checker does not track that for every kind of place yet
+    // overloads it is left to them, whether the target holds a value or not
     if !isDecl && !isReturn && this.isAssignOperatorDeclared() {
         this.ctx.markUnsupported();
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
@@ -272,7 +272,7 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
         return noFunctionInstanceId();
     }
     if lhs.entry.isNone() {
-        this.ctx.markUnsupported(); // A call or a ternary as target: whether legacy has an entry for it is up to the checks of the calls
+        this.ctx.markUnsupported(); // A global, a call or a ternary as target: legacy has no entry for it here, or one that the checks of these constructs have to provide
         return noFunctionInstanceId();
     }
     bool overwrites = this.ctx.lifetime.isEntryInitialized(lhs.entry);

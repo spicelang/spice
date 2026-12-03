@@ -136,6 +136,10 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     castNode.expr = src.node;
     castNode.kind = this.getCastKind(dstNoRef, srcNoRef);
     TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addCast(castNode, check.result, this.ctx.getSpan(id)), check.result);
+    // The entry of the operand goes on when the cast changes nothing of the type or stays in the same container (legacy: `typesMatch || sameContainerType`)
+    if matchesQual(store, dstType, src.valueType, false, true, true) || isSameContainerTypeAs(store, src.valueType.id, dstType.id) {
+        outExpr.entry = src.entry;
+    }
     // A cast does not convert the value of a constant (legacy folds the operand unchanged)
     outExpr.isConstant = src.isConstant;
     outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
@@ -195,7 +199,9 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             }
             AddrOfNode addr;
             addr.place = operand.node;
-            return makeTemporaryExpr(this.ctx.sir.addAddrOf(addr, pointer, span), pointer);
+            TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addAddrOf(addr, pointer, span), pointer);
+            outExpr.entry = operand.entry; // Legacy returns the entry of the operand from every prefix operator but `~`
+            return outExpr;
         }
         case PrefixUnaryOp::OP_PLUS_PLUS, PrefixUnaryOp::OP_MINUS_MINUS: {
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
@@ -210,6 +216,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             incDec.opRule = rule;
             incDec.prefix = true;
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
+            outExpr.entry = operand.entry;
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
             if operand.isConstant {
                 outExpr.isConstant = true;
@@ -236,6 +243,9 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             unary.operand = operand.node;
             unary.opRule = rule;
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addPrimUnary(unary, resultType, span), resultType);
+            if node.op != PrefixUnaryOp::OP_BITWISE_NOT { // The result of `~` has the entry of the overload result, which is none here
+                outExpr.entry = operand.entry;
+            }
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
             if operand.isConstant {
                 outExpr.isConstant = true;
@@ -281,6 +291,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             incDec.opRule = rule;
             incDec.prefix = false;
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
+            outExpr.entry = operand.entry;
             // The postfix `++` and `--` of a constant give the operand unchanged
             outExpr.isConstant = operand.isConstant;
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;

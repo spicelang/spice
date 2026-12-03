@@ -211,7 +211,16 @@ f<bool> AtomicChecker.isAlwaysConstructedLocal(LocalId local, const QualType& lo
     if this.ctx.getLocal(local).isResult {
         return false;
     }
-    return local == this.ctx.lookupThisVar() || isRef(*this.ctx.types, localType) || is(*this.ctx.types, localType, TypeKind::STRUCT);
+    return local == this.ctx.lookupThisVar() || this.isConstructedAtom(localType);
+}
+
+/**
+ * The type gate of an atomic expression in `isAlwaysConstructedLvalue`: legacy wraps every literal, call, instantiation, parenthesis and name in an atomic
+ * node, and each of them is constructed when its value is a reference or a struct
+ */
+// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
+public f<bool> AtomicChecker.isConstructedAtom(const QualType& valueType) {
+    return isRef(*this.ctx.types, valueType) || is(*this.ctx.types, valueType, TypeKind::STRUCT);
 }
 
 /**
@@ -384,6 +393,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     TypedExpr expr;
     expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
+    expr.alwaysConstructed = this.isConstructedAtom(globalType);
     return expr;
 }
 

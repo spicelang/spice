@@ -205,12 +205,19 @@ f<TypedExpr> ExprChecker.checkAtomic(NodeId expr) {
         return this.atomic.checkConstant(node.constant);
     }
     if isNodeId(node.value) {
-        return this.checkValue(node.value);
+        return this.markConstructedAtom(this.checkValue(node.value));
     }
     if isNodeId(node.assignExpr) {
-        return this.checkExpr(node.assignExpr);
+        return this.markConstructedAtom(this.checkExpr(node.assignExpr));
     }
     return this.atomic.checkIdentifier(expr);
+}
+
+// The atomic node of legacy wraps a call, an instantiation and a parenthesis too: it is an always constructed lvalue by its type, whatever it holds inside
+// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
+f<TypedExpr> ExprChecker.markConstructedAtom(TypedExpr expr) {
+    expr.alwaysConstructed = !isUnresolvedExpr(*this.ctx.types, expr) && this.atomic.isConstructedAtom(expr.valueType);
+    return expr;
 }
 
 // legacy: TC:4906-4948 (visitValue): the call, the struct instantiation and the typed nil. The other values belong to later work packages

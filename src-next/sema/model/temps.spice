@@ -64,8 +64,8 @@ public p CleanupEntry.ctor() {
 }
 
 /**
- * The cleanup that the checker decided for a scope, for the locals, the temporaries and, in the body of a destructor that the source declares, the fields of the struct, at the point where legacy decides it (the end of a statement list, a loop head or an expression scope). The
- * lists are in the order that legacy destructs in: reverse declaration order, the destructors first and then the frees. `sema/lower` turns them into the drops
+ * The cleanup that the checker decided for a scope, for the locals, the temporaries and, in the body of a destructor that the source declares, the fields of
+ * the struct, at the point where legacy decides it (the end of a statement list, a loop head or an expression scope). The lists are in the order that legacy destructs in: reverse declaration order, the destructors first and then the frees. `sema/lower` turns them into the drops
  * and frees of every exit of the scope. A scope without any cleanup has no entry.
  *
  * `scope` is the serial number of the scope (`FnCheckContext.getScopeId`) and `node` the index of the SIR node of the construct that the scope belongs to: the block

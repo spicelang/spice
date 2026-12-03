@@ -195,3 +195,131 @@ f<bool> testResultIsNoAlwaysConstructedTarget() {
     assert countAssigns(run, run.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
     return true;
 }
+
+// A struct with a field that a constructor builds (`E`), one that it does not (`D`), and an array. The body of a test follows
+const string BASE_TYPES = "type Inner struct {\n    E e\n    D d\n}\n\ntype Outer struct {\n    Inner in\n}\n\ntype Fine struct {\n    E e\n}\n\ntype Wrap struct {\n    Fine fine\n}\n\nf<Inner&> getInner(Inner& in) {\n    return in;\n}\n\n";
+
+// The assignment of a temporary to a field that is not initialized yet, in a body that is no constructor: the target is overwritten when the value of the field is
+// always constructed, which the chain of the access decides (legacy: `isAlwaysConstructedLvalue`). `expected` is the number of destructed overwrites
+f<bool> checkSteals(const string statement, unsigned long expected, bool allowErrors = false) {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + BASE_TYPES + "p test(Inner& in, Inner* ptr, Outer& out, Inner[2]& arr, Wrap& wrap) {\n    " + statement + "\n}\n").getRaw(), options);
+    const bool ok = (allowErrors || (run.isClean() && run.isComplete(run.getLastBody()))) && countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == expected;
+    if !ok {
+        printf("Expected %lu destructed steals in:\n%s\n", expected, statement);
+    }
+    return ok;
+}
+
+// The reference, the struct and a chain of fields are constructed when each field has a constructor without arguments. The field `d` has none, and `Inner` has
+// none either, because it cannot construct `d`: the chain through it is not constructed
+#[test]
+f<bool> testChainsOfAlwaysConstructedFields() {
+    assert checkSteals("in.e = E{1};", 1ul);
+    assert checkSteals("in.d = D{1};", 0ul);
+    assert checkSteals("wrap.fine.e = E{1};", 1ul);
+    assert checkSteals("out.in.e = E{1};", 0ul);
+    assert checkSteals("out.in.d = D{1};", 0ul);
+    // A call, a parenthesis and a variable of a struct type count as the atomic expression that legacy sees
+    assert checkSteals("getInner(in).e = E{1};", 1ul);
+    assert checkSteals("(in).e = E{1};", 1ul);
+    // A pointer and an element do not: the type gate fails or the expression is no atomic one
+    assert checkSteals("ptr.e = E{1};", 0ul);
+    assert checkSteals("arr[0].e = E{1};", 0ul);
+    // The parenthesis is an atomic expression, whatever it holds: its type gate passes for the struct behind the pointer (legacy quirk)
+    assert checkSteals("(*ptr).e = E{1};", 1ul);
+    return true;
+}
+
+// The same for a variable of a struct type, a reference to a struct, `this` and the `result` variable, which is no constructed value
+#[test]
+f<bool> testAlwaysConstructedBases() {
+    BuiltinRunOptions options;
+    BuiltinRun local = BuiltinRun((String(FIELD_TYPES) + BASE_TYPES + "p test(const Inner& other) {\n    Inner in = other;\n    in.e = E{1};\n}\n").getRaw(), options);
+    assert local.isClean() && local.isComplete(local.getLastBody());
+    assert countAssigns(local, local.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    BuiltinRun self = BuiltinRun((String(FIELD_TYPES) + BASE_TYPES + "p Inner.test() {\n    this.e = E{1};\n    this.d = D{1};\n}\n").getRaw(), options);
+    assert self.isClean() && self.isComplete(self.getLastBody());
+    assert countAssigns(self, self.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    BuiltinRun res = BuiltinRun((String(FIELD_TYPES) + BASE_TYPES + "f<Inner> test(const Inner& other) {\n    result.e = E{1};\n    return other;\n}\n").getRaw(), options);
+    assert countAssigns(res, res.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 0ul;
+    return true;
+}
+
+// A field of the union is a place of the struct too: `++` initializes it, and the entry belongs to the owner of the field
+#[test]
+f<bool> testUnionFieldEntry() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type U union {\n    int a\n    long b\n}\n\np test(U& u) {\n    u.a++;\n}\n", options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    const unsigned long last = run.sema.instances.unions.size() - 1ul;
+    const TypeId owner = run.sema.instances.unions.get(Id<UnionInstance>(cast<unsigned int>(last))).typeId;
+    assert run.sema.analysis.getFieldState(owner, 0ul) == LifecycleState::INITIALIZED && run.sema.analysis.getFieldState(owner, 1ul) == LifecycleState::DECLARED;
+    return true;
+}
+
+// The fields are cleaned up at the end of the body of the destructor, not at the end of the blocks inside of it
+#[test]
+f<bool> testFieldsAreCleanedUpByTheOuterScope() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "type S struct {\n    E e\n}\n\np S.dtor() {\n    if true {\n        E local = E();\n    }\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).cleanups;
+    assert run.isClean() && cleanups.getSize() == 2ul;
+    unsigned long fieldEntries = 0ul;
+    unsigned long localEntries = 0ul;
+    for unsigned long i = 0ul; i < cleanups.getSize(); i++ {
+        for unsigned long j = 0ul; j < cleanups.get(i).dtors.getSize(); j++ {
+            if cleanups.get(i).dtors.get(j).place.isField() {
+                fieldEntries++;
+            } else {
+                localEntries++;
+            }
+        }
+    }
+    assert fieldEntries == 1ul && localEntries == 1ul;
+    return true;
+}
+
+// A cast that keeps the type, or stays a pointer, has the entry of its operand, so the move of a heap pointer through it reaches the variable
+#[test]
+f<bool> testCastKeepsTheEntry() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("p test() {\n    heap int* a = __new<int>(1);\n    unsafe {\n        heap char* b = cast<heap char*>(a);\n    }\n}\n", options);
+    const Vector<ScopeCleanup> cleanups = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).cleanups;
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).frees.getSize() == 1ul && cleanups.get(0ul).frees.get(0ul).local.index == 1u;
+    return true;
+}
+
+// The prefix `++` and the postfix `++` give the entry of their operand on (legacy: `operandEntry`): the heap pointer that is read from their result is moved out of
+// the variable. Without the entry, both pointers would be freed
+f<bool> checkMovesThrough(const string initializer) {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String("p test() {\n    heap int* a = __new<int>(1);\n    unsafe {\n        heap int* b = ") + initializer + ";\n    }\n}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).cleanups;
+    const bool ok = run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).frees.getSize() == 1ul && cleanups.get(0ul).frees.get(0ul).local.index == 1u;
+    if !ok {
+        printf("Expected the pointer to move out of the variable in: %s\n", initializer);
+    }
+    return ok;
+}
+
+#[test]
+f<bool> testIncrementKeepsTheEntry() {
+    assert checkMovesThrough("++a");
+    assert checkMovesThrough("a++");
+    assert checkMovesThrough("--a");
+    assert checkMovesThrough("a--");
+    return true;
+}
+
+// The address and the negation give the entry of their operand on too, so a `++` of the result writes the field (legacy quirk: it returns `operandEntry` for all
+// prefix operators but `~`, and the operand of `++` is not checked for being a variable)
+#[test]
+f<bool> testAddressAndNegationKeepTheEntry() {
+    BuiltinRunOptions options;
+    BuiltinRun address = BuiltinRun("type S struct {\n    int& r\n}\n\np S.ctor() {\n    unsafe {\n        ++(&this.r);\n    }\n}\n", options);
+    assert address.isClean() && getState(address, 0ul) == LifecycleState::INITIALIZED;
+    BuiltinRun negation = BuiltinRun("type S struct {\n    int& r\n}\n\np S.ctor() {\n    ++(-this.r);\n}\n", options);
+    assert negation.isClean() && getState(negation, 0ul) == LifecycleState::INITIALIZED;
+    return true;
+}
