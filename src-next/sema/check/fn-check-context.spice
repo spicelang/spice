@@ -93,6 +93,7 @@ public type FnCheckContext struct {
     LocalId thisLocal
     public QualType ownerType // The struct of a method, whose fields the body sees by name (legacy: the scope of the struct). `noTypeId()` for a function
     public bool isCtorBody // The body of a constructor of a struct (legacy: `isCtorScope`, a procedure method named `ctor`)
+    public bool isDtorBody // The body of a destructor of a struct (legacy: `isDtorScope`, a procedure method named `dtor`): the scope end of its body cleans up the fields too
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
@@ -112,6 +113,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.resultLocal = noLocalId();
     this.thisLocal = noLocalId();
     this.isCtorBody = false;
+    this.isDtorBody = false;
     this.unsupported = false;
     this.errored = false;
     this.hardErrored = false;
@@ -125,6 +127,13 @@ public p FnCheckContext.enterScope(ScopeKind kind) {
     this.frameStarts.pushBack(this.visible.getSize());
     this.frameIds.pushBack(this.nextScopeId);
     this.nextScopeId++;
+}
+
+/**
+ * @return Whether the innermost scope is the one of the body of the function itself
+ */
+public f<bool> FnCheckContext.isFunctionScope() {
+    return !this.frameKinds.isEmpty() && this.frameKinds.back() == ScopeKind::FUNC_PROC_BODY;
 }
 
 /**

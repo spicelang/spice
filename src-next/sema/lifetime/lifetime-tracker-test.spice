@@ -5,6 +5,7 @@ import "@/base/id";
 import "@/sema/lifetime/lifetime-tracker";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/place-entry";
 import "@/sema/model/temps";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -50,20 +51,20 @@ f<bool> testHeapPointerIsMoved() {
     LifetimeTracker tracker;
     tracker.declare(local);
     tracker.initialize(local);
-    tracker.moveHeapPointer(store, heapPtr, heapPtr, local);
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, makeLocalEntry(local));
     assert tracker.getState(local) == LifecycleState::MOVED;
     // A value that names no local has no state to change
     tracker.initialize(local);
-    tracker.moveHeapPointer(store, heapPtr, heapPtr, noLocalId());
+    tracker.moveHeapPointer(store, heapPtr, heapPtr, noEntry());
     assert tracker.isInitialized(local);
     // Either side without the heap qualifier, or a value that is no pointer, moves nothing
-    tracker.moveHeapPointer(store, plainPtr, heapPtr, local);
-    tracker.moveHeapPointer(store, heapPtr, plainPtr, local);
-    tracker.moveHeapPointer(store, heapPtr, intType, local);
-    tracker.moveHeapPointer(store, intType, heapPtr, local);
+    tracker.moveHeapPointer(store, plainPtr, heapPtr, makeLocalEntry(local));
+    tracker.moveHeapPointer(store, heapPtr, plainPtr, makeLocalEntry(local));
+    tracker.moveHeapPointer(store, heapPtr, intType, makeLocalEntry(local));
+    tracker.moveHeapPointer(store, intType, heapPtr, makeLocalEntry(local));
     assert tracker.isInitialized(local);
     // A reference to a heap pointer is read as the pointer
-    tracker.moveHeapPointer(store, heapPtr, refToPtr, local);
+    tracker.moveHeapPointer(store, heapPtr, refToPtr, makeLocalEntry(local));
     assert tracker.getState(local) == LifecycleState::MOVED;
     return true;
 }

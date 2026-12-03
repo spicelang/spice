@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/place-entry";
 import "@/sema/model/temps";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -28,15 +29,95 @@ import "@/syntax/ast/ast-node";
  * at the end of a scope is destructed there (`CleanupPlanner`, 5c.3c). Legacy finds an entry by its name and inserts it once per node, because it checks a body more than once.
  * Here a body is checked once, so every insert makes a new temporary.
  *
- * Left to the work package that follows (plan row 5c): the state of the fields of a struct in its constructors (5c.3d).
+ * The state of a field is not the one of a body: legacy keeps it in the entry of the field in the scope of the struct manifestation, so every body of the struct sees
+ * what the bodies before it left, until the struct definition resets it. It lives in the `AnalysisTables` of the compilation, that `bindFields` hands over.
  */
 // legacy: symboltablebuilder/lifecycle.spice, symbol-table-entry.spice:81-96 (updateState)
 public type LifetimeTracker struct {
     Vector<Lifecycle> locals // By the index of the local, in the order of the declarations
     Vector<TempInfo> temps // By the index of the temporary, in the order in which the checkers made them
+    AnalysisTables* analysis // Holds the state of the fields, see above
 }
 
-public p LifetimeTracker.ctor() {}
+public p LifetimeTracker.ctor() {
+    this.analysis = nil<AnalysisTables*>;
+}
+
+/**
+ * @param analysis The tables of the compilation, where the state of the fields is kept
+ */
+public p LifetimeTracker.bindFields(AnalysisTables* analysis) {
+    this.analysis = analysis;
+}
+
+/**
+ * @return The state of a field of a struct or union: DECLARED until the preamble of a constructor or an assignment initializes it
+ */
+public f<LifecycleState> LifetimeTracker.getFieldState(TypeId owner, unsigned long orderIndex) {
+    assert this.analysis != nil<AnalysisTables*>;
+    return this.analysis.getFieldState(owner, orderIndex);
+}
+
+/**
+ * The field has its value: the preamble of a constructor, an assignment, an increment or a decrement
+ */
+// legacy: TC:3960, 4477, 4491, 4689, 4704 (updateState(INITIALIZED)), 7776 (createCtorBodyPreamble)
+public p LifetimeTracker.initializeField(TypeId owner, unsigned long orderIndex) {
+    assert this.analysis != nil<AnalysisTables*>;
+    this.analysis.setFieldState(owner, orderIndex, LifecycleState::INITIALIZED);
+}
+
+/**
+ * The struct definition is checked: all of its members start over as declared
+ */
+// legacy: TC:1179 (resetFieldSymbolsToDeclared)
+public p LifetimeTracker.resetFields(TypeId owner, unsigned long count) {
+    assert this.analysis != nil<AnalysisTables*>;
+    this.analysis.resetFieldStates(owner, count);
+}
+
+/**
+ * @return Whether the field is declared or initialized: a field that holds a heap resource frees it in the destructor then
+ */
+// legacy: lifecycle.spice:89 (isInOwningState)
+public f<bool> LifetimeTracker.isFieldInOwningState(TypeId owner, unsigned long orderIndex) {
+    const LifecycleState state = this.getFieldState(owner, orderIndex);
+    return state == LifecycleState::DECLARED || state == LifecycleState::INITIALIZED;
+}
+
+/**
+ * @return Whether the local or field is declared or initialized: it owns its memory, which its scope frees
+ */
+// legacy: lifecycle.spice:89 (isInOwningState)
+public f<bool> LifetimeTracker.isEntryInOwningState(const PlaceEntry& entry) {
+    if entry.isLocal() {
+        return this.isInOwningState(entry.local);
+    }
+    return entry.isField() && this.isFieldInOwningState(entry.owner, entry.orderIndex);
+}
+
+/**
+ * @return Whether the entry has a value. An expression without an entry has no state, so it has none either
+ */
+// legacy: symbol-table-entry.spice:121 (isInitialized)
+public f<bool> LifetimeTracker.isEntryInitialized(const PlaceEntry& entry) {
+    if entry.isLocal() {
+        return this.isInitialized(entry.local);
+    }
+    return entry.isField() && this.getFieldState(entry.owner, entry.orderIndex) == LifecycleState::INITIALIZED;
+}
+
+/**
+ * The place was written: a local, a field, and what the subscript or the dereference of them reaches. An expression without an entry changes nothing
+ */
+// legacy: TC:3960, 4477, 4491, 4689, 4704 (updateState(INITIALIZED))
+public p LifetimeTracker.initializeEntry(const PlaceEntry& entry) {
+    if entry.isLocal() {
+        this.initialize(entry.local);
+    } else if entry.isField() {
+        this.initializeField(entry.owner, entry.orderIndex);
+    }
+}
 
 /**
  * Start the lifetime of a local. The locals are declared in the order of their ids
@@ -102,15 +183,20 @@ public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
  *
  * @param lhsType The type of the target
  * @param rhsType The type of the value, with its reference if it has one
- * @param rhsLocal The local that the value names, `noLocalId()` for any other expression
-  */
+ * @param rhsEntry The entry that the value stands for, none for an expression without one. A field is moved from like a local: the state of a field is the one
+ * of the field of the struct, for all instances
+ */
 // legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
-public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, LocalId rhsLocal) {
-    if rhsLocal == noLocalId() || !isPtr(store, lhsType) || !lhsType.quals.isHeap() || !isPtr(store, removeReferenceWrapper(store, rhsType)) ||
-        !rhsType.quals.isHeap() {
+public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, const PlaceEntry& rhsEntry) {
+    if rhsEntry.isNone() || !isPtr(store, lhsType) || !lhsType.quals.isHeap() || !isPtr(store, removeReferenceWrapper(store, rhsType)) || !rhsType.quals.isHeap() {
         return;
     }
-    this.markMoved(rhsLocal);
+    if rhsEntry.isLocal() {
+        this.markMoved(rhsEntry.local);
+    } else {
+        assert this.analysis != nil<AnalysisTables*>;
+        this.analysis.setFieldState(rhsEntry.owner, rhsEntry.orderIndex, LifecycleState::MOVED);
+    }
 }
 
 /**

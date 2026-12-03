@@ -14,6 +14,8 @@ import "@/sema/collect/sema-context";
 import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/place-entry";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-store";
@@ -42,7 +44,7 @@ public type MemberChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
     TypePrinter* printer
-    const Interner* interner
+    Interner* interner
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
     FieldLookup fields
@@ -111,6 +113,17 @@ f<bool> MemberChecker.reportInvalidFieldType(NodeId id, Symbol field, const Qual
     return true;
 }
 
+// The value of a field has been constructed when it is a reference, or a struct with a constructor without arguments (the preamble of a constructor calls it)
+// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the field access)
+f<bool> MemberChecker.isConstructedField(const QualType& fieldType) {
+    TypeStore& store = *this.ctx.types;
+    if isRef(store, fieldType) {
+        return true;
+    }
+    MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
+    return is(store, fieldType, TypeKind::STRUCT) && queries.hasDefaultCtor(toNonConst(fieldType));
+}
+
 // legacy: TC:4634-4675
 f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {
     TypeStore& store = *this.ctx.types;
@@ -149,6 +162,8 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     TypedExpr outExpr;
     outExpr.node = this.ctx.sir.addFieldAccess(access, memberType, this.ctx.getSpan(id));
     outExpr.valueType = memberType;
+    outExpr.entry = makeFieldEntry(field.ownerType, field.orderIndex);
+    outExpr.alwaysConstructed = operand.alwaysConstructed && this.isConstructedField(memberType);
     return outExpr;
 }
 
@@ -193,5 +208,7 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
     TypedExpr outExpr;
     outExpr.node = this.ctx.sir.addUnionFieldAccess(access, field.fieldType, this.ctx.getSpan(id));
     outExpr.valueType = field.fieldType;
+    outExpr.entry = makeFieldEntry(field.ownerType, field.orderIndex);
+    outExpr.alwaysConstructed = operand.alwaysConstructed && this.isConstructedField(field.fieldType);
     return outExpr;
 }

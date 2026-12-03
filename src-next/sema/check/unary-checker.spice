@@ -145,10 +145,9 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
 }
 
 // The operand of `++` and `--` was written, so it is initialized from now on
+// legacy: TC:4469-4477, 4483-4491, 4681-4689, 4696-4704 (updateState(INITIALIZED) of the operand entry)
 p UnaryChecker.markWritten(const TypedExpr& operand) {
-    if operand.local != noLocalId() {
-        this.ctx.lifetime.initialize(operand.local);
-    }
+    this.ctx.lifetime.initializeEntry(operand.entry);
 }
 
 /**
@@ -183,6 +182,8 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             TypedExpr outExpr;
             outExpr.node = this.ctx.sir.addDeref(deref, contained, span);
             outExpr.valueType = contained;
+            // The entry of the pointer: the state of a place that is reached through it is the one of the variable (legacy: `operandEntry` is returned as it is)
+            outExpr.entry = operand.entry;
             return outExpr;
         }
         case PrefixUnaryOp::OP_ADDRESS_OF: {
@@ -343,5 +344,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     TypedExpr outExpr;
     outExpr.node = this.ctx.sir.addIndex(indexNode, itemType, this.ctx.getSpan(id));
     outExpr.valueType = itemType;
+    // The entry of the array or pointer: writing an element initializes the variable (legacy: `operandEntry` is returned as it is)
+    outExpr.entry = operand.entry;
     return outExpr;
 }

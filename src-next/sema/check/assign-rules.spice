@@ -9,6 +9,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/model/place-entry";
 import "@/sema/ops/ops-enums";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -47,7 +48,7 @@ f<bool> AssignRules.isStructLike(const QualType& qualType) {
  * @param node The node of the diagnostics
  * @param lhsType Type of the target
  * @param isLhsTemporary Whether the target has no place of its own (`1 = x`)
- * @param lhsLocal The variable that the target names, none for a declaration, a return and a target that is no variable
+ * @param lhsEntry The entry that the target stands for (a variable, a field), none for a declaration, a return and a target without one
  * @param rhs The value
  * @param isDecl Whether it initializes a variable or a field
  * @param isReturn Whether it is the value of a return statement
@@ -56,7 +57,7 @@ f<bool> AssignRules.isStructLike(const QualType& qualType) {
  * @return The type of the target after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error
  */
 // legacy: OR:631-734
-public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& lhsType, bool isLhsTemporary, LocalId lhsLocal, const TypedExpr& rhs, bool isDecl,
+public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& lhsType, bool isLhsTemporary, const PlaceEntry& lhsEntry, const TypedExpr& rhs, bool isDecl,
     bool isReturn, string customPrefix, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
@@ -83,14 +84,13 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
         }
         TypedExpr asLvalue = rhs;
         asLvalue.valueType = toLValueRef(store, rhsType);
-        return this.getAssignResultType(node, lhsType, isLhsTemporary, lhsLocal, asLvalue, isDecl, isReturn, customPrefix, outcome);
+        return this.getAssignResultType(node, lhsType, isLhsTemporary, lhsEntry, asLvalue, isDecl, isReturn, customPrefix, outcome);
     }
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
     // Pointers and references take the type of the value if the types match
     if (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
         // A heap pointer that is assigned to a heap pointer hands its memory over
-        // 5c.3d: a field on the right hand side is moved from too (legacy: `rhs.entry` can be a field entry)
-        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
+        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.entry);
         return rhsType;
     }
     // A reference on the right hand side is read as the value it refers to
@@ -114,9 +114,9 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     }
     // Assigning through a reference that is bound to a struct runs the struct rules on the referenced value: neither a rebind nor a bit copy, or the referent
     // would share the members of the value that it is assigned
-    if !isDecl && !isReturn && isRef(store, lhsType) && lhsLocal != noLocalId() {
+    if !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() {
         const QualType contained = getContained(store, lhsType);
-        if is(store, contained, TypeKind::STRUCT) && this.ctx.lifetime.isInitialized(lhsLocal) &&
+        if is(store, contained, TypeKind::STRUCT) && this.ctx.lifetime.isEntryInitialized(lhsEntry) &&
             matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
         }
@@ -135,7 +135,7 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     }
     // Assign through a reference: the rules of the referenced type decide
     if !isDecl && !isReturn && isRef(store, lhsType) {
-        const QualType inner = this.getAssignResultType(node, getContained(store, lhsType), isLhsTemporary, lhsLocal, rhs, isDecl, isReturn, customPrefix, outcome);
+        const QualType inner = this.getAssignResultType(node, getContained(store, lhsType), isLhsTemporary, lhsEntry, rhs, isDecl, isReturn, customPrefix, outcome);
         return isUnresolvedType(store, inner) ? inner : lhsType;
     }
     // The rules of the operator `=`: the same base type, the qualifiers of the target
@@ -162,8 +162,7 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     const QualType rhsType = rhs.valueType;
     // Pointers and arrays of the same type. A heap pointer on the right hand side is moved from
     if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id && lhsType.quals.equals(rhsType.quals) {
-        // 5c.3d: a field on the right hand side is moved from too (legacy: `rhs.entry` can be a field entry)
-        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.local);
+        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.entry);
         return rhsType;
     }
     if is(store, lhsType, TypeKind::STRUCT) && matchesQual(store, lhsType, rhsType, false, true, true) {

@@ -24,6 +24,7 @@ import "@/sema/check/unary-checker";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/model/place-entry";
 import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rules";
 import "@/sema/overload/function-matcher";
@@ -84,7 +85,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.resolver = resolver;
     this.ops = OpChecker(ctx, printer, table);
     this.structs = StructAssign(ctx, sema, printer, interner, module, graph, env);
-    this.cleanup = CleanupPlanner(ctx, &this.structs);
+    this.cleanup = CleanupPlanner(ctx, sema, &this.structs);
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer);
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
@@ -267,9 +268,9 @@ public f<QualType> ExprChecker.resolveDataType(NodeId dataType) {
 // legacy: OR:631-734 with isDecl or isReturn set (TC:2900, 3029)
 public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome) {
     if mode == AssignmentMode::DECLARATION {
-        return this.assign.getAssignResultType(node, target, false, noLocalId(), value, true, false, "", outcome);
+        return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "", outcome);
     }
-    return this.assign.getAssignResultType(node, target, false, noLocalId(), value, false, true, "Passed wrong data type to return statement", outcome);
+    return this.assign.getAssignResultType(node, target, false, noEntry(), value, false, true, "Passed wrong data type to return statement", outcome);
 }
 
 public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {

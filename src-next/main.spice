@@ -74,6 +74,7 @@ import "@/sema/check/control-flow-test";
 import "@/sema/check/ctor-call-test";
 import "@/sema/check/expr-checker";
 import "@/sema/check/expr-checker-test";
+import "@/sema/check/field-state-test";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/init-checker-test";

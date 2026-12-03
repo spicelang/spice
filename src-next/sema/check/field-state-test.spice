@@ -1,0 +1,197 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/analysis";
+import "@/sema/model/instances";
+import "@/sema/model/place-entry";
+import "@/sema/model/temps";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-store";
+
+// Tests of the state of the fields (plan 5.9, WP 5c.3d): the preamble of a constructor, the assignments, the destructor of a field that the assignment overwrites
+// and the cleanup of the fields in a destructor. The expectations are the ones of legacy, whose state of a field is kept per struct and outlives the body that
+// changed it. The last struct of a source is the one that the states are asked for.
+
+// `D` has no constructor without arguments (it declares one with an argument), `E` has one. Both have a copy constructor and a destructor. `T` is trivial
+const string FIELD_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(int v) {}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype E struct {\n    int x\n}\n\np E.ctor() {}\n\np E.ctor(const E& other) {}\n\np E.dtor() {}\n\ntype T struct {\n    int x\n}\n\n";
+
+// The state of a member of the last struct of the run, behind the check of all bodies
+f<LifecycleState> getState(BuiltinRun& run, unsigned long member) {
+    const unsigned long last = run.sema.instances.structs.size() - 1ul;
+    const StructInstance& instance = run.sema.instances.structs.get(Id<StructInstance>(cast<unsigned int>(last)));
+    return run.sema.analysis.getFieldState(instance.typeId, member);
+}
+
+// The number of assignments of a kind that call a destructor on the overwritten value or not
+f<unsigned long> countAssigns(BuiltinRun& run, unsigned int body, AssignKind kind, bool withDtor) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    unsigned long count = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::ASSIGN && sir.getAssign(id).kind == kind && isFunctionInstanceId(sir.getAssign(id).dtorFn) == withDtor {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The preamble of a constructor initializes the fields, except the references and the structs that no constructor without arguments builds. The body leaves the
+// state behind
+#[test]
+f<bool> testPreambleInitializesTheFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "type S struct {\n    int a\n    T t\n    D d\n    E e\n    int& r\n}\n\np S.ctor() {}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert getState(run, 0ul) == LifecycleState::INITIALIZED && getState(run, 1ul) == LifecycleState::INITIALIZED && getState(run, 3ul) == LifecycleState::INITIALIZED;
+    assert getState(run, 2ul) == LifecycleState::DECLARED && getState(run, 4ul) == LifecycleState::DECLARED;
+    return true;
+}
+
+// The first assignment constructs a field that the preamble did not: it calls no destructor. It initializes the field, so the reference is bound
+#[test]
+f<bool> testFirstAssignmentConstructsTheField() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "type S struct {\n    D d\n    int& r\n}\n\np S.ctor(const D& other, int& x) {\n    this.d = other;\n    this.r = x;\n}\n").getRaw(),
+        options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countAssigns(run, run.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul && countAssigns(run, run.getLastBody(), AssignKind::COPY_ASSIGN, true) == 0ul;
+    assert getState(run, 0ul) == LifecycleState::INITIALIZED && getState(run, 1ul) == LifecycleState::INITIALIZED;
+    return true;
+}
+
+// A field that the preamble constructed is destructed by the assignment that overwrites it
+#[test]
+f<bool> testConstructedFieldIsDestructedByTheAssignment() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "type S struct {\n    E e\n}\n\np S.ctor(const E& other) {\n    this.e = other;\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countAssigns(run, run.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    return true;
+}
+
+// The state outlives the body: a reference field that the first constructor bound counts as initialized in the next one, so the bind of a const reference is an
+// assignment to an immutable variable there (legacy quirk, the state is per struct and not per body)
+#[test]
+f<bool> testStateOutlivesTheBody() {
+    BuiltinRunOptions options;
+    const string base = "type S struct {\n    const int& r\n}\n\np S.ctor(const int& x) {\n    this.r = x;\n}\n";
+    BuiltinRun first = BuiltinRun(base, options);
+    assert first.isClean();
+    BuiltinRun second = BuiltinRun((String(base) + "\np S.ctor(const int& x, int y) {\n    this.r = x;\n}\n").getRaw(), options);
+    assert second.reported("Trying to assign value to an immutable variable of type const int&");
+    return true;
+}
+
+// The struct definition puts all of its members back to declared
+#[test]
+f<bool> testResetPutsTheFieldsBackToDeclared() {
+    AnalysisTables tables;
+    const TypeId owner = Id<TypeTag>(7u);
+    assert tables.getFieldState(owner, 0ul) == LifecycleState::DECLARED;
+    tables.setFieldState(owner, 0ul, LifecycleState::INITIALIZED);
+    tables.setFieldState(owner, 1ul, LifecycleState::MOVED);
+    assert tables.getFieldState(owner, 0ul) == LifecycleState::INITIALIZED && tables.getFieldState(owner, 1ul) == LifecycleState::MOVED;
+    tables.resetFieldStates(owner, 2ul);
+    assert tables.getFieldState(owner, 0ul) == LifecycleState::DECLARED && tables.getFieldState(owner, 1ul) == LifecycleState::DECLARED;
+    return true;
+}
+
+// A heap pointer that is moved from a field marks the field as moved, whatever instance it was read from
+#[test]
+f<bool> testHeapPointerOfAFieldIsMoved() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type H struct {\n    heap int* ptr\n}\n\np test(H& h) {\n    heap int* other = h.ptr;\n}\n", options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert getState(run, 0ul) == LifecycleState::MOVED;
+    return true;
+}
+
+// The element and the dereference have the entry of the variable: the assignment through a pointer overwrites the value that it points to, if it has an entry that holds
+// a value. A temporary that it takes over is not enough: nothing says that the memory holds a constructed value
+#[test]
+f<bool> testAssignmentThroughAPointer() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(FIELD_TYPES) + "p test(E* ptr, const E& other) {\n    *ptr = other;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody());
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    BuiltinRun steal = BuiltinRun((String(FIELD_TYPES) + "p test(E* ptr) {\n    *ptr = E{1};\n}\n").getRaw(), options);
+    assert steal.isClean() && steal.isComplete(steal.getLastBody());
+    assert countAssigns(steal, steal.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    return true;
+}
+
+// The scope of a destructor that the source declares cleans up the fields: a struct is destructed, a heap pointer is freed, in the reverse order of the
+// declaration. A trivial struct has nothing to do
+#[test]
+f<bool> testDestructorCleansUpTheFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "type S struct {\n    D d\n    heap int* ptr\n    T t\n}\n\np S.dtor() {}\n").getRaw(), options);
+    const Vector<ScopeCleanup> cleanups = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).cleanups;
+    assert run.isClean() && cleanups.getSize() == 1ul;
+    assert cleanups.get(0ul).dtors.getSize() == 1ul && cleanups.get(0ul).dtors.get(0ul).place.isField() && cleanups.get(0ul).dtors.get(0ul).place.orderIndex == 0ul;
+    assert cleanups.get(0ul).frees.getSize() == 1ul && cleanups.get(0ul).frees.get(0ul).isField() && cleanups.get(0ul).frees.get(0ul).orderIndex == 1ul;
+    return true;
+}
+
+// A field that an earlier body of the struct moved from is not freed: the state belongs to the struct. Other methods and the constructor clean up no fields
+#[test]
+f<bool> testMovedFieldIsNotFreedByTheDestructor() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    heap int* ptr\n}\n\np S.take() {\n    heap int* other = this.ptr;\n}\n\np S.dtor() {}\n", options);
+    const Vector<ScopeCleanup> cleanups = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).cleanups;
+    assert run.isClean() && cleanups.isEmpty();
+    BuiltinRun method = BuiltinRun("type S struct {\n    heap int* ptr\n}\n\np S.method() {}\n\np S.ctor() {}\n", options);
+    assert method.isClean() && method.bodies.get(Id<SirBodyTag>(method.getLastBody())).cleanups.isEmpty();
+    return true;
+}
+
+// `++` and `--` write their operand: a field is initialized by them, like by an assignment
+#[test]
+f<bool> testIncrementInitializesTheField() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    int& r\n}\n\np S.ctor() {\n    this.r++;\n}\n", options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert getState(run, 0ul) == LifecycleState::INITIALIZED;
+    return true;
+}
+
+// An element has the entry of its array, so the assignment to it overwrites a value that was constructed with the array. It is no variable, so the temporary that
+// it takes over is not enough
+#[test]
+f<bool> testAssignmentToAnElement() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(FIELD_TYPES) + "p test(E[2]& arr, const E& other) {\n    arr[0] = other;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody());
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    return true;
+}
+
+// The check of a struct definition puts all of its members back to declared: the bodies behind it start from there
+#[test]
+f<bool> testStructDefinitionResetsTheFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    int& r\n}\n\np S.ctor() {\n    this.r++;\n}\n", options);
+    assert getState(run, 0ul) == LifecycleState::INITIALIZED;
+    run.checkStructsAgain();
+    assert getState(run, 0ul) == LifecycleState::DECLARED;
+    return true;
+}
+
+// The `result` variable is only constructed by assigning it: a temporary that is moved into it overwrites no value, however often it is assigned. A copy of an
+// initialized one destructs the value (legacy: the temporary steal needs a variable that was always constructed, the copy does not)
+#[test]
+f<bool> testResultIsNoAlwaysConstructedTarget() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "f<E> test(const E& other) {\n    result = E{1};\n    result = E{2};\n    result = other;\n    return result;\n}\n").getRaw(), options);
+    assert run.isClean() && run.isComplete(run.getLastBody());
+    assert countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 2ul && countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 0ul;
+    assert countAssigns(run, run.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    return true;
+}

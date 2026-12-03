@@ -307,7 +307,7 @@ f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
  * of the value that it overwrites. The lowering guards the destructor against the assignment of a variable to itself
  */
 // legacy: typechecker/type-checker.spice:3885-3918 (visitAssignExpr: rhsMoveCtor, lhsDtorFct), ir-generator.spice:1079-1148 (doAssignment)
-p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const StructAssignment& outcome, AssignNode& assign) {
+p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const StructAssignment& outcome, bool isFieldDecl, bool isFieldInit, AssignNode& assign) {
     if outcome.stealsTemporary {
         assign.kind = AssignKind::STEAL_TEMPORARY;
     } else if isFunctionInstanceId(outcome.ctor) {
@@ -316,16 +316,14 @@ p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const Struct
     } else {
         assign.kind = AssignKind::MEMCPY;
     }
-    assign.dtorFn = this.structs.decideTargetDtor(id, lhs, outcome);
+    assign.dtorFn = this.structs.decideTargetDtor(id, lhs, outcome, isFieldDecl, isFieldInit);
 }
 
-// Whether the left-hand side of an assignment is a direct reference or struct field of `this` in a constructor
-// legacy: TC:3879-3884 (isDecl, isFieldInitAssign)
-f<bool> BinaryChecker.isFieldInitOfThis(NodeId lhsNode, const TypedExpr& lhs) {
-    if !this.ctx.isCtorBody || !isDirectFieldOfThis(*this.ctx.ast, lhsNode, this.ctx.getLocal(this.ctx.lookupThisVar()).name) {
-        return false;
-    }
-    return isRef(*this.ctx.types, lhs.valueType) || is(*this.ctx.types, lhs.valueType, TypeKind::STRUCT);
+// Whether the left-hand side of an assignment is a direct field of `this` in a constructor (`this.field`, nothing deeper). A lambda body in a constructor is not one:
+// the lambdas come with 5f, which has to look at the body of the lambda for it
+// legacy: TC:3882 (isFieldInitAssign), ast/ast-nodes.spice:2495-2509 (isDirectFieldOfThis), symboltablebuilder/scope.spice:457-466 (isInCtorBody)
+f<bool> BinaryChecker.isFieldInitOfThis(NodeId lhsNode) {
+    return this.ctx.isCtorBody && isDirectFieldOfThis(*this.ctx.ast, lhsNode, this.ctx.getLocal(this.ctx.lookupThisVar()).name);
 }
 
 /**
@@ -351,23 +349,25 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if op != OpKind::ASSIGN && (this.hasStructOperand(lhs) || this.hasStructOperand(rhs)) {
         return this.unresolved();
     }
-    // 5c.3: in a constructor, an assignment to a reference or struct field of `this` that is not initialized yet binds or constructs it (`isDecl` of legacy).
-    // Whether it is, the lifecycle of the field decides: the preamble initializes the other fields, and every assignment initializes its field
-    if op == OpKind::ASSIGN && this.isFieldInitOfThis(node.lhs, lhs) {
-        this.ctx.markUnsupported();
-        return this.unresolved();
+    // In a constructor, an assignment to a field of `this` that is not initialized yet binds or constructs it: the preamble initializes the other fields (`isDecl`
+    // of legacy). This `isDecl` is not the one of a declaration: it asks the lifecycle of the field at this moment, where it may be left by an earlier body
+    bool isFieldDecl = false;
+    bool isFieldInit = false;
+    if op == OpKind::ASSIGN {
+        isFieldDecl = lhs.entry.isField() && !this.ctx.lifetime.isEntryInitialized(lhs.entry);
+        isFieldInit = this.isFieldInitOfThis(node.lhs);
     }
     QualType rhsType;
     SirId valueNode = noSirId();
     if op == OpKind::ASSIGN {
         StructAssignment outcome;
-        rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, lhs.local, rhs, false, false, "", outcome);
+        rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, lhs.entry, rhs, isFieldDecl && isFieldInit, false, "", outcome);
         AssignNode assign;
         assign.lhs = lhs.node;
         assign.rhs = rhs.node;
         assign.kind = AssignKind::STORE;
         if outcome.isStruct && !isUnresolvedType(store, rhsType) {
-            this.decideStructAssign(id, lhs, outcome, assign);
+            this.decideStructAssign(id, lhs, outcome, isFieldDecl, isFieldInit, assign);
         }
         valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
     } else {
@@ -392,8 +392,9 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         if is(store, lhs.valueType, TypeKind::DYN) || is(store, local.valueType, TypeKind::DYN) {
             local.valueType = rhsType;
         }
-        this.ctx.lifetime.initialize(lhs.local);
     }
+    // The place that was written is initialized from now on, also if it is a field or is reached through an index or a pointer (legacy: `lhsVar.updateState`)
+    this.ctx.lifetime.initializeEntry(lhs.entry);
     if isUnresolvedType(store, rhsType) {
         return this.unresolved();
     }
