@@ -195,8 +195,9 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
         }
         // A struct is constructed with its constructor without arguments. Without one, like in legacy, the variable keeps the invalid type of its declaration
         // and is not initialized, so a use of it is the error of a symbol that is used before it is declared
+        // legacy: TC:2944-2959
         if is(types, localType, TypeKind::STRUCT) && !node.isFctParam && !node.isForEachItem && !this.ctx.exprs.checkDefaultCtor(id, localType, defaultCtor) {
-            const LocalId failed = this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
+            const LocalId _ = this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
             return noSirId();
         }
     }

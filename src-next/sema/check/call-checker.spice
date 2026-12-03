@@ -271,7 +271,7 @@ f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node, Vector<Qua
 }
 
 // Whether a struct type has an instance. The manifestation of a generic struct has none before the instantiation (5d), a struct of a module that is not
-// prepared yet neither
+// prepared yet neither. No legacy counterpart: legacy substantiates the struct here, the check leaves it to 5d instead
 f<bool> CallChecker.hasInstance(const QualType& structType) {
     StructInstanceId id;
     return this.sema.instances.findStruct(structType.id, id);
