@@ -226,11 +226,14 @@ f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
 
 /**
  * @param expr The condition of a statement, or an operand that has a scope of its own
- * @return The checked expression. The scope of the temporaries comes with the lifetimes of 5c and 5i, so it is the plain visit now
+ * @return The checked expression. The expression has a scope of its own, which its temporaries live in. The cleanup at the end of that scope is 5c.3c
  */
-// legacy: TC:8162-8170 (visitInExprScope)
+// legacy: TC:8162-8170 (visitInExprScope), without the cleanup
 public f<TypedExpr> ExprChecker.checkConditionExpr(NodeId expr) {
-    return this.checkExpr(expr);
+    this.ctx.enterScope(ScopeKind::EXPR_BODY);
+    const TypedExpr checked = this.checkExpr(expr);
+    this.ctx.leaveScope();
+    return checked;
 }
 
 public f<QualType> ExprChecker.resolveDataType(NodeId dataType) {

@@ -77,6 +77,7 @@ import "@/sema/check/expr-checker-test";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/init-checker-test";
+import "@/sema/check/lifetime-temps-test";
 import "@/sema/check/member-checker";
 import "@/sema/check/member-checker-test";
 import "@/sema/check/scoped-names-test";

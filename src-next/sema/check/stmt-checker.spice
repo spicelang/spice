@@ -35,9 +35,9 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * The unknown struct type of a declaration (`Unknown struct type 'S'. Forgot to import?`) is not checked: legacy reports it for a struct type without a body
  * scope only, and every struct type of the `TypeStore` names its declaration.
  *
- * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the lifetimes of the temporaries that a declaration or a return takes over
- * (5c.3) and the checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
- * scope ends (`sema/lower`) and the statements foreach and switch.
+ * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the checks for a returned reference or address of a local, the capturing
+ * lambda that is returned, the runtime module of an assert, the cleanups at the scope ends (`sema/lower`, with the data of 5c.3c) and the statements foreach and
+ * switch. A temporary that a declaration or a return takes over is dropped from the tracking of `LifetimeTracker`.
  */
 // legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
 public type StmtChecker struct {
@@ -188,6 +188,11 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
         } else {
             localType = makeSimpleQualType(types, TypeKind::UNRESOLVED);
         }
+        // The variable takes the temporary over, unless it only refers to it. The struct rules did that already for a struct, which makes this a no-op then
+        // legacy: TC:2930-2934
+        if !isRef(types, localType) {
+            this.ctx.takeOverTemp(rhs.temp);
+        }
     } else {
         localType = this.ctx.exprs.resolveDataType(node.dataType);
         if !this.isUnresolved(localType) && isRef(types, localType) && !node.isFctParam && !node.isForEachItem {
@@ -265,6 +270,9 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     }
     StructAssignment outcome;
     const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs, outcome);
+    // The returned temporary is the result: the caller destructs it. A reference as result takes it over too, and so does an assignment that failed
+    // legacy: TC:3041-3045
+    this.ctx.takeOverTemp(rhs.temp);
     if this.isUnresolved(assigned) {
         return this.failedReturn(id);
     }

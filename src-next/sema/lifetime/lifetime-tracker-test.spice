@@ -5,10 +5,12 @@ import "@/base/id";
 import "@/sema/lifetime/lifetime-tracker";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/temps";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
 
 // Tests of the tracker of the lifetimes. The facts are the ones of legacy: a local is declared, initialized by its value and moved only by a heap pointer.
 
@@ -63,5 +65,30 @@ f<bool> testHeapPointerIsMoved() {
     // A reference to a heap pointer is read as the pointer
     tracker.moveHeapPointer(store, heapPtr, refToPtr, local);
     assert tracker.getState(local) == LifecycleState::MOVED;
+    return true;
+}
+
+// legacy: symbol-table.spice:124-139, 338-342. A temporary is tracked in the scope that it was inserted in. Whoever takes it over deletes it by name in the current
+// scope, which does nothing if the entry lives in another scope or is gone already
+#[test]
+f<bool> testTemporaryIsTrackedUntilTakenOver() {
+    TypeStore store;
+    const QualType structType = makeSimpleQualType(store, TypeKind::STRUCT);
+    LifetimeTracker tracker;
+    const TempId first = tracker.insertTemp(noNodeId(), 0u, structType, 3u, 7u);
+    const TempId second = tracker.insertTemp(noNodeId(), argCopySuffix(), structType, 3u, 8u);
+    const TempId other = tracker.insertTemp(noNodeId(), 0u, structType, 4u, 9u);
+    assert first.index == 0u && second.index == 1u && other.index == 2u && tracker.getTempScope(other) == 4u;
+    assert tracker.getTrackedTemps(3u).getSize() == 2ul && tracker.getTrackedTemps(4u).getSize() == 1ul && tracker.getTrackedTemps(5u).isEmpty();
+    // The scope of the call is not the one of the temporary: nothing is deleted
+    assert !tracker.takeOverTemp(first, 4u) && tracker.isTempTracked(first);
+    assert tracker.takeOverTemp(first, 3u) && !tracker.isTempTracked(first);
+    // The second take-over finds no entry any more
+    assert !tracker.takeOverTemp(first, 3u);
+    // The temporaries that are left keep the order of their insertion
+    const Vector<TempId> left = tracker.getTrackedTemps(3u);
+    assert left.getSize() == 1ul && left.get(0ul) == second;
+    assert tracker.getTemps().getSize() == 3ul && tracker.getTemps().get(0ul).taken && tracker.getTemps().get(1ul).suffix == argCopySuffix();
+    assert tracker.getTemps().get(1ul).producer == 8u;
     return true;
 }

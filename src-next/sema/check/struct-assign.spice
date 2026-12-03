@@ -36,7 +36,7 @@ import "@/syntax/ast/ast-node";
  * `InitChecker` ask this one. It holds pointers to the state of the compilation and must not be moved after it is built.
  *
  * Not decided here, with the work package that decides it: an overloaded `operator=` (5b, the body is incomplete), and a generic struct (5d, its
- * manifestation has no instance). The tracking of the temporaries that are taken over (`deleteAnonymous` of legacy) comes with the lifetimes (5c.3b).
+ * manifestation has no instance). A temporary that the target takes over is no longer tracked by the lifetime tracker (`deleteAnonymous` of legacy).
  */
 // legacy: typechecker/op-rule-manager.spice:862-900 (performStructAssign), typechecker/type-checker.spice:324-332, 7957-8006 (implicitlyCallStruct*)
 public type StructAssign struct {
@@ -216,8 +216,9 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     outcome.isStruct = true;
-    // A temporary is taken over by the target. 5c.3b: the temporary stops being tracked (`deleteAnonymous` of legacy)
+    // A temporary is taken over by the target: it stops being tracked, so its scope does not destruct it (legacy: `deleteAnonymous`, OR:873-879)
     if !isRef(store, value.valueType) && value.isTemporary {
+        this.ctx.takeOverTemp(value.temp);
         outcome.stealsTemporary = true;
         return structType;
     }

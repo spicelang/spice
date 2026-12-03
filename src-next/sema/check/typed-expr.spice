@@ -12,7 +12,7 @@ import "@/syntax/ast/ast-node";
 /**
  * The result of checking an expression (plan section 5.10): the SIR node, its type and what the statements ask about it. It replaces the `ExprResult` of
  * legacy, which was returned through `Any`. The symbol table entry of legacy is not part of it: the locals are `local`, the anonymous entries of the temporaries
- * `hasAnonymousEntry`, and the lifetimes come with `sema/lifetime`.
+ * `temp`, and `sema/lifetime` follows their lifetimes.
  */
 // legacy: typechecker/expr-result.spice
 public type TypedExpr struct {
@@ -24,9 +24,9 @@ public type TypedExpr struct {
     public ConstId constant
     public bool isConstantWithoutValue // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
     public bool containsDouble // A double constant is among the operands that folded into the constant (legacy: `containsDoubleConstant`)
-    // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns (legacy: the anonymous entry of
-    // `insertAnonymous`). A by-value argument takes it over instead of copying it. 5c.3 tracks its lifetime
-    public bool hasAnonymousEntry
+    // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns. The temporary is tracked by
+    // `LifetimeTracker` (legacy: the anonymous entry of `insertAnonymous`). A by-value argument takes it over instead of copying it. `noTempId()` for any other value
+    public TempId temp
 }
 
 public p TypedExpr.ctor() {
@@ -37,7 +37,14 @@ public p TypedExpr.ctor() {
     this.constant = noConstId();
     this.containsDouble = false;
     this.isConstantWithoutValue = false;
-    this.hasAnonymousEntry = false;
+    this.temp = noTempId();
+}
+
+/**
+ * @return Whether the value is a temporary that the lifetime tracker follows (legacy: `entry != nil && entry.anonymous`)
+ */
+public f<bool> TypedExpr.hasTemp() {
+    return this.temp != noTempId();
 }
 
 /**
