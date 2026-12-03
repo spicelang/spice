@@ -973,7 +973,7 @@ f<QualType> CallChecker.getReturnType(const OverloadMatch& match) {
  * The `Arg` of each argument. A reference parameter takes the argument by reference. A struct that is passed by value to a parameter that owns it (a struct
  * that is not trivially copyable) is a copy, which the copy constructor makes, or the move constructor for an rvalue reference (the result of `move`). A
  * temporary that needs a destructor is taken over by the called function instead: the caller does not destruct it. An external function does not destruct its
- * parameters, so it takes no temporary over and the caller destructs the copy (5c.3). A struct without an instance as parameter is left to 5d
+ * parameters, so it takes no temporary over and the caller destructs the copy (tracked by 5c.3b, the destructor call comes with 5c.3c). A struct without an instance as parameter is left to 5d
  *
  * @param argIds Receives the `Arg` nodes
  * @return Whether all arguments are built. The body was marked as incomplete otherwise

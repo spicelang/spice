@@ -35,9 +35,9 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * The unknown struct type of a declaration (`Unknown struct type 'S'. Forgot to import?`) is not checked: legacy reports it for a struct type without a body
  * scope only, and every struct type of the `TypeStore` names its declaration.
  *
- * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the lifetimes of the temporaries that a declaration or a return takes over
- * (5c.3) and the checks for a returned reference or address of a local, the capturing lambda that is returned, the runtime module of an assert, the cleanups at the
- * scope ends (`sema/lower`) and the statements foreach and switch.
+ * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the checks for a returned reference or address of a local, the capturing
+ * lambda that is returned, the runtime module of an assert, the cleanups at the scope ends (`sema/lower`, with the data of 5c.3c) and the statements foreach and
+ * switch. A temporary that a declaration or a return takes over is dropped from the tracking of `LifetimeTracker`.
  */
 // legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
 public type StmtChecker struct {

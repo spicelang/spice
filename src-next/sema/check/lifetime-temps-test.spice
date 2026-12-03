@@ -4,17 +4,16 @@
 import "std/data/vector";
 
 // Own imports
+import "@/base/id";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/model/instances";
 import "@/sema/model/temps";
-import "@/base/id";
-import "@/sema/sir/sir-ids";
 
 // Tests of the anonymous temporaries: which values the checkers track, who takes them over, and the scope that a condition gives them. The expectations are the
 // anonymous entries of legacy (`insertAnonymous` and `deleteAnonymous`). The function `test` is the last body that is checked.
 
 // A struct with a destructor: a temporary of it is tracked. `T` has none
-const string TEMP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype T struct {\n    int x\n}\n\nf<D> make() {\n    return D{1};\n}\n\nf<T> makeT() {\n    return T{1};\n}\n\n";
+const string TEMP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype T struct {\n    int x\n}\n\nf<D> make() {\n    return D{1};\n}\n\nf<T> makeT() {\n    return T{1};\n}\n\nf<bool> check(const D& d) {\n    return true;\n}\n\n";
 
 // The temporaries of the last body, the ones that were taken over or the others
 f<unsigned long> countTemps(BuiltinRun& run, bool taken) {
@@ -28,12 +27,26 @@ f<unsigned long> countTemps(BuiltinRun& run, bool taken) {
     return count;
 }
 
-f<bool> checkTemps(const string source, unsigned long tracked, unsigned long takenOver) {
+// The body has to be checked without an error, unless `allowErrors`: legacy takes a temporary over after a failed assignment too
+f<bool> checkTemps(const string source, unsigned long tracked, unsigned long takenOver, bool allowErrors = false) {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun((String(TEMP_TYPES) + source).getRaw(), options);
-    const bool ok = run.isClean() && run.isComplete(run.getLastBody()) && countTemps(run, false) == tracked && countTemps(run, true) == takenOver;
+    const bool checked = allowErrors || (run.isClean() && run.isComplete(run.getLastBody()));
+    const bool ok = checked && countTemps(run, false) == tracked && countTemps(run, true) == takenOver;
     if !ok {
         printf("Expected %lu tracked and %lu taken over temporaries in:\n%s\n", tracked, takenOver, source);
+    }
+    return ok;
+}
+
+// A statement that makes one temporary after the first one of the body: whether the two live in different scopes
+f<bool> checkScopes(const string statement, bool differ) {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(TEMP_TYPES) + "p test() {\n    const D& r = make();\n    " + statement + "\n}\n").getRaw(), options);
+    const Vector<TempInfo>& temps = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).temps;
+    const bool ok = run.isClean() && temps.getSize() == 2ul && (temps.get(0ul).scope != temps.get(1ul).scope) == differ;
+    if !ok {
+        printf("Expected the second temporary to %s the scope of the first in:\n%s\n", differ ? "leave" : "share", statement);
     }
     return ok;
 }
@@ -58,6 +71,22 @@ f<bool> testTemporaryIsTakenOver() {
     return true;
 }
 
+// The assignment of a temporary to a struct takes it over, with the struct rules (legacy: OR:873)
+#[test]
+f<bool> testAssignmentTakesTheTemporaryOver() {
+    assert checkTemps("p test() {\n    D d = D{1};\n    d = make();\n}\n", 0ul, 2ul);
+    return true;
+}
+
+// Legacy deletes the anonymous entry after the assignment, whether the assignment worked or not (TC:2930, 3041, 5771). A temporary that fails to be stored is gone
+#[test]
+f<bool> testFailedAssignmentTakesTheTemporaryOver() {
+    assert checkTemps("p test() {\n    int x = make();\n}\n", 0ul, 1ul, true);
+    assert checkTemps("f<int> test() {\n    return make();\n}\n", 0ul, 1ul, true);
+    assert checkTemps("type S struct {\n    int d\n}\n\np test() {\n    S s = S{make()};\n}\n", 0ul, 1ul, true);
+    return true;
+}
+
 // A by-value parameter that owns the argument takes the temporary over. An external function does not destruct it: the temporary stays, and the copy that the
 // caller makes is a temporary of its own. A reference parameter takes nothing over
 #[test]
@@ -68,14 +97,39 @@ f<bool> testTemporaryArgument() {
     return true;
 }
 
-// The condition of a statement has a scope of its own, so its temporaries do not live in the scope of the statement
+// The caller destructs the copy of a variable that it passes to an external function: one temporary for the copy, nothing taken over. A function that is no
+// external one copies it with the constructor and tracks nothing
 #[test]
-f<bool> testConditionHasItsOwnScope() {
+f<bool> testCopyOfAnArgumentOfAnExternalFunction() {
+    assert checkTemps("ext p take(D);\n\np test(D a) {\n    take(a);\n}\n", 1ul, 0ul);
+    assert checkTemps("p take(D d) {}\n\np test(D a) {\n    take(a);\n}\n", 0ul, 0ul);
+    return true;
+}
+
+// The condition of a statement, the step of a loop, the operands of `&&` and `||` after the first and the branches of a ternary have a scope of their own, so their
+// temporaries do not live in the scope of the statement. The first operand and the condition of a ternary do not
+#[test]
+f<bool> testExpressionsThatHaveTheirOwnScope() {
+    assert checkScopes("if check(make()) {}", true);
+    assert checkScopes("while check(make()) {\n        break;\n    }", true);
+    assert checkScopes("do {\n    } while check(make());", true);
+    assert checkScopes("for int i = 0; check(make()); i++ {\n        break;\n    }", true);
+    assert checkScopes("for int i = 0; i < 1; check(make()) {\n        break;\n    }", true);
+    assert checkScopes("bool b = true && check(make());", true);
+    assert checkScopes("bool b = false || check(make());", true);
+    assert checkScopes("bool b = true ? check(make()) : false;", true);
+    assert checkScopes("bool b = false ? true : check(make());", true);
+    assert checkScopes("bool b = check(make()) && true;", false);
+    assert checkScopes("bool b = check(make()) ? true : false;", false);
+    assert checkScopes("bool b = check(make());", false);
+    return true;
+}
+
+// The scope of an expression is an `EXPR_BODY` scope: it is no unsafe block, so the unsafe operations of a condition are still errors
+#[test]
+f<bool> testExpressionScopeIsNoUnsafeBlock() {
     BuiltinRunOptions options;
-    BuiltinRun run = BuiltinRun((String(TEMP_TYPES) + "f<bool> check(const D& d) {\n    return true;\n}\n\np test() {\n    const D& r = make();\n    if check(make()) {}\n}\n").getRaw(),
-        options);
-    assert run.isClean() && run.isComplete(run.getLastBody());
-    const Vector<TempInfo>& temps = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).temps;
-    assert temps.getSize() == 2ul && temps.get(0ul).scope != temps.get(1ul).scope;
+    BuiltinRun run = BuiltinRun("p test(int* ptr) {\n    if ptr++ == ptr {}\n}\n", options);
+    assert !run.isClean();
     return true;
 }
