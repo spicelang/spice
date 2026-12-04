@@ -11,6 +11,7 @@ import "@/sema/collect/sema-context";
 import "@/sema/instantiate/template-match";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/generic-params";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/model/signatures";

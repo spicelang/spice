@@ -7,6 +7,7 @@ import "std/data/vector";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/generic-params";
 import "@/sema/model/model-env";
 import "@/sema/model/resolved";
 import "@/sema/types/type-ops";
@@ -17,27 +18,6 @@ import "@/sema/types/type-store";
 // `interface-manager` and `union-manager`). The three of legacy are the same function. The result is the mapping from the generic types to the concrete ones
 // and the template types of the instance: the types that the conditions of the parameters chose, which can differ from the requested ones (`const int` for
 // the condition `int`).
-
-/**
- * The generic parameters of the template types of a declaration: the generic type and the conditions that a type has to fulfill to replace it. Generic types are
- * names of the module that declares the struct
- */
-// legacy: model/generic-type.spice:13-30 (the GenericType of the template types of the struct)
-public f<Vector<GenericParam>> getTemplateParams(const DeclTable& decls, const TypeStore& types, const ResolvedTables& resolved, DeclId decl,
-    const Vector<QualType>& presetTemplateTypes) {
-    Vector<GenericParam> params;
-    const ModuleId module = decls.get(decl).module;
-    for unsigned long i = 0ul; i < presetTemplateTypes.getSize(); i++ {
-        GenericParam param;
-        param.qualType = presetTemplateTypes.get(i);
-        const unsigned long index = resolved.findGenericType(module, types.get(param.qualType.id).name);
-        if index < resolved.genericTypes.getSize() {
-            param.typeConditions = resolved.genericTypes.get(index).conditions;
-        }
-        params.pushBack(param);
-    }
-    return params;
-}
 
 /**
  * Match the requested template types against the template types of the preset. The candidate type of a parameter is the generic type itself, so each request

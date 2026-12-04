@@ -57,6 +57,8 @@ f<bool> TestEnv.findGenericParam(Symbol name, bool genericOnly, GenericParam& ou
     return true;
 }
 
+p TestEnv.setCandidateParams(const Vector<GenericParam>* params) {}
+
 f<bool> TestEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
     return this.sameScope;
 }
