@@ -13,10 +13,12 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/name-registry";
@@ -27,6 +29,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 
@@ -47,6 +50,7 @@ public type InitChecker struct {
     StructAssign* structs // The triviality of the struct
     TypePrinter* printer
     const Interner* interner
+    Interner* internerOfInstantiator // The instantiation of a struct prints the signature of its types
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
 }
@@ -59,6 +63,7 @@ public p InitChecker.ctor(FnCheckContext* ctx, SemaContext* sema, AssignRules* a
     this.structs = structs;
     this.printer = printer;
     this.interner = interner;
+    this.internerOfInstantiator = interner;
     this.module = module;
     this.graph = graph;
 }
@@ -121,6 +126,62 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
 }
 
 /**
+ * The concrete template types of the instantiation: each has to resolve and must not be a generic type
+ *
+ * @return Whether all template types are concrete. The error was reported otherwise
+ */
+// legacy: TC:5701-5710
+f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& node, Vector<QualType>& templateTypes) {
+    if !isNodeId(node.templateTypeLst) {
+        return true;
+    }
+    const ChildRange range = this.ctx.ast.getTypeLst(node.templateTypeLst).dataTypes;
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId typeNode = this.ctx.ast.getChild(range, i);
+        const QualType templateType = this.ctx.exprs.resolveDataType(typeNode);
+        if isUnresolvedType(*this.ctx.types, templateType) {
+            return false;
+        }
+        if is(*this.ctx.types, templateType, TypeKind::GENERIC) {
+            this.ctx.softError(SemanticErrorType::EXPECTED_NON_GENERIC_TYPE, typeNode, String("Struct instantiations may only take concrete template types"));
+            return false;
+        }
+        templateTypes.pushBack(templateType);
+    }
+    return true;
+}
+
+/**
+ * The instance of the struct for the template types. It is made if it does not exist (`getStructAndAdjustType` of legacy). A struct of a module that is not
+ * prepared yet is left to a later pass: its body is incomplete
+ *
+ * @param typeId The struct type with the requested template types
+ * @param instanceId Receives the instance
+ * @param failure The result to return if there is no instance
+ */
+// legacy: TC:5712-5719
+f<bool> InitChecker.getInstance(NodeId id, DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, StructInstanceId& instanceId, TypedExpr& failure) {
+    if this.sema.instances.getInstanceCount(decl) == 0ul {
+        failure = this.unsupported();
+        return false;
+    }
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.internerOfInstantiator, this.ctx.sink, this.ctx.file);
+    const bool found = instantiator.matchStruct(decl, templateTypes, this.ctx.getSpan(id), instanceId);
+    if instantiator.hardErrorReported {
+        this.ctx.hardErrored = true;
+        failure = this.unresolved();
+        return false;
+    }
+    if !found {
+        const Symbol name = this.sema.decls.get(decl).name;
+        failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id,
+            "Struct '" + getStructSignature(*this.printer, *this.interner, name, templateTypes) + "' could not be found");
+        return false;
+    }
+    return true;
+}
+
+/**
  * The instantiation `Struct{...}`
  *
  * @param id A `STRUCT_INSTANTIATION` node
@@ -136,14 +197,14 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
         return failure;
     }
     const StructDecl& structDecl = this.sema.decls.getStruct(decl);
-    if isNodeId(node.templateTypeLst) || !structDecl.templateParams.isEmpty() {
-        return this.unsupported(); // 5d: the template types and the manifestation of a generic struct
+    Vector<QualType> templateTypes;
+    if !this.collectTemplateTypes(node, templateTypes) {
+        return this.unresolved();
     }
-    const Vector<QualType> noTemplateTypes;
-    const TypeId typeId = store.getNominal(TypeKind::STRUCT, this.sema.decls.get(decl).name, structDecl.customTypeId, noTemplateTypes);
+    const TypeId typeId = store.getNominal(TypeKind::STRUCT, this.sema.decls.get(decl).name, structDecl.customTypeId, templateTypes);
     StructInstanceId instanceId;
-    if !this.sema.instances.findStruct(typeId, instanceId) {
-        return this.unsupported(); // The struct is not prepared: its module is not checked yet
+    if !this.getInstance(id, decl, typeId, templateTypes, instanceId, failure) {
+        return failure;
     }
     const StructInstance& instance = this.sema.instances.structs.get(instanceId);
     // The constructor, that would set the vtable, is not called by an instantiation

@@ -169,7 +169,7 @@ public f<TypedExpr> checkOffsetOf(BuiltinEnv& env, const BuiltinCall& call) {
         }
         FieldRef field;
         const FieldLookupResult found = env.fields.lookupStructField(step.structType, step.field, field);
-        if found == FieldLookupResult::NO_INSTANCE { // A manifestation of a generic struct that the instantiation (5d) has not made
+        if found == FieldLookupResult::NO_INSTANCE { // The type has no instance: the manifestation was not made
             return env.unsupported();
         }
         if found == FieldLookupResult::MISSING {

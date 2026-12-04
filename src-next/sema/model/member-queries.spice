@@ -202,8 +202,8 @@ public f<bool> MemberQueries.declaresMethod(DeclId structDecl, Symbol name) {
 }
 
 /**
- * Find the instance of a struct type. A concrete instantiation (`Box<int>`) has no instance before the instantiation (5d): the preset instance of its declaration
- * answers for it then
+ * Find the instance of a struct type for the decisions about its members. A concrete instantiation (`Box<int>`) has an instance since 5d.2, but not its methods
+ * and implicit members (5d.3, 5d.6): until then the preset instance of its declaration answers for it, as before. A type without any instance is not found
  *
  * @param structType A type of the kind struct
  * @param out Receives the instance
@@ -211,17 +211,21 @@ public f<bool> MemberQueries.declaresMethod(DeclId structDecl, Symbol name) {
  */
 public f<bool> MemberQueries.findStructOfType(const QualType& structType, StructInstanceId& out) {
     if this.instances.findStruct(structType.id, out) {
-        return true;
-    }
-    const unsigned long customTypeId = this.store.get(structType.id).typeId;
-    for unsigned long i = 0ul; i < this.instances.structs.size(); i++ {
-        const StructInstanceId candidate = Id<StructInstance>(cast<unsigned int>(i));
-        if this.store.get(this.instances.structs.get(candidate).typeId).typeId == customTypeId {
-            out = candidate;
+        const StructInstance& found = this.instances.structs.get(out);
+        if found.isPreset {
             return true;
         }
+        // The first instance of a declaration is its preset
+        out = Id<StructInstance>(this.instances.getInstanceIndex(found.decl, 0ul));
+        return true;
     }
-    return false;
+    // A manifestation that was not made (the template types do not fit): the declaration answers for it
+    const DeclId decl = this.decls.findByCustomTypeId(this.store.get(structType.id).typeId);
+    if !isDeclId(decl) || this.instances.getInstanceCount(decl) == 0ul {
+        return false;
+    }
+    out = Id<StructInstance>(this.instances.getInstanceIndex(decl, 0ul));
+    return true;
 }
 
 /**

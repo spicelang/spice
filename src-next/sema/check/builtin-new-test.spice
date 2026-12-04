@@ -188,11 +188,11 @@ f<bool> testNewOfAReference() {
     return true;
 }
 
-// A struct without an instance (a manifestation of a generic struct) is left to 5d
+// The manifestation of a generic struct has its instance (5d.2), so `__new` takes it like any struct
 #[test]
 f<bool> testNewOfAGenericStruct() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    heap G<int>* g = __new<G<int>>();\n}\n", options);
-    assert run.isClean() && !run.isComplete(run.getLastBody());
+    assert run.isClean() && run.isComplete(run.getLastBody());
     return true;
 }

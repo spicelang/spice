@@ -1,0 +1,552 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/sema/collect/sema-context";
+import "@/sema/instantiate/template-match";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/model/signatures";
+import "@/sema/resolve/aggregate-hooks";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+
+// The instantiation of structs, interfaces and unions (plan section 5.8, WP 5d.2): the instance behind a type like `Box<int>`. It is `matchStruct`,
+// `matchInterface` and `matchUnion` of legacy, which find the preset of the declaration, match the template types, substitute the fields (or the signatures) and
+// insert the manifestation. The instance of a type is made once, and the instances of one declaration are in creation order, which is the order of the IR.
+//
+// What differs from legacy, none of which changes a diagnostic:
+// - The cache and the signature of legacy are the interned type: a manifestation is found by the type id of its concrete template types. A request that
+//   differs from them (`Box<const int>` for the condition `int`) is an alias of the instance (`InstanceTable.addStructAlias`).
+// - There is no copy of the scope, so the fields of a manifestation are its `fieldTypes`. The body scope of a type is the instance.
+// - A manifestation that is created right now is no candidate for the types in its own fields (`inProgress`). Legacy skips the self-referencing structs.
+// - The default members, the methods of a manifestation and the vtable are left to 5d.3 and 5d.6, the constraints that legacy checks while it matches are the
+//   conditions of the parameters only (5d.4).
+
+public type AggregateInstantiator struct : IAggregateInstantiator {
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    FileId file
+    ModelEnv env
+    TypePrinter printer
+    Vector<TypeId> inProgress // The manifestations that are made right now, outermost first
+    public bool hardErrorReported
+}
+
+/**
+ * @param sema State of the analysis, it must not move
+ * @param interner Interner of the symbols
+ * @param sink Receives the diagnostics
+ * @param file File of the module that asks, for the diagnostics
+ */
+public p AggregateInstantiator.ctor(SemaContext* sema, Interner* interner, IDiagnosticSink* sink, FileId file) {
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.file = file;
+    this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
+    this.hardErrorReported = false;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<bool> AggregateInstantiator.instantiate(DeclId decl, const Vector<QualType>& templateTypes, const Span& span) {
+    const DeclKind kind = this.sema.decls.get(decl).kind;
+    if kind == DeclKind::STRUCT {
+        StructInstanceId out;
+        const bool found = this.matchStruct(decl, templateTypes, span, out);
+    } else if kind == DeclKind::INTERFACE {
+        InterfaceInstanceId out;
+        const bool found = this.matchInterface(decl, templateTypes, span, out);
+    } else if kind == DeclKind::UNION {
+        UnionInstanceId out;
+        const bool found = this.matchUnion(decl, templateTypes, span, out);
+    }
+    return !this.hardErrorReported;
+}
+
+/**
+ * The instance of a struct type
+ *
+ * @param structType A struct type with concrete template types
+ * @param span The use, for the errors
+ * @param out Receives the instance
+ * @return Whether the instance exists or was made. False if the struct is not prepared or the template types do not fit
+ */
+// legacy: symboltablebuilder/qual-type.spice:190-196 (getStruct)
+public f<bool> AggregateInstantiator.getStruct(const QualType& structType, const Span& span, StructInstanceId& out) {
+    if this.sema.instances.findStruct(structType.id, out) {
+        this.sema.analysis.structState(out).used = true;
+        return true;
+    }
+    const TypeNode& node = this.sema.types.get(structType.id);
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId);
+    if !isDeclId(decl) {
+        return false;
+    }
+    const Vector<QualType> templateTypes = node.templateTypes;
+    return this.matchStruct(decl, templateTypes, span, out);
+}
+
+// ─── template parameters ──────────────────────────────────────────────────────
+
+/**
+ * The type of a manifestation, and whether the preset says that the request does not fit
+ *
+ * @param decl The declaration
+ * @param kind The kind of the nominal type
+ * @param presetTemplateTypes The template types of the preset
+ * @param requested The requested template types
+ * @param mapping Receives the generic types and their concrete types
+ * @param concrete Receives the template types of the instance
+ */
+f<bool> AggregateInstantiator.matchRequest(DeclId decl, const Vector<QualType>& presetTemplateTypes, const Vector<QualType>& requested, TypeMapping& mapping,
+    Vector<QualType>& concrete) {
+    Vector<GenericParam> params = getTemplateParams(this.sema.decls, this.sema.types, this.sema.resolved, decl, presetTemplateTypes);
+    return matchTemplateTypes(this.sema.types, this.env, params, requested, mapping, concrete);
+}
+
+// ─── substitution ─────────────────────────────────────────────────────────────
+
+/**
+ * The hard error for a nested type of a manifestation whose instance cannot be made
+ */
+// legacy: typechecker/type-matcher.spice:285, 300 (substantiateTypeWithTypeMapping)
+p AggregateInstantiator.reportNotFound(const String& kindName, Symbol name, const Vector<QualType>& templateTypes, const Span& span) {
+    this.hardErrorReported = true;
+    const String signature = getStructSignature(this.printer, *this.interner, name, templateTypes);
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::UNKNOWN_DATATYPE), span,
+        "Could not find " + kindName + " '" + signature + "'");
+    diagnostic.immediate = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+/**
+ * Whether the struct has a field of its own type, directly, behind a pointer, a reference or an array, or in a struct that it holds by value. Legacy does not
+ * make the manifestation of such a struct while it substitutes a type. It compares the types, which here is the declaration: the types of the fields are the
+ * ones of the preset
+ *
+ * @param structType A type of the kind struct, that has generic parts
+ * @param compareWith The type that is searched in the fields
+ */
+// legacy: symboltablebuilder/qual-type.spice:765-787 (isSelfReferencingStructType)
+f<bool> AggregateInstantiator.isSelfReferencingStruct(const QualType& structType, const QualType& compareWith, unsigned int depth) {
+    TypeStore& store = this.sema.types;
+    if store.get(structType.id).kind != TypeKind::STRUCT || depth > 8u { // A struct holds no struct by value that contains it, the depth guards cyclic input
+        return false;
+    }
+    const DeclId decl = this.sema.decls.findByCustomTypeId(store.get(structType.id).typeId);
+    if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul {
+        return false;
+    }
+    const Vector<QualType> fieldTypes = this.sema.instances.structs.get(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul))).fieldTypes;
+    const unsigned long compareId = store.get(compareWith.id).typeId;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType fieldBase = getBase(store, fieldTypes.get(i));
+        if store.get(fieldBase.id).typeId == compareId && store.get(fieldBase.id).kind == store.get(compareWith.id).kind {
+            return true;
+        }
+        if is(store, fieldTypes.get(i), TypeKind::STRUCT) && this.isSelfReferencingStruct(fieldTypes.get(i), compareWith, depth + 1u) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * The instance of the struct, interface or union that a substituted type names
+ */
+p AggregateInstantiator.instantiateNested(const QualType& original, const QualType& substituted, const Span& span) {
+    TypeStore& store = this.sema.types;
+    const QualType baseType = getBase(store, substituted);
+    const TypeNode node = store.get(baseType.id);
+    // The manifestation that is made right now is the type of its own fields
+    for unsigned long i = 0ul; i < this.inProgress.getSize(); i++ {
+        if this.inProgress.get(i) == baseType.id {
+            return;
+        }
+    }
+    if this.isSelfReferencingStruct(getBase(store, original), getBase(store, original), 0u) {
+        return;
+    }
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId);
+    if !isDeclId(decl) {
+        return;
+    }
+    if node.kind == TypeKind::STRUCT {
+        StructInstanceId out;
+        if !this.matchStruct(decl, node.templateTypes, span, out) {
+            this.reportNotFound(String("struct"), node.name, node.templateTypes, span);
+        }
+    } else if node.kind == TypeKind::UNION {
+        UnionInstanceId out;
+        const bool found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
+    } else {
+        InterfaceInstanceId out;
+        if !this.matchInterface(decl, node.templateTypes, span, out) {
+            this.reportNotFound(String("interface"), node.name, node.templateTypes, span);
+        }
+    }
+}
+
+/**
+ * Replace the generic types of a type by the types of the mapping. The structs, interfaces and unions that this makes concrete get their instance, the innermost
+ * first. A generic type that the mapping does not know stays: it belongs to a method of an interface
+ *
+ * @param qualType A type with generic parts
+ */
+// legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
+f<QualType> AggregateInstantiator.substituteNested(const QualType& qualType, const TypeMapping& mapping, const Span& span) {
+    TypeStore& store = this.sema.types;
+    const QualType baseType = getBase(store, qualType);
+    const TypeKind baseKind = store.get(baseType.id).kind;
+    if baseKind == TypeKind::GENERIC {
+        const Symbol name = store.get(baseType.id).name;
+        if !mapping.contains(name) {
+            return qualType;
+        }
+        return replaceBaseType(store, qualType, mapping.get(name));
+    }
+    const bool isFunction = baseKind == TypeKind::FUNCTION || baseKind == TypeKind::PROCEDURE;
+    Vector<QualType> types = isFunction ? store.get(baseType.id).paramTypes : store.get(baseType.id).templateTypes;
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if isTypeId(types.get(i).id) && hasAnyGenericParts(store, types.get(i)) {
+            types[i] = this.substituteNested(types.get(i), mapping, span);
+        }
+    }
+    if isFunction {
+        return QualType(getWithFunctionParamAndReturnTypes(store, qualType.id, types), qualType.quals);
+    }
+    const QualType substituted = QualType(getWithBaseTemplateTypes(store, qualType.id, types), qualType.quals);
+    this.instantiateNested(qualType, substituted, span);
+    return substituted;
+}
+
+/**
+ * Substitute the generic types of every type of a list. A type without generic parts stays
+ */
+// legacy: typechecker/type-matcher.spice:224-230 (substantiateTypesWithTypeMapping)
+f<Vector<QualType>> AggregateInstantiator.substituteList(const Vector<QualType>& qualTypes, const TypeMapping& mapping, const Span& span) {
+    Vector<QualType> substituted;
+    for unsigned long i = 0ul; i < qualTypes.getSize(); i++ {
+        if isTypeId(qualTypes.get(i).id) && hasAnyGenericParts(this.sema.types, qualTypes.get(i)) {
+            substituted.pushBack(this.substituteNested(qualTypes.get(i), mapping, span));
+        } else {
+            substituted.pushBack(qualTypes.get(i));
+        }
+    }
+    return substituted;
+}
+
+// ─── struct ───────────────────────────────────────────────────────────────────
+
+/**
+ * Register the requested type as another name of the instance, if it is not the type of the instance
+ */
+p AggregateInstantiator.addAliasOfStruct(DeclId decl, TypeKind kind, const Vector<QualType>& requested, StructInstanceId instance) {
+    const DeclHeader header = this.sema.decls.get(decl);
+    const unsigned long customTypeId = this.sema.types.get(this.sema.instances.structs.get(instance).typeId).typeId;
+    const TypeId requestedId = this.sema.types.getNominal(kind, header.name, customTypeId, requested);
+    StructInstanceId existing;
+    if !this.sema.instances.findStruct(requestedId, existing) {
+        this.sema.instances.addStructAlias(requestedId, instance);
+    }
+}
+
+/**
+ * The instance of a struct for the requested template types: the preset itself for a struct without template types, else the manifestation, which is made if it
+ * does not exist. The instance counts as used
+ *
+ * @param decl The struct declaration
+ * @param requested The requested template types
+ * @param span The use, for the errors
+ * @param out Receives the instance
+ * @return Whether there is one. Nothing is made if the struct has no preset, or the template types do not fit
+ */
+// legacy: typechecker/struct-manager.spice:102-288 (matchStruct)
+public f<bool> AggregateInstantiator.matchStruct(DeclId decl, const Vector<QualType>& requested, const Span& span, StructInstanceId& out) {
+    if this.sema.instances.getInstanceCount(decl) == 0ul {
+        return false;
+    }
+    const StructInstanceId presetId = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
+    const StructInstance preset = this.sema.instances.structs.get(presetId);
+    if !preset.isPreset || preset.templateTypes.getSize() != requested.getSize() {
+        return false;
+    }
+    if preset.templateTypes.isEmpty() {
+        this.sema.analysis.structState(presetId).used = true;
+        out = presetId;
+        return true;
+    }
+    TypeMapping mapping;
+    Vector<QualType> concrete;
+    if !this.matchRequest(decl, preset.templateTypes, requested, mapping, concrete) {
+        return false;
+    }
+    const DeclHeader header = this.sema.decls.get(decl);
+    const unsigned long customTypeId = this.sema.decls.getStruct(decl).customTypeId;
+    const TypeId manifestationType = this.sema.types.getNominal(TypeKind::STRUCT, header.name, customTypeId, concrete);
+    StructInstanceId existing;
+    if this.sema.instances.findStruct(manifestationType, existing) {
+        this.sema.analysis.structState(existing).used = true;
+        this.addAliasOfStruct(decl, TypeKind::STRUCT, requested, existing);
+        out = existing;
+        return true;
+    }
+    out = this.makeStructManifestation(decl, preset, manifestationType, concrete, mapping, span);
+    this.addAliasOfStruct(decl, TypeKind::STRUCT, requested, out);
+    return true;
+}
+
+/**
+ * Make the manifestation of a struct: the fields are substituted (which makes the manifestations of the generic structs among them), the instance is added, then
+ * the structs of the fields and the interfaces are made
+ */
+// legacy: typechecker/struct-manager.spice:144, 172-247
+f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, const StructInstance& preset, TypeId manifestationType, const Vector<QualType>& concrete,
+    const TypeMapping& mapping, const Span& span) {
+    this.inProgress.pushBack(manifestationType);
+    const Vector<QualType> fieldTypes = this.substituteList(preset.fieldTypes, mapping, span);
+    const TypeId finished = this.inProgress.popBack();
+    const StructInstanceId id = this.sema.instances.addStruct(decl, manifestationType, concrete, false);
+    StructInstance& instance = this.sema.instances.structs.get(id);
+    instance.fieldTypes = fieldTypes;
+    instance.interfaceTypes = preset.interfaceTypes;
+    this.sema.analysis.structState(id).used = true;
+
+    // The structs of the fields, which are made by now except the ones that legacy skipped for being self-referencing
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType base = getBase(this.sema.types, fieldTypes.get(i));
+        if is(this.sema.types, base, TypeKind::STRUCT) && !hasAnyGenericParts(this.sema.types, base) {
+            StructInstanceId fieldInstance;
+            const bool found = this.getStruct(base, span, fieldInstance);
+        }
+    }
+
+    // The interfaces with template types: the instance of each, with the substituted template types
+    Vector<QualType> interfaceTypes = preset.interfaceTypes;
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        if !hasAnyGenericParts(this.sema.types, interfaceTypes.get(i)) {
+            continue;
+        }
+        const Vector<QualType> templateTypes = this.substituteList(this.sema.types.get(interfaceTypes.get(i).id).templateTypes, mapping, span);
+        InterfaceInstanceId interfaceInstance;
+        const TypeNode interfaceNode = this.sema.types.get(interfaceTypes.get(i).id);
+        const DeclId interfaceDecl = this.sema.decls.findByCustomTypeId(interfaceNode.typeId);
+        if isDeclId(interfaceDecl) && this.matchInterface(interfaceDecl, templateTypes, span, interfaceInstance) {
+            const InterfaceInstance& interfaceData = this.sema.instances.interfaces.get(interfaceInstance);
+            QualType replaced = QualType(interfaceData.typeId, getDefaultQualifiers(TypeKind::INTERFACE));
+            replaced.quals.set(QUAL_PUBLIC, this.sema.decls.get(interfaceDecl).isPublic);
+            interfaceTypes[i] = replaced;
+        }
+    }
+    StructInstance& finalInstance = this.sema.instances.structs.get(id);
+    finalInstance.interfaceTypes = interfaceTypes;
+    return id;
+}
+
+// ─── union ────────────────────────────────────────────────────────────────────
+
+p AggregateInstantiator.addAliasOfUnion(DeclId decl, const Vector<QualType>& requested, UnionInstanceId instance) {
+    const DeclHeader header = this.sema.decls.get(decl);
+    const unsigned long customTypeId = this.sema.types.get(this.sema.instances.unions.get(instance).typeId).typeId;
+    const TypeId requestedId = this.sema.types.getNominal(TypeKind::UNION, header.name, customTypeId, requested);
+    UnionInstanceId existing;
+    if !this.sema.instances.findUnion(requestedId, existing) {
+        this.sema.instances.addUnionAlias(requestedId, instance);
+    }
+}
+
+/**
+ * The instance of a union type, see `getStruct`
+ */
+// legacy: symboltablebuilder/qual-type.spice (getUnion)
+public f<bool> AggregateInstantiator.getUnion(const QualType& unionType, const Span& span, UnionInstanceId& out) {
+    if this.sema.instances.findUnion(unionType.id, out) {
+        this.sema.analysis.unionState(out).used = true;
+        return true;
+    }
+    const TypeNode& node = this.sema.types.get(unionType.id);
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId);
+    if !isDeclId(decl) {
+        return false;
+    }
+    const Vector<QualType> templateTypes = node.templateTypes;
+    return this.matchUnion(decl, templateTypes, span, out);
+}
+
+/**
+ * The instance of a union for the requested template types, see `matchStruct`
+ */
+// legacy: typechecker/union-manager.spice:99-260 (matchUnion)
+public f<bool> AggregateInstantiator.matchUnion(DeclId decl, const Vector<QualType>& requested, const Span& span, UnionInstanceId& out) {
+    if this.sema.instances.getInstanceCount(decl) == 0ul {
+        return false;
+    }
+    const UnionInstanceId presetId = Id<UnionInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
+    const UnionInstance preset = this.sema.instances.unions.get(presetId);
+    if !preset.isPreset || preset.templateTypes.getSize() != requested.getSize() {
+        return false;
+    }
+    if preset.templateTypes.isEmpty() {
+        this.sema.analysis.unionState(presetId).used = true;
+        out = presetId;
+        return true;
+    }
+    TypeMapping mapping;
+    Vector<QualType> concrete;
+    if !this.matchRequest(decl, preset.templateTypes, requested, mapping, concrete) {
+        return false;
+    }
+    const DeclHeader header = this.sema.decls.get(decl);
+    const unsigned long customTypeId = this.sema.decls.getUnion(decl).customTypeId;
+    const TypeId manifestationType = this.sema.types.getNominal(TypeKind::UNION, header.name, customTypeId, concrete);
+    UnionInstanceId existing;
+    if this.sema.instances.findUnion(manifestationType, existing) {
+        this.sema.analysis.unionState(existing).used = true;
+        this.addAliasOfUnion(decl, requested, existing);
+        out = existing;
+        return true;
+    }
+    out = this.makeUnionManifestation(decl, preset, manifestationType, concrete, mapping, span);
+    this.addAliasOfUnion(decl, requested, out);
+    return true;
+}
+
+// legacy: typechecker/union-manager.spice:144-230
+f<UnionInstanceId> AggregateInstantiator.makeUnionManifestation(DeclId decl, const UnionInstance& preset, TypeId manifestationType, const Vector<QualType>& concrete,
+    const TypeMapping& mapping, const Span& span) {
+    this.inProgress.pushBack(manifestationType);
+    const Vector<QualType> fieldTypes = this.substituteList(preset.fieldTypes, mapping, span);
+    const TypeId finished = this.inProgress.popBack();
+    const UnionInstanceId id = this.sema.instances.addUnion(decl, manifestationType, concrete, false);
+    UnionInstance& instance = this.sema.instances.unions.get(id);
+    instance.fieldTypes = fieldTypes;
+    instance.defaultFieldIndex = preset.defaultFieldIndex;
+    this.sema.analysis.unionState(id).used = true;
+
+    // The structs and unions of the fields
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        const QualType base = getBase(this.sema.types, fieldTypes.get(i));
+        if hasAnyGenericParts(this.sema.types, base) {
+            continue;
+        }
+        if is(this.sema.types, base, TypeKind::STRUCT) {
+            StructInstanceId fieldInstance;
+            const bool found = this.getStruct(base, span, fieldInstance);
+        } else if is(this.sema.types, base, TypeKind::UNION) {
+            UnionInstanceId fieldInstance;
+            const bool found = this.getUnion(base, span, fieldInstance);
+        }
+    }
+    return id;
+}
+
+// ─── interface ────────────────────────────────────────────────────────────────
+
+p AggregateInstantiator.addAliasOfInterface(DeclId decl, const Vector<QualType>& requested, InterfaceInstanceId instance) {
+    const DeclHeader header = this.sema.decls.get(decl);
+    const unsigned long customTypeId = this.sema.types.get(this.sema.instances.interfaces.get(instance).typeId).typeId;
+    const TypeId requestedId = this.sema.types.getNominal(TypeKind::INTERFACE, header.name, customTypeId, requested);
+    InterfaceInstanceId existing;
+    if !this.sema.instances.findInterface(requestedId, existing) {
+        this.sema.instances.addInterfaceAlias(requestedId, instance);
+    }
+}
+
+/**
+ * The instance of an interface for the requested template types, see `matchStruct`
+ */
+// legacy: typechecker/interface-manager.spice:103-227 (matchInterface)
+public f<bool> AggregateInstantiator.matchInterface(DeclId decl, const Vector<QualType>& requested, const Span& span, InterfaceInstanceId& out) {
+    if this.sema.instances.getInstanceCount(decl) == 0ul {
+        return false;
+    }
+    const InterfaceInstanceId presetId = Id<InterfaceInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
+    const InterfaceInstance preset = this.sema.instances.interfaces.get(presetId);
+    if !preset.isPreset || preset.templateTypes.getSize() != requested.getSize() {
+        return false;
+    }
+    if preset.templateTypes.isEmpty() {
+        this.sema.analysis.interfaceState(presetId).used = true;
+        out = presetId;
+        return true;
+    }
+    TypeMapping mapping;
+    Vector<QualType> concrete;
+    if !this.matchRequest(decl, preset.templateTypes, requested, mapping, concrete) {
+        return false;
+    }
+    const DeclHeader header = this.sema.decls.get(decl);
+    const unsigned long customTypeId = this.sema.decls.getInterface(decl).customTypeId;
+    const TypeId manifestationType = this.sema.types.getNominal(TypeKind::INTERFACE, header.name, customTypeId, concrete);
+    InterfaceInstanceId existing;
+    if this.sema.instances.findInterface(manifestationType, existing) {
+        this.sema.analysis.interfaceState(existing).used = true;
+        this.addAliasOfInterface(decl, requested, existing);
+        out = existing;
+        return true;
+    }
+    out = this.makeInterfaceManifestation(decl, preset, manifestationType, concrete, mapping, span);
+    this.addAliasOfInterface(decl, requested, out);
+    return true;
+}
+
+/**
+ * The signatures of an interface manifestation: the instances of the signatures of the preset with the substituted types. A manifestation has instances of its
+ * own, where legacy changes the ones of the preset in place and so serves only the first manifestation (a bug that 5d.4 records)
+ */
+// legacy: typechecker/interface-manager.spice:145, 173-200, 267-287 (substantiateSignatures)
+f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId decl, const InterfaceInstance& preset, TypeId manifestationType,
+    const Vector<QualType>& concrete, const TypeMapping& mapping, const Span& span) {
+    TypeStore& store = this.sema.types;
+    this.inProgress.pushBack(manifestationType);
+    Vector<FunctionInstance> signatures;
+    for unsigned long i = 0ul; i < preset.methods.getSize(); i++ {
+        FunctionInstance signature = this.sema.instances.functions.get(preset.methods.get(i));
+        signature.templateTypes = this.substituteList(signature.templateTypes, mapping, span);
+        // The return type of a function. A procedure has none
+        if isTypeId(signature.returnType.id) && hasAnyGenericParts(store, signature.returnType) {
+            signature.returnType = this.substituteNested(signature.returnType, mapping, span);
+        }
+        // A parameter whose base type is generic (legacy leaves a parameter like `Box<T>` as it is)
+        for unsigned long j = 0ul; j < signature.paramTypes.getSize(); j++ {
+            if isBase(store, signature.paramTypes.get(j), TypeKind::GENERIC) {
+                signature.paramTypes[j] = this.substituteNested(signature.paramTypes.get(j), mapping, span);
+            }
+        }
+        signature.thisType = QualType(manifestationType, signature.thisType.quals);
+        signatures.pushBack(signature);
+    }
+    const TypeId finished = this.inProgress.popBack();
+
+    const InterfaceInstanceId id = this.sema.instances.addInterface(decl, manifestationType, concrete, false);
+    this.sema.analysis.interfaceState(id).used = true;
+    Vector<FunctionInstanceId> methods;
+    for unsigned long i = 0ul; i < signatures.getSize(); i++ {
+        const FunctionInstanceId methodId = this.sema.instances.addFunction(signatures.get(i).decl, signatures.get(i).templateTypes, signatures.get(i).arity);
+        FunctionInstance& target = this.sema.instances.functions.get(methodId);
+        target = signatures.get(i);
+        this.sema.analysis.functionState(methodId).used = true;
+        methods.pushBack(methodId);
+    }
+    InterfaceInstance& instance = this.sema.instances.interfaces.get(id);
+    instance.methods = methods;
+    return id;
+}

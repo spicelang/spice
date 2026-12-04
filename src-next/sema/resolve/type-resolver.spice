@@ -18,6 +18,7 @@ import "@/sema/model/decls";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
+import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/qualifier-check";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -66,6 +67,7 @@ public type TypeResolver struct {
     IDiagnosticSink* sink
     const SourceManager* sourceManager
     ITypeRuntimeHooks* runtimeHooks // May be nil
+    IAggregateInstantiator* instantiator // May be nil: the types of structs, interfaces and unions get no instance then
     ModuleId module
     FileId file
     public TypePrinter printer
@@ -91,6 +93,7 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.sink = sink;
     this.sourceManager = sourceManager;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.instantiator = nil<IAggregateInstantiator*>;
     this.module = module;
     this.file = file;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
@@ -100,6 +103,13 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
 
 public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
     this.runtimeHooks = hooks;
+}
+
+/**
+ * Make the resolver instantiate the structs, interfaces and unions that it resolves with template types
+ */
+public p TypeResolver.setInstantiator(IAggregateInstantiator* instantiator) {
+    this.instantiator = instantiator;
 }
 
 /**
@@ -509,10 +519,30 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
         return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_UNION, span, String("Unions must be defined before usage"));
     }
 
+    // The instance of the type. A template type with generic parts waits: legacy matches it against the preset, but never uses the result (plan 5d.2)
+    if this.instantiator != nil<IAggregateInstantiator*> && !this.hasGenericTemplateType(templateTypes) {
+        if !this.instantiator.instantiate(entry.decl, templateTypes, span) {
+            this.errorReported = true;
+            this.fatal = true;
+            return this.getUnresolved();
+        }
+    }
+
     const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);
     const QualType aggregateType = QualType(id, getDefaultQualifiers(kind));
     this.sema.resolved.setNodeType(this.module, customDataType, aggregateType);
     return aggregateType;
+}
+
+// Legacy tests the type of the whole struct for being generic (type-checker.spice:2729) and so always matches. A generic argument gives a manifestation
+// that is not fully substantiated, and none of them is used by a later stage
+f<bool> TypeResolver.hasGenericTemplateType(const Vector<QualType>& templateTypes) {
+    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The use of an alias: its aliased type. legacy: typechecker/type-checker.spice:2759-2766

@@ -161,7 +161,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     TypeStore& store = *this.ctx.types;
     FieldRef field;
     const FieldLookupResult found = this.fields.lookupStructField(lhsBase, node.identifier, field);
-    if found == FieldLookupResult::NO_INSTANCE { // The manifestation of a generic struct that the instantiation (5d) has not made
+    if found == FieldLookupResult::NO_INSTANCE { // The type has no instance: the manifestation was not made
         this.ctx.markUnsupported();
         return this.unresolved();
     }
@@ -215,7 +215,7 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
     TypeStore& store = *this.ctx.types;
     FieldRef field;
     const FieldLookupResult found = this.fields.lookupUnionField(lhsBase, node.identifier, field);
-    if found == FieldLookupResult::NO_INSTANCE { // The manifestation of a generic union (5d)
+    if found == FieldLookupResult::NO_INSTANCE { // The type has no instance: the manifestation was not made
         this.ctx.markUnsupported();
         return this.unresolved();
     }

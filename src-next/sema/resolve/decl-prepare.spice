@@ -13,6 +13,7 @@ import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/resolved";
+import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/aggregate-prepare";
 import "@/sema/resolve/constant-type";
 import "@/sema/resolve/function-prepare";
@@ -80,6 +81,13 @@ public p DeclPreparer.ctor(const AstStore* store, SemaContext* sema, Interner* i
 
 public p DeclPreparer.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
     this.resolver.setRuntimeHooks(hooks);
+}
+
+/**
+ * Make the preparation instantiate the structs, interfaces and unions that its types name
+ */
+public p DeclPreparer.setInstantiator(IAggregateInstantiator* instantiator) {
+    this.resolver.setInstantiator(instantiator);
 }
 
 /**

@@ -16,11 +16,13 @@ import "@/sema/check/body-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
 import "@/sema/consteval/const-pool";
+import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/ops/ops-rules";
 import "@/sema/members/default-members";
 import "@/sema/overload/candidate-index";
+import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
 import "@/sema/sir/sir-body-table";
@@ -154,6 +156,9 @@ f<bool> PipelineHooks.prepareModule(ModuleId module) {
     functionOptions.targetIsX86_64 = this.options.targetTriple.getArchName() == "x86_64";
     functionOptions.generateTestMain = this.options.generateTestMain;
     preparer.setFunctionOptions(functionOptions);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, syntax.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    preparer.setInstantiator(instantiatorPtr);
     preparer.prepare(syntax.entry);
     if preparer.isFatal() {
         return false;

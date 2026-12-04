@@ -196,7 +196,7 @@ f<bool> reachesInterfaceLookup(const TypeStore& store, const QualType& lhs, cons
 
 /**
  * @return Whether the conversion of a value to the type would ask for the interfaces of a struct that has no instance. A manifestation of a generic struct has
- *         none before the instantiation (plan 5d): the checker leaves such a conversion to that package instead of asking. A conversion that does not reach the
+ *         one since 5d.2, unless it was not made (the template types fail the conditions): the checker leaves such a conversion alone instead of asking. A conversion that does not reach the
  *         lookup, e.g. because the pointer depths differ, is no concern of it
  */
 public f<bool> needsMissingStructInstance(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs) {

@@ -1,0 +1,28 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/model/decl-id";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+/**
+ * The seam to the instantiation of structs, interfaces and unions (plan section 5.8). The type resolver of `sema/resolve` makes the type `Box<int>` of a use, and
+ * the instantiation (`sema/instantiate`, a layer above) makes the instance behind it: the substituted fields or signatures, in the order of legacy. The resolver
+ * only knows this interface, the pipeline and the body checker hand it the implementation
+ */
+// legacy: typechecker/type-checker.spice:2770-2792 (visitCustomDataType calls matchStruct, matchInterface and matchUnion)
+public type IAggregateInstantiator interface {
+    /**
+     * Make the instance of a struct, interface or union for the template types, unless it exists. Nothing happens if the declaration has no instance to start
+     * from (it is not prepared, or it failed) or if a template type does not fulfill the conditions of its parameter: legacy accepts that silently
+     *
+     * @param decl The struct, interface or union declaration
+     * @param templateTypes The requested template types, without generic parts
+     * @param span The use of the type, for the errors
+     * @return Whether no hard error was reported. It ends the compilation
+     */
+    public f<bool> instantiate(DeclId decl, const Vector<QualType>& templateTypes, const Span& span);
+}

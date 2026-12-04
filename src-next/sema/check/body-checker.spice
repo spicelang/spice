@@ -23,6 +23,8 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/ops/ops-rules";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
@@ -241,6 +243,9 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     SemaCallTargets targets = SemaCallTargets(this.sema);
     ICallTargets* targetsPtr = &targets;
     TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    resolver.setInstantiator(instantiatorPtr);
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
