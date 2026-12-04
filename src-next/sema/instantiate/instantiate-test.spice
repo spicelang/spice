@@ -1,0 +1,309 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/names/module-scope";
+import "@/sema/resolve/aggregate-hooks";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the instantiation of structs, interfaces and unions (WP 5d.2). The legacy compiler has no builtin tests for it: the expectations come from `matchStruct`,
+// `matchInterface` and `matchUnion` (struct-manager.spice, interface-manager.spice, union-manager.spice) and from the cases of test/test-files/typechecker/generics,
+// that the ratchet runs through the binary. The instances come from the types of fields, which the preparation resolves.
+
+/**
+ * A text that is parsed, collected and prepared as the one module of a compilation, with the instantiation switched on. It is built in place
+ */
+type InstRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    FakeFileSystem fs
+    bool ok
+}
+
+p InstRun.ctor(const string text) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    assert collector.collect();
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(&this.sema, &this.interner, &this.engine, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    preparer.setInstantiator(instantiatorPtr);
+    this.ok = preparer.prepare(this.root);
+    this.engine.flushSoftErrors(this.sourceManager);
+}
+
+f<Symbol> InstRun.sym(const string name) {
+    return this.interner.intern(name);
+}
+
+f<DeclId> InstRun.declOf(const string name) {
+    ScopeEntry entry;
+    const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
+    assert found;
+    return entry.decl;
+}
+
+// The number of instances of the declaration: the preset and the manifestations
+f<unsigned long> InstRun.count(const string name) {
+    return this.sema.instances.getInstanceCount(this.declOf(name));
+}
+
+f<StructInstanceId> InstRun.structId(const string name, unsigned long position) {
+    return Id<StructInstance>(this.sema.instances.getInstanceIndex(this.declOf(name), position));
+}
+
+f<StructInstance&> InstRun.structAt(const string name, unsigned long position) {
+    return this.sema.instances.structs.get(this.structId(name, position));
+}
+
+f<InterfaceInstance&> InstRun.interfaceAt(const string name, unsigned long position) {
+    return this.sema.instances.interfaces.get(Id<InterfaceInstance>(this.sema.instances.getInstanceIndex(this.declOf(name), position)));
+}
+
+f<UnionInstance&> InstRun.unionAt(const string name, unsigned long position) {
+    return this.sema.instances.unions.get(Id<UnionInstance>(this.sema.instances.getInstanceIndex(this.declOf(name), position)));
+}
+
+f<bool> InstRun.isSimple(const QualType& qualType, TypeKind kind) {
+    return is(this.sema.types, qualType, kind);
+}
+
+#[test]
+f<bool> testFieldTypeMakesTheManifestation() {
+    InstRun run = InstRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype Use struct {\n    Box<int> box\n}\n");
+    assert run.ok;
+    assert run.count("Box") == 2ul;
+    assert run.structAt("Box", 0ul).isPreset && !run.structAt("Box", 1ul).isPreset;
+    const StructInstance& manifestation = run.structAt("Box", 1ul);
+    assert manifestation.templateTypes.getSize() == 1ul && run.isSimple(manifestation.templateTypes.get(0ul), TypeKind::INT);
+    assert manifestation.fieldTypes.getSize() == 1ul && run.isSimple(manifestation.fieldTypes.get(0ul), TypeKind::INT);
+    assert run.sema.analysis.getStructState(run.structId("Box", 1ul)).used;
+    // The preset keeps the generic type
+    assert run.isSimple(run.structAt("Box", 0ul).fieldTypes.get(0ul), TypeKind::GENERIC);
+    return true;
+}
+
+#[test]
+f<bool> testSecondUseFindsTheManifestation() {
+    InstRun run = InstRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype Use struct {\n    Box<int> a\n    Box<int> b\n    Box<double> c\n}\n");
+    assert run.ok;
+    assert run.count("Box") == 3ul;
+    const StructInstance& use = run.structAt("Use", 0ul);
+    assert use.fieldTypes.get(0ul).id == use.fieldTypes.get(1ul).id && use.fieldTypes.get(0ul).id != use.fieldTypes.get(2ul).id;
+    return true;
+}
+
+#[test]
+f<bool> testNestedManifestationsComeInnermostFirst() {
+    InstRun run = InstRun("type T dyn;\ntype U dyn;\ntype Box<T> struct {\n    T value\n}\ntype Pair<T, U> struct {\n    T first\n    U second\n}\ntype Use struct {\n    Pair<Box<int>, bool> pair\n}\n");
+    assert run.ok;
+    assert run.count("Box") == 2ul && run.count("Pair") == 2ul;
+    assert run.structId("Box", 1ul).index < run.structId("Pair", 1ul).index;
+    const StructInstance& pair = run.structAt("Pair", 1ul);
+    assert pair.fieldTypes.get(0ul).id == run.structAt("Box", 1ul).typeId && run.isSimple(pair.fieldTypes.get(1ul), TypeKind::BOOL);
+    return true;
+}
+
+#[test]
+f<bool> testGenericFieldIsMadeConcreteBeforeTheOwner() {
+    InstRun run = InstRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype Holder<T> struct {\n    Box<T> inner\n    T extra\n}\ntype Use struct {\n    Holder<int> holder\n}\n");
+    assert run.ok;
+    // `Box<T>` in the preset of `Holder` has a generic argument: it gets no instance
+    assert run.count("Box") == 2ul && run.count("Holder") == 2ul;
+    assert run.structId("Box", 1ul).index < run.structId("Holder", 1ul).index;
+    const StructInstance& holder = run.structAt("Holder", 1ul);
+    assert holder.fieldTypes.get(0ul).id == run.structAt("Box", 1ul).typeId && run.isSimple(holder.fieldTypes.get(1ul), TypeKind::INT);
+    return true;
+}
+
+#[test]
+f<bool> testGenericArgumentGetsNoInstance() {
+    InstRun run = InstRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype Holder<T> struct {\n    Box<T>* inner\n}\n");
+    assert run.ok;
+    assert run.count("Box") == 1ul && run.count("Holder") == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testConditionsChooseTheTemplateTypes() {
+    InstRun run = InstRun("type N int|double;\ntype Box<N> struct {\n    N value\n}\ntype Use struct {\n    Box<const int> a\n    Box<int> b\n    Box<double> c\n}\n");
+    assert run.ok;
+    // `const int` fulfills the condition `int`, so the instance is the one of `int`
+    assert run.count("Box") == 3ul;
+    const StructInstance& use = run.structAt("Use", 0ul);
+    StructInstanceId first;
+    StructInstanceId second;
+    assert run.sema.instances.findStruct(use.fieldTypes.get(0ul).id, first) && run.sema.instances.findStruct(use.fieldTypes.get(1ul).id, second);
+    assert first == second;
+    assert run.isSimple(run.sema.instances.structs.get(first).templateTypes.get(0ul), TypeKind::INT);
+    return true;
+}
+
+#[test]
+f<bool> testFailedConditionMakesNoInstance() {
+    InstRun run = InstRun("type N int|double;\ntype Box<N> struct {\n    N value\n}\ntype Use struct {\n    Box<bool> flag\n}\n");
+    // Legacy accepts that silently: the type stays, nothing is made
+    assert run.ok;
+    assert run.count("Box") == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testSelfReferencingStructIsMadeOnce() {
+    InstRun run = InstRun("type T dyn;\ntype Node<T> struct {\n    T value\n    Node<T>* next\n}\ntype Use struct {\n    Node<int> head\n}\n");
+    assert run.ok;
+    assert run.count("Node") == 2ul;
+    const StructInstance& node = run.structAt("Node", 1ul);
+    assert getBaseType(run.sema.types, node.fieldTypes.get(1ul).id) == node.typeId;
+    return true;
+}
+
+#[test]
+f<bool> testStructWithoutTemplateTypesCountsAsUsed() {
+    InstRun run = InstRun("type Plain struct {\n    int a\n}\ntype Use struct {\n    Plain* plain\n}\n");
+    assert run.ok;
+    assert run.count("Plain") == 1ul;
+    assert run.sema.analysis.getStructState(run.structId("Plain", 0ul)).used;
+    return true;
+}
+
+#[test]
+f<bool> testInterfaceManifestationsHaveSignaturesOfTheirOwn() {
+    InstRun run = InstRun("type T dyn;\ntype IBox<T> interface {\n    f<T> get<T>();\n    p put<T>(T);\n}\ntype A struct : IBox<int> {\n    int v\n}\ntype B struct : IBox<double> {\n    double v\n}\n");
+    assert run.ok;
+    assert run.count("IBox") == 3ul;
+    const InterfaceInstance& ints = run.interfaceAt("IBox", 1ul);
+    const InterfaceInstance& doubles = run.interfaceAt("IBox", 2ul);
+    assert ints.methods.getSize() == 2ul && doubles.methods.getSize() == 2ul;
+    const FunctionInstance& intGet = run.sema.instances.functions.get(ints.methods.get(0ul));
+    const FunctionInstance& intPut = run.sema.instances.functions.get(ints.methods.get(1ul));
+    const FunctionInstance& doubleGet = run.sema.instances.functions.get(doubles.methods.get(0ul));
+    assert run.isSimple(intGet.returnType, TypeKind::INT) && run.isSimple(intPut.paramTypes.get(0ul), TypeKind::INT);
+    assert run.isSimple(doubleGet.returnType, TypeKind::DOUBLE);
+    assert intGet.isVirtual && intGet.vtableIndex == 0ul && intPut.vtableIndex == 1ul && intGet.thisType.id == ints.typeId;
+    // The preset keeps its generic signatures: legacy changes them for the first manifestation (a bug, 5d.4)
+    const FunctionInstance& presetGet = run.sema.instances.functions.get(run.interfaceAt("IBox", 0ul).methods.get(0ul));
+    assert run.isSimple(presetGet.returnType, TypeKind::GENERIC);
+    return true;
+}
+
+#[test]
+f<bool> testGenericStructMakesTheInterfaceOfItsManifestation() {
+    InstRun run = InstRun("type T dyn;\ntype IBox<T> interface {\n    f<T> get<T>();\n}\ntype Impl<T> struct : IBox<T> {\n    T v\n}\ntype Use struct {\n    Impl<int> impl\n}\n");
+    assert run.ok;
+    assert run.count("IBox") == 2ul && run.count("Impl") == 2ul;
+    const StructInstance& impl = run.structAt("Impl", 1ul);
+    assert impl.interfaceTypes.getSize() == 1ul && impl.interfaceTypes.get(0ul).id == run.interfaceAt("IBox", 1ul).typeId;
+    return true;
+}
+
+#[test]
+f<bool> testUnionManifestationSubstitutesTheFields() {
+    InstRun run = InstRun("type T dyn;\ntype U<T> union {\n    T a\n    double b\n}\ntype Use struct {\n    U<int> u\n}\n");
+    assert run.ok;
+    assert run.count("U") == 2ul;
+    const UnionInstance& manifestation = run.unionAt("U", 1ul);
+    assert !manifestation.isPreset && manifestation.fieldTypes.getSize() == 2ul;
+    assert run.isSimple(manifestation.fieldTypes.get(0ul), TypeKind::INT) && run.isSimple(manifestation.fieldTypes.get(1ul), TypeKind::DOUBLE);
+    assert run.sema.analysis.getUnionState(Id<UnionInstance>(run.sema.instances.getInstanceIndex(run.declOf("U"), 1ul))).used;
+    return true;
+}
+
+// A field of the own declaration with other template types does not make manifestations of ever growing types (legacy does not end for it)
+#[test]
+f<bool> testPolymorphicSelfReferenceTerminates() {
+    InstRun run = InstRun("type T dyn;\ntype Node<T> struct {\n    T value\n    Node<T*>* next\n}\ntype Use struct {\n    Node<int> head\n}\n");
+    assert run.ok;
+    assert run.count("Node") == 2ul;
+    return true;
+}
+
+// A nested type of a manifestation whose instance cannot be made is a hard error that does not stop the preparation. The type stays as it is
+// legacy: typechecker/type-matcher.spice:285 (substantiateTypeWithTypeMapping)
+#[test]
+f<bool> testUnmakeableNestedInstanceIsAHardError() {
+    InstRun run = InstRun("type T dyn;\ntype N int|double;\ntype Inner<N> struct {\n    N v\n}\ntype Outer<T> struct {\n    Inner<T> inner\n}\ntype Use struct {\n    Outer<bool> outer\n}\n");
+    assert run.ok;
+    assert run.engine.mustStop() && run.engine.renderStop(run.sourceManager).contains("Could not find struct 'Inner<bool>'");
+    assert run.count("Inner") == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testWithoutInstantiatorNothingIsMade() {
+    SourceManager sourceManager;
+    DiagnosticEngine engine;
+    Interner interner;
+    AstStore store;
+    SemaContext sema;
+    FakeFileSystem fs;
+    sourceManager.setRootSourceFilePath(String("./source.spice"));
+    const FileId file = sourceManager.addString(String("./source.spice"), String("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype Use struct {\n    Box<int> box\n}\n"));
+    TokenStream stream = lex(sourceManager, file, engine);
+    const NodeId root = parse(sourceManager, stream, interner, store, engine, true);
+    const ModuleId module = makeModuleId(0u);
+    CollectInput input;
+    input.module = module;
+    input.entry = root;
+    input.file = file;
+    input.sourceManager = &sourceManager;
+    IFileSystem* fileSystem = &fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&store, &sema, &interner, &engine, input);
+    assert collector.collect();
+    DeclPreparer preparer = DeclPreparer(&store, &sema, &interner, &engine, &sourceManager, module, file);
+    assert preparer.prepare(root);
+    ScopeEntry entry;
+    assert sema.names.get(module).scope.lookupStrict(interner.intern("Box"), entry);
+    assert sema.instances.getInstanceCount(entry.decl) == 1ul;
+    return true;
+}

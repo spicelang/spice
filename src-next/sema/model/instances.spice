@@ -183,6 +183,9 @@ public type InstanceTable struct {
     public IdVec<UnionInstance> unions
     Vector<InstanceList> byDecl // Indexed by the index of the DeclId, grown on demand
     IdMap<TypeTag, unsigned int> byType // The instance of a struct, interface or union type, by the type id. The kind of the type says which table
+    IdMap<TypeTag, unsigned int> structAliases // The struct instance of a type that is no instance type itself, see `addStructAlias`
+    IdMap<TypeTag, unsigned int> interfaceAliases
+    IdMap<TypeTag, unsigned int> unionAliases
 }
 
 public p InstanceTable.ctor() {}
@@ -311,6 +314,10 @@ public f<UnionInstanceId> InstanceTable.addUnion(DeclId decl, TypeId typeId, con
  */
 public f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
     if !this.byType.contains(typeId) {
+        if this.structAliases.contains(typeId) {
+            out = Id<StructInstance>(this.structAliases.get(typeId));
+            return true;
+        }
         return false;
     }
     // The map serves three tables: the instance has to be a struct of this type
@@ -329,6 +336,10 @@ public f<bool> InstanceTable.findStruct(TypeId typeId, StructInstanceId& out) {
  */
 public f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& out) {
     if !this.byType.contains(typeId) {
+        if this.interfaceAliases.contains(typeId) {
+            out = Id<InterfaceInstance>(this.interfaceAliases.get(typeId));
+            return true;
+        }
         return false;
     }
     const unsigned int index = this.byType.get(typeId);
@@ -346,6 +357,10 @@ public f<bool> InstanceTable.findInterface(TypeId typeId, InterfaceInstanceId& o
  */
 public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
     if !this.byType.contains(typeId) {
+        if this.unionAliases.contains(typeId) {
+            out = Id<UnionInstance>(this.unionAliases.get(typeId));
+            return true;
+        }
         return false;
     }
     const unsigned int index = this.byType.get(typeId);
@@ -354,4 +369,24 @@ public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
     }
     out = Id<UnionInstance>(index);
     return true;
+}
+
+/**
+ * Register a type as another name of an instance. The instantiation of `Box<const int>` finds the instance of `Box<int>`, if the condition of the template
+ * parameter makes `int` of it: the instance has the type with the template types that the conditions chose, and the requested type stays what the
+ * program wrote (legacy finds the same manifestation through the signature of the candidate, and keeps the requested template types in the type)
+ *
+ * @param requested The requested type, which is not the type of the instance
+ */
+// legacy: typechecker/struct-manager.spice:162-169 (the signature of the candidate decides, not the requested types)
+public p InstanceTable.addStructAlias(TypeId requested, StructInstanceId instance) {
+    this.structAliases.upsert(requested, instance.index);
+}
+
+public p InstanceTable.addInterfaceAlias(TypeId requested, InterfaceInstanceId instance) {
+    this.interfaceAliases.upsert(requested, instance.index);
+}
+
+public p InstanceTable.addUnionAlias(TypeId requested, UnionInstanceId instance) {
+    this.unionAliases.upsert(requested, instance.index);
 }

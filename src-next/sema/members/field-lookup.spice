@@ -41,7 +41,7 @@ public p FieldRef.ctor() {
 public type FieldLookupResult enum {
     FOUND,
     MISSING, // The type has no such field
-    NO_INSTANCE // The type is a manifestation of a generic struct or union that has no instance yet: its field types are not substituted before the instantiation (5d)
+    NO_INSTANCE // The type has no instance: a manifestation that was not made (its template types fail the conditions), or one that a later package makes (5d.5 for the interface and union members)
 }
 
 /**

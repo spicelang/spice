@@ -18,6 +18,7 @@ import "@/sema/model/decls";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
+import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/qualifier-check";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -66,6 +67,7 @@ public type TypeResolver struct {
     IDiagnosticSink* sink
     const SourceManager* sourceManager
     ITypeRuntimeHooks* runtimeHooks // May be nil
+    IAggregateInstantiator* instantiator // May be nil: the types of structs, interfaces and unions get no instance then
     ModuleId module
     FileId file
     public TypePrinter printer
@@ -91,6 +93,7 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.sink = sink;
     this.sourceManager = sourceManager;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.instantiator = nil<IAggregateInstantiator*>;
     this.module = module;
     this.file = file;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
@@ -100,6 +103,13 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
 
 public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
     this.runtimeHooks = hooks;
+}
+
+/**
+ * Make the resolver instantiate the structs, interfaces and unions that it resolves with template types
+ */
+public p TypeResolver.setInstantiator(IAggregateInstantiator* instantiator) {
+    this.instantiator = instantiator;
 }
 
 /**
@@ -507,6 +517,11 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
             return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_INTERFACE, span, String("Interfaces must be defined before usage"));
         }
         return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_UNION, span, String("Unions must be defined before usage"));
+    }
+
+    // The instance of the type. A hard error of the instantiation is in the sink: legacy leaves the type as it is and the compilation ends behind the stage
+    if this.instantiator != nil<IAggregateInstantiator*> {
+        const bool noHardError = this.instantiator.instantiate(entry.decl, templateTypes, span);
     }
 
     const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);

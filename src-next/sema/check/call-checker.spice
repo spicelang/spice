@@ -818,7 +818,8 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
 }
 
 // Whether a field of the struct, or of a struct that it holds by value, is a struct that is generic. Pointers and references are no constructed values
-// legacy: TC:7355-7451 (createDefaultCtorIfRequired asks the manifestation of the field struct, which 5d provides)
+// legacy: TC:7355-7451 (createDefaultCtorIfRequired asks the manifestation of the field struct). The manifestations exist since 5d.2, but their implicit members
+// (5d.6) and methods (5d.3) do not, so a generic field still bails out here until then
 f<bool> CallChecker.hasGenericField(const StructInstance& instance, unsigned int depth) {
     TypeStore& store = *this.ctx.types;
     if depth > 16u { // A struct cannot contain itself by value, the depth is the guard against cyclic input

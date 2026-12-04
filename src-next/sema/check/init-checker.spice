@@ -13,10 +13,12 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/name-registry";
@@ -27,6 +29,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 
@@ -46,7 +49,7 @@ public type InitChecker struct {
     AssignRules* assign
     StructAssign* structs // The triviality of the struct
     TypePrinter* printer
-    const Interner* interner
+    Interner* interner // Not const: the instantiation of a struct interns the names of its signatures
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
 }
@@ -121,6 +124,65 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
 }
 
 /**
+ * The concrete template types of the instantiation: each has to resolve and must not be a generic type
+ *
+ * @return Whether all template types are concrete. The error was reported otherwise
+ */
+// legacy: TC:5701-5710
+f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& node, Vector<QualType>& templateTypes) {
+    if !isNodeId(node.templateTypeLst) {
+        return true;
+    }
+    const ChildRange range = this.ctx.ast.getTypeLst(node.templateTypeLst).dataTypes;
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId typeNode = this.ctx.ast.getChild(range, i);
+        const QualType templateType = this.ctx.exprs.resolveDataType(typeNode);
+        if isUnresolvedType(*this.ctx.types, templateType) {
+            return false;
+        }
+        if is(*this.ctx.types, templateType, TypeKind::GENERIC) {
+            this.ctx.softError(SemanticErrorType::EXPECTED_NON_GENERIC_TYPE, typeNode, String("Struct instantiations may only take concrete template types"));
+            return false;
+        }
+        if hasAnyGenericParts(*this.ctx.types, templateType) { // `Box<T*>`: the instance of generic parts is made behind the substitution (5d.3)
+            this.ctx.markUnsupported();
+            return false;
+        }
+        templateTypes.pushBack(templateType);
+    }
+    return true;
+}
+
+/**
+ * The instance of the struct for the template types. It is made if it does not exist (`getStructAndAdjustType` of legacy). A struct of a module that is not
+ * prepared yet is left to a later pass: its body is incomplete
+ *
+ * @param instanceId Receives the instance
+ * @param failure The result to return if there is no instance
+ */
+// legacy: TC:5712-5719
+f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& templateTypes, StructInstanceId& instanceId, TypedExpr& failure) {
+    if this.sema.instances.getInstanceCount(decl) == 0ul {
+        failure = this.unsupported();
+        return false;
+    }
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.ctx.sink, this.ctx.file);
+    const bool found = instantiator.matchStruct(decl, templateTypes, this.ctx.getSpan(id), instanceId);
+    if instantiator.hardErrorReported {
+        this.ctx.hardErrored = true;
+        failure = this.unresolved();
+        return false;
+    }
+    if !found {
+        const Symbol name = this.sema.decls.get(decl).name;
+        failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id,
+            "Struct '" + getStructSignature(*this.printer, *this.interner, name, templateTypes) + "' could not be found");
+        return false;
+    }
+    return true;
+}
+
+/**
  * The instantiation `Struct{...}`
  *
  * @param id A `STRUCT_INSTANTIATION` node
@@ -128,23 +190,22 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
  */
 // legacy: TC:5644-5805 (visitStructInstantiation)
 public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
-    TypeStore& store = *this.ctx.types;
     const astn::StructInstantiationNode& node = this.ctx.ast.getStructInstantiation(id);
     DeclId decl;
     TypedExpr failure;
     if !this.findStruct(id, node, decl, failure) {
         return failure;
     }
-    const StructDecl& structDecl = this.sema.decls.getStruct(decl);
-    if isNodeId(node.templateTypeLst) || !structDecl.templateParams.isEmpty() {
-        return this.unsupported(); // 5d: the template types and the manifestation of a generic struct
+    Vector<QualType> templateTypes;
+    if !this.collectTemplateTypes(node, templateTypes) {
+        return this.unresolved();
     }
-    const Vector<QualType> noTemplateTypes;
-    const TypeId typeId = store.getNominal(TypeKind::STRUCT, this.sema.decls.get(decl).name, structDecl.customTypeId, noTemplateTypes);
     StructInstanceId instanceId;
-    if !this.sema.instances.findStruct(typeId, instanceId) {
-        return this.unsupported(); // The struct is not prepared: its module is not checked yet
+    if !this.getInstance(id, decl, templateTypes, instanceId, failure) {
+        return failure;
     }
+    // The checks of the field values can make instances (`Outer<int>{G<bool>{true}.v, 1}`) and so move the table: no reference to an instance outlives them
+    const TypeId instanceTypeId = this.sema.instances.structs.get(instanceId).typeId;
     const StructInstance& instance = this.sema.instances.structs.get(instanceId);
     // The constructor, that would set the vtable, is not called by an instantiation
     if !instance.interfaceTypes.isEmpty() {
@@ -152,7 +213,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     }
     Vector<SirId> fieldInits;
     if isNodeId(node.fieldLst) {
-        if !this.checkFields(node.fieldLst, instance, fieldInits) {
+        if !this.checkFields(node.fieldLst, instanceId, fieldInits) {
             return this.unresolved();
         }
     } else if this.hasReferenceField(instance) {
@@ -160,7 +221,8 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
             String("The struct takes at least one reference field. You need to instantiate it with all fields."));
     }
     // The type of the value has no public qualifier, to not have public local variables
-    QualType structType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    // The instance decides the template types (`const int` for the condition `int`), not the request
+    QualType structType = QualType(instanceTypeId, getDefaultQualifiers(TypeKind::STRUCT));
     structType.quals.set(QUAL_PUBLIC, false);
     this.sema.analysis.structState(instanceId).used = true;
     StructLitNode literal;
@@ -188,14 +250,15 @@ f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {
  * without a message. A value of the wrong type is a hard error, the check goes on
  *
  * @param fieldLst The `ARG_LST` node
- * @param instance The struct
+ * @param instanceId The instance of the struct
  * @param fieldInits Receives the `FIELD_INIT` nodes
  * @return Whether all values are resolved
  */
 // legacy: TC:5727-5778
-f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance, Vector<SirId>& fieldInits) {
+f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Vector<SirId>& fieldInits) {
     const ChildRange range = this.ctx.ast.getArgLst(fieldLst).args;
-    if instance.fieldTypes.getSize() != cast<unsigned long>(range.count) {
+    const Vector<QualType> fieldTypes = this.sema.instances.structs.get(instanceId).fieldTypes; // A copy: the checks of the values can move the table
+    if fieldTypes.getSize() != cast<unsigned long>(range.count) {
         this.ctx.softError(SemanticErrorType::NUMBER_OF_FIELDS_NOT_MATCHING, fieldLst, String("You've passed too less/many field values. Pass either none or all of them"));
         return false;
     }
@@ -206,7 +269,7 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance,
             return false;
         }
         StructAssignment outcome;
-        const QualType fieldType = instance.fieldTypes.get(cast<unsigned long>(i));
+        const QualType fieldType = fieldTypes.get(cast<unsigned long>(i));
         // The flag is sticky: tell whether this rule left the decision to a later work package, not an earlier construct
         const bool unsupportedBefore = this.ctx.unsupported;
         this.ctx.unsupported = false;
