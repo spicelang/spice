@@ -4,12 +4,14 @@
 import "std/data/vector";
 
 // Own imports
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
+import "@/source/span";
 
 // The matching of one candidate against a request (plan section 5.8): the type of `this`, then the arguments. Both are pure functions of the types. A candidate is
 // given as its parameter types, so an instance and an external function (which has no instance) are matched the same way. A generic candidate (5d.3) brings the
@@ -39,6 +41,20 @@ public f<bool> hasNoThisType(const TypeStore& store, const QualType& thisType) {
 }
 
 /**
+ * Substitute the generic types of a type. With hooks the structs that the result names get their instance, in the order of this call (5d.3b), else it is the pure
+ * substitution
+ *
+ * @param hooks The instantiation, `nil` for a match that makes no instances
+ */
+// legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
+public f<QualType> substituteWithHooks(TypeStore& store, IGenericHooks* hooks, const QualType& qualType, const TypeMapping& mapping, const Span& span) {
+    if hooks == nil<IGenericHooks*> {
+        return substituteType(store, qualType, mapping);
+    }
+    return hooks.substitute(qualType, mapping, span);
+}
+
+/**
  * Check the type of `this` of a candidate against the requested one. A function matches the request of a function only. A method matches if the requested type
  * unifies with the type of its struct or interface. The qualifiers are ignored unless the matching is strict, so a const receiver finds a non-const method
  * (issue #1827)
@@ -51,7 +67,7 @@ public f<bool> hasNoThisType(const TypeStore& store, const QualType& thisType) {
 public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, bool strict) {
     TypeMapping mapping;
     QualType substituted;
-    return matchThisType(store, env, candidateThis, requestedThis, mapping, strict, substituted);
+    return matchThisType(store, env, candidateThis, requestedThis, mapping, strict, substituted, nil<IGenericHooks*>, Span());
 }
 
 /**
@@ -59,10 +75,12 @@ public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualTyp
  *
  * @param mapping The concrete types of the generic types of the candidate, which the match extends
  * @param substituted Receives the type of `this` of the candidate, with the generic types replaced
+ * @param hooks The instantiation that makes the structs of the substituted type, `nil` for none
+ * @param span The call, for the errors of the hooks
  */
 // legacy: typechecker/function-manager.spice:612-629 (matchThisType)
 public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, TypeMapping& mapping, bool strict,
-    QualType& substituted) {
+    QualType& substituted, IGenericHooks* hooks, const Span& span) {
     substituted = candidateThis;
     const bool candidateHasNone = hasNoThisType(store, candidateThis);
     const bool requestedHasNone = hasNoThisType(store, requestedThis);
@@ -73,7 +91,7 @@ public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualTyp
         return false;
     }
     if hasAnyGenericParts(store, candidateThis) {
-        substituted = substituteType(store, candidateThis, mapping);
+        substituted = substituteWithHooks(store, hooks, candidateThis, mapping, span);
     }
     return true;
 }
@@ -117,7 +135,7 @@ f<bool> hasLambdaCaptures(const TypeStore& store, const QualType& qualType) {
 public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
     bool strict) {
     TypeMapping mapping;
-    return matchArgTypes(store, env, params, isVararg, args, mapping, strict);
+    return matchArgTypes(store, env, params, isVararg, args, mapping, strict, nil<IGenericHooks*>, Span());
 }
 
 /**
@@ -126,10 +144,12 @@ public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vec
  * their own, and the function types that take lambdas with captures
  *
  * @param mapping The concrete types of the generic types of the candidate, which the match extends
+ * @param hooks The instantiation that makes the structs of the substituted types, `nil` for none
+ * @param span The call, for the errors of the hooks
  */
 // legacy: typechecker/function-manager.spice:636-701 (matchArgTypes)
 public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
-    TypeMapping& mapping, bool strict) {
+    TypeMapping& mapping, bool strict, IGenericHooks* hooks, const Span& span) {
     ArgMatch outcome;
     const unsigned long paramCount = params.getSize();
     if !isVararg && args.getSize() != paramCount {
@@ -152,7 +172,7 @@ public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vec
             return outcome;
         }
         if hasAnyGenericParts(store, candidateType) {
-            candidateType = substituteType(store, candidateType, mapping);
+            candidateType = substituteWithHooks(store, hooks, candidateType, mapping, span);
         }
         matched[i] = candidateType;
         if !canBind(store, candidateType, arg.valueType, arg.isTemporary) {

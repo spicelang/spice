@@ -1,0 +1,394 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/instantiate/function-instantiator";
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/names/module-scope";
+import "@/sema/overload/candidate-index";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/generic-hooks";
+import "@/sema/overload/overload-types";
+import "@/sema/resolve/aggregate-hooks";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the instantiation of functions and methods (WP 5d.3b). The expectations come from the reading of `matchFunction` and `matchManifestation` in
+// function-manager.spice and `substantiateTypeWithTypeMapping` in type-matcher.spice, and from the cases of test/test-files/typechecker/generics. The matcher
+// is built on the prepared declarations of a text, with the instantiation as its hooks, as the call checker will have it (5d.3d).
+
+type FnLocations struct : IDeclLocations {}
+
+p FnLocations.ctor() {}
+
+f<String> FnLocations.getLocation(DeclId decl) {
+    return "L" + toString(decl.index + 1u) + "C1";
+}
+
+/**
+ * A text that is parsed, collected and prepared as the one module of a compilation, with a matcher on it that makes the instances of its matches. Built in place
+ */
+type FnRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    FakeFileSystem fs
+    AggregateInstantiator aggregates
+    FunctionInstantiator instantiator
+    CandidateIndex index
+    ModelEnv env
+    FnLocations locations
+    FunctionMatcher matcher
+    bool ok
+}
+
+p FnRun.ctor(const string text) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), String(text));
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    assert collector.collect();
+    this.aggregates = AggregateInstantiator(&this.sema, &this.interner, &this.engine, this.file);
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    IAggregateInstantiator* aggregatesPtr = &this.aggregates;
+    preparer.setInstantiator(aggregatesPtr);
+    this.ok = preparer.prepare(this.root);
+    this.engine.flushSoftErrors(this.sourceManager);
+
+    this.instantiator = FunctionInstantiator(&this.sema, &this.aggregates);
+    IDeclLocations* locationsPtr = &this.locations;
+    this.index.build(this.sema.decls, locationsPtr);
+    this.env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IRelationsEnv* envPtr = &this.env;
+    this.matcher = FunctionMatcher(&this.sema.types, &this.sema.decls, &this.sema.instances, &this.sema.resolved, &this.sema.analysis, &this.index, envPtr);
+    IGenericHooks* hooksPtr = &this.instantiator;
+    this.matcher.setHooks(hooksPtr);
+}
+
+f<Symbol> FnRun.sym(const string name) {
+    return this.interner.intern(name);
+}
+
+f<DeclId> FnRun.declOf(const string name) {
+    ScopeEntry entry;
+    const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
+    assert found;
+    return entry.decl;
+}
+
+// The first declaration of a function or procedure of the module
+f<DeclId> FnRun.functionOf(const string name) {
+    const CandidateList* list = this.index.findInModule(this.module, this.sym(name));
+    assert list != nil<const CandidateList*>;
+    return list.decls.get(0ul);
+}
+
+// The first method of a struct or interface
+f<DeclId> FnRun.methodOf(const string owner, unsigned long position) {
+    const DeclId ownerDecl = this.declOf(owner);
+    if this.sema.decls.get(ownerDecl).kind == DeclKind::INTERFACE {
+        return this.sema.decls.getInterface(ownerDecl).methods.get(position);
+    }
+    return this.sema.decls.getStruct(ownerDecl).methods.get(position);
+}
+
+f<unsigned long> FnRun.count(DeclId decl) {
+    return this.sema.instances.getInstanceCount(decl);
+}
+
+f<unsigned long> FnRun.count(const string name) {
+    return this.count(this.declOf(name));
+}
+
+f<FunctionInstanceId> FnRun.instanceAt(DeclId decl, unsigned long position) {
+    return Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, position));
+}
+
+f<StructInstance&> FnRun.structAt(const string name, unsigned long position) {
+    return this.sema.instances.structs.get(Id<StructInstance>(this.sema.instances.getInstanceIndex(this.declOf(name), position)));
+}
+
+f<QualType> FnRun.simple(TypeKind kind) {
+    return makeSimpleQualType(this.sema.types, kind);
+}
+
+f<bool> FnRun.isSimple(const QualType& qualType, TypeKind kind) {
+    return is(this.sema.types, qualType, kind);
+}
+
+// The type of the field of the struct `Use`
+f<QualType> FnRun.useField(unsigned long position) {
+    return this.structAt("Use", 0ul).fieldTypes.get(position);
+}
+
+f<OverloadRequest> FnRun.request(const string name, const Vector<QualType>& args) {
+    OverloadRequest request;
+    request.module = this.module;
+    request.name = this.sym(name);
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        request.args.pushBack(RequestedArg(args.get(i), false));
+    }
+    request.matchGenerics = true;
+    return request;
+}
+
+f<OverloadRequest> FnRun.methodRequest(const string owner, const string name, const QualType& thisType, const Vector<QualType>& args) {
+    OverloadRequest request = this.request(name, args);
+    request.module = noModuleId();
+    request.owner = this.declOf(owner);
+    request.thisType = thisType;
+    return request;
+}
+
+f<Vector<QualType>> args1(const QualType& a) {
+    Vector<QualType> args;
+    args.pushBack(a);
+    return args;
+}
+
+#[test]
+f<bool> testGenericMatchMakesTheInstance() {
+    FnRun run = FnRun("type T dyn;\nf<T> identity<T>(T value) {\n    return value;\n}\n");
+    assert run.ok;
+    const DeclId identity = run.functionOf("identity");
+    assert run.count(identity) == 1ul;
+    const FunctionInstanceId preset = run.instanceAt(identity, 0ul);
+    const OverloadResult answer = run.matcher.match(run.request("identity", args1(run.simple(TypeKind::INT))));
+    assert answer.isFound() && !answer.isAmbiguous();
+    assert run.count(identity) == 2ul;
+    const OverloadMatch match = answer.matches.get(0ul);
+    assert match.isGeneric && match.preset == preset && match.instance == run.instanceAt(identity, 1ul);
+    const FunctionInstance& instance = run.sema.instances.functions.get(match.instance);
+    assert instance.decl == identity && instance.isSubstantiation && instance.arity == 1ul;
+    assert instance.templateTypes.getSize() == 1ul && run.isSimple(instance.templateTypes.get(0ul), TypeKind::INT);
+    assert instance.paramTypes.getSize() == 1ul && run.isSimple(instance.paramTypes.get(0ul), TypeKind::INT) && run.isSimple(instance.returnType, TypeKind::INT);
+    // The instance is used, and the winner is not newly inserted. The preset stays as it was: the IR generator never emits it
+    const FunctionInstanceState state = run.sema.analysis.getFunctionState(match.instance);
+    assert state.used && !state.isNewlyInserted && !state.alreadyTypeChecked;
+    assert !run.sema.analysis.getFunctionState(preset).used;
+    assert run.isSimple(run.sema.instances.functions.get(preset).returnType, TypeKind::GENERIC);
+    return true;
+}
+
+#[test]
+f<bool> testSameSignatureFindsTheInstance() {
+    FnRun run = FnRun("type T dyn;\nf<T> identity<T>(T value) {\n    return value;\n}\n");
+    assert run.ok;
+    const DeclId identity = run.functionOf("identity");
+    const OverloadResult first = run.matcher.match(run.request("identity", args1(run.simple(TypeKind::INT))));
+    // A temporary is another request, so the matcher computes it again and finds the instance by its signature
+    OverloadRequest again = run.request("identity", args1(run.simple(TypeKind::INT)));
+    again.args.get(0ul).isTemporary = true;
+    const OverloadResult second = run.matcher.match(again);
+    assert first.isFound() && second.isFound();
+    assert run.count(identity) == 2ul && first.matches.get(0ul).instance == second.matches.get(0ul).instance;
+    return true;
+}
+
+#[test]
+f<bool> testInstancesComeInTheOrderOfTheCalls() {
+    FnRun run = FnRun("type T dyn;\nf<T> identity<T>(T value) {\n    return value;\n}\n");
+    assert run.ok;
+    const DeclId identity = run.functionOf("identity");
+    const OverloadResult doubles = run.matcher.match(run.request("identity", args1(run.simple(TypeKind::DOUBLE))));
+    const OverloadResult ints = run.matcher.match(run.request("identity", args1(run.simple(TypeKind::INT))));
+    assert run.count(identity) == 3ul;
+    assert doubles.matches.get(0ul).instance == run.instanceAt(identity, 1ul) && ints.matches.get(0ul).instance == run.instanceAt(identity, 2ul);
+    // The matcher found the preset again for the second call and did not take the instance of the first one for a candidate
+    assert run.isSimple(run.sema.instances.functions.get(doubles.matches.get(0ul).instance).returnType, TypeKind::DOUBLE);
+    return true;
+}
+
+// The structs that the substituted types name are made inside the match, innermost first, and before the instance of the function
+// legacy: typechecker/function-manager.spice:585-586, typechecker/type-matcher.spice:279-289
+#[test]
+f<bool> testReturnTypeMakesTheStruct() {
+    FnRun run = FnRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\nf<Box<T>> wrap<T>(T value) {\n    return Box<T>{value};\n}\n");
+    assert run.ok;
+    assert run.count("Box") == 1ul;
+    const OverloadResult answer = run.matcher.match(run.request("wrap", args1(run.simple(TypeKind::INT))));
+    assert answer.isFound();
+    assert run.count("Box") == 2ul;
+    const StructInstance& box = run.structAt("Box", 1ul);
+    assert !box.isPreset && run.sema.analysis.getStructState(Id<StructInstance>(run.sema.instances.getInstanceIndex(run.declOf("Box"), 1ul))).used;
+    const FunctionInstance& instance = run.sema.instances.functions.get(answer.matches.get(0ul).instance);
+    assert instance.returnType.id == box.typeId;
+    return true;
+}
+
+#[test]
+f<bool> testParameterTypeMakesTheStruct() {
+    // The argument `Box<int>` names the instance already: the match finds it and makes nothing
+    FnRun other = FnRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\ntype Use struct {\n    Box<int> box\n}\np take<T>(Box<T> box, T extra) {}\n");
+    assert other.ok && other.count("Box") == 2ul;
+    Vector<QualType> args;
+    args.pushBack(other.useField(0ul));
+    args.pushBack(other.simple(TypeKind::INT));
+    const OverloadResult answer = other.matcher.match(other.request("take", args));
+    assert answer.isFound() && other.count("Box") == 2ul;
+    const FunctionInstance& instance = other.sema.instances.functions.get(answer.matches.get(0ul).instance);
+    assert instance.paramTypes.get(0ul).id == other.useField(0ul).id && other.isSimple(instance.paramTypes.get(1ul), TypeKind::INT);
+    return true;
+}
+
+// A nested struct that cannot be made is a hard error. The match goes on: the candidate matches and its instance is made
+// legacy: typechecker/type-matcher.spice:285 (substantiateTypeWithTypeMapping), typechecker/function-manager.spice:585-586
+#[test]
+f<bool> testUnmakeableReturnStructIsAHardErrorAndTheMatchGoesOn() {
+    FnRun run = FnRun("type T dyn;\ntype N int|double;\ntype Inner<N> struct {\n    N v\n}\nf<Inner<T>> make<T>(T value) {\n    return Inner<T>{value};\n}\n");
+    assert run.ok;
+    OverloadRequest request = run.request("make", args1(run.simple(TypeKind::BOOL)));
+    request.span = Span(run.file, 0u, 4u);
+    const OverloadResult answer = run.matcher.match(request);
+    assert answer.isFound() && run.count(run.functionOf("make")) == 2ul;
+    assert run.engine.mustStop() && run.engine.renderStop(run.sourceManager).contains("Could not find struct 'Inner<bool>'");
+    assert run.count("Inner") == 1ul;
+    return true;
+}
+
+// The error is reported once: the second request for the same types is answered from the cache
+#[test]
+f<bool> testCachedAnswerReportsNothingAgain() {
+    FnRun run = FnRun("type T dyn;\ntype N int|double;\ntype Inner<N> struct {\n    N v\n}\nf<Inner<T>> make<T>(T value) {\n    return Inner<T>{value};\n}\n");
+    assert run.ok;
+    OverloadRequest request = run.request("make", args1(run.simple(TypeKind::BOOL)));
+    request.span = Span(run.file, 0u, 4u);
+    const OverloadResult first = run.matcher.match(request);
+    const unsigned long hitsBefore = run.matcher.hits;
+    const unsigned long lengthBefore = run.engine.renderStop(run.sourceManager).getLength();
+    const OverloadResult second = run.matcher.match(request);
+    assert run.matcher.hits == hitsBefore + 1ul && first.matches.get(0ul).instance == second.matches.get(0ul).instance;
+    assert lengthBefore > 0ul && run.engine.renderStop(run.sourceManager).getLength() == lengthBefore;
+    return true;
+}
+
+// A method of a generic struct is a generic candidate: the type of `this` gives the mapping, and the instance is one of the declaration of the method
+// legacy: typechecker/function-manager.spice:591-597, 612-629
+#[test]
+f<bool> testMethodOfGenericStructMakesTheInstance() {
+    FnRun run = FnRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\nf<T> Box.get() {\n    return this.value;\n}\ntype Use struct {\n    Box<int> box\n}\n");
+    assert run.ok;
+    const DeclId get = run.methodOf("Box", 0ul);
+    assert run.count(get) == 1ul;
+    const OverloadResult answer = run.matcher.match(run.methodRequest("Box", "get", run.useField(0ul), Vector<QualType>()));
+    assert answer.isFound() && run.count(get) == 2ul;
+    const FunctionInstance& instance = run.sema.instances.functions.get(answer.matches.get(0ul).instance);
+    assert instance.isSubstantiation && instance.templateTypes.getSize() == 1ul && run.isSimple(instance.templateTypes.get(0ul), TypeKind::INT);
+    assert instance.thisType.id == run.useField(0ul).id && run.isSimple(instance.returnType, TypeKind::INT);
+    return true;
+}
+
+// The calls on two manifestations make an instance each, in the order of the calls
+#[test]
+f<bool> testMethodOfTwoManifestationsMakesTwoInstances() {
+    FnRun run = FnRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\nf<T> Box.get() {\n    return this.value;\n}\ntype Use struct {\n    Box<int> a\n    Box<double> b\n}\n");
+    assert run.ok;
+    const DeclId get = run.methodOf("Box", 0ul);
+    const OverloadResult doubles = run.matcher.match(run.methodRequest("Box", "get", run.useField(1ul), Vector<QualType>()));
+    const OverloadResult ints = run.matcher.match(run.methodRequest("Box", "get", run.useField(0ul), Vector<QualType>()));
+    assert doubles.isFound() && ints.isFound() && run.count(get) == 3ul;
+    assert run.isSimple(run.sema.instances.functions.get(doubles.matches.get(0ul).instance).returnType, TypeKind::DOUBLE);
+    assert run.isSimple(run.sema.instances.functions.get(ints.matches.get(0ul).instance).returnType, TypeKind::INT);
+    return true;
+}
+
+// A call on a manifestation of a generic interface finds the signature that the instantiation of the interface made, and makes no instance
+// legacy: typechecker/function-manager.spice:453-459, typechecker/interface-manager.spice:267-287
+#[test]
+f<bool> testInterfaceManifestationFindsItsSignature() {
+    FnRun run = FnRun("type T dyn;\ntype IBox<T> interface {\n    f<T> get<T>();\n}\ntype A struct : IBox<int> {\n    int v\n}\nf<int> A.get() {\n    return this.v;\n}\n");
+    assert run.ok;
+    const DeclId get = run.methodOf("IBox", 0ul);
+    const unsigned long before = run.count(get);
+    assert before == 2ul;
+    const InterfaceInstanceId manifestation = Id<InterfaceInstance>(run.sema.instances.getInstanceIndex(run.declOf("IBox"), 1ul));
+    const QualType thisType = QualType(run.sema.instances.interfaces.get(manifestation).typeId, getDefaultQualifiers(TypeKind::INTERFACE));
+    const OverloadResult answer = run.matcher.match(run.methodRequest("IBox", "get", thisType, Vector<QualType>()));
+    assert answer.isFound() && run.count(get) == before;
+    assert answer.matches.get(0ul).instance == run.sema.instances.interfaces.get(manifestation).methods.get(0ul);
+    return true;
+}
+
+// A function that needs an instance of its own (extra arguments of a vararg function, a lambda with captures) gets a copy with the parameters of the call
+// legacy: typechecker/function-manager.spice:441-501
+#[test]
+f<bool> testForcedSubstantiationIsMadeOnceAndFoundAgain() {
+    FnRun run = FnRun("p run(int a) {}\n");
+    assert run.ok;
+    const DeclId function = run.functionOf("run");
+    const FunctionInstanceId preset = run.instanceAt(function, 0ul);
+    OverloadMatch match;
+    match.decl = function;
+    match.instance = preset;
+    match.forceSubstantiation = true;
+    match.thisType = run.sema.instances.functions.get(preset).thisType;
+    match.paramTypes.pushBack(run.simple(TypeKind::INT));
+    match.paramTypes.pushBack(run.simple(TypeKind::DOUBLE));
+    OverloadMatch again = match;
+    run.instantiator.materialize(match, Span());
+    run.instantiator.materialize(again, Span());
+    assert run.count(function) == 2ul && match.instance == again.instance && match.instance != preset && match.preset == preset;
+    const FunctionInstance& instance = run.sema.instances.functions.get(match.instance);
+    assert instance.isSubstantiation && instance.paramTypes.getSize() == 2ul && run.sema.analysis.getFunctionState(match.instance).isNewlyInserted;
+    // The function itself is no candidate for a call that has extra arguments, and it was not marked
+    assert !run.sema.analysis.getFunctionState(preset).used;
+    run.instantiator.release(match);
+    assert !run.sema.analysis.getFunctionState(match.instance).isNewlyInserted;
+    return true;
+}
+
+#[test]
+f<bool> testPlainMatchMarksTheFunctionUsed() {
+    FnRun run = FnRun("p run(int a) {}\n");
+    assert run.ok;
+    const DeclId function = run.functionOf("run");
+    const OverloadResult answer = run.matcher.match(run.request("run", args1(run.simple(TypeKind::INT))));
+    assert answer.isFound() && run.count(function) == 1ul;
+    const FunctionInstanceId id = run.instanceAt(function, 0ul);
+    assert answer.matches.get(0ul).instance == id && run.sema.analysis.getFunctionState(id).used && !run.sema.instances.functions.get(id).isSubstantiation;
+    return true;
+}

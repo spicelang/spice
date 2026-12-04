@@ -14,6 +14,7 @@ import "@/sema/model/instances";
 import "@/sema/model/resolved";
 import "@/sema/overload/arg-matcher";
 import "@/sema/overload/candidate-index";
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/overload/specificity";
 import "@/sema/types/qualifiers";
@@ -48,6 +49,7 @@ public type FunctionMatcher struct {
     AnalysisTables* analysis
     const CandidateIndex* index
     IRelationsEnv* env
+    IGenericHooks* hooks // The instantiation behind the match (5d.3b), `nil` for a matcher that makes no instances
     Vector<CacheEntry> entries
     UnorderedMap<Hash, Vector<unsigned int>> buckets // The positions in `entries`, by the hash of the request
     unsigned long validFor // The number of function instances at the time the entries were made
@@ -65,10 +67,21 @@ public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const In
     this.analysis = analysis;
     this.index = index;
     this.env = env;
+    this.hooks = nil<IGenericHooks*>;
     this.validFor = 0ul;
     this.validForIndex = 0ul;
     this.hits = 0ul;
     this.misses = 0ul;
+}
+
+/**
+ * Let the matcher make the instances that its matches need, and the structs of the types that it substitutes, in the order of legacy: for each candidate that
+ * matches, in the order of the candidates, before the next one is looked at
+ *
+ * @param hooks The instantiation, `nil` to match without making instances. It must outlive the matcher
+ */
+public p FunctionMatcher.setHooks(IGenericHooks* hooks) {
+    this.hooks = hooks;
 }
 
 /**
@@ -107,6 +120,9 @@ public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
     }
     this.misses++;
     const OverloadResult answer = this.compute(request);
+    // The instances that the hooks made for the request are no candidates (a substantiation is not, and neither is a signature of an interface manifestation), so
+    // the answers stay valid. A request that is made again does not report the errors of the instantiation again, like the cache of legacy
+    this.validFor = this.instances.functions.size();
     CacheEntry entry;
     entry.request = request;
     entry.answer = answer;
@@ -153,6 +169,10 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
             scores.pushBack(scoreSpecificity(*this.store, params, request.args));
         }
         breakOverloadTie(answer.matches, scores);
+    }
+    // The winner is not newly inserted anymore. The ones that lose stay as they are until the end of the round
+    if this.hooks != nil<IGenericHooks*> {
+        this.hooks.release(answer.matches.get(0ul));
     }
     return answer;
 }
@@ -203,6 +223,14 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
         match.decl = decl;
         match.instance = id;
         match.forceSubstantiation = outcome.forceSubstantiation;
+        if this.hooks != nil<IGenericHooks*> {
+            // The instance of the call: the function itself, or a copy with the parameters of the call if it needs an instance of its own
+            match.thisType = instance.thisType;
+            match.returnType = instance.returnType;
+            match.concrete = instance.templateTypes;
+            match.paramTypes = outcome.paramTypes;
+            this.hooks.materialize(match, request.span);
+        }
         answer.matches.pushBack(match);
     }
 }
@@ -227,7 +255,8 @@ f<bool> FunctionMatcher.hasGenericSlot(const FunctionInstance& instance) {
 // legacy: typechecker/function-manager.spice:412-424 (the hints), 558-600 (matchManifestation)
 p FunctionMatcher.matchGenericInstance(const OverloadRequest& request, DeclId decl, FunctionInstanceId id, bool isVararg, OverloadResult& answer,
     BindingRejection& rejection) {
-    const FunctionInstance& instance = this.instances.functions.get(id);
+    // A copy: the hooks make instances while the candidate is matched, which can move the table
+    const FunctionInstance instance = this.instances.functions.get(id);
     TypeMapping mapping;
     for unsigned long i = 0ul; i < instance.templateTypes.getSize() && i < request.templateHints.getSize(); i++ {
         const QualType slot = instance.templateTypes.get(i);
@@ -246,16 +275,19 @@ p FunctionMatcher.matchGenericInstance(const OverloadRequest& request, DeclId de
     match.decl = decl;
     match.instance = id;
     match.isGeneric = true;
+    if this.hooks != nil<IGenericHooks*> {
+        this.hooks.materialize(match, request.span);
+    }
     answer.matches.pushBack(match);
 }
 
 // `this`, the arguments, the unresolved generic types and the return type of a generic preset
 f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const FunctionInstance& instance, bool isVararg, TypeMapping& mapping, OverloadMatch& match,
     BindingRejection& rejection) {
-    if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, mapping, request.strict, match.thisType) {
+    if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, mapping, request.strict, match.thisType, this.hooks, request.span) {
         return false;
     }
-    const ArgMatch outcome = matchArgTypes(*this.store, this.env, instance.paramTypes, isVararg, request.args, mapping, request.strict);
+    const ArgMatch outcome = matchArgTypes(*this.store, this.env, instance.paramTypes, isVararg, request.args, mapping, request.strict, this.hooks, request.span);
     if !outcome.matched {
         if outcome.rejection != BindingRejection::NONE {
             rejection = outcome.rejection;
@@ -285,7 +317,7 @@ f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const 
     }
     match.returnType = instance.returnType;
     if isTypeId(instance.returnType.id) && hasAnyGenericParts(*this.store, instance.returnType) {
-        match.returnType = substituteType(*this.store, instance.returnType, mapping);
+        match.returnType = substituteWithHooks(*this.store, this.hooks, instance.returnType, mapping, request.span);
     }
     match.paramTypes = outcome.paramTypes;
     match.forceSubstantiation = outcome.forceSubstantiation;

@@ -36,8 +36,8 @@ const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifest
 //   differs from them (`Box<const int>` for the condition `int`) is an alias of the instance (`InstanceTable.addStructAlias`).
 // - There is no copy of the scope, so the fields of a manifestation are its `fieldTypes`. The body scope of a type is the instance.
 // - A manifestation that is created right now is no candidate for the types in its own fields (`inProgress`). Legacy skips the self-referencing structs.
-// - The default members, the methods of a manifestation and the vtable are left to 5d.3 and 5d.6, the constraints that legacy checks while it matches are the
-//   conditions of the parameters only (5d.4).
+// - The default members and the vtable are left to 5d.6, the methods of a manifestation are made on demand by `FunctionInstantiator` (5d.3b), the constraints
+//   that legacy checks while it matches are the conditions of the parameters only (5d.4).
 
 public type AggregateInstantiator struct : IAggregateInstantiator {
     SemaContext* sema
@@ -235,7 +235,7 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
  * @param qualType A type with generic parts
  */
 // legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
-f<QualType> AggregateInstantiator.substituteNested(const QualType& qualType, const TypeMapping& mapping, const Span& span) {
+public f<QualType> AggregateInstantiator.substituteNested(const QualType& qualType, const TypeMapping& mapping, const Span& span) {
     TypeStore& store = this.sema.types;
     const QualType baseType = getBase(store, qualType);
     const TypeKind baseKind = store.get(baseType.id).kind;

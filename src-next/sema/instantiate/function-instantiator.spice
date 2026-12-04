@@ -1,0 +1,158 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/model/instances";
+import "@/sema/overload/generic-hooks";
+import "@/sema/overload/overload-types";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+// The instantiation of functions, procedures and methods (plan section 5.8, WP 5d.3b): the instance that a call needs when the matcher found a generic preset, or a
+// function that needs an instance of its own. It is the second half of `matchFunction` of legacy (the first one, the generic matching, is `sema/overload`): the
+// instance is found by its signature or inserted, in the order of the candidates, between the match of one candidate and the next. The structs of the substituted
+// types come first, from the same matching, through `AggregateInstantiator`.
+//
+// What differs from legacy, none of which changes a diagnostic:
+// - There is no copy of a scope and of its symbol table entry. The instance is a `FunctionInstance` with its own body (4.4).
+// - An instance is found by the declaration and the signature, where legacy searches all lists of the scope. The same signature of another declaration of the
+//   name is a `FUNCTION_DECLARED_TWICE` at the declaration, so no other declaration has it.
+// - The `used` mark of the symbol table entry of the preset is not kept: nothing reads it before the warnings (5h).
+// - A method of a struct manifestation is an instance of the declaration of the method, like any other (its `thisType` is the manifestation). Legacy keeps it in
+//   the copied scope of the manifestation. The methods of the manifestation (`StructInstance.methods`) are left to 5d.6.
+
+/**
+ * The hooks of the matcher: what the call needs besides the match. It must outlive the matcher that it is given to, and it does not move
+ */
+public type FunctionInstantiator struct : IGenericHooks {
+    SemaContext* sema
+    AggregateInstantiator* aggregates // Makes the structs, interfaces and unions of the substituted types
+}
+
+/**
+ * @param sema The state of the analysis
+ * @param aggregates The instantiation of the structs, which the substitution reports its errors through
+ */
+public p FunctionInstantiator.ctor(SemaContext* sema, AggregateInstantiator* aggregates) {
+    this.sema = sema;
+    this.aggregates = aggregates;
+}
+
+/**
+ * @inheritDoc
+ */
+// legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
+public f<QualType> FunctionInstantiator.substitute(const QualType& qualType, const TypeMapping& mapping, const Span& span) {
+    return this.aggregates.substituteNested(qualType, mapping, span);
+}
+
+/**
+ * @inheritDoc
+ */
+// legacy: typechecker/function-manager.spice:437-501 (matchFunction: the marks, the reuse and the insert)
+public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& span) {
+    // An external function has no instance
+    if !isFunctionInstanceId(match.instance) {
+        return;
+    }
+    const FunctionInstanceId candidate = match.instance;
+    // A function that needs nothing of its own is the instance, and the call uses it
+    if !match.isGeneric && !match.forceSubstantiation {
+        this.sema.analysis.functionState(candidate).used = true;
+        return;
+    }
+    match.preset = candidate;
+    FunctionInstanceId existing;
+    if this.findInstance(match, existing) {
+        this.sema.analysis.functionState(existing).used = true;
+        match.instance = existing;
+        return;
+    }
+    match.instance = this.insert(match);
+}
+
+/**
+ * @inheritDoc
+ */
+// legacy: typechecker/function-manager.spice:535-536 (matchFunction: isNewlyInserted of the match)
+public p FunctionInstantiator.release(const OverloadMatch& match) {
+    if isFunctionInstanceId(match.instance) {
+        this.sema.analysis.functionState(match.instance).isNewlyInserted = false;
+    }
+}
+
+// Whether two types are the same one for the signature: the same type with the same qualifiers
+f<bool> isSameType(const QualType& lhs, const QualType& rhs) {
+    return lhs.id == rhs.id && lhs.quals.equals(rhs.quals);
+}
+
+f<bool> isSameTypeList(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
+    if lhs.getSize() != rhs.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.getSize(); i++ {
+        if !isSameType(lhs.get(i), rhs.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Find the instance that the match needs among the instances of its declaration. The signature is the key: the return type, the type of `this`, the concrete
+ * template types and the parameters. A signature of an interface manifestation, that the instantiation of the interface made, is found like any other
+ *
+ * @param match A generic match, or one that needs an instance of its own
+ * @param out Receives the instance
+ */
+// legacy: typechecker/function-manager.spice:192-200, 453-459 (findManifestationBySignature)
+f<bool> FunctionInstantiator.findInstance(const OverloadMatch& match, FunctionInstanceId& out) {
+    const unsigned long arity = this.sema.instances.functions.get(match.preset).arity;
+    const unsigned long count = this.sema.instances.getInstanceCount(match.decl);
+    for unsigned long position = 0ul; position < count; position++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(match.decl, position));
+        if id == match.preset {
+            continue;
+        }
+        const FunctionInstance& instance = this.sema.instances.functions.get(id);
+        if instance.arity != arity || !isSameTypeList(instance.templateTypes, match.concrete) || !isSameTypeList(instance.paramTypes, match.paramTypes) {
+            continue;
+        }
+        if isSameType(instance.thisType, match.thisType) && isSameType(instance.returnType, match.returnType) {
+            out = id;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Insert the instance of a match, as a copy of its candidate with the types of the call. It is used and newly inserted: it is no candidate until the round is over,
+ * and its body is not checked yet
+ *
+ * @param match A generic match, or one that needs an instance of its own
+ * @return The new instance
+ */
+// legacy: typechecker/function-manager.spice:210-234 (insertSubstantiation), 462-501
+f<FunctionInstanceId> FunctionInstantiator.insert(const OverloadMatch& match) {
+    const FunctionInstance candidate = this.sema.instances.functions.get(match.preset);
+    const FunctionInstanceId id = this.sema.instances.addFunction(candidate.decl, match.concrete, candidate.arity);
+    FunctionInstance& instance = this.sema.instances.functions.get(id);
+    instance = candidate;
+    instance.templateTypes = match.concrete;
+    instance.thisType = match.thisType;
+    instance.returnType = match.returnType;
+    instance.paramTypes = match.paramTypes;
+    instance.isSubstantiation = true;
+    instance.body = noSirBodyId();
+    FunctionInstanceState& state = this.sema.analysis.functionState(id);
+    state.used = true;
+    state.isNewlyInserted = true;
+    state.alreadyTypeChecked = false;
+    return id;
+}
