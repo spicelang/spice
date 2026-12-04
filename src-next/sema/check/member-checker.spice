@@ -79,6 +79,31 @@ f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
     return this.graph.imports(this.module, declModule);
 }
 
+// Whether the field can be accessed from a module that imports the struct: its type is public. Legacy copies the `public` of the declaration into the qualifiers of
+// a type that names a struct, a union or an interface, so a pointer to a public struct is public, whatever the field says. An enum, an alias and every other
+// type carry only what the field declares
+// legacy: TC:4656-4659 (`memberBaseType.isPublic()`), QualType.getBase (the base keeps the qualifiers of the type)
+f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
+    if fieldType.quals.isPublic() {
+        return true;
+    }
+    TypeStore& store = *this.ctx.types;
+    const TypeId base = getBaseType(store, fieldType.id);
+    StructInstanceId structId;
+    if this.sema.instances.findStruct(base, structId) {
+        return this.sema.decls.get(this.sema.instances.structs.get(structId).decl).isPublic;
+    }
+    UnionInstanceId unionId;
+    if this.sema.instances.findUnion(base, unionId) {
+        return this.sema.decls.get(this.sema.instances.unions.get(unionId).decl).isPublic;
+    }
+    InterfaceInstanceId interfaceId;
+    if this.sema.instances.findInterface(base, interfaceId) {
+        return this.sema.decls.get(this.sema.instances.interfaces.get(interfaceId).decl).isPublic;
+    }
+    return false;
+}
+
 /**
  * @param id A postfix expression with the operator `.`
  * @return The field. An error that was reported, or an operand that is unresolved, gives the unresolved result
@@ -139,7 +164,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
         return this.unresolved();
     }
     // Only the field that was found is checked, not the composed fields on the way to it
-    if this.isImportedBy(lhsBase) && !field.fieldType.quals.isPublic() {
+    if this.isImportedBy(lhsBase) && !this.isFieldPublic(field.fieldType) {
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
         return this.unresolved();
     }
@@ -192,7 +217,7 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
             String("Field '") + this.text(node.identifier) + "' not found in union " + this.text(this.fields.getDeclName(lhsBase)));
         return this.unresolved();
     }
-    if this.isImportedBy(lhsBase) && !field.fieldType.quals.isPublic() {
+    if this.isImportedBy(lhsBase) && !this.isFieldPublic(field.fieldType) {
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access field '") + this.text(node.identifier) + "' due to its private visibility");
         return this.unresolved();
     }

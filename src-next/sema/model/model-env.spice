@@ -50,6 +50,12 @@ f<StructInstanceId> ModelEnv.getStructInstance(TypeId structType) {
     return id;
 }
 
+// legacy: symboltablebuilder/qual-type.spice:696-698 (the struct that the lookup finds)
+public f<bool> ModelEnv.hasStructInstance(TypeId structType) {
+    StructInstanceId id;
+    return this.instances.findStruct(structType, id);
+}
+
 // legacy: symboltablebuilder/qual-type.spice:693-702, 716-725 (the interface types of the struct, `getStruct`)
 public f<Vector<QualType>> ModelEnv.getInterfaceTypes(TypeId structType) {
     return this.instances.structs.get(this.getStructInstance(structType)).interfaceTypes;

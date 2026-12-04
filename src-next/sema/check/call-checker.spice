@@ -817,6 +817,30 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
     return true;
 }
 
+// Whether a field of the struct, or of a struct that it holds by value, is a struct that is generic. Pointers and references are no constructed values
+// legacy: TC:7355-7451 (createDefaultCtorIfRequired asks the manifestation of the field struct, which 5d provides)
+f<bool> CallChecker.hasGenericField(const StructInstance& instance, unsigned int depth) {
+    TypeStore& store = *this.ctx.types;
+    if depth > 16u { // A struct cannot contain itself by value, the depth is the guard against cyclic input
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        QualType fieldType = instance.fieldTypes.get(i);
+        while isArray(store, fieldType) {
+            fieldType = getContained(store, fieldType);
+        }
+        StructInstanceId fieldId;
+        if !is(store, fieldType, TypeKind::STRUCT) || !this.structs.queries.findStructOfType(fieldType, fieldId) {
+            continue;
+        }
+        const StructInstance& fieldInstance = this.sema.instances.structs.get(fieldId);
+        if !this.sema.decls.getStruct(fieldInstance.decl).templateParams.isEmpty() || this.hasGenericField(fieldInstance, depth + 1u) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /**
  * The constructor without arguments of a struct variable that is declared without a value. It is looked up like a call `s.ctor()`, without the strict match of
  * the qualifiers and without a check of its visibility. A struct that is not trivially constructible needs one
@@ -845,6 +869,12 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
         return true;
     }
     if !answer.isFound() {
+        // 5d: a field of a generic struct has no manifestation yet, so the decision about the default constructor of the struct that holds it is not made. Legacy
+        // instantiates the field first
+        if isRequired && this.hasGenericField(this.sema.instances.structs.get(instanceId), 0u) {
+            this.ctx.markUnsupported();
+            return true;
+        }
         if isRequired {
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, node, String("Struct '") + this.text(this.ctx.types.get(structType.id).name) +
                 "' is not trivially constructible and has no no-args constructor.");

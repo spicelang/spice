@@ -245,3 +245,17 @@ f<bool> testRelationsAskTheEnvironmentForInterfaces() {
     assert !matchesInterfaceImplementedByStruct(run.store, env, QualType(other, getDefaultQualifiers(TypeKind::INTERFACE)), circleType);
     return true;
 }
+
+// A struct has an instance once it is added. The type of a manifestation that was never instantiated has none, and the relations must not ask for its interfaces
+#[test]
+f<bool> testStructInstanceIsKnown() {
+    EnvRun run;
+    const TypeId circle = run.addStruct("Circle", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
+    const TypeId unknown = run.store.getSimple(TypeKind::INT);
+    IRelationsEnv* env = &run.env;
+    assert run.env.hasStructInstance(circle) && !run.env.hasStructInstance(unknown);
+    const TypeId shape = run.addInterface("Shape", 0u);
+    const QualType shapeType = QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE));
+    assert !needsMissingStructInstance(run.store, env, shapeType, QualType(circle, getDefaultQualifiers(TypeKind::STRUCT)));
+    return true;
+}

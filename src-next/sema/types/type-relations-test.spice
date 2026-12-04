@@ -35,6 +35,10 @@ f<Vector<QualType>> TestEnv.getInterfaceTypes(TypeId structType) {
     return this.interfaces;
 }
 
+f<bool> TestEnv.hasStructInstance(TypeId structType) {
+    return true;
+}
+
 f<bool> TestEnv.getFirstFieldType(TypeId structType, QualType& out) {
     for unsigned long i = 0ul; i < this.fieldOwners.getSize(); i++ {
         if this.fieldOwners.get(i) == structType {

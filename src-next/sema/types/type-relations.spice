@@ -39,6 +39,13 @@ public type IRelationsEnv interface {
 
     /**
      * @param structType A struct type
+     * @return Whether the struct has an instance. A manifestation of a generic struct has none before the instantiation (plan 5d), and the questions about its
+     *         interfaces and fields must not be asked then. Legacy instantiates the struct first, so it asserts that it exists
+     */
+    f<bool> hasStructInstance(TypeId structType);
+
+    /**
+     * @param structType A struct type
      * @param out Receives the type of the first field, including its qualifiers (`compose`)
      * @return Whether the struct has a field
      */
@@ -177,6 +184,14 @@ public f<bool> canBind(const TypeStore& store, const QualType& target, const Qua
 }
 
 // ─── structs and interfaces ───────────────────────────────────────────────────
+
+/**
+ * @return Whether the relation of an interface on the left and a struct on the right would ask for the interfaces of a struct that has no instance. A manifestation
+ *         of a generic struct has none before the instantiation (plan 5d): the checker leaves such a conversion to that package instead of asking
+ */
+public f<bool> needsMissingStructInstance(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs) {
+    return isBase(store, lhs, TypeKind::INTERFACE) && isBase(store, rhs, TypeKind::STRUCT) && !env.hasStructInstance(getBaseType(store, rhs.id));
+}
 
 /**
  * @return Whether the lhs is an interface and the struct implements it

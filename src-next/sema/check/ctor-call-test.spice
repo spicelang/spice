@@ -188,6 +188,24 @@ f<bool> testTemporaryArgumentIsTakenOver() {
     return true;
 }
 
+// A field of a generic struct has no manifestation before 5d, so the struct that holds it has no decided default constructor. That is no error of the program:
+// legacy instantiates the field first. The body is incomplete, whether the field is direct, in an array or in a struct that the holder contains
+#[test]
+f<bool> testDeclarationOfAStructWithAGenericField() {
+    BuiltinRunOptions options;
+    const string box = "type T dyn;\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor(int v) {}\n\n";
+    BuiltinRun direct = BuiltinRun((String(box) + "type Holder struct {\n    Box<int> b\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
+    assert direct.isClean() && !direct.isComplete(direct.getLastBody());
+    BuiltinRun array = BuiltinRun((String(box) + "type Holder struct {\n    Box<int>[2] b\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
+    assert array.isClean() && !array.isComplete(array.getLastBody());
+    BuiltinRun nested = BuiltinRun((String(box) + "type Inner struct {\n    Box<int> b\n}\n\ntype Holder struct {\n    Inner i\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
+    assert nested.isClean() && !nested.isComplete(nested.getLastBody());
+    // A pointer to the generic struct is no constructed value
+    BuiltinRun pointer = BuiltinRun((String(box) + "type Holder struct {\n    Box<int>* b\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
+    assert pointer.isClean() && pointer.isComplete(pointer.getLastBody());
+    return true;
+}
+
 // A variable of a struct without a value is constructed with the constructor without arguments. A struct that needs a constructor and has none is an error,
 // and the variable stays undeclared
 #[test]
