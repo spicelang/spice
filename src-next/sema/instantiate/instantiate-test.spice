@@ -241,8 +241,6 @@ f<bool> testGenericStructMakesTheInterfaceOfItsManifestation() {
     assert run.count("IBox") == 2ul && run.count("Impl") == 2ul;
     const StructInstance& impl = run.structAt("Impl", 1ul);
     assert impl.interfaceTypes.getSize() == 1ul && impl.interfaceTypes.get(0ul).id == run.interfaceAt("IBox", 1ul).typeId;
-    // The interface is made behind the struct
-    assert run.sema.instances.structs.size() > 0ul;
     return true;
 }
 
@@ -255,6 +253,17 @@ f<bool> testUnionManifestationSubstitutesTheFields() {
     assert !manifestation.isPreset && manifestation.fieldTypes.getSize() == 2ul;
     assert run.isSimple(manifestation.fieldTypes.get(0ul), TypeKind::INT) && run.isSimple(manifestation.fieldTypes.get(1ul), TypeKind::DOUBLE);
     assert run.sema.analysis.getUnionState(Id<UnionInstance>(run.sema.instances.getInstanceIndex(run.declOf("U"), 1ul))).used;
+    return true;
+}
+
+// A nested type of a manifestation whose instance cannot be made is a hard error that does not stop the preparation. The type stays as it is
+// legacy: typechecker/type-matcher.spice:285 (substantiateTypeWithTypeMapping)
+#[test]
+f<bool> testUnmakeableNestedInstanceIsAHardError() {
+    InstRun run = InstRun("type T dyn;\ntype N int|double;\ntype Inner<N> struct {\n    N v\n}\ntype Outer<T> struct {\n    Inner<T> inner\n}\ntype Use struct {\n    Outer<bool> outer\n}\n");
+    assert run.ok;
+    assert run.engine.mustStop() && run.engine.renderStop(run.sourceManager).contains("Could not find struct 'Inner<bool>'");
+    assert run.count("Inner") == 1ul;
     return true;
 }
 

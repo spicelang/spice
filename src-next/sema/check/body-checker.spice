@@ -278,6 +278,6 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.resultInitialized = ctx.isResultInitialized();
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
-    this.hardErrorReported = this.hardErrorReported || ctx.hardErrored;
+    this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     return this.bodies.add(checked);
 }

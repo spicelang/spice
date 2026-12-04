@@ -519,30 +519,15 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
         return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_UNION, span, String("Unions must be defined before usage"));
     }
 
-    // The instance of the type. A template type with generic parts waits: legacy matches it against the preset, but never uses the result (plan 5d.2)
-    if this.instantiator != nil<IAggregateInstantiator*> && !this.hasGenericTemplateType(templateTypes) {
-        if !this.instantiator.instantiate(entry.decl, templateTypes, span) {
-            this.errorReported = true;
-            this.fatal = true;
-            return this.getUnresolved();
-        }
+    // The instance of the type. A hard error of the instantiation is in the sink: legacy leaves the type as it is and the compilation ends behind the stage
+    if this.instantiator != nil<IAggregateInstantiator*> {
+        const bool noHardError = this.instantiator.instantiate(entry.decl, templateTypes, span);
     }
 
     const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);
     const QualType aggregateType = QualType(id, getDefaultQualifiers(kind));
     this.sema.resolved.setNodeType(this.module, customDataType, aggregateType);
     return aggregateType;
-}
-
-// Legacy tests the type of the whole struct for being generic (type-checker.spice:2729) and so always matches. A generic argument gives a manifestation
-// that is not fully substantiated, and none of them is used by a later stage
-f<bool> TypeResolver.hasGenericTemplateType(const Vector<QualType>& templateTypes) {
-    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
-        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // The use of an alias: its aliased type. legacy: typechecker/type-checker.spice:2759-2766

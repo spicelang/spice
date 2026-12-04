@@ -118,11 +118,27 @@ public f<bool> AggregateInstantiator.getStruct(const QualType& structType, const
  */
 f<bool> AggregateInstantiator.matchRequest(DeclId decl, const Vector<QualType>& presetTemplateTypes, const Vector<QualType>& requested, TypeMapping& mapping,
     Vector<QualType>& concrete) {
+    // A request with generic parts makes no instance: legacy matches it against the preset, but never uses the result (deviation of 5d.2)
+    if this.hasGenericParts(requested) {
+        return false;
+    }
     Vector<GenericParam> params = getTemplateParams(this.sema.decls, this.sema.types, this.sema.resolved, decl, presetTemplateTypes);
     return matchTemplateTypes(this.sema.types, this.env, params, requested, mapping, concrete);
 }
 
 // ─── substitution ─────────────────────────────────────────────────────────────
+
+/**
+ * @return Whether one of the template types has generic parts, so that no instance can be made for them
+ */
+public f<bool> AggregateInstantiator.hasGenericParts(const Vector<QualType>& templateTypes) {
+    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /**
  * The hard error for a nested type of a manifestation whose instance cannot be made
@@ -133,8 +149,7 @@ p AggregateInstantiator.reportNotFound(const String& kindName, Symbol name, cons
     const String signature = getStructSignature(this.printer, *this.interner, name, templateTypes);
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::UNKNOWN_DATATYPE), span,
         "Could not find " + kindName + " '" + signature + "'");
-    diagnostic.immediate = true;
-    this.sink.report(this.file, diagnostic);
+    this.sink.report(this.file, diagnostic); // A hard error: the compilation ends behind the stage, the type stays as it is
 }
 
 /**
@@ -176,6 +191,9 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
     TypeStore& store = this.sema.types;
     const QualType baseType = getBase(store, substituted);
     const TypeNode node = store.get(baseType.id);
+    if this.hasGenericParts(node.templateTypes) {
+        return;
+    }
     // The manifestation that is made right now is the type of its own fields
     for unsigned long i = 0ul; i < this.inProgress.getSize(); i++ {
         if this.inProgress.get(i) == baseType.id {
@@ -323,7 +341,7 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     const TypeMapping& mapping, const Span& span) {
     this.inProgress.pushBack(manifestationType);
     const Vector<QualType> fieldTypes = this.substituteList(preset.fieldTypes, mapping, span);
-    const TypeId finished = this.inProgress.popBack();
+    this.inProgress.popBack();
     const StructInstanceId id = this.sema.instances.addStruct(decl, manifestationType, concrete, false);
     StructInstance& instance = this.sema.instances.structs.get(id);
     instance.fieldTypes = fieldTypes;
@@ -434,7 +452,7 @@ f<UnionInstanceId> AggregateInstantiator.makeUnionManifestation(DeclId decl, con
     const TypeMapping& mapping, const Span& span) {
     this.inProgress.pushBack(manifestationType);
     const Vector<QualType> fieldTypes = this.substituteList(preset.fieldTypes, mapping, span);
-    const TypeId finished = this.inProgress.popBack();
+    this.inProgress.popBack();
     const UnionInstanceId id = this.sema.instances.addUnion(decl, manifestationType, concrete, false);
     UnionInstance& instance = this.sema.instances.unions.get(id);
     instance.fieldTypes = fieldTypes;
@@ -534,7 +552,7 @@ f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId d
         signature.thisType = QualType(manifestationType, signature.thisType.quals);
         signatures.pushBack(signature);
     }
-    const TypeId finished = this.inProgress.popBack();
+    this.inProgress.popBack();
 
     const InterfaceInstanceId id = this.sema.instances.addInterface(decl, manifestationType, concrete, false);
     this.sema.analysis.interfaceState(id).used = true;

@@ -8,6 +8,9 @@ import "@/sema/check/builtin-checker-test";
 import "@/sema/check/struct-rules-test";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-store";
 
 // Tests of the struct instantiation `Struct{...}` (legacy TC:5644-5805). The expectations are the diagnostics of legacy and the cases
 // `typechecker/structs/error-struct-*` and `error-reference-field-without-initializer` of the corpus. The structs of the tests are declared before their use, like
@@ -184,6 +187,26 @@ f<bool> testGenericStructInstantiation() {
     assert run.sema.instances.structs.size() == 2ul;
     assert !run.sema.instances.structs.get(Id<StructInstance>(1u)).isPreset;
     assert run.sema.analysis.structState(Id<StructInstance>(1u)).used;
+    return true;
+}
+
+// The literal has the type of the instance, which the conditions of the parameters decide, not the requested one: `G<const int>` is the instance of `G<int>`
+#[test]
+f<bool> testStructLiteralHasTheTypeOfItsInstance() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type N int|double;\n\ntype G<N> struct {\n    N v\n}\n\np test() {\n    dyn g = G<const int>{1};\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    assert run.sema.instances.structs.size() == 2ul;
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(0u)).store;
+    unsigned long literals = 0ul;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        if sir.getKind(makeSirId(i)) == SirKind::STRUCT_LIT {
+            const StructLitNode& literal = sir.getStructLit(makeSirId(i));
+            assert literal.header.valueType.id == run.sema.instances.structs.get(literal.structInstance).typeId;
+            literals++;
+        }
+    }
+    assert literals == 1ul;
     return true;
 }
 

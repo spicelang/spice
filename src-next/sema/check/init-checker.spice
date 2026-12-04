@@ -49,8 +49,7 @@ public type InitChecker struct {
     AssignRules* assign
     StructAssign* structs // The triviality of the struct
     TypePrinter* printer
-    const Interner* interner
-    Interner* internerOfInstantiator // The instantiation of a struct prints the signature of its types
+    Interner* interner // Not const: the instantiation of a struct interns the names of its signatures
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
 }
@@ -63,7 +62,6 @@ public p InitChecker.ctor(FnCheckContext* ctx, SemaContext* sema, AssignRules* a
     this.structs = structs;
     this.printer = printer;
     this.interner = interner;
-    this.internerOfInstantiator = interner;
     this.module = module;
     this.graph = graph;
 }
@@ -146,6 +144,10 @@ f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& no
             this.ctx.softError(SemanticErrorType::EXPECTED_NON_GENERIC_TYPE, typeNode, String("Struct instantiations may only take concrete template types"));
             return false;
         }
+        if hasAnyGenericParts(*this.ctx.types, templateType) { // `Box<T*>`: the instance of generic parts is made behind the substitution (5d.3)
+            this.ctx.markUnsupported();
+            return false;
+        }
         templateTypes.pushBack(templateType);
     }
     return true;
@@ -155,17 +157,16 @@ f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& no
  * The instance of the struct for the template types. It is made if it does not exist (`getStructAndAdjustType` of legacy). A struct of a module that is not
  * prepared yet is left to a later pass: its body is incomplete
  *
- * @param typeId The struct type with the requested template types
  * @param instanceId Receives the instance
  * @param failure The result to return if there is no instance
  */
 // legacy: TC:5712-5719
-f<bool> InitChecker.getInstance(NodeId id, DeclId decl, TypeId typeId, const Vector<QualType>& templateTypes, StructInstanceId& instanceId, TypedExpr& failure) {
+f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& templateTypes, StructInstanceId& instanceId, TypedExpr& failure) {
     if this.sema.instances.getInstanceCount(decl) == 0ul {
         failure = this.unsupported();
         return false;
     }
-    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.internerOfInstantiator, this.ctx.sink, this.ctx.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.ctx.sink, this.ctx.file);
     const bool found = instantiator.matchStruct(decl, templateTypes, this.ctx.getSpan(id), instanceId);
     if instantiator.hardErrorReported {
         this.ctx.hardErrored = true;
@@ -189,21 +190,18 @@ f<bool> InitChecker.getInstance(NodeId id, DeclId decl, TypeId typeId, const Vec
  */
 // legacy: TC:5644-5805 (visitStructInstantiation)
 public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
-    TypeStore& store = *this.ctx.types;
     const astn::StructInstantiationNode& node = this.ctx.ast.getStructInstantiation(id);
     DeclId decl;
     TypedExpr failure;
     if !this.findStruct(id, node, decl, failure) {
         return failure;
     }
-    const StructDecl& structDecl = this.sema.decls.getStruct(decl);
     Vector<QualType> templateTypes;
     if !this.collectTemplateTypes(node, templateTypes) {
         return this.unresolved();
     }
-    const TypeId typeId = store.getNominal(TypeKind::STRUCT, this.sema.decls.get(decl).name, structDecl.customTypeId, templateTypes);
     StructInstanceId instanceId;
-    if !this.getInstance(id, decl, typeId, templateTypes, instanceId, failure) {
+    if !this.getInstance(id, decl, templateTypes, instanceId, failure) {
         return failure;
     }
     const StructInstance& instance = this.sema.instances.structs.get(instanceId);
@@ -221,7 +219,8 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
             String("The struct takes at least one reference field. You need to instantiate it with all fields."));
     }
     // The type of the value has no public qualifier, to not have public local variables
-    QualType structType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    // The instance decides the template types (`const int` for the condition `int`), not the request
+    QualType structType = QualType(instance.typeId, getDefaultQualifiers(TypeKind::STRUCT));
     structType.quals.set(QUAL_PUBLIC, false);
     this.sema.analysis.structState(instanceId).used = true;
     StructLitNode literal;
