@@ -122,9 +122,14 @@ f<DeclId> FnRun.declOf(const string name) {
 
 // The first declaration of a function or procedure of the module
 f<DeclId> FnRun.functionOf(const string name) {
+    return this.functionOf(name, 0ul);
+}
+
+// The declaration of a name at a position, in the order of the candidates
+f<DeclId> FnRun.functionOf(const string name, unsigned long position) {
     const CandidateList* list = this.index.findInModule(this.module, this.sym(name));
     assert list != nil<const CandidateList*>;
-    return list.decls.get(0ul);
+    return list.decls.get(position);
 }
 
 // The first method of a struct or interface
@@ -223,8 +228,9 @@ f<bool> testSameSignatureFindsTheInstance() {
     // A temporary is another request, so the matcher computes it again and finds the instance by its signature
     OverloadRequest again = run.request("identity", args1(run.simple(TypeKind::INT)));
     again.args.get(0ul).isTemporary = true;
+    const unsigned long hitsBefore = run.matcher.hits;
     const OverloadResult second = run.matcher.match(again);
-    assert first.isFound() && second.isFound();
+    assert run.matcher.hits == hitsBefore && first.isFound() && second.isFound();
     assert run.count(identity) == 2ul && first.matches.get(0ul).instance == second.matches.get(0ul).instance;
     return true;
 }
@@ -390,5 +396,41 @@ f<bool> testPlainMatchMarksTheFunctionUsed() {
     assert answer.isFound() && run.count(function) == 1ul;
     const FunctionInstanceId id = run.instanceAt(function, 0ul);
     assert answer.matches.get(0ul).instance == id && run.sema.analysis.getFunctionState(id).used && !run.sema.instances.functions.get(id).isSubstantiation;
+    return true;
+}
+
+// Every candidate that matches gets its instance before the next one is looked at. Only the winner of the tie-break is released, the others stay newly inserted
+// legacy: typechecker/function-manager.spice:462-501, 535-536
+#[test]
+f<bool> testOnlyTheWinnerIsReleased() {
+    FnRun run = FnRun("type T dyn;\np choose<T>(T a, int b) {}\np choose<T>(int a, T b) {}\n");
+    assert run.ok;
+    const DeclId first = run.functionOf("choose", 0ul);
+    const DeclId second = run.functionOf("choose", 1ul);
+    Vector<QualType> args;
+    args.pushBack(run.simple(TypeKind::INT));
+    args.pushBack(run.simple(TypeKind::INT));
+    const OverloadResult answer = run.matcher.match(run.request("choose", args));
+    // Both match with the same penalty, so the call is ambiguous and goes on with the first one
+    assert answer.isAmbiguous() && answer.considered.getSize() == 2ul;
+    assert run.count(first) == 2ul && run.count(second) == 2ul;
+    const OverloadMatch winner = answer.matches.get(0ul);
+    const OverloadMatch loser = answer.matches.get(1ul);
+    assert winner.decl == first && loser.decl == second;
+    assert run.sema.analysis.getFunctionState(winner.instance).used && run.sema.analysis.getFunctionState(loser.instance).used;
+    assert !run.sema.analysis.getFunctionState(winner.instance).isNewlyInserted && run.sema.analysis.getFunctionState(loser.instance).isNewlyInserted;
+    return true;
+}
+
+#[test]
+f<bool> testTemplateHintsMakeTheInstance() {
+    FnRun run = FnRun("type T dyn;\nf<T> make<T>() {\n    return nil<T>;\n}\n");
+    assert run.ok;
+    OverloadRequest request = run.request("make", Vector<QualType>());
+    request.templateHints.pushBack(run.simple(TypeKind::DOUBLE));
+    const OverloadResult answer = run.matcher.match(request);
+    assert answer.isFound() && run.count(run.functionOf("make")) == 2ul;
+    const FunctionInstance& instance = run.sema.instances.functions.get(answer.matches.get(0ul).instance);
+    assert instance.isSubstantiation && run.isSimple(instance.templateTypes.get(0ul), TypeKind::DOUBLE) && run.isSimple(instance.returnType, TypeKind::DOUBLE);
     return true;
 }

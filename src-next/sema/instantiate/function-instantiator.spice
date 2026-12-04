@@ -20,9 +20,9 @@ import "@/source/span";
 //
 // What differs from legacy, none of which changes a diagnostic:
 // - There is no copy of a scope and of its symbol table entry. The instance is a `FunctionInstance` with its own body (4.4).
-// - An instance is found by the declaration and the signature, where legacy searches all lists of the scope. The same signature of another declaration of the
-//   name is a `FUNCTION_DECLARED_TWICE` at the declaration, so no other declaration has it.
-// - The `used` mark of the symbol table entry of the preset is not kept: nothing reads it before the warnings (5h).
+// - An instance is found by the declaration and the signature, where legacy searches all lists of the scope (deviations log, 5d.3b).
+// - The `used` mark of the symbol table entry of the preset is not kept, and the one of an external function is not set (no instance): the unused warnings
+//   (5h) are derived from the instances, the call checker (5d.3d) marks the external functions.
 // - A method of a struct manifestation is an instance of the declaration of the method, like any other (its `thisType` is the manifestation). Legacy keeps it in
 //   the copied scope of the manifestation. The methods of the manifestation (`StructInstance.methods`) are left to 5d.6.
 
