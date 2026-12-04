@@ -1,0 +1,6 @@
+Module source.spice:
+  interface Getter<int>
+  struct IntHolder
+  procedure p IntHolder.ctor(int)
+  function f<int> IntHolder.get()
+  function main

@@ -1,0 +1,10 @@
+type T dyn;
+
+public type Wrapper<T> struct {
+    public T value
+}
+
+public f<int> fromA() {
+    Wrapper<int> wrapper = Wrapper<int>{ 10 };
+    return wrapper.value;
+}

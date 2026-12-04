@@ -1,0 +1,4 @@
+Module source.spice:
+  union Either<long>
+  union Either<int>
+  function main

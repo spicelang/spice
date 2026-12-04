@@ -365,7 +365,7 @@ f<unsigned long> divideRoundingUp(unsigned long dividend, unsigned long divisor)
 public f<bool> shouldShowCompileProgress(const CliOptions& cliOptions) {
     if cliOptions.quiet || cliOptions.printDebugOutput { return false; }
     const DumpSettings& dump = cliOptions.dump;
-    const bool anyDump = dump.dumpAST || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles;
+    const bool anyDump = dump.dumpAST || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpInstances || dump.dumpDependencyGraph || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles;
     if anyDump && !dump.dumpToFiles { return false; }
     if dump.dumpAST || dump.dumpDependencyGraph { return false; }
     return isStdoutTerminal();

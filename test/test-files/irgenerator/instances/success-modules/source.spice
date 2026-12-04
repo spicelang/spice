@@ -1,0 +1,9 @@
+// A generic instantiated in two modules: the modules come dependencies first
+import "a" as a;
+import "b" as b;
+
+f<int> main() {
+    Wrapper<int> wrapperInt = Wrapper<int>{ 1 };
+    Wrapper<long> wrapperLong = Wrapper<long>{ 2l };
+    return cast<int>(wrapperInt.value + wrapperLong.value) + a::fromA() + b::fromB();
+}

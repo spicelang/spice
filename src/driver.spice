@@ -120,6 +120,7 @@ public type DumpSettings struct {
     public bool dumpSymbolTable = false
     public bool dumpTypes = false
     public bool dumpCacheStats = false
+    public bool dumpInstances = false
     public bool dumpDependencyGraph = false
     public bool dumpIR = false
     public bool dumpAssembly = false
@@ -946,6 +947,8 @@ p Driver.addFrontEndOptions(CliSubcommand& subCmd) {
     subCmd.addFlag("--dump-types", this.cliOptions.dump.dumpTypes, "Dump all used types");
     // --dump-cache-stats
     subCmd.addFlag("--dump-cache-stats", this.cliOptions.dump.dumpCacheStats, "Dump stats for compiler-internal lookup caches");
+    // --dump-instances
+    subCmd.addFlag("--dump-instances", this.cliOptions.dump.dumpInstances, "Dump the emitted functions and structs in emission order (std library excluded)");
     // --dump-dependency-graph
     subCmd.addFlag("--dump-dependency-graph", this.cliOptions.dump.dumpDependencyGraph, "Dump compile unit dependency graph");
     // --dump-stats

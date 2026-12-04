@@ -1,0 +1,40 @@
+// The implicit members that the IR generator adds to a struct: the default constructor, the copy constructor, the move constructor and the destructor.
+// Only the ones that the program uses are emitted
+type Inner struct {
+    int x
+}
+
+p Inner.ctor() {
+    this.x = 1;
+}
+
+p Inner.ctor(const Inner& other) {
+    this.x = other.x;
+}
+
+p Inner.ctor(Inner&& other) {
+    this.x = other.x;
+}
+
+p Inner.dtor() {}
+
+type Outer struct {
+    Inner inner
+    int y
+}
+
+type Counter struct {
+    int count
+}
+
+p Counter.ctor(int start) {
+    this.count = start;
+}
+
+f<int> main() {
+    Outer outer;
+    Counter counter = Counter(1);
+    Outer copy = outer;
+    Outer moved = move(outer);
+    return outer.y + counter.count + copy.y + moved.inner.x;
+}

@@ -1,0 +1,29 @@
+// Private functions and structs that nobody uses are not emitted, public ones are
+f<int> usedPrivate() {
+    return 1;
+}
+
+f<int> unusedPrivate() {
+    return 2;
+}
+
+public f<int> unusedPublic() {
+    return 3;
+}
+
+type UnusedPrivateStruct struct {
+    int a
+}
+
+public type UnusedPublicStruct struct {
+    int a
+}
+
+type UsedStruct struct {
+    int a
+}
+
+f<int> main() {
+    UsedStruct used;
+    return usedPrivate() + used.a;
+}

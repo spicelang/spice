@@ -1,0 +1,9 @@
+Module a.spice:
+  struct Wrapper<int>
+  struct Wrapper<long>
+  struct Wrapper<double>
+  function f<int> fromA()
+Module b.spice:
+  function f<int> fromB()
+Module source.spice:
+  function main

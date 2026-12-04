@@ -1,0 +1,207 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/any";
+import "std/data/vector";
+import "std/data/pair";
+import "std/text/stringstream";
+
+// Own imports
+import "@/ast/ast-nodes";
+import "@/ast/abstract-ast-visitor-intf";
+import "@/irgenerator/ir-generator";
+import "@/model/function" as model;
+import "@/model/interface";
+import "@/model/struct";
+import "@/model/struct-base";
+import "@/model/union";
+import "@/symboltablebuilder/qual-type";
+import "@/symboltablebuilder/scope";
+import "@/symboltablebuilder/symbol-table-entry";
+import "@/typechecker/function-manager";
+
+// The instance dump (`--dump-instances`): the definitions of a module that the IR generator emits, in the order in which it emits them. It lists the
+// functions, procedures and methods of each definition in the order of their manifestations, the structs of each struct definition in the order of
+// their manifestation index with the implicit members that the IR generator adds to them, and the interfaces and unions the same way. The instances
+// that the IR generator skips (not fully substantiated, or private and unused) are not listed, and neither are the modules of the standard library.
+// The re-implementation prints the same lines, so that the differential harness can compare the creation order of the instances before the code
+// generation exists.
+
+/**
+ * The visitor that collects the instance dump of a module. Only the top-level definitions are of interest, so the visit of the other nodes only descends
+ */
+public type InstanceDumper struct : IAbstractAstVisitor {
+    StringStream output
+    bool generateTestMain
+    bool emitsMain
+}
+
+public p InstanceDumper.ctor(bool generateTestMain, bool emitsMain) {
+    this.generateTestMain = generateTestMain;
+    this.emitsMain = emitsMain;
+}
+
+/**
+ * Dump the instances of one module
+ *
+ * @param ast The entry node of the module
+ * @param fileName The name of the module
+ * @param generateTestMain Whether the test main is generated, which exports the test functions
+ * @param emitsMain Whether the IR generator emits the main function of the module: it is the main file and the options do not ask for no entry function
+ * @return The dump of the module
+ */
+public f<String> dumpInstances(ASTEntryNode* ast, const String& fileName, bool generateTestMain, bool emitsMain) {
+    InstanceDumper dumper = InstanceDumper(generateTestMain, emitsMain);
+    dumper.output << "Module " << fileName << ":\n";
+    dumper.visit(ast);
+    return dumper.output.str();
+}
+
+// legacy: irgenerator/ir-generator.spice:1722-1731 (visitMainFctDef)
+public f<Any> InstanceDumper.visitMainFctDef(ASTMainFctDefNode* node) {
+    if this.emitsMain {
+        this.output << "  function main\n";
+    }
+    return Any();
+}
+
+public f<Any> InstanceDumper.visitFctDef(ASTFctDefNode* node) {
+    this.dumpFunctions(node.node.manifestations);
+    return Any();
+}
+
+public f<Any> InstanceDumper.visitProcDef(ASTProcDefNode* node) {
+    this.dumpFunctions(node.node.manifestations);
+    return Any();
+}
+
+public f<Any> InstanceDumper.visitStructDef(ASTStructDefNode* node) {
+    this.dumpStructs(node);
+    return Any();
+}
+
+public f<Any> InstanceDumper.visitInterfaceDef(ASTInterfaceDefNode* node) {
+    this.dumpInterfaces(node);
+    return Any();
+}
+
+public f<Any> InstanceDumper.visitUnionDef(ASTUnionDefNode* node) {
+    this.dumpUnions(node);
+    return Any();
+}
+
+// legacy: irgenerator/ir-generator.spice:1869-1881 (visitFctOrProcDef)
+p InstanceDumper.dumpFunctions(const Vector<model::Function*>& manifestations) {
+    foreach const model::Function* manifestation : manifestations {
+        const bool isPublic = isExportedFunction(manifestation, this.generateTestMain);
+        if !manifestation.isFullySubstantiated() || (!isPublic && !manifestation.used) {
+            continue;
+        }
+        this.output << "  " << (manifestation.isFunction() ? "function " : "procedure ") << manifestation.getSignature() << "\n";
+    }
+}
+
+type T dyn;
+
+/**
+ * @return The manifestations in the order of their manifestation index. The sort is a stable insertion sort, like the one of the IR generator
+ */
+f<Vector<T*>> sortByManifestationIndex<T>(const Vector<T*>& manifestations) {
+    Vector<T*> sorted = manifestations;
+    for unsigned long i = 1l; i < sorted.getSize(); i++ {
+        T* current = sorted.get(i);
+        unsigned long j = i;
+        while j > 0l {
+            T* previous = sorted.get(j - 1l);
+            if previous.manifestationIndex <= current.manifestationIndex {
+                break;
+            }
+            T*& slot = sorted.get(j);
+            slot = previous;
+            j--;
+        }
+        T*& target = sorted.get(j);
+        target = current;
+    }
+    return sorted;
+}
+
+// legacy: irgenerator/ir-generator.spice:2216-2292 (visitStructDef)
+p InstanceDumper.dumpStructs(ASTStructDefNode* node) {
+    const Vector<Struct*> sorted = sortByManifestationIndex<Struct>(node.structManifestations);
+    foreach Struct* spiceStruct : sorted {
+        if !spiceStruct.structBase.isFullySubstantiated() {
+            continue;
+        }
+        const QualType& entryType = spiceStruct.entry.getQualType();
+        if !spiceStruct.used && !entryType.isPublic() {
+            continue;
+        }
+        this.output << "  struct " << spiceStruct.structBase.getSignature() << "\n";
+        // The implicit members that the IR generator generates, in its order. It skips the ones that nobody uses
+        Scope* scope = spiceStruct.scope;
+        this.dumpImplicitMember("ctor", findImplicitMember(scope, CTOR_FUNCTION_NAME, 0));
+        this.dumpImplicitMember("ctor", findImplicitMember(scope, CTOR_FUNCTION_NAME, 1));
+        this.dumpImplicitMember("ctor", findMoveCtor(scope));
+        this.dumpImplicitMember("dtor", findImplicitMember(scope, DTOR_FUNCTION_NAME, 0));
+    }
+}
+
+p InstanceDumper.dumpImplicitMember(const string kind, const model::Function* function) {
+    if function != nil<const model::Function*> && function.implicitDefault && function.used {
+        this.output << "    " << kind << " " << function.getSignature() << "\n";
+    }
+}
+
+/**
+ * Find an implicit member by a scan over the functions of the scope. The lookup of the function manager would count in the statistics of its cache, and
+ * the dump must not change another dump
+ *
+ * @param scope Scope of the struct
+ * @param name Name of the member: constructor or destructor
+ * @param numParams 0 for the member without parameters, 1 for the one that takes a `const T&` (copy constructor)
+ * @return The implicit member, nil if there is none
+ */
+f<const model::Function*> findImplicitMember(Scope* scope, const string name, unsigned int numParams) {
+    foreach Pair<const String&, FunctionManifestationList&> defEntry : scope.functions {
+        foreach Pair<const String&, model::Function&> manEntry : defEntry.getSecond() {
+            const model::Function& function = manEntry.getSecond();
+            if function.name != String(name) || !function.implicitDefault || function.paramList.getSize() != numParams {
+                continue;
+            }
+            if numParams == 0u || function.paramList.get(0ul).qualType.isConstRef() {
+                return &function;
+            }
+        }
+    }
+    return nil<const model::Function*>;
+}
+
+// legacy: irgenerator/ir-generator.spice:2294-2333 (visitInterfaceDef)
+p InstanceDumper.dumpInterfaces(ASTInterfaceDefNode* node) {
+    const Vector<Interface*> sorted = sortByManifestationIndex<Interface>(node.interfaceManifestations);
+    foreach Interface* spiceInterface : sorted {
+        if !spiceInterface.structBase.isFullySubstantiated() {
+            continue;
+        }
+        const QualType& entryType = spiceInterface.entry.getQualType();
+        if !spiceInterface.used && !entryType.isPublic() {
+            continue;
+        }
+        this.output << "  interface " << spiceInterface.structBase.getSignature() << "\n";
+    }
+}
+
+p InstanceDumper.dumpUnions(ASTUnionDefNode* node) {
+    const Vector<Union*> sorted = sortByManifestationIndex<Union>(node.unionManifestations);
+    foreach Union* spiceUnion : sorted {
+        if !spiceUnion.structBase.isFullySubstantiated() {
+            continue;
+        }
+        const QualType& entryType = spiceUnion.entry.getQualType();
+        if !spiceUnion.used && !entryType.isPublic() {
+            continue;
+        }
+        this.output << "  union " << spiceUnion.structBase.getSignature() << "\n";
+    }
+}

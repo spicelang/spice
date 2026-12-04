@@ -1,0 +1,10 @@
+Module source.spice:
+  struct Box<int>
+  struct Box<double>
+  function f<int> Box<int>.get<int>()
+  function f<double> Box<double>.get<double>()
+  function f<int> id<int>(int)
+  function f<double> id<double>(double)
+  struct Plain
+  procedure p Plain.touch()
+  function main

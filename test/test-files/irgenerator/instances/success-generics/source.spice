@@ -1,0 +1,30 @@
+// The instances of generic structs and functions in the order in which the IR generator emits them
+type T dyn;
+
+type Box<T> struct {
+    T value
+}
+
+f<T> Box.get() {
+    return this.value;
+}
+
+f<T> id<T>(T x) {
+    return x;
+}
+
+type Plain struct {
+    int a
+}
+
+p Plain.touch() {}
+
+f<int> main() {
+    Box<int> boxInt = Box<int>{ 1 };
+    Box<double> boxDouble = Box<double>{ 2.0 };
+    printf("%d %f %d\n", boxInt.get(), boxDouble.get(), id(3));
+    id(2.0);
+    Plain plain;
+    plain.touch();
+    return 0;
+}
