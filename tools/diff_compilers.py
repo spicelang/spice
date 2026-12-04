@@ -16,7 +16,7 @@ Compared (a difference in a gating stage fails the run, the white-box dumps are 
   asm-O0         the assembly at -O0
   exec           output and exit code of the compiled program, for cases with a cout.out or exit-code.out ref
   whitebox       --dump-ast, --dump-dependency-graph (console), --dump-symtab, --dump-types (files), --dump-instances (file). Not gating. The
-                 instance dump has the same format in both compilers. It becomes a gate when WP 5d is done (the creation order of the instances)
+                 instance dump has the same format in both compilers. It becomes a gate when WP 5d is done (the creation order of the instances). The stage passes --abort-after-dump, so legacy ends after the dump
 
 Each difference is classified (identical, order, names, metadata, structural, see tools/ir_normalize.py). The normalizer is
 for triage only, the gate is byte-identical.

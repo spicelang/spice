@@ -14,6 +14,7 @@ import "@/sema/collect/sema-context";
 import "@/sema/dump/instance-dump";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/decl-id";
+import "@/sema/model/instances";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/types/type-printer";
 import "@/source/source-file";
@@ -139,6 +140,34 @@ f<bool> testInstanceDumpExportsTestFunctionsOnlyWithATestMain() {
     assert run.ok;
     assert run.instances(false, false) == "Module source.spice:\n";
     assert run.instances(true, false) == "Module source.spice:\n  function f<bool> testSomething()\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpLeavesOutTheSignaturesOfInterfaceMethods() {
+    DumpRun run = DumpRun("public type Shape interface {\n    p draw();\n}\npublic p Shape.show() {}\n");
+    assert run.ok;
+    // The signature `draw` is no definition that the IR generator visits, the default method `show` is
+    assert run.instances(false, false) == "Module source.spice:\n  interface Shape\n  procedure p Shape.show()\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpListsPrivateDefinitionsOnlyIfUsed() {
+    DumpRun run = DumpRun("f<int> helper() {\n    return 1;\n}\ntype Holder struct {\n    int a\n}\n");
+    assert run.ok;
+    assert run.instances(false, false) == "Module source.spice:\n";
+    // The marks that the checkers set: a function that is called, a struct that is used
+    for unsigned long i = 0ul; i < run.sema.decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = run.sema.decls.get(decl);
+        if header.kind == DeclKind::FUNCTION {
+            run.sema.analysis.functionState(Id<FunctionInstance>(run.sema.instances.getInstanceIndex(decl, 0ul))).used = true;
+        } else if header.kind == DeclKind::STRUCT {
+            run.sema.analysis.structState(Id<StructInstance>(run.sema.instances.getInstanceIndex(decl, 0ul))).used = true;
+        }
+    }
+    assert run.instances(false, false) == "Module source.spice:\n  function f<int> helper()\n  struct Holder\n";
     return true;
 }
 

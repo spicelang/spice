@@ -156,7 +156,7 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual(stages, {"ir-O2"})
 
     def test_whitebox_differences_do_not_gate(self):
-        proc, report = self.run_harness("same", "names", ["--stages", "whitebox-console,whitebox-files"])
+        proc, report = self.run_harness("same", "names", ["--stages", "whitebox-console,whitebox-files,whitebox-instances"])
         self.assertEqual(proc.returncode, 0, proc.stdout)
         diffs = [d for c in report for d in c["differences"]]
         self.assertTrue(diffs and all(not d["gating"] for d in diffs))

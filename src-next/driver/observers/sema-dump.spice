@@ -20,7 +20,7 @@ import "@/source/source-manager";
 
 // The observers that dump the symbol table (`--dump-symtab`), the type registry (`--dump-types`) and the instances (`--dump-instances`): to the console, or to files with `--dump-to-files`. All
 // are white-box dumps (plan section 8.6). Legacy dumps the symbol table of every file at the end of its type checker post stage and the type registry once,
-// after the code generation of the main file. The new pipeline dumps both behind the front end, once the declarations of all modules are prepared.
+// after the code generation of the main file. The instances are dumped at the end of the middle end, before the code generation. The new pipeline dumps all of them behind the front end, once the declarations of all modules are prepared.
 
 /**
  * @param module The main file
@@ -52,7 +52,7 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
 }
 
 /**
- * Dump what `--dump-symtab`, `--dump-types` and `--dump-instances` ask for: the symbol table of each module in the order of the modules, then the type registry, then the instances
+ * Dump what `--dump-symtab`, `--dump-types` and `--dump-instances` ask for: the symbol table of each module in the order of the modules, then the instances, then the type registry (the order of legacy)
  *
  * @param options Resolved options
  * @param sink Sink for the error
@@ -62,7 +62,7 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
  * @param loader Loader that knows the modules and their syntax
  * @return Whether the dumps went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:483-493 (symbol table), 766-773 (type registry)
+// legacy: source-file.spice:483-493 (symbol table), 879-887, 898-913 (instances), 766-773 (type registry)
 public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
     ModuleLoader& loader) {
     if options.dump.dumpSymbolTable {
@@ -75,19 +75,19 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
             }
         }
     }
-    if options.dump.dumpTypes {
-        TypePrinter printer = TypePrinter(&sema.types, &interner, &sema.typeNames);
-        const String text = printer.dumpTypes();
-        const Module& mainFile = loader.graph.get(makeModuleId(0u));
-        if !outputDump(options, sink, String("Type Registry"), getTypeRegistryDumpFileName(mainFile), text) {
-            return false;
-        }
-    }
     if options.dump.dumpInstances {
         InstanceDumper dumper = InstanceDumper(&sema, &interner, options.generateTestMain, options.noEntryFct);
         const String text = dumper.dump(loader.graph, makeModuleId(0u));
         const Module& mainFile = loader.graph.get(makeModuleId(0u));
         if !outputDump(options, sink, String("Instances"), getInstanceDumpFileName(mainFile), text) {
+            return false;
+        }
+    }
+    if options.dump.dumpTypes {
+        TypePrinter printer = TypePrinter(&sema.types, &interner, &sema.typeNames);
+        const String text = printer.dumpTypes();
+        const Module& mainFile = loader.graph.get(makeModuleId(0u));
+        if !outputDump(options, sink, String("Type Registry"), getTypeRegistryDumpFileName(mainFile), text) {
             return false;
         }
     }

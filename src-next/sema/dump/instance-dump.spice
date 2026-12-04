@@ -15,10 +15,11 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/signatures";
-import "@/sema/types/type-store";
-import "@/syntax/ast/ast-node";
+import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
 
 // The instance dump (`--dump-instances`): the definitions of each module that the code generation emits, in the order in which it emits them. The legacy
 // compiler prints the same lines (`visualizer/instance-dumper.spice`), so that the differential harness compares the creation order of the instances before the
@@ -97,7 +98,7 @@ public f<String> InstanceDumper.dumpModule(ModuleId module, bool emitsMain, cons
     // The declarations are in the order of the definitions in the source. The members that the compiler adds have no syntax node, and no definition to visit
     for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
-        const DeclHeader header = this.sema.decls.get(decl);
+        const DeclHeader& header = this.sema.decls.get(decl);
         if header.module != module || !isNodeId(header.node) {
             continue;
         }
@@ -113,10 +114,25 @@ public f<String> InstanceDumper.dumpModule(ModuleId module, bool emitsMain, cons
 }
 
 /**
- * @param types Template types of an instance
- * @return Whether none of them has generic parts left, i.e. the instance is fully substantiated
+ * @param types Template types of a function instance
+ * @return Whether the function is fully substantiated: none of its template slots is a generic type. An instance has the concrete types in its slots, the
+ * preset of a generic function the generic types. The optional parameters need no check, because each arity is an instance with mandatory parameters
  */
-// legacy: model/function.spice:272-295 (hasSubstantiatedGenerics, isFullySubstantiated), model/struct-base.spice (isFullySubstantiated)
+// legacy: model/function.spice:272-295 (hasSubstantiatedParams, hasSubstantiatedGenerics, isFullySubstantiated)
+f<bool> InstanceDumper.isSubstantiatedFunction(const Vector<QualType>& types) {
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if is(this.sema.types, types.get(i), TypeKind::GENERIC) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * @param types Template types of a struct, interface or union instance
+ * @return Whether the instance is fully substantiated: none of its template types has generic parts
+ */
+// legacy: model/struct-base.spice (isFullySubstantiated)
 f<bool> InstanceDumper.isSubstantiated(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if hasAnyGenericParts(this.sema.types, types.get(i)) {
@@ -142,13 +158,21 @@ f<bool> InstanceDumper.isExported(const DeclHeader& header, const FunctionDecl& 
     return this.generateTestMain && header.kind == DeclKind::FUNCTION && function.flags.isTest;
 }
 
+f<bool> isInterfaceOwner(const DeclTable& decls, const FunctionDecl& function) {
+    return function.isMethod() && decls.get(function.owner).kind == DeclKind::INTERFACE;
+}
+
 // legacy: irgenerator/ir-generator.spice:1722-1731 (visitMainFctDef), 1869-1881 (visitFctOrProcDef)
 p InstanceDumper.dumpFunctions(StringStream& output, DeclId decl, const DeclHeader& header, bool emitsMain) {
-    const FunctionDecl function = this.sema.decls.getFunction(decl);
+    const FunctionDecl& function = this.sema.decls.getFunction(decl);
     if function.isMain {
         if emitsMain {
             output << "  function main\n";
         }
+        return;
+    }
+    // The signature of an interface method is no definition that the IR generator visits. A default method is one
+    if isInterfaceOwner(this.sema.decls, function) && !function.flags.isInterfaceDefaultMethod {
         return;
     }
     const bool isExported = this.isExported(header, function);
@@ -156,7 +180,7 @@ p InstanceDumper.dumpFunctions(StringStream& output, DeclId decl, const DeclHead
     for unsigned long i = 0ul; i < count; i++ {
         const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, i));
         const FunctionInstance& instance = this.sema.instances.functions.get(id);
-        if !this.isSubstantiated(instance.templateTypes) || (!isExported && !this.sema.analysis.getFunctionState(id).used) {
+        if !this.isSubstantiatedFunction(instance.templateTypes) || (!isExported && !this.sema.analysis.getFunctionState(id).used) {
             continue;
         }
         output << "  " << (header.kind == DeclKind::FUNCTION ? "function " : "procedure ") << this.getSignature(header, instance) << "\n";

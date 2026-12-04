@@ -173,7 +173,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         }
     }
     if options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances {
-        // Legacy dumps them in the type checker and after the code generation. Both are not there, so they run behind the front end
+        // Legacy dumps them in the type checker, at the end of the middle end and after the code generation. None of them is there, so they run behind the front end
         IDiagnosticSink* dumpSink = &this.context.engine;
         if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader) {
             return this.failWithStop();
