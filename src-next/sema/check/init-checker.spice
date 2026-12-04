@@ -204,6 +204,8 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     if !this.getInstance(id, decl, templateTypes, instanceId, failure) {
         return failure;
     }
+    // The checks of the field values can make instances (`Outer<int>{G<bool>{true}.v, 1}`) and so move the table: no reference to an instance outlives them
+    const TypeId instanceTypeId = this.sema.instances.structs.get(instanceId).typeId;
     const StructInstance& instance = this.sema.instances.structs.get(instanceId);
     // The constructor, that would set the vtable, is not called by an instantiation
     if !instance.interfaceTypes.isEmpty() {
@@ -211,7 +213,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     }
     Vector<SirId> fieldInits;
     if isNodeId(node.fieldLst) {
-        if !this.checkFields(node.fieldLst, instance, fieldInits) {
+        if !this.checkFields(node.fieldLst, instanceId, fieldInits) {
             return this.unresolved();
         }
     } else if this.hasReferenceField(instance) {
@@ -220,7 +222,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     }
     // The type of the value has no public qualifier, to not have public local variables
     // The instance decides the template types (`const int` for the condition `int`), not the request
-    QualType structType = QualType(instance.typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    QualType structType = QualType(instanceTypeId, getDefaultQualifiers(TypeKind::STRUCT));
     structType.quals.set(QUAL_PUBLIC, false);
     this.sema.analysis.structState(instanceId).used = true;
     StructLitNode literal;
@@ -248,14 +250,15 @@ f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {
  * without a message. A value of the wrong type is a hard error, the check goes on
  *
  * @param fieldLst The `ARG_LST` node
- * @param instance The struct
+ * @param instanceId The instance of the struct
  * @param fieldInits Receives the `FIELD_INIT` nodes
  * @return Whether all values are resolved
  */
 // legacy: TC:5727-5778
-f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance, Vector<SirId>& fieldInits) {
+f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Vector<SirId>& fieldInits) {
     const ChildRange range = this.ctx.ast.getArgLst(fieldLst).args;
-    if instance.fieldTypes.getSize() != cast<unsigned long>(range.count) {
+    const Vector<QualType> fieldTypes = this.sema.instances.structs.get(instanceId).fieldTypes; // A copy: the checks of the values can move the table
+    if fieldTypes.getSize() != cast<unsigned long>(range.count) {
         this.ctx.softError(SemanticErrorType::NUMBER_OF_FIELDS_NOT_MATCHING, fieldLst, String("You've passed too less/many field values. Pass either none or all of them"));
         return false;
     }
@@ -266,7 +269,7 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, const StructInstance& instance,
             return false;
         }
         StructAssignment outcome;
-        const QualType fieldType = instance.fieldTypes.get(cast<unsigned long>(i));
+        const QualType fieldType = fieldTypes.get(cast<unsigned long>(i));
         // The flag is sticky: tell whether this rule left the decision to a later work package, not an earlier construct
         const bool unsupportedBefore = this.ctx.unsupported;
         this.ctx.unsupported = false;

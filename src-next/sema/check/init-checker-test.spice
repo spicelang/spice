@@ -210,6 +210,16 @@ f<bool> testStructLiteralHasTheTypeOfItsInstance() {
     return true;
 }
 
+// A value that makes an instance while the fields are checked does not invalidate the instance of the literal
+#[test]
+f<bool> testNestedGenericLiteralMakesItsInstanceInTheFieldCheck() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T v\n}\n\ntype O<T> struct {\n    bool b\n    T w\n}\n\np test() {\n    O<int> o = O<int>{G<bool>{true}.v, 1};\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    assert run.sema.instances.structs.size() == 4ul;
+    return true;
+}
+
 // legacy cases generics/error-struct-instantiation-template-not-matching, error-expected-non-generic-type-struct-instantiation
 #[test]
 f<bool> testGenericStructInstantiationErrors() {

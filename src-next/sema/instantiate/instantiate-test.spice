@@ -256,6 +256,15 @@ f<bool> testUnionManifestationSubstitutesTheFields() {
     return true;
 }
 
+// A field of the own declaration with other template types does not make manifestations of ever growing types (legacy does not end for it)
+#[test]
+f<bool> testPolymorphicSelfReferenceTerminates() {
+    InstRun run = InstRun("type T dyn;\ntype Node<T> struct {\n    T value\n    Node<T*>* next\n}\ntype Use struct {\n    Node<int> head\n}\n");
+    assert run.ok;
+    assert run.count("Node") == 2ul;
+    return true;
+}
+
 // A nested type of a manifestation whose instance cannot be made is a hard error that does not stop the preparation. The type stays as it is
 // legacy: typechecker/type-matcher.spice:285 (substantiateTypeWithTypeMapping)
 #[test]

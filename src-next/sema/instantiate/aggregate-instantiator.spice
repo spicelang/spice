@@ -24,6 +24,8 @@ import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/span";
 
+const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifestations that the structs of fields make
+
 // The instantiation of structs, interfaces and unions (plan section 5.8, WP 5d.2): the instance behind a type like `Box<int>`. It is `matchStruct`,
 // `matchInterface` and `matchUnion` of legacy, which find the preset of the declaration, match the template types, substitute the fields (or the signatures) and
 // insert the manifestation. The instance of a type is made once, and the instances of one declaration are in creation order, which is the order of the IR.
@@ -44,6 +46,7 @@ public type AggregateInstantiator struct : IAggregateInstantiator {
     ModelEnv env
     TypePrinter printer
     Vector<TypeId> inProgress // The manifestations that are made right now, outermost first
+    unsigned int fieldDepth // The nesting of the manifestations that the structs of fields make
     public bool hardErrorReported
 }
 
@@ -60,6 +63,7 @@ public p AggregateInstantiator.ctor(SemaContext* sema, Interner* interner, IDiag
     this.file = file;
     this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
+    this.fieldDepth = 0u;
     this.hardErrorReported = false;
 }
 
@@ -348,14 +352,19 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     instance.interfaceTypes = preset.interfaceTypes;
     this.sema.analysis.structState(id).used = true;
 
-    // The structs of the fields, which are made by now except the ones that legacy skipped for being self-referencing
-    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+    // The structs of the fields, which are made by now except the ones that legacy skipped for being self-referencing. A field of the own declaration with other
+    // template types (`Node<T*>* next` in `Node<T>`) would make a new manifestation of ever growing types, so it is skipped like them, and so is any nesting that
+    // gets too deep (deviation of 5d.2: legacy does not end for such a struct)
+    const unsigned long ownTypeId = this.sema.types.get(manifestationType).typeId;
+    this.fieldDepth++;
+    for unsigned long i = 0ul; i < fieldTypes.getSize() && this.fieldDepth <= MAX_FIELD_DEPTH; i++ {
         const QualType base = getBase(this.sema.types, fieldTypes.get(i));
-        if is(this.sema.types, base, TypeKind::STRUCT) && !hasAnyGenericParts(this.sema.types, base) {
+        if is(this.sema.types, base, TypeKind::STRUCT) && !hasAnyGenericParts(this.sema.types, base) && this.sema.types.get(base.id).typeId != ownTypeId {
             StructInstanceId fieldInstance;
             const bool found = this.getStruct(base, span, fieldInstance);
         }
     }
+    this.fieldDepth--;
 
     // The interfaces with template types: the instance of each, with the substituted template types
     Vector<QualType> interfaceTypes = preset.interfaceTypes;
