@@ -760,3 +760,234 @@ f<bool> testRequestsAreComparedCompletelyAndNotByHash() {
     assert !isSameRequest(a, temporary) && hashRequest(a) != hashRequest(temporary);
     return true;
 }
+
+// ─── generic candidates (5d.3) ────────────────────────────────────────────────
+
+f<QualType> OverloadRun.generic(const string name) {
+    return QualType(this.store.getNamed(TypeKind::GENERIC, this.interner.intern(name)), getDefaultQualifiers(TypeKind::GENERIC));
+}
+
+f<Vector<QualType>> templates1(const QualType& a) {
+    Vector<QualType> types;
+    types.pushBack(a);
+    return types;
+}
+
+f<Vector<QualType>> templates2(const QualType& a, const QualType& b) {
+    Vector<QualType> types;
+    types.pushBack(a);
+    types.pushBack(b);
+    return types;
+}
+
+// The preset of a generic function: the generic types are its template types. `owner` and `thisType` make it a method
+f<DeclId> OverloadRun.addGenericFunction(const string name, unsigned int module, DeclId owner, const QualType& thisType, const Vector<QualType>& templateTypes,
+    const Vector<QualType>& params, const QualType& returnType, bool isVararg) {
+    FunctionDecl decl;
+    decl.owner = owner;
+    decl.flags.isVararg = isVararg;
+    foreach QualType templateType : templateTypes {
+        decl.templateParams.pushBack(GenericParamDecl(this.store.get(templateType.id).name));
+    }
+    const DeclId id = this.decls.addFunction(this.interner.intern(name), makeModuleId(module), makeNodeId(1u), true, decl);
+    const FunctionInstanceId instanceId = this.instances.addFunction(id, templateTypes, params.getSize());
+    FunctionInstance& instance = this.instances.functions.get(instanceId);
+    instance.thisType = thisType;
+    instance.paramTypes = params;
+    instance.returnType = returnType;
+    return id;
+}
+
+f<DeclId> OverloadRun.addGenericFree(const string name, const Vector<QualType>& templateTypes, const Vector<QualType>& params, const QualType& returnType) {
+    return this.addGenericFunction(name, 0u, noDeclId(), QualType(), templateTypes, params, returnType, false);
+}
+
+f<OverloadResult> OverloadRun.callGeneric(const string name, const Vector<RequestedArg>& args, const Vector<QualType>& hints) {
+    this.ensureIndex();
+    OverloadRequest request;
+    request.module = makeModuleId(0u);
+    request.name = this.interner.intern(name);
+    request.thisType = this.simple(TypeKind::DYN);
+    request.args = args;
+    request.templateHints = hints;
+    request.matchGenerics = true;
+    return this.matcher.match(request);
+}
+
+#[test]
+f<bool> testGenericFunctionTakesItsTypesFromTheArguments() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    const DeclId id = run.addGenericFree("id", templates1(t), params1(t), t);
+    const OverloadResult answer = run.callGeneric("id", args1(intType), Vector<QualType>());
+    assert answer.isFound() && answer.matches.getSize() == 1ul && !answer.skippedGeneric;
+    const OverloadMatch match = answer.matches.get(0ul);
+    assert match.decl == id && match.isGeneric && isFunctionInstanceId(match.instance);
+    assert match.concrete.getSize() == 1ul && match.concrete.get(0ul).id == intType.id;
+    assert match.paramTypes.get(0ul).id == intType.id && match.returnType.id == intType.id;
+    // The preset itself is not changed
+    assert run.instances.functions.get(match.instance).paramTypes.get(0ul).id == t.id;
+    return true;
+}
+
+#[test]
+f<bool> testGenericsAreSkippedUnlessTheRequestAsksForThem() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    run.addGenericFree("id", templates1(t), params1(t), t);
+    const OverloadResult skipped = run.callFree("id", 0u, args1(intType));
+    assert !skipped.isFound() && skipped.skippedGeneric;
+    // The asking request is another request for the cache, both answers stay
+    assert run.callGeneric("id", args1(intType), Vector<QualType>()).isFound();
+    assert run.callFree("id", 0u, args1(intType)).skippedGeneric;
+    return true;
+}
+
+#[test]
+f<bool> testExplicitTemplateTypesSeedTheMapping() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType doubleType = run.simple(TypeKind::DOUBLE);
+    const QualType t = run.generic("T");
+    // `f<T> make()`: nothing but the hint names T
+    run.addGenericFree("make", templates1(t), Vector<QualType>(), t);
+    assert !run.callGeneric("make", Vector<RequestedArg>(), Vector<QualType>()).isFound();
+    const OverloadResult hinted = run.callGeneric("make", Vector<RequestedArg>(), templates1(doubleType));
+    assert hinted.isFound() && hinted.matches.get(0ul).returnType.id == doubleType.id && hinted.matches.get(0ul).concrete.get(0ul).id == doubleType.id;
+    // Surplus hints are dropped without a message
+    assert run.callGeneric("make", Vector<RequestedArg>(), templates2(doubleType, intType)).isFound();
+    // The hints are part of the key of the cache
+    assert run.callGeneric("make", Vector<RequestedArg>(), templates1(intType)).matches.get(0ul).returnType.id == intType.id;
+    return true;
+}
+
+#[test]
+f<bool> testEveryGenericTypeNeedsAConcreteType() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType boolType = run.simple(TypeKind::BOOL);
+    const QualType t = run.generic("T");
+    const QualType u = run.generic("U");
+    run.addGenericFree("pair", templates2(t, u), params1(t), u);
+    // U is only in the return type
+    assert !run.callGeneric("pair", args1(intType), Vector<QualType>()).isFound();
+    // One hint names T, the argument matches it, and U has no hint: the hint goes to the first slot
+    assert !run.callGeneric("pair", args1(intType), templates1(intType)).isFound();
+    const OverloadResult both = run.callGeneric("pair", args1(intType), templates2(intType, boolType));
+    assert both.isFound() && both.matches.get(0ul).concrete.getSize() == 2ul && both.matches.get(0ul).returnType.id == boolType.id;
+    return true;
+}
+
+#[test]
+f<bool> testASecondUseOfAGenericTypeNeedsTheSameType() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType boolType = run.simple(TypeKind::BOOL);
+    const QualType t = run.generic("T");
+    run.addGenericFree("same", templates1(t), params2(t, t), QualType());
+    assert run.callGeneric("same", args2(intType, intType), Vector<QualType>()).isFound();
+    assert !run.callGeneric("same", args2(intType, boolType), Vector<QualType>()).isFound();
+    // A hint is checked against the argument like a known type
+    assert !run.callGeneric("same", args2(intType, intType), templates1(boolType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testConditionsAreCheckedWhenAnArgumentBindsTheType() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType boolType = run.simple(TypeKind::BOOL);
+    const QualType t = run.generic("T");
+    run.resolved.addGenericType(makeModuleId(0u), run.interner.intern("T"), templates1(intType));
+    run.addGenericFree("only", templates1(t), params1(t), QualType());
+    assert run.callGeneric("only", args1(intType), Vector<QualType>()).isFound();
+    assert !run.callGeneric("only", args1(boolType), Vector<QualType>()).isFound();
+    // The hint is not checked: it fails against the argument only because the types differ, not because of the condition
+    assert run.callGeneric("only", args1(boolType), templates1(boolType)).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testNestedGenericParametersAreSubstituted() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    DerivationError error;
+    const QualType tPtr = toPtr(run.store, t, error);
+    const QualType intPtr = toPtr(run.store, intType, error);
+    run.addGenericFree("deref", templates1(t), params1(tPtr), t);
+    const OverloadResult answer = run.callGeneric("deref", args1(intPtr), Vector<QualType>());
+    assert answer.isFound() && answer.matches.get(0ul).paramTypes.get(0ul).id == intPtr.id && answer.matches.get(0ul).returnType.id == intType.id;
+    assert !run.callGeneric("deref", args1(intType), Vector<QualType>()).isFound();
+    return true;
+}
+
+#[test]
+f<bool> testGenericVarargExtrasBecomeParameters() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType boolType = run.simple(TypeKind::BOOL);
+    const QualType doubleType = run.simple(TypeKind::DOUBLE);
+    const QualType t = run.generic("T");
+    run.addGenericFunction("log", 0u, noDeclId(), QualType(), templates1(t), params1(t), QualType(), true);
+    Vector<RequestedArg> args;
+    args.pushBack(RequestedArg(intType, false));
+    args.pushBack(RequestedArg(boolType, false));
+    args.pushBack(RequestedArg(doubleType, false));
+    const OverloadResult answer = run.callGeneric("log", args, Vector<QualType>());
+    assert answer.isFound();
+    const OverloadMatch match = answer.matches.get(0ul);
+    assert match.forceSubstantiation && match.paramTypes.getSize() == 3ul;
+    assert match.paramTypes.get(0ul).id == intType.id && match.paramTypes.get(1ul).id == boolType.id && match.paramTypes.get(2ul).id == doubleType.id;
+    return true;
+}
+
+#[test]
+f<bool> testSubstantiationsAreNoCandidatesAndPresetsAreFoundOnce() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    const DeclId id = run.addGenericFree("id", templates1(t), params1(t), t);
+    // An instance with concrete template types is a substantiation, which the preset finds again by its signature (5d.3b)
+    const FunctionInstanceId made = run.instances.addFunction(id, templates1(intType), 1ul);
+    run.instances.functions.get(made).paramTypes = params1(intType);
+    run.instances.functions.get(made).returnType = intType;
+    const OverloadResult answer = run.callGeneric("id", args1(intType), Vector<QualType>());
+    assert answer.matches.getSize() == 1ul && answer.matches.get(0ul).instance == Id<FunctionInstance>(run.instances.getInstanceIndex(id, 0ul));
+    return true;
+}
+
+#[test]
+f<bool> testGenericMethodOfAGenericStructTakesTheTypeFromThis() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType boolType = run.simple(TypeKind::BOOL);
+    const QualType t = run.generic("T");
+    DeclId boxDecl;
+    run.addStruct("Box", 0u, Vector<QualType>(), boxDecl);
+    const unsigned long customId = run.decls.getStruct(boxDecl).customTypeId;
+    const Symbol boxName = run.interner.intern("Box");
+    const QualType genericBox = QualType(run.store.getNominal(TypeKind::STRUCT, boxName, customId, templates1(t)), getDefaultQualifiers(TypeKind::STRUCT));
+    const QualType intBox = QualType(run.store.getNominal(TypeKind::STRUCT, boxName, customId, templates1(intType)), getDefaultQualifiers(TypeKind::STRUCT));
+    const QualType boolBox = QualType(run.store.getNominal(TypeKind::STRUCT, boxName, customId, templates1(boolType)), getDefaultQualifiers(TypeKind::STRUCT));
+    // The manifestations have instances by the instantiation of 5d.2, and the same-scope question of the unification asks for them
+    run.instances.addStruct(boxDecl, genericBox.id, templates1(t), false);
+    run.instances.addStruct(boxDecl, intBox.id, templates1(intType), false);
+    run.instances.addStruct(boxDecl, boolBox.id, templates1(boolType), false);
+    run.addGenericFunction("get", 0u, boxDecl, genericBox, templates1(t), Vector<QualType>(), t, false);
+    run.ensureIndex();
+    OverloadRequest request;
+    request.owner = boxDecl;
+    request.name = run.interner.intern("get");
+    request.thisType = intBox;
+    request.matchGenerics = true;
+    const OverloadResult answer = run.matcher.match(request);
+    assert answer.isFound();
+    const OverloadMatch match = answer.matches.get(0ul);
+    assert match.concrete.get(0ul).id == intType.id && match.thisType.id == intBox.id && match.returnType.id == intType.id;
+    request.thisType = boolBox;
+    assert run.matcher.match(request).matches.get(0ul).returnType.id == boolType.id;
+    return true;
+}

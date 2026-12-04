@@ -60,6 +60,14 @@ public type IRelationsEnv interface {
     f<bool> findGenericParam(Symbol name, bool genericOnly, GenericParam& out);
 
     /**
+     * Set the generic parameters of the candidate that is matched next, for `findGenericParam`. The caller keeps them alive while it matches and resets them
+     * with `nil` afterwards
+     *
+     * @param params The generic parameters, or nil
+     */
+    public p setCandidateParams(const Vector<GenericParam>* params);
+
+    /**
      * @param lhs A struct, interface or union type
      * @param rhs A struct, interface or union type
      * @return Whether both are declared in the same scope (legacy: `getBodyScope().parent`)

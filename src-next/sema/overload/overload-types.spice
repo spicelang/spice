@@ -85,6 +85,8 @@ public type OverloadRequest struct {
     public QualType thisType // A dyn type for a free function
     public Vector<RequestedArg> args
     public bool strict // Match the qualifiers strictly (`strictQualifierMatching`)
+    public Vector<QualType> templateHints // The explicit template types of the call (`foo<int>(...)`), concrete
+    public bool matchGenerics // Match the generic candidates as well (5d.3). Without it they are skipped, and the answer says so with `skippedGeneric`
 }
 
 public p OverloadRequest.ctor() {
@@ -92,6 +94,7 @@ public p OverloadRequest.ctor() {
     this.owner = noDeclId();
     this.name = noSymbol();
     this.strict = false;
+    this.matchGenerics = false;
 }
 
 /**
@@ -113,8 +116,16 @@ f<unsigned int> getKeyBitsOf(const QualType& valueType) {
  */
 // legacy: typechecker/function-manager.spice:916-927 (getFunctionCacheKey). The key of legacy is a hash without comparison and misses the strictness
 public f<bool> isSameRequest(const OverloadRequest& lhs, const OverloadRequest& rhs) {
-    if lhs.module != rhs.module || lhs.owner != rhs.owner || lhs.name != rhs.name || lhs.strict != rhs.strict {
+    if lhs.module != rhs.module || lhs.owner != rhs.owner || lhs.name != rhs.name || lhs.strict != rhs.strict || lhs.matchGenerics != rhs.matchGenerics {
         return false;
+    }
+    if lhs.templateHints.getSize() != rhs.templateHints.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.templateHints.getSize(); i++ {
+        if lhs.templateHints.get(i).id != rhs.templateHints.get(i).id || getKeyBitsOf(lhs.templateHints.get(i)) != getKeyBitsOf(rhs.templateHints.get(i)) {
+            return false;
+        }
     }
     if lhs.thisType.id != rhs.thisType.id || getKeyBitsOf(lhs.thisType) != getKeyBitsOf(rhs.thisType) || lhs.args.getSize() != rhs.args.getSize() {
         return false;
@@ -143,6 +154,11 @@ public f<Hash> hashRequest(const OverloadRequest& request) {
         value = combineHashes(value, hashMix(cast<Hash>(arg.valueType.id.index) ^ (cast<Hash>(getKeyBitsOf(arg.valueType)) << 32ul)));
         value = combineHashes(value, hashMix(arg.isTemporary ? 1ul : 0ul));
     }
+    for unsigned long i = 0ul; i < request.templateHints.getSize(); i++ {
+        const QualType& hint = request.templateHints.get(i);
+        value = combineHashes(value, hashMix(cast<Hash>(hint.id.index) ^ (cast<Hash>(getKeyBitsOf(hint)) << 32ul)));
+    }
+    value = combineHashes(value, hashMix(request.matchGenerics ? 1ul : 0ul));
     return combineHashes(value, hashMix(request.strict ? 1ul : 0ul));
 }
 
@@ -153,12 +169,18 @@ public type OverloadMatch struct {
     public DeclId decl
     public FunctionInstanceId instance // `noFunctionInstanceId()` for an external function
     public bool forceSubstantiation // The call needs an instance of its own: extra arguments of a vararg function, or a lambda with captures as argument
+    public bool isGeneric // The candidate is a generic preset (5d.3): `instance` is the preset, the fields below describe the instance that the call needs
+    public Vector<QualType> concrete // The concrete type of each template parameter of the preset, in its order
+    public QualType thisType // The type of `this` of that instance
+    public Vector<QualType> paramTypes // The parameter types of that instance, with the extra arguments of a vararg call and the captures of lambdas
+    public QualType returnType // The return type of that instance, `noTypeId()` for a procedure
 }
 
 public p OverloadMatch.ctor() {
     this.decl = noDeclId();
     this.instance = noFunctionInstanceId();
     this.forceSubstantiation = false;
+    this.isGeneric = false;
 }
 
 /**

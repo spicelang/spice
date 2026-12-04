@@ -10,12 +10,15 @@ import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/instantiate/template-match";
 import "@/sema/model/resolved";
 import "@/sema/overload/arg-matcher";
 import "@/sema/overload/candidate-index";
 import "@/sema/overload/overload-types";
 import "@/sema/overload/specificity";
 import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
@@ -161,7 +164,7 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
 // legacy: typechecker/function-manager.spice:392-448
 p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
     const FunctionDecl& function = this.decls.getFunction(decl);
-    if !function.templateParams.isEmpty() {
+    if !function.templateParams.isEmpty() && !request.matchGenerics {
         answer.skippedGeneric = true; // 5d
         return;
     }
@@ -177,7 +180,11 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
             continue;
         }
         if !instance.templateTypes.isEmpty() {
-            answer.skippedGeneric = true; // 5d: the generic methods of generic structs
+            if !request.matchGenerics {
+                answer.skippedGeneric = true; // 5d: the generic methods of generic structs
+            } else if this.hasGenericSlot(instance) {
+                this.matchGenericInstance(request, decl, id, function.flags.isVararg, answer, rejection);
+            } // A substantiation, which has concrete template types, is no candidate: the preset finds it again by its signature (legacy: isGenericSubstantiation)
             continue;
         }
         if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, request.strict) {
@@ -196,6 +203,90 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
         match.forceSubstantiation = outcome.forceSubstantiation;
         answer.matches.pushBack(match);
     }
+}
+
+// Whether a template slot of the instance is a generic type (still): the instance is a preset, not a substantiation
+f<bool> FunctionMatcher.hasGenericSlot(const FunctionInstance& instance) {
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+        if is(*this.store, instance.templateTypes.get(i), TypeKind::GENERIC) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Match a generic preset against the request, in the order of legacy: the explicit template types seed the mapping, then `this` and the arguments extend it, then
+ * every generic type has to have a concrete type. The answer is the instance that the call needs, as types: the creation of it is up to the instantiation
+ *
+ * The hints are not counted and not checked against the conditions of their parameters: surplus hints are dropped, and a missing one is an unresolved generic
+ * type. The conditions are checked when a type is bound the first time by an argument
+ */
+// legacy: typechecker/function-manager.spice:412-424 (the hints), 558-600 (matchManifestation)
+p FunctionMatcher.matchGenericInstance(const OverloadRequest& request, DeclId decl, FunctionInstanceId id, bool isVararg, OverloadResult& answer,
+    BindingRejection& rejection) {
+    const FunctionInstance& instance = this.instances.functions.get(id);
+    TypeMapping mapping;
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize() && i < request.templateHints.getSize(); i++ {
+        const QualType slot = instance.templateTypes.get(i);
+        if is(*this.store, slot, TypeKind::GENERIC) { // A slot that is no generic type anymore is skipped
+            mapping.upsert(this.store.get(slot.id).name, request.templateHints.get(i));
+        }
+    }
+    Vector<GenericParam> params = getTemplateParams(*this.decls, *this.store, *this.resolved, decl, instance.templateTypes);
+    this.env.setCandidateParams(&params);
+    OverloadMatch match;
+    const bool matched = this.matchGenericTypes(request, instance, isVararg, mapping, match, rejection);
+    this.env.setCandidateParams(nil<const Vector<GenericParam>*>);
+    if !matched {
+        return;
+    }
+    match.decl = decl;
+    match.instance = id;
+    match.isGeneric = true;
+    answer.matches.pushBack(match);
+}
+
+// `this`, the arguments, the unresolved generic types and the return type of a generic preset
+f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const FunctionInstance& instance, bool isVararg, TypeMapping& mapping, OverloadMatch& match,
+    BindingRejection& rejection) {
+    if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, mapping, request.strict, match.thisType) {
+        return false;
+    }
+    const ArgMatch outcome = matchArgTypes(*this.store, this.env, instance.paramTypes, isVararg, request.args, mapping, request.strict);
+    if !outcome.matched {
+        if outcome.rejection != BindingRejection::NONE {
+            rejection = outcome.rejection;
+        }
+        return false;
+    }
+    // Every generic type needs a concrete type: one that only the return type mentions, or that no hint and no argument names, leaves the candidate out
+    unsigned long genericCount = 0ul;
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+        if is(*this.store, instance.templateTypes.get(i), TypeKind::GENERIC) {
+            genericCount++;
+        }
+    }
+    if mapping.names.getSize() < genericCount {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+        const QualType slot = instance.templateTypes.get(i);
+        if !is(*this.store, slot, TypeKind::GENERIC) {
+            match.concrete.pushBack(slot);
+        } else if mapping.contains(this.store.get(slot.id).name) {
+            match.concrete.pushBack(mapping.get(this.store.get(slot.id).name));
+        } else {
+            return false;
+        }
+    }
+    match.returnType = instance.returnType;
+    if isTypeId(instance.returnType.id) && hasAnyGenericParts(*this.store, instance.returnType) {
+        match.returnType = substituteType(*this.store, instance.returnType, mapping);
+    }
+    match.paramTypes = outcome.paramTypes;
+    match.forceSubstantiation = outcome.forceSubstantiation;
+    return true;
 }
 
 // An external function has no instance, and no `this`: the parameters are the ones of the type of the declaration, behind the return type
@@ -232,6 +323,9 @@ f<Vector<QualType>> FunctionMatcher.getExtParamTypes(DeclId decl) {
  * @return The parameter types of the matched function
  */
 public f<Vector<QualType>> FunctionMatcher.getParamTypes(const OverloadMatch& match) {
+    if match.isGeneric {
+        return match.paramTypes;
+    }
     if isFunctionInstanceId(match.instance) {
         return this.instances.functions.get(match.instance).paramTypes;
     }

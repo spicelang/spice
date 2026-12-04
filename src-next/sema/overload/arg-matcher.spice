@@ -22,6 +22,7 @@ public type ArgMatch struct {
     public bool matched
     public BindingRejection rejection // Set only if the candidate failed on the binding of an argument and on nothing else
     public bool forceSubstantiation // Extra arguments of a vararg function, or a lambda with captures as argument
+    public Vector<QualType> paramTypes // The parameters of the candidate as matched: substituted, with the extra arguments of a vararg call and the lambda captures
 }
 
 public p ArgMatch.ctor() {
@@ -48,13 +49,33 @@ public f<bool> hasNoThisType(const TypeStore& store, const QualType& thisType) {
  */
 // legacy: typechecker/function-manager.spice:612-629 (matchThisType)
 public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, bool strict) {
+    TypeMapping mapping;
+    QualType substituted;
+    return matchThisType(store, env, candidateThis, requestedThis, mapping, strict, substituted);
+}
+
+/**
+ * The same for a generic candidate: the unification extends the mapping of the candidate, and the type of `this` is substituted with it
+ *
+ * @param mapping The concrete types of the generic types of the candidate, which the match extends
+ * @param substituted Receives the type of `this` of the candidate, with the generic types replaced
+ */
+// legacy: typechecker/function-manager.spice:612-629 (matchThisType)
+public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, TypeMapping& mapping, bool strict,
+    QualType& substituted) {
+    substituted = candidateThis;
     const bool candidateHasNone = hasNoThisType(store, candidateThis);
     const bool requestedHasNone = hasNoThisType(store, requestedThis);
     if candidateHasNone || requestedHasNone {
         return candidateHasNone && requestedHasNone;
     }
-    TypeMapping mapping;
-    return unify(store, env, candidateThis, requestedThis, mapping, false, strict);
+    if !unify(store, env, candidateThis, requestedThis, mapping, false, strict) {
+        return false;
+    }
+    if hasAnyGenericParts(store, candidateThis) {
+        substituted = substituteType(store, candidateThis, mapping);
+    }
+    return true;
 }
 
 /**
@@ -95,6 +116,20 @@ f<bool> hasLambdaCaptures(const TypeStore& store, const QualType& qualType) {
 // legacy: typechecker/function-manager.spice:636-701 (matchArgTypes)
 public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
     bool strict) {
+    TypeMapping mapping;
+    return matchArgTypes(store, env, params, isVararg, args, mapping, strict);
+}
+
+/**
+ * The same for a generic candidate. The unification of each argument extends the mapping, and the parameter is substituted with it before the binding is checked.
+ * The outcome has the parameters as matched, which the instance of the call needs: the substituted types, the extra arguments of a vararg call as parameters of
+ * their own, and the function types that take lambdas with captures
+ *
+ * @param mapping The concrete types of the generic types of the candidate, which the match extends
+ */
+// legacy: typechecker/function-manager.spice:636-701 (matchArgTypes)
+public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
+    TypeMapping& mapping, bool strict) {
     ArgMatch outcome;
     const unsigned long paramCount = params.getSize();
     if !isVararg && args.getSize() != paramCount {
@@ -103,23 +138,32 @@ public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vec
     if isVararg && args.getSize() < paramCount {
         return outcome;
     }
+    Vector<QualType> matched = params;
     BindingRejection unbindable = BindingRejection::NONE;
     for unsigned long i = 0ul; i < args.getSize(); i++ {
+        const RequestedArg& arg = args.get(i);
         if isVararg && i >= paramCount {
+            matched.pushBack(arg.valueType);
             outcome.forceSubstantiation = true;
             continue;
         }
-        const QualType candidateType = params.get(i);
-        const RequestedArg& arg = args.get(i);
-        TypeMapping mapping;
+        QualType candidateType = params.get(i);
         if !unify(store, env, candidateType, arg.valueType, mapping, false, strict) {
             return outcome;
         }
+        if hasAnyGenericParts(store, candidateType) {
+            candidateType = substituteType(store, candidateType, mapping);
+        }
+        matched[i] = candidateType;
         if !canBind(store, candidateType, arg.valueType, arg.isTemporary) {
             unbindable = getRejectionOfArg(store, candidateType, arg.valueType);
             continue;
         }
         if hasLambdaCaptures(store, arg.valueType) {
+            const TypeKind candidateKind = store.get(getBaseType(store, candidateType.id)).kind;
+            if candidateKind == TypeKind::FUNCTION || candidateKind == TypeKind::PROCEDURE {
+                matched[i] = QualType(getWithLambdaCaptures(store, candidateType.id, true), candidateType.quals);
+            }
             outcome.forceSubstantiation = true;
         }
     }
@@ -129,5 +173,6 @@ public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vec
         return outcome;
     }
     outcome.matched = true;
+    outcome.paramTypes = matched;
     return outcome;
 }
