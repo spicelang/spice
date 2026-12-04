@@ -116,6 +116,7 @@ import "@/sema/model/analysis-test";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/generic-params";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";

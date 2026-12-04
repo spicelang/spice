@@ -991,3 +991,77 @@ f<bool> testGenericMethodOfAGenericStructTakesTheTypeFromThis() {
     assert run.matcher.match(request).matches.get(0ul).returnType.id == boolType.id;
     return true;
 }
+
+#[test]
+f<bool> testGenericMatchIsRejectedForATemporaryAndNonGenericCandidatesStillMatch() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    run.addGenericFree("take", templates1(t), params1(run.ref(t)), QualType());
+    // A temporary cannot be bound to the non-const reference: the rejection is reported and nothing matches
+    const OverloadResult rejected = run.callGeneric("take", args1(intType, true), Vector<QualType>());
+    assert !rejected.isFound() && rejected.rejection == BindingRejection::TEMPORARY_TO_NON_CONST_REF;
+    assert run.callGeneric("take", args1(intType, false), Vector<QualType>()).isFound();
+    // A request that asks for generics still matches the functions that are none
+    run.addFree("plain", 0u, params1(intType));
+    const OverloadResult plain = run.callGeneric("plain", args1(intType), Vector<QualType>());
+    assert plain.isFound() && !plain.matches.get(0ul).isGeneric && !plain.skippedGeneric;
+    return true;
+}
+
+#[test]
+f<bool> testNonGenericOverloadBeatsAGenericOneOfTheSameScore() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    run.addGenericFree("f", templates1(t), params1(t), QualType());
+    const DeclId plain = run.addFree("f", 0u, params1(intType));
+    const OverloadResult answer = run.callGeneric("f", args1(intType), Vector<QualType>());
+    assert answer.considered.getSize() == 2ul;
+    assert answer.matches.getSize() == 1ul && answer.matches.get(0ul).decl == plain && !answer.matches.get(0ul).isGeneric;
+    // Without a plain overload, the generic one is the match
+    OverloadRun other;
+    const QualType otherT = other.generic("T");
+    other.addGenericFree("g", templates1(otherT), params1(otherT), QualType());
+    assert other.callGeneric("g", args1(other.simple(TypeKind::INT)), Vector<QualType>()).matches.getSize() == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testHintsAndTheFlagAreCompared() {
+    OverloadRequest a;
+    OverloadRequest b = a;
+    assert isSameRequest(a, b) && hashRequest(a) == hashRequest(b);
+    b.matchGenerics = true;
+    assert !isSameRequest(a, b) && hashRequest(a) != hashRequest(b);
+    OverloadRequest hinted = a;
+    hinted.templateHints.pushBack(QualType(makeTypeId(3u), Qualifiers(0u)));
+    assert !isSameRequest(a, hinted) && hashRequest(a) != hashRequest(hinted);
+    OverloadRequest other = a;
+    other.templateHints.pushBack(QualType(makeTypeId(4u), Qualifiers(0u)));
+    assert !isSameRequest(hinted, other);
+    return true;
+}
+
+#[test]
+f<bool> testGenericMethodOfAnotherStructIsNoCandidate() {
+    OverloadRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType t = run.generic("T");
+    DeclId boxDecl;
+    run.addStruct("Box", 0u, Vector<QualType>(), boxDecl);
+    DeclId otherDecl;
+    const TypeId otherType = run.addStruct("Other", 0u, Vector<QualType>(), otherDecl);
+    const unsigned long boxId = run.decls.getStruct(boxDecl).customTypeId;
+    const QualType genericBox = QualType(run.store.getNominal(TypeKind::STRUCT, run.interner.intern("Box"), boxId, templates1(t)), getDefaultQualifiers(TypeKind::STRUCT));
+    run.instances.addStruct(boxDecl, genericBox.id, templates1(t), false);
+    run.addGenericFunction("get", 0u, boxDecl, genericBox, templates1(t), Vector<QualType>(), t, false);
+    run.ensureIndex();
+    OverloadRequest request;
+    request.owner = boxDecl;
+    request.name = run.interner.intern("get");
+    request.thisType = QualType(otherType, getDefaultQualifiers(TypeKind::STRUCT));
+    request.matchGenerics = true;
+    assert !run.matcher.match(request).isFound();
+    return true;
+}

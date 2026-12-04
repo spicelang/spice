@@ -9,8 +9,8 @@ import "std/math/hash";
 import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/generic-params";
 import "@/sema/model/instances";
-import "@/sema/instantiate/template-match";
 import "@/sema/model/resolved";
 import "@/sema/overload/arg-matcher";
 import "@/sema/overload/candidate-index";
@@ -31,7 +31,7 @@ type CacheEntry struct {
 }
 
 /**
- * The overload resolution of non-generic functions, procedures and methods (plan section 5.8). It finds the declarations of the requested name in the requested
+ * The overload resolution of functions, procedures and methods (plan section 5.8). Generic candidates are matched only if the request asks for it (`matchGenerics`, 5d.3). It finds the declarations of the requested name in the requested
  * scope through the `CandidateIndex`, matches every instance against the request and breaks the tie between several matches. It reports nothing: the caller
  * turns the answer into the diagnostics (a rejected binding, an ambiguity, a function that was not found), in the order of the legacy checks.
  *
@@ -157,8 +157,10 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
     return answer;
 }
 
-// The instances of a function declaration. A generic function, and an instance with template types, are matched by the instantiation (5d). An interface method
-// with a body is a default method, which is reached through the signature of the interface
+// The instances of a function declaration. A generic function and an instance with generic template types (a preset) are matched only if the request asks for it,
+// else they are skipped and the answer says so. An instance with concrete template types is a substantiation of a preset and no candidate: the preset finds it again
+// by its signature (5d.3b), which includes the signatures of a manifestation of a generic interface (legacy matches those in the scope of the manifestation, 5d.3b
+// maps the match back). An interface method with a body is a default method, which is reached through the signature of the interface
 // Legacy stops at the first match that needs a substantiation (function-manager.spice:458, 501). A declaration has one instance per arity, and only one arity takes a
 // given number of arguments, so this loop cannot find two of them
 // legacy: typechecker/function-manager.spice:392-448
@@ -270,6 +272,7 @@ f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const 
     if mapping.names.getSize() < genericCount {
         return false;
     }
+    // The count above is the check of legacy. The lookup below finds every generic type in the mapping then, so the `else` is only a safeguard
     for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
         const QualType slot = instance.templateTypes.get(i);
         if !is(*this.store, slot, TypeKind::GENERIC) {

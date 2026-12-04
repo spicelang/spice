@@ -61,7 +61,7 @@ public type IRelationsEnv interface {
 
     /**
      * Set the generic parameters of the candidate that is matched next, for `findGenericParam`. The caller keeps them alive while it matches and resets them
-     * with `nil` afterwards
+     * with `nil` afterwards. The setting is not reentrant: matching must not nest
      *
      * @param params The generic parameters, or nil
      */

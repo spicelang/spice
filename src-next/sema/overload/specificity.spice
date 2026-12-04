@@ -61,9 +61,18 @@ public f<unsigned int> scoreSpecificity(TypeStore& store, const Vector<QualType>
 }
 
 /**
+ * @return Whether the call needs an instance of its own: a generic preset (its instance is made for the call), extra arguments of a vararg function, or a lambda
+ *         with captures. Legacy: `isGenericSubstantiation`, which every instance that `matchFunction` inserts is
+ */
+// legacy: typechecker/function-manager.spice:746-779 (breakOverloadTie)
+f<bool> isSubstantiation(const OverloadMatch& match) {
+    return match.isGeneric || match.forceSubstantiation;
+}
+
+/**
  * Narrow a set of matches to the ones with the lowest penalty. The order of the matches stays. Then an ordinary function wins over a match that needs an instance
- * of its own (a vararg call, a lambda with captures), as a function that is no generic wins over a generic one in legacy: if any of the remaining matches
- * needs none, only those stay. Does nothing for less than two matches
+ * of its own (a generic function, a vararg call, a lambda with captures), as a function that is no generic wins over a generic one in legacy: if any of the
+ * remaining matches needs none, only those stay. Does nothing for less than two matches
  *
  * @param matches The matches, in the order of the candidates. They are replaced by the best ones
  * @param scores The penalty of each match
@@ -90,14 +99,14 @@ public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned 
     // Secondary tie-break
     bool anyOrdinary = false;
     for unsigned long i = 0ul; i < matches.getSize(); i++ {
-        if !matches.get(i).forceSubstantiation {
+        if !isSubstantiation(matches.get(i)) {
             anyOrdinary = true;
         }
     }
     if matches.getSize() > 1ul && anyOrdinary {
         Vector<OverloadMatch> ordinary;
         for unsigned long i = 0ul; i < matches.getSize(); i++ {
-            if !matches.get(i).forceSubstantiation {
+            if !isSubstantiation(matches.get(i)) {
                 ordinary.pushBack(matches.get(i));
             }
         }

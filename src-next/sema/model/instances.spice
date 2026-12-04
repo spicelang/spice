@@ -45,7 +45,7 @@ public type FunctionInstance struct {
     public Vector<QualType> paramTypes
     public bool isVirtual
     public unsigned long vtableIndex // The slot of a virtual method in the vtable segment of its interface
-    public bool isSubstantiation // Made for a call: a vararg call with extra arguments, or a lambda with captures as argument. It is no candidate of the next call (legacy: `genericPreset`)
+    public bool isSubstantiation // Made for a call: a vararg call with extra arguments, or a lambda with captures as argument. It is no candidate of the next call (legacy: `genericPreset`). An instance with concrete template types that a generic preset has made is no candidate either, but the matcher knows it by its template types (5d.3b decides whether it is flagged as well)
     public bool implicitDefault // A default constructor, copy constructor, move constructor or destructor that the compiler adds
     public Id<FunctionInstance> defaultMethod // The default method that this method inherits from an interface, `noFunctionInstanceId()` otherwise
     public SirBodyId body

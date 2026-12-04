@@ -12,8 +12,8 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
 // The matching of one candidate against a request (plan section 5.8): the type of `this`, then the arguments. Both are pure functions of the types. A candidate is
-// given as its parameter types, so an instance and an external function (which has no instance) are matched the same way. The generic candidates (5d) need the
-// type mapping of the unification, that these functions start empty.
+// given as its parameter types, so an instance and an external function (which has no instance) are matched the same way. A generic candidate (5d.3) brings the
+// type mapping of the unification, which the match extends; the functions without a mapping start it empty.
 
 /**
  * The outcome of matching the arguments of a request against one candidate
