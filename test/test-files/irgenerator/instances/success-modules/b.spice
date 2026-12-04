@@ -1,0 +1,6 @@
+import "a";
+
+public f<int> fromB() {
+    Wrapper<double> wrapper = Wrapper<double>{ 1.5 };
+    return cast<int>(wrapper.value);
+}

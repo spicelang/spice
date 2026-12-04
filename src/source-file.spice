@@ -60,6 +60,7 @@ import "@/typechecker/interface-manager";
 import "@/typechecker/union-manager";
 import "@/visualizer/ast-visualizer";
 import "@/visualizer/dependency-graph-visualizer";
+import "@/visualizer/instance-dumper";
 import "@/util/test-util";
 
 type CompileStageType enum {
@@ -114,6 +115,7 @@ public type CompilerOutput struct {
     String asmString
     String typesString
     String cacheStats
+    String instancesString
     public Vector<CompilerWarning> warnings
     public Vector<LintFinding> lintFindings
     public TimerOutput times
@@ -873,8 +875,40 @@ public p SourceFile.runMiddleEnd() {
     this.runDependencyGraphVisualizer();
     if this.resourceManager.abortCompilation { return; }
 
+    // Dump the instances. All of them exist now and the back end does not create any more
+    if this.isMainFile && this.cliOptions.dump.dumpInstances {
+        Vector<SourceFile*> visitedSourceFiles;
+        StringStream instances;
+        this.dumpInstancesDepthFirst(visitedSourceFiles, instances);
+        this.compilerOutput.instancesString = instances.str();
+    }
+    if this.isMainFile && this.cliOptions.dump.dumpInstances {
+        this.dumpOutput(this.compilerOutput.instancesString, String("Instances"), String("instances.out"));
+    }
+
     if this.isMainFile {
         this.resourceManager.middleEndTimer.stop();
+    }
+}
+
+/**
+ * Append the instance dump of this file and its dependencies in the order of the back end: every file comes after all of its dependencies. Unlike the
+ * collection of the back end files, this keeps no state in the source files
+ */
+p SourceFile.dumpInstancesDepthFirst(Vector<SourceFile*>& visitedSourceFiles, StringStream& output) {
+    foreach SourceFile* visited : visitedSourceFiles {
+        if visited == this {
+            return;
+        }
+    }
+    visitedSourceFiles.pushBack(this);
+    foreach dyn dependency : this.dependencies {
+        SourceFile* dependencySourceFile = dependency.getSecond();
+        dependencySourceFile.dumpInstancesDepthFirst(visitedSourceFiles, output);
+    }
+    // The modules of the standard library are left out: the references of the tests would change with every change of the library
+    if !this.isStdFile {
+        output << dumpInstances(this.ast, this.fileName, this.cliOptions.generateTestMain);
     }
 }
 

@@ -41,6 +41,7 @@ Exact names (from `test/run-tests.py`):
 | `dependency-graph.dot` | Compile-unit dependency graph |
 | `type-registry.out` | Registered types |
 | `cache-stats.out` | Lookup-cache stats |
+| `instances.out` | The functions and structs that the IR generator emits, in emission order (`--dump-instances`) |
 | `ir-code.ll` | LLVM IR at `-O0` |
 | `ir-code-O1.ll` … `ir-code-O3.ll`, `ir-code-Os.ll`, `ir-code-Oz.ll` | IR at that opt level (runner loops O0–Oz) |
 | `assembly.asm` | Emitted assembly (skipped on GitHub Actions) |

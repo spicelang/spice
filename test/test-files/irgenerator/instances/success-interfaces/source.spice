@@ -1,0 +1,24 @@
+// A generic interface and the struct that implements it
+type T int|long;
+
+type Getter<T> interface {
+    f<T> get<T>();
+}
+
+type IntHolder struct : Getter<int> {
+    int value
+}
+
+p IntHolder.ctor(int value) {
+    this.value = value;
+}
+
+f<int> IntHolder.get() {
+    return this.value;
+}
+
+f<int> main() {
+    IntHolder holder = IntHolder(4);
+    Getter<int>* getter = &holder;
+    return getter.get();
+}

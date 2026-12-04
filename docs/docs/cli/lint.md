@@ -39,6 +39,7 @@ You can apply following options to the `lint` subcommand:
 | `--dump-symtab`           | -      | Dump serialized symbol tables                                                                            |
 | `--dump-types`            | -      | Dump all used types                                                                                      |
 | `--dump-cache-stats`      | -      | Dump stats for compiler-internal lookup caches                                                           |
+| `--dump-instances`        | -      | Dump the functions and structs that the IR generator emits, in emission order                            |
 | `--dump-dependency-graph` | -      | Dump compile unit dependency graph                                                                       |
 | `--dump-stats`            | -      | Write compile statistics (stage times, peak memory usage, counters) as JSON to the given file            |
 

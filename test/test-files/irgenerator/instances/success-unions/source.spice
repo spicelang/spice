@@ -1,0 +1,15 @@
+// Generic unions
+type T int|long;
+
+type Either<T> union {
+    T first
+    int second
+}
+
+f<int> main() {
+    Either<long> either;
+    either.second = 4;
+    Either<int> other;
+    other.first = 1;
+    return 0;
+}

@@ -1,0 +1,7 @@
+Module source.spice:
+  struct Inner
+  procedure p Inner.dtor()
+  struct Outer
+    dtor p Outer.dtor()
+  struct Counter
+  procedure p Counter.ctor(int)
