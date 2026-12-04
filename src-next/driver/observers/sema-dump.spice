@@ -73,6 +73,10 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
             if !outputDump(options, sink, String("Symbol Table"), getSymbolTableDumpFileName(loader.graph.get(module)), json) {
                 return false;
             }
+            // The flag ends the compilation after the first dump that was requested, like legacy (`dumpOutput`)
+            if options.dump.abortAfterDump {
+                return true;
+            }
         }
     }
     if options.dump.dumpInstances {
@@ -81,6 +85,9 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
         const Module& mainFile = loader.graph.get(makeModuleId(0u));
         if !outputDump(options, sink, String("Instances"), getInstanceDumpFileName(mainFile), text) {
             return false;
+        }
+        if options.dump.abortAfterDump {
+            return true;
         }
     }
     if options.dump.dumpTypes {

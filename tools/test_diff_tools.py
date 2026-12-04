@@ -110,6 +110,8 @@ if "--dump-assembly" in args:
     (out / "source-assembly-code.s").write_text("ret\\n")
 if "--dump-symtab" in args:
     (out / "source-symbol-table.json").write_text('{{"mode": "' + mode + '"}}')
+if "--dump-instances" in args:
+    (out / "source-instances.out").write_text("Module source.spice:\\n" + ("  struct S\\n" if mode == "names" else ""))
 if "--dump-ast" in args:
     print("Serialized AST:\\n\\n" + ("digraph {{ " + mode + " }}"))
 """
@@ -161,6 +163,16 @@ class HarnessTests(unittest.TestCase):
         diffs = [d for c in report for d in c["differences"]]
         self.assertTrue(diffs and all(not d["gating"] for d in diffs))
 
+
+    def test_instance_dump_difference_does_not_gate(self):
+        proc, report = self.run_harness("same", "names", ["--stages", "whitebox-instances"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        diffs = [d for c in report for d in c["differences"]]
+        self.assertTrue(diffs and all(d["stage"] == "whitebox" and not d["gating"] for d in diffs))
+        self.assertTrue(any(d["subject"] == "source-instances.out" for d in diffs), diffs)
+        proc, report = self.run_harness("same", "same", ["--stages", "whitebox-instances"])
+        self.assertEqual(proc.returncode, 0, proc.stdout)
+        self.assertTrue(all(not c["differences"] for c in report))
 
 
 def ast_block(label: str) -> str:
