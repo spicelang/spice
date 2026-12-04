@@ -120,6 +120,11 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     if src.valueType.id == dstType.id && src.valueType.quals.equals(dstType.quals) {
         this.ctx.addWarning(CompilerWarningType::IDENTITY_CAST, id, String("You cast from a type to itself. Thus, this can be simplified."));
     }
+    // 5d: the interfaces of a struct without an instance are unknown
+    if needsMissingStructInstanceForCast(store, this.env, dstType, src.valueType) {
+        this.ctx.markUnsupported();
+        return this.unresolved();
+    }
     const CastCheck check = checkCast(store, *this.ops.table, this.env, dstType, src.valueType);
     const QualType dstNoRef = removeReferenceWrapper(store, dstType);
     const QualType srcNoRef = removeReferenceWrapper(store, src.valueType);

@@ -1,0 +1,11 @@
+// A pointer to a manifestation of a public generic struct counts as public, a plain field does not
+type T dyn;
+
+public type Box<T> struct {
+    T value
+}
+
+public type A struct {
+    Box<int>* bField
+    int x
+}

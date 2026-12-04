@@ -245,3 +245,33 @@ f<bool> testRelationsAskTheEnvironmentForInterfaces() {
     assert !matchesInterfaceImplementedByStruct(run.store, env, QualType(other, getDefaultQualifiers(TypeKind::INTERFACE)), circleType);
     return true;
 }
+
+// A struct has an instance once it is added. The type of a manifestation that was never instantiated has none, and the relations must not ask for its interfaces
+#[test]
+f<bool> testStructInstanceIsKnown() {
+    EnvRun run;
+    const TypeId circle = run.addStruct("Circle", 0u, Vector<QualType>(), Vector<QualType>(), false, false);
+    const TypeId unknown = run.store.getSimple(TypeKind::INT);
+    IRelationsEnv* env = &run.env;
+    assert run.env.hasStructInstance(circle) && !run.env.hasStructInstance(unknown);
+    // A manifestation of a generic struct is a nominal type without an instance
+    const TypeId shape = run.addInterface("Shape", 0u);
+    const TypeId manifestation = run.store.getNominal(TypeKind::STRUCT, run.interner.intern("Box"), run.nextCustomId++, Vector<QualType>());
+    const QualType shapePtr = QualType(run.store.getPtr(shape), getDefaultQualifiers(TypeKind::PTR));
+    const QualType shapeRef = QualType(run.store.getRef(shape, false), getDefaultQualifiers(TypeKind::REF));
+    const QualType circlePtr = QualType(run.store.getPtr(circle), getDefaultQualifiers(TypeKind::PTR));
+    const QualType manifestationPtr = QualType(run.store.getPtr(manifestation), getDefaultQualifiers(TypeKind::PTR));
+    const QualType manifestationPtrPtr = QualType(run.store.getPtr(manifestationPtr.id), getDefaultQualifiers(TypeKind::PTR));
+    const QualType manifestationType = QualType(manifestation, getDefaultQualifiers(TypeKind::STRUCT));
+    // The conversion looks at the interfaces of the manifestation: pointer to pointer of the same depth, and a reference as the destination
+    assert needsMissingStructInstance(run.store, env, shapePtr, manifestationPtr);
+    assert needsMissingStructInstance(run.store, env, shapeRef, manifestationType);
+    assert needsMissingStructInstanceForCast(run.store, env, shapePtr, manifestationPtr);
+    // A struct with an instance is known, and a conversion that does not reach the lookup (other depth, no pointer) asks for nothing
+    assert !needsMissingStructInstance(run.store, env, shapePtr, circlePtr);
+    assert !needsMissingStructInstanceForCast(run.store, env, shapePtr, circlePtr);
+    assert !needsMissingStructInstance(run.store, env, shapePtr, manifestationPtrPtr);
+    assert !needsMissingStructInstanceForCast(run.store, env, shapePtr, manifestationPtrPtr);
+    assert !needsMissingStructInstance(run.store, env, QualType(shape, getDefaultQualifiers(TypeKind::INTERFACE)), manifestationType);
+    return true;
+}

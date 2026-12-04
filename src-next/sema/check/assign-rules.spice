@@ -121,6 +121,11 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
         }
     }
+    // 5d: the interfaces of a struct without an instance are unknown
+    if needsMissingStructInstance(store, this.env, lhsType, rhsType) {
+        this.ctx.markUnsupported();
+        return this.ops.getUnresolved();
+    }
     // The conversions that need no operator rule
     ConversionError conversionError = ConversionError::NONE;
     const CommonConversion conversion = getCommonConversion(store, this.env, lhsType, rhsType, rhs.isTemporary, isDecl, isReturn, conversionError);
@@ -196,6 +201,10 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
         return rhsType;
     }
     // The conversions that need no operator rule, then the rule of `=`. Legacy does not run the full assignment rules here (OR:794-802)
+    if needsMissingStructInstance(store, this.env, lhsType, rhsType) {
+        this.ctx.markUnsupported();
+        return this.ops.getUnresolved();
+    }
     ConversionError conversionError = ConversionError::NONE;
     const CommonConversion conversion = getCommonConversion(store, this.env, lhsType, rhsType, rhs.isTemporary, true, false, conversionError);
     if conversionError != ConversionError::NONE {

@@ -1,0 +1,9 @@
+// A pointer to a public struct counts as public, a plain field does not
+public type B struct {
+    int y
+}
+
+public type A struct {
+    B* bField
+    int x
+}

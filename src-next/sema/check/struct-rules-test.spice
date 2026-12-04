@@ -241,3 +241,29 @@ f<bool> testConstStructCannotBeReassigned() {
     assert run.reported("Trying to assign value to an immutable variable of type T");
     return true;
 }
+
+// A conversion that does not reach the lookup of the interfaces keeps its diagnostic: the pointer depths differ, so legacy reports the wrong operand types
+#[test]
+f<bool> testPointerDepthMismatchToInterfaceKeepsItsError() {
+    BuiltinRunOptions options;
+    const string types = "type T dyn;\ntype I interface {\n    p run();\n}\n\ntype Box<T> struct : I {\n    T value\n}\n\np Box.run() {}\n\n";
+    BuiltinRun run = BuiltinRun((String(types) + "p test(Box<int>*& box) {\n    I* i = &box;\n}\n").getRaw(), options);
+    assert run.reported("Cannot apply '=' operator on types I* and Box<int>**");
+    return true;
+}
+
+// The interfaces of a struct that has no instance are unknown: a manifestation of a generic struct has none before 5d. The conversion to an interface and the cast
+// leave it to that package, they neither ask (legacy asserts that the struct exists) nor report a mismatch
+#[test]
+f<bool> testInterfaceConversionOfAStructWithoutInstance() {
+    BuiltinRunOptions options;
+    const string types = "type T dyn;\ntype I interface {\n    p run();\n}\n\ntype Box<T> struct : I {\n    T value\n}\n\np Box.run() {}\n\n";
+    BuiltinRun assign = BuiltinRun((String(types) + "p test(Box<int>& box) {\n    I* i = &box;\n}\n").getRaw(), options);
+    assert assign.isClean() && !assign.isComplete(assign.getLastBody());
+    BuiltinRun castRun = BuiltinRun((String(types) + "p test(Box<int>& box) {\n    I* i = cast<I*>(&box);\n}\n").getRaw(), options);
+    assert castRun.isClean() && !castRun.isComplete(castRun.getLastBody());
+    // The initialization of a field with an interface pointer takes the same way through the conversion
+    BuiltinRun field = BuiltinRun((String(types) + "type H struct {\n    I* i\n}\n\np test(Box<int>& box) {\n    H h = H{ &box };\n}\n").getRaw(), options);
+    assert field.isClean() && !field.isComplete(field.getLastBody());
+    return true;
+}
