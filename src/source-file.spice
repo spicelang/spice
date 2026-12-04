@@ -908,7 +908,7 @@ p SourceFile.dumpInstancesDepthFirst(Vector<SourceFile*>& visitedSourceFiles, St
     }
     // The modules of the standard library are left out: the references of the tests would change with every change of the library
     if !this.isStdFile {
-        output << dumpInstances(this.ast, this.fileName, this.cliOptions.generateTestMain);
+        output << dumpInstances(this.ast, this.fileName, this.cliOptions.generateTestMain, this.isMainFile && !this.cliOptions.noEntryFct);
     }
 }
 

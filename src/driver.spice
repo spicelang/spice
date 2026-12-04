@@ -948,7 +948,7 @@ p Driver.addFrontEndOptions(CliSubcommand& subCmd) {
     // --dump-cache-stats
     subCmd.addFlag("--dump-cache-stats", this.cliOptions.dump.dumpCacheStats, "Dump stats for compiler-internal lookup caches");
     // --dump-instances
-    subCmd.addFlag("--dump-instances", this.cliOptions.dump.dumpInstances, "Dump the functions and structs that the IR generator emits, in emission order");
+    subCmd.addFlag("--dump-instances", this.cliOptions.dump.dumpInstances, "Dump the emitted functions and structs in emission order (std library excluded)");
     // --dump-dependency-graph
     subCmd.addFlag("--dump-dependency-graph", this.cliOptions.dump.dumpDependencyGraph, "Dump compile unit dependency graph");
     // --dump-stats

@@ -1,6 +1,6 @@
 Module source.spice:
   interface Getter<int>
   struct IntHolder
-    ctor p IntHolder.ctor(const IntHolder&)
   procedure p IntHolder.ctor(int)
   function f<int> IntHolder.get()
+  function main

@@ -33,10 +33,12 @@ import "@/typechecker/function-manager";
 public type InstanceDumper struct : IAbstractAstVisitor {
     StringStream output
     bool generateTestMain
+    bool emitsMain
 }
 
-public p InstanceDumper.ctor(bool generateTestMain) {
+public p InstanceDumper.ctor(bool generateTestMain, bool emitsMain) {
     this.generateTestMain = generateTestMain;
+    this.emitsMain = emitsMain;
 }
 
 /**
@@ -45,13 +47,22 @@ public p InstanceDumper.ctor(bool generateTestMain) {
  * @param ast The entry node of the module
  * @param fileName The name of the module
  * @param generateTestMain Whether the test main is generated, which exports the test functions
+ * @param emitsMain Whether the IR generator emits the main function of the module: it is the main file and the options do not ask for no entry function
  * @return The dump of the module
  */
-public f<String> dumpInstances(ASTEntryNode* ast, const String& fileName, bool generateTestMain) {
-    InstanceDumper dumper = InstanceDumper(generateTestMain);
+public f<String> dumpInstances(ASTEntryNode* ast, const String& fileName, bool generateTestMain, bool emitsMain) {
+    InstanceDumper dumper = InstanceDumper(generateTestMain, emitsMain);
     dumper.output << "Module " << fileName << ":\n";
     dumper.visit(ast);
     return dumper.output.str();
+}
+
+// legacy: irgenerator/ir-generator.spice:1722-1731 (visitMainFctDef)
+public f<Any> InstanceDumper.visitMainFctDef(ASTMainFctDefNode* node) {
+    if this.emitsMain {
+        this.output << "  function main\n";
+    }
+    return Any();
 }
 
 public f<Any> InstanceDumper.visitFctDef(ASTFctDefNode* node) {
@@ -127,29 +138,43 @@ p InstanceDumper.dumpStructs(ASTStructDefNode* node) {
             continue;
         }
         this.output << "  struct " << spiceStruct.structBase.getSignature() << "\n";
-        // The implicit members, in the order in which the IR generator generates them
+        // The implicit members that the IR generator generates, in its order. It skips the ones that nobody uses
         Scope* scope = spiceStruct.scope;
-        const QualType& thisType = spiceStruct.entry.getQualType();
-        const ArgList noArgs;
-        const model::Function* ctorFunc = lookupFunction(scope, String(CTOR_FUNCTION_NAME), thisType, noArgs, true);
-        if ctorFunc != nil<const model::Function*> && ctorFunc.implicitDefault {
-            this.output << "    ctor " << ctorFunc.getSignature() << "\n";
-        }
-        ArgList args;
-        args.pushBack(Pair<QualType, bool>(thisType.toConstRef(cast<ASTNode*>(node)), false));
-        const model::Function* copyCtorFunc = lookupFunction(scope, String(CTOR_FUNCTION_NAME), thisType, args, true);
-        if copyCtorFunc != nil<const model::Function*> && copyCtorFunc.implicitDefault {
-            this.output << "    ctor " << copyCtorFunc.getSignature() << "\n";
-        }
-        const model::Function* moveCtorFunc = findMoveCtor(scope);
-        if moveCtorFunc != nil<const model::Function*> && moveCtorFunc.implicitDefault {
-            this.output << "    ctor " << moveCtorFunc.getSignature() << "\n";
-        }
-        const model::Function* dtorFunc = lookupFunction(scope, String(DTOR_FUNCTION_NAME), thisType, noArgs, true);
-        if dtorFunc != nil<const model::Function*> && dtorFunc.implicitDefault {
-            this.output << "    dtor " << dtorFunc.getSignature() << "\n";
+        this.dumpImplicitMember("ctor", findImplicitMember(scope, CTOR_FUNCTION_NAME, 0));
+        this.dumpImplicitMember("ctor", findImplicitMember(scope, CTOR_FUNCTION_NAME, 1));
+        this.dumpImplicitMember("ctor", findMoveCtor(scope));
+        this.dumpImplicitMember("dtor", findImplicitMember(scope, DTOR_FUNCTION_NAME, 0));
+    }
+}
+
+p InstanceDumper.dumpImplicitMember(const string kind, const model::Function* function) {
+    if function != nil<const model::Function*> && function.implicitDefault && function.used {
+        this.output << "    " << kind << " " << function.getSignature() << "\n";
+    }
+}
+
+/**
+ * Find an implicit member by a scan over the functions of the scope. The lookup of the function manager would count in the statistics of its cache, and
+ * the dump must not change another dump
+ *
+ * @param scope Scope of the struct
+ * @param name Name of the member: constructor or destructor
+ * @param numParams 0 for the member without parameters, 1 for the one that takes a `const T&` (copy constructor)
+ * @return The implicit member, nil if there is none
+ */
+f<const model::Function*> findImplicitMember(Scope* scope, const string name, unsigned int numParams) {
+    foreach Pair<const String&, FunctionManifestationList&> defEntry : scope.functions {
+        foreach Pair<const String&, model::Function&> manEntry : defEntry.getSecond() {
+            const model::Function& function = manEntry.getSecond();
+            if function.name != String(name) || !function.implicitDefault || function.paramList.getSize() != numParams {
+                continue;
+            }
+            if numParams == 0u || function.paramList.get(0ul).qualType.isConstRef() {
+                return &function;
+            }
         }
     }
+    return nil<const model::Function*>;
 }
 
 // legacy: irgenerator/ir-generator.spice:2294-2333 (visitInterfaceDef)

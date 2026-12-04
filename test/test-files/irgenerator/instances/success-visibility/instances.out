@@ -3,3 +3,4 @@ Module source.spice:
   function f<int> unusedPublic()
   struct UnusedPublicStruct
   struct UsedStruct
+  function main

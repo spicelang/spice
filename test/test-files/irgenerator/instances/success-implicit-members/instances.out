@@ -1,7 +1,14 @@
 Module source.spice:
   struct Inner
+  procedure p Inner.ctor()
+  procedure p Inner.ctor(const Inner&)
+  procedure p Inner.ctor(Inner&&)
   procedure p Inner.dtor()
   struct Outer
+    ctor p Outer.ctor()
+    ctor p Outer.ctor(const Outer&)
+    ctor p Outer.ctor(Outer&&)
     dtor p Outer.dtor()
   struct Counter
   procedure p Counter.ctor(int)
+  function main

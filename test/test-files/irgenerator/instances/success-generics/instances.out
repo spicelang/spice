@@ -7,3 +7,4 @@ Module source.spice:
   function f<double> id<double>(double)
   struct Plain
   procedure p Plain.touch()
+  function main

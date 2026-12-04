@@ -6,3 +6,4 @@ Module a.spice:
 Module b.spice:
   function f<int> fromB()
 Module source.spice:
+  function main
