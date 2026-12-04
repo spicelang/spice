@@ -102,6 +102,7 @@ import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
 import "@/sema/consteval/consteval-test";
 import "@/sema/dump/dump-test";
+import "@/sema/dump/instance-dump";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/lifetime/lifetime-tracker-test";
 import "@/sema/members/default-members";
@@ -297,7 +298,7 @@ f<int> main(int argc, string[] argv) {
     }
     // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
     // anything else would compile, so it ends with an error
-    if (options.dump.dumpAST || options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes) && !needsLaterStages(options) {
+    if (options.dump.dumpAST || options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances) && !needsLaterStages(options) {
         return 0;
     }
     printf("The compiler pipeline is not implemented yet in the re-implementation\n");

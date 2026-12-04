@@ -13,11 +13,12 @@ import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/collect/sema-context";
+import "@/sema/dump/instance-dump";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/types/type-printer";
 import "@/source/source-manager";
 
-// The observers that dump the symbol table (`--dump-symtab`) and the type registry (`--dump-types`): to the console, or to files with `--dump-to-files`. Both
+// The observers that dump the symbol table (`--dump-symtab`), the type registry (`--dump-types`) and the instances (`--dump-instances`): to the console, or to files with `--dump-to-files`. All
 // are white-box dumps (plan section 8.6). Legacy dumps the symbol table of every file at the end of its type checker post stage and the type registry once,
 // after the code generation of the main file. The new pipeline dumps both behind the front end, once the declarations of all modules are prepared.
 
@@ -51,7 +52,7 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
 }
 
 /**
- * Dump what `--dump-symtab` and `--dump-types` ask for: the symbol table of each module in the order of the modules, then the type registry
+ * Dump what `--dump-symtab`, `--dump-types` and `--dump-instances` ask for: the symbol table of each module in the order of the modules, then the type registry, then the instances
  *
  * @param options Resolved options
  * @param sink Sink for the error
@@ -79,6 +80,14 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
         const String text = printer.dumpTypes();
         const Module& mainFile = loader.graph.get(makeModuleId(0u));
         if !outputDump(options, sink, String("Type Registry"), getTypeRegistryDumpFileName(mainFile), text) {
+            return false;
+        }
+    }
+    if options.dump.dumpInstances {
+        InstanceDumper dumper = InstanceDumper(&sema, &interner, options.generateTestMain, options.noEntryFct);
+        const String text = dumper.dump(loader.graph, makeModuleId(0u));
+        const Module& mainFile = loader.graph.get(makeModuleId(0u));
+        if !outputDump(options, sink, String("Instances"), getInstanceDumpFileName(mainFile), text) {
             return false;
         }
     }

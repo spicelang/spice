@@ -214,6 +214,11 @@ f<bool> testShouldShowCompileProgressRespectsOptions() {
         options.dump.dumpIR = true;
         assert !shouldShowCompileProgress(options, true);
     }
+    { // The instance dump to the console
+        ResolvedOptions options;
+        options.dump.dumpInstances = true;
+        assert !shouldShowCompileProgress(options, true);
+    }
     { // The AST and dependency graph dumps print their SVG generation status even when dumping to files
         ResolvedOptions options;
         options.dump.dumpAST = true;

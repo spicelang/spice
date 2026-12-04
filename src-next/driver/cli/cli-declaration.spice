@@ -385,6 +385,8 @@ p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
     subCmd.addFlag("--dump-types", this.raw.options.dump.dumpTypes, "Dump all used types");
     // --dump-cache-stats
     subCmd.addFlag("--dump-cache-stats", this.raw.options.dump.dumpCacheStats, "Dump stats for compiler-internal lookup caches");
+    // --dump-instances
+    subCmd.addFlag("--dump-instances", this.raw.options.dump.dumpInstances, "Dump the emitted functions and structs in emission order (std library excluded)");
     // --dump-dependency-graph
     subCmd.addFlag("--dump-dependency-graph", this.raw.options.dump.dumpDependencyGraph, "Dump compile unit dependency graph");
     // --dump-stats

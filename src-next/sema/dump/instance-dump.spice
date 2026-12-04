@@ -1,0 +1,247 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/stringstream";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/signatures";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+
+// The instance dump (`--dump-instances`): the definitions of each module that the code generation emits, in the order in which it emits them. The legacy
+// compiler prints the same lines (`visualizer/instance-dumper.spice`), so that the differential harness compares the creation order of the instances before the
+// code generation exists. The lines are the ones of the plan, row 5d.1:
+//
+//   Module <file name>:
+//     function <signature>          // a function, a procedure or a method, per instance in creation order
+//     struct <signature>            // followed by `ctor`, `dtor` lines for the implicit members that something uses
+//     interface <signature>
+//     union <signature>
+//     function main                 // at the place of its definition, if the module emits it
+//
+// The modules come in the order of the back end (every module after its dependencies), and the modules of the standard library are left out: their instances
+// would change the references with every change of the library. An instance that is not fully substantiated, or private and unused, is not listed.
+
+/**
+ * @param module The main file of the dump
+ * @return The name of the file of the dump in the output dir
+ */
+// legacy: source-file.spice:1809-1813 (dumpOutput)
+public f<String> getInstanceDumpFileName(const Module& module) {
+    return FilePath(module.path).getBaseName() + "-instances.out";
+}
+
+/**
+ * Dumps the instances of the modules of a compilation. It holds pointers into the compilation, which must not move while it is alive
+ */
+public type InstanceDumper struct {
+    SemaContext* sema
+    Interner* interner
+    TypePrinter printer
+    MemberQueries queries
+    bool generateTestMain
+    bool noEntryFct
+}
+
+public p InstanceDumper.ctor(SemaContext* sema, Interner* interner, bool generateTestMain, bool noEntryFct) {
+    this.sema = sema;
+    this.interner = interner;
+    this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
+    this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
+    this.generateTestMain = generateTestMain;
+    this.noEntryFct = noEntryFct;
+}
+
+/**
+ * @param graph The modules of the compilation
+ * @param root The main file
+ * @return The dump of all modules except the ones of the standard library, dependencies first
+ */
+// legacy: source-file.spice:898-913 (dumpInstancesDepthFirst)
+public f<String> InstanceDumper.dump(ModuleGraph& graph, ModuleId root) {
+    StringStream output;
+    const Vector<ModuleId> order = getPostOrder(graph, root);
+    for unsigned long i = 0ul; i < order.getSize(); i++ {
+        const ModuleId module = order.get(i);
+        const Module& info = graph.get(module);
+        if info.isStd {
+            continue;
+        }
+        output << this.dumpModule(module, info.isMainFile && !this.noEntryFct, FilePath(info.path).getFileName());
+    }
+    return output.str();
+}
+
+/**
+ * @param module The module
+ * @param emitsMain Whether the module emits its main function: it is the main file and the options do not ask for no entry function
+ * @param fileName The name of the file of the module
+ * @return The dump of one module
+ */
+// legacy: visualizer/instance-dumper.spice (dumpInstances)
+public f<String> InstanceDumper.dumpModule(ModuleId module, bool emitsMain, const String& fileName) {
+    StringStream output;
+    output << "Module " << fileName << ":\n";
+    // The declarations are in the order of the definitions in the source. The members that the compiler adds have no syntax node, and no definition to visit
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader header = this.sema.decls.get(decl);
+        if header.module != module || !isNodeId(header.node) {
+            continue;
+        }
+        switch header.kind {
+            case DeclKind::FUNCTION, DeclKind::PROCEDURE: { this.dumpFunctions(output, decl, header, emitsMain); }
+            case DeclKind::STRUCT: { this.dumpStructs(output, decl, header); }
+            case DeclKind::INTERFACE: { this.dumpInterfaces(output, decl, header); }
+            case DeclKind::UNION: { this.dumpUnions(output, decl, header); }
+            default: {}
+        }
+    }
+    return output.str();
+}
+
+/**
+ * @param types Template types of an instance
+ * @return Whether none of them has generic parts left, i.e. the instance is fully substantiated
+ */
+// legacy: model/function.spice:272-295 (hasSubstantiatedGenerics, isFullySubstantiated), model/struct-base.spice (isFullySubstantiated)
+f<bool> InstanceDumper.isSubstantiated(const Vector<QualType>& types) {
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, types.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Whether the function is emitted with external linkage: public, a default method of a public interface, the panic handler, an allocator function, or a test
+ * function when there is a test main
+ */
+// legacy: irgenerator/ir-generator.spice:7645-7680 (isPublicDefaultMethod, isExportedFunction)
+f<bool> InstanceDumper.isExported(const DeclHeader& header, const FunctionDecl& function) {
+    if header.isPublic || function.flags.isPanicHandler || function.flags.isAllocatorFunction {
+        return true;
+    }
+    if function.flags.isInterfaceDefaultMethod && this.sema.decls.get(function.owner).isPublic {
+        return true;
+    }
+    // Test functions are only exported, if the test main calls them. Only functions can be tests, not procedures
+    return this.generateTestMain && header.kind == DeclKind::FUNCTION && function.flags.isTest;
+}
+
+// legacy: irgenerator/ir-generator.spice:1722-1731 (visitMainFctDef), 1869-1881 (visitFctOrProcDef)
+p InstanceDumper.dumpFunctions(StringStream& output, DeclId decl, const DeclHeader& header, bool emitsMain) {
+    const FunctionDecl function = this.sema.decls.getFunction(decl);
+    if function.isMain {
+        if emitsMain {
+            output << "  function main\n";
+        }
+        return;
+    }
+    const bool isExported = this.isExported(header, function);
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, i));
+        const FunctionInstance& instance = this.sema.instances.functions.get(id);
+        if !this.isSubstantiated(instance.templateTypes) || (!isExported && !this.sema.analysis.getFunctionState(id).used) {
+            continue;
+        }
+        output << "  " << (header.kind == DeclKind::FUNCTION ? "function " : "procedure ") << this.getSignature(header, instance) << "\n";
+    }
+}
+
+f<String> InstanceDumper.getSignature(const DeclHeader& header, const FunctionInstance& instance) {
+    return getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance);
+}
+
+// legacy: irgenerator/ir-generator.spice:2216-2292 (visitStructDef)
+p InstanceDumper.dumpStructs(StringStream& output, DeclId decl, const DeclHeader& header) {
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, i));
+        const StructInstance& instance = this.sema.instances.structs.get(id);
+        if !this.isSubstantiated(instance.templateTypes) || (!header.isPublic && !this.sema.analysis.getStructState(id).used) {
+            continue;
+        }
+        output << "  struct " << getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes) << "\n";
+        // The implicit members that the IR generator generates, in its order. It skips the ones that nobody uses
+        this.dumpImplicitMember(output, "ctor", this.findImplicitMember(instance, this.queries.ctorName, 0));
+        this.dumpImplicitMember(output, "ctor", this.findImplicitMember(instance, this.queries.ctorName, 1));
+        this.dumpImplicitMember(output, "ctor", this.findImplicitMember(instance, this.queries.ctorName, 2));
+        this.dumpImplicitMember(output, "dtor", this.findImplicitMember(instance, this.queries.dtorName, 0));
+    }
+}
+
+/**
+ * @param instance The struct
+ * @param name `ctor` or `dtor`
+ * @param shape 0 for the member without parameters, 1 for the copy constructor, 2 for the move constructor
+ * @return The implicit member of the shape, `noFunctionInstanceId()` if there is none
+ */
+// legacy: visualizer/instance-dumper.spice (findImplicitMember, findMoveCtor)
+f<FunctionInstanceId> InstanceDumper.findImplicitMember(const StructInstance& instance, Symbol name, unsigned int shape) {
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        const FunctionInstanceId id = instance.methods.get(i);
+        const FunctionInstance& method = this.sema.instances.functions.get(id);
+        if !method.implicitDefault || !this.queries.isNamed(id, name) {
+            continue;
+        }
+        const CtorKind kind = this.queries.getCtorKind(method);
+        if shape == 0u && method.paramTypes.isEmpty() {
+            return id;
+        }
+        if shape == 1u && kind == CtorKind::COPY {
+            return id;
+        }
+        if shape == 2u && kind == CtorKind::MOVE {
+            return id;
+        }
+    }
+    return noFunctionInstanceId();
+}
+
+p InstanceDumper.dumpImplicitMember(StringStream& output, const string kind, FunctionInstanceId id) {
+    if !isFunctionInstanceId(id) || !this.sema.analysis.getFunctionState(id).used {
+        return;
+    }
+    const FunctionInstance& instance = this.sema.instances.functions.get(id);
+    output << "    " << kind << " " << this.getSignature(this.sema.decls.get(instance.decl), instance) << "\n";
+}
+
+// legacy: irgenerator/ir-generator.spice:2294-2333 (visitInterfaceDef)
+p InstanceDumper.dumpInterfaces(StringStream& output, DeclId decl, const DeclHeader& header) {
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const InterfaceInstanceId id = Id<InterfaceInstance>(this.sema.instances.getInstanceIndex(decl, i));
+        const InterfaceInstance& instance = this.sema.instances.interfaces.get(id);
+        if !this.isSubstantiated(instance.templateTypes) || (!header.isPublic && !this.sema.analysis.getInterfaceState(id).used) {
+            continue;
+        }
+        output << "  interface " << getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes) << "\n";
+    }
+}
+
+p InstanceDumper.dumpUnions(StringStream& output, DeclId decl, const DeclHeader& header) {
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const UnionInstanceId id = Id<UnionInstance>(this.sema.instances.getInstanceIndex(decl, i));
+        const UnionInstance& instance = this.sema.instances.unions.get(id);
+        if !this.isSubstantiated(instance.templateTypes) || (!header.isPublic && !this.sema.analysis.getUnionState(id).used) {
+            continue;
+        }
+        output << "  union " << getStructSignature(this.printer, *this.interner, header.name, instance.templateTypes) << "\n";
+    }
+}

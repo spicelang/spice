@@ -388,6 +388,20 @@ f<bool> testDumpStats() {
 }
 
 #[test]
+f<bool> testDumpInstances() {
+    CliRun none;
+    string[3] noneArgs = ["spice", "build", "main-file.spice"];
+    assert none.run(3, noneArgs);
+    assert !none.options.dump.dumpInstances;
+
+    CliRun build;
+    string[4] buildArgs = ["spice", "build", "--dump-instances", "main-file.spice"];
+    assert build.run(4, buildArgs);
+    assert build.options.dump.dumpInstances;
+    return true;
+}
+
+#[test]
 f<bool> testInvalidFlagValues() {
     // Each of these is a fatal error of the compiler. The text is the one of the lowercased value
     CliRun buildMode;
