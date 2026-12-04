@@ -68,7 +68,7 @@ f<bool> testReverseDeclarationOrder() {
     const Vector<ScopeCleanup> cleanups = getCleanups(run);
     assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).dtors.getSize() == 3ul;
     const Vector<CleanupEntry>& dtors = cleanups.get(0ul).dtors;
-    assert !dtors.get(0ul).isTemp && dtors.get(0ul).local.index == 2u && dtors.get(1ul).local.index == 1u && dtors.get(2ul).local.index == 0u;
+    assert !dtors.get(0ul).isTemp && dtors.get(0ul).place.local.index == 2u && dtors.get(1ul).place.local.index == 1u && dtors.get(2ul).place.local.index == 0u;
     assert isFunctionInstanceId(dtors.get(0ul).dtor);
     return true;
 }
@@ -91,7 +91,7 @@ f<bool> testHeapPointerIsFreedUnlessMoved() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun((String(CLEANUP_TYPES) + "p test() {\n    heap int* a = __new<int>(1);\n    heap int* b = a;\n}\n").getRaw(), options);
     const Vector<ScopeCleanup> cleanups = getCleanups(run);
-    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).frees.getSize() == 1ul && cleanups.get(0ul).frees.get(0ul).index == 1u;
+    assert run.isClean() && cleanups.getSize() == 1ul && cleanups.get(0ul).frees.getSize() == 1ul && cleanups.get(0ul).frees.get(0ul).local.index == 1u;
     return true;
 }
 
@@ -113,7 +113,7 @@ f<bool> testNestedScopesHaveTheirOwnCleanup() {
     const Vector<ScopeCleanup> cleanups = getCleanups(run);
     assert run.isClean() && cleanups.getSize() == 2ul && cleanups.get(0ul).scope != cleanups.get(1ul).scope;
     // The inner scope is closed first, then the body of the function
-    assert cleanups.get(0ul).dtors.get(0ul).local.index == 1u && cleanups.get(1ul).dtors.get(0ul).local.index == 0u;
+    assert cleanups.get(0ul).dtors.get(0ul).place.local.index == 1u && cleanups.get(1ul).dtors.get(0ul).place.local.index == 0u;
     const SirStore& sir = run.bodies.get(Id<SirBodyTag>(run.getLastBody())).store;
     assert sir.getKind(makeSirId(cleanups.get(0ul).node)) == SirKind::BLOCK && sir.getKind(makeSirId(cleanups.get(1ul).node)) == SirKind::BLOCK;
     return true;

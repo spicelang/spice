@@ -156,6 +156,16 @@ public f<FunctionInstanceId> MemberQueries.findDefaultCtor(const StructInstance&
 }
 
 /**
+ * @param structType A type of the kind struct
+ * @return Whether the struct has a constructor that takes no parameters. A struct without an instance has none
+ */
+// legacy: typechecker/type-checker.spice:3573 (lookupFunction of the constructor without arguments)
+public f<bool> MemberQueries.hasDefaultCtor(const QualType& structType) {
+    StructInstanceId id;
+    return this.findStructOfType(structType, id) && isFunctionInstanceId(this.findDefaultCtor(this.instances.structs.get(id)));
+}
+
+/**
  * @return The destructor, `noFunctionInstanceId()` if the struct has none
  */
 // legacy: typechecker/function-manager.spice:1036-1045 (hasDtor)

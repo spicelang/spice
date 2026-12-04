@@ -1,0 +1,68 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/types/type-store";
+
+/**
+ * What a place is tied to for the lifetimes
+ */
+public type EntryKind enum {
+    NONE,
+    LOCAL,
+    FIELD
+}
+
+/**
+ * The symbol table entry that an expression stands for, as far as the lifetimes are concerned (plan section 5.9): a local variable, or a field of a struct or
+ * union. Legacy passes it on as `ExprResult.entry`: the member access replaces it with the entry of the field, and the subscript and the dereference keep the one
+ * of the operand. The state of a field is the one of the field of its struct (manifestation), not of an instance, so the field is named by the type that declares
+ * it and its position among the members, like the marks of the fields that were used.
+ */
+// legacy: typechecker/expr-result.spice (entry), symboltablebuilder/symbol-table-entry.spice (isField)
+public type PlaceEntry struct {
+    public EntryKind kind
+    public LocalId local // For a local
+    public TypeId owner // For a field: the struct or union that declares it
+    public unsigned long orderIndex // For a field: the position among the members of the owner, the implicit fields of the interfaces included
+}
+
+public p PlaceEntry.ctor() {
+    this.kind = EntryKind::NONE;
+    this.local = noLocalId();
+    this.owner = noTypeId();
+    this.orderIndex = 0ul;
+}
+
+public const f<bool> PlaceEntry.isNone() {
+    return this.kind == EntryKind::NONE;
+}
+
+public const f<bool> PlaceEntry.isLocal() {
+    return this.kind == EntryKind::LOCAL;
+}
+
+public const f<bool> PlaceEntry.isField() {
+    return this.kind == EntryKind::FIELD;
+}
+
+public f<PlaceEntry> noEntry() {
+    return PlaceEntry();
+}
+
+public f<PlaceEntry> makeLocalEntry(LocalId local) {
+    PlaceEntry entry;
+    if local != noLocalId() {
+        entry.kind = EntryKind::LOCAL;
+        entry.local = local;
+    }
+    return entry;
+}
+
+public f<PlaceEntry> makeFieldEntry(TypeId owner, unsigned long orderIndex) {
+    PlaceEntry entry;
+    entry.kind = EntryKind::FIELD;
+    entry.owner = owner;
+    entry.orderIndex = orderIndex;
+    return entry;
+}

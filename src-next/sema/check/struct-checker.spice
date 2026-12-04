@@ -11,12 +11,14 @@ import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
+import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
 import "@/sema/model/signatures";
+import "@/sema/model/triviality";
 import "@/sema/overload/overload-types";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -90,23 +92,27 @@ public p StructChecker.checkStructDef(NodeId def) {
     const StructInstance& instance = this.sema.instances.structs.get(id);
     const StructDefNode& node = this.ast.getStructDef(def);
     if this.isImplicit(this.queries.findDefaultCtor(instance)) {
-        this.checkFieldCalls(instance, node, this.queries.ctorName, false, false);
+        this.checkFieldCalls(instance, node, this.queries.ctorName, false, false, false);
     }
     if this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
-        this.checkFieldCalls(instance, node, this.queries.ctorName, true, false);
+        this.checkFieldCalls(instance, node, this.queries.ctorName, true, false, false);
     }
     if this.isImplicit(this.queries.findCtor(instance, CtorQuery::MOVE)) {
         this.checkMoveCalls(instance, node);
     }
     if this.isImplicit(this.queries.findDtor(instance)) {
-        this.checkFieldCalls(instance, node, this.queries.dtorName, false, true);
+        this.checkFieldCalls(instance, node, this.queries.dtorName, false, true, false);
     }
+    // The preambles of the implicit members mark the fields as initialized in legacy, and the check of the definition puts every member back to declared
+    // behind them. The bodies that follow in the source start from there, and the bodies that were checked before it lose what they left
+    this.sema.analysis.resetFieldStates(instance.typeId, instance.interfaceTypes.getSize() + instance.fieldTypes.getSize());
 }
 
 /**
  * The preamble of a constructor that the source declares: the fields that are structs are constructed with their constructor that takes no arguments before the
- * body runs. It is checked for every instance of the constructor, before its body. The lifecycle of the fields that legacy sets here (all fields but the
- * references are initialized) belongs to the lifetimes (5c.3)
+ * body runs. It is checked for every instance of the constructor, before its body. The fields are initialized in the lifecycle that the struct keeps: all but the
+ * references, and the structs that cannot be constructed without arguments (their first assignment constructs them). The state stays behind the body, so the next
+ * body of the struct starts with it
  *
  * @param structDecl The struct that declares the constructor. It is not generic
  */
@@ -117,7 +123,7 @@ public p StructChecker.checkCtorPreamble(DeclId structDecl) {
     }
     const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, 0ul));
     const StructDefNode& node = this.ast.getStructDef(this.sema.decls.get(structDecl).node);
-    this.checkFieldCalls(this.sema.instances.structs.get(id), node, this.queries.ctorName, false, false);
+    this.checkFieldCalls(this.sema.instances.structs.get(id), node, this.queries.ctorName, false, false, true);
 }
 
 // Whether the method exists and is one that the compiler added
@@ -133,9 +139,12 @@ f<Span> StructChecker.getFieldSpan(const StructDefNode& node, unsigned long inde
 /**
  * The calls of the constructor, the copy constructor and the destructor: a lookup in the struct of every field, the destructor in the reverse order of the
  * fields. The lookups do not need to match strictly here, and they mark the callee as used
+ *
+ * @param marksFields Whether the fields become initialized in the lifecycle of the struct, as the preamble of a constructor of the source does: all but a reference
+ * and a struct that has no constructor without arguments and is not trivially constructible
  */
 // legacy: typechecker/type-checker.spice:7731-7778, 7784-7822, 7873-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createDtorBodyPreamble)
-p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefNode& node, Symbol name, bool isCopy, bool isReverse) {
+p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefNode& node, Symbol name, bool isCopy, bool isReverse, bool marksFields) {
     const Vector<QualType> fieldTypes = instance.fieldTypes;
     for unsigned long step = 0ul; step < fieldTypes.getSize(); step++ {
         const unsigned long index = isReverse ? fieldTypes.getSize() - 1ul - step : step;
@@ -144,16 +153,20 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
         if is(this.sema.types, fieldType, TypeKind::REF) && name == this.queries.ctorName && !isCopy {
             continue;
         }
+        FunctionInstanceId callee = noFunctionInstanceId();
         StructInstanceId fieldStruct;
-        if !is(this.sema.types, fieldType, TypeKind::STRUCT) || hasAnyGenericParts(this.sema.types, fieldType) || !this.queries.findStructOfType(fieldType, fieldStruct) {
-            continue;
+        if is(this.sema.types, fieldType, TypeKind::STRUCT) && !hasAnyGenericParts(this.sema.types, fieldType) && this.queries.findStructOfType(fieldType, fieldStruct) {
+            Vector<RequestedArg> args;
+            if isCopy {
+                args = getConstRefArg(this.sema.types, fieldType);
+            }
+            callee = this.lookup(fieldStruct, name, fieldType, args);
+            this.ensureVisible(callee, node, index);
         }
-        Vector<RequestedArg> args;
-        if isCopy {
-            args = getConstRefArg(this.sema.types, fieldType);
+        // A struct that no constructor builds stays declared: its first assignment is what constructs it. A struct without an instance (5d) counts as such
+        if marksFields && (!is(this.sema.types, fieldType, TypeKind::STRUCT) || isFunctionInstanceId(callee) || isTriviallyConstructible(this.queries, fieldType)) {
+            this.sema.analysis.setFieldState(instance.typeId, instance.interfaceTypes.getSize() + index, LifecycleState::INITIALIZED);
         }
-        const FunctionInstanceId callee = this.lookup(fieldStruct, name, fieldType, args);
-        this.ensureVisible(callee, node, index);
     }
 }
 

@@ -17,6 +17,7 @@ import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/place-entry";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
@@ -203,6 +204,25 @@ f<String> AtomicChecker.text(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
+// A variable is constructed at its declaration, except the `result` variable, which only an assignment constructs. A value that is neither a reference nor a
+// struct is no candidate, `this` aside: it is a pointer, that the fields are reached through
+// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
+f<bool> AtomicChecker.isAlwaysConstructedLocal(LocalId local, const QualType& localType) {
+    if this.ctx.getLocal(local).isResult {
+        return false;
+    }
+    return local == this.ctx.lookupThisVar() || this.isConstructedAtom(localType);
+}
+
+/**
+ * The type gate of an atomic expression in `isAlwaysConstructedLvalue`: legacy wraps every literal, call, instantiation, parenthesis and name in an atomic
+ * node, and each of them is constructed when its value is a reference or a struct
+ */
+// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
+public f<bool> AtomicChecker.isConstructedAtom(const QualType& valueType) {
+    return isRef(*this.ctx.types, valueType) || is(*this.ctx.types, valueType, TypeKind::STRUCT);
+}
+
 /**
  * The name of a variable: a local of the body, or a global of the module. The checks run in the order of legacy, and each of them ends the visit with an error
  * of its own. The result is a place
@@ -236,6 +256,8 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         expr.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id));
         expr.valueType = localType;
         expr.local = local;
+        expr.entry = makeLocalEntry(local);
+        expr.alwaysConstructed = this.isAlwaysConstructedLocal(local, localType);
         return expr;
     }
     // The fields of the struct of a method come behind the locals and before the globals
@@ -371,6 +393,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     TypedExpr expr;
     expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
+    expr.alwaysConstructed = this.isConstructedAtom(globalType);
     return expr;
 }
 

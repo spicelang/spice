@@ -42,6 +42,7 @@ import "@/syntax/ast/ast-store";
 
 const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
 const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
+const string DTOR_NAME = "dtor"; // legacy: model/function.spice (DTOR_FUNCTION_NAME)
 
 /**
  * Which callees do not return: the `noReturn` functions of the declarations
@@ -184,6 +185,7 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
 p BodyChecker.declareThis(FnCheckContext& ctx, DeclId decl, AstNodeKind kind, const QualType& thisType) {
     ctx.ownerType = thisType;
     ctx.isCtorBody = kind == AstNodeKind::PROC_DEF && this.sema.decls.get(decl).name == this.interner.intern(CTOR_NAME);
+    ctx.isDtorBody = kind == AstNodeKind::PROC_DEF && this.sema.decls.get(decl).name == this.interner.intern(DTOR_NAME);
     DerivationError error;
     ctx.declareThis(this.interner.intern(THIS_NAME), toPtr(this.sema.types, thisType, error));
 }
@@ -247,6 +249,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
+    ctx.lifetime.bindFields(&this.sema.analysis);
     StmtChecker stmts = StmtChecker(&ctx);
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
     if isTypeId(thisType.id) {

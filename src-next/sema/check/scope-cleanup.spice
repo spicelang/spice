@@ -6,8 +6,11 @@ import "std/data/vector";
 // Own imports
 import "@/sema/check/fn-check-context";
 import "@/sema/check/struct-assign";
+import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
+import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/place-entry";
 import "@/sema/model/temps";
 import "@/sema/model/triviality";
 import "@/sema/sir/sir-ids";
@@ -15,21 +18,25 @@ import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
 
 /**
- * A local or temporary that goes out of scope, before the decision whether something is done to it
+ * A local, field or temporary that goes out of scope, before the decision whether something is done to it
  */
 type CleanupCandidate struct {
     bool isTemp
-    LocalId local
+    PlaceEntry place // A local, or a field of the struct whose destructor is checked
     TempId temp
     NodeId declNode
+    QualType valueType // Of a local or a field
 }
 
 p CleanupCandidate.ctor() {
     this.isTemp = false;
-    this.local = noLocalId();
+    this.place = noEntry();
     this.temp = noTempId();
     this.declNode = noNodeId();
 }
@@ -42,17 +49,22 @@ p CleanupCandidate.ctor() {
  * A heap pointer, string or function that is not moved from is freed. A struct that is initialized is destructed. A temporary that nobody took over is
  * destructed. The parameter `this`, the implicit `result` and a parameter that does not own its argument are never cleaned up.
  *
- * Left to later work packages: the fields that a destructor destructs (5c.3d), the request of the memory runtime module and the memory and string runtime
- * modules that free nothing (5g), and the cleanups of the foreach loop head (5g).
+ * The scope of the body of a destructor that the source declares cleans up the fields of the struct too: the destructor does not call the destructors of the
+ * fields, the scope end does. A field that is a struct is destructed whatever its state is, and one that holds heap memory is freed unless it was moved from.
+ *
+ * Left to later work packages: the request of the memory runtime module and the memory and string runtime modules that free nothing (5g), and the cleanups of
+ * the foreach loop head (5g).
  */
 // legacy: typechecker/type-checker.spice:8015-8027 (implicitlyCallStructDtor), 8055-8153 (sortByReverseDeclarationOrder, doScopeCleanup, doExprScopeCleanup)
 public type CleanupPlanner struct {
     FnCheckContext* ctx
+    SemaContext* sema
     StructAssign* structs
 }
 
-public p CleanupPlanner.ctor(FnCheckContext* ctx, StructAssign* structs) {
+public p CleanupPlanner.ctor(FnCheckContext* ctx, SemaContext* sema, StructAssign* structs) {
     this.ctx = ctx;
+    this.sema = sema;
     this.structs = structs;
 }
 
@@ -70,8 +82,36 @@ p CleanupPlanner.collectLocals(Vector<CleanupCandidate>& out) {
             continue;
         }
         CleanupCandidate candidate;
-        candidate.local = id;
+        candidate.place = makeLocalEntry(id);
         candidate.declNode = info.declNode;
+        candidate.valueType = info.valueType;
+        out.pushBack(candidate);
+    }
+}
+
+// The fields of the struct, behind its locals: a destructor that the source declares is the only body whose scope end cleans them up. The scope of the struct is
+// the parent of the scope of the destructor, and a field that is a function or procedure is left out
+// legacy: scope.spice:652-691 (getVarsGoingOutOfScope: the entries of the parent scope of a scope with `isDtorScope`)
+p CleanupPlanner.collectFields(Vector<CleanupCandidate>& out) {
+    if !this.ctx.isDtorBody || !this.ctx.isFunctionScope() || !this.ctx.hasOwner() {
+        return;
+    }
+    TypeStore& store = *this.ctx.types;
+    StructInstanceId id;
+    if !this.structs.findInstance(this.ctx.ownerType, id) {
+        return;
+    }
+    const StructInstance& instance = this.sema.instances.structs.get(id);
+    const StructDefNode& def = this.ctx.ast.getStructDef(this.sema.decls.get(instance.decl).node);
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        if is(store, fieldType, TypeKind::FUNCTION) || is(store, fieldType, TypeKind::PROCEDURE) {
+            continue;
+        }
+        CleanupCandidate candidate;
+        candidate.place = makeFieldEntry(instance.typeId, instance.interfaceTypes.getSize() + i);
+        candidate.declNode = this.ctx.ast.getChild(def.fields, cast<unsigned int>(i));
+        candidate.valueType = fieldType;
         out.pushBack(candidate);
     }
 }
@@ -124,25 +164,25 @@ f<bool> CleanupPlanner.isFreedType(const QualType& localType) {
     return isPtr(store, localType) || is(store, localType, TypeKind::STRING) || is(store, localType, TypeKind::FUNCTION) || is(store, localType, TypeKind::PROCEDURE);
 }
 
-// The decision for one local, in the order of legacy: the free of a heap type, then the destructor of an initialized struct
+// The decision for one local or field, in the order of legacy: the free of a heap type, then the destructor of a struct. A local needs to be initialized to be
+// destructed, a field does not: the scope of a struct is not asked for the state
 // legacy: type-checker.spice:8097-8123 (doScopeCleanup)
-p CleanupPlanner.planLocal(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
+p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
     TypeStore& store = *this.ctx.types;
-    const QualType localType = this.ctx.getLocal(candidate.local).valueType;
-    if this.isFreedType(localType) {
+    if this.isFreedType(candidate.valueType) {
         // 5g: the memory and string runtime modules free nothing, and the free asks for the memory runtime module
-        if this.ctx.lifetime.isInOwningState(candidate.local) {
-            plan.frees.pushBack(candidate.local);
+        if this.ctx.lifetime.isEntryInOwningState(candidate.place) {
+            plan.frees.pushBack(candidate.place);
         }
         return;
     }
-    if !is(store, localType, TypeKind::STRUCT) || !this.ctx.lifetime.isInitialized(candidate.local) {
+    if !is(store, candidate.valueType, TypeKind::STRUCT) || (candidate.place.isLocal() && !this.ctx.lifetime.isEntryInitialized(candidate.place)) {
         return;
     }
-    const FunctionInstanceId dtor = this.structs.implicitDtor(localType, isNodeId(candidate.declNode) ? candidate.declNode : errorNode);
+    const FunctionInstanceId dtor = this.structs.implicitDtor(candidate.valueType, isNodeId(candidate.declNode) ? candidate.declNode : errorNode);
     if isFunctionInstanceId(dtor) {
         CleanupEntry entry;
-        entry.local = candidate.local;
+        entry.place = candidate.place;
         entry.dtor = dtor;
         plan.dtors.pushBack(entry);
     }
@@ -179,7 +219,7 @@ p CleanupPlanner.plan(const Vector<CleanupCandidate>& candidates, bool isStateme
         if candidate.isTemp {
             this.planTemp(candidate, isStatementScope, errorNode, plan);
         } else {
-            this.planLocal(candidate, errorNode, plan);
+            this.planPlace(candidate, errorNode, plan);
         }
     }
     if !plan.dtors.isEmpty() || !plan.frees.isEmpty() {
@@ -197,6 +237,7 @@ p CleanupPlanner.plan(const Vector<CleanupCandidate>& candidates, bool isStateme
 public p CleanupPlanner.closeStatements(NodeId errorNode, SirId node) {
     Vector<CleanupCandidate> candidates;
     this.collectLocals(candidates);
+    this.collectFields(candidates);
     this.collectTemps(this.ctx.getScopeId(), candidates);
     this.plan(this.sortByReverseDeclarationOrder(candidates), true, this.ctx.getScopeId(), errorNode, node);
 }

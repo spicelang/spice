@@ -577,7 +577,7 @@ f<bool> testConstructorBodies() {
     CallRun plain = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n");
     assert plain.isClean() && plain.isComplete(0u);
     CallRun fieldInit = CallRun("type Inner struct {\n    int value\n}\n\ntype Outer struct {\n    Inner inner\n}\n\np Outer.ctor(Inner& other) {\n    this.inner = other;\n}\n");
-    assert fieldInit.isClean() && !fieldInit.isComplete(0u);
+    assert fieldInit.isClean() && fieldInit.isComplete(0u);
     CallRun delegation = CallRun("type S struct {\n    int value\n}\n\np S.ctor() {\n    this.value = 1;\n}\n\np S.ctor(int v) {\n    this.ctor();\n}\n");
     assert delegation.isClean() && delegation.isComplete(0u) && delegation.isComplete(1u);
     return true;

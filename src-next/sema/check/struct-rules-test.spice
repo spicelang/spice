@@ -171,14 +171,15 @@ f<bool> testAssignmentDestructsTheOverwrittenValue() {
     return true;
 }
 
-// A field, an element and a dereference need the state of their lifetime (5c.3) to tell whether they hold a value: the body is incomplete if the destructor
-// could be called. A trivially destructible one is complete
+// A field holds a value if its state says so, or if it has always been constructed: the field of a struct without a constructor without arguments is not, so the
+// first assignment constructs it and calls no destructor. The assignment of a trivially destructible one is a bit copy
 #[test]
-f<bool> testAssignmentToAPlaceThatIsNoVariable() {
+f<bool> testAssignmentToAFieldThatIsNotInitialized() {
     BuiltinRunOptions options;
     const string holder = "type H struct {\n    D d\n    T t\n}\n\n";
     BuiltinRun field = BuiltinRun((String(TRIVIAL) + DESTRUCTIBLE + holder + "p test(H h, D a) {\n    h.d = a;\n}\n").getRaw(), options);
-    assert field.isClean() && !field.isComplete(field.getLastBody());
+    assert field.isClean() && field.isComplete(field.getLastBody());
+    assert countAssigns(field, field.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
     BuiltinRun trivial = BuiltinRun((String(TRIVIAL) + DESTRUCTIBLE + holder + "p test(H h, T a) {\n    h.t = a;\n}\n").getRaw(), options);
     assert trivial.isClean() && trivial.isComplete(trivial.getLastBody());
     assert countAssigns(trivial, trivial.getLastBody(), AssignKind::MEMCPY, false) == 1ul;

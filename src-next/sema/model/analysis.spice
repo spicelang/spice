@@ -49,6 +49,17 @@ public p NominalInstanceState.ctor() {
 }
 
 /**
+ * The state of a variable in time. The order is the one of legacy
+ */
+// legacy: symboltablebuilder/lifecycle.spice:7-12
+public type LifecycleState enum {
+    DEAD, // The symbol is not alive yet (e.g. not declared yet)
+    DECLARED, // The symbol is declared but has no value yet
+    INITIALIZED, // The symbol is initialized with a value
+    MOVED // The symbol was moved away: it can still be accessed, but does not own its memory anymore
+}
+
+/**
  * The side tables of the instances. A state is created with its defaults when it is first written, and the tables are frozen before the back end, which only
  * reads them
  */
@@ -58,6 +69,7 @@ public type AnalysisTables struct {
     Vector<NominalInstanceState> interfaces
     Vector<NominalInstanceState> unions
     UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
+    UnorderedMap<unsigned long, LifecycleState> fieldStates // The state of the fields that left DECLARED, by the key of the field. Shared by all bodies of the compilation
     bool frozen
 }
 
@@ -135,6 +147,34 @@ public f<bool> AnalysisTables.isFieldUsed(TypeId owner, unsigned long orderIndex
 }
 
 /**
+ * @return The state of the field of a struct or union: declared until a check changes it. Legacy keeps it in the entry of the field in the scope of the struct
+ * manifestation, so it belongs to the type and not to an instance, and it outlives the body that changed it
+ */
+// legacy: symboltablebuilder/symbol-table.spice:103 (an entry is declared when it is inserted), symbol-table-entry.spice:81-96 (updateState)
+public f<LifecycleState> AnalysisTables.getFieldState(TypeId owner, unsigned long orderIndex) {
+    const unsigned long key = getFieldKey(owner, orderIndex);
+    if !this.fieldStates.contains(key) {
+        return LifecycleState::DECLARED;
+    }
+    return this.fieldStates.get(key);
+}
+
+public p AnalysisTables.setFieldState(TypeId owner, unsigned long orderIndex, LifecycleState state) {
+    assert !this.frozen;
+    this.fieldStates.upsert(getFieldKey(owner, orderIndex), state);
+}
+
+/**
+ * Put the first `count` members of the struct back to DECLARED
+ */
+// legacy: model/struct.spice:187-196 (resetFieldSymbolsToDeclared)
+public p AnalysisTables.resetFieldStates(TypeId owner, unsigned long count) {
+    for unsigned long i = 0ul; i < count; i++ {
+        this.setFieldState(owner, i, LifecycleState::DECLARED);
+    }
+}
+
+/**
  * @param id Function instance
  * @return A copy of the state, the defaults if nothing was written. Reading never grows the table, also before `freeze`
  */
@@ -164,17 +204,6 @@ public f<NominalInstanceState> AnalysisTables.getUnionState(UnionInstanceId id) 
         return NominalInstanceState();
     }
     return this.unions.get(id.index);
-}
-
-/**
- * The state of a variable in time. The order is the one of legacy
- */
-// legacy: symboltablebuilder/lifecycle.spice:7-12
-public type LifecycleState enum {
-    DEAD, // The symbol is not alive yet (e.g. not declared yet)
-    DECLARED, // The symbol is declared but has no value yet
-    INITIALIZED, // The symbol is initialized with a value
-    MOVED // The symbol was moved away: it can still be accessed, but does not own its memory anymore
 }
 
 /**

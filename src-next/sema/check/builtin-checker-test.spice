@@ -18,6 +18,7 @@ import "@/sema/check/builtin-checker";
 import "@/sema/check/builtin-data";
 import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
+import "@/sema/check/struct-checker";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
@@ -39,6 +40,8 @@ import "@/source/location";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/lexer/lexer";
@@ -178,6 +181,19 @@ public f<bool> BuiltinRun.reported(const string first, const string second = "")
         }
     }
     return ok;
+}
+
+// Check the struct definitions of the module once more, as they are after the check of the bodies
+public p BuiltinRun.checkStructsAgain() {
+    IDiagnosticSink* sinkPtr = &this.sink;
+    StructChecker structs = StructChecker(&this.store, &this.sema, &this.interner, sinkPtr, this.module, this.file);
+    const ChildRange defs = this.store.getEntry(this.root).topLevelDefs;
+    for unsigned int i = 0u; i < defs.count; i++ {
+        const NodeId def = this.store.getChild(defs, i);
+        if this.store.getKind(def) == AstNodeKind::STRUCT_DEF {
+            structs.checkStructDef(def);
+        }
+    }
 }
 
 public f<bool> BuiltinRun.isClean() {
