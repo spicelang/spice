@@ -252,5 +252,8 @@ f<bool> testInterfaceConversionOfAStructWithoutInstance() {
     assert assign.isClean() && !assign.isComplete(assign.getLastBody());
     BuiltinRun castRun = BuiltinRun((String(types) + "p test(Box<int>& box) {\n    I* i = cast<I*>(&box);\n}\n").getRaw(), options);
     assert castRun.isClean() && !castRun.isComplete(castRun.getLastBody());
+    // The initialization of a field with an interface pointer takes the same way through the conversion
+    BuiltinRun field = BuiltinRun((String(types) + "type H struct {\n    I* i\n}\n\np test(Box<int>& box) {\n    H h = H{ &box };\n}\n").getRaw(), options);
+    assert field.isClean() && !field.isComplete(field.getLastBody());
     return true;
 }

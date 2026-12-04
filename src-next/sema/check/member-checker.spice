@@ -89,8 +89,10 @@ f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
     }
     TypeStore& store = *this.ctx.types;
     const TypeId base = getBaseType(store, fieldType.id);
+    // The manifestation of a generic struct has no instance of its own before 5d, the preset instance of its declaration answers for it
+    MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
     StructInstanceId structId;
-    if this.sema.instances.findStruct(base, structId) {
+    if isBase(store, fieldType, TypeKind::STRUCT) && queries.findStructOfType(QualType(base, Qualifiers(0u)), structId) {
         return this.sema.decls.get(this.sema.instances.structs.get(structId).decl).isPublic;
     }
     UnionInstanceId unionId;
@@ -100,6 +102,11 @@ f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
     InterfaceInstanceId interfaceId;
     if this.sema.instances.findInterface(base, interfaceId) {
         return this.sema.decls.get(this.sema.instances.interfaces.get(interfaceId).decl).isPublic;
+    }
+    // A manifestation of a generic union or interface has no instance either (5d): the visibility is not decided here, the function stays incomplete
+    if isBase(store, fieldType, TypeKind::UNION) || isBase(store, fieldType, TypeKind::INTERFACE) {
+        this.ctx.markUnsupported();
+        return true;
     }
     return false;
 }

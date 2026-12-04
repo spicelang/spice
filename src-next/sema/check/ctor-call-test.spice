@@ -188,8 +188,9 @@ f<bool> testTemporaryArgumentIsTakenOver() {
     return true;
 }
 
-// A field of a generic struct has no manifestation before 5d, so the struct that holds it has no decided default constructor. That is no error of the program:
-// legacy instantiates the field first. The body is incomplete, whether the field is direct, in an array or in a struct that the holder contains
+// A field of a generic struct has no manifestation before 5d, so the struct that holds it has no decided default constructor. The checker defers the decision to
+// that package instead of reporting "No matching ctor found", which legacy reports for `Box<int>` here, because `Box` has no default constructor. The body is
+// incomplete, whether the field is direct, in an array or in a struct that the holder contains
 #[test]
 f<bool> testDeclarationOfAStructWithAGenericField() {
     BuiltinRunOptions options;

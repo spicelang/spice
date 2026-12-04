@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:6:5:
+Insufficient symbol visibility: Cannot access field 'x' due to its private visibility
+
+6  aInst.x = 1;
+   ^^^^^^^

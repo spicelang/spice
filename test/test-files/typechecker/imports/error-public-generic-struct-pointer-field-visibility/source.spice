@@ -1,0 +1,8 @@
+import "a" as a;
+
+f<int> main() {
+    A aInst;
+    aInst.bField = nil<Box<int>*>;
+    aInst.x = 1;
+    return 0;
+}
