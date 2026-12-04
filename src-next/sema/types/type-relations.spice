@@ -186,11 +186,35 @@ public f<bool> canBind(const TypeStore& store, const QualType& target, const Qua
 // ─── structs and interfaces ───────────────────────────────────────────────────
 
 /**
- * @return Whether the relation of an interface on the left and a struct on the right would ask for the interfaces of a struct that has no instance. A manifestation
- *         of a generic struct has none before the instantiation (plan 5d): the checker leaves such a conversion to that package instead of asking
+ * @return Whether the conversion looks at the interfaces of the struct: both are pointers of the same depth, or the destination is a reference
+ */
+// legacy: symboltablebuilder/qual-type.spice (getCommonConversion, the condition of the interface upcast)
+f<bool> reachesInterfaceLookup(const TypeStore& store, const QualType& lhs, const QualType& rhs) {
+    const bool sameChainDepth = hasSameTypeChainDepth(store, lhs.id, rhs.id);
+    return (isPtr(store, lhs) && isPtr(store, rhs) && sameChainDepth) || isRef(store, lhs);
+}
+
+/**
+ * @return Whether the conversion of a value to the type would ask for the interfaces of a struct that has no instance. A manifestation of a generic struct has
+ *         none before the instantiation (plan 5d): the checker leaves such a conversion to that package instead of asking. A conversion that does not reach the
+ *         lookup, e.g. because the pointer depths differ, is no concern of it
  */
 public f<bool> needsMissingStructInstance(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs) {
-    return isBase(store, lhs, TypeKind::INTERFACE) && isBase(store, rhs, TypeKind::STRUCT) && !env.hasStructInstance(getBaseType(store, rhs.id));
+    return reachesInterfaceLookup(store, lhs, rhs) && isBase(store, lhs, TypeKind::INTERFACE) && isBase(store, rhs, TypeKind::STRUCT) &&
+        !env.hasStructInstance(getBaseType(store, rhs.id));
+}
+
+/**
+ * @return Whether the cast would ask for the interfaces of a struct that has no instance: it is a cast of a pointer to a struct to a pointer to an interface
+ */
+// legacy: OR:1272-1338 (getCastResultType, the upcast of a struct pointer to an interface)
+public f<bool> needsMissingStructInstanceForCast(TypeStore& store, IRelationsEnv* env, const QualType& lhs, const QualType& rhs) {
+    if !isPtr(store, lhs) || !isPtr(store, rhs) {
+        return false;
+    }
+    const QualType lhsContained = getContained(store, lhs);
+    const QualType rhsContained = getContained(store, rhs);
+    return is(store, lhsContained, TypeKind::INTERFACE) && is(store, rhsContained, TypeKind::STRUCT) && !env.hasStructInstance(rhsContained.id);
 }
 
 /**
@@ -322,9 +346,7 @@ public f<CommonConversion> getCommonConversion(TypeStore& store, IRelationsEnv* 
         return CommonConversion::ARRAY_TO_PTR;
     }
     // Allow interface* = struct* or interface& = struct that implements this interface
-    const bool sameChainDepth = hasSameTypeChainDepth(store, lhs.id, rhs.id);
-    const bool typesCompatible = (isPtr(store, lhs) && isPtr(store, rhs) && sameChainDepth) || isRef(store, lhs);
-    if typesCompatible && isBase(store, lhs, TypeKind::INTERFACE) && isBase(store, rhs, TypeKind::STRUCT) {
+    if reachesInterfaceLookup(store, lhs, rhs) && isBase(store, lhs, TypeKind::INTERFACE) && isBase(store, rhs, TypeKind::STRUCT) {
         QualType lhsCopy = lhs;
         QualType rhsCopy = rhs;
         unwrapBothWithReferenceWrappers(store, lhsCopy, rhsCopy);

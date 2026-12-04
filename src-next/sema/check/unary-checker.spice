@@ -121,7 +121,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
         this.ctx.addWarning(CompilerWarningType::IDENTITY_CAST, id, String("You cast from a type to itself. Thus, this can be simplified."));
     }
     // 5d: the interfaces of a struct without an instance are unknown
-    if needsMissingStructInstance(store, this.env, dstType, src.valueType) {
+    if needsMissingStructInstanceForCast(store, this.env, dstType, src.valueType) {
         this.ctx.markUnsupported();
         return this.unresolved();
     }
