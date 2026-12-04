@@ -11,8 +11,10 @@ import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/dump/instance-dump";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/decl-id";
+import "@/sema/model/instances";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/types/type-printer";
 import "@/source/source-file";
@@ -67,6 +69,11 @@ p DumpRun.ctor(const string text) {
     this.sema.typeNames.finalize();
 }
 
+f<String> DumpRun.instances(bool generateTestMain, bool emitsMain) {
+    InstanceDumper dumper = InstanceDumper(&this.sema, &this.interner, generateTestMain, false);
+    return dumper.dumpModule(this.module, emitsMain, String("source.spice"));
+}
+
 f<String> DumpRun.symbolTable() {
     SymbolTableDumper dumper = SymbolTableDumper(&this.sema, &this.interner, &this.sourceManager);
     return dumper.dump(this.module, this.store);
@@ -104,5 +111,70 @@ f<bool> testKindNamesAndFileNames() {
     Module file;
     file.path = String("/proj/sub/source.spice");
     assert getSymbolTableDumpFileName(file) == "source-symbol-table.json";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpListsTheExportedDefinitionsInSourceOrder() {
+    DumpRun run = DumpRun("f<int> privateUnused() {\n    return 1;\n}\npublic f<int> exported() {\n    return 2;\n}\ntype PrivateStruct struct {\n    int a\n}\npublic type PublicStruct struct {\n    int a\n}\npublic p PublicStruct.touch() {}\nf<int> main() {\n    return 0;\n}\n");
+    assert run.ok;
+    // Private definitions that nobody uses are left out, the main function stands at the place of its definition, and a method comes after its struct
+    assert run.instances(false, true) == "Module source.spice:\n  function f<int> exported()\n  struct PublicStruct\n  procedure p PublicStruct.touch()\n  function main\n";
+    // A module that does not emit its main function has no line for it
+    assert run.instances(false, false) == "Module source.spice:\n  function f<int> exported()\n  struct PublicStruct\n  procedure p PublicStruct.touch()\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpLeavesOutPresetsOfGenericDeclarations() {
+    DumpRun run = DumpRun("type T dyn;\npublic type Box<T> struct {\n    T value\n}\npublic f<int> plain() {\n    return 1;\n}\npublic type Either union {\n    int first\n    double second\n}\n");
+    assert run.ok;
+    // The preset of a generic struct is not fully substantiated, and the manifestations do not exist before the instantiation
+    assert run.instances(false, false) == "Module source.spice:\n  function f<int> plain()\n  union Either\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpExportsTestFunctionsOnlyWithATestMain() {
+    DumpRun run = DumpRun("#[test]\nf<bool> testSomething() {\n    return true;\n}\n");
+    assert run.ok;
+    assert run.instances(false, false) == "Module source.spice:\n";
+    assert run.instances(true, false) == "Module source.spice:\n  function f<bool> testSomething()\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpLeavesOutTheSignaturesOfInterfaceMethods() {
+    DumpRun run = DumpRun("public type Shape interface {\n    p draw();\n}\npublic p Shape.show() {}\n");
+    assert run.ok;
+    // The signature `draw` is no definition that the IR generator visits, the default method `show` is
+    assert run.instances(false, false) == "Module source.spice:\n  interface Shape\n  procedure p Shape.show()\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpListsPrivateDefinitionsOnlyIfUsed() {
+    DumpRun run = DumpRun("f<int> helper() {\n    return 1;\n}\ntype Holder struct {\n    int a\n}\n");
+    assert run.ok;
+    assert run.instances(false, false) == "Module source.spice:\n";
+    // The marks that the checkers set: a function that is called, a struct that is used
+    for unsigned long i = 0ul; i < run.sema.decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = run.sema.decls.get(decl);
+        if header.kind == DeclKind::FUNCTION {
+            run.sema.analysis.functionState(Id<FunctionInstance>(run.sema.instances.getInstanceIndex(decl, 0ul))).used = true;
+        } else if header.kind == DeclKind::STRUCT {
+            run.sema.analysis.structState(Id<StructInstance>(run.sema.instances.getInstanceIndex(decl, 0ul))).used = true;
+        }
+    }
+    assert run.instances(false, false) == "Module source.spice:\n  function f<int> helper()\n  struct Holder\n";
+    return true;
+}
+
+#[test]
+f<bool> testInstanceDumpFileName() {
+    Module file;
+    file.path = String("/proj/sub/source.spice");
+    assert getInstanceDumpFileName(file) == "source-instances.out";
     return true;
 }

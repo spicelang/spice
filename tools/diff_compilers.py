@@ -15,7 +15,8 @@ Compared (a difference in a gating stage fails the run, the white-box dumps are 
   ir-O0, ir-O2   exit code, console output and the IR of EVERY module (--dump-ir --dump-to-files)
   asm-O0         the assembly at -O0
   exec           output and exit code of the compiled program, for cases with a cout.out or exit-code.out ref
-  whitebox       --dump-ast, --dump-dependency-graph (console), --dump-symtab, --dump-types (files). Not gating.
+  whitebox       --dump-ast, --dump-dependency-graph (console), --dump-symtab, --dump-types (files), --dump-instances (file). Not gating. The
+                 instance dump has the same format in both compilers. It becomes a gate when WP 5d is done (the creation order of the instances). The stage passes --abort-after-dump, so legacy ends after the dump
 
 Each difference is classified (identical, order, names, metadata, structural, see tools/ir_normalize.py). The normalizer is
 for triage only, the gate is byte-identical.
@@ -255,6 +256,7 @@ STAGES = {
     "ast": (["-O0", "--dump-ast"], None),
     "whitebox-console": (["-O0", "--dump-ast", "--dump-dependency-graph"], None),
     "whitebox-files": (["-O0", "--dump-symtab", "--dump-types", "--dump-to-files"], "*-symbol-table.json"),
+    "whitebox-instances": (["-O0", "--dump-instances", "--dump-to-files", "--abort-after-dump"], "*-instances.out"),
 }
 
 
