@@ -262,6 +262,8 @@ p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, T
         }
         return;
     }
+    // Every instance has the preset of its arity, so this is a safeguard: the body is left incomplete instead of checked with unbound generic names
+    binding.incomplete = true;
 }
 
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
@@ -339,6 +341,9 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     ctx.lifetime.bindFields(&this.sema.analysis);
     StmtChecker stmts = StmtChecker(&ctx);
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    if binding != nil<TemplateBinding*> && binding.incomplete {
+        ctx.markUnsupported();
+    }
     if isTypeId(thisType.id) {
         this.declareThis(ctx, decl, kind, thisType);
     }

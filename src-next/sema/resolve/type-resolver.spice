@@ -128,7 +128,7 @@ public p TypeResolver.setBinding(const TemplateBinding* binding) {
  * is no bound generic type, or is bound to another kind of type, stays as it is. Like in legacy, the name is all that is taken over: the template types of a
  * manifestation are not
  */
-// legacy: typechecker/type-checker.spice:5396-5403 (visitOrdinaryFctCall), 5658-5664 (visitStructInstantiation)
+// legacy: typechecker/type-checker.spice:5396-5403 (visitOrdinaryFctCall). The same substitution of `visitStructInstantiation` (5658-5664) is not ported: `T{}` is a bail
 public f<Symbol> TypeResolver.substituteStructName(Symbol name) {
     QualType bound;
     StructInstanceId id;
@@ -448,6 +448,8 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
         assert node.nameFragments.size() == 1u;
         QualType bound;
         if this.binding != nil<TemplateBinding*> && this.binding.find(firstFragment, bound) {
+            // 5g: legacy asks for the runtime module of the struct that the generic type stands for (`ensureLoadedRuntimeForTypeName`)
+            // The type of the node is the one of the last instance that is checked. Nothing reads the types of the nodes yet
             this.sema.resolved.setNodeType(this.module, customDataType, bound);
             return bound;
         }
