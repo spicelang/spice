@@ -43,6 +43,8 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/option-resolver-test";
 import "@/driver/options/options-types";
 import "@/driver/options/test-environment";
+import "@/driver/pipeline/runtime-requests";
+import "@/driver/pipeline/runtime-requests-test";
 import "@/driver/pipeline/scheduler";
 import "@/driver/pipeline/scheduler-test";
 import "@/driver/progress/compile-progress";

@@ -130,6 +130,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     ModuleLoader loader = ModuleLoader(&this.context.sourceManager, &this.context.interner, sink, this.fileSystem, hooks, loaderOptions);
     dumpHooks.loader = &loader;
     pipelineHooks.loader = &loader;
+    pipelineHooks.roots = loaderOptions.roots;
     IFrontEndObserver* observer = this;
     loader.observer = observer;
 

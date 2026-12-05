@@ -92,6 +92,7 @@ public type BodyChecker struct {
     SirBodyTable* bodies
     ConstPool* consts // The pool of the compilation: the stored bodies refer to it
     CallServices* calls // The candidates and the matcher of the calls
+    ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
     public bool hardErrorReported // A body reported a hard error: legacy ends the compilation behind the visit of the module, before the soft errors are flushed
 }
 
@@ -108,7 +109,12 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
     this.bodies = bodies;
     this.consts = consts;
     this.calls = calls;
+    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.hardErrorReported = false;
+}
+
+public p BodyChecker.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
+    this.runtimeHooks = hooks;
 }
 
 /**
@@ -377,6 +383,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
     IAggregateInstantiator* instantiatorPtr = &instantiator;
     resolver.setInstantiator(instantiatorPtr);
+    resolver.setRuntimeHooks(this.runtimeHooks);
     resolver.setBinding(binding);
     // The calls of the body make the instances of the generic functions and the structs of their types, which report their errors to the file of the body. The
     // matcher is shared by all bodies, so it must not keep the hooks of this one: they are taken back behind the body

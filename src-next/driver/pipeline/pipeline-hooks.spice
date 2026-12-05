@@ -9,10 +9,14 @@ import "@/diag/diagnostic";
 import "@/driver/observers/ast-dump";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
+import "@/driver/pipeline/runtime-requests";
 import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
+import "@/modules/resolve/import-resolver";
+import "@/modules/runtime/runtime-catalog";
+import "@/modules/runtime/runtime-module-manager";
 import "@/sema/check/body-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
@@ -27,6 +31,7 @@ import "@/sema/overload/candidate-index";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
+import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/source/source-manager";
 
@@ -34,7 +39,7 @@ import "@/source/source-manager";
  * What the pipeline does where the front end of a module calls a hook: the AST dump behind the parser (legacy: `runASTVisualizer`) and the declaration
  * collector behind the imports and the dependencies (legacy: `runSymbolTableBuilder`, which ends in `checkForHardError`)
  */
-public type PipelineHooks struct : IFrontEndHooks {
+public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
     AstDumpHooks* dumpHooks
     SemaContext* sema
@@ -49,6 +54,11 @@ public type PipelineHooks struct : IFrontEndHooks {
     CallServices calls // The candidates and the matcher of the calls, over all modules
     DefaultMembers members // The decisions about the implicit members of the structs, and the queue of the structs that wait for them
     Vector<ModuleId> collected // The modules in the order of their front end, which is the order of the preparation. The bodies follow `ModuleRounds`
+    public ImportRoots roots // The roots of the imports, which the runtime modules are found with
+    Vector<bool> prepared // By the index of the module id: the declarations of the module are prepared
+    ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, nil outside the middle end
+    RuntimeRequests* runtimeRequests
+    bool candidatesReady // The candidates of the calls are built, so a module that is loaded later adds its declarations
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -61,6 +71,9 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.interner = interner;
     this.sink = sink;
     this.options = options;
+    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.runtimeRequests = nil<RuntimeRequests*>;
+    this.candidatesReady = false;
     this.calls.init(sema, *interner);
     this.members.init(sema, interner);
 }
@@ -109,24 +122,94 @@ public f<bool> PipelineHooks.afterFrontEnd(ModuleId module) {
 // legacy: source-file.spice:815-830 (runMiddleEnd), 1687-1706 (mergeNameRegistriesRecursive)
 public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     this.sema.names.mergeRecursive(*this.interner, this.loader.graph, mainModule);
-    // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end
+    // The requests of the checkers for a runtime module load it in the middle of the preparation and of the bodies
+    IModulePreparer* preparer = this;
+    RuntimeRequests requests = RuntimeRequests(&this.calls.runtime, &this.sema.names, this.interner, &this.loader.graph, preparer);
+    IRuntimeModuleHooks* moduleHooks = &requests;
+    RuntimeModuleManager manager = RuntimeModuleManager(this.loader, this.fs, this.roots, moduleHooks);
+    requests.manager = &manager;
+    ITypeRuntimeHooks* typeHooks = &requests;
+    this.runtimeHooks = typeHooks;
+    this.runtimeRequests = &requests;
+    const bool ok = this.checkModules(mainModule);
+    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.runtimeRequests = nil<RuntimeRequests*>;
+    return ok;
+}
+
+// The preparation of the declarations of the modules in the order of the front end, then the check of the bodies
+f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
+    // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end. A module that a request
+    // for a runtime module loads is prepared when it is loaded, and added to the list behind the ones that wait
     for unsigned long i = 0ul; i < this.collected.getSize(); i++ {
-        if !this.prepareModule(this.collected.get(i)) {
+        if !this.prepareOnce(this.collected.get(i)) || this.runtimeRequests.fatal {
             return false;
         }
     }
     // The bodies of the functions of the user modules, in the rounds of the modules
     this.configureBuiltins();
     this.calls.graph = &this.loader.graph;
+    this.refreshCandidates();
+    this.candidatesReady = true;
+    // The modules are visited from the root down, as often as instances wait for their check. A hard error ends the compilation here, where legacy checks for it
+    // behind the visit of the module
+    BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls,
+        this.runtimeHooks);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
+    return rounds.run(mainModule) && !this.runtimeRequests.fatal;
+}
+
+// The candidates of the calls cover the declarations of all modules that are prepared
+p PipelineHooks.refreshCandidates() {
     LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
     IDeclLocations* locationsPtr = &locations;
     this.calls.refresh(locationsPtr);
-    // The modules are visited from the root down, as often as instances wait for their check. A hard error ends the compilation here, where legacy checks for it
-    // behind the visit of the module
-    BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls);
-    IModuleVisitor* visitorPtr = &visitor;
-    ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
-    return rounds.run(mainModule);
+}
+
+/**
+ * @inheritDoc
+ */
+// legacy: source-file.spice:392-419 (runTypeCheckerPre: the dependencies first, a module that is running or done is left alone)
+public f<bool> PipelineHooks.prepareRecursive(ModuleId module) {
+    if this.isPrepared(module) {
+        return true;
+    }
+    this.markPrepared(module);
+    const Vector<ModuleDependency> dependencies = this.loader.graph.getDependencies(module);
+    for unsigned long i = 0ul; i < dependencies.getSize(); i++ {
+        if !this.prepareRecursive(dependencies.get(i).module) {
+            return false;
+        }
+    }
+    if !this.prepareModule(module) {
+        return false;
+    }
+    // A module that is loaded behind the start of the bodies adds its declarations to the candidates of the calls
+    if this.candidatesReady {
+        this.refreshCandidates();
+    }
+    return true;
+}
+
+// The preparation of a module that is not prepared yet
+f<bool> PipelineHooks.prepareOnce(ModuleId module) {
+    if this.isPrepared(module) {
+        return true;
+    }
+    this.markPrepared(module);
+    return this.prepareModule(module);
+}
+
+f<bool> PipelineHooks.isPrepared(ModuleId module) {
+    return cast<unsigned long>(module.index) < this.prepared.getSize() && this.prepared.get(module.index);
+}
+
+p PipelineHooks.markPrepared(ModuleId module) {
+    while this.prepared.getSize() <= cast<unsigned long>(module.index) {
+        this.prepared.pushBack(false);
+    }
+    this.prepared[module.index] = true;
 }
 
 // What the builtins ask about the compilation. The layout of the target comes with the code generation (phase 6), until then `sizeof` and `alignof` are left out
@@ -153,6 +236,11 @@ f<bool> PipelineHooks.prepareModule(ModuleId module) {
     AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, syntax.file);
     IAggregateInstantiator* instantiatorPtr = &instantiator;
     preparer.setInstantiator(instantiatorPtr);
+    preparer.setRuntimeHooks(this.runtimeHooks);
+    // Freestanding has no libc, so the program gets a runtime module that defines the C functions that the other runtime modules and the back end call
+    if this.options.freestanding && this.loader.graph.get(module).isMainFile {
+        this.runtimeHooks.requestRuntimeModule(module, RuntimeModule::LIBC_RT);
+    }
     preparer.prepare(syntax.entry);
     if preparer.isFatal() {
         return false;

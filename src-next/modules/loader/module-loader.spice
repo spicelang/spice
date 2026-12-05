@@ -53,7 +53,7 @@ public type ParseHookResult enum {
 
 /**
  * What the front end tells its owner. `afterParse` stands where legacy runs the AST visualizer, and `afterFrontEnd` where it runs the symbol table
- * builder of a module. The hooks run in the middle of the load, so they must not keep a reference into `ModuleLoader.syntax` beyond the call: the next
+ * builder of a module. The hooks run in the middle of the load, so they must not keep a reference into `ModuleLoader.graph` beyond the call: the next
  * modules grow that vector.
  */
 public type IFrontEndHooks interface {
@@ -113,11 +113,33 @@ public type ModuleSyntax struct {
 
 public p ModuleSyntax.ctor() {}
 
+/**
+ * The syntax of all modules, by the index of the module id. An entry stays where it is when more modules are loaded, so a reference to it stays valid across a
+ * call that can load a module (a runtime module is loaded while the bodies are checked)
+ */
+type UIntOrULong unsigned int|unsigned long;
+
+public type ModuleSyntaxTable struct {
+    Map<unsigned int, ModuleSyntax> entries
+}
+
+public p ModuleSyntaxTable.ctor() {}
+
+public f<ModuleSyntax&> ModuleSyntaxTable.get<UIntOrULong>(UIntOrULong index) {
+    return this.entries.get(cast<unsigned int>(index));
+}
+
+public f<unsigned long> ModuleSyntaxTable.getSize() {
+    return this.entries.getSize();
+}
+
+p ModuleSyntaxTable.add() {
+    this.entries.upsert(cast<unsigned int>(this.entries.getSize()), ModuleSyntax());
+}
+
 public type ModuleLoader struct {
     public ModuleGraph graph
-    // By the index of the module id. The vector grows while modules are loaded, and the stores are copied then, so a reference into it must not be kept
-    // across a call that can load a module, e.g. the hook. Take the ids and read through `syntax` again
-    public Vector<ModuleSyntax> syntax
+    public ModuleSyntaxTable syntax // By the index of the module id. An entry does not move when modules are loaded
     Vector<int> stages // By the index of the module id
     Map<String, ModuleId> modulesByKey // The canonical key of a file, to its module: a file is loaded once
     SourceManager* sourceManager
@@ -200,7 +222,7 @@ f<String> ModuleLoader.getKey(const FilePath& path) {
 }
 
 p ModuleLoader.registerModule(ModuleId id, const String& key) {
-    this.syntax.pushBack(ModuleSyntax());
+    this.syntax.add();
     this.stages.pushBack(STAGE_NONE);
     this.modulesByKey.upsert(key, id);
     assert this.syntax.getSize() == this.graph.size();

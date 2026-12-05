@@ -11,6 +11,7 @@ import "@/sema/check/module-rounds";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
 import "@/sema/ops/ops-rules";
+import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/source/source-manager";
 
@@ -29,10 +30,11 @@ public type BodyVisitor struct : IModuleVisitor {
     SirBodyTable* bodies
     ConstPool* consts
     CallServices* calls
+    ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, which load them while the bodies are checked
 }
 
 public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
-    const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts, CallServices* calls) {
+    const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts, CallServices* calls, ITypeRuntimeHooks* runtimeHooks) {
     this.loader = loader;
     this.sema = sema;
     this.interner = interner;
@@ -42,16 +44,17 @@ public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* int
     this.bodies = bodies;
     this.consts = consts;
     this.calls = calls;
+    this.runtimeHooks = runtimeHooks;
 }
 
 public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
     if this.loader.graph.get(module).isStd {
         return true;
     }
-    // The syntax of the module is read again for each visit: a load adds modules and moves the stores
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
     BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
         this.consts, this.calls);
+    bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.visitModule(syntax.entry, first);
     return !bodyChecker.hardErrorReported;
 }

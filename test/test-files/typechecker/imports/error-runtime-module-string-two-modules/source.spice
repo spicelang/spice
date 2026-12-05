@@ -1,0 +1,6 @@
+import "source1" as src1;
+
+f<int> main() {
+    String text = String("main");
+    return src1::describe();
+}

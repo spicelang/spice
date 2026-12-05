@@ -1,0 +1,168 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/base/interner";
+import "@/base/system";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/driver/pipeline/runtime-requests";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/modules/resolve/import-resolver";
+import "@/modules/runtime/runtime-catalog";
+import "@/modules/runtime/runtime-module-manager";
+import "@/sema/names/name-tables";
+import "@/sema/resolve/type-resolver";
+import "@/source/source-manager";
+
+// Tests of the requests of the checkers for runtime modules: which name loads which module, that a module is prepared when it is loaded and only then, and
+// that a runtime module does not request itself. The loader runs on the fake file system, the preparation is recorded.
+
+type RequestRecorder struct : IFrontEndHooks, IModulePreparer {
+    Vector<ModuleId> prepared // The modules in the order of the calls
+    bool failPreparation
+}
+
+p RequestRecorder.ctor() {
+    this.failPreparation = false;
+}
+
+f<ParseHookResult> RequestRecorder.afterParse(ModuleId module) {
+    return ParseHookResult::CONTINUE;
+}
+
+f<bool> RequestRecorder.afterFrontEnd(ModuleId module) {
+    return true;
+}
+
+f<bool> RequestRecorder.prepareRecursive(ModuleId module) {
+    this.prepared.pushBack(module);
+    return !this.failPreparation;
+}
+
+type RequestRun struct {
+    FakeFileSystem fs
+    SourceManager sourceManager
+    Interner interner
+    DiagnosticEngine engine
+    RequestRecorder recorder
+    NameTables tables
+    RuntimeCatalog catalog
+    ModuleLoader loader
+    RuntimeRequests requests
+    RuntimeModuleManager manager
+    ModuleId root
+    ModuleId dependency
+    bool ok
+}
+
+p RequestRun.ctor() {
+    this.catalog = RuntimeCatalog(this.interner);
+}
+
+p RequestRun.start() {
+    this.fs.addFile("/proj/source.spice", "import \"other\" as other;\n");
+    this.fs.addFile("/proj/other.spice", "");
+    this.fs.addFile("/std/runtime/string_rt.spice", "");
+    this.fs.addFile("/std/runtime/result_rt.spice", "");
+    this.fs.addFile("/std/runtime/error_rt.spice", "");
+    this.fs.addFile("/std/runtime/error_trace_rt.spice", "");
+    this.fs.addFile("/std/runtime/memory_rt.spice", "");
+    this.fs.addFile("/std/runtime/rtti_rt.spice", "");
+    this.fs.addFile("/std/runtime/stack_trace_rt.spice", "");
+    LoaderOptions options;
+    options.roots.stdDir = FilePath("/std");
+    options.roots.mainSourceDir = FilePath("/proj");
+    options.roots.osName = String("linux");
+    options.roots.archName = String("x86_64");
+    options.roots.comparableOutput = true;
+    IFileSystem* fileSystem = &this.fs;
+    IDiagnosticSink* sink = &this.engine;
+    IFrontEndHooks* frontEndHooks = &this.recorder;
+    IModulePreparer* preparer = &this.recorder;
+    this.loader = ModuleLoader(&this.sourceManager, &this.interner, sink, fileSystem, frontEndHooks, options);
+    this.requests = RuntimeRequests(&this.catalog, &this.tables, &this.interner, &this.loader.graph, preparer);
+    IRuntimeModuleHooks* moduleHooks = &this.requests;
+    this.manager = RuntimeModuleManager(&this.loader, fileSystem, options.roots, moduleHooks);
+    this.requests.manager = &this.manager;
+    this.ok = this.loader.load(FilePath("/proj/source.spice"));
+    this.root = this.loader.root;
+    this.dependency = this.loader.graph.getDependencies(this.root).get(0ul).module;
+}
+
+#[test]
+f<bool> testTypeNameLoadsItsModuleAndPreparesIt() {
+    RequestRun run;
+    run.start();
+    assert run.ok && run.loader.graph.size() == 2ul;
+    ITypeRuntimeHooks* hooks = &run.requests;
+    hooks.ensureLoadedForTypeName(run.root, run.interner.intern("String"));
+    // The module is loaded, imported by the requester under its import name, and prepared before the request goes on
+    assert run.loader.graph.size() == 3ul;
+    const ModuleId stringRt = run.manager.getModule(RuntimeModule::STRING_RT);
+    assert run.loader.graph.get(stringRt).isStd && run.loader.graph.imports(run.root, stringRt);
+    assert run.recorder.prepared.getSize() == 1ul && run.recorder.prepared.get(0ul) == stringRt && !run.requests.fatal;
+    assert run.manager.hasRequested(run.root, RuntimeModule::STRING_RT) && !run.manager.hasRequested(run.dependency, RuntimeModule::STRING_RT);
+    return true;
+}
+
+#[test]
+f<bool> testFunctionNameLoadsItsModule() {
+    RequestRun run;
+    run.start();
+    ITypeRuntimeHooks* hooks = &run.requests;
+    hooks.ensureLoadedForFunctionName(run.root, run.interner.intern("sAlloc"));
+    assert run.manager.isModuleAvailable(RuntimeModule::MEMORY_RT) && run.manager.hasRequested(run.root, RuntimeModule::MEMORY_RT);
+    // A name that no runtime module declares loads nothing
+    hooks.ensureLoadedForFunctionName(run.root, run.interner.intern("print"));
+    hooks.ensureLoadedForTypeName(run.root, run.interner.intern("Vector"));
+    assert run.loader.graph.size() == 3ul;
+    return true;
+}
+
+#[test]
+f<bool> testSecondRequesterAddsTheEdgeOnly() {
+    RequestRun run;
+    run.start();
+    ITypeRuntimeHooks* hooks = &run.requests;
+    hooks.requestRuntimeModule(run.root, RuntimeModule::STRING_RT);
+    hooks.requestRuntimeModule(run.dependency, RuntimeModule::STRING_RT);
+    hooks.requestRuntimeModule(run.dependency, RuntimeModule::STRING_RT);
+    const ModuleId stringRt = run.manager.getModule(RuntimeModule::STRING_RT);
+    assert run.loader.graph.size() == 3ul && run.recorder.prepared.getSize() == 1ul;
+    assert run.loader.graph.imports(run.root, stringRt) && run.loader.graph.imports(run.dependency, stringRt);
+    // One dependants entry per requester: the gate of the rounds holds the runtime module until both have started
+    assert run.loader.graph.getDependants(stringRt).getSize() == 2ul;
+    return true;
+}
+
+#[test]
+f<bool> testRuntimeModuleDoesNotRequestItself() {
+    RequestRun run;
+    run.start();
+    ITypeRuntimeHooks* hooks = &run.requests;
+    hooks.requestRuntimeModule(run.root, RuntimeModule::STRING_RT);
+    const ModuleId stringRt = run.manager.getModule(RuntimeModule::STRING_RT);
+    // The string runtime declares `String`: its own use of the name needs nothing
+    hooks.ensureLoadedForTypeName(stringRt, run.interner.intern("String"));
+    assert !run.manager.hasRequested(stringRt, RuntimeModule::STRING_RT) && !run.loader.graph.imports(stringRt, stringRt);
+    assert run.loader.graph.size() == 3ul;
+    return true;
+}
+
+#[test]
+f<bool> testFailedPreparationOfALoadedModuleIsFatal() {
+    RequestRun run;
+    run.start();
+    run.recorder.failPreparation = true;
+    ITypeRuntimeHooks* hooks = &run.requests;
+    hooks.requestRuntimeModule(run.root, RuntimeModule::RESULT_RT);
+    assert run.requests.fatal;
+    return true;
+}
