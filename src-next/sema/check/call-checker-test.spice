@@ -581,6 +581,14 @@ f<bool> testStructThatFailsItsConditionIsReportedWhereTheInstanceIsNeeded() {
     return true;
 }
 
+// The silence is for the type of the omitted parameter itself: a struct whose own field cannot be made reports it, like the same type in any other place
+#[test]
+f<bool> testOmittedOptionalParameterStillReportsTheFieldsOfItsManifestation() {
+    CallRun run = CallRun("type N int|double;\ntype T dyn;\ntype G dyn;\n\ntype Box<N> struct {\n    N value\n}\n\ntype Outer<T> struct {\n    Box<T> inner\n}\n\nf<int> get<G>(G first, Outer<G>* outer = nil<Outer<G>*>) {\n    return 1;\n}\n\np test() {\n    int a = get(\"x\");\n}\n");
+    assert run.reported("Could not find struct 'Box<string>'");
+    return true;
+}
+
 // The omitted optional parameter of an instance gets the substituted type. A manifestation in it that cannot be made is accepted silently, like in legacy, which
 // visits the parameter list again without the substitution of the instantiation
 #[test]

@@ -102,19 +102,22 @@ public f<bool> reportUnmadeManifestation(SemaContext& sema, TypePrinter& printer
     if !isUnmadeManifestation(sema, *ctx.types, structType) {
         return false;
     }
-    const TypeNode& typeNode = ctx.types.get(structType.id);
+    // A copy: the instantiation interns types, which can move the nodes of the store
+    const TypeNode typeNode = ctx.types.get(structType.id);
     DeclId decl;
     if !findGenericStruct(sema, typeNode, decl) {
         return false;
     }
     AggregateInstantiator instantiator = AggregateInstantiator(&sema, &interner, ctx.sink, ctx.file);
     StructInstanceId made;
-    if instantiator.matchStruct(decl, typeNode.templateTypes, ctx.getSpan(node), made) {
-        return false;
-    }
+    const bool found = instantiator.matchStruct(decl, typeNode.templateTypes, ctx.getSpan(node), made);
+    // A hard error of the fields of the manifestation ends the compilation, whether or not the manifestation was made
     if instantiator.hardErrorReported {
         ctx.hardErrored = true;
         return true;
+    }
+    if found {
+        return false;
     }
     ctx.softError(SemanticErrorType::UNKNOWN_DATATYPE, node, String("Could not find struct candidate for struct '") +
         getStructSignature(printer, interner, typeNode.name, typeNode.templateTypes) + "'. Do the template types match?");

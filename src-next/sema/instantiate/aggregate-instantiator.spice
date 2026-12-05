@@ -215,9 +215,12 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
     if !isDeclId(decl) {
         return;
     }
+    // The silent mode is for the type itself: the fields and the signatures that its manifestation makes report their own failures
+    const bool quiet = this.silent;
+    this.silent = false;
     if node.kind == TypeKind::STRUCT {
         StructInstanceId out;
-        if !this.matchStruct(decl, node.templateTypes, span, out) && !this.silent {
+        if !this.matchStruct(decl, node.templateTypes, span, out) && !quiet {
             this.reportNotFound(String("struct"), node.name, node.templateTypes, span);
         }
     } else if node.kind == TypeKind::UNION {
@@ -225,10 +228,11 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
         const bool found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
     } else {
         InterfaceInstanceId out;
-        if !this.matchInterface(decl, node.templateTypes, span, out) && !this.silent {
+        if !this.matchInterface(decl, node.templateTypes, span, out) && !quiet {
             this.reportNotFound(String("interface"), node.name, node.templateTypes, span);
         }
     }
+    this.silent = quiet;
 }
 
 /**
