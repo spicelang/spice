@@ -1,0 +1,23 @@
+type T dyn;
+
+type Locked struct {
+    int id
+}
+
+p Locked.ctor(int id) {
+    this.id = id;
+}
+
+type Inner<T> struct {
+    T value
+}
+
+// The field of the manifestation Outer<Locked> is the manifestation Inner<Locked>, which cannot be constructed without arguments
+type Outer<T> struct {
+    Inner<T> inner
+}
+
+f<int> main() {
+    Outer<Locked> outer;
+    return 0;
+}

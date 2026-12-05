@@ -214,7 +214,7 @@ f<PreparedParams> FunctionPreparer.prepareParams(const FunctionDecl& decl, NodeI
 // legacy: typechecker/type-checker.spice:1247-1289 (visitMainFctDefPrepare)
 p FunctionPreparer.prepareMain(NodeId def, DeclId decl) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
-    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    const FunctionDecl fctDecl = this.sema.decls.getFunction(decl); // A copy, see `prepareFctOrProc`
     Vector<QualType> signature;
     signature.pushBack(this.resolver.getSimpleType(TypeKind::INT));
     if isNodeId(node.paramLst) {
@@ -289,7 +289,7 @@ f<bool> FunctionPreparer.checkDefaultMethod(NodeId def, DeclId decl, NodeId para
  */
 // legacy: typechecker/type-checker.spice:1308-1518 (prepareFctOrProcDef)
 p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, NodeId templateTypeLst, NodeId returnTypeNode, NodeId attrs, NodeId qualifierLst) {
-    const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
+    const FunctionDecl fctDecl = this.sema.decls.getFunction(decl); // A copy: resolving a type can load a runtime module, which grows the table
     const DeclHeader header = this.sema.decls.get(decl);
     const bool isFunction = isNodeId(returnTypeNode);
     const String kind = isFunction ? String("function") : String("procedure");

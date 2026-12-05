@@ -19,10 +19,14 @@ import "@/sema/check/call-services";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/members/default-members";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/ops/ops-rules";
 import "@/sema/overload/candidate-index";
+import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
@@ -67,6 +71,7 @@ f<String> CallLocations.getLocation(DeclId decl) {
  * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
  */
 type CallRun struct {
+    DefaultMembers members // The decisions about the implicit members, like the pipeline takes them behind the preparation
     SourceManager sourceManager
     CallSink sink
     Interner interner
@@ -118,6 +123,10 @@ p CallRun.init(const string text) {
     const bool collected = collector.collect();
     assert collected;
     DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file);
+    // Like the pipeline, the signatures make the manifestations that they name
+    AggregateInstantiator instantiator = AggregateInstantiator(&this.sema, &this.interner, sinkPtr, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    preparer.setInstantiator(instantiatorPtr);
     const bool prepared = preparer.prepare(this.root);
     if !prepared {
         for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
@@ -129,8 +138,13 @@ p CallRun.init(const string text) {
         printf("Prepare message: %s\n", this.sink.messages.get(i).getRaw());
     }
     assert this.sink.messages.isEmpty();
+    this.members.init(&this.sema, &this.interner);
+    IManifestationHooks* manifestationHooks = &this.members;
+    this.sema.manifestations = manifestationHooks;
+    this.members.sweepModule(this.module);
     this.services.init(&this.sema, this.interner);
     IDeclLocations* locationsPtr = &this.locations;
+    this.services.locations = locationsPtr;
     this.services.refresh(locationsPtr);
     BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
         &this.consts, &this.services);
@@ -606,23 +620,23 @@ f<bool> testStructThatFailsItsConditionIsAcceptedWhereTheInstanceIsNotNeeded() {
     assert reference.isClean();
     CallRun fieldOfAStruct = CallRun(String(CONDITION_STRUCT) + "type Holder struct {\n    Box<string> box\n}\n\np test() {}\n");
     assert fieldOfAStruct.isClean();
-    // A manifestation that fulfills its conditions is made, so nothing is reported (its implicit members, and with them the complete body, are 5d.6)
+    // A manifestation that fulfills its conditions is made, so nothing is reported
     CallRun made = CallRun(String(CONDITION_STRUCT) + "p test() {\n    Box<double> box;\n    box.value = 1.0;\n}\n");
     assert made.isClean();
     return true;
 }
 
 // legacy case generics/success-nested-generic-struct-mixed-ctor: the default constructor of the preset of a generic struct is no candidate of a manifestation. The
-// manifestation gets its own implicit members with 5d.6, so the call leaves the body incomplete until then
+// manifestation gets its own implicit members (5d.6a), so the call finds the implicit constructor and the body is complete
 #[test]
-f<bool> testImplicitConstructorOfAManifestationLeavesTheBodyIncomplete() {
+f<bool> testImplicitConstructorOfAManifestationCompletesTheBody() {
     CallRun run = CallRun("type K dyn;\ntype V dyn;\ntype T dyn;\n\ntype Inner<K, V> struct {\n    long tag = 0l\n}\n\np Inner.ctor() {}\n\ntype Outer<T> struct {\n    Inner<T, bool> inner\n}\n\np test() {\n    Outer<int> o = Outer<int>();\n}\n");
-    assert run.isClean() && !run.isComplete(0u);
+    assert run.isClean() && run.isComplete(0u);
     return true;
 }
 
 // legacy case interfaces/success-default-methods-generic-struct: the default method of an interface is a method of the manifestation of a generic struct that
-// implements it, which 5d.6 makes. A method that is not found there may be one, so the body is incomplete. The same name on a struct without interfaces is not found
+// implements it, which 5e makes. A method that is not found there may be one, so the body is incomplete. The same name on a struct without interfaces is not found
 #[test]
 f<bool> testDefaultMethodOfAnInterfaceOnAManifestationLeavesTheBodyIncomplete() {
     const string source = "type T dyn;\n\ntype IValue interface {\n    f<int> get();\n    f<int> twice();\n}\n\nf<int> IValue.twice() {\n    return this.get() * 2;\n}\n\ntype Box<T> struct : IValue {\n    T value\n}\n\nf<int> Box.get() {\n    return 1;\n}\n\n";
@@ -633,22 +647,29 @@ f<bool> testDefaultMethodOfAnInterfaceOnAManifestationLeavesTheBodyIncomplete() 
     return true;
 }
 
-// The implicit members of a manifestation (default constructor, copy constructor, destructor) are decided on its concrete fields, which 5d.6 makes. The triviality of
-// the preset does not tell: `Box<Foo>` needs them for a `Foo` with a constructor, `Box<int>` does not. A call that no declared member matches is incomplete, and
-// one with other arguments is an error
+// The implicit members of a manifestation (default constructor, copy constructor, destructor) are decided on its concrete fields (5d.6a). The triviality of the
+// preset does not tell: `Box<Foo>` needs them for a `Foo` with a constructor, `Box<int>` does not. The calls find them, and one with other arguments is an error
 #[test]
 f<bool> testImplicitMembersOfAManifestationAreNotDecidedByThePreset() {
     const string source = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor() {}\n\ntype Box<T> struct {\n    T value\n}\n\n";
     CallRun call = CallRun(String(source) + "p test() {\n    Box<Foo> b = Box<Foo>();\n}\n");
-    assert call.isClean() && !call.isComplete(1u);
+    assert call.isClean() && call.isComplete(1u);
     CallRun declaration = CallRun(String(source) + "p test() {\n    Box<Foo> a;\n}\n");
-    assert declaration.isClean() && !declaration.isComplete(1u);
-    CallRun copy = CallRun(String(source) + "p test() {\n    Box<Foo> a;\n    Box<Foo> b = Box<Foo>(a);\n}\n");
-    assert copy.isClean() && !copy.isComplete(1u);
+    assert declaration.isClean() && declaration.isComplete(1u);
+    // A copy constructor is implicit only if a field needs one. `Foo` has none, so `Box<Foo>` has none either, like in legacy
+    CallRun trivialCopy = CallRun(String(source) + "p test() {\n    Box<Foo> a;\n    Box<Foo> b = Box<Foo>(a);\n}\n");
+    assert trivialCopy.reported("Function/procedure 'Box<Foo>.ctor(Box<Foo>)' could not be found");
+    const string copySource = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor(const Foo& o) {\n    this.x = o.x;\n}\n\ntype Box<T> struct {\n    T value\n}\n\n";
+    CallRun copy = CallRun(String(copySource) + "p test(Box<Foo>& a) {\n    Box<Foo> b = Box<Foo>(a);\n}\n");
+    assert copy.isClean() && copy.isComplete(1u);
     CallRun allocated = CallRun(String(source) + "p test() {\n    heap Box<Foo>* b = __new<Box<Foo>>();\n}\n");
-    assert allocated.isClean() && !allocated.isComplete(1u);
-    CallRun dtor = CallRun(String(source) + "p test(Box<Foo>& b) {\n    b.dtor();\n}\n");
-    assert dtor.isClean() && !dtor.isComplete(1u);
+    assert allocated.isClean() && allocated.isComplete(1u);
+    // The destructor is implicit only if a field needs one, which `Foo` has to declare
+    CallRun trivialDtor = CallRun(String(source) + "p test(Box<Foo>& b) {\n    b.dtor();\n}\n");
+    assert trivialDtor.reported("Function/procedure 'Box<Foo>.dtor()' could not be found");
+    const string dtorSource = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.dtor() {}\n\ntype Box<T> struct {\n    T value\n}\n\n";
+    CallRun dtor = CallRun(String(dtorSource) + "p test(Box<Foo>& b) {\n    b.dtor();\n}\n");
+    assert dtor.isClean() && dtor.isComplete(1u);
     CallRun other = CallRun(String(source) + "p test() {\n    Box<Foo>(1, 2);\n}\n");
     assert other.reported("Function/procedure 'Box<Foo>.ctor(int,int)' could not be found");
     return true;
@@ -662,17 +683,17 @@ f<bool> testAliasOfAGenericStructAsTargetOfACtorCall() {
     return true;
 }
 
-// The copy and the destruction of a manifestation depend on its concrete fields, which the queries do not see yet: an argument, result or temporary of a
-// manifestation with a struct field leaves the body incomplete, one with plain fields does not
+// The copy and the destruction of a manifestation depend on its concrete fields, whose decisions the manifestation has (5d.6a): an argument, result or temporary
+// of a manifestation with a struct field leaves the body complete, like one with plain fields
 #[test]
-f<bool> testManifestationWithStructFieldsNeedsTheDecisionOfItsMembers() {
+f<bool> testManifestationWithStructFieldsHasTheDecisionOfItsMembers() {
     const string source = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor(const Foo& other) {}\n\np Foo.dtor() {}\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\np take<T>(T value) {}\n\nf<Box<T>> make<T>() {\n    Box<T> box;\n    return box;\n}\n\n";
     CallRun argument = CallRun(String(source) + "p test() {\n    Box<Foo> box;\n    take(box);\n}\n");
-    assert argument.isClean() && !argument.isComplete(2u);
-    CallRun returned = CallRun(String(source) + "p test() {\n    make<Foo>();\n}\n");
-    assert returned.isClean() && !returned.isComplete(2u);
+    assert argument.isClean() && argument.isComplete(2u);
+    CallRun returned = CallRun(String(source) + "p test() {\n    Box<Foo> box = make<Foo>();\n}\n");
+    assert returned.isClean() && returned.isComplete(2u);
     CallRun temporary = CallRun(String(source) + "p test() {\n    Box<Foo>();\n}\n");
-    assert temporary.isClean() && !temporary.isComplete(2u);
+    assert temporary.isClean() && temporary.isComplete(2u);
     CallRun plain = CallRun(String(source) + "p test() {\n    Box<int> box;\n    take(box);\n    Box<int>();\n}\n");
     assert plain.isClean() && plain.isComplete(2u);
     return true;
@@ -889,11 +910,11 @@ f<bool> testGenericFunctionWithOptionalParameterIsCheckedPerArity() {
     return true;
 }
 
-// The preamble of a constructor of a manifestation with a struct field is not decided yet (5d.6): the body is incomplete and nothing is reported
+// The constructor of a manifestation with a struct field is checked and its call is complete (the struct check of the manifestation, with its preamble, is 5d.6b)
 #[test]
-f<bool> testConstructorOfAManifestationWithAStructFieldIsIncomplete() {
+f<bool> testConstructorOfAManifestationWithAStructFieldIsComplete() {
     CallRun run = CallRun("type T dyn;\n\ntype Inner struct {\n    int x\n}\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\np test() {\n    Box<Inner> box;\n}\n");
-    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(1u);
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(1u);
     return true;
 }
 

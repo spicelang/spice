@@ -95,6 +95,31 @@ public f<bool> MemberQueries.isNamed(FunctionInstanceId method, Symbol name) {
 }
 
 /**
+ * The methods of a struct that a scan looks at. The methods of a manifestation of a generic struct are the ones that the source declares (they belong to the preset:
+ * legacy copies the scope of the preset, which has them) and its own implicit members, decided on its concrete fields
+ *
+ * @param instance The struct
+ * @return The methods in the order of the scan: the declared ones of the preset, then the ones of the instance
+ */
+// legacy: typechecker/struct-manager.spice:192 (copyChildScope: the manifestation has the functions of the preset)
+public f<Vector<FunctionInstanceId>> MemberQueries.getMethods(const StructInstance& instance) {
+    if instance.isPreset {
+        return instance.methods;
+    }
+    Vector<FunctionInstanceId> visible;
+    const StructInstance& preset = this.instances.structs.get(Id<StructInstance>(this.instances.getInstanceIndex(instance.decl, 0ul)));
+    for unsigned long i = 0ul; i < preset.methods.getSize(); i++ {
+        if !this.instances.functions.get(preset.methods.get(i)).implicitDefault {
+            visible.pushBack(preset.methods.get(i));
+        }
+    }
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        visible.pushBack(instance.methods.get(i));
+    }
+    return visible;
+}
+
+/**
  * Look for a constructor in the methods of a struct
  *
  * @param instance The struct
@@ -103,8 +128,9 @@ public f<bool> MemberQueries.isNamed(FunctionInstanceId method, Symbol name) {
  */
 // legacy: typechecker/function-manager.spice:877-1010 (hasCtor, hasAnyCtor, hasAnyNonCopyCtor, hasCopyCtor, hasUserCopyCtor, hasMoveCtor, findMoveCtor)
 public f<FunctionInstanceId> MemberQueries.findCtor(const StructInstance& instance, CtorQuery query) {
-    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
-        const FunctionInstanceId id = instance.methods.get(i);
+    const Vector<FunctionInstanceId> methods = this.getMethods(instance);
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstanceId id = methods.get(i);
         if !this.isNamed(id, this.ctorName) {
             continue;
         }
@@ -146,8 +172,9 @@ public f<bool> MemberQueries.hasCtor(const StructInstance& instance, CtorQuery q
  */
 // legacy: typechecker/function-manager.spice:1018-1028 (hasDefaultCtor)
 public f<FunctionInstanceId> MemberQueries.findDefaultCtor(const StructInstance& instance) {
-    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
-        const FunctionInstanceId id = instance.methods.get(i);
+    const Vector<FunctionInstanceId> methods = this.getMethods(instance);
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstanceId id = methods.get(i);
         if this.isNamed(id, this.ctorName) && this.instances.functions.get(id).paramTypes.isEmpty() {
             return id;
         }
@@ -170,8 +197,9 @@ public f<bool> MemberQueries.hasDefaultCtor(const QualType& structType) {
  */
 // legacy: typechecker/function-manager.spice:1036-1045 (hasDtor)
 public f<FunctionInstanceId> MemberQueries.findDtor(const StructInstance& instance) {
-    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
-        const FunctionInstanceId id = instance.methods.get(i);
+    const Vector<FunctionInstanceId> methods = this.getMethods(instance);
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstanceId id = methods.get(i);
         if this.isNamed(id, this.dtorName) {
             return id;
         }
@@ -202,8 +230,9 @@ public f<bool> MemberQueries.declaresMethod(DeclId structDecl, Symbol name) {
 }
 
 /**
- * Find the instance of a struct type for the decisions about its members. A concrete instantiation (`Box<int>`) has an instance since 5d.2, but not its methods
- * and implicit members (5d.3, 5d.6): until then the preset instance of its declaration answers for it, as before. A type without any instance is not found
+ * Find the instance of a struct type for the decisions about its members: a manifestation (`Box<int>`) is its own instance, with its concrete fields and its own
+ * implicit members. A manifestation that was not made (its template types fail the conditions) is answered by the preset of its declaration. A type of a struct
+ * that is not prepared yet is not found
  *
  * @param structType A type of the kind struct
  * @param out Receives the instance
@@ -211,12 +240,6 @@ public f<bool> MemberQueries.declaresMethod(DeclId structDecl, Symbol name) {
  */
 public f<bool> MemberQueries.findStructOfType(const QualType& structType, StructInstanceId& out) {
     if this.instances.findStruct(structType.id, out) {
-        const StructInstance& found = this.instances.structs.get(out);
-        if found.isPreset {
-            return true;
-        }
-        // The first instance of a declaration is its preset
-        out = Id<StructInstance>(this.instances.getInstanceIndex(found.decl, 0ul));
         return true;
     }
     // A manifestation that was not made (the template types do not fit): the declaration answers for it

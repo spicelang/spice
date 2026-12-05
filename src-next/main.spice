@@ -116,6 +116,7 @@ import "@/sema/instantiate/template-match";
 import "@/sema/lifetime/lifetime-tracker-test";
 import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
+import "@/sema/members/manifestation-members-test";
 import "@/sema/members/members-test";
 import "@/sema/model/analysis";
 import "@/sema/model/analysis-test";

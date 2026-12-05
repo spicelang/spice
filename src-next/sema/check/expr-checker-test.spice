@@ -18,6 +18,8 @@ import "@/sema/check/typed-expr";
 import "@/sema/collect/collector";
 import "@/sema/model/instances";
 import "@/sema/collect/sema-context";
+import "@/sema/members/default-members";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
 import "@/sema/model/decl-id";
@@ -66,6 +68,7 @@ f<String> ExprLocations.getLocation(DeclId decl) {
  * A text that is checked. It is built in place, the passes point into it
  */
 type ExprRun struct {
+    DefaultMembers members // The decisions about the implicit members, like the pipeline takes them behind the preparation
     SourceManager sourceManager
     ExprSink sink
     Interner interner
@@ -112,8 +115,13 @@ p ExprRun.ctor(const string text) {
     const bool prepared = preparer.prepare(this.root);
     assert prepared;
     assert this.sink.messages.isEmpty();
+    this.members.init(&this.sema, &this.interner);
+    IManifestationHooks* manifestationHooks = &this.members;
+    this.sema.manifestations = manifestationHooks;
+    this.members.sweepModule(this.module);
     this.services.init(&this.sema, this.interner);
     IDeclLocations* locationsPtr = &this.locations;
+    this.services.locations = locationsPtr;
     this.services.refresh(locationsPtr);
     BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
         &this.consts, &this.services);

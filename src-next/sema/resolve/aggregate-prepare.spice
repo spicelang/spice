@@ -258,7 +258,7 @@ p AggregatePreparer.prepareStruct(NodeId def) {
         return;
     }
     const StructDefNode& node = this.store.getStructDef(def);
-    const StructDecl& structDecl = this.sema.decls.getStruct(decl);
+    const StructDecl structDecl = this.sema.decls.getStruct(decl); // A copy: resolving a type can load a runtime module, which grows the table
     const DeclHeader header = this.sema.decls.get(decl);
 
     // Template types
@@ -356,7 +356,7 @@ p AggregatePreparer.prepareUnion(NodeId def) {
         return;
     }
     const UnionDefNode& node = this.store.getUnionDef(def);
-    const UnionDecl& unionDecl = this.sema.decls.getUnion(decl);
+    const UnionDecl unionDecl = this.sema.decls.getUnion(decl); // A copy: resolving a type can load a runtime module, which grows the table
     const DeclHeader header = this.sema.decls.get(decl);
 
     Vector<Symbol> generics;
@@ -425,7 +425,7 @@ p AggregatePreparer.prepareInterface(NodeId def) {
         return;
     }
     const InterfaceDefNode& node = this.store.getInterfaceDef(def);
-    const InterfaceDecl& interfaceDecl = this.sema.decls.getInterface(decl);
+    const InterfaceDecl interfaceDecl = this.sema.decls.getInterface(decl); // A copy: resolving a type can load a runtime module, which grows the table
     const DeclHeader header = this.sema.decls.get(decl);
 
     Vector<Symbol> generics;

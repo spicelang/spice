@@ -24,7 +24,7 @@ import "@/source/span";
 // - The `used` mark of the symbol table entry of the preset is not kept, and the one of an external function is not set (no instance): the unused warnings
 //   (5h) are derived from the instances, the call checker (5d.3d) marks the external functions.
 // - A method of a struct manifestation is an instance of the declaration of the method, like any other (its `thisType` is the manifestation). Legacy keeps it in
-//   the copied scope of the manifestation. The methods of the manifestation (`StructInstance.methods`) are left to 5d.6.
+//   the copied scope of the manifestation. The implicit members of the manifestation are made by `DefaultMembers` (5d.6a), `StructInstance.methods` is left to 5d.6b.
 
 /**
  * The hooks of the matcher: what the call needs besides the match. It must outlive the matcher that it is given to, and it does not move

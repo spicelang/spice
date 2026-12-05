@@ -30,6 +30,14 @@ public type IDeclLocations interface {
     f<String> getLocation(DeclId decl);
 }
 
+/**
+ * Whoever owns the index: asked by the matcher to build it again if declarations were added since it was built. An implicit member of a manifestation is
+ * declared while the bodies are checked
+ */
+public type ICandidateSource interface {
+    public p ensureFresh();
+}
+
 // Compare two texts byte by byte, like `std::string` does
 f<int> compareText(const String& lhs, const String& rhs) {
     const unsigned long common = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();

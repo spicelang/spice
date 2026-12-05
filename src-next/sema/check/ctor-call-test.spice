@@ -86,7 +86,7 @@ f<bool> testCtorThatIsNotFound() {
 }
 
 // A struct that is not generic takes no template types. The construction of a generic struct makes the manifestation, which has its constructors like any
-// struct. One that is not declared may be an implicit one, which 5d.6 makes: the call leaves the body incomplete then
+// struct. One that is not declared may be an implicit one, which the manifestation has (5d.6a) if a field needs one
 #[test]
 f<bool> testCtorCallWithTemplateTypes() {
     BuiltinRunOptions options;
@@ -98,7 +98,10 @@ f<bool> testCtorCallWithTemplateTypes() {
     BuiltinRun wrongCount = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>(1, 2);\n}\n", options);
     assert wrongCount.reported("Function/procedure 'G<int>.ctor(int,int)' could not be found");
     BuiltinRun implicit = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>();\n}\n", options);
-    assert implicit.isClean() && !implicit.isComplete(implicit.getLastBody());
+    // The default constructor is implicit only if a field needs one, so `G<int>` has none, like in legacy
+    assert implicit.reported("Function/procedure 'G<int>.ctor()' could not be found");
+    BuiltinRun decided = BuiltinRun("type T dyn;\n\ntype F struct {\n    int x\n}\n\np F.ctor() {}\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<F>();\n}\n", options);
+    assert decided.isClean() && decided.isComplete(decided.getLastBody());
     return true;
 }
 
@@ -194,19 +197,19 @@ f<bool> testTemporaryArgumentIsTakenOver() {
     return true;
 }
 
-// A field of a generic struct has no manifestation before 5d, so the struct that holds it has no decided default constructor. The checker defers the decision to
-// that package instead of reporting "No matching ctor found", which legacy reports for `Box<int>` here, because `Box` has no default constructor. The body is
-// incomplete, whether the field is direct, in an array or in a struct that the holder contains
+// The manifestation of a field has its implicit members (5d.6a), so the struct that holds it has a decided default constructor, or none. `Box<int>` has no
+// default constructor, so the declaration reports "No matching ctor found" like legacy, whether the field is direct, in an array or in a struct that the holder
+// contains
 #[test]
 f<bool> testDeclarationOfAStructWithAGenericField() {
     BuiltinRunOptions options;
     const string box = "type T dyn;\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor(int v) {}\n\n";
     BuiltinRun direct = BuiltinRun((String(box) + "type Holder struct {\n    Box<int> b\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
-    assert direct.isClean() && !direct.isComplete(direct.getLastBody());
+    assert direct.reported("Struct 'Holder' is not trivially constructible and has no no-args constructor.");
     BuiltinRun array = BuiltinRun((String(box) + "type Holder struct {\n    Box<int>[2] b\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
-    assert array.isClean() && !array.isComplete(array.getLastBody());
+    assert array.reported("Struct 'Holder' is not trivially constructible and has no no-args constructor.");
     BuiltinRun nested = BuiltinRun((String(box) + "type Inner struct {\n    Box<int> b\n}\n\ntype Holder struct {\n    Inner i\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
-    assert nested.isClean() && !nested.isComplete(nested.getLastBody());
+    assert nested.reported("Struct 'Holder' is not trivially constructible and has no no-args constructor.");
     // A pointer to the generic struct is no constructed value
     BuiltinRun pointer = BuiltinRun((String(box) + "type Holder struct {\n    Box<int>* b\n}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
     assert pointer.isClean() && pointer.isComplete(pointer.getLastBody());

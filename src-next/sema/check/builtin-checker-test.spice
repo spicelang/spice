@@ -21,6 +21,8 @@ import "@/sema/check/call-services";
 import "@/sema/check/struct-checker";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/members/default-members";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/consteval/const-pool";
 import "@/sema/consteval/const-value";
 import "@/sema/names/name-registry";
@@ -96,6 +98,7 @@ public type BuiltinRunOptions struct {
  * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
  */
 public type BuiltinRun struct {
+    DefaultMembers members // The decisions about the implicit members, like the pipeline takes them behind the preparation
     SourceManager sourceManager
     BuiltinSink sink
     Interner interner
@@ -150,8 +153,13 @@ public p BuiltinRun.ctor(const string text, const BuiltinRunOptions& options) {
     }
     assert prepared;
     assert this.sink.messages.isEmpty();
+    this.members.init(&this.sema, &this.interner);
+    IManifestationHooks* manifestationHooks = &this.members;
+    this.sema.manifestations = manifestationHooks;
+    this.members.sweepModule(this.module);
     this.services.init(&this.sema, this.interner);
     IDeclLocations* locationsPtr = &this.locations;
+    this.services.locations = locationsPtr;
     this.services.refresh(locationsPtr);
     this.services.options.freestanding = this.options.freestanding;
     this.services.options.targetHasOs = this.options.targetHasOs;
