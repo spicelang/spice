@@ -596,6 +596,22 @@ f<bool> testAliasOfAGenericStructAsTargetOfACtorCall() {
     return true;
 }
 
+// The copy and the destruction of a manifestation depend on its concrete fields, which the queries do not see yet: an argument, result or temporary of a
+// manifestation with a struct field leaves the body incomplete, one with plain fields does not
+#[test]
+f<bool> testManifestationWithStructFieldsNeedsTheDecisionOfItsMembers() {
+    const string source = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor(const Foo& other) {}\n\np Foo.dtor() {}\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\np take<T>(T value) {}\n\nf<Box<T>> make<T>() {\n    Box<T> box;\n    return box;\n}\n\n";
+    CallRun argument = CallRun(String(source) + "p test() {\n    Box<Foo> box;\n    take(box);\n}\n");
+    assert argument.isClean() && !argument.isComplete(2u);
+    CallRun returned = CallRun(String(source) + "p test() {\n    make<Foo>();\n}\n");
+    assert returned.isClean() && !returned.isComplete(2u);
+    CallRun temporary = CallRun(String(source) + "p test() {\n    Box<Foo>();\n}\n");
+    assert temporary.isClean() && !temporary.isComplete(2u);
+    CallRun plain = CallRun(String(source) + "p test() {\n    Box<int> box;\n    take(box);\n    Box<int>();\n}\n");
+    assert plain.isClean() && plain.isComplete(2u);
+    return true;
+}
+
 // ─── methods ──────────────────────────────────────────────────────────────────
 
 // Whether a body has the call of a method, whose receiver is a node of the kind. A receiver that is a field access has the number of indices in its path

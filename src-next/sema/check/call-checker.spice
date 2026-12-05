@@ -314,6 +314,32 @@ f<bool> CallChecker.isManifestation(const QualType& structType) {
     return this.sema.instances.findStruct(structType.id, id) && !this.sema.decls.getStruct(this.sema.instances.structs.get(id).decl).templateParams.isEmpty();
 }
 
+// Whether the members that a struct type needs when it is copied, moved or destructed are known. The triviality queries read the fields of the preset of a generic
+// struct, where a field of a generic type counts as trivial. A manifestation whose concrete fields are plain values (no struct, pointer, reference, heap or
+// generic part) needs what the preset needs, any other one may need a copy constructor or a destructor that 5d.6 decides. No legacy counterpart
+f<bool> CallChecker.isDecided(const QualType& structType) {
+    if !this.hasInstance(structType) {
+        return false;
+    }
+    StructInstanceId id;
+    if !this.isManifestation(structType) || !this.sema.instances.findStruct(structType.id, id) {
+        return true;
+    }
+    TypeStore& store = *this.ctx.types;
+    const StructInstance& instance = this.sema.instances.structs.get(id);
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        QualType fieldType = instance.fieldTypes.get(i);
+        while isArray(store, fieldType) {
+            fieldType = getContained(store, fieldType);
+        }
+        if hasAnyGenericParts(store, fieldType) || is(store, fieldType, TypeKind::STRUCT) || is(store, fieldType, TypeKind::INTERFACE) ||
+            is(store, fieldType, TypeKind::UNION) || isPtr(store, fieldType) || isRef(store, fieldType) || fieldType.quals.isHeap() {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Whether a constructor of a manifestation that no declared one matches may still be an implicit one (see `isManifestation`): the default constructor, or the copy
 // constructor for one argument of the struct. The triviality queries cannot tell, as they answer for the preset with its generic fields (`Box<Foo>` of a struct
 // `Foo` with a constructor is not trivial, `Box<T>` is). Only another number or type of arguments is safe to report
@@ -686,6 +712,10 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     if !this.isMethodVisible(call, entry.decl, match) {
         return this.unresolved();
     }
+    // The temporary of the struct needs the decision about its destructor
+    if !this.isDecided(request.thisType) {
+        return this.unsupported();
+    }
     Vector<SirId> argIds;
     if !this.buildArgs(call, match, args, argNodes, argIds) {
         return this.unresolved();
@@ -830,7 +860,7 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
     for unsigned long i = 0ul; i < params.getSize(); i++ {
         FunctionInstanceId copyCtor = noFunctionInstanceId();
         if isOwnedByValueParam(this.structs.queries, params.get(i)) {
-            if !this.hasInstance(params.get(i)) {
+            if !this.isDecided(params.get(i)) {
                 this.ctx.markUnsupported();
                 return false;
             }
@@ -1048,7 +1078,7 @@ f<bool> CallChecker.buildArgs(NodeId call, const OverloadMatch& match, const Vec
     TypeStore& store = *this.ctx.types;
     const Vector<QualType> params = this.matcher.getParamTypes(match);
     for unsigned long i = 0ul; i < params.getSize(); i++ {
-        if is(store, params.get(i), TypeKind::STRUCT) && !this.hasInstance(params.get(i)) {
+        if is(store, params.get(i), TypeKind::STRUCT) && !this.isDecided(params.get(i)) {
             this.ctx.markUnsupported();
             return false;
         }
@@ -1104,7 +1134,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     }
     const QualType returnType = this.getReturnType(match);
     // 5d: the manifestation of a generic struct as result
-    if is(store, returnType, TypeKind::STRUCT) && !this.hasInstance(returnType) {
+    if is(store, returnType, TypeKind::STRUCT) && !this.isDecided(returnType) {
         return this.unsupported();
     }
     // A constructor that is called as a method constructs the struct of the receiver (`s.ctor(1)`, the delegation `this.ctor(1)`). It is a procedure
