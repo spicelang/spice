@@ -86,6 +86,19 @@ public p FunctionInstantiator.release(const OverloadMatch& match) {
     }
 }
 
+/**
+ * @inheritDoc
+ */
+// legacy: typechecker/function-manager.spice:765-770 (breakOverloadTie: eraseFunction)
+public p FunctionInstantiator.erase(const OverloadMatch& match) {
+    if !isFunctionInstanceId(match.instance) || !this.sema.instances.functions.get(match.instance).isSubstantiation {
+        return;
+    }
+    if this.sema.analysis.getFunctionState(match.instance).isNewlyInserted {
+        this.sema.instances.removeFromList(match.decl, match.instance.index);
+    }
+}
+
 // Whether two types are the same one for the signature: the same type with the same qualifiers
 f<bool> isSameType(const QualType& lhs, const QualType& rhs) {
     return lhs.id == rhs.id && lhs.quals.equals(rhs.quals);

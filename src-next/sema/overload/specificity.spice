@@ -77,8 +77,20 @@ f<bool> isSubstantiation(const OverloadMatch& match) {
  * @param matches The matches, in the order of the candidates. They are replaced by the best ones
  * @param scores The penalty of each match
  */
-// legacy: typechecker/function-manager.spice:724-779 (breakOverloadTie). The erasure of newly inserted instances that lose is the instantiation's (5d)
+// legacy: typechecker/function-manager.spice:724-779 (breakOverloadTie)
 public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned int>& scores) {
+    Vector<OverloadMatch> dropped;
+    breakOverloadTie(matches, scores, dropped);
+}
+
+/**
+ * The same, and the matches that the secondary rule removes are given back. Only those are the ones legacy erases from the list of the instances of their
+ * declaration if they were inserted for this very match (the caller decides that: it knows the instance). A match that the penalty removes stays in the list
+ *
+ * @param dropped Receives the matches that need an instance of their own and lose against an ordinary function, in the order of the matches
+ */
+// legacy: typechecker/function-manager.spice:724-779 (breakOverloadTie)
+public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned int>& scores, Vector<OverloadMatch>& dropped) {
     if matches.getSize() < 2ul {
         return;
     }
@@ -108,6 +120,8 @@ public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned 
         for unsigned long i = 0ul; i < matches.getSize(); i++ {
             if !isSubstantiation(matches.get(i)) {
                 ordinary.pushBack(matches.get(i));
+            } else {
+                dropped.pushBack(matches.get(i));
             }
         }
         matches = ordinary;

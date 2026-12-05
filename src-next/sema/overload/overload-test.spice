@@ -645,6 +645,48 @@ f<bool> testBreakOverloadTieKeepsTheBestInTheirOrder() {
     return true;
 }
 
+// The matches that the secondary rule removes are given back, the ones that the penalty removes are not
+// legacy: typechecker/function-manager.spice:759-779 (breakOverloadTie)
+#[test]
+f<bool> testBreakOverloadTieGivesBackTheDroppedSubstantiations() {
+    OverloadMatch penalized;
+    penalized.decl = makeDeclId(1u);
+    penalized.isGeneric = true;
+    OverloadMatch generic;
+    generic.decl = makeDeclId(2u);
+    generic.isGeneric = true;
+    OverloadMatch ordinary;
+    ordinary.decl = makeDeclId(3u);
+    OverloadMatch forced;
+    forced.decl = makeDeclId(4u);
+    forced.forceSubstantiation = true;
+    Vector<OverloadMatch> matches;
+    matches.pushBack(penalized);
+    matches.pushBack(generic);
+    matches.pushBack(ordinary);
+    matches.pushBack(forced);
+    Vector<unsigned int> scores;
+    scores.pushBack(1u);
+    scores.pushBack(0u);
+    scores.pushBack(0u);
+    scores.pushBack(0u);
+    Vector<OverloadMatch> dropped;
+    breakOverloadTie(matches, scores, dropped);
+    assert matches.getSize() == 1ul && matches.get(0ul).decl == makeDeclId(3u);
+    assert dropped.getSize() == 2ul && dropped.get(0ul).decl == makeDeclId(2u) && dropped.get(1ul).decl == makeDeclId(4u);
+    // Nothing is dropped if no ordinary function is among the best
+    Vector<OverloadMatch> onlyGeneric;
+    onlyGeneric.pushBack(generic);
+    onlyGeneric.pushBack(forced);
+    Vector<unsigned int> equalScores;
+    equalScores.pushBack(0u);
+    equalScores.pushBack(0u);
+    Vector<OverloadMatch> none;
+    breakOverloadTie(onlyGeneric, equalScores, none);
+    assert onlyGeneric.getSize() == 2ul && none.isEmpty();
+    return true;
+}
+
 #[test]
 f<bool> testIdenticalCandidatesAreAmbiguous() {
     OverloadRun run;

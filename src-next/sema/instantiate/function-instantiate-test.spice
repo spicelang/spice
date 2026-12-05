@@ -434,3 +434,40 @@ f<bool> testTemplateHintsMakeTheInstance() {
     assert instance.isSubstantiation && run.isSimple(instance.templateTypes.get(0ul), TypeKind::DOUBLE) && run.isSimple(instance.returnType, TypeKind::DOUBLE);
     return true;
 }
+
+// A generic instance that was made for a call and loses against an ordinary function is taken out of the list of its declaration again: nothing emits it
+// legacy: typechecker/function-manager.spice:765-770 (breakOverloadTie)
+#[test]
+f<bool> testGenericLoserMadeForTheCallIsErased() {
+    FnRun run = FnRun("type T dyn;\np take(int a) {}\np take<T>(T a) {}\n");
+    assert run.ok;
+    const DeclId ordinary = run.functionOf("take", 0ul);
+    const DeclId generic = run.functionOf("take", 1ul);
+    assert run.count(generic) == 1ul;
+    const OverloadResult answer = run.matcher.match(run.request("take", args1(run.simple(TypeKind::INT))));
+    assert answer.isFound() && !answer.isAmbiguous() && answer.matches.get(0ul).decl == ordinary;
+    // Both matched, and the generic one had an instance for a moment
+    assert answer.considered.getSize() == 2ul;
+    assert run.count(generic) == 1ul && run.count(ordinary) == 1ul;
+    assert run.sema.analysis.getFunctionState(run.instanceAt(ordinary, 0ul)).used;
+    return true;
+}
+
+// A generic instance that exists before the call is no instance of this call: it stays in the list when it loses
+#[test]
+f<bool> testGenericInstanceOfAnEarlierCallIsKept() {
+    FnRun run = FnRun("type T dyn;\np take(int& a) {}\np take<T>(T a) {}\n");
+    assert run.ok;
+    const DeclId ordinary = run.functionOf("take", 0ul);
+    const DeclId generic = run.functionOf("take", 1ul);
+    // A temporary cannot be bound to the reference of the ordinary function, so the generic one makes its instance and wins
+    OverloadRequest temporary = run.request("take", args1(run.simple(TypeKind::INT)));
+    temporary.args.get(0ul).isTemporary = true;
+    const OverloadResult first = run.matcher.match(temporary);
+    assert first.isFound() && first.matches.get(0ul).decl == generic && run.count(generic) == 2ul;
+    // A value of a variable matches both equally well: the ordinary function wins, and the instance of the first call is not new anymore
+    const OverloadResult second = run.matcher.match(run.request("take", args1(run.simple(TypeKind::INT))));
+    assert second.isFound() && !second.isAmbiguous() && second.matches.get(0ul).decl == ordinary;
+    assert run.count(generic) == 2ul;
+    return true;
+}

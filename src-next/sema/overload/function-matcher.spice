@@ -173,7 +173,13 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
             const Vector<QualType> params = this.getParamTypes(answer.matches.get(i));
             scores.pushBack(scoreSpecificity(*this.store, params, request.args));
         }
-        breakOverloadTie(answer.matches, scores);
+        Vector<OverloadMatch> dropped;
+        breakOverloadTie(answer.matches, scores, dropped);
+        if this.hooks != nil<IGenericHooks*> {
+            for unsigned long i = 0ul; i < dropped.getSize(); i++ {
+                this.hooks.erase(dropped.get(i));
+            }
+        }
     }
     // The winner is not newly inserted anymore. The ones that lose stay as they are until the end of the round
     if this.hooks != nil<IGenericHooks*> {
