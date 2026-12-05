@@ -78,6 +78,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.candidatesReady = false;
     this.calls.init(sema, *interner);
     this.members.init(sema, interner);
+    this.members.setSink(sink);
 }
 
 public f<ParseHookResult> PipelineHooks.afterParse(ModuleId module) {
@@ -253,6 +254,7 @@ f<bool> PipelineHooks.prepareModule(ModuleId module) {
         return false;
     }
     // The implicit members of the structs of the module, behind the preparation of its methods
+    this.members.setModuleFile(module, syntax.file);
     this.members.sweepModule(module);
     return true;
 }

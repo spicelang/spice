@@ -10,6 +10,7 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/overload/arg-matcher";
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/overload/specificity";
 import "@/sema/types/qualifiers";
@@ -17,6 +18,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
+import "@/source/span";
 
 // The lookup of a method of a struct by the decisions about the implicit members and by the checks of their calls (plan section 5.11). The candidate index and the
 // matcher of the calls are built after the preparation, when the decisions have to be taken already, so this scans the methods of the struct instance and matches
@@ -49,6 +51,33 @@ f<TypeMapping> getPresetMapping(TypeStore& store, const InstanceTable& instances
     return mapping;
 }
 
+// The type of a method of a manifestation, with the generic types of the preset replaced. The hooks make the structs of the substituted type (`Box<T>` becomes the
+// manifestation `Box<int>`), a lookup without them leaves the type to the instantiation
+f<QualType> substituteMemberType(TypeStore& store, const QualType& memberType, const TypeMapping& mapping, IGenericHooks* hooks, const Span& span) {
+    if !hasAnyGenericParts(store, memberType) {
+        return memberType;
+    }
+    return hooks != nil<IGenericHooks*> ? hooks.substitute(memberType, mapping, span) : substituteType(store, memberType, mapping);
+}
+
+// The match of a method of a manifestation, with the instance that the call needs described: a copy of the method of the preset with the concrete types
+// legacy: typechecker/function-manager.spice:462-501 (matchFunction: the generic candidate of a manifestation, its substantiation)
+f<OverloadMatch> makeManifestationMatch(TypeStore& store, const FunctionInstance& method, const TypeMapping& mapping, IGenericHooks* hooks, const Span& span) {
+    OverloadMatch match;
+    match.decl = method.decl;
+    match.isGeneric = true;
+    for unsigned long i = 0ul; i < method.templateTypes.getSize(); i++ {
+        const QualType slot = method.templateTypes.get(i);
+        match.concrete.pushBack(is(store, slot, TypeKind::GENERIC) && mapping.contains(store.get(slot.id).name) ? mapping.get(store.get(slot.id).name) : slot);
+    }
+    match.thisType = substituteMemberType(store, method.thisType, mapping, hooks, span);
+    for unsigned long i = 0ul; i < method.paramTypes.getSize(); i++ {
+        match.paramTypes.pushBack(substituteMemberType(store, method.paramTypes.get(i), mapping, hooks, span));
+    }
+    match.returnType = isTypeId(method.returnType.id) ? substituteMemberType(store, method.returnType, mapping, hooks, span) : method.returnType;
+    return match;
+}
+
 /**
  * Find the method of a struct that matches the arguments. The candidates are matched in the order of the methods, the ties are broken like the matcher of the
  * calls does. Every candidate that matches counts as used, like legacy marks them
@@ -68,20 +97,24 @@ f<TypeMapping> getPresetMapping(TypeStore& store, const InstanceTable& instances
  * @return The method, `noFunctionInstanceId()` if none matches
  */
 // legacy: typechecker/function-manager.spice:366-546 (matchFunction), 613-632 (lookupFunction)
-public f<FunctionInstanceId> lookupMethod(TypeStore& store, const InstanceTable& instances, const DeclTable& decls, AnalysisTables& analysis, IRelationsEnv* env,
-    MemberQueries& queries, const StructInstance& owner, Symbol name, const QualType& thisType, const Vector<RequestedArg>& args, bool strict, bool markUsed) {
+public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& instances, const DeclTable& decls, AnalysisTables& analysis, IRelationsEnv* env,
+    MemberQueries& queries, const StructInstance& owner, Symbol name, const QualType& thisType, const Vector<RequestedArg>& args, bool strict, bool markUsed,
+    IGenericHooks* hooks = nil<IGenericHooks*>, const Span& span = Span()) {
     Vector<OverloadMatch> matches;
     const Vector<FunctionInstanceId> methods = queries.getMethods(owner);
     const TypeMapping mapping = getPresetMapping(store, instances, owner);
+    // Not read from the owner later: the hooks make manifestations, which grow the table of the structs
+    const bool ownerIsPreset = owner.isPreset;
     for unsigned long i = 0ul; i < methods.getSize(); i++ {
         const FunctionInstanceId id = methods.get(i);
         if !queries.isNamed(id, name) {
             continue;
         }
-        const FunctionInstance& method = instances.functions.get(id);
+        // A copy: the hooks make manifestations, which add instances and grow the table
+        const FunctionInstance method = instances.functions.get(id);
         // A method that the source declares has the generic parameters of the preset in its types, a manifestation has the concrete ones. A method with template
         // types of its own is not matched, the call has to bind them
-        const bool isDeclared = !owner.isPreset && !method.implicitDefault;
+        const bool isDeclared = !ownerIsPreset && !method.implicitDefault;
         if method.isSubstantiation || (isDeclared ? !decls.getFunction(method.decl).templateParams.isEmpty() : (!method.templateTypes.isEmpty() && !method.implicitDefault)) {
             continue;
         }
@@ -95,28 +128,42 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, const InstanceTable&
         if !outcome.matched {
             continue;
         }
+        // The instance of a method of a manifestation is made behind the match of each candidate, in the order of the candidates, like legacy does
         OverloadMatch match;
+        if isDeclared && hooks != nil<IGenericHooks*> {
+            match = makeManifestationMatch(store, method, mapping, hooks, span);
+        }
         match.decl = method.decl;
         match.instance = id;
         match.forceSubstantiation = outcome.forceSubstantiation;
+        if markUsed {
+            analysis.functionState(id).used = true;
+        }
+        if hooks != nil<IGenericHooks*> {
+            hooks.materialize(match, span);
+        }
         matches.pushBack(match);
     }
     if matches.isEmpty() {
         return noFunctionInstanceId();
     }
-    if markUsed {
-        for unsigned long i = 0ul; i < matches.getSize(); i++ {
-            analysis.functionState(matches.get(i).instance).used = true;
-        }
-    }
     if matches.getSize() > 1ul {
         Vector<unsigned int> scores;
         for unsigned long i = 0ul; i < matches.getSize(); i++ {
-            const FunctionInstance& matched = instances.functions.get(matches.get(i).instance);
-            const bool isDeclared = !owner.isPreset && !matched.implicitDefault;
+            const FunctionInstance matched = instances.functions.get(matches.get(i).instance);
+            const bool isDeclared = !ownerIsPreset && !matched.implicitDefault;
             scores.pushBack(scoreSpecificity(store, isDeclared ? substituteTypes(store, matched.paramTypes, mapping) : matched.paramTypes, args));
         }
-        breakOverloadTie(matches, scores);
+        Vector<OverloadMatch> dropped;
+        breakOverloadTie(matches, scores, dropped);
+        if hooks != nil<IGenericHooks*> {
+            for unsigned long i = 0ul; i < dropped.getSize(); i++ {
+                hooks.erase(dropped.get(i));
+            }
+        }
+    }
+    if hooks != nil<IGenericHooks*> {
+        hooks.release(matches.get(0ul));
     }
     return matches.get(0ul).instance;
 }

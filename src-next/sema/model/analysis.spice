@@ -40,12 +40,16 @@ public type NominalInstanceState struct {
     public bool used
     public bool isNewlyInserted
     public bool implicitDefaultMembersDecided // The default constructor, copy constructor, move constructor and destructor are decided (plan 5c)
+    public bool inheritsPresetMembers // A manifestation that was made after its preset was decided: it has the implicit members of the preset, legacy copies the scope of the preset (5d.6b)
+    public bool alreadyTypeChecked // The check of the struct definition ran for the manifestation: the preambles of its implicit members (5d.6b)
 }
 
 public p NominalInstanceState.ctor() {
     this.used = false;
     this.isNewlyInserted = false;
     this.implicitDefaultMembersDecided = false;
+    this.inheritsPresetMembers = false;
+    this.alreadyTypeChecked = false;
 }
 
 /**

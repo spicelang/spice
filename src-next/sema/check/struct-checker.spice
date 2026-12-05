@@ -9,6 +9,8 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/instantiate/function-instantiator";
 import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
 import "@/sema/model/analysis";
@@ -19,6 +21,7 @@ import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
 import "@/sema/model/signatures";
 import "@/sema/model/triviality";
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -72,29 +75,78 @@ public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* in
 }
 
 /**
- * Check a struct definition: the calls that its implicit members make
+ * Check a struct definition: the calls that its implicit members make. A generic struct has the checks of its manifestations, the preset has none
  *
  * @param def A `STRUCT_DEF` node
  */
 // legacy: typechecker/type-checker.spice:1047-1050, 1146-1176 (visitStructDefCheck: the fallback decision, the body preambles)
 public p StructChecker.checkStructDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
-    if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul || !this.sema.decls.getStruct(decl).templateParams.isEmpty() {
-        return; // 5d: the manifestations of a generic struct
+    if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul {
+        return;
+    }
+    if !this.sema.decls.getStruct(decl).templateParams.isEmpty() {
+        this.checkManifestations(def, decl);
+        return;
     }
     const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
+    this.checkInstance(id, this.ast.getStructDef(def));
+}
+
+/**
+ * Check the manifestations of a generic struct that are fully substantiated and not checked yet. A manifestation that a later body creates is checked in a later
+ * pass, which calls this again
+ *
+ * @param def The `STRUCT_DEF` node
+ * @return Whether a manifestation was checked
+ */
+// legacy: typechecker/type-checker.spice:1030-1050 (visitStructDefCheck: the manifestations of the struct, the preset is skipped)
+public f<bool> StructChecker.checkManifestations(NodeId def, DeclId decl) {
+    bool checked = false;
+    // The count is taken before the loop: a manifestation that a preamble creates is for the next pass
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long position = 1ul; position < count; position++ {
+        const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, position));
+        const StructInstance& instance = this.sema.instances.structs.get(id);
+        if instance.isPreset || this.sema.analysis.structState(id).alreadyTypeChecked || !this.isFullySubstantiated(instance) {
+            continue;
+        }
+        this.sema.analysis.structState(id).alreadyTypeChecked = true;
+        this.checkInstance(id, this.ast.getStructDef(def));
+        checked = true;
+    }
+    return checked;
+}
+
+// Whether the template types of the manifestation hold no generic parts
+// legacy: model/struct-base.spice (isFullySubstantiated)
+f<bool> StructChecker.isFullySubstantiated(const StructInstance& instance) {
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, instance.templateTypes.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The check of one struct instance: the decision, if it is still open, and the preambles of its implicit members
+p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     // A struct that is still undecided is decided now, without a move constructor, before its members are checked
     if !this.sema.analysis.getStructState(id).implicitDefaultMembersDecided {
         DefaultMembers members;
         members.init(this.sema, this.interner);
+        members.setSink(this.sink);
+        members.setModuleFile(this.module, this.file);
         members.decideOrQueue(id, false);
     }
-    const StructInstance& instance = this.sema.instances.structs.get(id);
-    const StructDefNode& node = this.ast.getStructDef(def);
+    // A copy: the lookups of the preambles make instances, which grow the tables
+    const StructInstance instance = this.sema.instances.structs.get(id);
     if this.isImplicit(this.queries.findDefaultCtor(instance)) {
         this.checkFieldCalls(instance, node, this.queries.ctorName, false, false, false);
     }
-    if this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
+    // The copy constructor that a manifestation got from its preset has the struct of the preset in its parameter, so the lookup of legacy, which matches the
+    // parameter strictly against the manifestation, does not find it: its preamble is not checked
+    if !this.sema.analysis.getStructState(id).inheritsPresetMembers && this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
         this.checkFieldCalls(instance, node, this.queries.ctorName, true, false, false);
     }
     if this.isImplicit(this.queries.findCtor(instance, CtorQuery::MOVE)) {
@@ -191,10 +243,17 @@ p StructChecker.checkMoveCalls(const StructInstance& instance, const StructDefNo
     }
 }
 
+// The lookup of the preamble: the callee of a manifestation of a generic struct gets its instance, which counts as used
 f<FunctionInstanceId> StructChecker.lookup(StructInstanceId fieldStruct, Symbol name, const QualType& fieldType, const Vector<RequestedArg>& args) {
     IRelationsEnv* relations = &this.env;
-    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries,
-        this.sema.instances.structs.get(fieldStruct), name, fieldType, args, false, true);
+    const StructInstance field = this.sema.instances.structs.get(fieldStruct); // A copy: the callee instances grow the tables
+    AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
+    IGenericHooks* hooks = &functions;
+    Span span;
+    span.file = this.file;
+    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, field, name, fieldType, args, false, true,
+        hooks, span);
 }
 
 /**

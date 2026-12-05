@@ -46,26 +46,26 @@ import "@/syntax/parser/parser";
  * made. The decisions about the implicit members run behind the preparation if `sweep` is set, and the manifestations that are made after that are decided when
  * they are made. It is built in place
  */
-type ManifestRun struct {
-    SourceManager sourceManager
-    DiagnosticEngine engine
-    Interner interner
-    AstStore store
-    SemaContext sema
-    FileId file
-    TokenStream stream
-    NodeId root
-    ModuleId module
-    FakeFileSystem fs
-    DefaultMembers members
-    bool ok
+public type ManifestRun struct {
+    public SourceManager sourceManager
+    public DiagnosticEngine engine
+    public Interner interner
+    public AstStore store
+    public SemaContext sema
+    public FileId file
+    public TokenStream stream
+    public NodeId root
+    public ModuleId module
+    public FakeFileSystem fs
+    public DefaultMembers members
+    public bool ok
 }
 
-p ManifestRun.ctor(const string text, bool sweep = true) {
+public p ManifestRun.ctor(const string text, bool sweep = true) {
     this.ctor(String(text), sweep);
 }
 
-p ManifestRun.ctor(const String& text, bool sweep = true) {
+public p ManifestRun.ctor(const String& text, bool sweep = true) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), text);
     this.stream = lex(this.sourceManager, this.file, this.engine);
@@ -97,11 +97,11 @@ p ManifestRun.ctor(const String& text, bool sweep = true) {
     this.engine.flushSoftErrors(this.sourceManager);
 }
 
-f<Symbol> ManifestRun.sym(const string name) {
+public f<Symbol> ManifestRun.sym(const string name) {
     return this.interner.intern(name);
 }
 
-f<DeclId> ManifestRun.declOf(const string name) {
+public f<DeclId> ManifestRun.declOf(const string name) {
     ScopeEntry entry;
     const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
     assert found;
@@ -109,20 +109,20 @@ f<DeclId> ManifestRun.declOf(const string name) {
 }
 
 // The number of instances of the struct: the preset and the manifestations
-f<unsigned long> ManifestRun.count(const string name) {
+public f<unsigned long> ManifestRun.count(const string name) {
     return this.sema.instances.getInstanceCount(this.declOf(name));
 }
 
-f<StructInstanceId> ManifestRun.idAt(const string name, unsigned long position) {
+public f<StructInstanceId> ManifestRun.idAt(const string name, unsigned long position) {
     return Id<StructInstance>(this.sema.instances.getInstanceIndex(this.declOf(name), position));
 }
 
-f<StructInstance&> ManifestRun.at(const string name, unsigned long position) {
+public f<StructInstance&> ManifestRun.at(const string name, unsigned long position) {
     return this.sema.instances.structs.get(this.idAt(name, position));
 }
 
 // Make the manifestation of a struct with a simple template type, as a request from a body does
-f<StructInstanceId> ManifestRun.manifest(const string name, TypeKind templateKind) {
+public f<StructInstanceId> ManifestRun.manifest(const string name, TypeKind templateKind) {
     AggregateInstantiator instantiator = AggregateInstantiator(&this.sema, &this.interner, &this.engine, this.file);
     Vector<QualType> requested;
     requested.pushBack(QualType(this.sema.types.getSimple(templateKind), getDefaultQualifiers(templateKind)));
@@ -133,7 +133,7 @@ f<StructInstanceId> ManifestRun.manifest(const string name, TypeKind templateKin
 }
 
 // The implicit members of a struct with the name
-f<unsigned long> ManifestRun.countImplicit(const StructInstance& instance, const string method) {
+public f<unsigned long> ManifestRun.countImplicit(const StructInstance& instance, const string method) {
     const Symbol name = this.sym(method);
     unsigned long count = 0ul;
     for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
@@ -145,18 +145,18 @@ f<unsigned long> ManifestRun.countImplicit(const StructInstance& instance, const
     return count;
 }
 
-f<bool> ManifestRun.hasImplicit(const StructInstance& instance, CtorQuery query) {
+public f<bool> ManifestRun.hasImplicit(const StructInstance& instance, CtorQuery query) {
     const FunctionInstanceId id = this.members.getQueries().findCtor(instance, query);
     return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
 }
 
-f<bool> ManifestRun.hasImplicitDtor(const StructInstance& instance) {
+public f<bool> ManifestRun.hasImplicitDtor(const StructInstance& instance) {
     const FunctionInstanceId id = this.members.getQueries().findDtor(instance);
     return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
 }
 
 // A struct with a destructor, and the generic parameter that the structs of the tests use
-const string TRACKER_SOURCE = "type T dyn;\ntype Tracker struct {\n    int id\n}\np Tracker.dtor() {}\n";
+public const string TRACKER_SOURCE = "type T dyn;\ntype Tracker struct {\n    int id\n}\np Tracker.dtor() {}\n";
 
 // ─── the decisions on the concrete fields ─────────────────────────────────────
 

@@ -1,0 +1,95 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/sema/check/struct-checker";
+import "@/sema/members/manifestation-members-test";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/types/type-kind";
+
+// Tests of the check of the manifestations of generic structs (WP 5d.6b): the preambles of their implicit members make the instances of the callees, which count as
+// used. The expectations come from `visitStructDefCheck` (type-checker.spice:1030-1193), applied to the manifestations, and from the instance dumps of the cases
+// of test/test-files/irgenerator/generics, that the harness compares.
+
+// ─── the preambles of the implicit members (WP 5d.6b) ─────────────────────────
+
+// A generic struct with a copy constructor of its own, and one that holds it
+const string INNER_SOURCE = "type T dyn;\ntype Inner<T> struct {\n    T* ptr = nil<T*>\n    long tag = 0l\n}\np Inner.ctor(const Inner<T>& other) {\n    this.tag = other.tag;\n}\n";
+const string OUTER_SOURCE = "type Outer<T> struct {\n    Inner<T> inner\n}\np Outer.ctor() {}\n";
+
+// The substantiations of a declared method of the struct: the instances that a call made for the manifestation, which carry its template types
+f<unsigned long> countCalleeInstances(ManifestRun& run, const string structName, const string method, bool onlyUsed) {
+    const Symbol name = run.sym(method);
+    const DeclId owner = run.declOf(structName);
+    unsigned long count = 0ul;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(i));
+        const FunctionInstance& function = run.sema.instances.functions.get(id);
+        const DeclHeader header = run.sema.decls.get(function.decl);
+        if header.name == name && run.sema.decls.getFunction(function.decl).owner == owner && function.isSubstantiation && !function.implicitDefault &&
+            (!onlyUsed || run.sema.analysis.functionState(id).used) {
+            count++;
+        }
+    }
+    return count;
+}
+
+// Check the struct definition with the name, as the pass over a module does. The result is whether a manifestation was checked
+f<bool> checkManifestations(ManifestRun& run, const string name) {
+    IDiagnosticSink* sinkPtr = &run.engine;
+    StructChecker structs = StructChecker(&run.store, &run.sema, &run.interner, sinkPtr, run.module, run.file);
+    return structs.checkManifestations(run.sema.decls.get(run.declOf(name)).node, run.declOf(name));
+}
+
+#[test]
+f<bool> testPreambleOfAManifestationMakesTheCalleeInstance() {
+    // Outer<int> is made by the field of Holder, before the sweep: it decides on its own, with a copy constructor that calls the one of Inner<int>
+    ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE + "type Holder struct {\n    Outer<int> outer\n}\n");
+    assert run.ok && run.count("Outer") == 2ul && run.count("Inner") == 2ul;
+    assert run.hasImplicit(run.at("Outer", 1ul), CtorQuery::COPY);
+    // The decision looks the callee up, but it is no use of it: the preamble is
+    assert countCalleeInstances(run, "Inner", "ctor", true) == 0ul;
+    assert checkManifestations(run, "Outer");
+    assert countCalleeInstances(run, "Inner", "ctor", true) == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testManifestationIsCheckedOnce() {
+    ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE + "type Holder struct {\n    Outer<int> outer\n}\n");
+    assert run.ok;
+    assert checkManifestations(run, "Outer");
+    assert !checkManifestations(run, "Outer");
+    assert run.sema.analysis.getStructState(run.idAt("Outer", 1ul)).alreadyTypeChecked;
+    return true;
+}
+
+#[test]
+f<bool> testManifestationMadeLaterIsCheckedByTheNextPass() {
+    ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE + "type Holder struct {\n    Outer<int> outer\n}\n");
+    assert run.ok;
+    assert checkManifestations(run, "Outer");
+    run.manifest("Outer", TypeKind::INT);
+    assert !checkManifestations(run, "Outer"); // The same manifestation
+    const StructInstanceId later = run.manifest("Outer", TypeKind::DOUBLE);
+    assert run.count("Outer") == 3ul && !run.sema.analysis.getStructState(later).alreadyTypeChecked;
+    assert checkManifestations(run, "Outer") && run.sema.analysis.getStructState(later).alreadyTypeChecked;
+    return true;
+}
+
+#[test]
+f<bool> testCopyConstructorOfThePresetIsNoCallerOfTheFieldCopyConstructor() {
+    // A manifestation that is made after the sweep has the implicit members of the preset, whose copy constructor takes the struct of the preset: legacy does not
+    // find it in the check of the struct, so the copy constructor of the field is not called by it. The constructor that takes no arguments is
+    ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE);
+    assert run.ok && run.count("Outer") == 1ul;
+    const StructInstanceId later = run.manifest("Outer", TypeKind::INT);
+    assert run.sema.analysis.getStructState(later).inheritsPresetMembers;
+    assert checkManifestations(run, "Outer");
+    assert countCalleeInstances(run, "Inner", "ctor", true) == 0ul;
+    return true;
+}

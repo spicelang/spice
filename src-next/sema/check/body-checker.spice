@@ -156,11 +156,17 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
         const NodeId def = this.ast.getChild(defs, i);
         const AstNodeKind kind = this.ast.getKind(def);
         if kind == AstNodeKind::STRUCT_DEF {
+            // The manifestations of a generic struct that a body created since the last pass are checked in this one
+            StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
             if first {
-                StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
                 structs.checkStructDef(def);
-                this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+            } else {
+                const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
+                if isDeclId(structDecl) && !this.sema.decls.getStruct(structDecl).templateParams.isEmpty() {
+                    progress = structs.checkManifestations(def, structDecl) || progress;
+                }
             }
+            this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
             continue;
         }
         if kind != AstNodeKind::FCT_DEF && kind != AstNodeKind::PROC_DEF && kind != AstNodeKind::MAIN_FCT_DEF {
