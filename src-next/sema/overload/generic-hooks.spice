@@ -1,0 +1,44 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/overload/overload-types";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+/**
+ * The seam from the overload resolution to the instantiation (plan section 5.8, WP 5d.3b). Legacy makes the structs of the substituted types and the instance of a
+ * matching generic function inside the match of each candidate, so that the order of the instances is the order of the candidates. `sema/overload` cannot import
+ * `sema/instantiate`, which does that work, so the matcher calls it through this interface. Without hooks the matcher stays a pure function of the types.
+ *
+ * The file imports `type-store` even though `overload-types` does: the stage0 compiler does not find the interface of a struct that implements it otherwise (the
+ * `TypeId` inside of `QualType` in the signatures)
+ */
+// legacy: typechecker/function-manager.spice:462-501 (matchFunction: the creation), typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
+public type IGenericHooks interface {
+    /**
+     * Replace the generic types of a type by the types of the mapping. The structs, interfaces and unions that this makes concrete get their instance, innermost
+     * first. A nested type whose instance cannot be made is a hard error, and the type stays
+     *
+     * @param qualType A type with generic parts
+     * @param mapping The concrete types of the generic types
+     * @param span The call, for the errors
+     */
+    public f<QualType> substitute(const QualType& qualType, const TypeMapping& mapping, const Span& span);
+
+    /**
+     * Make or find the instance that a matched candidate needs, and make it the instance of the match: the instance of a generic preset, or of a call that needs an
+     * instance of its own (extra arguments of a vararg function, a lambda with captures). Any other match stays as it is, and its function counts as used
+     *
+     * @param match A match of the matcher, which says what the instance looks like. Receives the instance in `instance` and the candidate in `preset`
+     * @param span The call, for the errors
+     */
+    public p materialize(OverloadMatch& match, const Span& span);
+
+    /**
+     * The match that wins the tie-break is no longer newly inserted: from now on the instantiation can revisit it
+     *
+     * @param match The winning match, after `materialize`
+     */
+    public p release(const OverloadMatch& match);
+}

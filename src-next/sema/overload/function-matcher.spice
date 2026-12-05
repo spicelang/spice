@@ -14,6 +14,7 @@ import "@/sema/model/instances";
 import "@/sema/model/resolved";
 import "@/sema/overload/arg-matcher";
 import "@/sema/overload/candidate-index";
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/overload/specificity";
 import "@/sema/types/qualifiers";
@@ -48,6 +49,7 @@ public type FunctionMatcher struct {
     AnalysisTables* analysis
     const CandidateIndex* index
     IRelationsEnv* env
+    IGenericHooks* hooks // The instantiation behind the match (5d.3b), `nil` for a matcher that makes no instances
     Vector<CacheEntry> entries
     UnorderedMap<Hash, Vector<unsigned int>> buckets // The positions in `entries`, by the hash of the request
     unsigned long validFor // The number of function instances at the time the entries were made
@@ -65,10 +67,22 @@ public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const In
     this.analysis = analysis;
     this.index = index;
     this.env = env;
+    this.hooks = nil<IGenericHooks*>;
     this.validFor = 0ul;
     this.validForIndex = 0ul;
     this.hits = 0ul;
     this.misses = 0ul;
+}
+
+/**
+ * Let the matcher make the instances that its matches need, and the structs of the types that it substitutes, in the order of legacy: for each candidate that
+ * matches, in the order of the candidates, before the next one is looked at
+ *
+ * @param hooks The instantiation, `nil` to match without making instances. It must outlive the matcher
+ */
+public p FunctionMatcher.setHooks(IGenericHooks* hooks) {
+    this.hooks = hooks;
+    this.invalidate(); // The answers of before have no instances for their generic matches
 }
 
 /**
@@ -106,7 +120,14 @@ public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
         }
     }
     this.misses++;
+    const unsigned long sizeBefore = this.instances.functions.size();
     const OverloadResult answer = this.compute(request);
+    // The instances that the hooks made for the request are no candidates if they are substantiations or have concrete template types (the signatures of an
+    // interface manifestation), so the answers stay valid. A request that is made again does not report the errors of the instantiation again, like the cache of
+    // legacy. Any other new instance (a default member of a manifestation, 5d.6) can be a candidate, and the next request makes the answers void
+    if this.areNoCandidates(sizeBefore) {
+        this.validFor = this.instances.functions.size();
+    }
     CacheEntry entry;
     entry.request = request;
     entry.answer = answer;
@@ -154,16 +175,32 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
         }
         breakOverloadTie(answer.matches, scores);
     }
+    // The winner is not newly inserted anymore. The ones that lose stay as they are until the end of the round
+    if this.hooks != nil<IGenericHooks*> {
+        this.hooks.release(answer.matches.get(0ul));
+    }
     return answer;
 }
 
+// Whether the instances from a position on are none of them a candidate of a later request: a substantiation, or an instance with concrete template types
+f<bool> FunctionMatcher.areNoCandidates(unsigned long from) {
+    for unsigned long i = from; i < this.instances.functions.size(); i++ {
+        const FunctionInstance& instance = this.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if !instance.isSubstantiation && (instance.templateTypes.isEmpty() || this.hasGenericSlot(instance)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The instances of a function declaration. A generic function and an instance with generic template types (a preset) are matched only if the request asks for it,
-// else they are skipped and the answer says so. An instance with concrete template types is a substantiation of a preset and no candidate: the preset finds it again
-// by its signature (5d.3b), which includes the signatures of a manifestation of a generic interface (legacy matches those in the scope of the manifestation, 5d.3b
-// maps the match back). An interface method with a body is a default method, which is reached through the signature of the interface
+// else they are skipped and the answer says so. A substantiation (`isSubstantiation`) is no candidate and is skipped first. An instance with concrete template types
+// that is none is the signature of a manifestation of a generic interface (5d.2): it is no candidate either, the generic preset finds it again by its signature
+// (legacy matches those in the scope of the manifestation, `FunctionInstantiator` maps the match back). An interface method with a body is a default method, which
+// is reached through the signature of the interface
 // Legacy stops at the first match that needs a substantiation (function-manager.spice:458, 501). A declaration has one instance per arity, and only one arity takes a
-// given number of arguments, so this loop cannot find two of them
-// legacy: typechecker/function-manager.spice:392-448
+// given number of arguments, so this loop cannot find two of them. The count is taken before the loop: the instances that the hooks add are not visited
+// legacy: typechecker/function-manager.spice:392-448, 436-501 (the creation, through the hooks)
 p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
     const FunctionDecl& function = this.decls.getFunction(decl);
     if !function.templateParams.isEmpty() && !request.matchGenerics {
@@ -186,7 +223,7 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
                 answer.skippedGeneric = true; // 5d: the generic methods of generic structs
             } else if this.hasGenericSlot(instance) {
                 this.matchGenericInstance(request, decl, id, function.flags.isVararg, answer, rejection);
-            } // A substantiation, which has concrete template types, is no candidate: the preset finds it again by its signature (legacy: isGenericSubstantiation)
+            } // Concrete template types: the signature of an interface manifestation, found again by the preset (a substantiation was skipped above)
             continue;
         }
         if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, request.strict) {
@@ -203,6 +240,14 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
         match.decl = decl;
         match.instance = id;
         match.forceSubstantiation = outcome.forceSubstantiation;
+        if this.hooks != nil<IGenericHooks*> {
+            // The instance of the call: the function itself, or a copy with the parameters of the call if it needs an instance of its own
+            match.thisType = instance.thisType;
+            match.returnType = instance.returnType;
+            match.concrete = instance.templateTypes;
+            match.paramTypes = outcome.paramTypes;
+            this.hooks.materialize(match, request.span);
+        }
         answer.matches.pushBack(match);
     }
 }
@@ -227,7 +272,8 @@ f<bool> FunctionMatcher.hasGenericSlot(const FunctionInstance& instance) {
 // legacy: typechecker/function-manager.spice:412-424 (the hints), 558-600 (matchManifestation)
 p FunctionMatcher.matchGenericInstance(const OverloadRequest& request, DeclId decl, FunctionInstanceId id, bool isVararg, OverloadResult& answer,
     BindingRejection& rejection) {
-    const FunctionInstance& instance = this.instances.functions.get(id);
+    // A copy: the hooks make instances while the candidate is matched, which can move the table
+    const FunctionInstance instance = this.instances.functions.get(id);
     TypeMapping mapping;
     for unsigned long i = 0ul; i < instance.templateTypes.getSize() && i < request.templateHints.getSize(); i++ {
         const QualType slot = instance.templateTypes.get(i);
@@ -246,16 +292,19 @@ p FunctionMatcher.matchGenericInstance(const OverloadRequest& request, DeclId de
     match.decl = decl;
     match.instance = id;
     match.isGeneric = true;
+    if this.hooks != nil<IGenericHooks*> {
+        this.hooks.materialize(match, request.span);
+    }
     answer.matches.pushBack(match);
 }
 
 // `this`, the arguments, the unresolved generic types and the return type of a generic preset
 f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const FunctionInstance& instance, bool isVararg, TypeMapping& mapping, OverloadMatch& match,
     BindingRejection& rejection) {
-    if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, mapping, request.strict, match.thisType) {
+    if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, mapping, request.strict, match.thisType, this.hooks, request.span) {
         return false;
     }
-    const ArgMatch outcome = matchArgTypes(*this.store, this.env, instance.paramTypes, isVararg, request.args, mapping, request.strict);
+    const ArgMatch outcome = matchArgTypes(*this.store, this.env, instance.paramTypes, isVararg, request.args, mapping, request.strict, this.hooks, request.span);
     if !outcome.matched {
         if outcome.rejection != BindingRejection::NONE {
             rejection = outcome.rejection;
@@ -285,7 +334,7 @@ f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const 
     }
     match.returnType = instance.returnType;
     if isTypeId(instance.returnType.id) && hasAnyGenericParts(*this.store, instance.returnType) {
-        match.returnType = substituteType(*this.store, instance.returnType, mapping);
+        match.returnType = substituteWithHooks(*this.store, this.hooks, instance.returnType, mapping, request.span);
     }
     match.paramTypes = outcome.paramTypes;
     match.forceSubstantiation = outcome.forceSubstantiation;

@@ -13,6 +13,7 @@ import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-store";
+import "@/source/span";
 
 // The vocabulary of the overload resolution (plan section 5.8): what is requested, what matches, and why a candidate was rejected. The functions that decide are in
 // `function-matcher`, `arg-matcher` and `specificity`.
@@ -87,6 +88,7 @@ public type OverloadRequest struct {
     public bool strict // Match the qualifiers strictly (`strictQualifierMatching`)
     public Vector<QualType> templateHints // The explicit template types of the call (`foo<int>(...)`), concrete
     public bool matchGenerics // Match the generic candidates as well (5d.3). Without it they are skipped, and the answer says so with `skippedGeneric`
+    public Span span // The call, for the errors of the instantiation (5d.3b). It is not part of the key: a cached answer reports nothing again, like legacy
 }
 
 public p OverloadRequest.ctor() {
@@ -167,18 +169,20 @@ public f<Hash> hashRequest(const OverloadRequest& request) {
  */
 public type OverloadMatch struct {
     public DeclId decl
-    public FunctionInstanceId instance // `noFunctionInstanceId()` for an external function
+    public FunctionInstanceId instance // `noFunctionInstanceId()` for an external function. With the hooks (5d.3b) it is the instance of the call: the one that was made or found for a generic preset
     public bool forceSubstantiation // The call needs an instance of its own: extra arguments of a vararg function, or a lambda with captures as argument
-    public bool isGeneric // The candidate is a generic preset (5d.3): `instance` is the preset, the fields below describe the instance that the call needs
+    public bool isGeneric // The candidate is a generic preset (5d.3): `instance` is the preset until the hooks make the instance, the fields below describe the instance that the call needs
     public Vector<QualType> concrete // The concrete type of each template parameter of the preset, in its order
     public QualType thisType // The type of `this` of that instance
     public Vector<QualType> paramTypes // The parameter types of that instance, with the extra arguments of a vararg call and the captures of lambdas
     public QualType returnType // The return type of that instance, `noTypeId()` for a procedure
+    public FunctionInstanceId preset // The candidate that the match was made from, once the hooks made `instance` (5d.3b). Else `noFunctionInstanceId()`
 }
 
 public p OverloadMatch.ctor() {
     this.decl = noDeclId();
     this.instance = noFunctionInstanceId();
+    this.preset = noFunctionInstanceId();
     this.forceSubstantiation = false;
     this.isGeneric = false;
 }
