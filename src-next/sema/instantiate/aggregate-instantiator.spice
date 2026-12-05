@@ -50,6 +50,7 @@ public type AggregateInstantiator struct : IAggregateInstantiator {
     Vector<TypeId> inProgress // The manifestations that are made right now, outermost first
     unsigned int fieldDepth // The nesting of the manifestations that the structs of fields make
     public bool hardErrorReported
+    public bool silent // The nested manifestations that cannot be made stay as they are without the hard error (the substitution of an omitted optional parameter, 5d.4)
 }
 
 /**
@@ -67,6 +68,7 @@ public p AggregateInstantiator.ctor(SemaContext* sema, Interner* interner, IDiag
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
     this.fieldDepth = 0u;
     this.hardErrorReported = false;
+    this.silent = false;
 }
 
 /**
@@ -215,7 +217,7 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
     }
     if node.kind == TypeKind::STRUCT {
         StructInstanceId out;
-        if !this.matchStruct(decl, node.templateTypes, span, out) {
+        if !this.matchStruct(decl, node.templateTypes, span, out) && !this.silent {
             this.reportNotFound(String("struct"), node.name, node.templateTypes, span);
         }
     } else if node.kind == TypeKind::UNION {
@@ -223,7 +225,7 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
         const bool found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
     } else {
         InterfaceInstanceId out;
-        if !this.matchInterface(decl, node.templateTypes, span, out) {
+        if !this.matchInterface(decl, node.templateTypes, span, out) && !this.silent {
             this.reportNotFound(String("interface"), node.name, node.templateTypes, span);
         }
     }

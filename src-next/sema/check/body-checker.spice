@@ -234,10 +234,13 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
         if !isUnresolvedType(this.sema.types, paramType) {
             paramType = toLValueRef(this.sema.types, paramType);
         }
-        // A parameter by value of a manifestation that fails its conditions: legacy asserts on it in the visit of the parameter list (5d.4)
-        if isNodeId(declNode) && i < arity && isUnmadeManifestation(*this.sema, this.sema.types, paramType) {
+        // A parameter by value of a manifestation that fails its conditions: legacy asserts on it in the visit of the parameter list (5d.4). The parameter is
+        // unresolved then, so its uses report nothing more
+        if isNodeId(declNode) && isUnmadeManifestation(*this.sema, this.sema.types, paramType) {
             TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
-            const bool _ = reportUnmadeManifestation(*this.sema, printer, *this.interner, ctx, declNode, paramType);
+            if reportUnmadeManifestation(*this.sema, printer, *this.interner, ctx, declNode, paramType) {
+                paramType = QualType(this.sema.types.getSimple(TypeKind::UNRESOLVED), Qualifiers(0u));
+            }
         }
         const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, true);
         ctx.lifetime.initialize(local);
@@ -256,7 +259,10 @@ f<QualType> BodyChecker.bindOmittedParamType(FnCheckContext& ctx, const QualType
             mapping.names.pushBack(binding.names.get(i));
             mapping.types.pushBack(binding.types.get(i));
         }
+        // Legacy visits the parameter list again with `getDataType`, which accepts a manifestation that cannot be made silently: so does the substitution here
+        instantiator.silent = true;
         const QualType bound = instantiator.substituteNested(declaredType, mapping, ctx.getSpan(node));
+        instantiator.silent = false;
         if instantiator.hardErrorReported {
             ctx.hardErrored = true;
         }

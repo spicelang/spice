@@ -71,7 +71,7 @@ public f<bool> isDecided(const SemaContext& sema, TypeStore& store, const QualTy
  * the conditions of the parameters (`type T int|double;` and `Box<string>`). Legacy keeps the type and accepts it silently. A struct that is no generic one has
  * no template types, and the structs of the modules of a program are prepared before the modules that use them. No legacy counterpart: legacy has no such state
  */
-// legacy: typechecker/struct-manager.spice:246-248 (matchStruct finds no manifestation and returns nil)
+// legacy: typechecker/struct-manager.spice:270-272 (matchStruct finds no manifestation and returns nil)
 public f<bool> isUnmadeManifestation(const SemaContext& sema, TypeStore& store, const QualType& structType) {
     if !is(store, structType, TypeKind::STRUCT) {
         return false;
@@ -80,21 +80,16 @@ public f<bool> isUnmadeManifestation(const SemaContext& sema, TypeStore& store, 
     return !node.templateTypes.isEmpty() && !node.hasGenericParts && !hasStructInstance(sema, structType);
 }
 
-// The declaration of the generic struct that a type is a request for: the preset with the custom type id of the type, which all manifestations share
+// The declaration of the generic struct that a type is a request for: the one with the custom type id of the type, which all manifestations share. A struct
+// without a preset instance (its module is not prepared yet) is none, so a type of such a struct is never reported
 f<bool> findGenericStruct(const SemaContext& sema, const TypeNode& node, DeclId& out) {
-    for unsigned long i = 0ul; i < sema.instances.structs.size(); i++ {
-        const StructInstance& instance = sema.instances.structs.get(Id<StructInstance>(cast<unsigned int>(i)));
-        if instance.isPreset && sema.decls.getStruct(instance.decl).customTypeId == node.typeId && !sema.decls.getStruct(instance.decl).templateParams.isEmpty() {
-            out = instance.decl;
-            return true;
-        }
-    }
-    return false;
+    out = sema.decls.findByCustomTypeId(node.typeId);
+    return isDeclId(out) && sema.instances.getInstanceCount(out) > 0ul && !sema.decls.getStruct(out).templateParams.isEmpty();
 }
 
 /**
- * Report the use of an unmade manifestation, where the instance is needed: the declaration of a variable without a value, a parameter by value and the access
- * to a field. Legacy asserts there (the struct of the type is not found), which is a recorded deviation. The text is the one that legacy gives for the
+ * Report the use of an unmade manifestation, where the instance is needed: the declaration of a variable without a value, a parameter by value, the access
+ * to a field, a method call and `__new`. Legacy asserts there (the struct of the type is not found), which is a recorded deviation. The text is the one that legacy gives for the
  * constructor call of the same type. The instantiation is asked first: a manifestation that fits its conditions but was not made yet (its preparation did not
  * run with an instantiator) is made now, and nothing is reported
  *

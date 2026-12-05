@@ -571,6 +571,22 @@ f<bool> testStructThatFailsItsConditionIsReportedWhereTheInstanceIsNeeded() {
     assert constParam.reported(UNMADE_MESSAGE);
     CallRun field = CallRun(String(CONDITION_STRUCT) + "p test(Box<string>* box) {\n    box.value = 1;\n}\n");
     assert field.reported(UNMADE_MESSAGE);
+    // The parameter is unresolved after the error, so its uses report nothing more
+    CallRun usedParam = CallRun(String(CONDITION_STRUCT) + "p test(Box<string> box) {\n    box.value = 1;\n}\n");
+    assert usedParam.reported(UNMADE_MESSAGE);
+    CallRun method = CallRun(String(CONDITION_STRUCT) + "p Box.set(const T& v) {\n    this.value = v;\n}\n\np test(Box<string>* box) {\n    box.set(\"x\");\n}\n");
+    assert method.reported(UNMADE_MESSAGE);
+    CallRun newCall = CallRun(String(CONDITION_STRUCT) + "p test() {\n    heap Box<string>* box = __new<Box<string>>();\n}\n");
+    assert newCall.reported(UNMADE_MESSAGE);
+    return true;
+}
+
+// The omitted optional parameter of an instance gets the substituted type. A manifestation in it that cannot be made is accepted silently, like in legacy, which
+// visits the parameter list again without the substitution of the instantiation
+#[test]
+f<bool> testOmittedOptionalParameterWithAFailingManifestationIsAccepted() {
+    CallRun run = CallRun(String(CONDITION_STRUCT) + "type G dyn;\n\nf<int> get<G>(G first, Box<G>* box = nil<Box<G>*>) {\n    return 1;\n}\n\np test() {\n    int a = get(\"x\");\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul;
     return true;
 }
 
