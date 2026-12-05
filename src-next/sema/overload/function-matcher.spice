@@ -181,7 +181,7 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
             }
         }
     }
-    // The winner is not newly inserted anymore. The ones that lose stay as they are until the end of the round
+    // The winner is not newly inserted anymore. The ones that lose keep the flag: legacy never resets it for them, so a loser stays flagged until a later request reuses it and wins
     if this.hooks != nil<IGenericHooks*> {
         this.hooks.release(answer.matches.get(0ul));
     }

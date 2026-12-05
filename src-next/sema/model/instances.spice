@@ -240,7 +240,7 @@ public f<FunctionInstanceId> InstanceTable.addFunction(DeclId decl, const Vector
 
 /**
  * Take an instance out of the list of its declaration. The instance stays in its table, so ids stay valid, but the declaration does not list it anymore: nothing
- * emits it, and no call finds it by its signature. Legacy erases a generic instance that loses the tie-break from the list of the declaration like this
+ * emits it, and no call finds it by its signature. Legacy erases a generic instance that loses the tie-break and is still flagged newly inserted from the list of the declaration like this
  *
  * @param decl The declaration of the instance
  * @param index Index of the instance in the table of its kind

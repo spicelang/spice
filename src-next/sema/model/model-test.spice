@@ -267,3 +267,21 @@ f<bool> testNominalInstancesAreFoundByTheirType() {
     assert instances.unions.get(foundUnion).defaultFieldIndex == ULONG_MAX_VALUE;
     return true;
 }
+
+// An instance that is taken out of the list of its declaration stays in its table, and the others keep their order
+#[test]
+f<bool> testRemoveFromListKeepsTheTableAndTheOrder() {
+    InstanceTable instances;
+    const DeclId decl = makeDeclId(3u);
+    const FunctionInstanceId a = instances.addFunction(decl, Vector<QualType>(), 0ul);
+    const FunctionInstanceId b = instances.addFunction(decl, Vector<QualType>(), 1ul);
+    const FunctionInstanceId c = instances.addFunction(decl, Vector<QualType>(), 2ul);
+    instances.removeFromList(decl, b.index);
+    assert instances.getInstanceCount(decl) == 2ul && instances.getInstanceIndex(decl, 0ul) == a.index && instances.getInstanceIndex(decl, 1ul) == c.index;
+    assert instances.functions.size() == 3ul && instances.functions.get(b).arity == 1ul;
+    // An index that is not listed, and a declaration without instances, change nothing
+    instances.removeFromList(decl, b.index);
+    instances.removeFromList(makeDeclId(100u), 0u);
+    assert instances.getInstanceCount(decl) == 2ul && instances.getInstanceCount(makeDeclId(100u)) == 0ul;
+    return true;
+}

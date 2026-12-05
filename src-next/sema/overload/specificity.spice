@@ -85,7 +85,7 @@ public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned 
 
 /**
  * The same, and the matches that the secondary rule removes are given back. Only those are the ones legacy erases from the list of the instances of their
- * declaration if they were inserted for this very match (the caller decides that: it knows the instance). A match that the penalty removes stays in the list
+ * declaration if they are still flagged newly inserted (the caller decides that: it knows the instance). A match that the penalty removes stays in the list
  *
  * @param dropped Receives the matches that need an instance of their own and lose against an ordinary function, in the order of the matches
  */

@@ -471,3 +471,50 @@ f<bool> testGenericInstanceOfAnEarlierCallIsKept() {
     assert run.count(generic) == 2ul;
     return true;
 }
+
+// A generic instance that loses on the penalty is no loser of the secondary rule: it is not erased, and stays in the list. The constification of the generic
+// `const T&` costs a point, the ordinary function costs none
+// legacy: typechecker/function-manager.spice:737-752, 759-778 (breakOverloadTie)
+#[test]
+f<bool> testGenericLoserOfThePenaltyIsNotErased() {
+    FnRun run = FnRun("type T dyn;\np take(int a) {}\np take<T>(const T& a) {}\n");
+    assert run.ok;
+    const DeclId ordinary = run.functionOf("take", 0ul);
+    const DeclId generic = run.functionOf("take", 1ul);
+    const OverloadResult answer = run.matcher.match(run.request("take", args1(run.simple(TypeKind::INT))));
+    assert answer.considered.getSize() == 2ul && answer.isFound() && !answer.isAmbiguous() && answer.matches.get(0ul).decl == ordinary;
+    assert run.count(generic) == 2ul;
+    return true;
+}
+
+// Matches that all need an instance of their own: nothing is dropped, and nothing is erased
+#[test]
+f<bool> testNoOrdinaryFunctionErasesNothing() {
+    FnRun run = FnRun("type T dyn;\np take<T>(T a, int b) {}\np take<T>(int a, T b) {}\n");
+    assert run.ok;
+    Vector<QualType> args;
+    args.pushBack(run.simple(TypeKind::INT));
+    args.pushBack(run.simple(TypeKind::INT));
+    const OverloadResult answer = run.matcher.match(run.request("take", args));
+    assert answer.isAmbiguous() && run.count(run.functionOf("take", 0ul)) == 2ul && run.count(run.functionOf("take", 1ul)) == 2ul;
+    return true;
+}
+
+// The instance that was erased is not found again: a later request that the generic function wins makes another one, which is listed
+#[test]
+f<bool> testErasedInstanceIsNotFoundAgain() {
+    FnRun run = FnRun("type T dyn;\np take(int& a) {}\np take<T>(T a) {}\n");
+    assert run.ok;
+    const DeclId generic = run.functionOf("take", 1ul);
+    // A variable matches both equally well: the generic instance made for it is erased
+    const OverloadResult first = run.matcher.match(run.request("take", args1(run.simple(TypeKind::INT))));
+    assert first.considered.getSize() == 2ul && run.count(generic) == 1ul;
+    const unsigned long tableSize = run.sema.instances.functions.size();
+    // A temporary does not bind to the reference of the ordinary function, so the generic one wins and makes its instance again
+    OverloadRequest temporary = run.request("take", args1(run.simple(TypeKind::INT)));
+    temporary.args.get(0ul).isTemporary = true;
+    const OverloadResult second = run.matcher.match(temporary);
+    assert second.isFound() && second.matches.get(0ul).decl == generic && run.count(generic) == 2ul;
+    assert run.instanceAt(generic, 1ul) == second.matches.get(0ul).instance && run.instanceAt(generic, 1ul).index >= cast<unsigned int>(tableSize);
+    return true;
+}
