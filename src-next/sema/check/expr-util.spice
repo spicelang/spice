@@ -178,3 +178,10 @@ public p checkIntegerDivisionByZero(FnCheckContext& ctx, const QualType& dividen
         ctx.softError(SemanticErrorType::DIVISION_BY_ZERO, divisorNode, String("Dividing by zero is not allowed."));
     }
 }
+
+// Whether the type is one that a switch accepts: the integer-like primitives and the bool. An enum has the type `int`
+// legacy: TC:3424-3427, 3482-3487 (isOneOf)
+public f<bool> isSwitchType(TypeStore& store, const QualType& qualType) {
+    return is(store, qualType, TypeKind::INT) || is(store, qualType, TypeKind::SHORT) || is(store, qualType, TypeKind::LONG) || is(store, qualType, TypeKind::BYTE) ||
+        is(store, qualType, TypeKind::CHAR) || is(store, qualType, TypeKind::BOOL);
+}

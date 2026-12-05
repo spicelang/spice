@@ -6,6 +6,7 @@ import "std/type/type-conversion";
 
 // Own imports
 import "@/diag/codes";
+import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/model/analysis";
@@ -20,6 +21,7 @@ import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
@@ -140,7 +142,8 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
         case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
         case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
-        // Foreach, switch and the anonymous block come with 5e and 5g: the check of the body is incomplete until then
+        case AstNodeKind::SWITCH_STMT: { return this.checkSwitchStmt(stmt); }
+        // Foreach and the anonymous block come with 5g: the check of the body is incomplete until then
         default: {
             this.ctx.markUnsupported();
             return noSirId();
@@ -321,6 +324,85 @@ f<SirId> StmtChecker.checkContinueStmt(NodeId id) {
     sirn::ContinueNode node;
     node.times = cast<unsigned int>(times);
     return this.ctx.sir.addContinue(node, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * A switch statement. The expression has to be of an integer-like type, then the branches are checked in the order of the source: the constants of a branch, then
+ * its body, in a scope of its own. The types of the constants are compared with the type of the expression behind all branches, up to the first mismatch. Legacy
+ * visits the expression and the constants a second time there, which only repeats errors that the engine drops
+ */
+// legacy: TC:3419-3445 (visitSwitchStmt), 3447-3460 (visitCaseBranch), 3501-3509 (visitDefaultBranch)
+f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::SwitchStmtNode& node = this.ctx.ast.getSwitchStmt(id);
+    const TypedExpr expr = this.ctx.exprs.checkExpr(node.assignExpr);
+    if isUnresolvedExpr(store, expr) {
+        return noSirId();
+    }
+    if !isSwitchType(store, expr.valueType) {
+        this.ctx.softError(SemanticErrorType::SWITCH_EXPR_MUST_BE_PRIMITIVE, node.assignExpr, String("Switch expression must be of int, short, long, byte, char or bool type"));
+        return noSirId();
+    }
+    Vector<SirId> cases;
+    Vector<NodeId> constantNodes;
+    Vector<TypedExpr> constants;
+    for unsigned int i = 0u; i < node.caseBranches.count; i++ {
+        cases.pushBack(this.checkCaseBranch(this.ctx.ast.getChild(node.caseBranches, i), constantNodes, constants));
+    }
+    sirn::SwitchNode switchNode;
+    switchNode.expr = expr.node;
+    switchNode.coversAllEnumItems = this.ctx.exprs.coversAllEnumItems(id);
+    if isNodeId(node.defaultBranch) {
+        this.ctx.enterScope(ScopeKind::DEFAULT_BODY);
+        switchNode.defaultBody = this.checkStmtLst(this.ctx.ast.getDefaultBranch(node.defaultBranch).body);
+        this.ctx.leaveScope();
+    }
+    // The first constant of another type ends the check. A constant that failed its own check counts as one, its error is reported already
+    for unsigned long i = 0ul; i < constants.getSize(); i++ {
+        const TypedExpr constant = constants.get(i);
+        if isUnresolvedExpr(store, constant) {
+            return noSirId();
+        }
+        if !matchesQual(store, constant.valueType, expr.valueType, false, true, true) {
+            this.ctx.softError(SemanticErrorType::SWITCH_CASE_TYPE_MISMATCH, constantNodes.get(i), String("Case value type does not match the switch expression type"));
+            return noSirId();
+        }
+    }
+    for unsigned long i = 0ul; i < cases.getSize(); i++ {
+        if !isSirId(cases.get(i)) {
+            return noSirId();
+        }
+    }
+    switchNode.cases = this.ctx.sir.addChildren(cases);
+    return this.ctx.sir.addSwitch(switchNode, QualType(), this.ctx.getSpan(id));
+}
+
+// The constants and the body of a case branch. The constants are checked in the scope of the branch, and handed back for the comparison with the switch expression
+f<SirId> StmtChecker.checkCaseBranch(NodeId id, Vector<NodeId>& constantNodes, Vector<TypedExpr>& constants) {
+    const astn::CaseBranchNode& node = this.ctx.ast.getCaseBranch(id);
+    this.ctx.enterScope(ScopeKind::CASE_BODY);
+    Vector<SirId> values;
+    bool failed = false;
+    for unsigned int i = 0u; i < node.caseConstants.count; i++ {
+        const NodeId constantNode = this.ctx.ast.getChild(node.caseConstants, i);
+        const TypedExpr constant = this.ctx.exprs.checkCaseConstant(constantNode);
+        constantNodes.pushBack(constantNode);
+        constants.pushBack(constant);
+        if isUnresolvedExpr(*this.ctx.types, constant) {
+            failed = true;
+        } else {
+            values.pushBack(constant.node);
+        }
+    }
+    const SirId body = this.checkStmtLst(node.body);
+    this.ctx.leaveScope();
+    if failed {
+        return noSirId();
+    }
+    sirn::CaseNode caseNode;
+    caseNode.values = this.ctx.sir.addChildren(values);
+    caseNode.body = body;
+    return this.ctx.sir.addCase(caseNode, QualType(), this.ctx.getSpan(id));
 }
 
 /**

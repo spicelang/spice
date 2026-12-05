@@ -99,6 +99,14 @@ public f<TypedExpr> StmtFake.checkExpr(NodeId expr) {
     return this.typeExpr(expr, "e:");
 }
 
+public f<TypedExpr> StmtFake.checkCaseConstant(NodeId constant) {
+    return this.typeExpr(constant, "case:");
+}
+
+public f<bool> StmtFake.coversAllEnumItems(NodeId switchStmt) {
+    return false;
+}
+
 f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     TypeStore& types = *this.ctx.types;
     const String text = this.sources.getText(this.ctx.getSpan(expr));
@@ -642,5 +650,54 @@ f<bool> testParameters() {
     assert run.count() == 0ul;
     assert isRef(run.types, run.local("r").valueType) && run.local("r").isParam;
     assert isRef(run.types, run.local("q").valueType) && !isRValueRef(run.types, run.local("q").valueType) && run.local("q").isParam;
+    return true;
+}
+
+#[test]
+f<bool> testSwitchStatement() {
+    // The expression comes first, then the branches in order (constants, then body), then the default branch. The result is a switch node with its cases
+    StmtRun ok = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1, 2: {\n            x = 2;\n        }\n        default: {\n            x = 1;\n        }\n    }\n}\n", false);
+    const SirId block = ok.check();
+    assert ok.count() == 0ul && ok.statementCount(block) == 2u && ok.statementKind(block, 1u) == SirKind::SWITCH;
+    const SwitchNode& switchNode = ok.sir.getSwitch(ok.sir.getChild(ok.sir.getBlock(block).statements, 1u));
+    assert switchNode.cases.count == 1u && isSirId(switchNode.defaultBody) && !switchNode.coversAllEnumItems;
+    assert ok.sir.getCase(ok.sir.getChild(switchNode.cases, 0u)).values.count == 2u;
+    assert ok.fake.log.get(3ul) == "e:x" && ok.fake.log.get(4ul) == "case:1" && ok.fake.log.get(5ul) == "case:2";
+
+    // legacy quirk: the same constant in two branches is not reported
+    StmtRun duplicate = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n        case 1: {\n        }\n    }\n}\n", false);
+    assert duplicate.statementCount(duplicate.check()) == 2u && duplicate.count() == 0ul;
+
+    // A switch without default branch has no default body
+    StmtRun withoutDefault = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n    }\n}\n", false);
+    const SirId withoutDefaultBlock = withoutDefault.check();
+    assert withoutDefault.count() == 0ul;
+    assert !isSirId(withoutDefault.sir.getSwitch(withoutDefault.sir.getChild(withoutDefault.sir.getBlock(withoutDefaultBlock).statements, 1u)).defaultBody);
+    return true;
+}
+
+#[test]
+f<bool> testSwitchErrors() {
+    // The expression must be of a primitive type, and the body is not visited then
+    StmtRun notPrimitive = StmtRun("p test() {\n    switch \"s\" {\n        case 1: {\n            x;\n        }\n    }\n}\n", false);
+    assert notPrimitive.statementCount(notPrimitive.check()) == 0u;
+    assert notPrimitive.saw("Switch expression must be of int, short, long, byte, char or bool type") && notPrimitive.count() == 1ul;
+    assert notPrimitive.sink.codes.get(0ul) == cast<unsigned int>(SemanticErrorType::SWITCH_EXPR_MUST_BE_PRIMITIVE);
+    assert notPrimitive.fake.log.getSize() == 1ul;
+
+    // An unresolved expression is no error of its own, and the branches are not visited
+    StmtRun unresolved = StmtRun("p test() {\n    switch unresolved {\n        case 1: {\n        }\n    }\n}\n", false);
+    assert unresolved.statementCount(unresolved.check()) == 0u && unresolved.count() == 0ul && unresolved.fake.log.getSize() == 1ul;
+
+    // A constant of another type is reported at the first one, and the branches are visited before
+    StmtRun mismatch = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n        case true: {\n        }\n        case 2: {\n        }\n    }\n}\n", false);
+    assert mismatch.statementCount(mismatch.check()) == 1u; // Only the declaration is in the block
+    assert mismatch.saw("Case value type does not match the switch expression type") && mismatch.count() == 1ul;
+    assert mismatch.sink.codes.get(0ul) == cast<unsigned int>(SemanticErrorType::SWITCH_CASE_TYPE_MISMATCH);
+    assert mismatch.fake.log.getSize() == 7ul; // The declaration (three entries), the expression and the three constants
+
+    // A constant that failed its own check stops the comparison silently
+    StmtRun failedConstant = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case Unresolved: {\n        }\n        case true: {\n        }\n    }\n}\n", false);
+    assert failedConstant.statementCount(failedConstant.check()) == 1u && failedConstant.count() == 0ul;
     return true;
 }

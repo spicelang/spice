@@ -38,6 +38,7 @@ public type ScopeKind enum {
     FOREACH_BODY,
     LOOP_HEAD,
     CASE_BODY,
+    DEFAULT_BODY,
     EXPR_BODY
 }
 

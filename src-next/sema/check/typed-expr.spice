@@ -166,4 +166,16 @@ public type IExprChecker interface {
      * @return Whether the variable can be constructed. An error was reported otherwise
      */
     public f<bool> checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor);
+
+    /**
+     * @param constant A `CASE_CONSTANT` node of a switch
+     * @return The checked constant: a literal, an enum item, or a variable of an integer-like type. An unresolved expression after an error that was reported
+     */
+    public f<TypedExpr> checkCaseConstant(NodeId constant);
+
+    /**
+     * @param switchStmt A `SWITCH_STMT` node
+     * @return Whether the cases name every item of one enum, and nothing else
+     */
+    public f<bool> coversAllEnumItems(NodeId switchStmt);
 }
