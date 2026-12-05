@@ -118,6 +118,7 @@ public f<bool> AnalysisTables.takeRevisit(unsigned int moduleIndex) {
     if !this.isRevisitRequested(moduleIndex) {
         return false;
     }
+    assert !this.frozen;
     this.revisits[moduleIndex] = false;
     return true;
 }
