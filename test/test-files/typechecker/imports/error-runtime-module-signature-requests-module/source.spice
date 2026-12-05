@@ -1,0 +1,5 @@
+f<int> main() {
+    dyn res = sAlloc(10l);
+    int number = "text";
+    return 0;
+}
