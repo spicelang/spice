@@ -24,6 +24,8 @@ import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/ops/ops-rules";
 import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/instantiate/function-instantiator";
+import "@/sema/overload/generic-hooks";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
@@ -246,6 +248,11 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
     IAggregateInstantiator* instantiatorPtr = &instantiator;
     resolver.setInstantiator(instantiatorPtr);
+    // The calls of the body make the instances of the generic functions and the structs of their types, which report their errors to the file of the body. The
+    // matcher is shared by all bodies, so it must not keep the hooks of this one: they are taken back behind the body
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
+    IGenericHooks* functionsPtr = &functions;
+    this.calls.matcher.setHooks(functionsPtr);
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
@@ -279,5 +286,6 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
+    this.calls.matcher.setHooks(nil<IGenericHooks*>);
     return this.bodies.add(checked);
 }

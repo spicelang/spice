@@ -19,6 +19,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -78,8 +79,11 @@ const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spi
  * a temporary. The lifetimes of the temporaries and the copies (`insertAnonymous` and `deleteAnonymous` of legacy) are tracked by `LifetimeTracker`, and
  * `TypedExpr.temp` names the temporary that needs a destructor.
  *
- * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the generic
- * calls and the structs without an instance (5d), the calls through an interface (5e) and the calls through a function pointer (5f).
+ * A generic function or method is matched like any other: the explicit template types are the hints, and the instances that the match needs are made by the
+ * hooks of the matcher (5d.3). The body of a new instance is checked by the instantiation worklist (5d.5).
+ *
+ * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the structs without
+ * an instance (a module that is not prepared yet), the calls through an interface (5e) and the calls through a function pointer (5f).
  */
 // legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall), 5386-5466 (visitOrdinaryFctCall), 5501-5567 (visitMethodCall)
 public type CallChecker struct {
@@ -139,6 +143,25 @@ f<TypedExpr> CallChecker.unsupported() {
 }
 
 /**
+ * The request of a call: the name, the arguments and the explicit template types. The generic candidates are matched as well, and the instances that they make
+ * report their errors at the call. The scope (module, owner) and the type of `this` are up to the caller
+ *
+ * @param templateTypes The explicit template types of the call, the hints of the generic candidates
+ */
+// legacy: TC:5462-5463, 5564 (matchFunction with the template types of the call)
+f<OverloadRequest> CallChecker.makeRequest(NodeId call, Symbol name, const Vector<TypedExpr>& args, const Vector<QualType>& templateTypes) {
+    OverloadRequest request;
+    request.name = name;
+    request.templateHints = templateTypes;
+    request.matchGenerics = true;
+    request.span = this.ctx.getSpan(call);
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        request.args.pushBack(RequestedArg(args.get(i).valueType, args.get(i).isTemporary));
+    }
+    return request;
+}
+
+/**
  * @param call The `FCT_CALL` node
  * @return The checked call. An unresolved expression if an error was reported, or the call belongs to a later work package
  */
@@ -192,7 +215,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
         return this.builtinChecker.check(builtinCall);
     }
     if hasReceiver {
-        return this.checkReceiverCall(call, node, receiver, args, argNodes, !templateTypes.isEmpty());
+        return this.checkReceiverCall(call, node, receiver, args, argNodes, templateTypes);
     }
     LocalId firstLocal;
     const CallKind kind = this.getCallKind(call, node, firstLocal);
@@ -200,7 +223,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
         return this.unresolved();
     }
     if kind == CallKind::METHOD {
-        return this.checkLocalMethodCall(call, node, firstLocal, args, argNodes, !templateTypes.isEmpty());
+        return this.checkLocalMethodCall(call, node, firstLocal, args, argNodes, templateTypes);
     }
     if kind == CallKind::LATER_PACKAGE {
         return this.unsupported();
@@ -254,7 +277,7 @@ f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& 
     return true;
 }
 
-// The template types have to be concrete. They go to the builtin or, for any other call, to the generic call or the construction of a generic struct (5d)
+// The template types have to be concrete. They go to the builtin or, for any other call, to the generic call or the construction of a generic struct
 // legacy: TC:5055-5071
 f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node, Vector<QualType>& templateTypes, Vector<NodeId>& templateTypeNodes) {
     if !isNodeId(node.templateTypeLst) {
@@ -277,11 +300,54 @@ f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node, Vector<Qua
     return true;
 }
 
-// Whether a struct type has an instance. The manifestation of a generic struct has none before the instantiation (5d), a struct of a module that is not
-// prepared yet neither. No legacy counterpart: legacy substantiates the struct here, the check leaves it to 5d instead
+// Whether a struct type has an instance. A struct of a module that is not prepared yet has none. No legacy counterpart: legacy has no such state
 f<bool> CallChecker.hasInstance(const QualType& structType) {
     StructInstanceId id;
     return this.sema.instances.findStruct(structType.id, id);
+}
+
+// Whether a struct type is a manifestation of a generic struct. Legacy gives it the implicit members (the default constructor, the copy constructor and the
+// destructor) as it makes it, which 5d.6 ports: until then a constructor that is missing may be one of those, so the calls that report it leave the body incomplete
+// legacy: typechecker/struct-manager.spice:172-247 (matchStruct: the implicit members of the manifestation)
+f<bool> CallChecker.isManifestation(const QualType& structType) {
+    StructInstanceId id;
+    return this.sema.instances.findStruct(structType.id, id) && !this.sema.decls.getStruct(this.sema.instances.structs.get(id).decl).templateParams.isEmpty();
+}
+
+// Whether the members that a struct type needs when it is copied, moved or destructed are known. The triviality queries read the fields of the preset of a generic
+// struct, where a field of a generic type counts as trivial. A manifestation whose concrete fields are plain values (no struct, pointer, reference, heap or
+// generic part) needs what the preset needs, any other one may need a copy constructor or a destructor that 5d.6 decides. No legacy counterpart
+f<bool> CallChecker.isDecided(const QualType& structType) {
+    if !this.hasInstance(structType) {
+        return false;
+    }
+    StructInstanceId id;
+    if !this.isManifestation(structType) || !this.sema.instances.findStruct(structType.id, id) {
+        return true;
+    }
+    TypeStore& store = *this.ctx.types;
+    const StructInstance& instance = this.sema.instances.structs.get(id);
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        QualType fieldType = instance.fieldTypes.get(i);
+        while isArray(store, fieldType) {
+            fieldType = getContained(store, fieldType);
+        }
+        if hasAnyGenericParts(store, fieldType) || is(store, fieldType, TypeKind::STRUCT) || is(store, fieldType, TypeKind::INTERFACE) ||
+            is(store, fieldType, TypeKind::UNION) || isPtr(store, fieldType) || isRef(store, fieldType) || fieldType.quals.isHeap() {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether a constructor of a manifestation that no declared one matches may still be an implicit one (see `isManifestation`): the default constructor, or the copy
+// constructor for one argument of the struct. The triviality queries cannot tell, as they answer for the preset with its generic fields (`Box<Foo>` of a struct
+// `Foo` with a constructor is not trivial, `Box<T>` is). Only another number or type of arguments is safe to report
+f<bool> CallChecker.mayBeImplicitCtor(const QualType& structType, const Vector<QualType>& argTypes) {
+    if !this.isManifestation(structType) {
+        return false;
+    }
+    return argTypes.isEmpty() || (argTypes.getSize() == 1ul && getBase(*this.ctx.types, argTypes.get(0ul)).id == structType.id);
 }
 
 // Whether a runtime module declares a type or a function of the name
@@ -341,7 +407,7 @@ f<CallKind> CallChecker.getCallKind(NodeId call, const astn::FctCallNode& node, 
  */
 // legacy: TC:5133-5142
 f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode& node, const TypedExpr& receiver, const Vector<TypedExpr>& args,
-    const Vector<NodeId>& argNodes, bool hasTemplateTypes) {
+    const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
     const QualType receiverBase = autoDereference(store, receiver.valueType);
     if !is(store, receiverBase, TypeKind::STRUCT) && !is(store, receiverBase, TypeKind::INTERFACE) {
@@ -349,7 +415,7 @@ f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode&
             String("Cannot call a method on a value of type '") + this.printer.getName(receiver.valueType, false) + "', since it is no struct or interface");
         return this.unresolved();
     }
-    return this.checkMethodCall(call, node, receiver, args, argNodes, hasTemplateTypes);
+    return this.checkMethodCall(call, node, receiver, args, argNodes, templateTypes);
 }
 
 /**
@@ -357,7 +423,7 @@ f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode&
  */
 // legacy: TC:5143-5144
 f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNode& node, LocalId local, const Vector<TypedExpr>& args,
-    const Vector<NodeId>& argNodes, bool hasTemplateTypes) {
+    const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     const QualType localType = this.ctx.getLocal(local).valueType;
     LocalRefNode ref;
     ref.local = local;
@@ -365,7 +431,7 @@ f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNo
     receiver.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(call));
     receiver.valueType = localType;
     receiver.local = local;
-    return this.checkMethodCall(call, node, receiver, args, argNodes, hasTemplateTypes);
+    return this.checkMethodCall(call, node, receiver, args, argNodes, templateTypes);
 }
 
 /**
@@ -382,7 +448,7 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
         const Symbol identifier = node.nameFragments.get(i);
         const QualType currentBase = getBase(store, receiver.valueType);
         FieldRef field;
-        // 5d: the manifestation of a generic struct without an instance. 5e: an interface has no fields (legacy asserts a struct here)
+        // A struct without an instance (a module that is not prepared yet). 5e: an interface has no fields (legacy asserts a struct here)
         if !is(store, currentBase, TypeKind::STRUCT) {
             this.ctx.markUnsupported();
             return false;
@@ -424,7 +490,7 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
  */
 // legacy: TC:5143-5156, 5501-5567 (visitMethodCall), 5188-5226
 f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& node, const TypedExpr& receiver, const Vector<TypedExpr>& args,
-    const Vector<NodeId>& argNodes, bool hasTemplateTypes) {
+    const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
     TypedExpr place = receiver;
     if !this.checkMethodPath(call, node, place) {
@@ -437,23 +503,21 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     }
     const QualType thisType = autoDereference(store, place.valueType);
     const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
-    // 5e: a virtual call through an interface. 5d: a generic method or a generic struct without an instance. A constructor is called like any method
+    // 5e: a virtual call through an interface. A struct without an instance is one of a module that is not prepared yet. A constructor is called like any method
     StructInstanceId structId;
-    if is(store, getBase(store, thisType), TypeKind::INTERFACE) || hasTemplateTypes || !this.sema.instances.findStruct(getBase(store, thisType).id, structId) {
+    if is(store, getBase(store, thisType), TypeKind::INTERFACE) || !this.sema.instances.findStruct(getBase(store, thisType).id, structId) {
         return this.unsupported();
     }
-    OverloadRequest request;
+    OverloadRequest request = this.makeRequest(call, name, args, templateTypes);
     request.owner = this.sema.instances.structs.get(structId).decl;
-    request.name = name;
     request.thisType = thisType;
-    for unsigned long i = 0ul; i < args.getSize(); i++ {
-        request.args.pushBack(RequestedArg(args.get(i).valueType, args.get(i).isTemporary));
-    }
     const OverloadResult answer = this.matcher.match(request);
-    if answer.skippedGeneric {
-        return this.unsupported();
-    }
     if !answer.isFound() {
+        // A default method of an interface is inherited by the manifestation of a generic struct with 5d.6 only, so the method may exist. So may an implicit
+        // constructor or destructor
+        if this.isManifestation(thisType) && (!this.sema.instances.structs.get(structId).interfaceTypes.isEmpty() || name == this.ctorName || name == this.structs.queries.dtorName) {
+            return this.unsupported();
+        }
         return this.reportMethodNotFound(call, request, answer, args);
     }
     if answer.isAmbiguous() {
@@ -525,7 +589,8 @@ f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const Overlo
 f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode& node, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
     Symbol targetName = node.fqFunctionName;
-    if !this.resolveAlias(node, targetName) {
+    Vector<QualType> hints = templateTypes;
+    if !this.resolveAlias(node, targetName, hints) {
         return this.unresolved();
     }
     // A well-known name loads the runtime module that declares it
@@ -548,33 +613,31 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
         return this.unresolved();
     }
     if entry.kind == DeclKind::STRUCT {
-        return this.checkCtorCall(call, entry, args, argNodes, templateTypes);
+        return this.checkCtorCall(call, entry, args, argNodes, hints);
     }
-    // 5e: an interface as target is a constructor call in legacy, which fails an assertion. 5d: a call with template types is a generic call
-    if entry.kind == DeclKind::INTERFACE || !templateTypes.isEmpty() {
+    // 5e: an interface as target is a constructor call in legacy, which fails an assertion
+    if entry.kind == DeclKind::INTERFACE {
         return this.unsupported();
     }
-    OverloadRequest request;
+    // The template types of the call are hints for the generic functions of the name, and dropped by the others
+    OverloadRequest request = this.makeRequest(call, name, args, hints);
     request.module = entry.owner;
-    request.name = name;
     request.thisType = makeSimpleQualType(*this.ctx.types, TypeKind::DYN);
-    for unsigned long i = 0ul; i < args.getSize(); i++ {
-        request.args.pushBack(RequestedArg(args.get(i).valueType, args.get(i).isTemporary));
-    }
     const OverloadResult answer = this.matcher.match(request);
     return this.finishCall(call, request, entry, answer, args, argNodes);
 }
 
 /**
  * An alias of the module as the target of a call names the struct of a constructor call. The alias brings its own template types, so the call must not have
- * any. An alias of a type that is no struct fails an assertion in legacy, and the alias of a generic struct needs the instantiation (5d): both leave the body
- * incomplete, and so does an alias that failed
+ * any: they replace the ones of the call. An alias of a type that is no struct fails an assertion in legacy, which leaves the body incomplete, and so does an
+ * alias that failed
  *
  * @param targetName The name of the target, which is replaced by the name of the struct
+ * @param templateTypes The template types of the alias, if it names a generic struct
  * @return Whether the call goes on. An error was reported, or the body was marked as incomplete, otherwise
  */
 // legacy: TC:5113-5125 (lookupWithAliasResolution)
-f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetName) {
+f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetName, Vector<QualType>& templateTypes) {
     ScopeEntry scopeEntry;
     if !this.sema.names.get(this.module).scope.lookupStrict(node.fqFunctionName, scopeEntry) || scopeEntry.kind != DeclKind::ALIAS {
         return true;
@@ -589,10 +652,7 @@ f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetNa
         this.ctx.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, node.templateTypeLst, this.resolver.getAliasWithTemplateListMessage(aliased));
         return false;
     }
-    if !store.get(aliased.id).templateTypes.isEmpty() {
-        this.ctx.markUnsupported();
-        return false;
-    }
+    templateTypes = store.get(aliased.id).templateTypes;
     targetName = store.get(aliased.id).name;
     return true;
 }
@@ -605,37 +665,37 @@ f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetNa
 f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
-    const StructDecl& structDecl = this.sema.decls.getStruct(entry.decl);
-    // 5d: the manifestation of a generic struct
-    if !structDecl.templateParams.isEmpty() {
+    // The struct is not prepared: its module is not checked yet
+    if this.sema.instances.getInstanceCount(entry.decl) == 0ul {
         return this.unsupported();
     }
-    const Symbol structName = this.sema.decls.get(entry.decl).name;
-    if !templateTypes.isEmpty() {
+    // The struct of the template types, which the instantiation makes for a generic struct. The template types have to be as many as the struct has
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.ctx.sink, this.ctx.file);
+    StructInstanceId instanceId;
+    const bool found = instantiator.matchStruct(entry.decl, templateTypes, this.ctx.getSpan(call), instanceId);
+    if instantiator.hardErrorReported {
+        this.ctx.hardErrored = true;
+        return this.unresolved();
+    }
+    if !found {
+        const Symbol structName = this.sema.decls.get(entry.decl).name;
         this.ctx.softError(SemanticErrorType::UNKNOWN_DATATYPE, call, String("Could not find struct candidate for struct '") +
             getStructSignature(*this.printer, *this.interner, structName, templateTypes) + "'. Do the template types match?");
         return this.unresolved();
     }
-    const Vector<QualType> noTemplateTypes;
-    const TypeId typeId = store.getNominal(TypeKind::STRUCT, structName, structDecl.customTypeId, noTemplateTypes);
-    StructInstanceId instanceId;
-    // The struct is not prepared: its module is not checked yet
-    if !this.sema.instances.findStruct(typeId, instanceId) {
-        return this.unsupported();
-    }
-    this.sema.analysis.structState(instanceId).used = true;
-    OverloadRequest request;
+    const TypeId typeId = this.sema.instances.structs.get(instanceId).typeId;
+    OverloadRequest request = this.makeRequest(call, this.ctorName, args, templateTypes);
     request.owner = entry.decl;
-    request.name = this.ctorName;
     request.thisType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
-    for unsigned long i = 0ul; i < args.getSize(); i++ {
-        request.args.pushBack(RequestedArg(args.get(i).valueType, args.get(i).isTemporary));
-    }
     const OverloadResult answer = this.matcher.match(request);
-    if answer.skippedGeneric {
-        return this.unsupported();
-    }
     if !answer.isFound() {
+        Vector<QualType> argTypes;
+        for unsigned long i = 0ul; i < args.getSize(); i++ {
+            argTypes.pushBack(args.get(i).valueType);
+        }
+        if this.mayBeImplicitCtor(request.thisType, argTypes) {
+            return this.unsupported();
+        }
         if answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call, String(getBindingRejectionMessage(answer.rejection)));
         }
@@ -651,6 +711,10 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     }
     if !this.isMethodVisible(call, entry.decl, match) {
         return this.unresolved();
+    }
+    // The temporary of the struct needs the decision about its destructor
+    if !this.isDecided(request.thisType) {
+        return this.unsupported();
     }
     Vector<SirId> argIds;
     if !this.buildArgs(call, match, args, argNodes, argIds) {
@@ -728,7 +792,7 @@ f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
 f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& structType, unsigned long first, FunctionInstanceId& ctor, Vector<SirId>& argIds) {
     BuiltinEnv& env = this.builtinChecker.env;
     StructInstanceId instanceId;
-    // 5d: the manifestation of a generic struct. A struct of a module that is not prepared yet has no instance either
+    // A struct of a module that is not prepared yet has no instance
     if !this.sema.instances.findStruct(structType.id, instanceId) {
         this.ctx.markUnsupported();
         return false;
@@ -737,15 +801,21 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     request.owner = this.sema.instances.structs.get(instanceId).decl;
     request.name = this.ctorName;
     request.thisType = structType;
+    request.matchGenerics = true;
+    request.span = this.ctx.getSpan(call.node);
     for unsigned long i = first; i < call.args.getSize(); i++ {
         request.args.pushBack(RequestedArg(call.args.get(i).valueType, call.args.get(i).isTemporary));
     }
     const OverloadResult answer = this.matcher.match(request);
-    if answer.skippedGeneric {
-        this.ctx.markUnsupported();
-        return false;
-    }
     if !answer.isFound() {
+        Vector<QualType> argTypes;
+        for unsigned long i = first; i < call.args.getSize(); i++ {
+            argTypes.pushBack(call.args.get(i).valueType);
+        }
+        if this.mayBeImplicitCtor(structType, argTypes) {
+            this.ctx.markUnsupported();
+            return false;
+        }
         if answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call.node, String(getBindingRejectionMessage(answer.rejection)));
         }
@@ -789,11 +859,11 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
     Vector<FunctionInstanceId> copyCtors;
     for unsigned long i = 0ul; i < params.getSize(); i++ {
         FunctionInstanceId copyCtor = noFunctionInstanceId();
+        if is(store, params.get(i), TypeKind::STRUCT) && !this.isDecided(params.get(i)) {
+            this.ctx.markUnsupported();
+            return false;
+        }
         if isOwnedByValueParam(this.structs.queries, params.get(i)) {
-            if !this.hasInstance(params.get(i)) {
-                this.ctx.markUnsupported();
-                return false;
-            }
             copyCtor = this.structs.implicitCopyCtor(toNonConst(params.get(i)), call.node);
         }
         copyCtors.pushBack(copyCtor);
@@ -864,15 +934,13 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     request.owner = this.sema.instances.structs.get(instanceId).decl;
     request.name = this.ctorName;
     request.thisType = structType;
+    request.matchGenerics = true;
+    request.span = this.ctx.getSpan(node);
     const OverloadResult answer = this.matcher.match(request);
-    if answer.skippedGeneric {
-        this.ctx.markUnsupported();
-        return true;
-    }
     if !answer.isFound() {
-        // 5d: a field of a generic struct has no manifestation yet, so the decision about the default constructor of the struct that holds it is not made. Legacy
-        // instantiates the field first
-        if isRequired && this.hasGenericField(this.sema.instances.structs.get(instanceId), 0u) {
+        // A manifestation has its implicit default constructor with 5d.6, decided on its concrete fields. A field of a generic struct has no manifestation yet, so the
+        // decision for the struct that holds it is not made either: legacy instantiates the field first
+        if this.isManifestation(structType) || (isRequired && this.hasGenericField(this.sema.instances.structs.get(instanceId), 0u)) {
             this.ctx.markUnsupported();
             return true;
         }
@@ -898,10 +966,6 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
 // legacy: TC:5188-5364
 f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request, const NameEntry& entry, const OverloadResult& answer, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes) {
-    // 5d: a generic function that has the name may match as well, or better
-    if answer.skippedGeneric {
-        return this.unsupported();
-    }
     if !answer.isFound() {
         // A rejected binding is a hard error, and the function is not found as well
         if answer.rejection != BindingRejection::NONE {
@@ -915,7 +979,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    // 5d, 5f: a call that needs an instance of its own (a lambda with captures as argument)
+    // 5f: a call that needs an instance of its own (a lambda with captures as argument)
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
         return this.unsupported();
     }
@@ -1014,7 +1078,7 @@ f<bool> CallChecker.buildArgs(NodeId call, const OverloadMatch& match, const Vec
     TypeStore& store = *this.ctx.types;
     const Vector<QualType> params = this.matcher.getParamTypes(match);
     for unsigned long i = 0ul; i < params.getSize(); i++ {
-        if is(store, params.get(i), TypeKind::STRUCT) && !this.hasInstance(params.get(i)) {
+        if is(store, params.get(i), TypeKind::STRUCT) && !this.isDecided(params.get(i)) {
             this.ctx.markUnsupported();
             return false;
         }
@@ -1070,7 +1134,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     }
     const QualType returnType = this.getReturnType(match);
     // 5d: the manifestation of a generic struct as result
-    if is(store, returnType, TypeKind::STRUCT) && !this.hasInstance(returnType) {
+    if is(store, returnType, TypeKind::STRUCT) && !this.isDecided(returnType) {
         return this.unsupported();
     }
     // A constructor that is called as a method constructs the struct of the receiver (`s.ctor(1)`, the delegation `this.ctor(1)`). It is a procedure

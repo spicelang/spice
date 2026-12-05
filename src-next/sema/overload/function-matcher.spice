@@ -232,6 +232,11 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
             } // Concrete template types: the signature of an interface manifestation, found again by the preset (a substantiation was skipped above)
             continue;
         }
+        // An implicit member of the preset of a generic struct (the default constructor, ...): it has no template types of its own, but the generic struct in `this`.
+        // Legacy has it in the scope of the preset only, a manifestation makes its own members (5d.6)
+        if isTypeId(instance.thisType.id) && hasAnyGenericParts(*this.store, instance.thisType) {
+            continue;
+        }
         if !matchThisType(*this.store, this.env, instance.thisType, request.thisType, request.strict) {
             continue;
         }

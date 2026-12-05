@@ -188,11 +188,25 @@ f<bool> testNewOfAReference() {
     return true;
 }
 
-// The manifestation of a generic struct has its instance (5d.2), so `__new` takes it like any struct
+// The manifestation of a generic struct has its instance (5d.2), and `__new` matches its constructors like those of any struct. One that is declared is found. The
+// implicit ones of a manifestation are made by 5d.6, so a call without a match that one could answer (no arguments, or a copy) leaves the body incomplete
 #[test]
 f<bool> testNewOfAGenericStruct() {
     BuiltinRunOptions options;
-    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    heap G<int>* g = __new<G<int>>();\n}\n", options);
-    assert run.isClean() && run.isComplete(run.getLastBody());
+    BuiltinRun declared = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np G.ctor(const T& v) {\n    this.value = v;\n}\n\np test() {\n    heap G<int>* g = __new<G<int>>(5);\n}\n", options);
+    assert declared.isClean() && declared.isComplete(declared.getLastBody());
+    BuiltinRun implicit = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    heap G<int>* g = __new<G<int>>();\n}\n", options);
+    assert implicit.isClean() && !implicit.isComplete(implicit.getLastBody());
+    return true;
+}
+
+// A parameter of the constructor that owns a manifestation takes a copy of it, which the copy constructor of its concrete fields decides (5d.6): the body is incomplete
+// whether or not the preset of the manifestation looks trivially copyable
+#[test]
+f<bool> testNewWithAManifestationAsOwnedParameter() {
+    BuiltinRunOptions options;
+    const string generic = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor(const Foo& other) {}\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\n";
+    BuiltinRun run = BuiltinRun((String(generic) + "type H struct {\n    int x\n}\n\np H.ctor(Box<Foo> b) {}\n\np test() {\n    Box<Foo> box;\n    heap H* h = __new<H>(box);\n}\n").getRaw(), options);
+    assert run.isClean() && !run.isComplete(run.getLastBody());
     return true;
 }
