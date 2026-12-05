@@ -404,6 +404,9 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
  * The constant of a case branch: a literal, or a name. A name is looked up as a local first, if it has one fragment, then in the registry. It is no variable
  * access: there is no visibility check, and no check for a type or a use before the declaration. The value has to be of an integer-like type
  *
+ * The parser accepts only a name with an uppercase first letter here, which a local variable or a field never has. The lookup of a local is ported, but
+ * unreachable for now. Legacy also finds the fields of the surrounding struct through the scope, the port reads the registry only
+ *
  * @param id A `CASE_CONSTANT` node
  */
 // legacy: TC:3462-3499 (visitCaseConstant)

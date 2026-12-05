@@ -329,7 +329,7 @@ f<SirId> StmtChecker.checkContinueStmt(NodeId id) {
 /**
  * A switch statement. The expression has to be of an integer-like type, then the branches are checked in the order of the source: the constants of a branch, then
  * its body, in a scope of its own. The types of the constants are compared with the type of the expression behind all branches, up to the first mismatch. Legacy
- * visits the expression and the constants a second time there, which only repeats errors that the engine drops
+ * visits the expression and the constants a second time there, which only repeats errors that the diagnostic engine drops: it keeps one soft error per position (legacy: `ErrorManager.addSoftError`, by code location)
  */
 // legacy: TC:3419-3445 (visitSwitchStmt), 3447-3460 (visitCaseBranch), 3501-3509 (visitDefaultBranch)
 f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {

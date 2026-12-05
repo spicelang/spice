@@ -75,6 +75,7 @@ type StmtFake struct : IExprChecker {
     const SourceManager* sources
     Interner* interner
     Vector<String> log
+    bool coversAll
 }
 
 f<TypedExpr> StmtFake.constant(const ConstValue& value, TypeKind kind) {
@@ -104,7 +105,7 @@ public f<TypedExpr> StmtFake.checkCaseConstant(NodeId constant) {
 }
 
 public f<bool> StmtFake.coversAllEnumItems(NodeId switchStmt) {
-    return false;
+    return this.coversAll;
 }
 
 f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
@@ -113,6 +114,9 @@ f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     String entry = String(tag) + text;
     if this.ctx.doesAllowUnsafeOperations() {
         entry += "(unsafe)";
+    }
+    if this.ctx.isInCaseBranch() {
+        entry += "(case)";
     }
     this.log.pushBack(entry);
     if text == "true" || text == "false" {
@@ -662,7 +666,14 @@ f<bool> testSwitchStatement() {
     const SwitchNode& switchNode = ok.sir.getSwitch(ok.sir.getChild(ok.sir.getBlock(block).statements, 1u));
     assert switchNode.cases.count == 1u && isSirId(switchNode.defaultBody) && !switchNode.coversAllEnumItems;
     assert ok.sir.getCase(ok.sir.getChild(switchNode.cases, 0u)).values.count == 2u;
-    assert ok.fake.log.get(3ul) == "e:x" && ok.fake.log.get(4ul) == "case:1" && ok.fake.log.get(5ul) == "case:2";
+    // The expression, then the constants and the body of the case in the scope of the case branch, then the default branch in a scope of its own
+    assert ok.logIs("e:1 t:int a:decl e:x case:1(case) case:2(case) e:x = 2(case) e:x = 1");
+
+    // The coverage of the enum comes from the expression checker
+    StmtRun covered = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n    }\n}\n", false);
+    covered.fake.coversAll = true;
+    const SirId coveredBlock = covered.check();
+    assert covered.sir.getSwitch(covered.sir.getChild(covered.sir.getBlock(coveredBlock).statements, 1u)).coversAllEnumItems;
 
     // legacy quirk: the same constant in two branches is not reported
     StmtRun duplicate = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n        case 1: {\n        }\n    }\n}\n", false);
@@ -699,5 +710,10 @@ f<bool> testSwitchErrors() {
     // A constant that failed its own check stops the comparison silently
     StmtRun failedConstant = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case Unresolved: {\n        }\n        case true: {\n        }\n    }\n}\n", false);
     assert failedConstant.statementCount(failedConstant.check()) == 1u && failedConstant.count() == 0ul;
+
+    // The default branch is checked, although a constant failed: after the case branches, and not in the scope of a case branch
+    StmtRun withDefault = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case Unresolved: {\n            x = 2;\n        }\n        default: {\n            x = 1;\n        }\n    }\n}\n", false);
+    withDefault.check();
+    assert withDefault.logIs("e:1 t:int a:decl e:x case:Unresolved(case) e:x = 2(case) e:x = 1");
     return true;
 }
