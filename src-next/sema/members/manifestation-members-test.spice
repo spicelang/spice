@@ -89,6 +89,10 @@ public p ManifestRun.ctor(const String& text, bool sweep = true) {
     preparer.setInstantiator(instantiatorPtr);
     this.ok = preparer.prepare(this.root);
     this.members.init(&this.sema, &this.interner);
+    // Like the pipeline: the lookups of the decisions make the instances of the callees
+    IDiagnosticSink* sinkPtr = &this.engine;
+    this.members.setSink(sinkPtr);
+    this.members.setModuleFile(this.module, this.file);
     IManifestationHooks* hooks = &this.members;
     this.sema.manifestations = hooks;
     if sweep {

@@ -57,6 +57,7 @@ public type StructChecker struct {
     IDiagnosticSink* sink
     ModuleId module
     FileId file
+    Span hookSpan // Where the errors of the instantiation of a callee are reported: the struct definition, like legacy (the node of the struct)
     MemberQueries queries
     ModelEnv env
     public bool hardErrorReported // A callee of an implicit member is not visible: legacy ends the compilation behind the visit of the module
@@ -74,23 +75,31 @@ public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* in
     this.hardErrorReported = false;
 }
 
+// The errors that the instantiation of a callee raises point at the definition of the struct
+p StructChecker.setHookSpan(NodeId def) {
+    this.hookSpan = getHeader(*this.ast, def).span;
+    this.hookSpan.file = this.file;
+}
+
 /**
  * Check a struct definition: the calls that its implicit members make. A generic struct has the checks of its manifestations, the preset has none
  *
  * @param def A `STRUCT_DEF` node
+ * @return Whether an instance was checked
  */
 // legacy: typechecker/type-checker.spice:1047-1050, 1146-1176 (visitStructDefCheck: the fallback decision, the body preambles)
-public p StructChecker.checkStructDef(NodeId def) {
+public f<bool> StructChecker.checkStructDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul {
-        return;
+        return false;
     }
     if !this.sema.decls.getStruct(decl).templateParams.isEmpty() {
-        this.checkManifestations(def, decl);
-        return;
+        return this.checkManifestations(def, decl);
     }
+    this.setHookSpan(def);
     const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul));
     this.checkInstance(id, this.ast.getStructDef(def));
+    return true;
 }
 
 /**
@@ -103,6 +112,7 @@ public p StructChecker.checkStructDef(NodeId def) {
 // legacy: typechecker/type-checker.spice:1030-1050 (visitStructDefCheck: the manifestations of the struct, the preset is skipped)
 public f<bool> StructChecker.checkManifestations(NodeId def, DeclId decl) {
     bool checked = false;
+    this.setHookSpan(def);
     // The count is taken before the loop: a manifestation that a preamble creates is for the next pass
     const unsigned long count = this.sema.instances.getInstanceCount(decl);
     for unsigned long position = 1ul; position < count; position++ {
@@ -146,7 +156,7 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     }
     // The copy constructor that a manifestation got from its preset has the struct of the preset in its parameter, so the lookup of legacy, which matches the
     // parameter strictly against the manifestation, does not find it: its preamble is not checked
-    if !this.sema.analysis.getStructState(id).inheritsPresetMembers && this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
+    if !this.sema.analysis.getStructState(id).inheritedCopyCtor && this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
         this.checkFieldCalls(instance, node, this.queries.ctorName, true, false, false);
     }
     if this.isImplicit(this.queries.findCtor(instance, CtorQuery::MOVE)) {
@@ -175,8 +185,10 @@ public p StructChecker.checkCtorPreamble(DeclId structDecl, const QualType& stru
     if !this.sema.instances.findStruct(structType.id, id) {
         return;
     }
-    const StructDefNode& node = this.ast.getStructDef(this.sema.decls.get(structDecl).node);
-    this.checkFieldCalls(this.sema.instances.structs.get(id), node, this.queries.ctorName, false, false, true);
+    const NodeId def = this.sema.decls.get(structDecl).node;
+    this.setHookSpan(def);
+    const StructInstance instance = this.sema.instances.structs.get(id); // A copy: the lookups make instances, which grow the tables
+    this.checkFieldCalls(instance, this.ast.getStructDef(def), this.queries.ctorName, false, false, true);
 }
 
 // Whether the method exists and is one that the compiler added
@@ -216,7 +228,7 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
             callee = this.lookup(fieldStruct, name, fieldType, args);
             this.ensureVisible(callee, node, index);
         }
-        // A struct that no constructor builds stays declared: its first assignment is what constructs it. A struct without an instance (5d) counts as such
+        // A struct that no constructor builds stays declared: its first assignment is what constructs it. A struct without an instance counts as such
         if marksFields && (!is(this.sema.types, fieldType, TypeKind::STRUCT) || isFunctionInstanceId(callee) || isTriviallyConstructible(this.queries, fieldType)) {
             this.sema.analysis.setFieldState(instance.typeId, instance.interfaceTypes.getSize() + index, LifecycleState::INITIALIZED);
         }
@@ -250,10 +262,8 @@ f<FunctionInstanceId> StructChecker.lookup(StructInstanceId fieldStruct, Symbol 
     AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
     IGenericHooks* hooks = &functions;
-    Span span;
-    span.file = this.file;
     return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, field, name, fieldType, args, false, true,
-        hooks, span);
+        hooks, this.hookSpan);
 }
 
 /**

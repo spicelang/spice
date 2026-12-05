@@ -306,18 +306,20 @@ f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId decided, Str
  */
 // legacy: typechecker/type-checker.spice:7355-7451 (createDefaultCtorIfRequired)
 p DefaultMembers.decideCtor(StructInstanceId instance) {
-    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    // Copies: the lookups of the fields make instances and declarations, which grow the tables
+    const StructInstance structInstance = this.sema.instances.structs.get(instance);
     if this.queries.hasCtor(structInstance, CtorQuery::ANY) || this.queries.declaresMethod(structInstance.decl, this.queries.ctorName) {
         return;
     }
     // A constructor that the preset got is in the copied scope: the manifestation has it, and its callees are not looked up again
-    if this.hasInheritedMember(instance, this.queries.ctorName, 0ul) || this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
-        if this.hasInheritedMember(instance, this.queries.ctorName, 0ul) {
+    const bool inheritsDefaultCtor = this.hasInheritedMember(instance, this.queries.ctorName, 0ul);
+    if inheritsDefaultCtor || this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
+        if inheritsDefaultCtor {
             this.addImplicitMember(instance, this.queries.ctorName, Vector<QualType>());
         }
         return;
     }
-    const StructDecl& structDecl = this.sema.decls.getStruct(structInstance.decl);
+    const StructDecl structDecl = this.sema.decls.getStruct(structInstance.decl);
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool hasFieldsWithDefaultValue = false;
     bool hasFieldsToConstruct = false;
@@ -355,11 +357,12 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
  */
 // legacy: typechecker/type-checker.spice:7462-7532 (createDefaultCopyCtorIfRequired)
 p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
-    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    const StructInstance structInstance = this.sema.instances.structs.get(instance); // A copy: the lookups of the fields grow the tables
     if this.queries.hasCtor(structInstance, CtorQuery::COPY) {
         return;
     }
     if this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
+        this.sema.analysis.structState(instance).inheritedCopyCtor = true;
         this.addCopyCtor(instance);
         return;
     }
@@ -401,7 +404,8 @@ p DefaultMembers.addCopyCtor(StructInstanceId instance) {
  * Whether the preset has an implicit member of the name that the manifestation inherited. The manifestation has it in its copied scope, if it was made after the
  * preset was decided
  *
- * @param kind 0 for a member without parameters (the default constructor, the destructor), 1 for one with the struct as parameter (the copy constructor)
+ * @param kind 0 for a member without parameters (the default constructor, the destructor), 1 for one with the struct as parameter (the copy constructor). A
+ *             preset never gets a move constructor, so a member with one parameter is the copy constructor
  */
 // legacy: typechecker/type-checker.spice:7366-7388, 7470, 7644-7652 (hasAnyCtor, hasCopyCtor, hasDtor of the copied scope)
 f<bool> DefaultMembers.hasInheritedMember(StructInstanceId instance, Symbol name, unsigned long kind) {

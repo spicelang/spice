@@ -159,7 +159,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             // The manifestations of a generic struct that a body created since the last pass are checked in this one
             StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
             if first {
-                structs.checkStructDef(def);
+                progress = structs.checkStructDef(def) || progress; // A preamble may create instances of the declarations that the pass has visited
             } else {
                 const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
                 if isDeclId(structDecl) && !this.sema.decls.getStruct(structDecl).templateParams.isEmpty() {
