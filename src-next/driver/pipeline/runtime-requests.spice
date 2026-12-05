@@ -1,0 +1,80 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
+import "@/modules/runtime/runtime-module-manager";
+import "@/sema/names/name-tables";
+import "@/sema/resolve/type-resolver";
+
+/**
+ * What the pipeline does for a module that a runtime module request loads in the middle of the middle end: the declarations of the new modules are prepared
+ * at once, where legacy runs the first type checker run of a module when it creates it
+ */
+// legacy: global/runtime-module-manager.spice:170-190 (loadModule), global/global-resource-manager.spice:208-244 (createSourceFile)
+public type IModulePreparer interface {
+    /**
+     * Prepare the declarations of the module, after the ones of the modules that it imports. A module that is prepared already is left alone
+     *
+     * @return False if the preparation ended in a fatal error
+     */
+    public f<bool> prepareRecursive(ModuleId module);
+}
+
+/**
+ * The requests for runtime modules of the checkers (`String` and `Result` and the functions of the memory runtime, the vtable, `len` of a string, the
+ * freestanding runtime), handed to the runtime module manager. The steps of sema that legacy does while it loads a runtime module are done here: the names
+ * of the module are merged, and its declarations are prepared before the request goes on.
+ */
+// legacy: typechecker/type-checker.spice:445-475, 2652-2680 (ensureLoadedRuntimeForTypeName, ensureLoadedRuntimeForFunctionName), source-file.spice:1049-1060
+public type RuntimeRequests struct : ITypeRuntimeHooks, IRuntimeModuleHooks {
+    public RuntimeModuleManager* manager // Set after the manager exists, which needs these hooks first
+    const RuntimeCatalog* catalog
+    NameMergeHooks names
+    IModulePreparer* preparer
+    public bool fatal // The preparation of a loaded module ended in a fatal error
+}
+
+public p RuntimeRequests.ctor(const RuntimeCatalog* catalog, NameTables* tables, Interner* interner, ModuleGraph* graph, IModulePreparer* preparer) {
+    this.manager = nil<RuntimeModuleManager*>;
+    this.catalog = catalog;
+    this.names = NameMergeHooks(tables, interner, graph);
+    this.preparer = preparer;
+    this.fatal = false;
+}
+
+public p RuntimeRequests.ensureLoadedForTypeName(ModuleId parent, Symbol typeName) {
+    RuntimeModule module = RuntimeModule::STRING_RT;
+    if this.catalog.forTypeName(typeName, module) {
+        this.requestRuntimeModule(parent, module);
+    }
+}
+
+public p RuntimeRequests.ensureLoadedForFunctionName(ModuleId parent, Symbol functionName) {
+    RuntimeModule module = RuntimeModule::STRING_RT;
+    if this.catalog.forFunctionName(functionName, module) {
+        this.requestRuntimeModule(parent, module);
+    }
+}
+
+/**
+ * A runtime module does not request itself: the module is the one that the request is about
+ */
+public p RuntimeRequests.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
+    if this.manager.isRuntimeModule(parent, module) {
+        return;
+    }
+    this.manager.requestRuntimeModule(parent, module);
+}
+
+public p RuntimeRequests.afterLoad(ModuleId module) {
+    this.names.afterLoad(module);
+    if !this.preparer.prepareRecursive(module) {
+        this.fatal = true;
+    }
+}
+
+public p RuntimeRequests.afterRequest(ModuleId parent, ModuleId runtimeModule, const String& importName) {
+    this.names.afterRequest(parent, runtimeModule, importName);
+}

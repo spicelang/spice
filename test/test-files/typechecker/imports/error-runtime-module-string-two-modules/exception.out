@@ -1,0 +1,5 @@
+[Error|Semantic] ./source1.spice:3:5:
+Wrong data type for operator: Cannot apply '=' operator on types int and String
+
+3  int wrong = label;
+   ^^^^^^^^^^^^^^^^^

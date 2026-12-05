@@ -1,0 +1,5 @@
+f<int> main() {
+    String text = String("runtime");
+    int number = text;
+    return 0;
+}
