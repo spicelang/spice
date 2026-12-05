@@ -11,6 +11,7 @@ import "@/sema/check/call-services";
 import "@/sema/check/control-flow";
 import "@/sema/check/expr-checker";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/manifestation";
 import "@/sema/check/stmt-checker";
 import "@/sema/check/struct-checker";
 import "@/sema/check/typed-expr";
@@ -27,6 +28,7 @@ import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
 import "@/sema/overload/generic-hooks";
 import "@/sema/resolve/aggregate-hooks";
+import "@/sema/resolve/template-binding";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
@@ -73,8 +75,8 @@ public f<bool> SemaCallTargets.isNoReturn(DeclId calleeDecl) {
  * instances, in the order of the declarations, into a SIR body of its own. The sequence per instance is the one of legacy `checkFctOrProcDef`: the `this`
  * variable of a method, the `result` variable, the parameters, the preamble of a constructor, the body and, for a function, the check for a missing return.
  *
- * Not checked yet: the generic functions, the methods of generic structs and the instances that the calls create (5d), the default methods of interfaces (5e),
- * and the statements that are not checked yet.
+ * The instances that the calls create are checked too, with the generic type names bound to their template types (5d.3e). Not checked yet: the instances of
+ * other modules that the calls create (5d.5), the default methods of interfaces (5e), and the statements that are not checked yet.
  */
 // legacy: typechecker/type-checker.spice:783-802 (visitMainFctDefCheck), 804-897 (visitFctDefCheck, visitProcDefCheck, checkFctOrProcDef)
 public type BodyChecker struct {
@@ -109,19 +111,37 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
 }
 
 /**
- * Check the bodies of the functions of the module
+ * Check the bodies of the functions of the module, in passes. A pass visits the definitions in the order of the declarations and checks the instances that
+ * are there and not checked yet, so an instance that a body creates for a declaration that comes later is checked in the same pass, and one for a declaration
+ * that came earlier in the next one. Passes follow until a pass has nothing left to check. The instances that the bodies of this module create in other
+ * modules wait for the sweep of 5d.5
  *
  * @param entry The entry node of the module
  */
+// legacy: typechecker/type-checker.spice:175-220 (visitEntry), 820-897 (checkFctOrProcDef: the manifestations in the order of the list), source-file.spice:448-462 (the passes)
 public p BodyChecker.checkModule(NodeId entry) {
+    bool first = true;
+    bool progress = true;
+    while progress && !this.hardErrorReported {
+        progress = this.checkPass(entry, first);
+        first = false;
+    }
+}
+
+// One pass over the definitions of the module. The structs and the main function are checked in the first pass only
+// legacy: typechecker/type-checker.spice:175-220 (visitEntry)
+f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
+    bool progress = false;
     const ChildRange defs = this.ast.getEntry(entry).topLevelDefs;
     for unsigned int i = 0u; i < defs.count; i++ {
         const NodeId def = this.ast.getChild(defs, i);
         const AstNodeKind kind = this.ast.getKind(def);
         if kind == AstNodeKind::STRUCT_DEF {
-            StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
-            structs.checkStructDef(def);
-            this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+            if first {
+                StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+                structs.checkStructDef(def);
+                this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+            }
             continue;
         }
         if kind != AstNodeKind::FCT_DEF && kind != AstNodeKind::PROC_DEF && kind != AstNodeKind::MAIN_FCT_DEF {
@@ -132,28 +152,58 @@ public p BodyChecker.checkModule(NodeId entry) {
             continue;
         }
         const FunctionDecl& function = this.sema.decls.getFunction(decl);
-        if !function.templateParams.isEmpty() || (function.isMethod() && !this.isCheckedOwner(function.owner)) {
-            continue; // 5d: generic functions and the methods of generic structs, 5e: the default methods of interfaces
+        if function.isMethod() && !this.isCheckedOwner(function.owner) {
+            continue; // 5e: the default methods of interfaces
         }
         if kind == AstNodeKind::MAIN_FCT_DEF {
-            this.checkMain(def, decl);
+            if first {
+                this.checkMain(def, decl);
+            }
             continue;
         }
+        const bool isGeneric = this.isGenericDecl(function);
+        // The count is taken before the pass over the instances: one that a body of this declaration adds is for the next pass
         const unsigned long count = this.sema.instances.getInstanceCount(decl);
         for unsigned long position = 0ul; position < count; position++ {
             const FunctionInstanceId instance = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, position));
-            if this.sema.analysis.functionState(instance).alreadyTypeChecked {
+            if this.sema.analysis.functionState(instance).alreadyTypeChecked || !this.isCheckable(instance, isGeneric) {
                 continue;
             }
             this.checkInstance(def, kind, decl, instance);
             this.sema.analysis.functionState(instance).alreadyTypeChecked = true;
+            progress = true;
         }
     }
+    return progress;
 }
 
-// Whether the bodies of the methods of the owner are checked: those of a struct that is not generic
+// Whether the bodies of the methods of the owner are checked: those of a struct, generic or not. The default methods of an interface are 5e
 f<bool> BodyChecker.isCheckedOwner(DeclId owner) {
-    return this.sema.decls.get(owner).kind == DeclKind::STRUCT && this.sema.decls.getStruct(owner).templateParams.isEmpty();
+    return this.sema.decls.get(owner).kind == DeclKind::STRUCT;
+}
+
+// Whether the declaration has template types of its own or of its owner, so its instances are made by the calls
+f<bool> BodyChecker.isGenericDecl(const FunctionDecl& function) {
+    return !function.templateParams.isEmpty() || (function.isMethod() && !this.sema.decls.getStruct(function.owner).templateParams.isEmpty());
+}
+
+// Whether the body of the instance is checked: legacy skips the manifestations that are not fully substantiated, which is the preset of a generic declaration
+// (its template types are the generic types). The instances of a declaration that is not generic are all checked
+// legacy: typechecker/type-checker.spice:831-834, model/function.spice:272-293 (isFullySubstantiated)
+f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
+    if !isGeneric {
+        return true;
+    }
+    const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
+    if !instance.isSubstantiation {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, instance.templateTypes.get(i)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // All parameters of the declaration are bound in the body, also the optional ones that this arity omits: legacy visits the whole parameter list for each
@@ -194,9 +244,32 @@ p BodyChecker.declareThis(FnCheckContext& ctx, DeclId decl, AstNodeKind kind, co
     ctx.declareThis(this.interner.intern(THIS_NAME), toPtr(this.sema.types, thisType, error));
 }
 
+// The generic type names of the body stand for the template types of the instance. The preset of the arity has the generic types as template types, and the
+// instance has the concrete type at the same position. A method has the template types of its owner behind its own
+// legacy: typechecker/function-manager.spice:486-488 (matchFunction: the type mapping of the manifestation), type-checker.spice:850-851
+p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, TemplateBinding& binding) {
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long position = 0ul; position < count; position++ {
+        const FunctionInstance& preset = this.sema.instances.functions.get(Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, position)));
+        if preset.isSubstantiation || preset.arity != instance.arity {
+            continue;
+        }
+        for unsigned long i = 0ul; i < preset.templateTypes.getSize() && i < instance.templateTypes.getSize(); i++ {
+            const QualType slot = preset.templateTypes.get(i);
+            if is(this.sema.types, slot, TypeKind::GENERIC) {
+                binding.bind(this.sema.types.get(slot.id).name, instance.templateTypes.get(i));
+            }
+        }
+        return;
+    }
+}
+
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
     const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
-    const SirBodyId body = this.checkBody(def, kind, decl, instance.thisType, instance.returnType, instance.paramTypes, instance.arity);
+    TemplateBinding binding;
+    this.bindTemplateTypes(decl, instance, binding);
+    const TemplateBinding* bindingPtr = &binding;
+    const SirBodyId body = this.checkBody(def, kind, decl, instance.thisType, instance.returnType, instance.paramTypes, instance.arity, bindingPtr);
     this.sema.instances.functions.get(instanceId).body = body;
 }
 
@@ -215,15 +288,16 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
     for unsigned long i = 1ul; i < signature.getSize(); i++ {
         paramTypes.pushBack(signature.get(i));
     }
-    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize()));
+    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize(), nil<TemplateBinding*>));
 }
 
 /**
  * @param thisType The struct of a method, `noTypeId()` for a function or procedure that is no method
+ * @param binding The concrete types of the generic type names of the instance, nil for an instance that has none
  */
 // legacy: TC:820-897 (checkFctOrProcDef)
 f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& thisType, const QualType& returnType,
-    const Vector<QualType>& paramTypes, unsigned long arity) {
+    const Vector<QualType>& paramTypes, unsigned long arity, const TemplateBinding* binding) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     NodeId body = noNodeId();
     NodeId paramLst = noNodeId();
@@ -248,6 +322,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
     IAggregateInstantiator* instantiatorPtr = &instantiator;
     resolver.setInstantiator(instantiatorPtr);
+    resolver.setBinding(binding);
     // The calls of the body make the instances of the generic functions and the structs of their types, which report their errors to the file of the body. The
     // matcher is shared by all bodies, so it must not keep the hooks of this one: they are taken back behind the body
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
@@ -273,9 +348,14 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     }
     this.declareParams(ctx, decl, paramLst, paramTypes, arity);
     if ctx.isCtorBody {
-        StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
-        structs.checkCtorPreamble(function.owner);
-        this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+        // The preamble looks up the constructors of the field structs of a manifestation, whose implicit members are 5d.6
+        if isManifestation(*this.sema, thisType) && !isDecided(*this.sema, this.sema.types, thisType) {
+            ctx.markUnsupported();
+        } else {
+            StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+            structs.checkCtorPreamble(function.owner, thisType);
+            this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+        }
     }
     checked.root = stmts.checkStmtLst(body);
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {

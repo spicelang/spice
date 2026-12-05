@@ -16,6 +16,7 @@ import "@/sema/check/builtin-table";
 import "@/sema/check/call-util";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/manifestation";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
@@ -300,44 +301,16 @@ f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node, Vector<Qua
     return true;
 }
 
-// Whether a struct type has an instance. A struct of a module that is not prepared yet has none. No legacy counterpart: legacy has no such state
 f<bool> CallChecker.hasInstance(const QualType& structType) {
-    StructInstanceId id;
-    return this.sema.instances.findStruct(structType.id, id);
+    return hasStructInstance(*this.sema, structType);
 }
 
-// Whether a struct type is a manifestation of a generic struct. Legacy gives it the implicit members (the default constructor, the copy constructor and the
-// destructor) as it makes it, which 5d.6 ports: until then a constructor that is missing may be one of those, so the calls that report it leave the body incomplete
-// legacy: typechecker/struct-manager.spice:172-247 (matchStruct: the implicit members of the manifestation)
 f<bool> CallChecker.isManifestation(const QualType& structType) {
-    StructInstanceId id;
-    return this.sema.instances.findStruct(structType.id, id) && !this.sema.decls.getStruct(this.sema.instances.structs.get(id).decl).templateParams.isEmpty();
+    return isManifestation(*this.sema, structType);
 }
 
-// Whether the members that a struct type needs when it is copied, moved or destructed are known. The triviality queries read the fields of the preset of a generic
-// struct, where a field of a generic type counts as trivial. A manifestation whose concrete fields are plain values (no struct, pointer, reference, heap or
-// generic part) needs what the preset needs, any other one may need a copy constructor or a destructor that 5d.6 decides. No legacy counterpart
 f<bool> CallChecker.isDecided(const QualType& structType) {
-    if !this.hasInstance(structType) {
-        return false;
-    }
-    StructInstanceId id;
-    if !this.isManifestation(structType) || !this.sema.instances.findStruct(structType.id, id) {
-        return true;
-    }
-    TypeStore& store = *this.ctx.types;
-    const StructInstance& instance = this.sema.instances.structs.get(id);
-    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        QualType fieldType = instance.fieldTypes.get(i);
-        while isArray(store, fieldType) {
-            fieldType = getContained(store, fieldType);
-        }
-        if hasAnyGenericParts(store, fieldType) || is(store, fieldType, TypeKind::STRUCT) || is(store, fieldType, TypeKind::INTERFACE) ||
-            is(store, fieldType, TypeKind::UNION) || isPtr(store, fieldType) || isRef(store, fieldType) || fieldType.quals.isHeap() {
-            return false;
-        }
-    }
-    return true;
+    return isDecided(*this.sema, *this.ctx.types, structType);
 }
 
 // Whether a constructor of a manifestation that no declared one matches may still be an implicit one (see `isManifestation`): the default constructor, or the copy
@@ -585,7 +558,7 @@ f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const Overlo
  * The call of a function or procedure by its name, up to the match and everything that follows it. A struct as target makes it a constructor call. An alias of
  * the module is replaced by the name of the struct that it names. An alias of another module is looked up as a function, like in legacy, which does not find it
  */
-// legacy: TC:5104-5129 (the alias), 5176-5364, 5386-5466 (visitOrdinaryFctCall)
+// legacy: TC:5104-5129 (the alias), 5176-5364, 5386-5466 (visitOrdinaryFctCall, the substituted name of a generic type: 5396-5403)
 f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode& node, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
     Symbol targetName = node.fqFunctionName;
@@ -597,6 +570,8 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
     if node.nameFragments.size() == 1u {
         this.resolver.ensureLoadedForCallName(targetName);
     }
+    // A generic type name that the instance binds to a struct is a constructor call of that struct
+    targetName = this.resolver.substituteStructName(targetName);
     const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
     NameEntry entry;
     if !this.sema.names.lookup(this.module, targetName, entry) {

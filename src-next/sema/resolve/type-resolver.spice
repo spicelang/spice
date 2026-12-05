@@ -15,6 +15,7 @@ import "@/modules/runtime/runtime-catalog";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/instances";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
@@ -36,6 +37,7 @@ import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-type";
 import "@/sema/resolve/resolve-util";
+import "@/sema/resolve/template-binding";
 
 // The type expression resolver (plan section 5.7): it turns the `DATA_TYPE` nodes of a module into `QualType`s. It is `visitDataType`, `visitBaseDataType`,
 // `visitCustomDataType` and `visitFunctionDataType` of the type checker of legacy, with the order of the checks and the texts of the messages. Every error
@@ -68,6 +70,7 @@ public type TypeResolver struct {
     const SourceManager* sourceManager
     ITypeRuntimeHooks* runtimeHooks // May be nil
     IAggregateInstantiator* instantiator // May be nil: the types of structs, interfaces and unions get no instance then
+    const TemplateBinding* binding // May be nil: the generic type names that the body of an instance stands for
     ModuleId module
     FileId file
     public TypePrinter printer
@@ -94,6 +97,7 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.sourceManager = sourceManager;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.instantiator = nil<IAggregateInstantiator*>;
+    this.binding = nil<TemplateBinding*>;
     this.module = module;
     this.file = file;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
@@ -110,6 +114,29 @@ public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
  */
 public p TypeResolver.setInstantiator(IAggregateInstantiator* instantiator) {
     this.instantiator = instantiator;
+}
+
+/**
+ * Make the resolver take the concrete type for a generic type name, while the body of an instance is checked. The binding has to outlive the resolver's use
+ */
+public p TypeResolver.setBinding(const TemplateBinding* binding) {
+    this.binding = binding;
+}
+
+/**
+ * The name of the struct that a generic type name stands for in the body of an instance, for a call or a struct instantiation by that name (`T()`). A name that
+ * is no bound generic type, or is bound to another kind of type, stays as it is. Like in legacy, the name is all that is taken over: the template types of a
+ * manifestation are not
+ */
+// legacy: typechecker/type-checker.spice:5396-5403 (visitOrdinaryFctCall), 5658-5664 (visitStructInstantiation)
+public f<Symbol> TypeResolver.substituteStructName(Symbol name) {
+    QualType bound;
+    StructInstanceId id;
+    if this.binding == nil<TemplateBinding*> || !this.binding.find(name, bound) || !is(this.sema.types, bound, TypeKind::STRUCT) ||
+        !this.sema.instances.findStruct(bound.id, id) {
+        return name;
+    }
+    return this.sema.decls.get(this.sema.instances.structs.get(id).decl).name;
 }
 
 /**
@@ -419,6 +446,11 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
     const unsigned long genericIndex = this.sema.resolved.findGenericType(this.module, firstFragment);
     if genericIndex < this.sema.resolved.genericTypes.getSize() {
         assert node.nameFragments.size() == 1u;
+        QualType bound;
+        if this.binding != nil<TemplateBinding*> && this.binding.find(firstFragment, bound) {
+            this.sema.resolved.setNodeType(this.module, customDataType, bound);
+            return bound;
+        }
         const QualType generic = QualType(this.sema.types.getNamed(TypeKind::GENERIC, firstFragment), getDefaultQualifiers(TypeKind::GENERIC));
         this.sema.resolved.setNodeType(this.module, customDataType, generic);
         return generic;

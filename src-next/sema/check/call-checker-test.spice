@@ -755,3 +755,43 @@ f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     assert throughInterface.isClean() && !throughInterface.isComplete(0u);
     return true;
 }
+
+// ─── the bodies of the instances ──────────────────────────────────────────────
+
+// The body of an instance of a generic function is checked with the generic type bound to its template type, behind the bodies of the module (the instance is
+// there after the call). An error in the body is the error of that instance. The preset is no instance to check, so a generic function that nothing calls has none
+#[test]
+f<bool> testBodyOfAGenericInstanceIsCheckedWithItsTemplateTypes() {
+    const string source = "type T dyn;\n\nf<T> twice<T>(T value) {\n    return value;\n}\n\nf<int> narrow<T>(T value) {\n    return value;\n}\n\n";
+    CallRun run = CallRun(String(source) + "p test() {\n    int a = twice(5);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    CallRun both = CallRun(String(source) + "p test() {\n    int a = twice(5);\n    int b = twice(6);\n    long c = twice(7l);\n}\n");
+    assert both.isClean() && both.bodies.getCount() == 3ul; // The instances for int and long
+    CallRun wrong = CallRun(String(source) + "p test() {\n    int a = narrow(\"x\");\n}\n");
+    assert wrong.reported("Passed wrong data type to return statement. Expected int but got string");
+    CallRun unused = CallRun(String("type T dyn;\n\nf<int> bad<T>(T value) {\n    return \"x\";\n}\n"));
+    assert unused.isClean() && unused.bodies.getCount() == 0ul;
+    return true;
+}
+
+// The instances that the body of an instance creates are checked in the next pass, and the ones of a declaration that comes later in the same pass
+#[test]
+f<bool> testInstancesThatBodiesCreateAreCheckedInLaterPasses() {
+    CallRun nested = CallRun("type T dyn;\n\nf<T> inner<T>(T value) {\n    return value;\n}\n\nf<T> outer<T>(T value) {\n    return inner(value);\n}\n\np test() {\n    int a = outer(5);\n}\n");
+    assert nested.isClean() && nested.bodies.getCount() == 3ul;
+    assert nested.instanceCount("inner") == 2ul && nested.instanceCount("outer") == 2ul;
+    CallRun recursive = CallRun("type T dyn;\n\np count<T>(T value) {\n    count(value);\n}\n\np test() {\n    count(5);\n}\n");
+    assert recursive.isClean() && recursive.bodies.getCount() == 2ul;
+    return true;
+}
+
+// The methods of a generic struct are checked for the manifestation, with `T` for its template type: the field has the concrete type
+#[test]
+f<bool> testBodyOfAMethodOfAGenericStructIsCheckedForTheManifestation() {
+    const string source = "type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\nf<T> Box.get() {\n    return this.value;\n}\n\n";
+    CallRun run = CallRun(String(source) + "f<int> test() {\n    Box<int> box;\n    return box.get();\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    CallRun wrong = CallRun(String(source) + "f<string> test() {\n    Box<int> box;\n    return box.get();\n}\n");
+    assert !wrong.isClean();
+    return true;
+}
