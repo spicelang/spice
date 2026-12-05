@@ -314,13 +314,14 @@ f<bool> CallChecker.isManifestation(const QualType& structType) {
     return this.sema.instances.findStruct(structType.id, id) && !this.sema.decls.getStruct(this.sema.instances.structs.get(id).decl).templateParams.isEmpty();
 }
 
-// Whether a constructor of a manifestation that no declared one matches may still be an implicit one (see `isManifestation`): the default constructor of a struct
-// that needs one, or its copy constructor
-f<bool> CallChecker.mayBeImplicitCtor(const QualType& structType, unsigned long argCount) {
+// Whether a constructor of a manifestation that no declared one matches may still be an implicit one (see `isManifestation`): the default constructor, or the copy
+// constructor for one argument of the struct. The triviality queries cannot tell, as they answer for the preset with its generic fields (`Box<Foo>` of a struct
+// `Foo` with a constructor is not trivial, `Box<T>` is). Only another number or type of arguments is safe to report
+f<bool> CallChecker.mayBeImplicitCtor(const QualType& structType, const Vector<QualType>& argTypes) {
     if !this.isManifestation(structType) {
         return false;
     }
-    return argCount == 0ul ? !isTriviallyConstructible(this.structs.queries, structType) : !isTriviallyCopyable(this.structs.queries, structType);
+    return argTypes.isEmpty() || (argTypes.getSize() == 1ul && getBase(*this.ctx.types, argTypes.get(0ul)).id == structType.id);
 }
 
 // Whether a runtime module declares a type or a function of the name
@@ -486,8 +487,9 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     request.thisType = thisType;
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        // A default method of an interface is inherited by the manifestation of a generic struct with 5d.6 only, so the method may exist
-        if this.isManifestation(thisType) && !this.sema.instances.structs.get(structId).interfaceTypes.isEmpty() {
+        // A default method of an interface is inherited by the manifestation of a generic struct with 5d.6 only, so the method may exist. So may an implicit
+        // constructor or destructor
+        if this.isManifestation(thisType) && (!this.sema.instances.structs.get(structId).interfaceTypes.isEmpty() || name == this.ctorName || name == this.structs.queries.dtorName) {
             return this.unsupported();
         }
         return this.reportMethodNotFound(call, request, answer, args);
@@ -661,7 +663,11 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     request.thisType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        if this.mayBeImplicitCtor(request.thisType, args.getSize()) {
+        Vector<QualType> argTypes;
+        for unsigned long i = 0ul; i < args.getSize(); i++ {
+            argTypes.pushBack(args.get(i).valueType);
+        }
+        if this.mayBeImplicitCtor(request.thisType, argTypes) {
             return this.unsupported();
         }
         if answer.rejection != BindingRejection::NONE {
@@ -772,15 +778,18 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     }
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
+        Vector<QualType> argTypes;
+        for unsigned long i = first; i < call.args.getSize(); i++ {
+            argTypes.pushBack(call.args.get(i).valueType);
+        }
+        if this.mayBeImplicitCtor(structType, argTypes) {
+            this.ctx.markUnsupported();
+            return false;
+        }
         if answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call.node, String(getBindingRejectionMessage(answer.rejection)));
         }
         const bool isCopy = isCopyCtorCall(env, call, first, structType);
-        if (!isCopy && !isTriviallyConstructible(this.structs.queries, structType) || isCopy && !isTriviallyCopyable(this.structs.queries, structType)) &&
-            this.isManifestation(structType) {
-            this.ctx.markUnsupported();
-            return false;
-        }
         if !isCopy && !isTriviallyConstructible(this.structs.queries, structType) {
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, call.node, String("No matching constructor found for type '") + env.typeName(structType) + "'");
             return false;
@@ -899,9 +908,9 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     request.span = this.ctx.getSpan(node);
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        // 5d: a field of a generic struct has no manifestation yet, so the decision about the default constructor of the struct that holds it is not made. Legacy
-        // instantiates the field first
-        if isRequired && (this.isManifestation(structType) || this.hasGenericField(this.sema.instances.structs.get(instanceId), 0u)) {
+        // A manifestation has its implicit default constructor with 5d.6, decided on its concrete fields. A field of a generic struct has no manifestation yet, so the
+        // decision for the struct that holds it is not made either: legacy instantiates the field first
+        if this.isManifestation(structType) || (isRequired && this.hasGenericField(this.sema.instances.structs.get(instanceId), 0u)) {
             this.ctx.markUnsupported();
             return true;
         }

@@ -527,7 +527,7 @@ f<bool> testTemplateTypeOfAGenericCallMustBeConcrete() {
 // The generic method of a struct, and the method of a generic struct, are matched through the type of `this`
 #[test]
 f<bool> testMethodsOfGenericStructsAndGenericMethods() {
-    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.set(const T& v) {\n    this.value = v;\n}\n\np test() {\n    Box<int> box;\n    box.set(5);\n}\n");
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\np Box.set(const T& v) {\n    this.value = v;\n}\n\np test() {\n    Box<int> box;\n    box.set(5);\n}\n");
     assert run.isClean() && run.isComplete(0u);
     CallRun generic = CallRun("type T dyn;\n\ntype Plain struct {\n    int value\n}\n\np Plain.put<T>(const T& v) {}\n\np test() {\n    Plain plain;\n    plain.put(1);\n    plain.put<double>(1.0);\n}\n");
     assert generic.isClean() && generic.isComplete(0u);
@@ -564,6 +564,35 @@ f<bool> testDefaultMethodOfAnInterfaceOnAManifestationLeavesTheBodyIncomplete() 
     assert run.isClean() && !run.isComplete(0u);
     CallRun plain = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\nf<int> test() {\n    Box<int> box;\n    return box.twice();\n}\n");
     assert plain.reported("Function/procedure 'Box<int>.twice()' could not be found");
+    return true;
+}
+
+// The implicit members of a manifestation (default constructor, copy constructor, destructor) are decided on its concrete fields, which 5d.6 makes. The triviality of
+// the preset does not tell: `Box<Foo>` needs them for a `Foo` with a constructor, `Box<int>` does not. A call that no declared member matches is incomplete, and
+// one with other arguments is an error
+#[test]
+f<bool> testImplicitMembersOfAManifestationAreNotDecidedByThePreset() {
+    const string source = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor() {}\n\ntype Box<T> struct {\n    T value\n}\n\n";
+    CallRun call = CallRun(String(source) + "p test() {\n    Box<Foo> b = Box<Foo>();\n}\n");
+    assert call.isClean() && !call.isComplete(1u);
+    CallRun declaration = CallRun(String(source) + "p test() {\n    Box<Foo> a;\n}\n");
+    assert declaration.isClean() && !declaration.isComplete(1u);
+    CallRun copy = CallRun(String(source) + "p test() {\n    Box<Foo> a;\n    Box<Foo> b = Box<Foo>(a);\n}\n");
+    assert copy.isClean() && !copy.isComplete(1u);
+    CallRun allocated = CallRun(String(source) + "p test() {\n    heap Box<Foo>* b = __new<Box<Foo>>();\n}\n");
+    assert allocated.isClean() && !allocated.isComplete(1u);
+    CallRun dtor = CallRun(String(source) + "p test(Box<Foo>& b) {\n    b.dtor();\n}\n");
+    assert dtor.isClean() && !dtor.isComplete(1u);
+    CallRun other = CallRun(String(source) + "p test() {\n    Box<Foo>(1, 2);\n}\n");
+    assert other.reported("Function/procedure 'Box<Foo>.ctor(int,int)' could not be found");
+    return true;
+}
+
+// An alias of a generic struct brings the template types of the struct to the constructor call
+#[test]
+f<bool> testAliasOfAGenericStructAsTargetOfACtorCall() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor(const T& v) {\n    this.value = v;\n}\n\ntype IntBox alias Box<int>;\n\np test() {\n    IntBox(5);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
     return true;
 }
 
