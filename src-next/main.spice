@@ -93,6 +93,7 @@ import "@/sema/check/stmt-checker-test";
 import "@/sema/check/struct-assign";
 import "@/sema/check/struct-rules-test";
 import "@/sema/check/struct-checker";
+import "@/sema/check/struct-manifestation-test";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/attr-check";
 import "@/sema/collect/attributes";

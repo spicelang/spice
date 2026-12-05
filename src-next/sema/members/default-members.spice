@@ -5,8 +5,11 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
+import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/instantiate/function-instantiator";
 import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -15,6 +18,7 @@ import "@/sema/model/manifestation-hooks";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
 import "@/sema/model/triviality";
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/members/member-lookup";
 import "@/sema/types/qualifiers";
@@ -22,6 +26,8 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
 import "@/syntax/ast/ast-node";
 
 // The implicit members of the structs (plan section 5.11): the default constructor, the copy constructor, the move constructor and the destructor that the compiler
@@ -68,15 +74,41 @@ public type DefaultMembers struct : IManifestationHooks {
     MemberQueries queries
     ModelEnv env
     Vector<PendingDecision> pending
+    Interner* interner
+    IDiagnosticSink* sink // Receives the errors of the callees that the decisions make. nil: the lookups only scan, no callee instance is made
+    Vector<FileId> files // By the index of the module: the file that the errors of the decisions about its structs belong to
     Vector<bool> swept // By the index of the module: the module is prepared and its structs are swept, so a manifestation of one of them is decided when it is made
 }
 
 public p DefaultMembers.ctor() {
     this.sema = nil<SemaContext*>;
+    this.interner = nil<Interner*>;
+    this.sink = nil<IDiagnosticSink*>;
+}
+
+/**
+ * Let the decisions make the callee instances that they look up, like legacy does with its function manager. Without a sink they only scan
+ *
+ * @param sink Receives the errors of the instantiation
+ */
+public p DefaultMembers.setSink(IDiagnosticSink* sink) {
+    this.sink = sink;
+}
+
+/**
+ * @param module A module
+ * @param file Its file, which the errors of the decisions about its structs belong to
+ */
+public p DefaultMembers.setModuleFile(ModuleId module, FileId file) {
+    while this.files.getSize() <= cast<unsigned long>(module.index) {
+        this.files.pushBack(noFileId());
+    }
+    this.files[module.index] = file;
 }
 
 public p DefaultMembers.init(SemaContext* sema, Interner* interner) {
     this.sema = sema;
+    this.interner = interner;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
     this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
 }
@@ -127,6 +159,10 @@ f<bool> DefaultMembers.isSwept(ModuleId module) {
  */
 // legacy: typechecker/struct-manager.spice:249-262 (matchStruct: the decision, if the file of the struct has done its first run)
 public p DefaultMembers.afterStructManifested(StructInstanceId instance) {
+    // The scope of the preset is copied when the manifestation is made: it has the members that the preset has then
+    const StructInstance& made = this.sema.instances.structs.get(instance);
+    const StructInstanceId preset = Id<StructInstance>(this.sema.instances.getInstanceIndex(made.decl, 0ul));
+    this.sema.analysis.structState(instance).inheritsPresetMembers = !made.isPreset && this.sema.analysis.getStructState(preset).implicitDefaultMembersDecided;
     if this.isSwept(this.sema.decls.get(this.sema.instances.structs.get(instance).decl).module) {
         this.decideOrQueue(instance, false);
     }
@@ -240,11 +276,29 @@ f<bool> DefaultMembers.getFieldStruct(const QualType& fieldType, StructInstanceI
     return is(this.sema.types, fieldType, TypeKind::STRUCT) && this.queries.findStructOfType(fieldType, out);
 }
 
-// The method of a field struct that a lookup finds. The decisions match strictly and mark what they find as used
-f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId fieldStruct, Symbol name, const QualType& fieldType, const Vector<RequestedArg>& args) {
+// The method of a field struct that a lookup finds. The decisions match strictly and mark what they find as used. The callee of a manifestation is made as an
+// instance, like the function manager of legacy does inside `matchFunction`; the lookups that cannot (no sink) only scan
+// legacy: typechecker/type-checker.spice:7432, 7506, 7683 (matchFunction with the struct declaration as node)
+f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId decided, StructInstanceId fieldStruct, Symbol name, const QualType& fieldType,
+    const Vector<RequestedArg>& args) {
     IRelationsEnv* relations = &this.env;
-    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries,
-        this.sema.instances.structs.get(fieldStruct), name, fieldType, args, true, true);
+    const StructInstance field = this.sema.instances.structs.get(fieldStruct); // A copy: the callee instances grow the tables
+    if this.sink == nil<IDiagnosticSink*> {
+        return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, field, name, fieldType, args, true,
+            true);
+    }
+    const ModuleId module = this.sema.decls.get(this.sema.instances.structs.get(decided).decl).module;
+    FileId file = noFileId();
+    if cast<unsigned long>(module.index) < this.files.getSize() {
+        file = this.files.get(module.index);
+    }
+    AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.sink, file);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
+    IGenericHooks* hooks = &functions;
+    Span span;
+    span.file = file;
+    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, field, name, fieldType, args, true, true,
+        hooks, span);
 }
 
 /**
@@ -252,11 +306,20 @@ f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId fieldStruct,
  */
 // legacy: typechecker/type-checker.spice:7355-7451 (createDefaultCtorIfRequired)
 p DefaultMembers.decideCtor(StructInstanceId instance) {
-    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    // Copies: the lookups of the fields make instances and declarations, which grow the tables
+    const StructInstance structInstance = this.sema.instances.structs.get(instance);
     if this.queries.hasCtor(structInstance, CtorQuery::ANY) || this.queries.declaresMethod(structInstance.decl, this.queries.ctorName) {
         return;
     }
-    const StructDecl& structDecl = this.sema.decls.getStruct(structInstance.decl);
+    // A constructor that the preset got is in the copied scope: the manifestation has it, and its callees are not looked up again
+    const bool inheritsDefaultCtor = this.hasInheritedMember(instance, this.queries.ctorName, 0ul);
+    if inheritsDefaultCtor || this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
+        if inheritsDefaultCtor {
+            this.addImplicitMember(instance, this.queries.ctorName, Vector<QualType>());
+        }
+        return;
+    }
+    const StructDecl structDecl = this.sema.decls.getStruct(structInstance.decl);
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool hasFieldsWithDefaultValue = false;
     bool hasFieldsToConstruct = false;
@@ -276,7 +339,7 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
         if hasAnyGenericParts(this.sema.types, fieldType) {
             hasCtor = isFunctionInstanceId(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)));
         } else {
-            hasCtor = isFunctionInstanceId(this.lookupInField(fieldStruct, this.queries.ctorName, fieldType, Vector<RequestedArg>()));
+            hasCtor = isFunctionInstanceId(this.lookupInField(instance, fieldStruct, this.queries.ctorName, fieldType, Vector<RequestedArg>()));
         }
         if !hasCtor && isCtorCallRequired {
             return;
@@ -294,8 +357,13 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
  */
 // legacy: typechecker/type-checker.spice:7462-7532 (createDefaultCopyCtorIfRequired)
 p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
-    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    const StructInstance structInstance = this.sema.instances.structs.get(instance); // A copy: the lookups of the fields grow the tables
     if this.queries.hasCtor(structInstance, CtorQuery::COPY) {
+        return;
+    }
+    if this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
+        this.sema.analysis.structState(instance).inheritedCopyCtor = true;
+        this.addCopyCtor(instance);
         return;
     }
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
@@ -307,7 +375,7 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
             const bool fieldRequiresCopyCtor = !isTriviallyCopyable(this.queries, fieldType);
             if !hasAnyGenericParts(this.sema.types, fieldType) {
                 const Vector<RequestedArg> args = getConstRefArg(this.sema.types, fieldType);
-                const FunctionInstanceId copyCtor = this.lookupInField(fieldStruct, this.queries.ctorName, fieldType, args);
+                const FunctionInstanceId copyCtor = this.lookupInField(instance, fieldStruct, this.queries.ctorName, fieldType, args);
                 if !isFunctionInstanceId(copyCtor) && fieldRequiresCopyCtor {
                     return;
                 }
@@ -321,10 +389,39 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
     if !copyCtorRequired && !this.queries.emitsVTable(structInstance) {
         return;
     }
+    this.addCopyCtor(instance);
+}
+
+// The copy constructor takes the struct as `const T&`
+p DefaultMembers.addCopyCtor(StructInstanceId instance) {
     DerivationError error;
     Vector<QualType> params;
     params.pushBack(toConstRef(this.sema.types, this.getThisType(instance), error));
     this.addImplicitMember(instance, this.queries.ctorName, params);
+}
+
+/**
+ * Whether the preset has an implicit member of the name that the manifestation inherited. The manifestation has it in its copied scope, if it was made after the
+ * preset was decided
+ *
+ * @param kind 0 for a member without parameters (the default constructor, the destructor), 1 for one with the struct as parameter (the copy constructor). A
+ *             preset never gets a move constructor, so a member with one parameter is the copy constructor
+ */
+// legacy: typechecker/type-checker.spice:7366-7388, 7470, 7644-7652 (hasAnyCtor, hasCopyCtor, hasDtor of the copied scope)
+f<bool> DefaultMembers.hasInheritedMember(StructInstanceId instance, Symbol name, unsigned long kind) {
+    const StructInstance& structInstance = this.sema.instances.structs.get(instance);
+    if !this.sema.analysis.getStructState(instance).inheritsPresetMembers {
+        return false;
+    }
+    const StructInstance& preset = this.sema.instances.structs.get(Id<StructInstance>(this.sema.instances.getInstanceIndex(structInstance.decl, 0ul)));
+    const Vector<FunctionInstanceId> methods = this.queries.getMethods(preset);
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstance& method = this.sema.instances.functions.get(methods.get(i));
+        if method.implicitDefault && this.queries.isNamed(methods.get(i), name) && method.paramTypes.getSize() == kind {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**
@@ -371,6 +468,10 @@ p DefaultMembers.decideDtor(StructInstanceId instance) {
     if this.queries.hasDtor(structInstance) || this.queries.declaresMethod(structInstance.decl, this.queries.dtorName) {
         return;
     }
+    if this.hasInheritedMember(instance, this.queries.dtorName, 0ul) {
+        this.addImplicitMember(instance, this.queries.dtorName, Vector<QualType>());
+        return;
+    }
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool hasFieldsToDeAllocate = false;
     bool hasFieldsToDestruct = false;
@@ -385,7 +486,7 @@ p DefaultMembers.decideDtor(StructInstanceId instance) {
             hasFieldsToDestruct = hasFieldsToDestruct || this.queries.hasDtor(this.sema.instances.structs.get(fieldStruct));
         } else {
             hasFieldsToDestruct = hasFieldsToDestruct ||
-                isFunctionInstanceId(this.lookupInField(fieldStruct, this.queries.dtorName, fieldType, Vector<RequestedArg>()));
+                isFunctionInstanceId(this.lookupInField(instance, fieldStruct, this.queries.dtorName, fieldType, Vector<RequestedArg>()));
         }
     }
     if !hasFieldsToDeAllocate && !hasFieldsToDestruct {
@@ -429,4 +530,7 @@ p DefaultMembers.addImplicitMember(StructInstanceId instance, Symbol name, const
     function.paramTypes = params;
     function.implicitDefault = true;
     this.sema.instances.structs.get(instance).methods.pushBack(id);
+    // The body of an implicit member is checked by the struct check. For a manifestation that is made after the module was checked, that run is over: ask for another
+    // one. Before the first run of the module, the request is no change
+    this.sema.analysis.requestRevisit(module.index);
 }
