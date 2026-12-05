@@ -776,6 +776,11 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
         if answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call.node, String(getBindingRejectionMessage(answer.rejection)));
         }
+        // The implicit members of a manifestation that waits for its field structs (a circular import) do not exist yet: that is no final answer
+        if !this.isDecided(structType) {
+            this.ctx.markUnsupported();
+            return false;
+        }
         const bool isCopy = isCopyCtorCall(env, call, first, structType);
         if !isCopy && !isTriviallyConstructible(this.structs.queries, structType) {
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, call.node, String("No matching constructor found for type '") + env.typeName(structType) + "'");
@@ -874,6 +879,11 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     request.span = this.ctx.getSpan(node);
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
+        // The implicit members of a manifestation that waits for its field structs (a circular import) do not exist yet: that is no final answer
+        if isRequired && !this.isDecided(structType) {
+            this.ctx.markUnsupported();
+            return true;
+        }
         if isRequired {
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, node, String("Struct '") + this.text(this.ctx.types.get(structType.id).name) +
                 "' is not trivially constructible and has no no-args constructor.");

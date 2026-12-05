@@ -49,14 +49,6 @@ f<TypeMapping> getPresetMapping(TypeStore& store, const InstanceTable& instances
     return mapping;
 }
 
-f<Vector<QualType>> substituteList(TypeStore& store, const Vector<QualType>& types, const TypeMapping& mapping) {
-    Vector<QualType> substituted;
-    for unsigned long i = 0ul; i < types.getSize(); i++ {
-        substituted.pushBack(substituteType(store, types.get(i), mapping));
-    }
-    return substituted;
-}
-
 /**
  * Find the method of a struct that matches the arguments. The candidates are matched in the order of the methods, the ties are broken like the matcher of the
  * calls does. Every candidate that matches counts as used, like legacy marks them
@@ -98,7 +90,7 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, const InstanceTable&
             continue;
         }
         const bool isVararg = decls.getFunction(method.decl).flags.isVararg;
-        const Vector<QualType> methodParams = isDeclared ? substituteList(store, method.paramTypes, mapping) : method.paramTypes;
+        const Vector<QualType> methodParams = isDeclared ? substituteTypes(store, method.paramTypes, mapping) : method.paramTypes;
         const ArgMatch outcome = matchArgTypes(store, env, methodParams, isVararg, args, strict);
         if !outcome.matched {
             continue;
@@ -122,7 +114,7 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, const InstanceTable&
         for unsigned long i = 0ul; i < matches.getSize(); i++ {
             const FunctionInstance& matched = instances.functions.get(matches.get(i).instance);
             const bool isDeclared = !owner.isPreset && !matched.implicitDefault;
-            scores.pushBack(scoreSpecificity(store, isDeclared ? substituteList(store, matched.paramTypes, mapping) : matched.paramTypes, args));
+            scores.pushBack(scoreSpecificity(store, isDeclared ? substituteTypes(store, matched.paramTypes, mapping) : matched.paramTypes, args));
         }
         breakOverloadTie(matches, scores);
     }
