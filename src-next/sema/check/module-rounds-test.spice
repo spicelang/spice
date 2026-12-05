@@ -1,0 +1,216 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "std/type/types";
+
+// Own imports
+import "@/modules/graph/module-graph";
+import "@/sema/check/module-rounds";
+import "@/sema/model/analysis";
+
+// Tests of the rounds of the modules: the order of the visits, the dependants gate, the visits that instances ask for, the cycles and the sweep. The visitor
+// records the visits and asks for another visit of the modules that a script names, once per entry, in the visit that it is bound to.
+
+type RevisitRequest struct {
+    unsigned int visitor // The module whose visit asks
+    unsigned int visit // The number of that visit (the first is 0)
+    unsigned int target // The module that is asked for another visit
+}
+
+type RecordingVisitor struct : IModuleVisitor {
+    AnalysisTables* analysis
+    Vector<unsigned int> visits // The module of each visit, in order
+    Vector<bool> firsts // Whether the visit was the first one of its module
+    Vector<RevisitRequest> requests
+    unsigned int abortAt // The visit (by position) that reports a hard error, or UINT_MAX_VALUE
+}
+
+p RecordingVisitor.ctor(AnalysisTables* analysis) {
+    this.analysis = analysis;
+    this.abortAt = UINT_MAX_VALUE;
+}
+
+f<bool> RecordingVisitor.visit(ModuleId module, bool first) {
+    unsigned int own = 0u;
+    for unsigned long i = 0ul; i < this.visits.getSize(); i++ {
+        if this.visits.get(i) == module.index {
+            own++;
+        }
+    }
+    const unsigned int position = cast<unsigned int>(this.visits.getSize());
+    this.visits.pushBack(module.index);
+    this.firsts.pushBack(first);
+    for unsigned long i = 0ul; i < this.requests.getSize(); i++ {
+        const RevisitRequest request = this.requests.get(i);
+        if request.visitor == module.index && request.visit == own {
+            this.analysis.requestRevisit(request.target);
+        }
+    }
+    return position != this.abortAt;
+}
+
+f<ModuleId> addModule(ModuleGraph& graph, const string name, ModuleId parent) {
+    return graph.addModule(String(name), String(name), String(name), parent, false);
+}
+
+f<ModuleId> addRoot(ModuleGraph& graph) {
+    return graph.addRoot(String("root"), String("main.spice"), String("/main.spice"));
+}
+
+// The visits as text, e.g. "0 2 1" for main, then the module 2 and the module 1
+f<String> describe(const RecordingVisitor& visitor) {
+    String text;
+    for unsigned long i = 0ul; i < visitor.visits.getSize(); i++ {
+        if i > 0ul {
+            text += " ";
+        }
+        text += toString(visitor.visits.get(i));
+    }
+    return text;
+}
+
+#[test]
+f<bool> testTheRootIsVisitedFirstAndItsDependenciesInTheOrderOfTheirNames() {
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId b = addModule(graph, "b", root);
+    const ModuleId a = addModule(graph, "a", root);
+    graph.addDependency(root, b, String("b"));
+    graph.addDependency(root, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    // Created in the order root, b, a: the module `a` sorts first by its name
+    assert describe(visitor) == "0 2 1";
+    assert visitor.firsts.get(0ul) && visitor.firsts.get(1ul) && visitor.firsts.get(2ul);
+    return true;
+}
+
+#[test]
+f<bool> testAModuleWaitsForTheModulesThatImportIt() {
+    // main imports a and b, b imports a: a is not visited under main, because b has not started. It is visited under b
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId a = addModule(graph, "a", root);
+    const ModuleId b = addModule(graph, "b", root);
+    graph.addDependency(root, a, String("a"));
+    graph.addDependency(root, b, String("b"));
+    graph.addDependency(b, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    assert describe(visitor) == "0 2 1";
+    return true;
+}
+
+#[test]
+f<bool> testAModuleThatIsAskedForAnotherVisitIsVisitedAgainBehindItsDependencies() {
+    // main creates an instance for b in its first visit: b is visited once (its first visit serves the request). b asks main... nothing. a, below b, asks b
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId b = addModule(graph, "b", root);
+    const ModuleId a = addModule(graph, "a", b);
+    graph.addDependency(root, b, String("b"));
+    graph.addDependency(b, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    RevisitRequest request;
+    request.visitor = 2u; // a creates an instance for b
+    request.visit = 0u;
+    request.target = 1u;
+    visitor.requests.pushBack(request);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    // b is running while a is visited, so its loop visits it again after a
+    assert describe(visitor) == "0 1 2 1";
+    assert visitor.firsts.get(1ul) && !visitor.firsts.get(3ul);
+    return true;
+}
+
+#[test]
+f<bool> testAModuleThatIsDoneIsVisitedAgainByTheSweep() {
+    // main imports b, and b imports a. a is done when main asks for a new instance of it in its second visit: main -> b -> a, then the request for a comes
+    // from the third module c, which is visited behind a
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId a = addModule(graph, "a", root);
+    const ModuleId b = addModule(graph, "b", root);
+    const ModuleId c = addModule(graph, "c", root);
+    graph.addDependency(root, a, String("a"));
+    graph.addDependency(root, b, String("b"));
+    graph.addDependency(root, c, String("c"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    RevisitRequest request;
+    request.visitor = 3u; // c asks a, which is not its dependency: the module a is not visited again in the loop of main, since main is not asked
+    request.visit = 0u;
+    request.target = 1u;
+    visitor.requests.pushBack(request);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    // The deps of main: a, b, c. The request of c is served by the sweep, a is visited again at the end
+    assert describe(visitor) == "0 1 2 3 1";
+    assert !visitor.firsts.get(4ul);
+    return true;
+}
+
+#[test]
+f<bool> testModulesOfACycleAreVisitedOnceEach() {
+    // main imports a, a imports b, b imports a: a is a dependant of b and b of a, so neither waits for the other
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId a = addModule(graph, "a", root);
+    const ModuleId b = addModule(graph, "b", a);
+    graph.addDependency(root, a, String("a"));
+    graph.addDependency(a, b, String("b"));
+    graph.addDependency(b, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    assert describe(visitor) == "0 1 2";
+    return true;
+}
+
+#[test]
+f<bool> testARequestInTheModuleItselfVisitsItAgain() {
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    RevisitRequest request;
+    request.visitor = 0u;
+    request.visit = 0u;
+    request.target = 0u;
+    visitor.requests.pushBack(request);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    assert describe(visitor) == "0 0";
+    return true;
+}
+
+#[test]
+f<bool> testAHardErrorEndsTheRounds() {
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId a = addModule(graph, "a", root);
+    graph.addDependency(root, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    visitor.abortAt = 0u;
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert !rounds.run(root);
+    assert describe(visitor) == "0";
+    return true;
+}

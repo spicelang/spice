@@ -1,0 +1,6 @@
+type T dyn;
+
+public f<T> identity<T>(T value) {
+    int local = value;
+    return value;
+}

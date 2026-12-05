@@ -79,10 +79,16 @@ public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& span
 /**
  * @inheritDoc
  */
-// legacy: typechecker/function-manager.spice:535-536 (matchFunction: isNewlyInserted of the match)
+// legacy: typechecker/function-manager.spice:535-542 (matchFunction: isNewlyInserted of the match, requestRevisitIfRequired)
 public p FunctionInstantiator.release(const OverloadMatch& match) {
-    if isFunctionInstanceId(match.instance) {
-        this.sema.analysis.functionState(match.instance).isNewlyInserted = false;
+    if !isFunctionInstanceId(match.instance) {
+        return;
+    }
+    FunctionInstanceState& state = this.sema.analysis.functionState(match.instance);
+    state.isNewlyInserted = false;
+    // The module of the declaration visits its bodies again, if the instance is not checked yet: it can be a module that is done with its bodies
+    if !state.alreadyTypeChecked {
+        this.sema.analysis.requestRevisit(this.sema.decls.get(match.decl).module.index);
     }
 }
 

@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source2.spice:4:12:
+Referenced undefined variable: The variable 'missingVariable' could not be found
+
+4  return missingVariable;
+          ^^^^^^^^^^^^^^^

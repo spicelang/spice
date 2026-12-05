@@ -1,0 +1,6 @@
+import "source1" as src1;
+
+f<int> main() {
+    string s = src1::identity("text");
+    return 0;
+}

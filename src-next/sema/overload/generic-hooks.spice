@@ -36,7 +36,8 @@ public type IGenericHooks interface {
     public p materialize(OverloadMatch& match, const Span& span);
 
     /**
-     * The match that wins the tie-break is no longer newly inserted: from now on the instantiation can revisit it
+     * The match that wins the tie-break is no longer newly inserted: from now on the instantiation can revisit it. If its body is not checked yet, the module of
+     * its declaration is asked for another visit of its bodies
      *
      * @param match The winning match, after `materialize`
      */

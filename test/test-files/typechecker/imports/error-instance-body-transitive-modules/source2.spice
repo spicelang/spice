@@ -1,0 +1,5 @@
+type T dyn;
+
+public f<int> unwrap<T>(T value) {
+    return missingVariable;
+}

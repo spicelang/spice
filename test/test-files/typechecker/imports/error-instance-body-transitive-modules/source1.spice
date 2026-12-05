@@ -1,0 +1,7 @@
+import "source2" as src2;
+
+type T dyn;
+
+public f<int> wrap<T>(T value) {
+    return src2::unwrap(value);
+}

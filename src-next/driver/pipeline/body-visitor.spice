@@ -1,0 +1,57 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/sema/check/body-checker";
+import "@/sema/check/call-services";
+import "@/sema/check/module-rounds";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/ops/ops-rules";
+import "@/sema/sir/sir-body-table";
+import "@/source/source-manager";
+
+/**
+ * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. A std module is trusted and its bodies hold what the
+ * checker does not know yet (structs, generics), so it is not visited
+ */
+// legacy: source-file.spice:448-462 (the visit of the type checker in the loop of the post stage)
+public type BodyVisitor struct : IModuleVisitor {
+    ModuleLoader* loader
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const SourceManager* sourceManager
+    const OpRuleTable* ops
+    SirBodyTable* bodies
+    ConstPool* consts
+    CallServices* calls
+}
+
+public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
+    const OpRuleTable* ops, SirBodyTable* bodies, ConstPool* consts, CallServices* calls) {
+    this.loader = loader;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.sourceManager = sourceManager;
+    this.ops = ops;
+    this.bodies = bodies;
+    this.consts = consts;
+    this.calls = calls;
+}
+
+public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
+    if this.loader.graph.get(module).isStd {
+        return true;
+    }
+    // The syntax of the module is read again for each visit: a load adds modules and moves the stores
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
+        this.consts, this.calls);
+    bodyChecker.visitModule(syntax.entry, first);
+    return !bodyChecker.hardErrorReported;
+}

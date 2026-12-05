@@ -1,0 +1,149 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/modules/graph/module-graph";
+import "@/sema/model/analysis";
+
+/**
+ * What one visit of a module does: it checks the bodies of the instances of the module that are not checked yet
+ */
+public type IModuleVisitor interface {
+    /**
+     * @param module The module to visit
+     * @param first Whether it is the first visit of the module, which also checks what is checked once (the structs and the main function)
+     * @return False if the visit reported a hard error, which ends the rounds
+     */
+    public f<bool> visit(ModuleId module, bool first);
+}
+
+/**
+ * The rounds of the check of the bodies (plan section 5.8): the order in which the modules are visited, and when one is visited again. It is the post stage of the
+ * type checker of legacy without the fixpoint inside a body: a module is visited as long as an instance of one of its declarations waits for its check, the modules
+ * that it imports are visited in between, and a module is not visited before every module that imports it has had its first visit (the dependants gate), except
+ * the ones in the same import cycle. A last sweep over all modules in the order of their creation visits the ones that were asked for a visit after they were done.
+ *
+ * Differences to legacy, none of which changes a result:
+ * - The sweep ends if no visit was possible, where legacy keeps looping for a module that its dependants never reach.
+ * - A module that the loader adds while the rounds run (a runtime module) is visited by the sweep like in legacy, the size of the graph is checked behind each sweep.
+ */
+// legacy: source-file.spice:421-496 (runTypeCheckerPost), 843-865 (the sweep), 1675-1688 (haveAllDependantsBeenTypeChecked)
+public type ModuleRounds struct {
+    ModuleGraph* graph
+    AnalysisTables* analysis // Holds the requests for another visit
+    IModuleVisitor* visitor
+    Vector<bool> started // By the index of the module id: the module had its first visit (`totalTypeCheckerRuns != 0`)
+    Vector<bool> running // The module is in its loop, so it is not entered again through a cycle (`typeCheckerPostRunning`)
+    Vector<bool> completed // The loop of the module ran to its end once (`previousStage >= TYPE_CHECKER_POST`)
+    public bool aborted // A visit reported a hard error
+}
+
+public p ModuleRounds.ctor(ModuleGraph* graph, AnalysisTables* analysis, IModuleVisitor* visitor) {
+    this.graph = graph;
+    this.analysis = analysis;
+    this.visitor = visitor;
+    this.aborted = false;
+}
+
+/**
+ * Visit the bodies of all modules: the root with the modules below it, then the sweep
+ *
+ * @param root The main module
+ * @return False if a visit reported a hard error
+ */
+// legacy: source-file.spice:836-865 (runMiddleEnd: runTypeCheckerPost, the sweep)
+public f<bool> ModuleRounds.run(ModuleId root) {
+    this.post(root);
+    bool pending = !this.aborted;
+    while pending {
+        pending = false;
+        const unsigned long size = this.graph.size();
+        for unsigned long i = 0ul; i < size && !this.aborted; i++ {
+            const ModuleId module = makeModuleId(cast<unsigned int>(i));
+            if this.needsVisit(module) && this.post(module) {
+                pending = true;
+            }
+        }
+        if this.graph.size() > size {
+            pending = true;
+        }
+        pending = pending && !this.aborted;
+    }
+    return !this.aborted;
+}
+
+// Whether the module has to be visited: it was never visited, or an instance of it waits
+f<bool> ModuleRounds.needsVisit(ModuleId module) {
+    this.grow();
+    return !this.started.get(module.index) || this.analysis.isRevisitRequested(module.index);
+}
+
+// The tables per module follow the size of the graph, which grows while the modules are loaded
+p ModuleRounds.grow() {
+    while this.started.getSize() < this.graph.size() {
+        this.started.pushBack(false);
+        this.running.pushBack(false);
+        this.completed.pushBack(false);
+    }
+}
+
+/**
+ * The loop of one module: visit it, then the modules that it imports, as long as it is asked for another visit
+ *
+ * @return Whether the module was visited
+ */
+// legacy: source-file.spice:421-496 (runTypeCheckerPost)
+f<bool> ModuleRounds.post(ModuleId module) {
+    this.grow();
+    const unsigned int index = module.index;
+    if this.running.get(index) {
+        return false;
+    }
+    if this.completed.get(index) && !this.analysis.isRevisitRequested(index) {
+        return false;
+    }
+    if !this.haveAllDependantsStarted(module) {
+        return false;
+    }
+    this.running[index] = true;
+    bool visited = false;
+    while !this.aborted {
+        // The request is served by the visit that follows. One that came before the first visit is served by it as well
+        const bool requested = this.analysis.takeRevisit(index);
+        if this.started.get(index) && !requested {
+            break;
+        }
+        const bool first = !this.started.get(index);
+        this.started[index] = true;
+        visited = true;
+        if !this.visitor.visit(module, first) {
+            this.aborted = true;
+            break;
+        }
+        // The modules that this one imports, in the order of their names. A copy: a visit can add edges
+        const Vector<ModuleDependency> dependencies = this.graph.getDependencies(module);
+        for unsigned long i = 0ul; i < dependencies.getSize() && !this.aborted; i++ {
+            this.post(dependencies.get(i).module);
+        }
+        this.grow();
+    }
+    this.running[index] = false;
+    this.completed[index] = true;
+    return visited;
+}
+
+// Whether every module that imports the module had its first visit. One that did not is fine if the module imports it too: they are in a cycle
+// legacy: source-file.spice:1675-1688 (haveAllDependantsBeenTypeChecked), 1757-1779 (dependsOn)
+f<bool> ModuleRounds.haveAllDependantsStarted(ModuleId module) {
+    const Vector<ModuleId> dependants = this.graph.getDependants(module);
+    for unsigned long i = 0ul; i < dependants.getSize(); i++ {
+        const ModuleId dependant = dependants.get(i);
+        if this.started.get(dependant.index) || this.graph.dependsOn(module, dependant) {
+            continue;
+        }
+        return false;
+    }
+    return true;
+}

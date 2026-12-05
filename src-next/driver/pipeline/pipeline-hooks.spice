@@ -7,6 +7,7 @@ import "std/data/vector";
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/driver/observers/ast-dump";
+import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
 import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
@@ -15,6 +16,7 @@ import "@/modules/loader/module-loader";
 import "@/sema/check/body-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
+import "@/sema/check/module-rounds";
 import "@/sema/consteval/const-pool";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/collect/collector";
@@ -119,20 +121,12 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
     IDeclLocations* locationsPtr = &locations;
     this.calls.refresh(locationsPtr);
-    bool hardErrorReported = false;
-    for unsigned long i = 0ul; i < this.collected.getSize(); i++ {
-        const ModuleId module = this.collected.get(i);
-        if this.loader.graph.get(module).isStd {
-            continue;
-        }
-        const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
-        BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, &this.ops, &this.bodies,
-            &this.consts, &this.calls);
-        bodyChecker.checkModule(syntax.entry);
-        hardErrorReported = hardErrorReported || bodyChecker.hardErrorReported;
-    }
-    // A hard error ends the compilation here, where legacy checks for it behind the visit of the modules
-    return !hardErrorReported;
+    // The modules are visited from the root down, as often as instances wait for their check. A hard error ends the compilation here, where legacy checks for it
+    // behind the visit of the module
+    BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
+    return rounds.run(mainModule);
 }
 
 // What the builtins ask about the compilation. The layout of the target comes with the code generation (phase 6), until then `sizeof` and `alignof` are left out

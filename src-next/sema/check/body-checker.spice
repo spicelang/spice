@@ -75,8 +75,9 @@ public f<bool> SemaCallTargets.isNoReturn(DeclId calleeDecl) {
  * instances, in the order of the declarations, into a SIR body of its own. The sequence per instance is the one of legacy `checkFctOrProcDef`: the `this`
  * variable of a method, the `result` variable, the parameters, the preamble of a constructor, the body and, for a function, the check for a missing return.
  *
- * The instances that the calls create are checked too, with the generic type names bound to their template types (5d.3e). Not checked yet: the instances of
- * other modules that the calls create (5d.5), the default methods of interfaces (5e), and the statements that are not checked yet.
+ * The instances that the calls create are checked too, with the generic type names bound to their template types (5d.3e), also those that a call of another
+ * module creates: the rounds of the modules (`ModuleRounds`) visit the module again for them. Not checked yet: the default methods of interfaces (5e), and
+ * the statements that are not checked yet.
  */
 // legacy: typechecker/type-checker.spice:783-802 (visitMainFctDefCheck), 804-897 (visitFctDefCheck, visitProcDefCheck, checkFctOrProcDef)
 public type BodyChecker struct {
@@ -113,8 +114,8 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
 /**
  * Check the bodies of the functions of the module, in passes. A pass visits the definitions in the order of the declarations and checks the instances that
  * are there and not checked yet, so an instance that a body creates for a declaration that comes later is checked in the same pass, and one for a declaration
- * that came earlier in the next one. Passes follow until a pass has nothing left to check. The instances that the bodies of this module create in other
- * modules wait for the sweep of 5d.5
+ * that came earlier in the next one. Passes follow until a pass has nothing left to check. It checks the module on its own, the pipeline goes through the
+ * rounds of the modules instead, which also check the instances that other modules create
  *
  * @param entry The entry node of the module
  */
@@ -126,6 +127,18 @@ public p BodyChecker.checkModule(NodeId entry) {
         progress = this.checkPass(entry, first);
         first = false;
     }
+}
+
+/**
+ * One visit of the module: a single pass over its definitions. The rounds of the module call it for the first visit and again for each request for another one,
+ * between which the modules that this one imports are visited
+ *
+ * @param entry The entry node of the module
+ * @param first Whether it is the first visit, which also checks the structs and the main function
+ */
+// legacy: typechecker/type-checker.spice:175-220 (visitEntry), source-file.spice:448-462 (the loop of the visits)
+public p BodyChecker.visitModule(NodeId entry, bool first) {
+    this.checkPass(entry, first);
 }
 
 // One pass over the definitions of the module. The structs and the main function are checked in the first pass only
