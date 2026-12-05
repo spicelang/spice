@@ -81,7 +81,7 @@ const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spi
  * `TypedExpr.temp` names the temporary that needs a destructor.
  *
  * A generic function or method is matched like any other: the explicit template types are the hints, and the instances that the match needs are made by the
- * hooks of the matcher (5d.3). The body of a new instance is checked by the instantiation worklist (5d.5).
+ * hooks of the matcher (5d.3). The body of a new instance is checked by the rounds of the modules (`ModuleRounds`, 5d.5a).
  *
  * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the structs without
  * an instance (a module that is not prepared yet), the calls through an interface (5e) and the calls through a function pointer (5f).

@@ -95,3 +95,17 @@ f<bool> testCaptureModeFollowsTheTypeAndWritesMakeAReference() {
     assert byValue.mode == CapturePassMode::BY_REFERENCE;
     return true;
 }
+
+#[test]
+f<bool> testRevisitRequestsAreTakenOnceAndReadableWhenFrozen() {
+    AnalysisTables tables;
+    assert !tables.isRevisitRequested(2u) && !tables.takeRevisit(2u);
+    tables.requestRevisit(2u);
+    assert tables.isRevisitRequested(2u) && !tables.isRevisitRequested(1u);
+    assert tables.takeRevisit(2u) && !tables.takeRevisit(2u);
+    // A request that is left stays readable after the freeze, which only reads from then on
+    tables.requestRevisit(0u);
+    tables.freeze();
+    assert tables.isRevisitRequested(0u);
+    return true;
+}

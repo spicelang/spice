@@ -518,3 +518,23 @@ f<bool> testErasedInstanceIsNotFoundAgain() {
     assert run.instanceAt(generic, 1ul) == second.matches.get(0ul).instance && run.instanceAt(generic, 1ul).index >= cast<unsigned int>(tableSize);
     return true;
 }
+
+// The module of the declaration visits its bodies again for an instance that is not checked yet, and not for one that is
+// legacy: typechecker/function-manager.spice:542, typechecker/type-checker.spice:491-496 (requestRevisitIfRequired)
+#[test]
+f<bool> testWinnerThatIsNotCheckedAsksItsModuleForAnotherVisit() {
+    FnRun run = FnRun("type T dyn;\nf<T> identity<T>(T value) {\n    return value;\n}\n");
+    assert run.ok;
+    assert !run.sema.analysis.isRevisitRequested(run.module.index);
+    const OverloadResult first = run.matcher.match(run.request("identity", args1(run.simple(TypeKind::INT))));
+    assert first.isFound();
+    assert run.sema.analysis.isRevisitRequested(run.module.index);
+    assert run.sema.analysis.takeRevisit(run.module.index);
+    assert !run.sema.analysis.isRevisitRequested(run.module.index);
+    // The same call again finds the instance. Once its body is checked, the call does not ask anymore
+    run.sema.analysis.functionState(first.matches.get(0ul).instance).alreadyTypeChecked = true;
+    const OverloadResult second = run.matcher.match(run.request("identity", args1(run.simple(TypeKind::INT))));
+    assert second.isFound() && second.matches.get(0ul).instance == first.matches.get(0ul).instance;
+    assert !run.sema.analysis.isRevisitRequested(run.module.index);
+    return true;
+}

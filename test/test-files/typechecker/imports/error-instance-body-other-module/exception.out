@@ -1,0 +1,5 @@
+[Error|Semantic] ./source1.spice:4:5:
+Wrong data type for operator: Cannot apply '=' operator on types int and string
+
+4  int local = value;
+   ^^^^^^^^^^^^^^^^^

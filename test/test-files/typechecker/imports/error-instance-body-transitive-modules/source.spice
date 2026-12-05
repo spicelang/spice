@@ -1,0 +1,5 @@
+import "source1" as src1;
+
+f<int> main() {
+    return src1::wrap(1);
+}

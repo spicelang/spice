@@ -70,6 +70,7 @@ public type AnalysisTables struct {
     Vector<NominalInstanceState> unions
     UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
     UnorderedMap<unsigned long, LifecycleState> fieldStates // The state of the fields that left DECLARED, by the key of the field. Shared by all bodies of the compilation
+    Vector<bool> revisits // By the index of the module: an instance of a declaration of the module waits for its check (`reVisitRequested` of legacy, without the initial true)
     bool frozen
 }
 
@@ -86,6 +87,40 @@ public p AnalysisTables.freeze() {
 
 public const f<bool> AnalysisTables.isFrozen() {
     return this.frozen;
+}
+
+/**
+ * Note that the module has an instance that is not checked yet, so its bodies need another visit. The call that needs an instance of a declaration of another
+ * module sets it for that module
+ *
+ * @param moduleIndex The index of the id of the module that declares the function
+ */
+// legacy: typechecker/type-checker.spice:491-496 (requestRevisitIfRequired)
+public p AnalysisTables.requestRevisit(unsigned int moduleIndex) {
+    assert !this.frozen;
+    while this.revisits.getSize() <= cast<unsigned long>(moduleIndex) {
+        this.revisits.pushBack(false);
+    }
+    this.revisits[moduleIndex] = true;
+}
+
+/**
+ * @return Whether a revisit of the module is requested. It stays requested until `takeRevisit`
+ */
+public f<bool> AnalysisTables.isRevisitRequested(unsigned int moduleIndex) {
+    return cast<unsigned long>(moduleIndex) < this.revisits.getSize() && this.revisits.get(moduleIndex);
+}
+
+/**
+ * @return Whether a revisit of the module was requested. The request is cleared: the visit that follows serves it
+ */
+public f<bool> AnalysisTables.takeRevisit(unsigned int moduleIndex) {
+    if !this.isRevisitRequested(moduleIndex) {
+        return false;
+    }
+    assert !this.frozen;
+    this.revisits[moduleIndex] = false;
+    return true;
 }
 
 /**

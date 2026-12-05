@@ -81,6 +81,8 @@ import "@/sema/check/init-checker-test";
 import "@/sema/check/lifetime-temps-test";
 import "@/sema/check/member-checker";
 import "@/sema/check/member-checker-test";
+import "@/sema/check/module-rounds";
+import "@/sema/check/module-rounds-test";
 import "@/sema/check/scope-cleanup";
 import "@/sema/check/scope-cleanup-test";
 import "@/sema/check/scoped-names-test";
