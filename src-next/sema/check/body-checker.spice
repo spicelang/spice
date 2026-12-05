@@ -115,7 +115,7 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
  * Check the bodies of the functions of the module, in passes. A pass visits the definitions in the order of the declarations and checks the instances that
  * are there and not checked yet, so an instance that a body creates for a declaration that comes later is checked in the same pass, and one for a declaration
  * that came earlier in the next one. Passes follow until a pass has nothing left to check. It checks the module on its own, the pipeline goes through the
- * rounds of the modules instead, which also check the instances that other modules create
+ * rounds of the modules instead, which also check the instances that other modules create. The unit tests of the checkers use this one, as they have one module
  *
  * @param entry The entry node of the module
  */

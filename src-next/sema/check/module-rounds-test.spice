@@ -111,7 +111,7 @@ f<bool> testAModuleWaitsForTheModulesThatImportIt() {
 
 #[test]
 f<bool> testAModuleThatIsAskedForAnotherVisitIsVisitedAgainBehindItsDependencies() {
-    // main creates an instance for b in its first visit: b is visited once (its first visit serves the request). b asks main... nothing. a, below b, asks b
+    // main imports b and b imports a. a creates an instance for b in its visit, while b is still in its loop: b is visited again behind a
     ModuleGraph graph;
     const ModuleId root = addRoot(graph);
     const ModuleId b = addModule(graph, "b", root);
@@ -136,8 +136,7 @@ f<bool> testAModuleThatIsAskedForAnotherVisitIsVisitedAgainBehindItsDependencies
 
 #[test]
 f<bool> testAModuleThatIsDoneIsVisitedAgainByTheSweep() {
-    // main imports b, and b imports a. a is done when main asks for a new instance of it in its second visit: main -> b -> a, then the request for a comes
-    // from the third module c, which is visited behind a
+    // main imports a, b and c. c creates an instance for a, which is not an import of c and not running anymore, so only the sweep visits it again
     ModuleGraph graph;
     const ModuleId root = addRoot(graph);
     const ModuleId a = addModule(graph, "a", root);
@@ -149,7 +148,7 @@ f<bool> testAModuleThatIsDoneIsVisitedAgainByTheSweep() {
     AnalysisTables analysis;
     RecordingVisitor visitor = RecordingVisitor(&analysis);
     RevisitRequest request;
-    request.visitor = 3u; // c asks a, which is not its dependency: the module a is not visited again in the loop of main, since main is not asked
+    request.visitor = 3u; // c asks a: main is not asked, so the loop of main does not visit a again
     request.visit = 0u;
     request.target = 1u;
     visitor.requests.pushBack(request);
@@ -212,5 +211,58 @@ f<bool> testAHardErrorEndsTheRounds() {
     ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
     assert !rounds.run(root);
     assert describe(visitor) == "0";
+    return true;
+}
+
+#[test]
+f<bool> testAModuleThatTheRootDoesNotReachIsVisitedByTheSweep() {
+    // x imports a, and nothing imports x. The sweep meets a first, which waits for x, then x, which visits a behind itself
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId a = addModule(graph, "a", root);
+    const ModuleId x = addModule(graph, "x", root);
+    graph.addDependency(x, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    assert describe(visitor) == "0 2 1";
+    return true;
+}
+
+type LoadingVisitor struct : IModuleVisitor {
+    ModuleGraph* graph
+    Vector<unsigned int> visits
+    bool loaded
+}
+
+p LoadingVisitor.ctor(ModuleGraph* graph) {
+    this.graph = graph;
+    this.loaded = false;
+}
+
+f<bool> LoadingVisitor.visit(ModuleId module, bool first) {
+    this.visits.pushBack(module.index);
+    if !this.loaded {
+        // A runtime module is added while the rounds run, and nobody imports it by name: the sweep visits it
+        this.loaded = true;
+        const ModuleId added = this.graph.addModule(String("rt"), String("rt"), String("rt"), module, true);
+        this.graph.addDependency(module, added, String("__rt"));
+    }
+    return true;
+}
+
+#[test]
+f<bool> testAModuleThatIsLoadedWhileTheRoundsRunIsVisited() {
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    LoadingVisitor visitor = LoadingVisitor(&graph);
+    IModuleVisitor* visitorPtr = &visitor;
+    AnalysisTables analysis;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert rounds.run(root);
+    // The module is a dependency of the root, which the loop of the root visits behind its first visit
+    assert visitor.visits.getSize() == 2ul && visitor.visits.get(0ul) == 0u && visitor.visits.get(1ul) == 1u;
     return true;
 }

@@ -48,7 +48,7 @@ public type PipelineHooks struct : IFrontEndHooks {
     public ConstPool consts // The constants that the bodies refer to, so it lives as long as they do
     CallServices calls // The candidates and the matcher of the calls, over all modules
     DefaultMembers members // The decisions about the implicit members of the structs, and the queue of the structs that wait for them
-    Vector<ModuleId> collected // The modules in the order of their front end, which is the order of the preparation and of the bodies
+    Vector<ModuleId> collected // The modules in the order of their front end, which is the order of the preparation. The bodies follow `ModuleRounds`
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -115,7 +115,7 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
             return false;
         }
     }
-    // The bodies of the functions of the user modules. A std module is trusted and its bodies hold what the checker does not know yet (structs, generics)
+    // The bodies of the functions of the user modules, in the rounds of the modules
     this.configureBuiltins();
     this.calls.graph = &this.loader.graph;
     LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);

@@ -26,7 +26,10 @@ public type IModuleVisitor interface {
  * the ones in the same import cycle. A last sweep over all modules in the order of their creation visits the ones that were asked for a visit after they were done.
  *
  * Differences to legacy, none of which changes a result:
- * - The sweep ends if no visit was possible, where legacy keeps looping for a module that its dependants never reach.
+ * - The sweep ends if no visit was possible, where legacy keeps looping for a module that the gate refuses. The gate cannot refuse for good (a module that nobody
+ *   imports has no dependants to wait for), so this is not observable.
+ * - A call of an external function asks for no visit, where legacy requests one until the module visits the declaration (it has no instance here). Only visits
+ *   that check nothing are omitted.
  * - A module that the loader adds while the rounds run (a runtime module) is visited by the sweep like in legacy, the size of the graph is checked behind each sweep.
  */
 // legacy: source-file.spice:421-496 (runTypeCheckerPost), 843-865 (the sweep), 1675-1688 (haveAllDependantsBeenTypeChecked)
