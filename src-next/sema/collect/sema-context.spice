@@ -7,6 +7,7 @@ import "std/data/vector";
 import "@/sema/model/analysis";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/model/resolved";
 import "@/sema/model/special-functions";
 import "@/sema/names/name-tables";
@@ -68,6 +69,7 @@ public type SemaContext struct {
     public ResolvedTables resolved
     public SpecialFunctions special
     public LinkInputs linkInputs
+    public IManifestationHooks* manifestations // Told about the new manifestations of structs, nil if nobody listens
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 
@@ -76,6 +78,7 @@ public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
 
 public p SemaContext.ctor() {
     this.nextCustomTypeId = FIRST_CUSTOM_TYPE_ID;
+    this.manifestations = nil<IManifestationHooks*>;
 }
 
 /**

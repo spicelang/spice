@@ -21,6 +21,12 @@ public type LoaderDeclLocations struct : IDeclLocations {
     const SourceManager* sourceManager
 }
 
+public p LoaderDeclLocations.ctor() {
+    this.loader = nil<const ModuleLoader*>;
+    this.decls = nil<const DeclTable*>;
+    this.sourceManager = nil<const SourceManager*>;
+}
+
 public p LoaderDeclLocations.ctor(const ModuleLoader* loader, const DeclTable* decls, const SourceManager* sourceManager) {
     this.loader = loader;
     this.decls = decls;

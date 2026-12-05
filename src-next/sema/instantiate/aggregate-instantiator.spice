@@ -13,6 +13,7 @@ import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/generic-params";
 import "@/sema/model/instances";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/model/model-env";
 import "@/sema/model/signatures";
 import "@/sema/resolve/aggregate-hooks";
@@ -36,7 +37,7 @@ const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifest
 //   differs from them (`Box<const int>` for the condition `int`) is an alias of the instance (`InstanceTable.addStructAlias`).
 // - There is no copy of the scope, so the fields of a manifestation are its `fieldTypes`. The body scope of a type is the instance.
 // - A manifestation that is created right now is no candidate for the types in its own fields (`inProgress`). Legacy skips the self-referencing structs.
-// - The default members and the vtable are left to 5d.6, the methods of a manifestation are made on demand by `FunctionInstantiator` (5d.3b), the constraints
+// - The implicit members are decided behind the creation (`IManifestationHooks`, 5d.6a), the vtable is left to 5d.6c. The methods of a manifestation are made on demand by `FunctionInstantiator` (5d.3b), the constraints
 //   that legacy checks while it matches are the conditions of the parameters only. A request that fails them makes no instance, and the checks report it
 //   where the instance is needed (`reportUnmadeManifestation`, 5d.4).
 
@@ -393,6 +394,11 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     }
     StructInstance& finalInstance = this.sema.instances.structs.get(id);
     finalInstance.interfaceTypes = interfaceTypes;
+
+    // The implicit members of the struct are decided here, if its module is prepared. Legacy does it at the end of the same block
+    if this.sema.manifestations != nil<IManifestationHooks*> {
+        this.sema.manifestations.afterStructManifested(id);
+    }
     return id;
 }
 

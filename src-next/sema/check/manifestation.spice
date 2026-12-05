@@ -18,9 +18,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// What the checks know about the manifestations of generic structs, until 5d.6 gives them their implicit members. Legacy gives a manifestation the default
-// constructor, the copy constructor and the destructor as it makes it (`matchStruct`), where the queries of `sema/members` and `sema/model` answer for the preset
-// of the generic struct, with its generic fields. The checks bail out (they leave the body incomplete) where that answer could be wrong
+// What the checks know about the manifestations of generic structs: whether one was made, and whether the decisions about its implicit members are taken
 
 /**
  * Whether a struct type has an instance. A struct of a module that is not prepared yet has none. No legacy counterpart: legacy has no such state
@@ -31,39 +29,12 @@ public f<bool> hasStructInstance(const SemaContext& sema, const QualType& struct
 }
 
 /**
- * Whether a struct type is a manifestation of a generic struct. The implicit members of it are 5d.6, so a constructor that is missing may be one of those
- */
-// legacy: typechecker/struct-manager.spice:172-247 (matchStruct: the implicit members of the manifestation)
-public f<bool> isManifestation(const SemaContext& sema, const QualType& structType) {
-    StructInstanceId id;
-    return sema.instances.findStruct(structType.id, id) && !sema.decls.getStruct(sema.instances.structs.get(id).decl).templateParams.isEmpty();
-}
-
-/**
- * Whether the members that a struct type needs when it is copied, moved or destructed are known. The triviality queries read the fields of the preset of a generic
- * struct, where a field of a generic type counts as trivial. A manifestation whose concrete fields are plain values (no struct, pointer, reference, heap or
- * generic part) needs what the preset needs, any other one may need a copy constructor or a destructor that 5d.6 decides. No legacy counterpart
+ * Whether the members that a struct type needs when it is copied, moved or destructed are decided: the struct has an instance, and its implicit members are
+ * decided. A struct that waits for a struct of one of its fields (a circular import) is not. No legacy counterpart
  */
 public f<bool> isDecided(const SemaContext& sema, TypeStore& store, const QualType& structType) {
     StructInstanceId id;
-    if !sema.instances.findStruct(structType.id, id) {
-        return false;
-    }
-    if !isManifestation(sema, structType) {
-        return true;
-    }
-    const StructInstance& instance = sema.instances.structs.get(id);
-    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        QualType fieldType = instance.fieldTypes.get(i);
-        while isArray(store, fieldType) {
-            fieldType = getContained(store, fieldType);
-        }
-        if hasAnyGenericParts(store, fieldType) || is(store, fieldType, TypeKind::STRUCT) || is(store, fieldType, TypeKind::INTERFACE) ||
-            is(store, fieldType, TypeKind::UNION) || isPtr(store, fieldType) || isRef(store, fieldType) || fieldType.quals.isHeap() {
-            return false;
-        }
-    }
-    return true;
+    return sema.instances.findStruct(structType.id, id) && sema.analysis.getStructState(id).implicitDefaultMembersDecided;
 }
 
 /**

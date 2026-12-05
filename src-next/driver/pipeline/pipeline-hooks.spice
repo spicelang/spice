@@ -27,6 +27,7 @@ import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/ops/ops-rules";
 import "@/sema/members/default-members";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/overload/candidate-index";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
@@ -58,6 +59,7 @@ public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     Vector<bool> prepared // By the index of the module id: the declarations of the module are prepared
     ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, nil outside the middle end
     RuntimeRequests* runtimeRequests
+    LoaderDeclLocations declLocations // The locations that order the candidates of the calls, which the index asks for whenever it is built
     bool candidatesReady // The candidates of the calls are built, so a module that is loaded later adds its declarations
 }
 
@@ -131,7 +133,11 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     ITypeRuntimeHooks* typeHooks = &requests;
     this.runtimeHooks = typeHooks;
     this.runtimeRequests = &requests;
+    // The manifestations of the structs that are made from here on get their implicit members
+    IManifestationHooks* manifestationHooks = &this.members;
+    this.sema.manifestations = manifestationHooks;
     const bool ok = this.checkModules(mainModule);
+    this.sema.manifestations = nil<IManifestationHooks*>;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.runtimeRequests = nil<RuntimeRequests*>;
     return ok;
@@ -162,8 +168,9 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
 
 // The candidates of the calls cover the declarations of all modules that are prepared
 p PipelineHooks.refreshCandidates() {
-    LoaderDeclLocations locations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
-    IDeclLocations* locationsPtr = &locations;
+    this.declLocations = LoaderDeclLocations(this.loader, &this.sema.decls, this.sourceManager);
+    IDeclLocations* locationsPtr = &this.declLocations;
+    this.calls.locations = locationsPtr;
     this.calls.refresh(locationsPtr);
 }
 

@@ -305,22 +305,8 @@ f<bool> CallChecker.hasInstance(const QualType& structType) {
     return hasStructInstance(*this.sema, structType);
 }
 
-f<bool> CallChecker.isManifestation(const QualType& structType) {
-    return isManifestation(*this.sema, structType);
-}
-
 f<bool> CallChecker.isDecided(const QualType& structType) {
     return isDecided(*this.sema, *this.ctx.types, structType);
-}
-
-// Whether a constructor of a manifestation that no declared one matches may still be an implicit one (see `isManifestation`): the default constructor, or the copy
-// constructor for one argument of the struct. The triviality queries cannot tell, as they answer for the preset with its generic fields (`Box<Foo>` of a struct
-// `Foo` with a constructor is not trivial, `Box<T>` is). Only another number or type of arguments is safe to report
-f<bool> CallChecker.mayBeImplicitCtor(const QualType& structType, const Vector<QualType>& argTypes) {
-    if !this.isManifestation(structType) {
-        return false;
-    }
-    return argTypes.isEmpty() || (argTypes.getSize() == 1ul && getBase(*this.ctx.types, argTypes.get(0ul)).id == structType.id);
 }
 
 // Whether a runtime module declares a type or a function of the name
@@ -495,9 +481,9 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     request.thisType = thisType;
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        // A default method of an interface is inherited by the manifestation of a generic struct with 5d.6 only, so the method may exist. So may an implicit
-        // constructor or destructor
-        if this.isManifestation(thisType) && (!this.sema.instances.structs.get(structId).interfaceTypes.isEmpty() || name == this.ctorName || name == this.structs.queries.dtorName) {
+        // A default method of an interface is inherited by the manifestation of a generic struct (5e), so the method may exist
+        const StructInstance& receiver = this.sema.instances.structs.get(structId);
+        if !receiver.isPreset && !receiver.interfaceTypes.isEmpty() {
             return this.unsupported();
         }
         return this.reportMethodNotFound(call, request, answer, args);
@@ -673,13 +659,6 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     request.thisType = QualType(typeId, getDefaultQualifiers(TypeKind::STRUCT));
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        Vector<QualType> argTypes;
-        for unsigned long i = 0ul; i < args.getSize(); i++ {
-            argTypes.pushBack(args.get(i).valueType);
-        }
-        if this.mayBeImplicitCtor(request.thisType, argTypes) {
-            return this.unsupported();
-        }
         if answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call, String(getBindingRejectionMessage(answer.rejection)));
         }
@@ -794,14 +773,6 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     }
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        Vector<QualType> argTypes;
-        for unsigned long i = first; i < call.args.getSize(); i++ {
-            argTypes.pushBack(call.args.get(i).valueType);
-        }
-        if this.mayBeImplicitCtor(structType, argTypes) {
-            this.ctx.markUnsupported();
-            return false;
-        }
         if answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), call.node, String(getBindingRejectionMessage(answer.rejection)));
         }
@@ -873,31 +844,6 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
     return true;
 }
 
-// Whether a field of the struct, or of a struct that it holds by value, is a struct that is generic. Pointers and references are no constructed values
-// legacy: TC:7355-7451 (createDefaultCtorIfRequired asks the manifestation of the field struct). The manifestations exist since 5d.2, but their implicit members
-// (5d.6) and methods (5d.3) do not, so a generic field still bails out here until then
-f<bool> CallChecker.hasGenericField(const StructInstance& instance, unsigned int depth) {
-    TypeStore& store = *this.ctx.types;
-    if depth > 16u { // A struct cannot contain itself by value, the depth is the guard against cyclic input
-        return false;
-    }
-    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
-        QualType fieldType = instance.fieldTypes.get(i);
-        while isArray(store, fieldType) {
-            fieldType = getContained(store, fieldType);
-        }
-        StructInstanceId fieldId;
-        if !is(store, fieldType, TypeKind::STRUCT) || !this.structs.queries.findStructOfType(fieldType, fieldId) {
-            continue;
-        }
-        const StructInstance& fieldInstance = this.sema.instances.structs.get(fieldId);
-        if !this.sema.decls.getStruct(fieldInstance.decl).templateParams.isEmpty() || this.hasGenericField(fieldInstance, depth + 1u) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /**
  * The constructor without arguments of a struct variable that is declared without a value. It is looked up like a call `s.ctor()`, without the strict match of
  * the qualifiers and without a check of its visibility. A struct that is not trivially constructible needs one
@@ -928,12 +874,6 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     request.span = this.ctx.getSpan(node);
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        // A manifestation has its implicit default constructor with 5d.6, decided on its concrete fields. A field of a generic struct has no manifestation yet, so the
-        // decision for the struct that holds it is not made either: legacy instantiates the field first
-        if this.isManifestation(structType) || (isRequired && this.hasGenericField(this.sema.instances.structs.get(instanceId), 0u)) {
-            this.ctx.markUnsupported();
-            return true;
-        }
         if isRequired {
             this.ctx.softError(SemanticErrorType::NO_MATCHING_CTOR_FOUND, node, String("Struct '") + this.text(this.ctx.types.get(structType.id).name) +
                 "' is not trivially constructible and has no no-args constructor.");

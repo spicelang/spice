@@ -231,7 +231,7 @@ f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
 // reference in the body
 p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, const Vector<QualType>& paramTypes, unsigned long arity,
     const TemplateBinding* binding, AggregateInstantiator& instantiator) {
-    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    const FunctionDecl function = this.sema.decls.getFunction(decl); // A copy: the check makes manifestations, which add declarations (their implicit members)
     Vector<QualType> declared;
     if this.sema.resolved.hasDeclType(decl) {
         const TypeNode& declNode = this.sema.types.get(this.sema.resolved.getDeclType(decl).id);
@@ -359,7 +359,7 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
 // legacy: TC:820-897 (checkFctOrProcDef)
 f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& thisType, const QualType& returnType,
     const Vector<QualType>& paramTypes, unsigned long arity, const TemplateBinding* binding) {
-    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    const FunctionDecl function = this.sema.decls.getFunction(decl); // A copy: the check makes manifestations, which add declarations (their implicit members)
     NodeId body = noNodeId();
     NodeId paramLst = noNodeId();
     switch kind {
@@ -413,14 +413,9 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     }
     this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator);
     if ctx.isCtorBody {
-        // The preamble looks up the constructors of the field structs of a manifestation, whose implicit members are 5d.6
-        if isManifestation(*this.sema, thisType) && !isDecided(*this.sema, this.sema.types, thisType) {
-            ctx.markUnsupported();
-        } else {
-            StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
-            structs.checkCtorPreamble(function.owner, thisType);
-            this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
-        }
+        StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+        structs.checkCtorPreamble(function.owner, thisType);
+        this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
     }
     checked.root = stmts.checkStmtLst(body);
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {

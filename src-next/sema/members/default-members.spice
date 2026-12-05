@@ -11,6 +11,7 @@ import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/manifestation-hooks";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
 import "@/sema/model/triviality";
@@ -34,8 +35,10 @@ import "@/syntax/ast/ast-node";
 // Differences that the model implies:
 // - The decisions of the name registry (the declared constructors and destructors, also the ones that are not prepared yet) are the `declaresMethod` scan of the
 //   declarations. Legacy overwrites the registry entry of the constructor with the one of the implicit copy constructor, which has no counterpart here.
-// - Only the preset instance of a generic struct is decided. A concrete instantiation (`Box<int>`) has no instance before 5d, so the preset answers for it where a
-//   field has such a type. The decisions of the manifestations (`matchStruct` of legacy) belong to the instantiation.
+// - A manifestation of a generic struct (`Box<int>`) is decided like the preset, on its concrete fields (`matchStruct` of legacy). Legacy does that when it is made
+//   if the module of the struct is prepared, else with the sweep of the module, in the order of the manifestation list (the order of creation here), and a
+//   manifestation that is made while the sweep runs is decided at once. The methods that the source declares are the ones of the preset, so a manifestation
+//   sees them (`MemberQueries.getMethods`); the callees that the decisions look up are not made as instances (5d.6b).
 // - A field of a heap type that is no pointer asserts in legacy. It is skipped here.
 
 /**
@@ -60,11 +63,12 @@ p PendingDecision.ctor(StructInstanceId instance, bool withMoveCtor) {
  * The decisions about the implicit members, and the queue of the structs that wait. It lives as long as the compilation does, because the queue spans the modules.
  * It must not be moved after it is built
  */
-public type DefaultMembers struct {
+public type DefaultMembers struct : IManifestationHooks {
     SemaContext* sema
     MemberQueries queries
     ModelEnv env
     Vector<PendingDecision> pending
+    Vector<bool> swept // By the index of the module: the module is prepared and its structs are swept, so a manifestation of one of them is decided when it is made
 }
 
 public p DefaultMembers.ctor() {
@@ -93,13 +97,38 @@ public f<MemberQueries&> DefaultMembers.getQueries() {
  */
 // legacy: typechecker/type-checker.spice:213-216 (visitEntry: the sweep over the manifestations of the root scope)
 public p DefaultMembers.sweepModule(ModuleId module) {
+    this.markSwept(module);
     for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
-        const DeclHeader& header = this.sema.decls.get(decl);
-        if header.kind != DeclKind::STRUCT || header.module != module || this.sema.instances.getInstanceCount(decl) == 0ul {
+        const DeclHeader header = this.sema.decls.get(decl);
+        if header.kind != DeclKind::STRUCT || header.module != module {
             continue;
         }
-        this.decideOrQueue(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, 0ul)), true);
+        // The preset and then its manifestations. One that is made while the sweep runs is decided when it is made, without a move constructor
+        for unsigned long position = 0ul; position < this.sema.instances.getInstanceCount(decl); position++ {
+            this.decideOrQueue(Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, position)), true);
+        }
+    }
+}
+
+p DefaultMembers.markSwept(ModuleId module) {
+    while this.swept.getSize() <= cast<unsigned long>(module.index) {
+        this.swept.pushBack(false);
+    }
+    this.swept[module.index] = true;
+}
+
+f<bool> DefaultMembers.isSwept(ModuleId module) {
+    return cast<unsigned long>(module.index) < this.swept.getSize() && this.swept.get(module.index);
+}
+
+/**
+ * @inheritDoc
+ */
+// legacy: typechecker/struct-manager.spice:249-262 (matchStruct: the decision, if the file of the struct has done its first run)
+public p DefaultMembers.afterStructManifested(StructInstanceId instance) {
+    if this.isSwept(this.sema.decls.get(this.sema.instances.structs.get(instance).decl).module) {
+        this.decideOrQueue(instance, false);
     }
 }
 
@@ -306,7 +335,7 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
 p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
     const StructInstance& structInstance = this.sema.instances.structs.get(instance);
     // A preset of a generic struct is no complete type
-    if !this.sema.decls.getStruct(structInstance.decl).templateParams.isEmpty() {
+    if structInstance.isPreset && !this.sema.decls.getStruct(structInstance.decl).templateParams.isEmpty() {
         return;
     }
     if this.queries.hasCtor(structInstance, CtorQuery::MOVE) || this.queries.hasCtor(structInstance, CtorQuery::USER_COPY) {
@@ -392,7 +421,9 @@ p DefaultMembers.addImplicitMember(StructInstanceId instance, Symbol name, const
         decl.params.pushBack(ParamDecl());
     }
     const DeclId member = this.sema.decls.addFunction(name, module, noNodeId(), true, decl);
-    const FunctionInstanceId id = this.sema.instances.addFunction(member, Vector<QualType>(), params.getSize());
+    // The template types of a member of a manifestation are the ones of the struct (`Box<int>.ctor<int>()`)
+    const FunctionInstanceId id = this.sema.instances.addFunction(member, this.sema.instances.structs.get(instance).isPreset ? Vector<QualType>() :
+        this.sema.instances.structs.get(instance).templateTypes, params.getSize());
     FunctionInstance& function = this.sema.instances.functions.get(id);
     function.thisType = thisType;
     function.paramTypes = params;

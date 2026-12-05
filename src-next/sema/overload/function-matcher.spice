@@ -50,6 +50,7 @@ public type FunctionMatcher struct {
     const CandidateIndex* index
     IRelationsEnv* env
     IGenericHooks* hooks // The instantiation behind the match (5d.3b), `nil` for a matcher that makes no instances
+    ICandidateSource* source // Builds the index again when declarations were added, `nil` for an index that is built once
     Vector<CacheEntry> entries
     UnorderedMap<Hash, Vector<unsigned int>> buckets // The positions in `entries`, by the hash of the request
     unsigned long validFor // The number of function instances at the time the entries were made
@@ -68,6 +69,7 @@ public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const In
     this.index = index;
     this.env = env;
     this.hooks = nil<IGenericHooks*>;
+    this.source = nil<ICandidateSource*>;
     this.validFor = 0ul;
     this.validForIndex = 0ul;
     this.hits = 0ul;
@@ -86,6 +88,13 @@ public p FunctionMatcher.setHooks(IGenericHooks* hooks) {
 }
 
 /**
+ * @param source The owner of the index, asked to build it again when declarations were added. It must outlive the matcher
+ */
+public p FunctionMatcher.setCandidateSource(ICandidateSource* source) {
+    this.source = source;
+}
+
+/**
  * Forget all answers. The instantiation calls it when the candidates change without a new instance: an instance is no candidate while it is newly inserted
  */
 public p FunctionMatcher.invalidate() {
@@ -101,6 +110,9 @@ public p FunctionMatcher.invalidate() {
  */
 // legacy: typechecker/function-manager.spice:366-546 (matchFunction)
 public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
+    if this.source != nil<ICandidateSource*> {
+        this.source.ensureFresh();
+    }
     // A new instance, or another index, can change the candidates: the answers of before are void. The instantiation (5d) calls `invalidate` for the changes that
     // these do not show (a flip of `isNewlyInserted`)
     if this.validFor != this.instances.functions.size() || this.validForIndex != this.index.version {
@@ -192,7 +204,7 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
 f<bool> FunctionMatcher.areNoCandidates(unsigned long from) {
     for unsigned long i = from; i < this.instances.functions.size(); i++ {
         const FunctionInstance& instance = this.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
-        if !instance.isSubstantiation && (instance.templateTypes.isEmpty() || this.hasGenericSlot(instance)) {
+        if !instance.isSubstantiation && (instance.templateTypes.isEmpty() || instance.implicitDefault || this.hasGenericSlot(instance)) {
             return false;
         }
     }
@@ -208,7 +220,7 @@ f<bool> FunctionMatcher.areNoCandidates(unsigned long from) {
 // given number of arguments, so this loop cannot find two of them. The count is taken before the loop: the instances that the hooks add are not visited
 // legacy: typechecker/function-manager.spice:392-448, 436-501 (the creation, through the hooks)
 p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
-    const FunctionDecl& function = this.decls.getFunction(decl);
+    const FunctionDecl function = this.decls.getFunction(decl); // A copy: the hooks make manifestations, which add declarations
     if !function.templateParams.isEmpty() && !request.matchGenerics {
         answer.skippedGeneric = true; // 5d
         return;
@@ -224,7 +236,8 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
         if instance.isSubstantiation || this.analysis.getFunctionState(id).isNewlyInserted {
             continue;
         }
-        if !instance.templateTypes.isEmpty() {
+        // An implicit member of a manifestation has its struct's template types, and is a candidate like any method of it
+        if !instance.templateTypes.isEmpty() && !instance.implicitDefault {
             if !request.matchGenerics {
                 answer.skippedGeneric = true; // 5d: the generic methods of generic structs
             } else if this.hasGenericSlot(instance) {

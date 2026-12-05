@@ -1,0 +1,18 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/model/instances";
+
+/**
+ * What happens when a manifestation of a generic struct is made. The instantiation (`sema/instantiate`) cannot decide the implicit members of the struct, which
+ * `sema/members` does, so it tells whoever listens through the state of the analysis
+ */
+public type IManifestationHooks interface {
+    /**
+     * Called at the end of the creation of a manifestation: its fields are substituted, the structs of its fields and its interfaces are made. Legacy decides the
+     * implicit members of the struct here, if the module of the struct is prepared already, else with the structs of the module (`matchStruct`)
+     *
+     * @param instance The new manifestation
+     */
+    public p afterStructManifested(StructInstanceId instance);
+}

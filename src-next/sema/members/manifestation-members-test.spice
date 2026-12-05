@@ -1,0 +1,263 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/print";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/modules/fs/fake-file-system";
+import "@/modules/fs/file-system";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/collector";
+import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/members/default-members";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/manifestation-hooks";
+import "@/sema/model/member-queries";
+import "@/sema/model/triviality";
+import "@/sema/names/module-scope";
+import "@/sema/resolve/aggregate-hooks";
+import "@/sema/resolve/decl-prepare";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+
+// Tests of the implicit members of the manifestations of generic structs (WP 5d.6a). The legacy compiler has no builtin tests for them: the expectations come from
+// `matchStruct` (struct-manager.spice:249-262) and the decisions of `createImplicitDefaultMembers` (type-checker.spice:7084-7700), applied to the concrete fields of the
+// manifestation, and from the cases of test/test-files/irgenerator/generics, that the ratchet runs through the binary.
+
+/**
+ * A text that is parsed, collected and prepared as the one module of a compilation with the instantiation switched on, so the manifestations that it names are
+ * made. The decisions about the implicit members run behind the preparation if `sweep` is set, and the manifestations that are made after that are decided when
+ * they are made. It is built in place
+ */
+type ManifestRun struct {
+    SourceManager sourceManager
+    DiagnosticEngine engine
+    Interner interner
+    AstStore store
+    SemaContext sema
+    FileId file
+    TokenStream stream
+    NodeId root
+    ModuleId module
+    FakeFileSystem fs
+    DefaultMembers members
+    bool ok
+}
+
+p ManifestRun.ctor(const string text, bool sweep = true) {
+    this.ctor(String(text), sweep);
+}
+
+p ManifestRun.ctor(const String& text, bool sweep = true) {
+    this.sourceManager.setRootSourceFilePath(String("./source.spice"));
+    this.file = this.sourceManager.addString(String("./source.spice"), text);
+    this.stream = lex(this.sourceManager, this.file, this.engine);
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.engine, true);
+    assert isNodeId(this.root);
+    this.module = makeModuleId(0u);
+    CollectInput input;
+    input.module = this.module;
+    input.entry = this.root;
+    input.file = this.file;
+    input.sourceManager = &this.sourceManager;
+    IFileSystem* fileSystem = &this.fs;
+    input.fs = fileSystem;
+    input.filePath = String("/proj/source.spice");
+    input.isLinux = true;
+    DeclCollector collector = DeclCollector(&this.store, &this.sema, &this.interner, &this.engine, input);
+    assert collector.collect();
+    DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(&this.sema, &this.interner, &this.engine, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    preparer.setInstantiator(instantiatorPtr);
+    this.ok = preparer.prepare(this.root);
+    this.members.init(&this.sema, &this.interner);
+    IManifestationHooks* hooks = &this.members;
+    this.sema.manifestations = hooks;
+    if sweep {
+        this.members.sweepModule(this.module);
+    }
+    this.engine.flushSoftErrors(this.sourceManager);
+}
+
+f<Symbol> ManifestRun.sym(const string name) {
+    return this.interner.intern(name);
+}
+
+f<DeclId> ManifestRun.declOf(const string name) {
+    ScopeEntry entry;
+    const bool found = this.sema.names.get(this.module).scope.lookupStrict(this.sym(name), entry);
+    assert found;
+    return entry.decl;
+}
+
+// The number of instances of the struct: the preset and the manifestations
+f<unsigned long> ManifestRun.count(const string name) {
+    return this.sema.instances.getInstanceCount(this.declOf(name));
+}
+
+f<StructInstanceId> ManifestRun.idAt(const string name, unsigned long position) {
+    return Id<StructInstance>(this.sema.instances.getInstanceIndex(this.declOf(name), position));
+}
+
+f<StructInstance&> ManifestRun.at(const string name, unsigned long position) {
+    return this.sema.instances.structs.get(this.idAt(name, position));
+}
+
+// Make the manifestation of a struct with a simple template type, as a request from a body does
+f<StructInstanceId> ManifestRun.manifest(const string name, TypeKind templateKind) {
+    AggregateInstantiator instantiator = AggregateInstantiator(&this.sema, &this.interner, &this.engine, this.file);
+    Vector<QualType> requested;
+    requested.pushBack(QualType(this.sema.types.getSimple(templateKind), getDefaultQualifiers(templateKind)));
+    StructInstanceId id;
+    const bool found = instantiator.matchStruct(this.declOf(name), requested, Span(), id);
+    assert found;
+    return id;
+}
+
+// The implicit members of a struct with the name
+f<unsigned long> ManifestRun.countImplicit(const StructInstance& instance, const string method) {
+    const Symbol name = this.sym(method);
+    unsigned long count = 0ul;
+    for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
+        const FunctionInstance& function = this.sema.instances.functions.get(instance.methods.get(i));
+        if this.sema.decls.get(function.decl).name == name && function.implicitDefault {
+            count++;
+        }
+    }
+    return count;
+}
+
+f<bool> ManifestRun.hasImplicit(const StructInstance& instance, CtorQuery query) {
+    const FunctionInstanceId id = this.members.getQueries().findCtor(instance, query);
+    return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
+}
+
+f<bool> ManifestRun.hasImplicitDtor(const StructInstance& instance) {
+    const FunctionInstanceId id = this.members.getQueries().findDtor(instance);
+    return isFunctionInstanceId(id) && this.sema.instances.functions.get(id).implicitDefault;
+}
+
+// A struct with a destructor, and the generic parameter that the structs of the tests use
+const string TRACKER_SOURCE = "type T dyn;\ntype Tracker struct {\n    int id\n}\np Tracker.dtor() {}\n";
+
+// ─── the decisions on the concrete fields ─────────────────────────────────────
+
+#[test]
+f<bool> testManifestationDecidesOnItsConcreteFields() {
+    // The preset holds a value of the generic type, which counts as trivial. Box<Tracker> holds a struct with a destructor, Box<int> does not
+    ManifestRun run = ManifestRun(String(TRACKER_SOURCE) + "type Box<T> struct {\n    T value\n}\ntype Holder struct {\n    Box<int> plain\n    Box<Tracker> tracked\n}\n");
+    assert run.ok && run.count("Box") == 3ul;
+    assert run.at("Box", 0ul).methods.isEmpty() && run.at("Box", 1ul).methods.isEmpty();
+    const StructInstance& tracked = run.at("Box", 2ul);
+    assert run.hasImplicitDtor(tracked) && run.countImplicit(tracked, "dtor") == 1ul;
+    // The member is a procedure of the struct with the template types of the manifestation, and its `this` is the manifestation
+    const FunctionInstance& dtor = run.sema.instances.functions.get(tracked.methods.get(0ul));
+    assert dtor.implicitDefault && dtor.thisType.id == tracked.typeId && dtor.templateTypes.getSize() == 1ul && dtor.paramTypes.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testManifestationSeesTheMethodsOfThePreset() {
+    // The user constructor belongs to the preset. The manifestation does not get an implicit one next to it, and the scans find it
+    ManifestRun run = ManifestRun("type T dyn;\ntype Box<T> struct {\n    T value\n    int count = 3\n}\np Box.ctor() {}\ntype Holder struct {\n    Box<int> box\n}\n");
+    assert run.ok && run.count("Box") == 2ul;
+    const StructInstance& manifestation = run.at("Box", 1ul);
+    assert !manifestation.isPreset && run.countImplicit(manifestation, "ctor") == 0ul;
+    const MemberQueries& queries = run.members.getQueries();
+    assert queries.hasCtor(manifestation, CtorQuery::ANY) && isFunctionInstanceId(queries.findDefaultCtor(manifestation));
+    // The struct that holds it gets the default constructor, because the field can be constructed without arguments
+    assert run.countImplicit(run.sema.instances.structs.get(run.idAt("Holder", 0ul)), "ctor") == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testManifestationGetsDefaultCtorFromAFieldDefaultValue() {
+    ManifestRun run = ManifestRun("type T dyn;\ntype Box<T> struct {\n    T value\n    int count = 3\n}\ntype Holder struct {\n    Box<int> box\n}\n");
+    assert run.ok;
+    assert run.hasImplicit(run.at("Box", 0ul), CtorQuery::ANY_NON_COPY_NON_MOVE) && run.hasImplicit(run.at("Box", 1ul), CtorQuery::ANY_NON_COPY_NON_MOVE);
+    // Holder constructs its field with the constructor of the manifestation
+    assert run.hasImplicit(run.at("Holder", 0ul), CtorQuery::ANY_NON_COPY_NON_MOVE);
+    return true;
+}
+
+#[test]
+f<bool> testStructOfAFieldDecidesBeforeTheStructThatHoldsIt() {
+    // Box<Tracker> is made by the field of Holder and decided with the sweep, in the order of the manifestations: Holder waits for it, so it ends up with a destructor
+    ManifestRun run = ManifestRun(String(TRACKER_SOURCE) + "type Box<T> struct {\n    T value\n}\ntype Holder struct {\n    Box<Tracker> tracked\n}\n");
+    assert run.ok;
+    assert run.hasImplicitDtor(run.at("Box", 1ul)) && run.hasImplicitDtor(run.at("Holder", 0ul));
+    return true;
+}
+
+// ─── the timing ───────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testManifestationWaitsForTheSweepOfItsModule() {
+    // The module is not swept yet: the hook leaves the decision to the sweep, which does not need the hook either
+    ManifestRun run = ManifestRun(String(TRACKER_SOURCE) + "type Box<T> struct {\n    T value\n}\ntype Holder struct {\n    Box<Tracker> tracked\n}\n", false);
+    assert run.ok && run.count("Box") == 2ul;
+    assert run.at("Box", 1ul).methods.isEmpty() && run.at("Holder", 0ul).methods.isEmpty();
+    run.members.sweepModule(run.module);
+    assert run.hasImplicitDtor(run.at("Box", 1ul)) && run.hasImplicitDtor(run.at("Holder", 0ul));
+    return true;
+}
+
+#[test]
+f<bool> testManifestationAfterTheSweepIsDecidedWhenItIsMade() {
+    ManifestRun run = ManifestRun(String(TRACKER_SOURCE) + "type Box<T> struct {\n    T value\n}\ntype Holder struct {\n    Box<Tracker> tracked\n}\n");
+    assert run.ok && run.count("Box") == 2ul;
+    // A struct of the same declaration made later has its members at once
+    const StructInstanceId later = run.manifest("Box", TypeKind::INT);
+    assert run.count("Box") == 3ul && run.sema.analysis.getStructState(later).implicitDefaultMembersDecided;
+    assert run.at("Box", 2ul).methods.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testMoveConstructorOnlyForTheManifestationsOfTheSweep() {
+    // A heap pointer needs a move constructor. The manifestation that exists at the sweep gets one, a later one is decided without it, like legacy: the move falls
+    // back to the copy there
+    ManifestRun run = ManifestRun("type T dyn;\ntype Box<T> struct {\n    heap byte* data\n    T value\n}\ntype Holder struct {\n    Box<int> box\n}\n");
+    assert run.ok && run.count("Box") == 2ul;
+    assert run.hasImplicit(run.at("Box", 1ul), CtorQuery::MOVE) && run.hasImplicit(run.at("Box", 1ul), CtorQuery::COPY) && run.hasImplicitDtor(run.at("Box", 1ul));
+    // The preset is no complete type and gets none
+    assert !run.hasImplicit(run.at("Box", 0ul), CtorQuery::MOVE);
+    const StructInstanceId later = run.manifest("Box", TypeKind::DOUBLE);
+    const StructInstance& laterInstance = run.sema.instances.structs.get(later);
+    assert !run.hasImplicit(laterInstance, CtorQuery::MOVE) && run.hasImplicit(laterInstance, CtorQuery::COPY) && run.hasImplicitDtor(laterInstance);
+    return true;
+}
+
+// ─── the queries over a manifestation ─────────────────────────────────────────
+
+#[test]
+f<bool> testQueriesAnswerForTheManifestationItself() {
+    ManifestRun run = ManifestRun(String(TRACKER_SOURCE) + "type Box<T> struct {\n    T value\n}\ntype Holder struct {\n    Box<int> plain\n    Box<Tracker> tracked\n}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    const QualType plain = QualType(run.at("Box", 1ul).typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    const QualType tracked = QualType(run.at("Box", 2ul).typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    StructInstanceId found;
+    assert queries.findStructOfType(tracked, found) && found == run.idAt("Box", 2ul);
+    assert isTriviallyDestructible(queries, plain) && !isTriviallyDestructible(queries, tracked);
+    assert isTriviallyConstructible(queries, tracked) && isTriviallyCopyable(queries, tracked);
+    return true;
+}

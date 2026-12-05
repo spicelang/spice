@@ -1,0 +1,21 @@
+type T dyn;
+
+type Locked struct {
+    int id
+}
+
+p Locked.ctor(int id) {
+    this.id = id;
+}
+
+// The preset of Holder has a generic field, so it counts as trivially constructible. The manifestation with Locked does not: Locked has no constructor without
+// arguments, and so the manifestation gets no implicit one
+type Holder<T> struct {
+    T value
+}
+
+f<int> main() {
+    Holder<int> fine;
+    Holder<Locked> holder;
+    return 0;
+}
