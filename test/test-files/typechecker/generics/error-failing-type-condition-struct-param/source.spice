@@ -1,0 +1,11 @@
+type T int|double;
+
+type Box<T> struct {
+    T value
+}
+
+p take(Box<string> box) {}
+
+f<int> main() {
+    return 0;
+}

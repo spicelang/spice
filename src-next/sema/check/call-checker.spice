@@ -428,7 +428,9 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
         }
         const FieldLookupResult found = this.fields.lookupStructField(currentBase, identifier, field);
         if found == FieldLookupResult::NO_INSTANCE {
-            this.ctx.markUnsupported();
+            if !reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, call, currentBase) {
+                this.ctx.markUnsupported();
+            }
             return false;
         }
         if found == FieldLookupResult::MISSING {
@@ -478,7 +480,14 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
     // 5e: a virtual call through an interface. A struct without an instance is one of a module that is not prepared yet. A constructor is called like any method
     StructInstanceId structId;
-    if is(store, getBase(store, thisType), TypeKind::INTERFACE) || !this.sema.instances.findStruct(getBase(store, thisType).id, structId) {
+    if is(store, getBase(store, thisType), TypeKind::INTERFACE) {
+        return this.unsupported();
+    }
+    if !this.sema.instances.findStruct(getBase(store, thisType).id, structId) {
+        // A manifestation that fails its conditions: legacy asserts on the method call, the error is a recorded deviation (5d.4)
+        if reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, call, getBase(store, thisType)) {
+            return this.unresolved();
+        }
         return this.unsupported();
     }
     OverloadRequest request = this.makeRequest(call, name, args, templateTypes);
@@ -767,9 +776,11 @@ f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
 f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& structType, unsigned long first, FunctionInstanceId& ctor, Vector<SirId>& argIds) {
     BuiltinEnv& env = this.builtinChecker.env;
     StructInstanceId instanceId;
-    // A struct of a module that is not prepared yet has no instance
+    // A struct of a module that is not prepared yet has no instance. A manifestation that fails its conditions is reported (5d.4)
     if !this.sema.instances.findStruct(structType.id, instanceId) {
-        this.ctx.markUnsupported();
+        if !reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, call.node, structType) {
+            this.ctx.markUnsupported();
+        }
         return false;
     }
     OverloadRequest request;
@@ -901,6 +912,10 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     ctor = noFunctionInstanceId();
     StructInstanceId instanceId;
     if !this.sema.instances.findStruct(structType.id, instanceId) {
+        // A manifestation that fails its conditions has no instance: legacy asserts on it here, the error is a recorded deviation (5d.4)
+        if reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, node, structType) {
+            return false;
+        }
         this.ctx.markUnsupported();
         return true;
     }

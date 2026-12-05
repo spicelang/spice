@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:8:5:
+Unknown datatype: Could not find struct candidate for struct 'Box<string>'. Do the template types match?
+
+8  box.value = 1;
+   ^^^^^^^^^

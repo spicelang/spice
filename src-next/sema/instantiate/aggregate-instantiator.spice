@@ -37,7 +37,8 @@ const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifest
 // - There is no copy of the scope, so the fields of a manifestation are its `fieldTypes`. The body scope of a type is the instance.
 // - A manifestation that is created right now is no candidate for the types in its own fields (`inProgress`). Legacy skips the self-referencing structs.
 // - The default members and the vtable are left to 5d.6, the methods of a manifestation are made on demand by `FunctionInstantiator` (5d.3b), the constraints
-//   that legacy checks while it matches are the conditions of the parameters only (5d.4).
+//   that legacy checks while it matches are the conditions of the parameters only. A request that fails them makes no instance, and the checks report it
+//   where the instance is needed (`reportUnmadeManifestation`, 5d.4).
 
 public type AggregateInstantiator struct : IAggregateInstantiator {
     SemaContext* sema
@@ -49,6 +50,7 @@ public type AggregateInstantiator struct : IAggregateInstantiator {
     Vector<TypeId> inProgress // The manifestations that are made right now, outermost first
     unsigned int fieldDepth // The nesting of the manifestations that the structs of fields make
     public bool hardErrorReported
+    public bool silent // The nested manifestations that cannot be made stay as they are without the hard error (the substitution of an omitted optional parameter, 5d.4)
 }
 
 /**
@@ -66,6 +68,7 @@ public p AggregateInstantiator.ctor(SemaContext* sema, Interner* interner, IDiag
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
     this.fieldDepth = 0u;
     this.hardErrorReported = false;
+    this.silent = false;
 }
 
 /**
@@ -212,9 +215,12 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
     if !isDeclId(decl) {
         return;
     }
+    // The silent mode is for the type itself: the fields and the signatures that its manifestation makes report their own failures
+    const bool quiet = this.silent;
+    this.silent = false;
     if node.kind == TypeKind::STRUCT {
         StructInstanceId out;
-        if !this.matchStruct(decl, node.templateTypes, span, out) {
+        if !this.matchStruct(decl, node.templateTypes, span, out) && !quiet {
             this.reportNotFound(String("struct"), node.name, node.templateTypes, span);
         }
     } else if node.kind == TypeKind::UNION {
@@ -222,10 +228,11 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
         const bool found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
     } else {
         InterfaceInstanceId out;
-        if !this.matchInterface(decl, node.templateTypes, span, out) {
+        if !this.matchInterface(decl, node.templateTypes, span, out) && !quiet {
             this.reportNotFound(String("interface"), node.name, node.templateTypes, span);
         }
     }
+    this.silent = quiet;
 }
 
 /**
@@ -538,7 +545,7 @@ public f<bool> AggregateInstantiator.matchInterface(DeclId decl, const Vector<Qu
 
 /**
  * The signatures of an interface manifestation: the instances of the signatures of the preset with the substituted types. A manifestation has instances of its
- * own, where legacy changes the ones of the preset in place and so serves only the first manifestation (a bug that 5d.4 records)
+ * own, where legacy changes the ones of the preset in place and so serves only the first manifestation (a legacy bug, see the deviations log)
  */
 // legacy: typechecker/interface-manager.spice:145, 173-200, 267-287 (substantiateSignatures)
 f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId decl, const InterfaceInstance& preset, TypeId manifestationType,

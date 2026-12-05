@@ -1,14 +1,22 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/signatures";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
 
 // What the checks know about the manifestations of generic structs, until 5d.6 gives them their implicit members. Legacy gives a manifestation the default
 // constructor, the copy constructor and the destructor as it makes it (`matchStruct`), where the queries of `sema/members` and `sema/model` answer for the preset
@@ -55,5 +63,63 @@ public f<bool> isDecided(const SemaContext& sema, TypeStore& store, const QualTy
             return false;
         }
     }
+    return true;
+}
+
+/**
+ * Whether a struct type is a request for a manifestation that was not made: it has concrete template types, but no instance, because the template types fail
+ * the conditions of the parameters (`type T int|double;` and `Box<string>`). Legacy keeps the type and accepts it silently. A struct that is no generic one has
+ * no template types, and the structs of the modules of a program are prepared before the modules that use them. No legacy counterpart: legacy has no such state
+ */
+// legacy: typechecker/struct-manager.spice:270-272 (matchStruct finds no manifestation and returns nil)
+public f<bool> isUnmadeManifestation(const SemaContext& sema, TypeStore& store, const QualType& structType) {
+    if !is(store, structType, TypeKind::STRUCT) {
+        return false;
+    }
+    const TypeNode& node = store.get(structType.id);
+    return !node.templateTypes.isEmpty() && !node.hasGenericParts && !hasStructInstance(sema, structType);
+}
+
+// The declaration of the generic struct that a type is a request for: the one with the custom type id of the type, which all manifestations share. A struct
+// without a preset instance (its module is not prepared yet) is none, so a type of such a struct is never reported
+f<bool> findGenericStruct(const SemaContext& sema, const TypeNode& node, DeclId& out) {
+    out = sema.decls.findByCustomTypeId(node.typeId);
+    return isDeclId(out) && sema.instances.getInstanceCount(out) > 0ul && !sema.decls.getStruct(out).templateParams.isEmpty();
+}
+
+/**
+ * Report the use of an unmade manifestation, where the instance is needed: the declaration of a variable without a value, a parameter by value, the access
+ * to a field, a method call and `__new`. Legacy asserts there (the struct of the type is not found), which is a recorded deviation. The text is the one that legacy gives for the
+ * constructor call of the same type. The instantiation is asked first: a manifestation that fits its conditions but was not made yet (its preparation did not
+ * run with an instantiator) is made now, and nothing is reported
+ *
+ * @param node The node of the use, the node of the error
+ * @param structType The struct type of the use
+ * @return Whether the type was an unmade manifestation, and the error was reported
+ */
+// legacy: typechecker/type-checker.spice:5430-5434 (the text of the constructor call), 2949 (isTriviallyConstructible asserts on the missing struct)
+public f<bool> reportUnmadeManifestation(SemaContext& sema, TypePrinter& printer, Interner& interner, FnCheckContext& ctx, NodeId node, const QualType& structType) {
+    if !isUnmadeManifestation(sema, *ctx.types, structType) {
+        return false;
+    }
+    // A copy: the instantiation interns types, which can move the nodes of the store
+    const TypeNode typeNode = ctx.types.get(structType.id);
+    DeclId decl;
+    if !findGenericStruct(sema, typeNode, decl) {
+        return false;
+    }
+    AggregateInstantiator instantiator = AggregateInstantiator(&sema, &interner, ctx.sink, ctx.file);
+    StructInstanceId made;
+    const bool found = instantiator.matchStruct(decl, typeNode.templateTypes, ctx.getSpan(node), made);
+    // A hard error of the fields of the manifestation ends the compilation, whether or not the manifestation was made
+    if instantiator.hardErrorReported {
+        ctx.hardErrored = true;
+        return true;
+    }
+    if found {
+        return false;
+    }
+    ctx.softError(SemanticErrorType::UNKNOWN_DATATYPE, node, String("Could not find struct candidate for struct '") +
+        getStructSignature(printer, interner, typeNode.name, typeNode.templateTypes) + "'. Do the template types match?");
     return true;
 }
