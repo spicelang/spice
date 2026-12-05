@@ -93,7 +93,8 @@ f<bool> testCtorCallWithTemplateTypes() {
     BuiltinRun run = BuiltinRun((String(CTORS) + "p test() {\n    dyn s = S<int>();\n}\n").getRaw(), options);
     assert run.reported("Could not find struct candidate for struct 'S<int>'. Do the template types match?");
     BuiltinRun generic = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np G.ctor() {}\n\np test() {\n    dyn g = G<int>();\n}\n", options);
-    assert generic.isClean() && generic.isComplete(generic.getLastBody()) && countCtorCalls(generic, generic.getLastBody(), false) == 1ul;
+    // The body of the constructor of `G<int>` is checked behind the one of `test`, which creates its instance
+    assert generic.isClean() && generic.bodies.getCount() == 2ul && generic.isComplete(0u) && countCtorCalls(generic, 0u, false) == 1ul;
     BuiltinRun wrongCount = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>(1, 2);\n}\n", options);
     assert wrongCount.reported("Function/procedure 'G<int>.ctor(int,int)' could not be found");
     BuiltinRun implicit = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>();\n}\n", options);

@@ -114,14 +114,15 @@ public p StructChecker.checkStructDef(NodeId def) {
  * references, and the structs that cannot be constructed without arguments (their first assignment constructs them). The state stays behind the body, so the next
  * body of the struct starts with it
  *
- * @param structDecl The struct that declares the constructor. It is not generic
+ * @param structDecl The struct that declares the constructor
+ * @param structType The struct of the instance of the constructor: the manifestation for a constructor of a generic struct
  */
 // legacy: typechecker/type-checker.spice:869-872 (checkFctOrProcDef), 7731-7778 (createCtorBodyPreamble)
-public p StructChecker.checkCtorPreamble(DeclId structDecl) {
-    if this.sema.instances.getInstanceCount(structDecl) == 0ul {
+public p StructChecker.checkCtorPreamble(DeclId structDecl, const QualType& structType) {
+    StructInstanceId id;
+    if !this.sema.instances.findStruct(structType.id, id) {
         return;
     }
-    const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, 0ul));
     const StructDefNode& node = this.ast.getStructDef(this.sema.decls.get(structDecl).node);
     this.checkFieldCalls(this.sema.instances.structs.get(id), node, this.queries.ctorName, false, false, true);
 }

@@ -1,0 +1,48 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-store";
+
+/**
+ * The concrete types of the generic type names while the body of an instance is checked (plan section 5.10, WP 5d.3e): `T` of `f<T>` or of the owner of a method
+ * stands for the template type of the instance. Legacy mounts the `typeMapping` of the manifestation in the type checker for the same purpose, and the
+ * `visitCustomDataType` of the body takes the mapped type for the name. There is no scope copy of the manifestation here, so the binding is all the body sees
+ */
+// legacy: typechecker/type-checker.spice:850-851 (checkFctOrProcDef: the mounted typeMapping), 2655-2678 (visitCustomDataType)
+public type TemplateBinding struct {
+    Vector<Symbol> names
+    Vector<QualType> types
+    public bool incomplete // The names could not be found for the instance: its body must not be checked as if all generic types were bound
+}
+
+public p TemplateBinding.ctor() {
+    this.incomplete = false;
+}
+
+/**
+ * @param name The name of a generic type
+ * @param concrete The concrete type that the name stands for
+ */
+public p TemplateBinding.bind(Symbol name, const QualType& concrete) {
+    this.names.pushBack(name);
+    this.types.pushBack(concrete);
+}
+
+/**
+ * @param out Receives the type of the name
+ * @return Whether the name is bound
+ */
+public const f<bool> TemplateBinding.find(Symbol name, QualType& out) {
+    for unsigned long i = 0ul; i < this.names.getSize(); i++ {
+        if this.names.get(i) == name {
+            out = this.types.get(i);
+            return true;
+        }
+    }
+    return false;
+}

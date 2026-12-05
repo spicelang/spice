@@ -755,3 +755,94 @@ f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     assert throughInterface.isClean() && !throughInterface.isComplete(0u);
     return true;
 }
+
+// ─── the bodies of the instances ──────────────────────────────────────────────
+
+// The body of an instance of a generic function is checked with the generic type bound to its template type, behind the bodies of the module (the instance is
+// there after the call). An error in the body is the error of that instance. The preset is no instance to check, so a generic function that nothing calls has none
+#[test]
+f<bool> testBodyOfAGenericInstanceIsCheckedWithItsTemplateTypes() {
+    const string source = "type T dyn;\n\nf<T> twice<T>(T value) {\n    return value;\n}\n\nf<int> narrow<T>(T value) {\n    return value;\n}\n\n";
+    CallRun run = CallRun(String(source) + "p test() {\n    int a = twice(5);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    CallRun both = CallRun(String(source) + "p test() {\n    int a = twice(5);\n    int b = twice(6);\n    long c = twice(7l);\n}\n");
+    assert both.isClean() && both.bodies.getCount() == 3ul; // The instances for int and long
+    CallRun wrong = CallRun(String(source) + "p test() {\n    int a = narrow(\"x\");\n}\n");
+    assert wrong.reported("Passed wrong data type to return statement. Expected int but got string");
+    CallRun unused = CallRun(String("type T dyn;\n\nf<int> bad<T>(T value) {\n    return \"x\";\n}\n"));
+    assert unused.isClean() && unused.bodies.getCount() == 0ul;
+    return true;
+}
+
+// The instances that the body of an instance creates are checked in the next pass, and the ones of a declaration that comes later in the same pass
+#[test]
+f<bool> testInstancesThatBodiesCreateAreCheckedInLaterPasses() {
+    CallRun nested = CallRun("type T dyn;\n\nf<T> inner<T>(T value) {\n    return value;\n}\n\nf<T> outer<T>(T value) {\n    return inner(value);\n}\n\np test() {\n    int a = outer(5);\n}\n");
+    assert nested.isClean() && nested.bodies.getCount() == 3ul;
+    assert nested.instanceCount("inner") == 2ul && nested.instanceCount("outer") == 2ul;
+    CallRun recursive = CallRun("type T dyn;\n\np count<T>(T value) {\n    count(value);\n}\n\np test() {\n    count(5);\n}\n");
+    assert recursive.isClean() && recursive.bodies.getCount() == 2ul;
+    return true;
+}
+
+// The methods of a generic struct are checked for the manifestation, with `T` for its template type: the field has the concrete type
+#[test]
+f<bool> testBodyOfAMethodOfAGenericStructIsCheckedForTheManifestation() {
+    const string source = "type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\nf<T> Box.get() {\n    return this.value;\n}\n\n";
+    CallRun run = CallRun(String(source) + "f<int> test() {\n    Box<int> box;\n    return box.get();\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    CallRun wrong = CallRun(String(source) + "f<string> test() {\n    Box<int> box;\n    return box.get();\n}\n");
+    assert wrong.reported("Passed wrong data type to return statement. Expected string but got int");
+    return true;
+}
+
+// A generic type name that the instance binds to a struct is a constructor call of that struct. One that is bound to another type stays a name that is not found
+#[test]
+f<bool> testGenericTypeNameAsConstructorCall() {
+    const string source = "type T dyn;\n\ntype Plain struct {\n    int x\n}\n\np Plain.ctor() {}\n\np make<T>() {\n    T value = T();\n}\n\n";
+    CallRun run = CallRun(String(source) + "p test() {\n    make<Plain>();\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(1u);
+    CallRun primitive = CallRun(String(source) + "p test() {\n    make<int>();\n}\n");
+    assert primitive.reported("Function/procedure/struct 'T' could not be found");
+    return true;
+}
+
+// The template types of a method are its own and then the ones of its owner: both are bound, to different types
+#[test]
+f<bool> testMethodWithOwnAndOwnerTemplateTypesBindsBoth() {
+    CallRun run = CallRun("type T dyn;\n\ntype U dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\nf<U> Box.map<U>(U other) {\n    T mine = this.value;\n    U theirs = other;\n    return theirs;\n}\n\np test() {\n    Box<int> box;\n    double d = box.map(1.5);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    return true;
+}
+
+// The optional parameters make instances per arity, and each one has its preset
+#[test]
+f<bool> testGenericFunctionWithOptionalParameterIsCheckedPerArity() {
+    CallRun run = CallRun("type T dyn;\n\np opt<T>(T a, int b = 1) {\n    T c = a;\n}\n\np test() {\n    opt(5);\n    opt(5, 2);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul;
+    return true;
+}
+
+// The preamble of a constructor of a manifestation with a struct field is not decided yet (5d.6): the body is incomplete and nothing is reported
+#[test]
+f<bool> testConstructorOfAManifestationWithAStructFieldIsIncomplete() {
+    CallRun run = CallRun("type T dyn;\n\ntype Inner struct {\n    int x\n}\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\np test() {\n    Box<Inner> box;\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(1u);
+    return true;
+}
+
+// The main function is checked in the first pass, behind a generic function that it calls: the instance is checked in the next pass
+#[test]
+f<bool> testInstanceThatMainCreatesIsChecked() {
+    CallRun run = CallRun("type T dyn;\n\nf<int> narrow<T>(T value) {\n    return value;\n}\n\nf<int> main() {\n    return narrow(\"x\");\n}\n");
+    assert run.reported("Passed wrong data type to return statement. Expected int but got string");
+    return true;
+}
+
+// An optional parameter that the instance omits has the declared type, with the generic type of the declaration replaced by the template type
+#[test]
+f<bool> testOmittedOptionalParameterHasTheBoundType() {
+    CallRun run = CallRun("type T dyn;\n\nf<T> choose<T>(T first, T second = first) {\n    return second;\n}\n\np test() {\n    int a = choose(1);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul;
+    return true;
+}
