@@ -136,11 +136,16 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& insta
         match.decl = method.decl;
         match.instance = id;
         match.forceSubstantiation = outcome.forceSubstantiation;
+        const bool wasUsed = analysis.functionState(id).used;
         if markUsed {
             analysis.functionState(id).used = true;
         }
         if hooks != nil<IGenericHooks*> {
             hooks.materialize(match, span);
+        }
+        // A lookup that does not count as a use leaves the mark of the candidate as it was, whatever the instantiation of the match does
+        if !markUsed {
+            analysis.functionState(id).used = wasUsed;
         }
         matches.pushBack(match);
     }

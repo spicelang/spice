@@ -121,9 +121,13 @@ public f<bool> StructChecker.checkManifestations(NodeId def, DeclId decl) {
         if instance.isPreset || this.sema.analysis.structState(id).alreadyTypeChecked || !this.isFullySubstantiated(instance) {
             continue;
         }
-        this.sema.analysis.structState(id).alreadyTypeChecked = true;
         this.checkInstance(id, this.ast.getStructDef(def));
-        checked = true;
+        // A manifestation whose decision still waits for the structs of its fields stays eligible: the decision comes later and its preambles are checked then. It
+        // is no progress as long as it waits, so the passes end
+        if this.sema.analysis.getStructState(id).implicitDefaultMembersDecided {
+            this.sema.analysis.structState(id).alreadyTypeChecked = true;
+            checked = true;
+        }
     }
     return checked;
 }

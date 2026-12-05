@@ -530,4 +530,7 @@ p DefaultMembers.addImplicitMember(StructInstanceId instance, Symbol name, const
     function.paramTypes = params;
     function.implicitDefault = true;
     this.sema.instances.structs.get(instance).methods.pushBack(id);
+    // The body of an implicit member is checked by the struct check. For a manifestation that is made after the module was checked, that run is over: ask for another
+    // one. Before the first run of the module, the request is no change
+    this.sema.analysis.requestRevisit(module.index);
 }

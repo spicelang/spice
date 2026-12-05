@@ -134,3 +134,15 @@ f<bool> testManifestationThatDecidesItsOwnCopyConstructorChecksIt() {
     assert checkManifestations(run, "Box");
     return true;
 }
+
+#[test]
+f<bool> testImplicitMemberOfALaterManifestationRequestsARevisit() {
+    // The struct check of the module is over when a body makes the manifestation: its implicit members need another run to get their preambles
+    ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE);
+    assert run.ok;
+    run.sema.analysis.takeRevisit(run.module.index);
+    assert !run.sema.analysis.isRevisitRequested(run.module.index);
+    run.manifest("Outer", TypeKind::INT);
+    assert run.sema.analysis.isRevisitRequested(run.module.index);
+    return true;
+}
