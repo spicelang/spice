@@ -830,3 +830,19 @@ f<bool> testConstructorOfAManifestationWithAStructFieldIsIncomplete() {
     assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(1u);
     return true;
 }
+
+// The main function is checked in the first pass, behind a generic function that it calls: the instance is checked in the next pass
+#[test]
+f<bool> testInstanceThatMainCreatesIsChecked() {
+    CallRun run = CallRun("type T dyn;\n\nf<int> narrow<T>(T value) {\n    return value;\n}\n\nf<int> main() {\n    return narrow(\"x\");\n}\n");
+    assert run.reported("Passed wrong data type to return statement. Expected int but got string");
+    return true;
+}
+
+// An optional parameter that the instance omits has the declared type, with the generic type of the declaration replaced by the template type
+#[test]
+f<bool> testOmittedOptionalParameterHasTheBoundType() {
+    CallRun run = CallRun("type T dyn;\n\nf<T> choose<T>(T first, T second = first) {\n    return second;\n}\n\np test() {\n    int a = choose(1);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul;
+    return true;
+}
