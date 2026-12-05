@@ -199,3 +199,14 @@ f<bool> testNewOfAGenericStruct() {
     assert implicit.isClean() && !implicit.isComplete(implicit.getLastBody());
     return true;
 }
+
+// A parameter of the constructor that owns a manifestation takes a copy of it, which the copy constructor of its concrete fields decides (5d.6): the body is incomplete
+// whether or not the preset of the manifestation looks trivially copyable
+#[test]
+f<bool> testNewWithAManifestationAsOwnedParameter() {
+    BuiltinRunOptions options;
+    const string generic = "type T dyn;\n\ntype Foo struct {\n    int x\n}\n\np Foo.ctor(const Foo& other) {}\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor() {}\n\n";
+    BuiltinRun run = BuiltinRun((String(generic) + "type H struct {\n    int x\n}\n\np H.ctor(Box<Foo> b) {}\n\np test() {\n    Box<Foo> box;\n    heap H* h = __new<H>(box);\n}\n").getRaw(), options);
+    assert run.isClean() && !run.isComplete(run.getLastBody());
+    return true;
+}

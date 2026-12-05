@@ -859,11 +859,11 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
     Vector<FunctionInstanceId> copyCtors;
     for unsigned long i = 0ul; i < params.getSize(); i++ {
         FunctionInstanceId copyCtor = noFunctionInstanceId();
+        if is(store, params.get(i), TypeKind::STRUCT) && !this.isDecided(params.get(i)) {
+            this.ctx.markUnsupported();
+            return false;
+        }
         if isOwnedByValueParam(this.structs.queries, params.get(i)) {
-            if !this.isDecided(params.get(i)) {
-                this.ctx.markUnsupported();
-                return false;
-            }
             copyCtor = this.structs.implicitCopyCtor(toNonConst(params.get(i)), call.node);
         }
         copyCtors.pushBack(copyCtor);
