@@ -326,7 +326,8 @@ p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, T
 }
 
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
-    const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
+    // A copy: a type of the body can make a manifestation, whose implicit members add function instances and grow the table
+    const FunctionInstance instance = this.sema.instances.functions.get(instanceId);
     TemplateBinding binding;
     this.bindTemplateTypes(decl, instance, binding);
     const TemplateBinding* bindingPtr = &binding;
