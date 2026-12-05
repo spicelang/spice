@@ -173,9 +173,15 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
             const Vector<QualType> params = this.getParamTypes(answer.matches.get(i));
             scores.pushBack(scoreSpecificity(*this.store, params, request.args));
         }
-        breakOverloadTie(answer.matches, scores);
+        Vector<OverloadMatch> dropped;
+        breakOverloadTie(answer.matches, scores, dropped);
+        if this.hooks != nil<IGenericHooks*> {
+            for unsigned long i = 0ul; i < dropped.getSize(); i++ {
+                this.hooks.erase(dropped.get(i));
+            }
+        }
     }
-    // The winner is not newly inserted anymore. The ones that lose stay as they are until the end of the round
+    // The winner is not newly inserted anymore. The ones that lose keep the flag: legacy never resets it for them, so a loser stays flagged until a later request reuses it and wins
     if this.hooks != nil<IGenericHooks*> {
         this.hooks.release(answer.matches.get(0ul));
     }

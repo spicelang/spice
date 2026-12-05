@@ -41,4 +41,13 @@ public type IGenericHooks interface {
      * @param match The winning match, after `materialize`
      */
     public p release(const OverloadMatch& match);
+
+    /**
+     * A match that needs an instance of its own lost against an ordinary function (the secondary rule of the tie-break). If its instance is still flagged newly
+     * inserted (a winner is released, a loser is not), it is taken out of the list of the instances of its declaration again, so that nothing emits an instance
+     * that nobody checked
+     *
+     * @param match A match that the secondary rule of the tie-break removed
+     */
+    public p erase(const OverloadMatch& match);
 }

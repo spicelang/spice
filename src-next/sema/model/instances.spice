@@ -239,6 +239,29 @@ public f<FunctionInstanceId> InstanceTable.addFunction(DeclId decl, const Vector
 }
 
 /**
+ * Take an instance out of the list of its declaration. The instance stays in its table, so ids stay valid, but the declaration does not list it anymore: nothing
+ * emits it, and no call finds it by its signature. Legacy erases a generic instance that loses the tie-break and is still flagged newly inserted from the list of the declaration like this
+ *
+ * @param decl The declaration of the instance
+ * @param index Index of the instance in the table of its kind
+ */
+// legacy: typechecker/function-manager.spice:785-795 (eraseFunction)
+public p InstanceTable.removeFromList(DeclId decl, unsigned int index) {
+    if cast<unsigned long>(decl.index) >= this.byDecl.getSize() {
+        return;
+    }
+    Vector<unsigned int>& indices = this.byDecl[decl.index].indices;
+    unsigned long i = 0ul;
+    while i < indices.getSize() {
+        if indices.get(i) == index {
+            indices.removeAt(i);
+        } else {
+            i++;
+        }
+    }
+}
+
+/**
  * Add the instances of a function declaration, one per arity of its optional parameters, in the order of increasing arity
  *
  * @param decl The function declaration
