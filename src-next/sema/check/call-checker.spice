@@ -428,7 +428,9 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
         }
         const FieldLookupResult found = this.fields.lookupStructField(currentBase, identifier, field);
         if found == FieldLookupResult::NO_INSTANCE {
-            this.ctx.markUnsupported();
+            if !reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, call, currentBase) {
+                this.ctx.markUnsupported();
+            }
             return false;
         }
         if found == FieldLookupResult::MISSING {
@@ -901,6 +903,10 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     ctor = noFunctionInstanceId();
     StructInstanceId instanceId;
     if !this.sema.instances.findStruct(structType.id, instanceId) {
+        // A manifestation that fails its conditions has no instance: legacy asserts on it here, the error is a recorded deviation (5d.4)
+        if reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, node, structType) {
+            return false;
+        }
         this.ctx.markUnsupported();
         return true;
     }

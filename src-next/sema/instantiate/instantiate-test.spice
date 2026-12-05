@@ -228,7 +228,7 @@ f<bool> testInterfaceManifestationsHaveSignaturesOfTheirOwn() {
     assert run.isSimple(intGet.returnType, TypeKind::INT) && run.isSimple(intPut.paramTypes.get(0ul), TypeKind::INT);
     assert run.isSimple(doubleGet.returnType, TypeKind::DOUBLE);
     assert intGet.isVirtual && intGet.vtableIndex == 0ul && intPut.vtableIndex == 1ul && intGet.thisType.id == ints.typeId;
-    // The preset keeps its generic signatures: legacy changes them for the first manifestation (a bug, 5d.4)
+    // The preset keeps its generic signatures: legacy changes them for the first manifestation (a legacy bug, see the deviations log)
     const FunctionInstance& presetGet = run.sema.instances.functions.get(run.interfaceAt("IBox", 0ul).methods.get(0ul));
     assert run.isSimple(presetGet.returnType, TypeKind::GENERIC);
     return true;

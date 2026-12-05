@@ -1,0 +1,10 @@
+type T int|double;
+
+type Box<T> struct {
+    T value
+}
+
+f<int> main() {
+    Box<string> box;
+    return 0;
+}

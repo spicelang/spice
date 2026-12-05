@@ -211,7 +211,7 @@ f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
 // manifestation. The types of the first `arity` come from the instance, the others from the function type of the declaration. An rvalue reference is an lvalue
 // reference in the body
 p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, const Vector<QualType>& paramTypes, unsigned long arity,
-    const TemplateBinding* binding) {
+    const TemplateBinding* binding, AggregateInstantiator& instantiator) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     Vector<QualType> declared;
     if this.sema.resolved.hasDeclType(decl) {
@@ -226,28 +226,43 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
             break;
         }
         QualType paramType = i < arity ? paramTypes.get(i) : declared.get(i);
+        // The declaration of a parameter is its node in the parameter list: the scope end sorts the locals by it
+        const NodeId declNode = isNodeId(paramLst) ? this.ast.getChild(this.ast.getParamLst(paramLst).params, cast<unsigned int>(i)) : noNodeId();
         if i >= arity && binding != nil<TemplateBinding*> && hasAnyGenericParts(this.sema.types, paramType) {
-            paramType = this.bindOmittedParamType(ctx, paramType, binding);
+            paramType = this.bindOmittedParamType(ctx, paramType, binding, instantiator, declNode);
         }
         if !isUnresolvedType(this.sema.types, paramType) {
             paramType = toLValueRef(this.sema.types, paramType);
         }
-        // The declaration of a parameter is its node in the parameter list: the scope end sorts the locals by it
-        const NodeId declNode = isNodeId(paramLst) ? this.ast.getChild(this.ast.getParamLst(paramLst).params, cast<unsigned int>(i)) : noNodeId();
+        // A parameter by value of a manifestation that fails its conditions: legacy asserts on it in the visit of the parameter list (5d.4)
+        if isNodeId(declNode) && i < arity && isUnmadeManifestation(*this.sema, this.sema.types, paramType) {
+            TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+            const bool _ = reportUnmadeManifestation(*this.sema, printer, *this.interner, ctx, declNode, paramType);
+        }
         const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, true);
         ctx.lifetime.initialize(local);
     }
 }
 
-// An optional parameter that the instance omits has the declared type of the function type, which has the generic types of the declaration. A parameter whose
-// base is a generic type gets the bound type (`T`, `T*`, `const T&`). One with generic parts inside another type (`Box<T>`) needs the substitution of the
-// instantiation (5d.4): the body is incomplete and the parameter unresolved
+// An optional parameter that the instance omits has the declared type of the function type, which has the generic types of the declaration. They are replaced by
+// the bound types, also inside another type (`T*`, `const T&`, `Box<T>`: the substitution of the instantiation makes the manifestation of the last one). A type
+// that keeps a generic part (a name that is not bound) leaves the body incomplete and the parameter unresolved
 // No legacy counterpart: legacy visits the parameter list again with the type mapping mounted
-f<QualType> BodyChecker.bindOmittedParamType(FnCheckContext& ctx, const QualType& declaredType, const TemplateBinding* binding) {
-    const QualType base = getBase(this.sema.types, declaredType);
-    QualType bound;
-    if is(this.sema.types, base, TypeKind::GENERIC) && binding.find(this.sema.types.get(base.id).name, bound) {
-        return replaceBaseType(this.sema.types, declaredType, bound);
+f<QualType> BodyChecker.bindOmittedParamType(FnCheckContext& ctx, const QualType& declaredType, const TemplateBinding* binding,
+    AggregateInstantiator& instantiator, NodeId node) {
+    if isNodeId(node) {
+        TypeMapping mapping;
+        for unsigned long i = 0ul; i < binding.names.getSize(); i++ {
+            mapping.names.pushBack(binding.names.get(i));
+            mapping.types.pushBack(binding.types.get(i));
+        }
+        const QualType bound = instantiator.substituteNested(declaredType, mapping, ctx.getSpan(node));
+        if instantiator.hardErrorReported {
+            ctx.hardErrored = true;
+        }
+        if !hasAnyGenericParts(this.sema.types, bound) {
+            return bound;
+        }
     }
     ctx.markUnsupported();
     return QualType(this.sema.types.getSimple(TypeKind::UNRESOLVED), Qualifiers(0u));
@@ -370,7 +385,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if isFunction {
         const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
     }
-    this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding);
+    this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator);
     if ctx.isCtorBody {
         // The preamble looks up the constructors of the field structs of a manifestation, whose implicit members are 5d.6
         if isManifestation(*this.sema, thisType) && !isDecided(*this.sema, this.sema.types, thisType) {

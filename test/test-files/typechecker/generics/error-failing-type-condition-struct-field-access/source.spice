@@ -1,0 +1,13 @@
+type T int|double;
+
+type Box<T> struct {
+    T value
+}
+
+p set(Box<string>* box) {
+    box.value = 1;
+}
+
+f<int> main() {
+    return 0;
+}

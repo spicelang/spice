@@ -546,6 +546,48 @@ f<bool> testConstructorCallOfAGenericStruct() {
     return true;
 }
 
+// legacy bug (5d.4): a method that is declared after a manifestation was made, while the signature of `use` was prepared, is not found (`Function/procedure
+// 'Box<int>.set(int)' could not be found`), as the manifestation copies the scope of the preset at that time. The methods are looked up through the declaration here
+#[test]
+f<bool> testMethodThatIsDeclaredAfterTheManifestationIsFound() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np use(Box<int>* box) {\n    box.set(1);\n}\n\np Box.set(const T& v) {\n    this.value = v;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// A struct whose template types fail the conditions of its parameters has no instance. Legacy keeps the type and asserts where the instance is needed (a
+// variable without a value, a parameter by value, the access to a field), which is a recorded deviation (5d.4). Where the instance is not needed, the type is
+// accepted as in legacy
+const string CONDITION_STRUCT = "type T int|double;\n\ntype Box<T> struct {\n    T value\n}\n\n";
+const string UNMADE_MESSAGE = "Could not find struct candidate for struct 'Box<string>'. Do the template types match?";
+
+#[test]
+f<bool> testStructThatFailsItsConditionIsReportedWhereTheInstanceIsNeeded() {
+    CallRun variable = CallRun(String(CONDITION_STRUCT) + "p test() {\n    Box<string> box;\n}\n");
+    assert variable.reported(UNMADE_MESSAGE);
+    CallRun param = CallRun(String(CONDITION_STRUCT) + "p test(Box<string> box) {}\n");
+    assert param.reported(UNMADE_MESSAGE);
+    CallRun constParam = CallRun(String(CONDITION_STRUCT) + "p test(const Box<string> box) {}\n");
+    assert constParam.reported(UNMADE_MESSAGE);
+    CallRun field = CallRun(String(CONDITION_STRUCT) + "p test(Box<string>* box) {\n    box.value = 1;\n}\n");
+    assert field.reported(UNMADE_MESSAGE);
+    return true;
+}
+
+#[test]
+f<bool> testStructThatFailsItsConditionIsAcceptedWhereTheInstanceIsNotNeeded() {
+    CallRun pointer = CallRun(String(CONDITION_STRUCT) + "p test(Box<string>* box) {}\n");
+    assert pointer.isClean();
+    CallRun reference = CallRun(String(CONDITION_STRUCT) + "p test(const Box<string>& box) {}\n");
+    assert reference.isClean();
+    CallRun fieldOfAStruct = CallRun(String(CONDITION_STRUCT) + "type Holder struct {\n    Box<string> box\n}\n\np test() {}\n");
+    assert fieldOfAStruct.isClean();
+    // A manifestation that fulfills its conditions is made, so nothing is reported (its implicit members, and with them the complete body, are 5d.6)
+    CallRun made = CallRun(String(CONDITION_STRUCT) + "p test() {\n    Box<double> box;\n    box.value = 1.0;\n}\n");
+    assert made.isClean();
+    return true;
+}
+
 // legacy case generics/success-nested-generic-struct-mixed-ctor: the default constructor of the preset of a generic struct is no candidate of a manifestation. The
 // manifestation gets its own implicit members with 5d.6, so the call leaves the body incomplete until then
 #[test]
@@ -844,5 +886,15 @@ f<bool> testInstanceThatMainCreatesIsChecked() {
 f<bool> testOmittedOptionalParameterHasTheBoundType() {
     CallRun run = CallRun("type T dyn;\n\nf<T> choose<T>(T first, T second = first) {\n    return second;\n}\n\np test() {\n    int a = choose(1);\n}\n");
     assert run.isClean() && run.bodies.getCount() == 2ul;
+    return true;
+}
+
+// A generic type inside another type of an omitted optional parameter (`Box<T>*`) is replaced too, and the substitution makes the manifestation. The parameter is
+// used in the body, so the check shows that it has the type `Box<int>*`: the body reads the field of the manifestation through it, and is complete
+#[test]
+f<bool> testOmittedOptionalParameterOfAGenericStructIsSubstituted() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\nf<int> get<T>(T first, Box<T>* box = nil<Box<T>*>) {\n    return box.value;\n}\n\np test() {\n    int a = get(1);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul;
+    assert run.isComplete(1u); // The old bail left the body incomplete
     return true;
 }
