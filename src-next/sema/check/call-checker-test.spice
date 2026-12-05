@@ -434,13 +434,11 @@ f<bool> testUnusedReturnValueOfAnExternalFunction() {
 
 // ─── what is left to later work packages ──────────────────────────────────────
 
-// A builtin, a call with template types and a call through a variable of a struct or function type leave the body incomplete without a message
+// A builtin and a call through a variable of a struct or function type leave the body incomplete without a message
 #[test]
 f<bool> testCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     CallRun builtin = CallRun("f<int> test() {\n    __err_trace_buffer();\n}\n");
     assert builtin.isClean() && !builtin.isComplete(0u);
-    CallRun templateTypes = CallRun("type T dyn;\n\np generic<T>(T a) {}\n\np test() {\n    generic<int>(1);\n}\n");
-    assert templateTypes.isClean() && !templateTypes.isComplete(0u);
     CallRun pointer = CallRun("p target() {}\n\np test() {\n    p() fn = target;\n    fn();\n}\n");
     assert pointer.isClean() && !pointer.isComplete(1u);
     return true;
@@ -456,12 +454,116 @@ f<bool> testNameOfARuntimeModuleLeavesTheCallToLaterPackages() {
     return true;
 }
 
-// A generic function with the name may match as well, so the call is left to 5d even if a function that is no generic matches
+// The declaration of the function of a name at a position, in the order of the candidates
+f<DeclId> CallRun.functionOf(const string name, unsigned long position = 0ul) {
+    const CandidateList* list = this.services.index.findInModule(this.module, this.interner.intern(name));
+    assert list != nil<const CandidateList*>;
+    return list.decls.get(position);
+}
+
+// The number of instances that a function declaration has: its preset and the ones that calls made
+f<unsigned long> CallRun.instanceCount(const string name, unsigned long position = 0ul) {
+    return this.sema.instances.getInstanceCount(this.functionOf(name, position));
+}
+
+// ─── generic functions ────────────────────────────────────────────────────────
+
+// A function that is no generic wins against a generic one of the same score, and the instance that the generic candidate made for the match is taken back
 #[test]
-f<bool> testGenericCandidateLeavesTheCallToTheInstantiation() {
+f<bool> testFunctionThatIsNoGenericWinsAgainstTheGenericOne() {
     CallRun run = CallRun("type T dyn;\n\np both(int a) {}\n\np both<T>(T a) {}\n\np test() {\n    both(1);\n    missing();\n}\n");
     assert run.reported("Function/procedure/struct 'missing' could not be found");
-    assert !run.isComplete(1u);
+    assert run.instanceCount("both", 0ul) == 1ul && run.instanceCount("both", 1ul) == 1ul;
+    return true;
+}
+
+// A generic function is matched through the types of the arguments, and the call has an instance of its own. The calls with the same types share it
+#[test]
+f<bool> testGenericFunctionGetsOneInstanceForEachTypeOfTheCalls() {
+    CallRun run = CallRun("type T dyn;\n\np show<T>(T a) {}\n\np test() {\n    show(1);\n    show(2);\n    show(1.5);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    assert run.instanceCount("show") == 3ul; // The preset, one for int and one for double
+    return true;
+}
+
+// The result of the call has the return type of the instance
+#[test]
+f<bool> testResultOfAGenericFunctionHasTheSubstitutedReturnType() {
+    CallRun run = CallRun("type T dyn;\n\nf<T> identity<T>(T a) {\n    return a;\n}\n\nf<int> test() {\n    return identity(5);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    CallRun mismatch = CallRun("type T dyn;\n\nf<T> identity<T>(T a) {\n    return a;\n}\n\nf<string> test() {\n    return identity(5);\n}\n");
+    assert !mismatch.isClean();
+    return true;
+}
+
+// The explicit template types are the hints. A hint that no argument infers is enough, and the hints of a function that is no generic are dropped
+#[test]
+f<bool> testExplicitTemplateTypesAreHints() {
+    CallRun run = CallRun("type T dyn;\n\np make<T>() {}\n\np plain() {}\n\np test() {\n    make<int>();\n    make<double>();\n    plain<int>();\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    assert run.instanceCount("make") == 3ul && run.instanceCount("plain") == 1ul;
+    return true;
+}
+
+// A generic type that nothing names is no match, and neither is an argument that fails the condition of the generic type
+#[test]
+f<bool> testGenericFunctionWithoutAMatchIsNotFound() {
+    CallRun missing = CallRun("type T dyn;\n\np make<T>() {}\n\np test() {\n    make();\n}\n");
+    assert missing.reported("Function/procedure 'make()' could not be found");
+    assert missing.instanceCount("make") == 1ul;
+    CallRun condition = CallRun("type T int|double;\n\nf<T> twice<T>(T a) {\n    return a;\n}\n\np test() {\n    twice(\"x\");\n}\n");
+    assert condition.reported("Function/procedure 'twice(string)' could not be found");
+    return true;
+}
+
+// A template type that is itself generic is an error of the call, the arguments are checked first
+#[test]
+f<bool> testTemplateTypeOfAGenericCallMustBeConcrete() {
+    CallRun run = CallRun("type T dyn;\n\np make<T>() {}\n\np test<T>() {\n    make<T>();\n}\n");
+    assert run.isClean(); // The generic function is not checked: its instances are
+    return true;
+}
+
+// The generic method of a struct, and the method of a generic struct, are matched through the type of `this`
+#[test]
+f<bool> testMethodsOfGenericStructsAndGenericMethods() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.set(const T& v) {\n    this.value = v;\n}\n\np test() {\n    Box<int> box;\n    box.set(5);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    CallRun generic = CallRun("type T dyn;\n\ntype Plain struct {\n    int value\n}\n\np Plain.put<T>(const T& v) {}\n\np test() {\n    Plain plain;\n    plain.put(1);\n    plain.put<double>(1.0);\n}\n");
+    assert generic.isClean() && generic.isComplete(0u);
+    return true;
+}
+
+// The constructor of a generic struct is called with its template types, which make the manifestation. Without them, or with a wrong number, there is none
+#[test]
+f<bool> testConstructorCallOfAGenericStruct() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor(const T& v) {\n    this.value = v;\n}\n\np test() {\n    Box<int>(5);\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    CallRun withoutTypes = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\np Box.ctor(const T& v) {\n    this.value = v;\n}\n\np test() {\n    Box(5);\n}\n");
+    assert withoutTypes.reported("Could not find struct candidate for struct 'Box'. Do the template types match?");
+    CallRun plain = CallRun("type Plain struct {\n    int value\n}\n\np test() {\n    Plain<int>();\n}\n");
+    assert plain.reported("Could not find struct candidate for struct 'Plain<int>'. Do the template types match?");
+    return true;
+}
+
+// legacy case generics/success-nested-generic-struct-mixed-ctor: the default constructor of the preset of a generic struct is no candidate of a manifestation. The
+// manifestation gets its own implicit members with 5d.6, so the call leaves the body incomplete until then
+#[test]
+f<bool> testImplicitConstructorOfAManifestationLeavesTheBodyIncomplete() {
+    CallRun run = CallRun("type K dyn;\ntype V dyn;\ntype T dyn;\n\ntype Inner<K, V> struct {\n    long tag = 0l\n}\n\np Inner.ctor() {}\n\ntype Outer<T> struct {\n    Inner<T, bool> inner\n}\n\np test() {\n    Outer<int> o = Outer<int>();\n}\n");
+    assert run.isClean() && !run.isComplete(0u);
+    return true;
+}
+
+// legacy case interfaces/success-default-methods-generic-struct: the default method of an interface is a method of the manifestation of a generic struct that
+// implements it, which 5d.6 makes. A method that is not found there may be one, so the body is incomplete. The same name on a struct without interfaces is not found
+#[test]
+f<bool> testDefaultMethodOfAnInterfaceOnAManifestationLeavesTheBodyIncomplete() {
+    const string source = "type T dyn;\n\ntype IValue interface {\n    f<int> get();\n    f<int> twice();\n}\n\nf<int> IValue.twice() {\n    return this.get() * 2;\n}\n\ntype Box<T> struct : IValue {\n    T value\n}\n\nf<int> Box.get() {\n    return 1;\n}\n\n";
+    CallRun run = CallRun(String(source) + "f<int> test() {\n    Box<int> box;\n    return box.twice();\n}\n");
+    assert run.isClean() && !run.isComplete(0u);
+    CallRun plain = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\nf<int> test() {\n    Box<int> box;\n    return box.twice();\n}\n");
+    assert plain.reported("Function/procedure 'Box<int>.twice()' could not be found");
     return true;
 }
 
@@ -590,13 +692,13 @@ f<bool> testUnusedReturnValueOfAMethod() {
     return true;
 }
 
-// A generic method, a call through an interface and a function pointer field leave the body incomplete. A constructor that is called like a method is a
-// method call: the struct has none without arguments here
+// A call through an interface and a function pointer field leave the body incomplete. A template type of a method that is no generic is dropped, like in
+// legacy. A constructor that is called like a method is a method call: the struct has none without arguments here
 #[test]
 f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     const string structDef = "type S struct {\n    int value\n    p() callback\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\n";
     CallRun templateTypes = CallRun(String(structDef) + "f<int> test(S& s) {\n    return s.get<int>();\n}\n");
-    assert templateTypes.isClean() && !templateTypes.isComplete(1u);
+    assert templateTypes.isClean() && templateTypes.isComplete(1u);
     CallRun pointerField = CallRun(String(structDef) + "p test(S& s) {\n    s.callback();\n}\n");
     assert pointerField.isClean() && !pointerField.isComplete(1u);
     CallRun ctor = CallRun(String(structDef) + "p test(S& s) {\n    s.ctor();\n}\n");
