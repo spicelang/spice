@@ -1,0 +1,156 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+
+// Tests of the check that a struct implements the methods of its interfaces, and of the default methods that it inherits. The expectations are the diagnostics of
+// legacy (TC:1075-1145, 7153-7226) and the cases interfaces/error-struct-interface-method-not-found* and error-default-method-* of test/test-files/typechecker.
+
+// The struct with the name, `noStructInstanceId()` is not there: the tests only look for structs that they declare
+f<StructInstanceId> findStruct(BuiltinRun& run, const string name) {
+    for unsigned long i = 0ul; i < run.sema.instances.structs.size(); i++ {
+        const StructInstanceId id = Id<StructInstance>(cast<unsigned int>(i));
+        if String(run.interner.get(run.sema.decls.get(run.sema.instances.structs.get(id).decl).name)) == String(name) {
+            return id;
+        }
+    }
+    assert false;
+    return Id<StructInstance>(0u);
+}
+
+// ─── the methods of the struct ────────────────────────────────────────────────
+
+// A struct that implements all methods is clean. Its methods are virtual, with a slot counter that runs over all interfaces, and the list per interface has them
+#[test]
+f<bool> testMethodsAreVirtualWithOneCounterOverAllInterfaces() {
+    BuiltinRunOptions options;
+    const String source = String("type IShape interface {\n    f<int> area();\n    p scale(int factor);\n}\n\ntype IPrinter interface {\n    p print();\n}\n\n") +
+        "type Square struct : IShape, IPrinter {}\n\nf<int> Square.area() {\n    return 1;\n}\n\np Square.scale(int factor) {}\n\np Square.print() {}\n";
+    BuiltinRun run = BuiltinRun(source.getRaw(), options);
+    assert run.isClean() && run.isComplete(0u);
+    const StructInstance& square = run.sema.instances.structs.get(findStruct(run, "Square"));
+    assert square.interfaceMethods.getSize() == 2ul;
+    assert square.interfaceMethods.get(0ul).getSize() == 2ul && square.interfaceMethods.get(1ul).getSize() == 1ul;
+    for unsigned long i = 0ul; i < 3ul; i++ {
+        const FunctionInstance& method = run.sema.instances.functions.get(i < 2ul ? square.interfaceMethods.get(0ul).get(i) : square.interfaceMethods.get(1ul).get(0ul));
+        assert method.isVirtual && method.vtableIndex == i;
+    }
+    return true;
+}
+
+// A method that is missing is reported at the definition of the struct, one error per method of the interface. The others are checked
+#[test]
+f<bool> testMissingMethodsAreReportedOnePerMethod() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IShape interface {\n    f<int> area();\n    p scale(int factor);\n}\n\ntype Square struct : IShape {}\n\np Square.scale(int factor) {}\n", options);
+    assert run.reported("The struct 'Square' does not implement method 'f<int> IShape.area()'.");
+    assert run.locationOf(0ul).line == 6ul && run.locationOf(0ul).col == 1ul;
+    const StructInstance& square = run.sema.instances.structs.get(findStruct(run, "Square"));
+    assert square.interfaceMethods.getSize() == 1ul && square.interfaceMethods.get(0ul).getSize() == 1ul;
+    return true;
+}
+
+// The return type has to match, a method with other parameter types is no implementation
+#[test]
+f<bool> testReturnTypeAndParamTypesMustMatch() {
+    BuiltinRunOptions options;
+    BuiltinRun returnType = BuiltinRun("type IShape interface {\n    f<int> area();\n}\n\ntype Square struct : IShape {}\n\nf<double> Square.area() {\n    return 1.0;\n}\n", options);
+    assert returnType.reported("The struct 'Square' does not implement method 'f<int> IShape.area()'. The return type does not match.");
+    BuiltinRun params = BuiltinRun("type IShape interface {\n    p scale(int factor);\n}\n\ntype Square struct : IShape {}\n\np Square.scale(double factor) {}\n", options);
+    assert params.reported("The struct 'Square' does not implement method 'p IShape.scale(int)'.");
+    return true;
+}
+
+// A parameter of the method with a wrong name is reported, and the method still counts as an implementation
+#[test]
+f<bool> testParamNamesOfTheImplementation() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IShape interface {\n    p scale(int factor);\n}\n\ntype Square struct : IShape {}\n\np Square.scale(int amount) {}\n", options);
+    assert run.reported("The parameter 'amount' has to be named 'factor' or '_factor', like in the signature 'p IShape.scale(int)'");
+    const StructInstance& square = run.sema.instances.structs.get(findStruct(run, "Square"));
+    assert square.interfaceMethods.get(0ul).getSize() == 1ul;
+    return true;
+}
+
+// The check itself builds its results again: a second run reports and changes nothing more than the first one. The struct checker runs it once per instance
+#[test]
+f<bool> testCheckingAgainChangesNothing() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IShape interface {\n    f<int> area();\n}\n\ntype Square struct : IShape {}\n\nf<int> Square.area() {\n    return 1;\n}\n", options);
+    assert run.isClean();
+    run.checkStructsAgain();
+    assert run.isClean();
+    const StructInstanceId id = findStruct(run, "Square");
+    run.checkInterfacesAgain(id);
+    run.checkInterfacesAgain(id);
+    assert run.isClean();
+    const StructInstance& square = run.sema.instances.structs.get(id);
+    assert square.interfaceMethods.getSize() == 1ul && square.interfaceMethods.get(0ul).getSize() == 1ul;
+    assert run.sema.instances.functions.get(square.interfaceMethods.get(0ul).get(0ul)).vtableIndex == 0ul;
+    return true;
+}
+
+// A manifestation of a generic struct implements the interface with the method of the struct, and gets its own list of methods
+#[test]
+f<bool> testManifestationOfAGenericStructImplementsTheInterface() {
+    BuiltinRunOptions options;
+    const String source = String("type T dyn;\n\ntype IShape interface {\n    f<int> area();\n}\n\ntype Box<T> struct : IShape {\n    T value\n}\n\nf<int> Box.area() {\n    return 1;\n}\n\n") +
+        "f<int> test() {\n    Box<int> box;\n    return box.area();\n}\n";
+    BuiltinRun run = BuiltinRun(source.getRaw(), options);
+    assert run.isClean();
+    return true;
+}
+
+// ─── the inherited default methods ────────────────────────────────────────────
+
+// A struct without a method for a signature inherits the default method: a method of the struct that refers to it, and the default method counts as used
+#[test]
+f<bool> testDefaultMethodIsInherited() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    p greet();\n}\n\np IGreeter.greet() {}\n\ntype Person struct : IGreeter {}\n", options);
+    assert run.isClean();
+    const StructInstance& person = run.sema.instances.structs.get(findStruct(run, "Person"));
+    assert person.interfaceMethods.getSize() == 1ul && person.interfaceMethods.get(0ul).getSize() == 1ul;
+    const FunctionInstance& inherited = run.sema.instances.functions.get(person.interfaceMethods.get(0ul).get(0ul));
+    assert isFunctionInstanceId(inherited.defaultMethod) && inherited.isVirtual;
+    assert !run.sema.decls.getFunction(inherited.decl).flags.isInterfaceDefaultMethod;
+    assert run.sema.analysis.getFunctionState(inherited.defaultMethod).used;
+    return true;
+}
+
+// The method of the struct wins over the default method
+#[test]
+f<bool> testMethodOfTheStructWinsOverTheDefaultMethod() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    p greet();\n}\n\np IGreeter.greet() {}\n\ntype Person struct : IGreeter {}\n\np Person.greet() {}\n", options);
+    assert run.isClean();
+    const StructInstance& person = run.sema.instances.structs.get(findStruct(run, "Person"));
+    assert !isFunctionInstanceId(run.sema.instances.functions.get(person.interfaceMethods.get(0ul).get(0ul)).defaultMethod);
+    return true;
+}
+
+// A method of the struct with the name and another signature is no implementation, and the default method is not inherited then
+#[test]
+f<bool> testMethodWithOtherSignatureBlocksTheDefaultMethod() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    p greet(int times);\n}\n\np IGreeter.greet(int times) {}\n\ntype Person struct : IGreeter {}\n\np Person.greet(double times) {}\n", options);
+    assert run.reported("The struct 'Person' does not implement method 'p IGreeter.greet(int)'.");
+    return true;
+}
+
+// Two interfaces with the same method, of which one has a default implementation: the struct has to implement it itself
+#[test]
+f<bool> testTwoInterfacesWithTheSameDefaultMethod() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    p greet();\n}\n\ntype IWelcomer interface {\n    p greet();\n}\n\np IGreeter.greet() {}\n\ntype Person struct : IGreeter, IWelcomer {}\n", options);
+    assert run.reported("The struct 'Person' implements multiple interfaces with method 'p IWelcomer.greet()', which has a default implementation. Please implement it in the struct.");
+    return true;
+}

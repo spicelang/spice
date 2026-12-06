@@ -1,0 +1,229 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/instantiate/function-instantiator";
+import "@/sema/members/member-lookup";
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/model-env";
+import "@/sema/overload/generic-hooks";
+import "@/sema/overload/overload-types";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
+
+// The default methods that a struct inherits from its interfaces (plan section 5.11, 5e.4b). An interface can implement a method with a body. A struct that
+// implements the interface and has no method of its own for the signature inherits it: a method of the struct whose `defaultMethod` is the default method of the
+// interface. It has no body, the code generation puts the default method into the vtable of the struct. The inherited method is a declaration of its own without a
+// syntax node, like the implicit members, so the lookups of the calls find it as a method of the struct.
+
+/**
+ * Whether two lists of types have the same types. The qualifiers of the top level do not count, like in legacy: `const int` is `int`
+ */
+// legacy: symboltablebuilder/qual-type.spice:1327 (operator==)
+public f<bool> haveSameTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
+    if lhs.getSize() != rhs.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.getSize(); i++ {
+        if lhs.get(i).id != rhs.get(i).id {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * The lookups and the inheritance of the default methods of the interfaces of a struct
+ */
+public type DefaultMethods struct {
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink // Receives the errors of the instances that a lookup makes. nil: the lookups only scan, no instance is made
+    FileId file // The file of the struct: the errors of the instances belong to it
+    Span span // Where the errors of the instances point at: the struct definition
+    MemberQueries queries
+    ModelEnv env
+}
+
+public p DefaultMethods.ctor(SemaContext* sema, Interner* interner, IDiagnosticSink* sink, FileId file, const Span& span) {
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.file = file;
+    this.span = span;
+    this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
+    this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+}
+
+/**
+ * @return The type of `this` of the methods of a struct
+ */
+public f<QualType> DefaultMethods.getStructType(const StructInstance& structInstance) {
+    QualType structType = QualType(structInstance.typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    structType.quals.set(QUAL_PUBLIC, this.sema.decls.get(structInstance.decl).isPublic);
+    return structType;
+}
+
+/**
+ * Look a method up that has exactly the parameter types of a signature, the lookup of the calls: the qualifiers match strictly, a match counts as used, and the
+ * instance of the method of a manifestation is made, if there is a sink
+ *
+ * @param owner The struct
+ * @param name The name of the method
+ * @param params The parameter types of the signature
+ * @return The method, `noFunctionInstanceId()` if none matches
+ */
+// legacy: typechecker/function-manager.spice:366-546 (matchFunction, with the struct declaration as node)
+public f<FunctionInstanceId> DefaultMethods.lookupStrict(const StructInstance& owner, Symbol name, const Vector<QualType>& params) {
+    Vector<RequestedArg> args;
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        args.pushBack(RequestedArg(params.get(i), false));
+    }
+    IRelationsEnv* relations = &this.env;
+    const StructInstance ownerCopy = owner; // A copy: the instances that the hooks make grow the tables
+    const QualType structType = this.getStructType(ownerCopy);
+    if this.sink == nil<IDiagnosticSink*> {
+        return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, ownerCopy, name, structType, args,
+            true, true);
+    }
+    AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
+    IGenericHooks* hooks = &functions;
+    return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, ownerCopy, name, structType, args, true,
+        true, hooks, this.span);
+}
+
+/**
+ * Find the default method of an interface that has the name, the parameter types and the return type
+ *
+ * @param interfaceDecl The declaration of the interface
+ * @return The instance of the default method, `noFunctionInstanceId()` if there is none
+ */
+// legacy: typechecker/function-manager.spice:245-256 (lookupDefaultMethod)
+public f<FunctionInstanceId> DefaultMethods.findDefaultMethod(DeclId interfaceDecl, Symbol name, const Vector<QualType>& params, const QualType& returnType) {
+    const Vector<DeclId> methods = this.sema.decls.getInterface(interfaceDecl).methods;
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const DeclId method = methods.get(i);
+        if this.sema.decls.get(method).name != name || !this.sema.decls.getFunction(method).flags.isInterfaceDefaultMethod {
+            continue;
+        }
+        const unsigned long count = this.sema.instances.getInstanceCount(method);
+        for unsigned long position = 0ul; position < count; position++ {
+            const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(method, position));
+            const FunctionInstance& instance = this.sema.instances.functions.get(id);
+            if haveSameTypes(instance.paramTypes, params) && instance.returnType.id == returnType.id {
+                return id;
+            }
+        }
+    }
+    return noFunctionInstanceId();
+}
+
+/**
+ * @return Whether the struct has a method with the name that the source declares. The implicit members and the inherited default methods do not count
+ */
+// legacy: typechecker/function-manager.spice:266-276 (hasUserMethodWithName)
+public f<bool> DefaultMethods.hasUserMethodWithName(const StructInstance& structInstance, Symbol name) {
+    const Vector<FunctionInstanceId> methods = this.queries.getMethods(structInstance);
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstance& method = this.sema.instances.functions.get(methods.get(i));
+        if this.queries.isNamed(methods.get(i), name) && !method.implicitDefault && !isFunctionInstanceId(method.defaultMethod) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Let a struct inherit the default method of an interface for a signature, if the interface has one. A struct that declares a method with the name does not
+ * inherit it: it tries to implement the signature, and the check of the struct reports that it does not. The default method counts as used, because the vtable of
+ * the struct refers to it
+ *
+ * @param structId The struct
+ * @param interfaceDecl The declaration of the interface
+ * @param signature The signature of the interface to implement
+ * @return The inherited method, `noFunctionInstanceId()` if the interface has no default method for the signature or the struct declares one with the name
+ */
+// legacy: typechecker/type-checker.spice:7199-7226 (inheritDefaultMethod)
+public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceId structId, DeclId interfaceDecl, const FunctionInstance& signature) {
+    const Symbol name = this.sema.decls.get(signature.decl).name;
+    const FunctionInstanceId defaultId = this.findDefaultMethod(interfaceDecl, name, signature.paramTypes, signature.returnType);
+    if !isFunctionInstanceId(defaultId) {
+        return noFunctionInstanceId();
+    }
+    // Copies: the tables grow with the new declaration and instance
+    const StructInstance structInstance = this.sema.instances.structs.get(structId);
+    if this.hasUserMethodWithName(structInstance, name) {
+        return noFunctionInstanceId();
+    }
+    const FunctionInstance defaultInstance = this.sema.instances.functions.get(defaultId);
+    const DeclHeader defaultHeader = this.sema.decls.get(defaultInstance.decl);
+    FunctionDecl decl = this.sema.decls.getFunction(defaultInstance.decl);
+    decl.owner = structInstance.decl;
+    decl.flags.isInterfaceDefaultMethod = false;
+    // Like an implicit member, it is a declaration of the struct without a syntax node: `addFunction` puts it into the method list of the struct declaration, which
+    // the scans over the declarations skip because of the missing node
+    const DeclId member = this.sema.decls.addFunction(name, this.sema.decls.get(structInstance.decl).module, noNodeId(), defaultHeader.isPublic, decl);
+    const FunctionInstanceId id = this.sema.instances.addFunction(member, defaultInstance.templateTypes, defaultInstance.arity);
+    FunctionInstance& inherited = this.sema.instances.functions.get(id);
+    inherited.thisType = this.getStructType(structInstance);
+    inherited.returnType = defaultInstance.returnType;
+    inherited.paramTypes = defaultInstance.paramTypes;
+    inherited.defaultMethod = defaultId;
+    this.sema.instances.structs.get(structId).methods.pushBack(id);
+    // The body is checked as the one of the default method
+    this.sema.analysis.functionState(id).alreadyTypeChecked = true;
+    this.sema.analysis.functionState(defaultId).used = true;
+    return id;
+}
+
+/**
+ * Let a struct inherit the default methods of its interfaces for all the signatures that it does not implement itself. That happens as early as possible, with the
+ * decision about the implicit members, so that the calls of the inherited methods can be checked before the struct is checked to implement its interfaces. A
+ * generic interface has no default methods
+ *
+ * @param structId The struct
+ */
+// legacy: typechecker/type-checker.spice:7153-7184 (inheritDefaultMethods)
+public p DefaultMethods.inheritDefaultMethods(StructInstanceId structId) {
+    const StructInstance structInstance = this.sema.instances.structs.get(structId);
+    for unsigned long i = 0ul; i < structInstance.templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, structInstance.templateTypes.get(i)) {
+            return;
+        }
+    }
+    for unsigned long i = 0ul; i < structInstance.interfaceTypes.getSize(); i++ {
+        InterfaceInstanceId interfaceId;
+        if !this.sema.instances.findInterface(structInstance.interfaceTypes.get(i).id, interfaceId) {
+            continue;
+        }
+        const InterfaceInstance interfaceInstance = this.sema.instances.interfaces.get(interfaceId);
+        if !interfaceInstance.templateTypes.isEmpty() {
+            continue;
+        }
+        for unsigned long j = 0ul; j < interfaceInstance.methods.getSize(); j++ {
+            const FunctionInstance signature = this.sema.instances.functions.get(interfaceInstance.methods.get(j));
+            const Symbol name = this.sema.decls.get(signature.decl).name;
+            if isFunctionInstanceId(this.lookupStrict(this.sema.instances.structs.get(structId), name, signature.paramTypes)) {
+                continue;
+            }
+            this.inheritDefaultMethod(structId, interfaceInstance.decl, signature);
+        }
+    }
+}

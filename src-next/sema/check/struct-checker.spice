@@ -8,6 +8,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
+import "@/sema/check/interface-conformance";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
@@ -43,8 +44,8 @@ import "@/syntax/ast/nodes-stmt";
 // constructors, the move constructor their move constructors and the destructor their destructors. A callee that is private to another module is an error at the
 // field, a hard one, like in legacy.
 //
-// Not in 5c.1: the checks that the struct implements its interfaces (5e), and the SIR of the implicit bodies (the code generation builds the calls itself, from the
-// same decisions).
+// The check that the struct implements its interfaces (5e.4b) runs before the preambles. Not in 5c.1: the SIR of the implicit bodies (the code generation builds
+// the calls itself, from the same decisions).
 
 /**
  * The checker of the struct definitions of one module
@@ -152,6 +153,13 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
         members.setSink(this.sink);
         members.setModuleFile(this.module, this.file);
         members.decideOrQueue(id, false);
+    }
+    // The struct has to implement the methods of its interfaces. The check reports at the struct definition
+    // legacy: typechecker/type-checker.spice:1075-1145 (visitStructDefCheck: the conformance loop)
+    if !this.sema.analysis.getStructState(id).interfacesChecked {
+        this.sema.analysis.structState(id).interfacesChecked = true;
+        InterfaceConformanceChecker interfaces = InterfaceConformanceChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file, this.hookSpan);
+        interfaces.check(id);
     }
     // A copy: the lookups of the preambles make instances, which grow the tables
     const StructInstance instance = this.sema.instances.structs.get(id);

@@ -1,0 +1,165 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/sema/check/interface-checks";
+import "@/sema/collect/sema-context";
+import "@/sema/members/default-methods";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/model/signatures";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+
+/**
+ * The check that a struct implements the methods of its interfaces. Every method of every interface needs a method of the struct with the parameter types and the
+ * return type of the signature, or a default method that the struct inherits. A method that fails is reported at the struct definition, and the check goes on with
+ * the next one. The methods that pass become virtual: they get the next slot of the vtable of the struct, a counter that runs over all interfaces of the struct
+ */
+// legacy: typechecker/type-checker.spice:1075-1145 (visitStructDefCheck: the conformance loop)
+public type InterfaceConformanceChecker struct {
+    const AstStore* ast
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    ModuleId module
+    FileId file
+    Span span // The struct definition, where the errors are reported
+    ModelEnv env
+    DefaultMethods methods
+}
+
+public p InterfaceConformanceChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, ModuleId module, FileId file, const Span& span) {
+    this.ast = ast;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.module = module;
+    this.file = file;
+    this.span = span;
+    this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    this.methods = DefaultMethods(sema, interner, sink, file, span);
+}
+
+// The text of a signature of an interface, as the messages show it
+// legacy: typechecker/type-checker.spice:1113-1135 (expMethod.getSignature() in the messages)
+f<String> InterfaceConformanceChecker.getSignatureText(const FunctionInstance& signature) {
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    return getFunctionInstanceSignature(printer, this.sema.types, *this.interner, this.sema.decls.get(signature.decl).name, signature);
+}
+
+// A soft error of the struct, with the text that starts the same way for all of them
+// legacy: typechecker/type-checker.spice:1113-1135 (the four softError calls)
+p InterfaceConformanceChecker.report(const String& structName, const String& text) {
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INTERFACE_METHOD_NOT_IMPLEMENTED), this.span,
+        "The struct '" + structName + "' " + text);
+    diagnostic.soft = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+/**
+ * Check that the parameter types of a method, that implements a method of an interface, can take the arguments of a call through the interface unchanged. That is not
+ * the case if a parameter of the method is an interface and the one of the signature is a struct that implements it
+ *
+ * @param interfaceParams The parameter types of the signature
+ * @param implementation The method
+ */
+// legacy: typechecker/type-checker.spice:7711-7725 (paramTypesMatchInterfaceMethod)
+f<bool> InterfaceConformanceChecker.paramTypesMatchInterfaceMethod(const Vector<QualType>& interfaceParams, const FunctionInstance& implementation) {
+    for unsigned long i = 0ul; i < interfaceParams.getSize() && i < implementation.paramTypes.getSize(); i++ {
+        QualType implParam = implementation.paramTypes.get(i);
+        QualType passed = interfaceParams.get(i);
+        unwrapBothWithReferenceWrappers(this.sema.types, implParam, passed);
+        if matchesInterfaceImplementedByStruct(this.sema.types, &this.env, implParam, passed) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Whether the return type of the implementation can stand for the one of the signature: it is the same, or a struct that implements the interface of the signature
+// legacy: typechecker/type-checker.spice:1125-1128
+f<bool> InterfaceConformanceChecker.returnTypeMatches(const QualType& expected, const QualType& actual) {
+    if actual.id == expected.id {
+        return true;
+    }
+    return isTypeId(expected.id) && isTypeId(actual.id) && matchesInterfaceImplementedByStruct(this.sema.types, &this.env, expected, actual);
+}
+
+/**
+ * Check one struct instance. The list of the methods per interface of the instance is built again, so a repeated check changes nothing
+ *
+ * @param structId The instance, fully substantiated
+ */
+public p InterfaceConformanceChecker.check(StructInstanceId structId) {
+    // Copies: the lookups make instances, which grow the tables
+    const StructInstance structInstance = this.sema.instances.structs.get(structId);
+    const string structName = this.interner.get(this.sema.decls.get(structInstance.decl).name);
+    this.sema.instances.structs.get(structId).interfaceMethods.clear();
+    unsigned long vtableIndex = 0ul;
+    for unsigned long i = 0ul; i < structInstance.interfaceTypes.getSize(); i++ {
+        const QualType interfaceType = structInstance.interfaceTypes.get(i);
+        // One list per interface, also for the methods that fail
+        this.sema.instances.structs.get(structId).interfaceMethods.pushBack(Vector<FunctionInstanceId>());
+        const unsigned long segment = this.sema.instances.structs.get(structId).interfaceMethods.getSize() - 1ul;
+        InterfaceInstanceId interfaceId;
+        if !this.sema.instances.findInterface(interfaceType.id, interfaceId) {
+            continue;
+        }
+        const InterfaceInstance interfaceInstance = this.sema.instances.interfaces.get(interfaceId);
+        for unsigned long j = 0ul; j < interfaceInstance.methods.getSize(); j++ {
+            const FunctionInstance signature = this.sema.instances.functions.get(interfaceInstance.methods.get(j));
+            const Symbol name = this.sema.decls.get(signature.decl).name;
+            FunctionInstanceId found = this.methods.lookupStrict(this.sema.instances.structs.get(structId), name, signature.paramTypes);
+            if !isFunctionInstanceId(found) {
+                found = this.methods.inheritDefaultMethod(structId, interfaceInstance.decl, signature);
+            }
+            const String signatureText = this.getSignatureText(signature);
+            if !isFunctionInstanceId(found) {
+                this.report(String(structName), "does not implement method '" + signatureText + "'.");
+                continue;
+            }
+            const FunctionInstance implementation = this.sema.instances.functions.get(found);
+            const bool isInherited = isFunctionInstanceId(implementation.defaultMethod);
+            if isInherited && this.sema.instances.functions.get(implementation.defaultMethod).thisType.id != interfaceType.id {
+                this.report(String(structName), "implements multiple interfaces with method '" + signatureText +
+                    "', which has a default implementation. Please implement it in the struct.");
+                continue;
+            }
+            if !this.returnTypeMatches(signature.returnType, implementation.returnType) {
+                this.report(String(structName), "does not implement method '" + signatureText + "'. The return type does not match.");
+                continue;
+            }
+            if !isInherited && !this.paramTypesMatchInterfaceMethod(signature.paramTypes, implementation) {
+                this.report(String(structName), "does not implement method '" + signatureText + "'. The parameter types do not match.");
+                continue;
+            }
+            // The syntax of a method of another module is not at hand, and legacy needs the method in the file of its struct anyway (a method of an imported struct
+            // is `Struct could not be found`)
+            if !isInherited && this.sema.decls.get(implementation.decl).module == this.module {
+                InterfaceMethodChecker names = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
+                names.checkParamNamesMatchSignature(signature, this.sema.decls.get(implementation.decl).node);
+            }
+            FunctionInstance& virtualMethod = this.sema.instances.functions.get(found);
+            virtualMethod.isVirtual = true;
+            virtualMethod.vtableIndex = vtableIndex++;
+            this.sema.instances.structs.get(structId).interfaceMethods[segment].pushBack(found);
+        }
+    }
+}
