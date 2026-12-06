@@ -54,7 +54,7 @@ public f<bool> isUnmadeManifestation(const SemaContext& sema, TypeStore& store, 
 // The declaration of the generic struct that a type is a request for: the one with the custom type id of the type, which all manifestations share. A struct
 // without a preset instance (its module is not prepared yet) is none, so a type of such a struct is never reported
 f<bool> findGenericStruct(const SemaContext& sema, const TypeNode& node, DeclId& out) {
-    out = sema.decls.findByCustomTypeId(node.typeId);
+    out = sema.decls.findByCustomTypeId(node.typeId, node.name);
     return isDeclId(out) && sema.instances.getInstanceCount(out) > 0ul && !sema.decls.getStruct(out).templateParams.isEmpty();
 }
 

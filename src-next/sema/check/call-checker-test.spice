@@ -70,7 +70,7 @@ f<String> CallLocations.getLocation(DeclId decl) {
 /**
  * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
  */
-type CallRun struct {
+public type CallRun struct {
     DefaultMembers members // The decisions about the implicit members, like the pipeline takes them behind the preparation
     SourceManager sourceManager
     CallSink sink
@@ -89,11 +89,11 @@ type CallRun struct {
     ModuleId module
 }
 
-p CallRun.ctor(const string text) {
+public p CallRun.ctor(const string text) {
     this.init(text);
 }
 
-p CallRun.ctor(const String& text) {
+public p CallRun.ctor(const String& text) {
     this.init(text.getRaw());
 }
 
@@ -152,7 +152,7 @@ p CallRun.init(const string text) {
 }
 
 // Whether the checks reported exactly these messages, in this order
-f<bool> CallRun.reported(const string first, const string second = "") {
+public f<bool> CallRun.reported(const string first, const string second = "") {
     const unsigned long expected = second[0] == '\0' ? 1ul : 2ul;
     bool ok = this.sink.messages.getSize() == expected && this.sink.messages.get(0ul) == first;
     if ok && expected == 2ul {
@@ -167,7 +167,7 @@ f<bool> CallRun.reported(const string first, const string second = "") {
     return ok;
 }
 
-f<bool> CallRun.isClean() {
+public f<bool> CallRun.isClean() {
     if !this.sink.messages.isEmpty() {
         printf("Expected no messages, got:\n");
         for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
@@ -178,7 +178,7 @@ f<bool> CallRun.isClean() {
 }
 
 // Whether the body of the function with this index (in the order of the bodies) is complete: nothing was reported and nothing is left to a later package
-f<bool> CallRun.isComplete(unsigned int body) {
+public f<bool> CallRun.isComplete(unsigned int body) {
     return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
 }
 
@@ -636,12 +636,16 @@ f<bool> testImplicitConstructorOfAManifestationCompletesTheBody() {
 }
 
 // legacy case interfaces/success-default-methods-generic-struct: the default method of an interface is a method of the manifestation of a generic struct that
-// implements it, which 5e makes. A method that is not found there may be one, so the body is incomplete. The same name on a struct without interfaces is not found
+// implements it (5e.4b), the call of `box.twice()` finds it, and the call of `this.get()` in the default method goes through the interface (5e.4c). All the bodies are
+// complete. The same name on a struct without interfaces is not found
 #[test]
-f<bool> testDefaultMethodOfAnInterfaceOnAManifestationLeavesTheBodyIncomplete() {
+f<bool> testDefaultMethodOfAnInterfaceOnAManifestationIsCalled() {
     const string source = "type T dyn;\n\ntype IValue interface {\n    f<int> get();\n    f<int> twice();\n}\n\nf<int> IValue.twice() {\n    return this.get() * 2;\n}\n\ntype Box<T> struct : IValue {\n    T value\n}\n\nf<int> Box.get() {\n    return 1;\n}\n\n";
     CallRun run = CallRun(String(source) + "f<int> test() {\n    Box<int> box;\n    return box.twice();\n}\n");
-    assert run.isClean() && !run.isComplete(0u);
+    assert run.isClean();
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        assert run.isComplete(cast<unsigned int>(i));
+    }
     CallRun plain = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value\n}\n\nf<int> test() {\n    Box<int> box;\n    return box.twice();\n}\n");
     assert plain.reported("Function/procedure 'Box<int>.twice()' could not be found");
     return true;
@@ -839,7 +843,7 @@ f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     CallRun byValue = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet getter) {\n    return getter.get();\n}\n");
     assert byValue.reported("Cannot call a method on an interface");
     CallRun throughInterface = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet* getter) {\n    return getter.get();\n}\n");
-    assert throughInterface.isClean() && !throughInterface.isComplete(0u);
+    assert throughInterface.isClean() && throughInterface.isComplete(0u); // The signature of the interface is matched (5e.4c)
     return true;
 }
 

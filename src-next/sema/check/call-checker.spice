@@ -464,10 +464,10 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     }
     const QualType thisType = autoDereference(store, place.valueType);
     const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
-    // 5e: a virtual call through an interface. A struct without an instance is one of a module that is not prepared yet. A constructor is called like any method
+    // A virtual call through an interface. A struct without an instance is one of a module that is not prepared yet. A constructor is called like any method
     StructInstanceId structId;
     if is(store, getBase(store, thisType), TypeKind::INTERFACE) {
-        return this.unsupported();
+        return this.checkInterfaceCall(call, name, thisType, place, args, argNodes, templateTypes);
     }
     if !this.sema.instances.findStruct(getBase(store, thisType).id, structId) {
         // A manifestation that fails its conditions: legacy asserts on the method call, the error is a recorded deviation (5d.4)
@@ -497,6 +497,47 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
         return this.unsupported();
     }
     if !this.isMethodVisible(call, request.owner, match) {
+        return this.unresolved();
+    }
+    return this.buildCall(call, match, args, argNodes, place.node);
+}
+
+/**
+ * The call of a method through an interface: the match among the signatures of the interface, with the interface as type of `this`. The result of the call has
+ * to be no interface by value, because a method of a struct that returns the struct for the interface is no implementation that the vtable can call. The
+ * signatures of a generic interface are matched with the generic lookup (5d.6c)
+ */
+// legacy: TC:5143-5156, 5188-5234 (visitFctCall: the match in the interface, INTERFACE_RETURNED_BY_VALUE)
+f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const QualType& thisType, const TypedExpr& place, const Vector<TypedExpr>& args,
+    const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
+    TypeStore& store = *this.ctx.types;
+    InterfaceInstanceId interfaceId;
+    if !this.sema.instances.findInterface(getBase(store, thisType).id, interfaceId) {
+        return this.unsupported();
+    }
+    OverloadRequest request = this.makeRequest(call, name, args, templateTypes);
+    request.owner = this.sema.instances.interfaces.get(interfaceId).decl;
+    request.thisType = thisType;
+    const OverloadResult answer = this.matcher.match(request);
+    if !answer.isFound() {
+        return this.reportMethodNotFound(call, request, answer, args);
+    }
+    if answer.isAmbiguous() {
+        this.reportAmbiguity(call, request, answer);
+    }
+    this.markUsed(answer);
+    const OverloadMatch match = answer.matches.get(0ul);
+    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+        return this.unsupported();
+    }
+    if !this.isMethodVisible(call, request.owner, match) {
+        return this.unresolved();
+    }
+    const QualType returnType = this.getReturnType(match);
+    if is(store, returnType, TypeKind::INTERFACE) {
+        this.ctx.softError(SemanticErrorType::INTERFACE_RETURNED_BY_VALUE, call, String("The method '") + this.interner.get(name) + "' returns the interface '" +
+            this.printer.getName(returnType, false, true) + "' by value, so it cannot be called through the interface '" + this.printer.getName(thisType, false, true) +
+            "'. Call it on the struct, that implements the interface, instead");
         return this.unresolved();
     }
     return this.buildCall(call, match, args, argNodes, place.node);

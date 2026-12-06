@@ -1,0 +1,65 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/call-checker-test";
+
+// Tests of the call of a method through an interface (WP 5e.4c). The expectations are the diagnostics of legacy (TC:5143-5156, 5188-5234) and the cases
+// interfaces/error-interface-returned-by-value* of test/test-files/typechecker.
+
+// The method of a pointer to an interface is the signature of the interface, and the call is complete
+#[test]
+f<bool> testCallThroughAPointerToAnInterface() {
+    CallRun run = CallRun("type Shape interface {\n    f<int> area();\n    p scale(int factor);\n}\n\nf<int> test(Shape* shape) {\n    shape.scale(2);\n    return shape.area();\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
+// The same through a reference to an interface
+#[test]
+f<bool> testCallThroughAReferenceToAnInterface() {
+    CallRun run = CallRun("type Shape interface {\n    f<int> area();\n}\n\nf<int> test(Shape& shape) {\n    return shape.area();\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
+// A method that the interface does not have is not found, with the interface as type of `this`
+#[test]
+f<bool> testMethodThatTheInterfaceDoesNotHave() {
+    CallRun run = CallRun("type Shape interface {\n    f<int> area();\n}\n\np test(Shape* shape) {\n    shape.volume();\n}\n");
+    assert run.reported("Function/procedure 'Shape.volume()' could not be found");
+    return true;
+}
+
+// The arguments have to fit the signature
+#[test]
+f<bool> testArgumentsHaveToFitTheSignature() {
+    CallRun run = CallRun("type Shape interface {\n    p scale(int factor);\n}\n\np test(Shape* shape) {\n    shape.scale(\"two\");\n}\n");
+    assert run.reported("Function/procedure 'Shape.scale(string)' could not be found");
+    return true;
+}
+
+// A method that returns the interface by value cannot be called through it: the struct that implements it may return the struct instead
+#[test]
+f<bool> testInterfaceReturnedByValue() {
+    CallRun run = CallRun("type Shape interface {\n    f<Shape> copy();\n}\n\np test(Shape* shape) {\n    shape.copy();\n}\n");
+    assert run.reported("The method 'copy' returns the interface 'Shape' by value, so it cannot be called through the interface 'Shape'. Call it on the struct, that implements the interface, instead");
+    return true;
+}
+
+// A pointer or reference to an interface as result is fine
+#[test]
+f<bool> testInterfaceReturnedByPointerOrReference() {
+    CallRun run = CallRun("type Shape interface {\n    f<Shape*> next();\n    f<Shape&> first();\n}\n\np test(Shape* shape) {\n    Shape* following = shape.next();\n    Shape& head = shape.first();\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
+// The interface of the result is the one of the manifestation: the template types of the interface are in the message
+#[test]
+f<bool> testGenericInterface() {
+    const String source = String("type T dyn;\n\ntype IBox<T> interface {\n    f<T> get<T>();\n}\n\ntype IWrap<T> interface {\n    f<IBox<T>> inner<T>();\n}\n\n") +
+        "f<int> read(IBox<int>* box) {\n    return box.get();\n}\n\np test(IWrap<int>* wrap) {\n    wrap.inner();\n}\n";
+    CallRun run = CallRun(source);
+    assert run.reported("The method 'inner' returns the interface 'IBox<int>' by value, so it cannot be called through the interface 'IWrap<int>'. Call it on the struct, that implements the interface, instead");
+    return true;
+}
