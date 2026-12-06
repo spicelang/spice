@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:2:16:
+Used before declared: Symbol 'FAST' was used before declared.
+
+2  int mode = Mode::FAST
+              ^^^^^^^^^^

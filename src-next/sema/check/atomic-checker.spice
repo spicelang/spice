@@ -310,11 +310,12 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
  *
  * @param itemName The last fragment of the name
  */
-// legacy: TC:2091-2101 (the type and the value of an item, visitEnumDefPrepare), IRG:4365-4373 (the constant)
+// legacy: TC:2091-2101 (the type and the value of an item, visitEnumDefPrepare), TC:4835-4839 (the item of an enum that is not prepared yet),
+// IRG:4365-4373 (the constant)
 f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symbol itemName) {
     TypeStore& store = *this.ctx.types;
-    if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum was not prepared, so the values are not known: the body is incomplete
-        this.ctx.markUnsupported();
+    if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum is not prepared yet, so the items have no type: a default value that comes before the enum
+        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(itemName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
     }
     const EnumDecl& enumDecl = this.sema.decls.getEnum(entry.decl);
