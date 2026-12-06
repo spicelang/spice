@@ -1,0 +1,75 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/call-checker-test";
+import "@/sema/model/instances";
+
+// Tests of a function or procedure as a value (WP 5f.1). The expectations are the diagnostics of legacy (TC:4841-4855) and the cases
+// function-pointers/error-overloaded-fct, error-generic-param-types and error-type-mismatch1..3 of test/test-files/typechecker.
+
+// A function or procedure with one instance is a value of the function type of its signature
+#[test]
+f<bool> testFunctionAndProcedureAsValue() {
+    CallRun run = CallRun("f<int> twice(int value) {\n    return value * 2;\n}\n\np show(int value) {}\n\np test() {\n    f<int>(int) fct = twice;\n    p(int) proc = show;\n}\n");
+    assert run.isClean() && run.isComplete(2u);
+    return true;
+}
+
+// The function type has to match the signature of the function
+#[test]
+f<bool> testFunctionTypeHasToMatchTheSignature() {
+    CallRun wrongParam = CallRun("f<int> twice(bool a, string b) {\n    return 0;\n}\n\np test() {\n    f<int>(bool, double) fct = twice;\n}\n");
+    assert wrongParam.reported("Cannot apply '=' operator on types f<int>(bool,double) and f<int>(bool,string)");
+    CallRun procedureForFunction = CallRun("f<int> twice(bool a, string b) {\n    return 0;\n}\n\np test() {\n    p(bool, string) fct = twice;\n}\n");
+    assert procedureForFunction.reported("Cannot apply '=' operator on types p(bool,string) and f<int>(bool,string)");
+    CallRun wrongReturn = CallRun("f<int> twice(bool a, string b) {\n    return 0;\n}\n\np test() {\n    f<string>(bool, string) fct = twice;\n}\n");
+    assert wrongReturn.reported("Cannot apply '=' operator on types f<string>(bool,string) and f<int>(bool,string)");
+    return true;
+}
+
+// A function with optional parameters has an instance per arity, so it cannot be referenced
+#[test]
+f<bool> testFunctionWithOptionalParamsCannotBeReferenced() {
+    CallRun run = CallRun("p optionalFct(double optionalParam = 2.3234) {}\n\np test() {\n    p(double) fct = optionalFct;\n}\n");
+    assert run.reported("Overloaded functions / functions with optional params cannot be referenced");
+    return true;
+}
+
+// A generic function cannot be referenced
+#[test]
+f<bool> testGenericFunctionCannotBeReferenced() {
+    CallRun run = CallRun("type T dyn;\n\np generic<T>(const T& t) {}\n\np test() {\n    p(const T&) fct = generic;\n}\n");
+    assert run.reported("Generic functions cannot be referenced");
+    return true;
+}
+
+// The function counts as used
+#[test]
+f<bool> testReferencedFunctionCountsAsUsed() {
+    CallRun run = CallRun("p show() {}\n\np test() {\n    p() fct = show;\n}\n");
+    assert run.isClean();
+    // `test` is called by nobody, `show` is the only instance that is used
+    unsigned long used = 0ul;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        if run.sema.analysis.getFunctionState(Id<FunctionInstance>(cast<unsigned int>(i))).used {
+            used++;
+        }
+    }
+    assert used == 1ul;
+    return true;
+}
+
+// The name registry names one definition of an overloaded function, the last one like in legacy: a reference to the name has its type
+#[test]
+f<bool> testReferenceToAnOverloadedNameTakesTheLastDefinition() {
+    const string overloads = "p take(int a) {}\n\np take(long a) {}\n\n";
+    CallRun last = CallRun(String(overloads) + "p test() {\n    p(long) fct = take;\n}\n");
+    assert last.isClean() && last.isComplete(2u);
+    CallRun first = CallRun(String(overloads) + "p test() {\n    p(int) fct = take;\n}\n");
+    assert first.reported("Cannot apply '=' operator on types p(int) and p(long)");
+    return true;
+}
