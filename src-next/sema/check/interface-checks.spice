@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/text/print";
 
 // Own imports
 import "@/base/interner";
@@ -58,13 +57,14 @@ f<Span> InterfaceMethodChecker.getSpan(NodeId node) {
     return span;
 }
 
-// Whether two lists of types have the same types with the same qualifiers (public, inline and composition do not count)
+// Whether two lists of types have the same types. The qualifiers of the top level do not count, like in legacy: `const int` is `int`
+// legacy: symboltablebuilder/qual-type.spice:1327 (operator==)
 f<bool> haveSameTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
     if lhs.getSize() != rhs.getSize() {
         return false;
     }
     for unsigned long i = 0ul; i < lhs.getSize(); i++ {
-        if lhs.get(i).id != rhs.get(i).id || !lhs.get(i).quals.equals(rhs.get(i).quals) {
+        if lhs.get(i).id != rhs.get(i).id {
             return false;
         }
     }
@@ -90,7 +90,7 @@ public p InterfaceMethodChecker.checkDefaultMethod(NodeId def, FunctionInstanceI
     for unsigned long i = 0ul; i < interfaceInstance.methods.getSize(); i++ {
         const FunctionInstance& signature = this.sema.instances.functions.get(interfaceInstance.methods.get(i));
         if this.sema.decls.get(signature.decl).name == name && haveSameTypes(signature.paramTypes, instance.paramTypes) &&
-            signature.returnType.id == instance.returnType.id && signature.returnType.quals.equals(instance.returnType.quals) {
+            signature.returnType.id == instance.returnType.id {
             this.checkParamNamesMatchSignature(signature, def);
             return;
         }

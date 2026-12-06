@@ -337,6 +337,7 @@ p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, T
 
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
     // A default method has to implement a signature of its interface, before its body is checked
+    // legacy: typechecker/type-checker.spice:836-839 (checkFctOrProcDef)
     if this.sema.decls.getFunction(decl).flags.isInterfaceDefaultMethod {
         InterfaceMethodChecker interfaces = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
         interfaces.checkDefaultMethod(def, instanceId);

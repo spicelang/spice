@@ -44,6 +44,17 @@ f<bool> testDefaultMethodReturnTypeMustMatch() {
     return true;
 }
 
+// The qualifiers of the top level do not count for the match, like in legacy: `const int` implements `int`
+#[test]
+f<bool> testQualifiersOfTheTopLevelDoNotCount() {
+    BuiltinRunOptions options;
+    BuiltinRun setter = BuiltinRun("type IGreeter interface {\n    p greet(int times);\n}\n\np IGreeter.greet(const int times) {}\n", options);
+    assert setter.isClean() && setter.isComplete(0u);
+    BuiltinRun getter = BuiltinRun("type IGetter interface {\n    f<int> get();\n}\n\nf<const int> IGetter.get() {\n    return 1;\n}\n", options);
+    assert getter.isClean() && getter.isComplete(0u);
+    return true;
+}
+
 // ─── the names of the parameters ──────────────────────────────────────────────
 
 // The names of the default method have to be the ones of the signature, or the same with a leading underscore
