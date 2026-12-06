@@ -81,6 +81,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/init-checker-test";
 import "@/sema/check/interface-checks-test";
+import "@/sema/check/interface-conformance-test";
 import "@/sema/check/lifetime-temps-test";
 import "@/sema/check/member-checker";
 import "@/sema/check/member-checker-test";

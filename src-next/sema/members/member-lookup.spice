@@ -112,9 +112,10 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& insta
         }
         // A copy: the hooks make manifestations, which add instances and grow the table
         const FunctionInstance method = instances.functions.get(id);
-        // A method that the source declares has the generic parameters of the preset in its types, a manifestation has the concrete ones. A method with template
+        // A method that the source declares has the generic parameters of the preset in its types, a manifestation has the concrete ones. An implicit member and a
+        // default method that the struct inherited are made for the manifestation, with concrete types. A method with template
         // types of its own is not matched, the call has to bind them
-        const bool isDeclared = !ownerIsPreset && !method.implicitDefault;
+        const bool isDeclared = !ownerIsPreset && !method.implicitDefault && !isFunctionInstanceId(method.defaultMethod);
         if method.isSubstantiation || (isDeclared ? !decls.getFunction(method.decl).templateParams.isEmpty() : (!method.templateTypes.isEmpty() && !method.implicitDefault)) {
             continue;
         }
@@ -156,7 +157,7 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& insta
         Vector<unsigned int> scores;
         for unsigned long i = 0ul; i < matches.getSize(); i++ {
             const FunctionInstance matched = instances.functions.get(matches.get(i).instance);
-            const bool isDeclared = !ownerIsPreset && !matched.implicitDefault;
+            const bool isDeclared = !ownerIsPreset && !matched.implicitDefault && !isFunctionInstanceId(matched.defaultMethod);
             scores.pushBack(scoreSpecificity(store, isDeclared ? substituteTypes(store, matched.paramTypes, mapping) : matched.paramTypes, args));
         }
         Vector<OverloadMatch> dropped;

@@ -8,6 +8,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/sema/collect/sema-context";
+import "@/sema/members/default-methods";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -55,20 +56,6 @@ f<Span> InterfaceMethodChecker.getSpan(NodeId node) {
     Span span = getHeader(*this.ast, node).span;
     span.file = this.file;
     return span;
-}
-
-// Whether two lists of types have the same types. The qualifiers of the top level do not count, like in legacy: `const int` is `int`
-// legacy: symboltablebuilder/qual-type.spice:1327 (operator==)
-f<bool> haveSameTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
-    if lhs.getSize() != rhs.getSize() {
-        return false;
-    }
-    for unsigned long i = 0ul; i < lhs.getSize(); i++ {
-        if lhs.get(i).id != rhs.get(i).id {
-            return false;
-        }
-    }
-    return true;
 }
 
 /**

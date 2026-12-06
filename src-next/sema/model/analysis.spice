@@ -43,6 +43,7 @@ public type NominalInstanceState struct {
     public bool inheritsPresetMembers // A manifestation that was made after its preset was decided: it has the implicit members of the preset, legacy copies the scope of the preset (5d.6b)
     public bool inheritedCopyCtor // The implicit copy constructor of the manifestation is the one of its preset, with the struct of the preset as parameter (5d.6b)
     public bool alreadyTypeChecked // The check of the struct definition ran for the manifestation: the preambles of its implicit members (5d.6b)
+    public bool interfacesChecked // The struct was checked to implement the methods of its interfaces (5e.4b), which reports once, however often the struct is visited
 }
 
 public p NominalInstanceState.ctor() {
@@ -52,6 +53,7 @@ public p NominalInstanceState.ctor() {
     this.inheritsPresetMembers = false;
     this.inheritedCopyCtor = false;
     this.alreadyTypeChecked = false;
+    this.interfacesChecked = false;
 }
 
 /**

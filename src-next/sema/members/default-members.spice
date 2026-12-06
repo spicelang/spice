@@ -20,6 +20,7 @@ import "@/sema/model/model-env";
 import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
+import "@/sema/members/default-methods";
 import "@/sema/members/member-lookup";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -267,6 +268,30 @@ public p DefaultMembers.decide(StructInstanceId instance, bool withMoveCtor) {
         this.decideMoveCtor(instance);
     }
     this.decideDtor(instance);
+    this.inheritDefaultMethods(instance);
+}
+
+/**
+ * Let the struct inherit the default methods of its interfaces for the signatures that it does not implement. The lookups make the callee instances like the ones
+ * of the decisions do
+ */
+// legacy: typechecker/type-checker.spice:7142 (decideDefaultMembers: inheritDefaultMethods)
+p DefaultMembers.inheritDefaultMethods(StructInstanceId instance) {
+    Span span;
+    const FileId file = this.getFileOf(instance);
+    span.file = file;
+    DefaultMethods methods = DefaultMethods(this.sema, this.interner, this.sink, file, span);
+    methods.inheritDefaultMethods(instance);
+}
+
+// The file that the errors of the decisions about a struct belong to
+f<FileId> DefaultMembers.getFileOf(StructInstanceId instance) {
+    const ModuleId module = this.sema.decls.get(this.sema.instances.structs.get(instance).decl).module;
+    FileId file = noFileId();
+    if cast<unsigned long>(module.index) < this.files.getSize() {
+        file = this.files.get(module.index);
+    }
+    return file;
 }
 
 // ─── the decisions ────────────────────────────────────────────────────────────
@@ -287,11 +312,7 @@ f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId decided, Str
         return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, relations, this.queries, field, name, fieldType, args, true,
             true);
     }
-    const ModuleId module = this.sema.decls.get(this.sema.instances.structs.get(decided).decl).module;
-    FileId file = noFileId();
-    if cast<unsigned long>(module.index) < this.files.getSize() {
-        file = this.files.get(module.index);
-    }
+    const FileId file = this.getFileOf(decided);
     AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.sink, file);
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
     IGenericHooks* hooks = &functions;
