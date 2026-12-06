@@ -18,6 +18,7 @@ import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
@@ -367,7 +368,10 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     if entry.kind != DeclKind::GLOBAL_VAR {
         const bool isType = entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ENUM ||
             entry.kind == DeclKind::UNION || entry.kind == DeclKind::ALIAS;
-        if !isType { // 5b, 5f: a function or procedure as a value
+        if entry.kind == DeclKind::FUNCTION || entry.kind == DeclKind::PROCEDURE {
+            return this.checkFunctionReference(id, entry, name, entryName);
+        }
+        if !isType { // An extern function, an alias or an import: no value
             this.ctx.markUnsupported();
             return makeUnresolvedExpr(store);
         }
@@ -398,6 +402,61 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
+    return expr;
+}
+
+/**
+ * A function or procedure as a value. Only a function with exactly one instance can be referenced: an overload, a function with optional parameters (an instance
+ * per arity) and a generic function cannot. The value is a `GlobalRef` of the declaration with the function type of the single instance, the code generation makes the
+ * function pointer of it. The function counts as used
+ *
+ * @param name The full name, as the registry knows it
+ * @param entryName The last fragment: the name of the declaration, which the messages print
+ */
+// legacy: TC:4841-4855 (the function branch of visitAtomicExpr), TC:4870-4876 (the visibility), TC:1413-1415 (the type of the entry of a function)
+f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& entry, Symbol name, Symbol entryName) {
+    TypeStore& store = *this.ctx.types;
+    const unsigned long count = this.sema.instances.getInstanceCount(entry.decl);
+    if count == 0ul { // The module of the function is not prepared yet, so its entry has no type
+        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
+        return makeUnresolvedExpr(store);
+    }
+    if count > 1ul {
+        this.ctx.softError(SemanticErrorType::REFERENCED_OVERLOADED_FCT, id, String("Overloaded functions / functions with optional params cannot be referenced"));
+        return makeUnresolvedExpr(store);
+    }
+    const FunctionInstanceId instanceId = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(entry.decl, 0ul));
+    const FunctionInstance instance = this.sema.instances.functions.get(instanceId);
+    if !instance.templateTypes.isEmpty() {
+        this.ctx.softError(SemanticErrorType::REFERENCED_OVERLOADED_FCT, id, String("Generic functions cannot be referenced"));
+        return makeUnresolvedExpr(store);
+    }
+    this.sema.analysis.functionState(instanceId).used = true;
+    // The type of the entry: the return type and the parameter types of the declaration, with its qualifiers. A procedure has `dyn` as return type
+    const bool isFunction = entry.kind == DeclKind::FUNCTION;
+    Vector<QualType> signature;
+    signature.pushBack(isFunction ? instance.returnType : makeSimpleQualType(store, TypeKind::DYN));
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        signature.pushBack(instance.paramTypes.get(i));
+    }
+    for unsigned long i = 0ul; i < signature.getSize(); i++ {
+        if isUnresolvedType(store, signature.get(i)) {
+            return makeUnresolvedExpr(store);
+        }
+    }
+    const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    QualType functionType = QualType(store.getFunction(kind, signature, false), getDefaultQualifiers(kind));
+    functionType.quals.set(QUAL_PUBLIC, this.sema.decls.get(entry.decl).isPublic);
+    if entry.owner != this.module && !functionType.quals.isPublic() {
+        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(entryName) + "' due to its private visibility");
+        return makeUnresolvedExpr(store);
+    }
+    GlobalRefNode ref;
+    ref.global = entry.decl;
+    TypedExpr expr;
+    expr.node = this.ctx.sir.addGlobalRef(ref, functionType, this.ctx.getSpan(id));
+    expr.valueType = functionType;
+    expr.alwaysConstructed = this.isConstructedAtom(functionType);
     return expr;
 }
 
