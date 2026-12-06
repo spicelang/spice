@@ -46,6 +46,14 @@ f<bool> testInterfaceReturnedByValue() {
     return true;
 }
 
+// The same through a reference to the interface
+#[test]
+f<bool> testInterfaceReturnedByValueThroughAReference() {
+    CallRun run = CallRun("type Shape interface {\n    f<Shape> copy();\n}\n\np test(Shape& shape) {\n    shape.copy();\n}\n");
+    assert run.reported("The method 'copy' returns the interface 'Shape' by value, so it cannot be called through the interface 'Shape'. Call it on the struct, that implements the interface, instead");
+    return true;
+}
+
 // A pointer or reference to an interface as result is fine
 #[test]
 f<bool> testInterfaceReturnedByPointerOrReference() {

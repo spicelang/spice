@@ -828,10 +828,10 @@ f<bool> testUnusedReturnValueOfAMethod() {
     return true;
 }
 
-// A call through an interface and a function pointer field leave the body incomplete. A template type of a method that is no generic is dropped, like in
+// A call through a function pointer field leaves the body incomplete. A template type of a method that is no generic is dropped, like in
 // legacy. A constructor that is called like a method is a method call: the struct has none without arguments here
 #[test]
-f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
+f<bool> testMethodCallsOfLaterPackagesAreHandledOrLeaveTheBodyIncomplete() {
     const string structDef = "type S struct {\n    int value\n    p() callback\n}\n\nf<int> S.get() {\n    return this.value;\n}\n\n";
     CallRun templateTypes = CallRun(String(structDef) + "f<int> test(S& s) {\n    return s.get<int>();\n}\n");
     assert templateTypes.isClean() && templateTypes.isComplete(1u);
@@ -842,8 +842,6 @@ f<bool> testMethodCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     // An interface by value has no implementation to call
     CallRun byValue = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet getter) {\n    return getter.get();\n}\n");
     assert byValue.reported("Cannot call a method on an interface");
-    CallRun throughInterface = CallRun("type IGet interface {\n    f<int> get();\n}\n\nf<int> test(IGet* getter) {\n    return getter.get();\n}\n");
-    assert throughInterface.isClean() && throughInterface.isComplete(0u); // The signature of the interface is matched (5e.4c)
     return true;
 }
 

@@ -86,6 +86,25 @@ f<bool> testSlotsOfInterleavedKindsAreThoseOfTheirTable() {
     return true;
 }
 
+// A declaration with a fixed type id can have the id that the counter gave to another one: the name tells them apart
+#[test]
+f<bool> testDeclarationsWithTheSameCustomTypeIdAreToldApartByName() {
+    Interner interner;
+    DeclTable decls;
+    const ModuleId module = makeModuleId(0u);
+    StructDecl pair;
+    pair.customTypeId = 256ul;
+    InterfaceDecl iterable;
+    iterable.customTypeId = 256ul;
+    const DeclId pairId = decls.addStruct(interner.intern("Pair"), module, makeNodeId(1u), true, pair);
+    const DeclId iterableId = decls.addInterface(interner.intern("IIterable"), module, makeNodeId(2u), true, iterable);
+    assert decls.findByCustomTypeId(256ul, interner.intern("Pair")) == pairId;
+    assert decls.findByCustomTypeId(256ul, interner.intern("IIterable")) == iterableId;
+    assert decls.findByCustomTypeId(256ul, interner.intern("Other")) == noDeclId();
+    assert decls.findByCustomTypeId(257ul, interner.intern("Pair")) == noDeclId();
+    return true;
+}
+
 #[test]
 f<bool> testStructWithInterfacesHasNoSynthesizedVTablePtr() {
     StructDecl plain;

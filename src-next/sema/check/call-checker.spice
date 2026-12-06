@@ -84,7 +84,7 @@ const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spi
  * hooks of the matcher (5d.3). The body of a new instance is checked by the rounds of the modules (`ModuleRounds`, 5d.5a).
  *
  * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the structs without
- * an instance (a module that is not prepared yet), the calls through an interface (5e) and the calls through a function pointer (5f).
+ * an instance (a module that is not prepared yet) and the calls through a function pointer (5f).
  */
 // legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall), 5386-5466 (visitOrdinaryFctCall), 5501-5567 (visitMethodCall)
 public type CallChecker struct {
@@ -449,7 +449,7 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
  * The call of a method on a receiver: the fields on the way, then the match among the methods of the struct, with the struct as type of `this`. A method that is
  * not found may be a field with a function pointer (5f)
  */
-// legacy: TC:5143-5156, 5501-5567 (visitMethodCall), 5188-5226
+// legacy: TC:5143-5156, 5501-5567 (visitMethodCall), 5188-5226 (the interface case is `checkInterfaceCall`)
 f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& node, const TypedExpr& receiver, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
@@ -481,7 +481,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     request.thisType = thisType;
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
-        // A default method of an interface is inherited by the manifestation of a generic struct (5e), so the method may exist
+        // A default method of an interface is inherited by the manifestation of a generic struct (5e.4b), so the method may exist
         const StructInstance& receiver = this.sema.instances.structs.get(structId);
         if !receiver.isPreset && !receiver.interfaceTypes.isEmpty() {
             return this.unsupported();
@@ -507,7 +507,8 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
  * to be no interface by value, because a method of a struct that returns the struct for the interface is no implementation that the vtable can call. The
  * signatures of a generic interface are matched with the generic lookup (5d.6c)
  */
-// legacy: TC:5143-5156, 5188-5234 (visitFctCall: the match in the interface, INTERFACE_RETURNED_BY_VALUE)
+// legacy: TC:5143-5156, 5188-5234 (visitFctCall: the match in the interface, INTERFACE_RETURNED_BY_VALUE), 5538-5541 (the interface by value stays in
+// `checkMethodCall`), function-manager.spice:366-546 (matchFunction)
 f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const QualType& thisType, const TypedExpr& place, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
@@ -535,7 +536,7 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
     }
     const QualType returnType = this.getReturnType(match);
     if is(store, returnType, TypeKind::INTERFACE) {
-        this.ctx.softError(SemanticErrorType::INTERFACE_RETURNED_BY_VALUE, call, String("The method '") + this.interner.get(name) + "' returns the interface '" +
+        this.ctx.softError(SemanticErrorType::INTERFACE_RETURNED_BY_VALUE, call, String("The method '") + this.text(name) + "' returns the interface '" +
             this.printer.getName(returnType, false, true) + "' by value, so it cannot be called through the interface '" + this.printer.getName(thisType, false, true) +
             "'. Call it on the struct, that implements the interface, instead");
         return this.unresolved();
