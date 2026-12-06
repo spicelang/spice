@@ -4,8 +4,8 @@
 import "@/sema/check/call-checker-test";
 
 // Tests of the call through a function pointer (WP 5f.2). The expectations are the diagnostics of legacy (TC:5468-5499, 5577-5616) and the cases
-// function-pointers/error-call-expr-arg-mismatch, error-call-non-callable-expr, error-fct-ptr-field-call-arg-mismatch, error-fct-ptr-field-call-template-types
-// and references/error-lvalue-to-rvalue-ref-fct-ptr of test/test-files/typechecker.
+// function-pointers/error-call-expr-arg-mismatch, error-call-non-callable-expr, error-fct-ptr-field-call-arg-mismatch, error-fct-ptr-field-call-private,
+// -private-composed and -template-types of test/test-files/typechecker. The case references/error-lvalue-to-rvalue-ref-fct-ptr needs the lambda of 5f.3.
 
 const string TWICE = "f<int> twice(int value) {\n    return value * 2;\n}\n\n";
 
@@ -117,10 +117,23 @@ f<bool> testFieldCallHasNoTemplateTypes() {
     return true;
 }
 
-// A method of the name wins against the field. A name that is neither is not found
+// A method of the name wins against the field, a name that is neither is not found
 #[test]
 f<bool> testMethodWinsAgainstFieldAndMissingNameIsNotFound() {
+    const string method = "p Holder.callback(bool flag) {}\n\n";
+    CallRun wins = CallRun(String(HOLDER) + method + "p test() {\n    Holder holder;\n    holder.callback(true);\n}\n");
+    assert wins.isClean() && wins.isComplete(2u);
     CallRun missing = CallRun(String(HOLDER) + "p test() {\n    Holder holder;\n    holder.other(1);\n}\n");
     assert missing.reported("Function/procedure 'Holder.other(int)' could not be found");
+    return true;
+}
+
+// A pointer or reference to a function is called like the function. The result has no public qualifier
+#[test]
+f<bool> testCallOfAReferenceToAFunctionPointerAndOfAPublicResult() {
+    CallRun reference = CallRun(String(TWICE) + "p test(f<int>(int)& fct) {\n    int a = fct(2);\n}\n");
+    assert reference.isClean() && reference.isComplete(1u);
+    CallRun publicResult = CallRun("public type S struct {\n    int value\n}\n\nf<S> make() {\n    S s;\n    return s;\n}\n\np test() {\n    f<S>() fct = make;\n    S s = fct();\n}\n");
+    assert publicResult.isClean() && publicResult.isComplete(1u);
     return true;
 }

@@ -131,6 +131,7 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.ctorName = interner.intern(CTOR_NAME);
     this.resultName = interner.intern(RESULT_NAME);
     this.fnPtrs = FnPtrCallChecker(ctx, sema, printer, structs, this.resultName);
+    // A second instance next to the one of the expression checker: it holds only pointers and no state, and the call needs its visibility query of fields
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options, interner,
         MemberQueries(&sema.types, &sema.decls, &sema.instances, interner), FieldLookup(&sema.decls, &sema.instances, &sema.names),

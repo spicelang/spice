@@ -75,7 +75,9 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
     }
     // A procedure pointer has the type bool, like in legacy
     const bool isFunction = is(store, functionType, TypeKind::FUNCTION);
-    const QualType returnType = isFunction ? signature.get(0u) : makeSimpleQualType(store, TypeKind::BOOL);
+    QualType returnType = isFunction ? signature.get(0u) : makeSimpleQualType(store, TypeKind::BOOL);
+    // The result is no public value, so the local variable that takes it is no public one either (legacy: TC:5328-5331)
+    returnType.quals.set(QUAL_PUBLIC, false);
     if is(store, returnType, TypeKind::STRUCT) && !isDecided(*this.sema, store, returnType) {
         this.ctx.markUnsupported();
         return makeUnresolvedExpr(store);
