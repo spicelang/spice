@@ -31,6 +31,7 @@ enum BuiltinKind: PRINTF SIZEOF ALIGNOF OFFSETOF TYPEID TYPENAME LEN MOVE PANIC 
 node LOCAL_REF place
   field local: LocalId
 
+# `global` is a global variable, or the declaration of a function or procedure that is used as a value (5f.1)
 node GLOBAL_REF place
   field global: DeclId
 
