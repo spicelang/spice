@@ -408,16 +408,18 @@ p DeclTable.addByCustomTypeId(unsigned long customTypeId, DeclId id) {
  * @param customTypeId The custom type id of a struct, interface or union type. It is unique per declaration, all manifestations of a generic one share it, but for
  * a declaration with a fixed type id, which can be the id that the counter gave to another one
  * @param name The name of the type, which tells the declarations of one id apart. The type store keys the nominal types by it too
- * @return The declaration of the type, or `noDeclId()` if no struct, interface or union has the id and the name
+ * @param kind The kind of the declaration that the type names: struct, interface or union. A struct and an interface can have the same name and id
+ * @return The declaration of the type, or `noDeclId()` if no declaration of the kind has the id and the name
  */
 // legacy: global/type-registry.spice (the key of a nominal type contains the name, the type id and the template types)
-public f<DeclId> DeclTable.findByCustomTypeId(unsigned long customTypeId, Symbol name) {
+public f<DeclId> DeclTable.findByCustomTypeId(unsigned long customTypeId, Symbol name, DeclKind kind) {
     if !this.byCustomTypeId.contains(customTypeId) {
         return noDeclId();
     }
     const Vector<DeclId>& candidates = this.byCustomTypeId.get(customTypeId);
     for unsigned long i = 0ul; i < candidates.getSize(); i++ {
-        if this.headers.get(candidates.get(i).index).name == name {
+        const DeclHeader& header = this.headers.get(candidates.get(i).index);
+        if header.name == name && header.kind == kind {
             return candidates.get(i);
         }
     }

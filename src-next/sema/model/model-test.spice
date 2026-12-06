@@ -98,10 +98,11 @@ f<bool> testDeclarationsWithTheSameCustomTypeIdAreToldApartByName() {
     iterable.customTypeId = 256ul;
     const DeclId pairId = decls.addStruct(interner.intern("Pair"), module, makeNodeId(1u), true, pair);
     const DeclId iterableId = decls.addInterface(interner.intern("IIterable"), module, makeNodeId(2u), true, iterable);
-    assert decls.findByCustomTypeId(256ul, interner.intern("Pair")) == pairId;
-    assert decls.findByCustomTypeId(256ul, interner.intern("IIterable")) == iterableId;
-    assert decls.findByCustomTypeId(256ul, interner.intern("Other")) == noDeclId();
-    assert decls.findByCustomTypeId(257ul, interner.intern("Pair")) == noDeclId();
+    assert decls.findByCustomTypeId(256ul, interner.intern("Pair"), DeclKind::STRUCT) == pairId;
+    assert decls.findByCustomTypeId(256ul, interner.intern("IIterable"), DeclKind::INTERFACE) == iterableId;
+    assert decls.findByCustomTypeId(256ul, interner.intern("Other"), DeclKind::STRUCT) == noDeclId();
+    assert decls.findByCustomTypeId(257ul, interner.intern("Pair"), DeclKind::STRUCT) == noDeclId();
+    assert decls.findByCustomTypeId(256ul, interner.intern("Pair"), DeclKind::INTERFACE) == noDeclId();
     return true;
 }
 

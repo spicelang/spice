@@ -243,7 +243,7 @@ public f<bool> MemberQueries.findStructOfType(const QualType& structType, Struct
         return true;
     }
     // A manifestation that was not made (the template types do not fit): the declaration answers for it
-    const DeclId decl = this.decls.findByCustomTypeId(this.store.get(structType.id).typeId, this.store.get(structType.id).name);
+    const DeclId decl = this.decls.findByCustomTypeId(this.store.get(structType.id).typeId, this.store.get(structType.id).name, DeclKind::STRUCT);
     if !isDeclId(decl) || this.instances.getInstanceCount(decl) == 0ul {
         return false;
     }
