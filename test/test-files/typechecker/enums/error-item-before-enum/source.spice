@@ -1,0 +1,13 @@
+type Config struct {
+    int mode = Mode::FAST
+}
+
+type Mode enum {
+    SLOW,
+    FAST = 5
+}
+
+f<int> main() {
+    Config config;
+    return config.mode;
+}
