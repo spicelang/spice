@@ -1,0 +1,89 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+
+// Tests of the default methods of interfaces and the names of the parameters of a method that implements a signature. The expectations are the diagnostics of
+// legacy (TC:975-986, 996-1028) and the cases interfaces/error-default-method-* of test/test-files/typechecker.
+
+// ─── default methods ──────────────────────────────────────────────────────────
+
+// The body of a default method is checked, with `this` as a pointer to the interface: it has no fields
+#[test]
+f<bool> testDefaultMethodBodyIsChecked() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type ICounter interface {\n    p increment();\n}\n\np ICounter.increment() {\n    this.count++;\n}\n", options);
+    assert run.reported("Cannot apply member access operator on ICounter*");
+    return true;
+}
+
+// A default method that implements a signature is checked completely
+#[test]
+f<bool> testDefaultMethodImplementsSignature() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    f<int> greet(int times);\n}\n\nf<int> IGreeter.greet(int times) {\n    return times;\n}\n", options);
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
+// A default method has to implement a signature of its interface, with the same parameter types: this is a hard error
+#[test]
+f<bool> testDefaultMethodWithoutSignature() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    p greet(double times);\n}\n\np IGreeter.greet(int times) {}\n", options);
+    assert run.reported("The default method 'p IGreeter.greet(int)' does not implement any method of the interface 'IGreeter'");
+    return true;
+}
+
+// The return type has to be the same too: a procedure is no function
+#[test]
+f<bool> testDefaultMethodReturnTypeMustMatch() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    f<int> greet();\n}\n\np IGreeter.greet() {}\n", options);
+    assert run.reported("The default method 'p IGreeter.greet()' does not implement any method of the interface 'IGreeter'");
+    return true;
+}
+
+// The qualifiers of the top level do not count for the match, like in legacy: `const int` implements `int`
+#[test]
+f<bool> testQualifiersOfTheTopLevelDoNotCount() {
+    BuiltinRunOptions options;
+    BuiltinRun setter = BuiltinRun("type IGreeter interface {\n    p greet(int times);\n}\n\np IGreeter.greet(const int times) {}\n", options);
+    assert setter.isClean() && setter.isComplete(0u);
+    BuiltinRun getter = BuiltinRun("type IGetter interface {\n    f<int> get();\n}\n\nf<const int> IGetter.get() {\n    return 1;\n}\n", options);
+    assert getter.isClean() && getter.isComplete(0u);
+    return true;
+}
+
+// ─── the names of the parameters ──────────────────────────────────────────────
+
+// The names of the default method have to be the ones of the signature, or the same with a leading underscore
+#[test]
+f<bool> testDefaultMethodParamNames() {
+    BuiltinRunOptions options;
+    BuiltinRun ok = BuiltinRun("type IGreeter interface {\n    p greet(string name, int times);\n}\n\np IGreeter.greet(string name, int _times) {}\n", options);
+    assert ok.isClean() && ok.isComplete(0u);
+    BuiltinRun mismatch = BuiltinRun("type IGreeter interface {\n    p greet(string name, int times);\n}\n\np IGreeter.greet(string person, int times) {}\n", options);
+    assert mismatch.reported("The parameter 'person' has to be named 'name' or '_name', like in the signature 'p IGreeter.greet(string,int)'");
+    return true;
+}
+
+// Only the first parameter with a wrong name is reported
+#[test]
+f<bool> testOnlyTheFirstWrongParamNameIsReported() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type IGreeter interface {\n    p greet(string name, int times);\n}\n\np IGreeter.greet(string person, int count) {}\n", options);
+    assert run.reported("The parameter 'person' has to be named 'name' or '_name', like in the signature 'p IGreeter.greet(string,int)'");
+    return true;
+}
+
+// A name with an underscore is not accepted for another name, and a signature without names accepts all
+#[test]
+f<bool> testUnderscoreOfAnotherName() {
+    BuiltinRunOptions options;
+    BuiltinRun mismatch = BuiltinRun("type IGreeter interface {\n    p greet(int times);\n}\n\np IGreeter.greet(int _count) {}\n", options);
+    assert mismatch.reported("The parameter '_count' has to be named 'times' or '_times', like in the signature 'p IGreeter.greet(int)'");
+    BuiltinRun unnamed = BuiltinRun("type IGreeter interface {\n    p greet(int);\n}\n\np IGreeter.greet(int anything) {}\n", options);
+    assert unnamed.isClean() && unnamed.isComplete(0u);
+    return true;
+}

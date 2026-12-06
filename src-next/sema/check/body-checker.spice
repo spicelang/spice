@@ -11,6 +11,7 @@ import "@/sema/check/call-services";
 import "@/sema/check/control-flow";
 import "@/sema/check/expr-checker";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/interface-checks";
 import "@/sema/check/manifestation";
 import "@/sema/check/stmt-checker";
 import "@/sema/check/struct-checker";
@@ -76,8 +77,8 @@ public f<bool> SemaCallTargets.isNoReturn(DeclId calleeDecl) {
  * variable of a method, the `result` variable, the parameters, the preamble of a constructor, the body and, for a function, the check for a missing return.
  *
  * The instances that the calls create are checked too, with the generic type names bound to their template types (5d.3e), also those that a call of another
- * module creates: the rounds of the modules (`ModuleRounds`) visit the module again for them. Not checked yet: the default methods of interfaces (5e), and
- * the statements that are not checked yet.
+ * module creates: the rounds of the modules (`ModuleRounds`) visit the module again for them. Not checked yet: the statements that are not checked
+ * yet. A default method of an interface is checked like a method of a struct, behind the check that it implements a signature of the interface.
  */
 // legacy: typechecker/type-checker.spice:783-802 (visitMainFctDefCheck), 804-897 (visitFctDefCheck, visitProcDefCheck, checkFctOrProcDef)
 public type BodyChecker struct {
@@ -178,7 +179,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
         }
         const FunctionDecl& function = this.sema.decls.getFunction(decl);
         if function.isMethod() && !this.isCheckedOwner(function.owner) {
-            continue; // 5e: the default methods of interfaces
+            continue;
         }
         if kind == AstNodeKind::MAIN_FCT_DEF {
             if first {
@@ -203,14 +204,17 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
     return progress;
 }
 
-// Whether the bodies of the methods of the owner are checked: those of a struct, generic or not. The default methods of an interface are 5e
+// Whether the bodies of the methods of the owner are checked: those of a struct, generic or not, and the default methods of an interface
 f<bool> BodyChecker.isCheckedOwner(DeclId owner) {
-    return this.sema.decls.get(owner).kind == DeclKind::STRUCT;
+    const DeclKind kind = this.sema.decls.get(owner).kind;
+    return kind == DeclKind::STRUCT || kind == DeclKind::INTERFACE;
 }
 
 // Whether the declaration has template types of its own or of its owner, so its instances are made by the calls
 f<bool> BodyChecker.isGenericDecl(const FunctionDecl& function) {
-    return !function.templateParams.isEmpty() || (function.isMethod() && !this.sema.decls.getStruct(function.owner).templateParams.isEmpty());
+    // A default method of an interface is never generic: the preparation reports the generic ones
+    return !function.templateParams.isEmpty() ||
+        (function.isMethod() && this.sema.decls.get(function.owner).kind == DeclKind::STRUCT && !this.sema.decls.getStruct(function.owner).templateParams.isEmpty());
 }
 
 // Whether the body of the instance is checked: legacy skips the manifestations that are not fully substantiated, which is the preset of a generic declaration
@@ -332,6 +336,13 @@ p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, T
 }
 
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
+    // A default method has to implement a signature of its interface, before its body is checked
+    // legacy: typechecker/type-checker.spice:836-839 (checkFctOrProcDef)
+    if this.sema.decls.getFunction(decl).flags.isInterfaceDefaultMethod {
+        InterfaceMethodChecker interfaces = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
+        interfaces.checkDefaultMethod(def, instanceId);
+        this.hardErrorReported = this.hardErrorReported || interfaces.hardErrorReported;
+    }
     // A copy: a type of the body can make a manifestation, whose implicit members add function instances and grow the table
     const FunctionInstance instance = this.sema.instances.functions.get(instanceId);
     TemplateBinding binding;

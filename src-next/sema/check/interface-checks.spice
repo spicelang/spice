@@ -1,0 +1,154 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/signatures";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-decl";
+import "@/syntax/ast/nodes-misc";
+import "@/syntax/ast/nodes-type";
+
+// The prefix of a parameter that the method does not use
+const string UNUSED_PARAM_PREFIX = "_";
+
+/**
+ * The checks of the methods that belong to an interface: a default method has to implement a signature of the interface, and a method that implements a
+ * signature has to name its parameters like the signature does. They report to the file of the module that is checked
+ */
+// legacy: typechecker/type-checker.spice:975-986 (checkDefaultMethodImplementsInterfaceMethod), 996-1028 (checkParamNamesMatchSignature)
+public type InterfaceMethodChecker struct {
+    const AstStore* ast
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    FileId file
+    public bool hardErrorReported // A default method implements no signature: legacy ends the compilation behind the visit of the module
+}
+
+public p InterfaceMethodChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, FileId file) {
+    this.ast = ast;
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.file = file;
+    this.hardErrorReported = false;
+}
+
+f<Span> InterfaceMethodChecker.getSpan(NodeId node) {
+    Span span = getHeader(*this.ast, node).span;
+    span.file = this.file;
+    return span;
+}
+
+// Whether two lists of types have the same types. The qualifiers of the top level do not count, like in legacy: `const int` is `int`
+// legacy: symboltablebuilder/qual-type.spice:1327 (operator==)
+f<bool> haveSameTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
+    if lhs.getSize() != rhs.getSize() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < lhs.getSize(); i++ {
+        if lhs.get(i).id != rhs.get(i).id {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Check that a default method implements a signature of its interface. The parameter and return types have to match exactly, because the default method is
+ * called through the vtable slot of the signature. It is a hard error if it does not. The names of the parameters are checked against the signature
+ *
+ * @param def The `FCT_DEF` or `PROC_DEF` node of the default method
+ * @param instanceId The instance of the default method
+ */
+// legacy: typechecker/type-checker.spice:975-986 (checkDefaultMethodImplementsInterfaceMethod)
+public p InterfaceMethodChecker.checkDefaultMethod(NodeId def, FunctionInstanceId instanceId) {
+    const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
+    InterfaceInstanceId interfaceId;
+    if !this.sema.instances.findInterface(instance.thisType.id, interfaceId) {
+        return;
+    }
+    const InterfaceInstance& interfaceInstance = this.sema.instances.interfaces.get(interfaceId);
+    const Symbol name = this.sema.decls.get(instance.decl).name;
+    for unsigned long i = 0ul; i < interfaceInstance.methods.getSize(); i++ {
+        const FunctionInstance& signature = this.sema.instances.functions.get(interfaceInstance.methods.get(i));
+        if this.sema.decls.get(signature.decl).name == name && haveSameTypes(signature.paramTypes, instance.paramTypes) &&
+            signature.returnType.id == instance.returnType.id {
+            this.checkParamNamesMatchSignature(signature, def);
+            return;
+        }
+    }
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    const String text = getFunctionInstanceSignature(printer, this.sema.types, *this.interner, name, instance);
+    const string interfaceName = this.interner.get(this.sema.decls.get(interfaceInstance.decl).name);
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INVALID_DEFAULT_METHOD), this.getSpan(def),
+        "The default method '" + text + "' does not implement any method of the interface '" + interfaceName + "'");
+    this.sink.report(this.file, diagnostic);
+    this.hardErrorReported = true;
+}
+
+/**
+ * Check that the parameter names of a method match the ones of the signature that it implements. A signature without parameter names matches any names. A
+ * leading underscore of a name of the method is ignored, so that the method can mark a parameter that it does not use. The method can have optional parameters
+ * that the signature does not have. Only the first parameter with a wrong name is reported
+ *
+ * @param signature The instance of the signature of the interface
+ * @param methodDef The `FCT_DEF` or `PROC_DEF` node of the method that implements it
+ */
+// legacy: typechecker/type-checker.spice:996-1028 (checkParamNamesMatchSignature)
+public p InterfaceMethodChecker.checkParamNamesMatchSignature(const FunctionInstance& signature, NodeId methodDef) {
+    // Either all or none of the parameters of the signature are named, so the first one tells
+    const SignatureNode& signatureNode = this.ast.getSignature(this.sema.decls.get(signature.decl).node);
+    if !isNodeId(signatureNode.paramTypeLst) {
+        return;
+    }
+    const TypeLstNode& expectedNames = this.ast.getTypeLst(signatureNode.paramTypeLst);
+    if expectedNames.paramNames.isEmpty() || this.interner.getLength(expectedNames.paramNames.get(0u)) == 0ul {
+        return;
+    }
+
+    NodeId paramLst = noNodeId();
+    const AstNodeKind kind = this.ast.getKind(methodDef);
+    if kind == AstNodeKind::FCT_DEF {
+        paramLst = this.ast.getFctDef(methodDef).paramLst;
+    } else if kind == AstNodeKind::PROC_DEF {
+        paramLst = this.ast.getProcDef(methodDef).paramLst;
+    }
+    if !isNodeId(paramLst) {
+        return;
+    }
+    const ParamLstNode& params = this.ast.getParamLst(paramLst);
+    for unsigned int i = 0u; i < expectedNames.paramNames.size() && i < params.params.count; i++ {
+        const NodeId param = this.ast.getChild(params.params, i);
+        const String varName = String(this.interner.get(this.ast.getDeclStmt(param).varName));
+        const String expectedName = String(this.interner.get(expectedNames.paramNames.get(i)));
+        const bool isUnusedMarked = varName.startsWith(UNUSED_PARAM_PREFIX) && varName.getSubstring(1ul) == expectedName;
+        if varName != expectedName && !isUnusedMarked {
+            TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+            const String text = getFunctionInstanceSignature(printer, this.sema.types, *this.interner, this.sema.decls.get(signature.decl).name, signature);
+            Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::PARAM_NAME_MISMATCH), this.getSpan(param),
+                "The parameter '" + varName + "' has to be named '" + expectedName + "' or '" + UNUSED_PARAM_PREFIX + expectedName + "', like in the signature '" +
+                text + "'");
+            diagnostic.soft = true;
+            this.sink.report(this.file, diagnostic);
+            return;
+        }
+    }
+}
