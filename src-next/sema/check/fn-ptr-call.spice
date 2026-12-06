@@ -64,7 +64,8 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
     if !this.checkArgs(call, functionType, args, argNodes) {
         return makeUnresolvedExpr(store);
     }
-    const Vector<QualType>& signature = store.get(functionType.id).paramTypes;
+    // A copy: building the arguments may intern types, which invalidates the references into the store
+    const Vector<QualType> signature = store.get(functionType.id).paramTypes;
     Vector<QualType> params;
     for unsigned long i = 1ul; i < signature.getSize(); i++ {
         params.pushBack(signature.get(i));
@@ -103,7 +104,8 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
 // legacy: TC:5468-5499 (visitFctPtrCall)
 f<bool> FnPtrCallChecker.checkArgs(NodeId call, const QualType& functionType, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
     TypeStore& store = *this.ctx.types;
-    const Vector<QualType>& signature = store.get(functionType.id).paramTypes;
+    // A copy: the matching may intern types, which invalidates the references into the store
+    const Vector<QualType> signature = store.get(functionType.id).paramTypes;
     if args.getSize() != signature.getSize() - 1ul {
         this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION, call, String("Expected and actual number of arguments do not match"));
         return false;
@@ -111,8 +113,8 @@ f<bool> FnPtrCallChecker.checkArgs(NodeId call, const QualType& functionType, co
     ModelEnv model = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* env = &model;
     for unsigned long i = 0ul; i < args.getSize(); i++ {
-        const QualType& expected = signature.get(i + 1ul);
-        const QualType& actual = args.get(i).valueType;
+        const QualType expected = signature.get(i + 1ul);
+        const QualType actual = args.get(i).valueType;
         TypeMapping mapping;
         if !unify(store, env, expected, actual, mapping, false, false) {
             this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION, argNodes.get(i),
