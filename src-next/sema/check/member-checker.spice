@@ -113,6 +113,18 @@ f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
 }
 
 /**
+ * Whether a field is hidden from the module of the body: the module imports the module of the struct that declares the field, and the field is not public. The
+ * call of a field with a function pointer asks it
+ *
+ * @param owner The struct or union that declares the field (not the one that was asked, if the field is composed)
+ * @param fieldType The type of the field with its qualifiers
+ */
+// legacy: TC:5597-5601 (visitFctPtrFieldCall), same condition as TC:4656-4659
+public f<bool> MemberChecker.isFieldHidden(const QualType& owner, const QualType& fieldType) {
+    return this.isImportedBy(owner) && !this.isFieldPublic(fieldType);
+}
+
+/**
  * @param id A postfix expression with the operator `.`
  * @return The field. An error that was reported, or an operand that is unresolved, gives the unresolved result
  */

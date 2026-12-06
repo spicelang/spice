@@ -1,0 +1,127 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/call-args";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/expr-util";
+import "@/sema/check/manifestation";
+import "@/sema/check/struct-assign";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/model-env";
+import "@/sema/model/triviality";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The call through a function pointer (plan section 5.10): the callee is a local or a parameter of a function or procedure type, a field with such a type, or the
+ * value of an expression. The callee is known before this checker runs, and it is a SIR place or value of the function type. The call has no candidates to match
+ * against: the arguments are checked against the parameter types of the type, without a conversion, and the first error ends the check.
+ *
+ * The result of a function pointer is its return type. A procedure pointer has the type `bool`, which is a quirk of legacy that is kept (deviations log, 5f.2),
+ * and has no discarded result either.
+ */
+// legacy: typechecker/type-checker.spice:5158-5175 (the branch of the function pointer), 5249-5364, 5468-5499 (visitFctPtrCall)
+public type FnPtrCallChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    TypePrinter* printer
+    StructAssign* structs
+    Symbol resultName
+}
+
+public p FnPtrCallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, StructAssign* structs, Symbol resultName) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.printer = printer;
+    this.structs = structs;
+    this.resultName = resultName;
+}
+
+/**
+ * Check the arguments against the function type and build the call
+ *
+ * @param call The `FCT_CALL` node
+ * @param callee The SIR of the function pointer, a place or a value
+ * @param functionType The function or procedure type, without reference or pointer
+ * @return The call. Unresolved if an error was reported, or the call belongs to a later work package
+ */
+// legacy: TC:5158-5175, 5249-5364
+public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const QualType& functionType, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
+    TypeStore& store = *this.ctx.types;
+    if !this.checkArgs(call, functionType, args, argNodes) {
+        return makeUnresolvedExpr(store);
+    }
+    const Vector<QualType>& signature = store.get(functionType.id).paramTypes;
+    Vector<QualType> params;
+    for unsigned long i = 1ul; i < signature.getSize(); i++ {
+        params.pushBack(signature.get(i));
+    }
+    Vector<SirId> argIds;
+    if !buildArgNodes(*this.ctx, *this.sema, *this.structs, call, params, false, args, argNodes, argIds) {
+        return makeUnresolvedExpr(store);
+    }
+    // A procedure pointer has the type bool, like in legacy
+    const bool isFunction = is(store, functionType, TypeKind::FUNCTION);
+    const QualType returnType = isFunction ? signature.get(0u) : makeSimpleQualType(store, TypeKind::BOOL);
+    if is(store, returnType, TypeKind::STRUCT) && !isDecided(*this.sema, store, returnType) {
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(store);
+    }
+    FnPtrCallNode callNode;
+    callNode.callee = callee;
+    callNode.args = this.ctx.sir.addChildren(argIds);
+    TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addFnPtrCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
+    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327)
+    if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {
+        callExpr.temp = this.ctx.addTemp(call, returnType, callExpr.node);
+    }
+    reportDiscardedResult(*this.ctx, call, isFunction, false, returnType, this.resultName);
+    return callExpr;
+}
+
+/**
+ * The arguments have to match the parameter types of the function type. Generic types are never resolved here. The first mismatch ends the check. Only a rvalue
+ * reference parameter is checked for the binding of the argument: legacy does not check a non-const lvalue reference that is bound to a temporary
+ *
+ * @return Whether the arguments fit. An error was reported otherwise
+ */
+// legacy: TC:5468-5499 (visitFctPtrCall)
+f<bool> FnPtrCallChecker.checkArgs(NodeId call, const QualType& functionType, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
+    TypeStore& store = *this.ctx.types;
+    const Vector<QualType>& signature = store.get(functionType.id).paramTypes;
+    if args.getSize() != signature.getSize() - 1ul {
+        this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION, call, String("Expected and actual number of arguments do not match"));
+        return false;
+    }
+    ModelEnv model = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IRelationsEnv* env = &model;
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        const QualType& expected = signature.get(i + 1ul);
+        const QualType& actual = args.get(i).valueType;
+        TypeMapping mapping;
+        if !unify(store, env, expected, actual, mapping, false, false) {
+            this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION, argNodes.get(i),
+                String("Expected ") + this.printer.getName(expected, false) + " but got " + this.printer.getName(actual, false));
+            return false;
+        }
+        if isRValueRef(store, expected) && !canBind(store, expected, actual, args.get(i).isTemporary) {
+            this.ctx.softError(SemanticErrorType::LVALUE_TO_RVALUE_REF, argNodes.get(i),
+                String("LValues cannot be bound to RValue reference parameters. Use move() to move from them"));
+            return false;
+        }
+    }
+    return true;
+}

@@ -1,0 +1,109 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/call-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/manifestation";
+import "@/sema/check/struct-assign";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/temps";
+import "@/sema/model/triviality";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-enums";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * What the check of a call after its callee is known shares between the call of a function by its name and the call through a function pointer: the `Arg` of
+ * every argument, and the check of a returned value that is not used.
+ */
+
+/**
+ * Build the `Arg` of every argument of a call. A struct that is passed by value to a parameter that owns it is copied or moved by the constructor of the `Arg`, or
+ * taken over if it is a temporary
+ *
+ * @param call The call node
+ * @param params The types of the parameters, the callee has none for the variadic arguments of an external function
+ * @param isExtCallee Whether the callee is an external function, which does not destruct its by-value parameters
+ * @param argIds Receives the `Arg` nodes
+ * @return Whether all arguments are built. The body was marked as incomplete otherwise
+ */
+// legacy: TC:5249-5292
+public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssign& structs, NodeId call, const Vector<QualType>& params, bool isExtCallee,
+    const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes, Vector<SirId>& argIds) {
+    TypeStore& store = *ctx.types;
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        if is(store, params.get(i), TypeKind::STRUCT) && !isDecided(sema, store, params.get(i)) {
+            ctx.markUnsupported();
+            return false;
+        }
+    }
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        const TypedExpr& value = args.get(i);
+        ArgNode arg;
+        arg.expr = value.node;
+        arg.passing = ArgPassing::BY_VALUE;
+        bool copyNeedsDtor = false;
+        // The variadic arguments of an external function have no parameter
+        if i < params.getSize() {
+            const QualType& param = params.get(i);
+            const QualType valueType = removeReferenceWrapper(store, value.valueType);
+            if isOwnedByValueParam(structs.queries, param) && is(store, valueType, TypeKind::STRUCT) {
+                if isExtCallee || isRef(store, value.valueType) || !value.hasTemp() {
+                    arg.ctorFn = isRValueRef(store, value.valueType) ? structs.implicitMoveCtor(valueType, call) : structs.implicitCopyCtor(valueType, call);
+                    if isFunctionInstanceId(arg.ctorFn) {
+                        arg.passing = structs.isMoveCtor(arg.ctorFn) ? ArgPassing::BY_MOVE : ArgPassing::BY_COPY;
+                    }
+                    // An external function does not destruct its by-value parameters, so the copy is a temporary that the caller destructs
+                    copyNeedsDtor = isExtCallee;
+                } else {
+                    // The temporary moves into the parameter: the called function owns it, so the caller must not destruct it any more
+                    ctx.takeOverTempInOwnScope(value.temp);
+                }
+            } else if isRef(store, param) {
+                arg.passing = ArgPassing::BY_REF;
+            }
+        }
+        const SirId argId = ctx.sir.addArg(arg, value.valueType, ctx.getSpan(argNodes.get(i)));
+        argIds.pushBack(argId);
+        if copyNeedsDtor {
+            const TempId copy = ctx.addArgCopyTemp(argNodes.get(i), removeReferenceWrapper(store, value.valueType), argId);
+        }
+    }
+    return true;
+}
+
+/**
+ * The returned value of a function is not used. That is a warning, unless the function is marked to ignore it, and an error for a `Result`
+ *
+ * @param isFunction Whether the callee is a function. A procedure returns nothing
+ * @param ignored Whether the callee is marked to ignore the returned value
+ * @param resultName The name of the struct `Result`
+ */
+// legacy: TC:5334-5361
+public p reportDiscardedResult(FnCheckContext& ctx, NodeId call, bool isFunction, bool ignored, const QualType& returnType, Symbol resultName) {
+    if !isFunction || hasReturnValueReceiver(*ctx.ast, call) {
+        return;
+    }
+    // 5g: a discarded `Result` is an error, also through a reference (`isResultObj` of the type without the reference). The `Result` of the runtime is a
+    // generic struct, whose value has no instance before 5d, so it is mostly the reference to a struct that is named `Result`
+    const QualType unwrapped = removeReferenceWrapper(*ctx.types, returnType);
+    if is(*ctx.types, unwrapped, TypeKind::STRUCT) && ctx.types.get(unwrapped.id).name == resultName {
+        ctx.markUnsupported();
+        return;
+    }
+    if !ignored {
+        ctx.addWarning(CompilerWarningType::UNUSED_RETURN_VALUE, call, String("The return value of the function call is unused"));
+    }
+}
