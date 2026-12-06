@@ -366,12 +366,12 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         return this.checkEnumItem(id, entry, entryName);
     }
     if entry.kind != DeclKind::GLOBAL_VAR {
-        const bool isType = entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ENUM ||
-            entry.kind == DeclKind::UNION || entry.kind == DeclKind::ALIAS;
         if entry.kind == DeclKind::FUNCTION || entry.kind == DeclKind::PROCEDURE {
             return this.checkFunctionReference(id, entry, name, entryName);
         }
-        if !isType { // An extern function, an alias or an import: no value
+        const bool isType = entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ENUM ||
+            entry.kind == DeclKind::UNION || entry.kind == DeclKind::ALIAS;
+        if !isType { // An extern function (it has no instance yet) or an import: no value
             this.ctx.markUnsupported();
             return makeUnresolvedExpr(store);
         }
@@ -413,7 +413,8 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
  * @param name The full name, as the registry knows it
  * @param entryName The last fragment: the name of the declaration, which the messages print
  */
-// legacy: TC:4841-4855 (the function branch of visitAtomicExpr), TC:4870-4876 (the visibility), TC:1413-1415 (the type of the entry of a function)
+// legacy: TC:4841-4855 (the function branch of visitAtomicExpr), TC:4870-4876 (the visibility), TC:1413-1415 (the type of the entry of a function: its qualifiers
+// have the `inline` flag too, which the type here does not get, the code generation reads it from the declaration)
 f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& entry, Symbol name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     const unsigned long count = this.sema.instances.getInstanceCount(entry.decl);
@@ -431,7 +432,7 @@ f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& en
         this.ctx.softError(SemanticErrorType::REFERENCED_OVERLOADED_FCT, id, String("Generic functions cannot be referenced"));
         return makeUnresolvedExpr(store);
     }
-    this.sema.analysis.functionState(instanceId).used = true;
+    this.sema.analysis.functionState(instanceId).used = true; // 5h: the `used` mark of the entry of the function, TC:4803 and 4853
     // The type of the entry: the return type and the parameter types of the declaration, with its qualifiers. A procedure has `dyn` as return type
     const bool isFunction = entry.kind == DeclKind::FUNCTION;
     Vector<QualType> signature;
