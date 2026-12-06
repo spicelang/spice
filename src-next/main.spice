@@ -80,6 +80,7 @@ import "@/sema/check/field-state-test";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/init-checker-test";
+import "@/sema/check/interface-call-test";
 import "@/sema/check/interface-checks-test";
 import "@/sema/check/interface-conformance-test";
 import "@/sema/check/lifetime-temps-test";

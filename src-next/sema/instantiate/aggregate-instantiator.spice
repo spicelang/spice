@@ -105,7 +105,7 @@ public f<bool> AggregateInstantiator.getStruct(const QualType& structType, const
         return true;
     }
     const TypeNode& node = this.sema.types.get(structType.id);
-    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId);
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId, node.name, DeclKind::STRUCT);
     if !isDeclId(decl) {
         return false;
     }
@@ -175,7 +175,7 @@ f<bool> AggregateInstantiator.isSelfReferencingStruct(const QualType& structType
     if store.get(structType.id).kind != TypeKind::STRUCT || depth > 8u { // A struct holds no struct by value that contains it, the depth guards cyclic input
         return false;
     }
-    const DeclId decl = this.sema.decls.findByCustomTypeId(store.get(structType.id).typeId);
+    const DeclId decl = this.sema.decls.findByCustomTypeId(store.get(structType.id).typeId, store.get(structType.id).name, DeclKind::STRUCT);
     if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul {
         return false;
     }
@@ -212,7 +212,7 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
     if this.isSelfReferencingStruct(getBase(store, original), getBase(store, original), 0u) {
         return;
     }
-    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId);
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId, node.name, node.kind == TypeKind::STRUCT ? DeclKind::STRUCT : (node.kind == TypeKind::UNION ? DeclKind::UNION : DeclKind::INTERFACE));
     if !isDeclId(decl) {
         return;
     }
@@ -384,7 +384,7 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
         const Vector<QualType> templateTypes = this.substituteList(this.sema.types.get(interfaceTypes.get(i).id).templateTypes, mapping, span);
         InterfaceInstanceId interfaceInstance;
         const TypeNode interfaceNode = this.sema.types.get(interfaceTypes.get(i).id);
-        const DeclId interfaceDecl = this.sema.decls.findByCustomTypeId(interfaceNode.typeId);
+        const DeclId interfaceDecl = this.sema.decls.findByCustomTypeId(interfaceNode.typeId, interfaceNode.name, DeclKind::INTERFACE);
         if isDeclId(interfaceDecl) && this.matchInterface(interfaceDecl, templateTypes, span, interfaceInstance) {
             const InterfaceInstance& interfaceData = this.sema.instances.interfaces.get(interfaceInstance);
             QualType replaced = QualType(interfaceData.typeId, getDefaultQualifiers(TypeKind::INTERFACE));
@@ -424,7 +424,7 @@ public f<bool> AggregateInstantiator.getUnion(const QualType& unionType, const S
         return true;
     }
     const TypeNode& node = this.sema.types.get(unionType.id);
-    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId);
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId, node.name, DeclKind::UNION);
     if !isDeclId(decl) {
         return false;
     }

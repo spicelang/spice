@@ -319,7 +319,7 @@ public type DeclTable struct {
     public Vector<GlobalVarDecl> globals
     public Vector<ExtDecl> exts
     UnorderedMap<unsigned long, DeclId> byNode // The declaration of a definition node, for the passes that walk the syntax. The key is the module and the node: a node id is an index into the syntax of one module
-    UnorderedMap<unsigned long, DeclId> byCustomTypeId // The struct, interface or union of a custom type id, for the types that name a declaration (`Box<int>` has the id of `Box`)
+    UnorderedMap<unsigned long, Vector<DeclId>> byCustomTypeId // The structs, interfaces and unions of a custom type id, for the types that name a declaration (`Box<int>` has the id of `Box`). Several declarations share an id if one has a fixed type id that another one got from the counter
 }
 
 public p DeclTable.ctor() {}
@@ -374,7 +374,7 @@ public f<DeclId> DeclTable.addStruct(Symbol name, ModuleId module, NodeId node, 
     const unsigned long customTypeId = decl.customTypeId;
     this.structs.pushBack(decl);
     const DeclId id = this.addHeader(DeclKind::STRUCT, slot, name, module, node, isPublic);
-    this.byCustomTypeId.upsert(customTypeId, id);
+    this.addByCustomTypeId(customTypeId, id);
     return id;
 }
 
@@ -383,7 +383,7 @@ public f<DeclId> DeclTable.addInterface(Symbol name, ModuleId module, NodeId nod
     const unsigned long customTypeId = decl.customTypeId;
     this.interfaces.pushBack(decl);
     const DeclId id = this.addHeader(DeclKind::INTERFACE, slot, name, module, node, isPublic);
-    this.byCustomTypeId.upsert(customTypeId, id);
+    this.addByCustomTypeId(customTypeId, id);
     return id;
 }
 
@@ -392,19 +392,38 @@ public f<DeclId> DeclTable.addUnion(Symbol name, ModuleId module, NodeId node, b
     const unsigned long customTypeId = decl.customTypeId;
     this.unions.pushBack(decl);
     const DeclId id = this.addHeader(DeclKind::UNION, slot, name, module, node, isPublic);
-    this.byCustomTypeId.upsert(customTypeId, id);
+    this.addByCustomTypeId(customTypeId, id);
     return id;
 }
 
+// Register a declaration under its custom type id
+p DeclTable.addByCustomTypeId(unsigned long customTypeId, DeclId id) {
+    if !this.byCustomTypeId.contains(customTypeId) {
+        this.byCustomTypeId.upsert(customTypeId, Vector<DeclId>());
+    }
+    this.byCustomTypeId.get(customTypeId).pushBack(id);
+}
+
 /**
- * @param customTypeId The custom type id of a struct, interface or union type. It is unique per declaration, all manifestations of a generic one share it
- * @return The declaration of the type, or `noDeclId()` if no struct, interface or union has the id
+ * @param customTypeId The custom type id of a struct, interface or union type. It is unique per declaration, all manifestations of a generic one share it, but for
+ * a declaration with a fixed type id, which can be the id that the counter gave to another one
+ * @param name The name of the type, which tells the declarations of one id apart. The type store keys the nominal types by it too
+ * @param kind The kind of the declaration that the type names: struct, interface or union. A struct and an interface can have the same name and id
+ * @return The declaration of the type, or `noDeclId()` if no declaration of the kind has the id and the name
  */
-public f<DeclId> DeclTable.findByCustomTypeId(unsigned long customTypeId) {
+// legacy: global/type-registry.spice (the key of a nominal type contains the name, the type id and the template types)
+public f<DeclId> DeclTable.findByCustomTypeId(unsigned long customTypeId, Symbol name, DeclKind kind) {
     if !this.byCustomTypeId.contains(customTypeId) {
         return noDeclId();
     }
-    return this.byCustomTypeId.get(customTypeId);
+    const Vector<DeclId>& candidates = this.byCustomTypeId.get(customTypeId);
+    for unsigned long i = 0ul; i < candidates.getSize(); i++ {
+        const DeclHeader& header = this.headers.get(candidates.get(i).index);
+        if header.name == name && header.kind == kind {
+            return candidates.get(i);
+        }
+    }
+    return noDeclId();
 }
 
 public f<DeclId> DeclTable.addEnum(Symbol name, ModuleId module, NodeId node, bool isPublic, const EnumDecl& decl) {
