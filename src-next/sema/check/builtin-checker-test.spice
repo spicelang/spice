@@ -18,6 +18,7 @@ import "@/sema/check/builtin-checker";
 import "@/sema/check/builtin-data";
 import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
+import "@/sema/check/interface-conformance";
 import "@/sema/check/struct-checker";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
@@ -202,6 +203,13 @@ public p BuiltinRun.checkStructsAgain() {
             structs.checkStructDef(def);
         }
     }
+}
+
+// Check that a struct implements its interfaces once more, as the struct checker does for an instance that it visits again
+public p BuiltinRun.checkInterfacesAgain(StructInstanceId id) {
+    IDiagnosticSink* sinkPtr = &this.sink;
+    InterfaceConformanceChecker interfaces = InterfaceConformanceChecker(&this.store, &this.sema, &this.interner, sinkPtr, this.module, this.file, Span());
+    interfaces.check(id);
 }
 
 public f<bool> BuiltinRun.isClean() {

@@ -80,7 +80,7 @@ f<bool> testParamNamesOfTheImplementation() {
     return true;
 }
 
-// The check does not report twice if the struct is visited again, and the vtable slots stay
+// The check itself builds its results again: a second run reports and changes nothing more than the first one. The struct checker runs it once per instance
 #[test]
 f<bool> testCheckingAgainChangesNothing() {
     BuiltinRunOptions options;
@@ -88,8 +88,24 @@ f<bool> testCheckingAgainChangesNothing() {
     assert run.isClean();
     run.checkStructsAgain();
     assert run.isClean();
-    const StructInstance& square = run.sema.instances.structs.get(findStruct(run, "Square"));
+    const StructInstanceId id = findStruct(run, "Square");
+    run.checkInterfacesAgain(id);
+    run.checkInterfacesAgain(id);
+    assert run.isClean();
+    const StructInstance& square = run.sema.instances.structs.get(id);
     assert square.interfaceMethods.getSize() == 1ul && square.interfaceMethods.get(0ul).getSize() == 1ul;
+    assert run.sema.instances.functions.get(square.interfaceMethods.get(0ul).get(0ul)).vtableIndex == 0ul;
+    return true;
+}
+
+// A manifestation of a generic struct implements the interface with the method of the struct, and gets its own list of methods
+#[test]
+f<bool> testManifestationOfAGenericStructImplementsTheInterface() {
+    BuiltinRunOptions options;
+    const String source = String("type T dyn;\n\ntype IShape interface {\n    f<int> area();\n}\n\ntype Box<T> struct : IShape {\n    T value\n}\n\nf<int> Box.area() {\n    return 1;\n}\n\n") +
+        "f<int> test() {\n    Box<int> box;\n    return box.area();\n}\n";
+    BuiltinRun run = BuiltinRun(source.getRaw(), options);
+    assert run.isClean();
     return true;
 }
 

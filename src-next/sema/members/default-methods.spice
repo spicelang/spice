@@ -177,6 +177,8 @@ public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceI
     FunctionDecl decl = this.sema.decls.getFunction(defaultInstance.decl);
     decl.owner = structInstance.decl;
     decl.flags.isInterfaceDefaultMethod = false;
+    // Like an implicit member, it is a declaration of the struct without a syntax node: `addFunction` puts it into the method list of the struct declaration, which
+    // the scans over the declarations skip because of the missing node
     const DeclId member = this.sema.decls.addFunction(name, this.sema.decls.get(structInstance.decl).module, noNodeId(), defaultHeader.isPublic, decl);
     const FunctionInstanceId id = this.sema.instances.addFunction(member, defaultInstance.templateTypes, defaultInstance.arity);
     FunctionInstance& inherited = this.sema.instances.functions.get(id);

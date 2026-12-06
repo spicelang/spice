@@ -101,13 +101,10 @@ public p InterfaceMethodChecker.checkDefaultMethod(NodeId def, FunctionInstanceI
  */
 // legacy: typechecker/type-checker.spice:996-1028 (checkParamNamesMatchSignature)
 public p InterfaceMethodChecker.checkParamNamesMatchSignature(const FunctionInstance& signature, NodeId methodDef) {
-    // Either all or none of the parameters of the signature are named, so the first one tells
-    const SignatureNode& signatureNode = this.ast.getSignature(this.sema.decls.get(signature.decl).node);
-    if !isNodeId(signatureNode.paramTypeLst) {
-        return;
-    }
-    const TypeLstNode& expectedNames = this.ast.getTypeLst(signatureNode.paramTypeLst);
-    if expectedNames.paramNames.isEmpty() || this.interner.getLength(expectedNames.paramNames.get(0u)) == 0ul {
+    // Either all or none of the parameters of the signature are named, so the first one tells. The names are in the declaration of the signature, which can
+    // belong to another module than the method (the syntax of that module is not at hand)
+    const Vector<ParamDecl>& expectedNames = this.sema.decls.getFunction(signature.decl).params;
+    if expectedNames.isEmpty() || expectedNames.get(0ul).name == noSymbol() || this.interner.getLength(expectedNames.get(0ul).name) == 0ul {
         return;
     }
 
@@ -122,10 +119,10 @@ public p InterfaceMethodChecker.checkParamNamesMatchSignature(const FunctionInst
         return;
     }
     const ParamLstNode& params = this.ast.getParamLst(paramLst);
-    for unsigned int i = 0u; i < expectedNames.paramNames.size() && i < params.params.count; i++ {
+    for unsigned int i = 0u; i < cast<unsigned int>(expectedNames.getSize()) && i < params.params.count; i++ {
         const NodeId param = this.ast.getChild(params.params, i);
         const String varName = String(this.interner.get(this.ast.getDeclStmt(param).varName));
-        const String expectedName = String(this.interner.get(expectedNames.paramNames.get(i)));
+        const String expectedName = String(this.interner.get(expectedNames.get(cast<unsigned long>(i)).name));
         const bool isUnusedMarked = varName.startsWith(UNUSED_PARAM_PREFIX) && varName.getSubstring(1ul) == expectedName;
         if varName != expectedName && !isUnusedMarked {
             TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);

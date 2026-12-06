@@ -158,7 +158,7 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     // legacy: typechecker/type-checker.spice:1075-1145 (visitStructDefCheck: the conformance loop)
     if !this.sema.analysis.getStructState(id).interfacesChecked {
         this.sema.analysis.structState(id).interfacesChecked = true;
-        InterfaceConformanceChecker interfaces = InterfaceConformanceChecker(this.ast, this.sema, this.interner, this.sink, this.file, this.hookSpan);
+        InterfaceConformanceChecker interfaces = InterfaceConformanceChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file, this.hookSpan);
         interfaces.check(id);
     }
     // A copy: the lookups of the preambles make instances, which grow the tables
