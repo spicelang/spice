@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/type/type-conversion";
 
 // Own imports
@@ -34,6 +35,8 @@ import "@/source/source-manager";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
+import "@/syntax/ast/nodes-misc" as astm;
+import "@/syntax/ast/nodes-stmt" as asts;
 import "@/syntax/literal/literal";
 
 /**
@@ -395,6 +398,108 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
     expr.valueType = globalType;
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
     return expr;
+}
+
+/**
+ * The constant of a case branch: a literal, or a name. A name is looked up as a local first, if it has one fragment, then in the registry. It is no variable
+ * access: there is no visibility check, and no check for a type or a use before the declaration. The value has to be of an integer-like type
+ *
+ * The parser accepts only a name with an uppercase first letter here, which a local variable or a field never has. The lookup of a local is ported, but
+ * unreachable for now. Legacy also finds the fields of the surrounding struct through the scope, the port reads the registry only
+ *
+ * @param id A `CASE_CONSTANT` node
+ */
+// legacy: TC:3462-3499 (visitCaseConstant)
+public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astm::CaseConstantNode& node = this.ctx.ast.getCaseConstant(id);
+    if isNodeId(node.constant) {
+        return this.checkConstant(node.constant);
+    }
+    LocalId local;
+    if node.nameFragments.size() == 1u && this.ctx.lookupLocal(node.fqIdentifier, local) {
+        const QualType localType = this.ctx.getLocal(local).valueType;
+        if !isSwitchType(store, localType) {
+            return this.invalidCaseConstant(id);
+        }
+        LocalRefNode ref;
+        ref.local = local;
+        TypedExpr expr;
+        expr.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id));
+        expr.valueType = localType;
+        expr.local = local;
+        expr.entry = makeLocalEntry(local);
+        return expr;
+    }
+    NameEntry entry;
+    if !this.sema.names.lookup(this.module, node.fqIdentifier, entry) {
+        if this.sema.names.isAmbiguous(this.module, node.fqIdentifier) {
+            this.ctx.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqIdentifier));
+        } else {
+            this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, id, String("The variable '") + this.text(node.fqIdentifier) + "' could not be found");
+        }
+        return makeUnresolvedExpr(store);
+    }
+    if entry.kind == DeclKind::ENUM_ITEM {
+        return this.checkEnumItem(id, entry, node.nameFragments.get(node.nameFragments.size() - 1u));
+    }
+    if entry.kind != DeclKind::GLOBAL_VAR || !this.sema.resolved.hasDeclType(entry.decl) {
+        return this.invalidCaseConstant(id);
+    }
+    const QualType globalType = this.sema.resolved.getDeclType(entry.decl);
+    if !isSwitchType(store, globalType) {
+        return this.invalidCaseConstant(id);
+    }
+    GlobalRefNode ref;
+    ref.global = entry.decl;
+    TypedExpr expr;
+    expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
+    expr.valueType = globalType;
+    return expr;
+}
+
+f<TypedExpr> AtomicChecker.invalidCaseConstant(NodeId id) {
+    this.ctx.softError(SemanticErrorType::CASE_CONSTANT_INVALID_TYPE, id, String("Case constants must be of type int, short, long, byte, char, bool or enum"));
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+/**
+ * Whether the cases of the switch name all items of one enum. A literal, a name that is no enum item and the items of two enums all end it with false. Duplicates
+ * count once. It reads the registry only, so a local that shadows a name does not matter
+ *
+ * @param switchStmt A `SWITCH_STMT` node
+ */
+// legacy: TC:228-272 (coversAllEnumItems)
+public f<bool> AtomicChecker.coversAllEnumItems(NodeId switchStmt) {
+    const asts::SwitchStmtNode& node = this.ctx.ast.getSwitchStmt(switchStmt);
+    DeclId enumDecl = noDeclId();
+    Vector<Symbol> covered;
+    for unsigned int i = 0u; i < node.caseBranches.count; i++ {
+        const asts::CaseBranchNode& branch = this.ctx.ast.getCaseBranch(this.ctx.ast.getChild(node.caseBranches, i));
+        for unsigned int j = 0u; j < branch.caseConstants.count; j++ {
+            const astm::CaseConstantNode& constant = this.ctx.ast.getCaseConstant(this.ctx.ast.getChild(branch.caseConstants, j));
+            if isNodeId(constant.constant) || constant.nameFragments.size() == 0u {
+                return false;
+            }
+            NameEntry entry;
+            if !this.sema.names.lookup(this.module, constant.fqIdentifier, entry) || entry.kind != DeclKind::ENUM_ITEM {
+                return false;
+            }
+            if isDeclId(enumDecl) && entry.decl != enumDecl {
+                return false;
+            }
+            enumDecl = entry.decl;
+            const Symbol item = constant.nameFragments.get(constant.nameFragments.size() - 1u);
+            bool known = false;
+            for unsigned long k = 0ul; k < covered.getSize(); k++ {
+                known = known || covered.get(k) == item;
+            }
+            if !known {
+                covered.pushBack(item);
+            }
+        }
+    }
+    return isDeclId(enumDecl) && covered.getSize() == this.sema.decls.getEnum(enumDecl).items.getSize();
 }
 
 /**

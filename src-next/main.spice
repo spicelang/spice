@@ -88,6 +88,7 @@ import "@/sema/check/module-rounds-test";
 import "@/sema/check/scope-cleanup";
 import "@/sema/check/scope-cleanup-test";
 import "@/sema/check/scoped-names-test";
+import "@/sema/check/switch-checker-test";
 import "@/sema/check/stmt-checker";
 import "@/sema/check/stmt-checker-test";
 import "@/sema/check/struct-assign";

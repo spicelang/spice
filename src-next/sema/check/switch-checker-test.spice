@@ -1,0 +1,69 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+
+// Tests of the case constants and of the enum coverage of a switch. The expectations are the diagnostics of legacy (TC:228-272, TC:3419-3499). The statement
+// part of the check is covered by `stmt-checker-test`.
+
+const string FRUIT = "type Fruit enum {\n    APPLE,\n    BANANA,\n    CHERRY\n}\n\ntype Shade enum {\n    LIGHT,\n    DARK\n}\n\n";
+const string MISSING_RETURN = "Not all control paths of this function have a return statement";
+
+// A switch without default branch returns, if the case branches name all items of one enum
+#[test]
+f<bool> testSwitchOverAllEnumItemsReturns() {
+    BuiltinRunOptions options;
+    BuiltinRun all = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE: { return 1; }\n        case Fruit::BANANA, Fruit::CHERRY: { return 2; }\n    }\n}\n").getRaw(), options);
+    assert all.isClean() && all.isComplete(0u);
+    return true;
+}
+
+// One item missing, two enums, a literal or a repeated item do not cover the enum. Duplicates count once
+#[test]
+f<bool> testSwitchThatDoesNotCoverTheEnumMissesAReturn() {
+    BuiltinRunOptions options;
+    BuiltinRun fewer = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE: { return 1; }\n        case Fruit::BANANA: { return 2; }\n    }\n}\n").getRaw(), options);
+    assert fewer.reported(MISSING_RETURN);
+    BuiltinRun repeated = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE, Fruit::APPLE: { return 1; }\n        case Fruit::BANANA: { return 2; }\n    }\n}\n").getRaw(), options);
+    assert repeated.reported(MISSING_RETURN);
+    BuiltinRun mixed = BuiltinRun((String(FRUIT) + "f<int> test(Shade s) {\n    switch s {\n        case Shade::LIGHT: { return 1; }\n        case Fruit::BANANA: { return 2; }\n    }\n}\n").getRaw(), options);
+    assert mixed.reported(MISSING_RETURN);
+    BuiltinRun literal = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE: { return 1; }\n        case 1: { return 2; }\n    }\n}\n").getRaw(), options);
+    assert literal.reported(MISSING_RETURN);
+    return true;
+}
+
+// A global of an integer-like type is a case constant, a global of another type and an unknown name are not
+#[test]
+f<bool> testCaseConstantsOfGlobals() {
+    BuiltinRunOptions options;
+    BuiltinRun global = BuiltinRun("const int LIMIT = 3;\n\nf<int> test(int v) {\n    switch v {\n        case LIMIT: { return 1; }\n        default: { return 0; }\n    }\n}\n", options);
+    assert global.isClean() && global.isComplete(0u);
+    BuiltinRun wrongType = BuiltinRun("const double RATE = 1.5;\n\np test(int v) {\n    switch v {\n        case RATE: {}\n        default: {}\n    }\n}\n", options);
+    assert wrongType.reported("Case constants must be of type int, short, long, byte, char, bool or enum");
+    BuiltinRun unknown = BuiltinRun("p test(int v) {\n    switch v {\n        case MISSING: {}\n        default: {}\n    }\n}\n", options);
+    assert unknown.reported("The variable 'MISSING' could not be found");
+    return true;
+}
+
+// An enum item is a case constant, its type is the type of the switch expression
+#[test]
+f<bool> testCaseConstantsOfEnumItems() {
+    BuiltinRunOptions options;
+    BuiltinRun items = BuiltinRun((String(FRUIT) + "f<int> test(int v) {\n    switch v {\n        case Fruit::APPLE: { return 1; }\n        default: { return 0; }\n    }\n}\n").getRaw(), options);
+    assert items.isClean() && items.isComplete(0u);
+    BuiltinRun unknownItem = BuiltinRun((String(FRUIT) + "p test(int v) {\n    switch v {\n        case Fruit::PEAR: {}\n        default: {}\n    }\n}\n").getRaw(), options);
+    assert unknownItem.reported("The variable 'Fruit::PEAR' could not be found");
+    return true;
+}
+
+// The type of the switch expression: the integer-like types are valid, `double` and `string` are not. The branches are not visited after that error
+#[test]
+f<bool> testSwitchExpressionType() {
+    BuiltinRunOptions options;
+    BuiltinRun valid = BuiltinRun("f<int> test(short a, long b, byte c, char d, bool e) {\n    switch a { default: {} }\n    switch b { default: {} }\n    switch c { default: {} }\n    switch d { default: {} }\n    switch e { default: {} }\n    return 0;\n}\n", options);
+    assert valid.isClean() && valid.isComplete(0u);
+    BuiltinRun invalid = BuiltinRun("p test(double v) {\n    switch v {\n        case 1: {}\n        default: {}\n    }\n}\n", options);
+    assert invalid.reported("Switch expression must be of int, short, long, byte, char or bool type");
+    return true;
+}

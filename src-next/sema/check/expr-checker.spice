@@ -283,3 +283,11 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
 public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {
     return this.calls.checkDefaultCtor(node, structType, ctor);
 }
+
+public f<TypedExpr> ExprChecker.checkCaseConstant(NodeId constant) {
+    return this.atomic.checkCaseConstant(constant);
+}
+
+public f<bool> ExprChecker.coversAllEnumItems(NodeId switchStmt) {
+    return this.atomic.coversAllEnumItems(switchStmt);
+}
