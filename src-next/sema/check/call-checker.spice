@@ -133,15 +133,18 @@ f<String> CallChecker.text(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
-// A call that needs an instance of its own for the extra arguments of a vararg function is not checked yet. The instance for a lambda with captures as argument
-// is made by the matcher like the one of a generic call, and its body is checked with the types of the call (WP 5f.6)
+// Whether the call needs an instance of its own for the extra arguments of a vararg function (more parameter types than the arity), which is not checked yet. The
+// instance for a lambda with captures as argument is made by the matcher like the one of a generic call, and its body is checked with the types of the call
 // legacy: typechecker/function-manager.spice:651-656 (matchArgTypes)
 f<bool> CallChecker.hasVarargInstance(const OverloadMatch& match) {
-    return match.forceSubstantiation && isFunctionInstanceId(match.instance) &&
-        this.sema.instances.functions.get(match.instance).paramTypes.getSize() > this.sema.instances.functions.get(match.instance).arity;
+    if !match.forceSubstantiation || !isFunctionInstanceId(match.instance) {
+        return false;
+    }
+    const FunctionInstance& instance = this.sema.instances.functions.get(match.instance);
+    return instance.paramTypes.getSize() > instance.arity;
 }
 
-// The body is incomplete, but the checks that need all of it still run, like the missing return
+// The call is left to a later package: the body is incomplete, but the checks that need all of it still run, like the missing return
 f<TypedExpr> CallChecker.needsOwnInstance() {
     this.ctx.incomplete = true;
     return this.unresolved();

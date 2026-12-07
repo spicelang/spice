@@ -259,6 +259,9 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
             break;
         }
         QualType paramType = i < arity ? paramTypes.get(i) : declared.get(i);
+        if i < arity {
+            paramType = this.getParamTypeOfBody(paramType);
+        }
         // The declaration of a parameter is its node in the parameter list: the scope end sorts the locals by it
         const NodeId declNode = isNodeId(paramLst) ? this.ast.getChild(this.ast.getParamLst(paramLst).params, cast<unsigned int>(i)) : noNodeId();
         if i >= arity && binding != nil<TemplateBinding*> && hasAnyGenericParts(this.sema.types, paramType) {
@@ -278,6 +281,20 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
         const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, true);
         ctx.lifetime.initialize(local);
     }
+}
+
+// The parameter of a function or procedure type has the capture flag of the lambda argument that the instance was made for. A parameter of another type that has
+// such a type inside (a reference or a pointer to it) is not annotated in legacy: the matcher puts the flag on the base of the type, which the body does not get
+// legacy: typechecker/type-checker.spice:917-938 (annotateLambdaCaptureParams, tests the outermost type only)
+f<QualType> BodyChecker.getParamTypeOfBody(const QualType& paramType) {
+    if isUnresolvedType(this.sema.types, paramType) || !hasLambdaCaptures(this.sema.types, paramType.id) {
+        return paramType;
+    }
+    const TypeKind outermost = this.sema.types.get(paramType.id).kind;
+    if outermost == TypeKind::FUNCTION || outermost == TypeKind::PROCEDURE {
+        return paramType;
+    }
+    return QualType(getWithLambdaCaptures(this.sema.types, paramType.id, false), paramType.quals);
 }
 
 // An optional parameter that the instance omits has the declared type of the function type, which has the generic types of the declaration. They are replaced by
