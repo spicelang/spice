@@ -193,3 +193,17 @@ public f<TypedExpr> checkVolatileStore(BuiltinEnv& env, const BuiltinCall& call)
     }
     return env.runtimeResult(call, makeSimpleQualType(store, TypeKind::DYN), allArgs(call));
 }
+
+/**
+ * `__err_trace_buffer()` is a reference to the `ErrorTraceBuffer` of the thread, a struct that `std/runtime/error_trace_rt` declares and the builtin is only used
+ * in. It reports nothing: legacy asserts that the struct is in the scope of the file by its name, which a file that does not declare it leaves incomplete here
+ */
+// legacy: TC:6906-6921 (visitBuiltinErrTraceBufferCall)
+public f<TypedExpr> checkErrTraceBuffer(BuiltinEnv& env, const BuiltinCall& call) {
+    QualType bufferType;
+    if !env.resolver.lookupStructReference("ErrorTraceBuffer", bufferType) {
+        return env.unsupported();
+    }
+    Vector<unsigned long> noArgs;
+    return env.runtimeResult(call, bufferType, noArgs);
+}

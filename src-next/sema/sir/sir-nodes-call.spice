@@ -38,6 +38,7 @@ public type CallNode struct {
     public FunctionInstanceId callee
     public DeclId calleeDecl
     public TempId sretTemp
+    public bool traceOrigin
 }
 
 public p CallNode.ctor() {
@@ -47,6 +48,7 @@ public p CallNode.ctor() {
     this.callee = noFunctionInstanceId();
     this.calleeDecl = noDeclId();
     this.sretTemp = noTempId();
+    this.traceOrigin = false;
 }
 
 /**
@@ -91,6 +93,7 @@ public type CtorCallNode struct {
     public SirId targetPlace // EXPR (optional)
     public SirRange args // ARG
     public FunctionInstanceId ctorFn
+    public bool traceOrigin
 }
 
 public p CtorCallNode.ctor() {
@@ -98,6 +101,7 @@ public p CtorCallNode.ctor() {
     this.targetPlace = noSirId();
     this.args = SirRange();
     this.ctorFn = noFunctionInstanceId();
+    this.traceOrigin = false;
 }
 
 /**

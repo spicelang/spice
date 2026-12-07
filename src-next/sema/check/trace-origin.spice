@@ -1,0 +1,88 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-env";
+import "@/sema/check/call-args";
+import "@/sema/check/fn-check-context";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/overload/overload-types";
+import "@/sema/resolve/type-resolver";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spice:29 (RESULTOBJ_NAME)
+const string ERROR_NAME = "Error"; // legacy: symboltablebuilder/qual-type.spice:28 (ERROBJ_NAME)
+const string ERR_NAME = "err"; // The function that creates the error of a `Result` (`std/runtime/result_rt`)
+const string CTOR_NAME = "ctor";
+
+/**
+ * Which calls are the origin of an error trace (WP 5g.3): a direct call of `err<T>(...)`, or of the error constructor of `Result<T>`, from a file other than the
+ * runtime of `Result` itself, so that the origin is the call site of `err<T>` and not its delegation to the constructor. Only where the error return tracing
+ * is on. A function without a body (an external one) is no origin. Legacy marks the node of the AST, so all manifestations of a generic function share the mark;
+ * the decision depends only on the callee, which is the same for all of them
+ */
+// legacy: typechecker/type-checker.spice:5236-5246, 5368-5382 (isResultErrorCtor)
+public type TraceOriginQuery struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    TypeResolver* resolver
+    ModuleId module // The module of the body
+    const BuiltinOptions* options
+    StdStructQuery results
+    StdStructQuery errors
+    Symbol errName
+    Symbol ctorName
+}
+
+public p TraceOriginQuery.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* resolver, Interner* interner, const ModuleGraph* graph, ModuleId module,
+    const BuiltinOptions* options) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.resolver = resolver;
+    this.module = module;
+    this.options = options;
+    this.results = StdStructQuery(sema, graph, module, interner.intern(RESULT_NAME));
+    this.errors = StdStructQuery(sema, graph, module, interner.intern(ERROR_NAME));
+    this.errName = interner.intern(ERR_NAME);
+    this.ctorName = interner.intern(CTOR_NAME);
+}
+
+/**
+ * @param match The callee of a call, after the visibility checks
+ * @return Whether the call starts a fresh error trace
+ */
+// legacy: typechecker/type-checker.spice:5236-5246
+public f<bool> TraceOriginQuery.isOrigin(const OverloadMatch& match) {
+    if !this.options.errorReturnTracing || !isFunctionInstanceId(match.instance) || this.sema.decls.get(match.decl).kind == DeclKind::EXT {
+        return false;
+    }
+    if this.resolver.isRuntimeModule(this.module, RuntimeModule::RESULT_RT) {
+        return false;
+    }
+    const DeclHeader& decl = this.sema.decls.get(match.decl);
+    if !this.resolver.isRuntimeModule(decl.module, RuntimeModule::RESULT_RT) {
+        return false;
+    }
+    return decl.name == this.errName || this.isResultErrorCtor(match);
+}
+
+/**
+ * @return Whether the callee is the error constructor of `Result<T>`, i.e. `Result<T>(const Error&)`
+ */
+// legacy: typechecker/type-checker.spice:5368-5382 (isResultErrorCtor)
+f<bool> TraceOriginQuery.isResultErrorCtor(const OverloadMatch& match) {
+    TypeStore& store = this.sema.types;
+    const FunctionInstance& fct = this.sema.instances.functions.get(match.instance);
+    if this.sema.decls.get(match.decl).name != this.ctorName || fct.paramTypes.getSize() != 1ul {
+        return false;
+    }
+    return this.results.isStdStruct(*this.ctx, removeReferenceWrapper(store, fct.thisType)) &&
+        this.errors.isStdStruct(*this.ctx, removeReferenceWrapper(store, fct.paramTypes.get(0ul)));
+}

@@ -40,7 +40,7 @@ public type FnPtrCallChecker struct {
     SemaContext* sema
     TypePrinter* printer
     StructAssign* structs
-    ResultObjQuery results
+    StdStructQuery results
 }
 
 public p FnPtrCallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, StructAssign* structs, const ModuleGraph* graph, ModuleId module, Symbol resultName) {
@@ -48,7 +48,7 @@ public p FnPtrCallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrint
     this.sema = sema;
     this.printer = printer;
     this.structs = structs;
-    this.results = ResultObjQuery(sema, graph, module, resultName);
+    this.results = StdStructQuery(sema, graph, module, resultName);
 }
 
 /**

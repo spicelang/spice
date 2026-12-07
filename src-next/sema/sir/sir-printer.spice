@@ -344,6 +344,8 @@ p writeCall(StringStream& out, const SirStore& store, SirId id) {
     writeSirIndex(out, node.calleeDecl.index);
     out << ", sretTemp=";
     writeSirIndex(out, node.sretTemp.index);
+    out << ", traceOrigin=";
+    writeSirBool(out, node.traceOrigin);
     out << ")";
 }
 
@@ -380,6 +382,8 @@ p writeCtorCall(StringStream& out, const SirStore& store, SirId id) {
     writeSirChildren(out, store, node.args);
     out << ", ctorFn=";
     writeSirIndex(out, node.ctorFn.index);
+    out << ", traceOrigin=";
+    writeSirBool(out, node.traceOrigin);
     out << ")";
 }
 

@@ -68,6 +68,10 @@ public p RuntimeRequests.requestRuntimeModule(ModuleId parent, RuntimeModule mod
     this.manager.requestRuntimeModule(parent, module);
 }
 
+public f<bool> RuntimeRequests.isRuntimeModule(ModuleId module, RuntimeModule kind) {
+    return this.manager.isRuntimeModule(module, kind);
+}
+
 public p RuntimeRequests.afterLoad(ModuleId module) {
     this.names.afterLoad(module);
     if !this.preparer.prepareRecursive(module) {

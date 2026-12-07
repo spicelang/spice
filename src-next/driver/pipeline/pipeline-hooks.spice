@@ -227,6 +227,7 @@ p PipelineHooks.configureBuiltins() {
     builtins.targetHasOs = this.options.targetHasOs;
     builtins.tpdeBackend = this.options.backend == Backend::TPDE;
     builtins.printsStackTraceOnAbort = this.options.printsStackTraceOnAbort();
+    builtins.errorReturnTracing = this.options.errorReturnTracing();
     builtins.targetTriple = String(this.options.targetTriple.value);
     builtins.buildVars = &this.options.buildVars;
 }
