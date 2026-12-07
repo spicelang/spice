@@ -156,6 +156,11 @@ f<IteratorMatch> IteratorChecker.matchMethod(NodeId node, DeclId owner, const Qu
     return this.match(node, request, out);
 }
 
+// The return type of a matched protocol function. A procedure has none, legacy sees `dyn` there
+f<QualType> IteratorChecker.returnTypeOf(const OverloadMatch& match) {
+    return isTypeId(match.returnType.id) ? match.returnType : makeSimpleQualType(*this.ctx.types, TypeKind::DYN);
+}
+
 // The declaration of the struct that a struct type names
 f<bool> IteratorChecker.findStructDecl(const QualType& structType, DeclId& out) {
     StructInstanceId structId;
@@ -244,7 +249,7 @@ public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
         }
         return false;
     }
-    const QualType iteratorType = getIterator.returnType;
+    const QualType iteratorType = this.returnTypeOf(getIterator);
     if is(store, iteratorType, TypeKind::STRUCT) && !isDecided(*this.sema, store, iteratorType) {
         this.ctx.markUnsupported();
         return false;
@@ -349,18 +354,18 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
         }
         parts.getIdx = fct.instance;
         // The item is the last template type of the pair that `getIdx` returns
-        const Vector<QualType>& pairTypes = store.get(fct.returnType.id).templateTypes;
-        if pairTypes.isEmpty() {
+        const QualType pairType = this.returnTypeOf(fct);
+        if !is(store, pairType, TypeKind::STRUCT) || store.get(pairType.id).templateTypes.isEmpty() {
             this.ctx.markUnsupported();
             return false;
         }
-        parts.itemType = pairTypes.back();
+        parts.itemType = store.get(pairType.id).templateTypes.back();
     } else {
         if this.matchMethod(id, owner, iteratorType, this.getName, false, fct) != IteratorMatch::FOUND {
             return false;
         }
         parts.get = fct.instance;
-        parts.itemType = fct.returnType;
+        parts.itemType = this.returnTypeOf(fct);
     }
     if this.matchMethod(id, owner, iteratorType, this.isValidName, false, fct) != IteratorMatch::FOUND {
         return false;

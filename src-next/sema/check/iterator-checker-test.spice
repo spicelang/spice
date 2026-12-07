@@ -187,3 +187,16 @@ f<bool> testForeachItemIsCopiedWithTheCopyConstructor() {
     assert isFunctionInstanceId(run.getBodyStore(body).getForeach(id).itemCtor);
     return true;
 }
+
+// A protocol function that is a procedure has no return type. Legacy sees `dyn` there, so the iterator of a procedure `getIterator()` is rejected by the head check
+// and a procedure `getIdx()` ends the check, instead of reading a type that does not exist
+#[test]
+f<bool> testProtocolFunctionsThatAreProceduresDoNotAbort() {
+    CallRun iterator = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Bad<T> struct : IIterable<T> {\n    T value\n}\n\np Bad.getIterator() {}\n\np test() {\n    Bad<int> bad;\n    foreach dyn item : bad {\n    }\n}\n", true);
+    assert iterator.reported("Can only iterate over arrays or data structures, inheriting from IIterator or IIterable. You provided dyn",
+        "The struct 'Bad' does not implement method 'f<IIterator<int>> IIterable<int>.getIterator<int>()'. The return type does not match.") && countForeach(iterator) == 0u;
+    CallRun index = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Idx<T> struct : IIterator<T> {\n    T value\n}\n\nf<T&> Idx.get() {\n    return this.value;\n}\n\np Idx.getIdx() {}\n\nf<bool> Idx.isValid() {\n    return true;\n}\n\np Idx.next() {}\n\n" +
+        "p test() {\n    Idx<int> idx;\n    foreach long i, int item : idx {\n    }\n}\n", true);
+    assert countForeach(index) == 0u;
+    return true;
+}
