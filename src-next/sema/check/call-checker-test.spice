@@ -102,6 +102,10 @@ public p CallRun.ctor(const string text, bool isStdFile) {
     this.init(text, isStdFile);
 }
 
+public p CallRun.ctor(const String& text, bool isStdFile) {
+    this.init(text.getRaw(), isStdFile);
+}
+
 p CallRun.init(const string text, bool isStdFile) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
@@ -399,6 +403,76 @@ f<bool> testIgnoreAttributeDoesNotSuppressTheDiscardedResultError() {
 f<bool> testBoundResultIsHandled() {
     CallRun run = CallRun("type Result struct {\n    int value\n}\n\nf<Result> make() {\n    Result r;\n    return r;\n}\n\np test() {\n    Result bound = make();\n}\n", true);
     assert run.isClean();
+    return true;
+}
+
+// ─── the error propagation operator (5g.2) ───────────────────────────────────
+
+// A `Result` of the std with the helpers that `!` needs, in pieces, so that a test can leave one out
+const string RESULT_TYPES = "type T dyn;\ntype U dyn;\n\ntype Error struct {\n    int code\n}\n\ntype Result<T> struct {\n    T value\n    bool failed\n}\n\n";
+const string RESULT_IS_ERR = "f<bool> Result.isErr() {\n    return this.failed;\n}\n\n";
+const string RESULT_UNWRAP = "f<T> Result.unwrap() {\n    return this.value;\n}\n\n";
+const string RESULT_GET_ERR = "f<Error> Result.getErr() {\n    Error error;\n    return error;\n}\n\n";
+const string RESULT_ERR = "f<Result<U>> err<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
+const string PROPAGATING_FUNCTION = "f<Result<int>> test(Result<int> input) {\n    int v = input!;\n    Result<int> out;\n    return out;\n}\n";
+
+// legacy: TC:4707-4762. The operand is unwrapped to its payload, and the four helpers are found and marked as used
+#[test]
+f<bool> testErrPropagationUnwrapsTheOperandAndMarksTheHelpersAsUsed() {
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_GET_ERR + RESULT_ERR + PROPAGATING_FUNCTION, true);
+    assert run.isClean();
+    unsigned long used = 0ul;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        if run.sema.analysis.getFunctionState(Id<FunctionInstance>(cast<unsigned int>(i))).used {
+            used++;
+        }
+    }
+    assert used >= 4ul;
+    return true;
+}
+
+// The operand has to be a `Result`: the message has the type of the operand
+#[test]
+f<bool> testErrPropagationOfANonResultIsAnError() {
+    CallRun run = CallRun("f<int> test(int input) {\n    int v = input!;\n    return v;\n}\n");
+    assert run.sink.messages.getSize() == 1ul && run.sink.soft.get(0ul);
+    assert run.sink.messages.get(0ul).contains("The error propagation operator '!' can only be applied to a value of type Result<T>, got int");
+    return true;
+}
+
+// The function around has to return a `Result` too: a procedure has no `result` variable
+#[test]
+f<bool> testErrPropagationInAProcedureIsAnError() {
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_GET_ERR + RESULT_ERR + "p test(Result<int> input) {\n    int v = input!;\n}\n", true);
+    assert run.sink.messages.getSize() == 1ul && run.sink.soft.get(0ul);
+    assert run.sink.messages.get(0ul).contains("can only be used inside a function that itself returns Result<U>");
+    return true;
+}
+
+// ... and so does a function that returns something else
+#[test]
+f<bool> testErrPropagationInAFunctionOfAnotherReturnTypeIsAnError() {
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_GET_ERR + RESULT_ERR + "f<int> test(Result<int> input) {\n    int v = input!;\n    return v;\n}\n", true);
+    assert run.sink.messages.getSize() == 1ul;
+    assert run.sink.messages.get(0ul).contains("can only be used inside a function that itself returns Result<U>");
+    return true;
+}
+
+// One error for the three methods: a `Result` without `getErr`
+#[test]
+f<bool> testErrPropagationNeedsTheHelperMethodsOfTheResult() {
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_ERR + PROPAGATING_FUNCTION, true);
+    assert run.sink.messages.getSize() == 1ul && run.sink.soft.get(0ul);
+    assert run.sink.messages.get(0ul).contains("Failed to resolve the Result<T> helper methods required for the error propagation operator");
+    return true;
+}
+
+// ... and without the function `err<U>` next to the `Result`
+#[test]
+f<bool> testErrPropagationNeedsTheErrFunction() {
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_GET_ERR + PROPAGATING_FUNCTION, true);
+    assert run.sink.messages.getSize() == 1ul && run.sink.soft.get(0ul);
+    assert run.sink.messages.get(0ul).contains("Failed to resolve 'err<U>(const Error&)' required for the error propagation operator");
     return true;
 }
 
