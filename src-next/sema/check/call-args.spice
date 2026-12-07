@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/diag/codes";
+import "@/modules/graph/module-graph";
 import "@/sema/check/call-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/manifestation";
@@ -13,6 +14,8 @@ import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/temps";
 import "@/sema/model/triviality";
@@ -85,22 +88,66 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
 }
 
 /**
+ * The question whether a type is the `Result` of the runtime: a struct named `Result` that a file of the std declares. A struct of the same name in a user
+ * file is an ordinary struct
+ */
+// legacy: symboltablebuilder/qual-type.spice:485-492 (isResultObj)
+public type ResultObjQuery struct {
+    SemaContext* sema
+    const ModuleGraph* graph // Nil where there is no loader: the only module is the one of the body
+    ModuleId module // The module of the body
+    Symbol name // `Result`
+}
+
+public p ResultObjQuery.ctor(SemaContext* sema, const ModuleGraph* graph, ModuleId module, Symbol name) {
+    this.sema = sema;
+    this.graph = graph;
+    this.module = module;
+    this.name = name;
+}
+
+/**
+ * @param ctx The context of the body, which tells whether the body itself is in a file of the std if there is no graph
+ * @param candidate A type, which may be a reference. Legacy asks the type without the reference, the callers do not have to
+ * @return Whether the type is a `Result` of the runtime, by value
+ */
+public f<bool> ResultObjQuery.isResultObj(const FnCheckContext& ctx, const QualType& candidate) {
+    TypeStore& store = this.sema.types;
+    if !is(store, candidate, TypeKind::STRUCT) {
+        return false;
+    }
+    const TypeNode& node = store.get(candidate.id);
+    if node.name != this.name {
+        return false;
+    }
+    const DeclId decl = this.sema.decls.findByCustomTypeId(node.typeId, node.name, DeclKind::STRUCT);
+    if !isDeclId(decl) {
+        return false;
+    }
+    const ModuleId declModule = this.sema.decls.get(decl).module;
+    if this.graph != nil<const ModuleGraph*> {
+        return this.graph.get(declModule).isStd;
+    }
+    return declModule == this.module && ctx.isStdFile;
+}
+
+/**
  * The returned value of a function is not used. That is a warning, unless the function is marked to ignore it, and an error for a `Result`
  *
  * @param isFunction Whether the callee is a function. A procedure returns nothing
  * @param ignored Whether the callee is marked to ignore the returned value
- * @param resultName The name of the struct `Result`
+ * @param results The question whether the returned type is the `Result` of the runtime
  */
 // legacy: TC:5334-5361
-public p reportDiscardedResult(FnCheckContext& ctx, NodeId call, bool isFunction, bool ignored, const QualType& returnType, Symbol resultName) {
+public p reportDiscardedResult(FnCheckContext& ctx, NodeId call, bool isFunction, bool ignored, const QualType& returnType, ResultObjQuery& results) {
     if !isFunction || hasReturnValueReceiver(*ctx.ast, call) {
         return;
     }
-    // 5g: a discarded `Result` is an error, also through a reference (`isResultObj` of the type without the reference). The `Result` of the runtime is a
-    // generic struct, whose value has no instance before 5d, so it is mostly the reference to a struct that is named `Result`
+    // A discarded `Result` is a soft error, also through a reference (`isResultObj` of the type without the reference), and `ignoreUnusedReturnValue` does not
+    // weaken it: the error is reported before the attribute is looked at (the comment of legacy says hard, the code reports a soft error)
     const QualType unwrapped = removeReferenceWrapper(*ctx.types, returnType);
-    if is(*ctx.types, unwrapped, TypeKind::STRUCT) && ctx.types.get(unwrapped.id).name == resultName {
-        ctx.markUnsupported();
+    if results.isResultObj(ctx, unwrapped) {
+        ctx.softError(SemanticErrorType::DISCARDED_RESULT_VALUE, call, String("A Result<T> returned from a call must be handled: bind it to a variable, propagate it with the '!' operator, handle it with '.unwrapOr(...)'/'.unwrapOrElse(...)', or explicitly discard it by binding it to a variable with a name starting with '_'"));
         return;
     }
     if !ignored {
