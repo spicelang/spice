@@ -308,6 +308,13 @@ public p FnCheckContext.setReferent(LocalId local, SirId referent) {
     this.getLocal(local).referent = referent;
 }
 
+/**
+ * @return The number of locals that the body declared (all scopes)
+ */
+public f<unsigned long> FnCheckContext.getLocalCount() {
+    return this.locals.getSize();
+}
+
 public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {
     assert id.index < this.locals.getSize();
     return this.locals.get(id.index);

@@ -1,7 +1,11 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/base/interner";
+import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/modules/graph/module-graph";
@@ -11,10 +15,12 @@ import "@/sema/check/call-services";
 import "@/sema/check/module-rounds";
 import "@/sema/collect/sema-context";
 import "@/sema/consteval/const-pool";
+import "@/sema/model/analysis";
 import "@/sema/ops/ops-rules";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/source/source-manager";
+import "@/syntax/ast/ast-children";
 
 /**
  * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
@@ -66,4 +72,26 @@ public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
     bodyChecker.visitModule(syntax.entry, first);
     return !bodyChecker.hardErrorReported;
+}
+
+/**
+ * A variable that stayed `dyn` ends the compilation at its declaration
+ */
+// legacy: scope.spice:248-265 (ensureSuccessfulTypeInference)
+public f<bool> BodyVisitor.ensureInferred(ModuleId module) {
+    const Vector<UninferredVar>& uninferred = this.sema.analysis.uninferred;
+    for unsigned long i = 0ul; i < uninferred.getSize(); i++ {
+        const UninferredVar& entry = uninferred.get(i);
+        if entry.module != module.index {
+            continue;
+        }
+        const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+        const String message = String("For the variable '") + String(this.interner.get(entry.name)) + String("' no type could be inferred");
+        Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::UNEXPECTED_DYN_TYPE),
+            getHeader(syntax.store, entry.declNode).span, message);
+        diagnostic.immediate = true;
+        this.sink.report(syntax.file, diagnostic);
+        return false;
+    }
+    return true;
 }

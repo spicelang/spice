@@ -22,6 +22,14 @@ public type IModuleVisitor interface {
      * @return Whether soft errors were reported so far, in any module. Legacy ends the compilation with them behind the loop of every module
      */
     public f<bool> hasSoftErrors();
+
+    /**
+     * Ends the loop of a module once its soft errors are flushed: a variable that no type could be inferred for is fatal
+     *
+     * @param module The module whose loop is done
+     * @return False if the compilation ends with a fatal error
+     */
+    public f<bool> ensureInferred(ModuleId module);
 }
 
 /**
@@ -144,6 +152,10 @@ f<bool> ModuleRounds.post(ModuleId module) {
     this.completed[index] = true;
     // legacy: source-file.spice:466 (checkForSoftErrors)
     if this.visitor.hasSoftErrors() {
+        this.aborted = true;
+    }
+    // legacy: source-file.spice:469 (ensureSuccessfulTypeInference)
+    if !this.aborted && !this.visitor.ensureInferred(module) {
         this.aborted = true;
     }
     return visited;
