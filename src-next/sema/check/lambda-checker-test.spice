@@ -444,3 +444,27 @@ f<bool> testMethodCallWithACapturingLambdaKeepsTheReturnCheck() {
     assert run.reported("Not all control paths of this function have a return statement");
     return true;
 }
+
+// The escape check comes before the rules of the assignment: a capturing lambda that is returned from a function of another return type is the escape error only
+#[test]
+f<bool> testEscapeCheckComesBeforeTheReturnTypeCheck() {
+    CallRun run = CallRun("f<int> test(int value) {\n    return f<int>() { return value; };\n}\n");
+    assert run.reported("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<f<int>()>' from std/type/lambda instead.");
+    return true;
+}
+
+// A field of the struct of a method is stored from the body of a lambda around it: the owner type goes on in the lambda
+#[test]
+f<bool> testStoreInAFieldFromALambdaInAMethod() {
+    CallRun run = CallRun("type Box struct {\n    p() cb\n}\n\np Box.set(int base) {\n    p() fct = p() {\n        this.cb = p() { int copy = base; };\n    };\n}\n");
+    assert run.reported("A capturing lambda cannot be stored in a field, because its captures live in the frame that created it and would dangle. Wrap it in 'Lambda<p()>' from std/type/lambda instead.");
+    return true;
+}
+
+// A constructor call that needs an instance of its own (a lambda with captures as argument) keeps the check of the missing return
+#[test]
+f<bool> testConstructorCallWithACapturingLambdaKeepsTheReturnCheck() {
+    CallRun run = CallRun("type Holder struct {\n    int x\n}\n\np Holder.ctor(p() fct) {}\n\nf<int> test() {\n    int a = 1;\n    Holder holder = Holder(p() {\n        int copy = a;\n    });\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    return true;
+}

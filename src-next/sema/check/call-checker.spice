@@ -133,7 +133,7 @@ f<String> CallChecker.text(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
-// 5f.6: a call that needs an instance of its own (a lambda with captures as argument) is not checked yet. The body is incomplete, but the checks that need all of
+// 5f.6: a call that needs an instance of its own (a lambda with captures as argument, or the extra arguments of a vararg function) is not checked yet. The body is incomplete, but the checks that need all of
 // it still run, like the missing return
 f<TypedExpr> CallChecker.needsOwnInstance() {
     this.ctx.incomplete = true;
