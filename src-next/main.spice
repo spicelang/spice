@@ -78,6 +78,7 @@ import "@/sema/check/expr-checker";
 import "@/sema/check/expr-checker-test";
 import "@/sema/check/field-state-test";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/fn-ptr-call-test";
 import "@/sema/check/function-ref-test";
 import "@/sema/check/init-checker";
 import "@/sema/check/init-checker-test";

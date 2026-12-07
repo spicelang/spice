@@ -1,0 +1,139 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/call-checker-test";
+
+// Tests of the call through a function pointer (WP 5f.2). The expectations are the diagnostics of legacy (TC:5468-5499, 5577-5616) and the cases
+// function-pointers/error-call-expr-arg-mismatch, error-call-non-callable-expr, error-fct-ptr-field-call-arg-mismatch, error-fct-ptr-field-call-private,
+// -private-composed and -template-types of test/test-files/typechecker. The case references/error-lvalue-to-rvalue-ref-fct-ptr needs the lambda of 5f.3.
+
+const string TWICE = "f<int> twice(int value) {\n    return value * 2;\n}\n\n";
+
+// A local or a parameter of a function type is called with arguments of the parameter types
+#[test]
+f<bool> testCallOfALocalFunctionPointer() {
+    CallRun run = CallRun(String(TWICE) + "p test(f<int>(int) param) {\n    f<int>(int) fct = twice;\n    int a = fct(2);\n    int b = param(3);\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    return true;
+}
+
+// A call of a procedure pointer has the type bool, like in legacy
+#[test]
+f<bool> testCallOfAProcedurePointerHasTheTypeBool() {
+    CallRun run = CallRun("p show() {}\n\np test() {\n    p() proc = show;\n    bool result = proc();\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    return true;
+}
+
+// The number of the arguments has to match
+#[test]
+f<bool> testNumberOfArgumentsHasToMatch() {
+    CallRun run = CallRun(String(TWICE) + "p test() {\n    f<int>(int) fct = twice;\n    int a = fct(1, 2);\n}\n");
+    assert run.reported("Expected and actual number of arguments do not match");
+    return true;
+}
+
+// The first argument that does not match is the error, at the argument
+#[test]
+f<bool> testArgumentTypeHasToMatch() {
+    CallRun run = CallRun(String(TWICE) + "p test() {\n    f<int>(int) fct = twice;\n    int a = fct(true);\n}\n");
+    assert run.reported("Expected int but got bool");
+    return true;
+}
+
+// Only a rvalue reference parameter checks the binding of the argument
+#[test]
+f<bool> testLvalueToRvalueReferenceParameter() {
+    CallRun run = CallRun("p consume(int&& value) {}\n\np test() {\n    p(int&&) fct = consume;\n    int a = 1;\n    fct(a);\n}\n");
+    assert run.reported("LValues cannot be bound to RValue reference parameters. Use move() to move from them");
+    CallRun temporary = CallRun("p consume(int&& value) {}\n\np test() {\n    p(int&&) fct = consume;\n    fct(1);\n}\n");
+    assert temporary.isClean();
+    return true;
+}
+
+// Legacy does not check the other half of the binding for a pointer call: a temporary is bound to a non-const lvalue reference parameter without an error. The
+// port reproduces it (deviations log, 5f.2)
+#[test]
+f<bool> testTemporaryToNonConstReferenceParameterIsAccepted() {
+    CallRun run = CallRun("p change(int& value) {}\n\np test() {\n    p(int&) fct = change;\n    fct(1);\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    return true;
+}
+
+// A discarded result of a function pointer is a warning. A procedure pointer has none
+#[test]
+f<bool> testDiscardedResultOfAFunctionPointer() {
+    CallRun function = CallRun(String(TWICE) + "p test() {\n    f<int>(int) fct = twice;\n    fct(1);\n}\n");
+    assert function.reported("The return value of the function call is unused") && function.sink.warnings.get(0ul);
+    CallRun procedure = CallRun("p show() {}\n\np test() {\n    p() proc = show;\n    proc();\n}\n");
+    assert procedure.isClean();
+    return true;
+}
+
+// The value of an expression is called, if it is a function or procedure
+#[test]
+f<bool> testCallOfTheValueOfAnExpression() {
+    const string getter = "f<f<int>(int)> getTwice() {\n    return twice;\n}\n\n";
+    CallRun run = CallRun(String(TWICE) + getter + "p test() {\n    int a = getTwice()(2);\n}\n");
+    assert run.isClean() && run.isComplete(2u);
+    CallRun mismatch = CallRun(String(TWICE) + getter + "p test() {\n    int a = getTwice()(true);\n}\n");
+    assert mismatch.reported("Expected int but got bool");
+    return true;
+}
+
+// legacy case function-pointers/error-call-non-callable-expr
+#[test]
+f<bool> testValueOfAnExpressionHasToBeCallable() {
+    CallRun run = CallRun("f<int> getNumber() {\n    return 1;\n}\n\np test() {\n    int a = getNumber()(2);\n}\n");
+    assert run.reported("Cannot call a value of type 'int', since it is no function or procedure");
+    return true;
+}
+
+const string HOLDER = "f<int> identity(int x) {\n    return x;\n}\n\ntype Holder struct {\n    f<int>(int) callback\n}\n\n";
+
+// A field with a function pointer is called like a method, also through a composed field
+#[test]
+f<bool> testCallOfAFieldWithAFunctionPointer() {
+    CallRun run = CallRun(String(HOLDER) + "p test() {\n    Holder holder;\n    holder.callback = identity;\n    int a = holder.callback(1);\n}\n");
+    assert run.isClean() && run.isComplete(1u);
+    CallRun composed = CallRun(String(HOLDER) + "type Wrapper struct {\n    compose Holder holder\n}\n\np test() {\n    Wrapper wrapper;\n    int a = wrapper.callback(1);\n}\n");
+    assert composed.isClean() && composed.isComplete(1u);
+    return true;
+}
+
+// The arguments of a field call are checked like the ones of any pointer call
+#[test]
+f<bool> testArgumentsOfAFieldCall() {
+    CallRun run = CallRun(String(HOLDER) + "p test() {\n    Holder holder;\n    int a = holder.callback(true);\n}\n");
+    assert run.reported("Expected int but got bool");
+    return true;
+}
+
+// A field with a function pointer is called without template types
+#[test]
+f<bool> testFieldCallHasNoTemplateTypes() {
+    CallRun run = CallRun(String(HOLDER) + "p test() {\n    Holder holder;\n    int a = holder.callback<int>(1);\n}\n");
+    assert run.reported("The function pointer field 'callback' cannot be called with template types");
+    return true;
+}
+
+// A method of the name wins against the field, a name that is neither is not found
+#[test]
+f<bool> testMethodWinsAgainstFieldAndMissingNameIsNotFound() {
+    const string method = "p Holder.callback(bool flag) {}\n\n";
+    CallRun wins = CallRun(String(HOLDER) + method + "p test() {\n    Holder holder;\n    holder.callback(true);\n}\n");
+    assert wins.isClean() && wins.isComplete(2u);
+    CallRun missing = CallRun(String(HOLDER) + "p test() {\n    Holder holder;\n    holder.other(1);\n}\n");
+    assert missing.reported("Function/procedure 'Holder.other(int)' could not be found");
+    return true;
+}
+
+// A pointer or reference to a function is called like the function. The result has no public qualifier
+#[test]
+f<bool> testCallOfAReferenceToAFunctionPointerAndOfAPublicResult() {
+    CallRun reference = CallRun(String(TWICE) + "p test(f<int>(int)& fct) {\n    int a = fct(2);\n}\n");
+    assert reference.isClean() && reference.isComplete(1u);
+    CallRun publicResult = CallRun("public type S struct {\n    int value\n}\n\nf<S> make() {\n    S s;\n    return s;\n}\n\np test() {\n    f<S>() fct = make;\n    S s = fct();\n}\n");
+    assert publicResult.isClean() && publicResult.isComplete(1u);
+    return true;
+}
