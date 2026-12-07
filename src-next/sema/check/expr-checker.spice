@@ -13,6 +13,7 @@ import "@/sema/check/binary-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-checker";
+import "@/sema/check/err-propagation";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
@@ -62,6 +63,7 @@ public type ExprChecker struct : IExprChecker {
     AssignRules assign
     BinaryChecker binary
     LambdaEscape escape
+    ErrPropagationChecker errs
     UnaryChecker unary
     MemberChecker members
     AtomicChecker atomic
@@ -97,7 +99,8 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer);
     this.escape = LambdaEscape(ctx, printer);
-    this.unary = UnaryChecker(ctx, &this.ops, printer, env);
+    this.errs = ErrPropagationChecker(ctx, sema, matcher, printer, interner, graph, module, interner.intern("Result"));
+    this.unary = UnaryChecker(ctx, &this.ops, printer, env, &this.errs);
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);

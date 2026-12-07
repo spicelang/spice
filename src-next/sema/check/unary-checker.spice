@@ -5,6 +5,7 @@ import "std/type/type-conversion";
 
 // Own imports
 import "@/diag/codes";
+import "@/sema/check/err-propagation";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
@@ -32,7 +33,7 @@ import "@/syntax/ast/nodes-expr" as astn;
 
 /**
  * The checks of the casts and of the prefix and postfix operators (plan section 5.10): the cast, `-`, `++`, `--`, `!`, `~`, the dereference and the address of,
- * the subscript, and the postfix `++` and `--`. The member access is checked by the `MemberChecker`, `!` by the checker of the results (5g).
+ * the subscript, and the postfix `++` and `--`. The member access is checked by the `MemberChecker`, `!` by the `ErrPropagationChecker` (5g.2).
  *
  * The result of an operator is a temporary: legacy lets `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
  * a temporary (5a.5 decision, see the deviations log). A dereference and a subscript are places.
@@ -43,13 +44,15 @@ public type UnaryChecker struct {
     OpChecker* ops
     TypePrinter* printer
     IRelationsEnv* env
+    ErrPropagationChecker* errs // The error propagation operator `!`
 }
 
-public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* printer, IRelationsEnv* env) {
+public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* printer, IRelationsEnv* env, ErrPropagationChecker* errs) {
     this.ctx = ctx;
     this.ops = ops;
     this.printer = printer;
     this.env = env;
+    this.errs = errs;
 }
 
 f<bool> UnaryChecker.isUnresolved(const TypedExpr& expr) {
@@ -304,10 +307,8 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             outExpr.containsDouble = operand.containsDouble;
             return outExpr;
         }
-        default: { // The error propagation: 5g. The member access is dispatched to the `MemberChecker`
-            this.ctx.markUnsupported();
-            return this.unresolved();
-        }
+        case PostfixUnaryOp::OP_ERR_PROPAGATION: { return this.errs.check(id, operand); }
+        default: { panic(Error("PostfixUnaryExpr fall-through")); } // The member access is dispatched to the `MemberChecker`
     }
 }
 

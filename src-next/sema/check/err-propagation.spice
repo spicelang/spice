@@ -1,0 +1,163 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/call-args";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+const string IS_ERR_NAME = "isErr";
+const string UNWRAP_NAME = "unwrap";
+const string GET_ERR_NAME = "getErr";
+const string ERR_NAME = "err";
+
+/**
+ * The error propagation operator `!` (plan section 5.10, WP 5g.2): `value!` unwraps a `Result<T>` and returns the error of it from the function around, which has
+ * to return a `Result<U>` itself. The check finds the four functions that the code generation calls (`isErr`, `unwrap` and `getErr` of the operand, and the free
+ * function `err<U>(const Error&)` of the module of `Result`), so that they are marked as used and that a missing one is reported. The `ErrPropagate` node does
+ * not hold them: the code generation derives them from the `Result` type again.
+ */
+// legacy: typechecker/type-checker.spice:4707-4762 (visitPostfixUnaryExpr, OP_ERR_PROPAGATION)
+public type ErrPropagationChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    FunctionMatcher* matcher
+    TypePrinter* printer
+    ResultObjQuery results
+    Symbol isErrName
+    Symbol unwrapName
+    Symbol getErrName
+    Symbol errName
+}
+
+public p ErrPropagationChecker.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMatcher* matcher, TypePrinter* printer, Interner* interner,
+    const ModuleGraph* graph, ModuleId module, Symbol resultName) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.matcher = matcher;
+    this.printer = printer;
+    this.results = ResultObjQuery(sema, graph, module, resultName);
+    this.isErrName = interner.intern(IS_ERR_NAME);
+    this.unwrapName = interner.intern(UNWRAP_NAME);
+    this.getErrName = interner.intern(GET_ERR_NAME);
+    this.errName = interner.intern(ERR_NAME);
+}
+
+f<TypedExpr> ErrPropagationChecker.unresolved() {
+    return makeUnresolvedExpr(*this.ctx.types);
+}
+
+/**
+ * Match one of the helpers. Nothing is reported when nothing is found: the caller reports one error for the three methods. Every candidate that matched is
+ * marked as used, like `matchFunction` does
+ */
+// legacy: function-manager.spice:366-546 (matchFunction)
+f<bool> ErrPropagationChecker.match(const OverloadRequest& request, OverloadMatch& out) {
+    const OverloadResult answer = this.matcher.match(request);
+    if !answer.isFound() {
+        return false;
+    }
+    for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
+        if isFunctionInstanceId(answer.considered.get(i).instance) {
+            this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
+        }
+    }
+    out = answer.matches.get(0ul);
+    return true;
+}
+
+/**
+ * @param id The `POSTFIX_UNARY_EXPR` node of `value!`
+ * @param operand The checked operand
+ * @return The unwrapped value, a temporary. Unresolved if an error was reported, or the operand is the manifestation of a struct that is not made yet
+ */
+// legacy: typechecker/type-checker.spice:4707-4762
+public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& operand) {
+    TypeStore& store = *this.ctx.types;
+    // The operand has to be a Result<T>
+    const QualType resultType = removeReferenceWrapper(store, operand.valueType);
+    if !this.results.isResultObj(*this.ctx, resultType) {
+        this.ctx.softError(SemanticErrorType::ERR_PROPAGATION_INVALID_OPERAND, id,
+            String("The error propagation operator '!' can only be applied to a value of type Result<T>, got ") + this.printer.getName(operand.valueType, false));
+        return this.unresolved();
+    }
+    // The function around has to return a Result<U> itself. A local that is named `result` is no `result` variable
+    const LocalId enclosingReturnVar = this.ctx.lookupResultVar();
+    QualType enclosingReturnType = makeSimpleQualType(store, TypeKind::DYN);
+    if enclosingReturnVar != noLocalId() {
+        enclosingReturnType = this.ctx.getLocal(enclosingReturnVar).valueType;
+    }
+    if enclosingReturnVar == noLocalId() || !this.results.isResultObj(*this.ctx, enclosingReturnType) {
+        this.ctx.softError(SemanticErrorType::ERR_PROPAGATION_INVALID_CONTEXT, id,
+            String("The error propagation operator '!' can only be used inside a function that itself returns Result<U>"));
+        return this.unresolved();
+    }
+    // The manifestation of the operand: the scope of its helper methods. One that is not made yet belongs to a later package (legacy asserts)
+    StructInstanceId structId;
+    if !this.sema.instances.findStruct(getBase(store, resultType).id, structId) {
+        this.ctx.markUnsupported();
+        return this.unresolved();
+    }
+    const DeclId owner = this.sema.instances.structs.get(structId).decl;
+    OverloadRequest request;
+    request.owner = owner;
+    request.thisType = resultType;
+    request.span = this.ctx.getSpan(id);
+    request.matchGenerics = true;
+    request.name = this.isErrName;
+    OverloadMatch isErrMatch;
+    const bool hasIsErr = this.match(request, isErrMatch);
+    request.name = this.unwrapName;
+    OverloadMatch unwrapMatch;
+    const bool hasUnwrap = this.match(request, unwrapMatch);
+    request.name = this.getErrName;
+    OverloadMatch getErrMatch;
+    const bool hasGetErr = this.match(request, getErrMatch);
+    if !hasIsErr || !hasUnwrap || !hasGetErr {
+        this.ctx.softError(SemanticErrorType::ERR_PROPAGATION_INVALID_CONTEXT, id,
+            String("Failed to resolve the Result<T> helper methods required for the error propagation operator"));
+        return this.unresolved();
+    }
+    // err<U>(const Error&), which is declared next to `Result`, in the same module. The template types are the ones of the Result that the function returns
+    OverloadRequest errRequest;
+    errRequest.module = this.sema.decls.get(owner).module;
+    errRequest.thisType = makeSimpleQualType(store, TypeKind::DYN);
+    errRequest.span = this.ctx.getSpan(id);
+    errRequest.name = this.errName;
+    errRequest.matchGenerics = true;
+    errRequest.templateHints = store.get(enclosingReturnType.id).templateTypes;
+    errRequest.args.pushBack(RequestedArg(getErrMatch.returnType, false));
+    OverloadMatch errMatch;
+    if !this.match(errRequest, errMatch) {
+        this.ctx.softError(SemanticErrorType::ERR_PROPAGATION_INVALID_CONTEXT, id,
+            String("Failed to resolve 'err<U>(const Error&)' required for the error propagation operator"));
+        return this.unresolved();
+    }
+    // The whole expression is the unwrapped payload
+    const QualType payloadType = unwrapMatch.returnType;
+    ErrPropagateNode node;
+    node.expr = operand.node;
+    node.resultType = resultType;
+    return makeTemporaryExpr(this.ctx.sir.addErrPropagate(node, payloadType, this.ctx.getSpan(id)), payloadType);
+}
