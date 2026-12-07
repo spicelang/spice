@@ -1,0 +1,35 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/fn-check-context";
+import "@/sema/model/instances";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The outcome of the check of a lambda
+ */
+public type LambdaResult struct {
+    public bool failed // An error ended the check: the lambda has no type, and the error is reported
+    public QualType valueType // The function or procedure type of the lambda
+    public SirBodyId body // The checked body in the table of the bodies
+}
+
+public p LambdaResult.ctor() {
+    this.failed = true;
+    this.body = noSirBodyId();
+}
+
+/**
+ * The check of the body of a lambda (plan section 5.10). A lambda is a body of its own, with its own context and its own SIR, and the expression checker of the
+ * body around it asks for it through this seam. The seam hides the services that the check of a body needs, which the driver of the bodies owns
+ */
+// legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
+public type ILambdaBodies interface {
+    /**
+     * @param parent The context of the body that the lambda sits in
+     * @param lambda The `LAMBDA_FUNC`, `LAMBDA_PROC` or `LAMBDA_EXPR` node
+     * @return The type of the lambda and its body, or a failed result if an error ended the check
+     */
+    public f<LambdaResult> checkLambda(FnCheckContext* parent, NodeId lambda);
+}

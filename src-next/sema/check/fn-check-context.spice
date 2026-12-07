@@ -69,8 +69,10 @@ public p LocalInfo.ctor() {
  * it, in this order, like legacy inserts them. The scope of the struct, that legacy puts between the body of a method and the global scope, is the owner type: the
  * fields of the struct are found by name there, so that a field without `this.` is reported.
  *
- * The scope queries see the scopes of this body only. Legacy walks up through the scopes of an enclosing function too, so a `break` in a lambda inside a loop
- * and a lambda inside an unsafe block are accepted there. The lambda checker of 5f has to decide how a lambda body sees them.
+ * A lambda is a body of its own with a context of its own, whose `parent` is the context of the body around it. The queries of the loop nesting depth, the case
+ * branch and the unsafe block go on in the parent, like legacy walks up through the scopes of the enclosing function: a `break` in a lambda inside a loop and a
+ * lambda inside an unsafe block are accepted there (reproduced, deviations log). The queries of `result`, `this` and the constructor and destructor body stop at
+ * the lambda, as they do in legacy.
  */
 // legacy: compiler-pass.spice (scope tracking), typechecker/type-checker.spice (currentScope)
 public type FnCheckContext struct {
@@ -98,6 +100,7 @@ public type FnCheckContext struct {
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
+    public FnCheckContext* parent // The context of the body that a lambda sits in, nil for a function, procedure or method
 }
 
 public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* sir, ConstPool* consts, IDiagnosticSink* sink, FileId file, IExprChecker* exprs,
@@ -118,6 +121,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.unsupported = false;
     this.errored = false;
     this.hardErrored = false;
+    this.parent = nil<FnCheckContext*>;
 }
 
 /**
@@ -314,7 +318,8 @@ public f<LocalId> FnCheckContext.lookupResultVar() {
 }
 
 /**
- * @return The number of loops around the current scope: the bodies of while, do-while, for and foreach loops. The function scope counts none
+ * @return The number of loops around the current scope: the bodies of while, do-while, for and foreach loops. The function scope counts none. The loops around
+ * the lambda count too, if this is the body of a lambda
  */
 // legacy: scope.spice:482-492 (getLoopNestingDepth)
 public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
@@ -325,11 +330,14 @@ public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
             depth++;
         }
     }
+    if this.parent != nil<FnCheckContext*> {
+        depth += this.parent.getLoopNestingDepth();
+    }
     return depth;
 }
 
 /**
- * @return Whether a case branch is among the scopes around the current one
+ * @return Whether a case branch is among the scopes around the current one, also around the lambda if this is the body of one
  */
 // legacy: scope.spice:499-508 (isInCaseBranch)
 public f<bool> FnCheckContext.isInCaseBranch() {
@@ -338,11 +346,11 @@ public f<bool> FnCheckContext.isInCaseBranch() {
             return true;
         }
     }
-    return false;
+    return this.parent != nil<FnCheckContext*> && this.parent.isInCaseBranch();
 }
 
 /**
- * @return Whether an unsafe block is among the scopes around the current one
+ * @return Whether an unsafe block is among the scopes around the current one, also around the lambda if this is the body of one
  */
 // legacy: scope.spice:515-520 (doesAllowUnsafeOperations)
 public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
@@ -350,6 +358,25 @@ public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
         if this.frameKinds.get(i) == ScopeKind::UNSAFE_BODY {
             return true;
         }
+    }
+    return this.parent != nil<FnCheckContext*> && this.parent.doesAllowUnsafeOperations();
+}
+
+/**
+ * @param name A name that this body does not know as a local
+ * @return Whether the name is a local of a body that the lambda sits in, which the lambda would capture (5f.4). Legacy finds it through the scopes of the
+ * enclosing functions. The captures are not recorded yet, so the lambda checker leaves the body incomplete
+ */
+// legacy: symbol-table.spice:189-204 (lookup: the capture of a symbol of an enclosing scope)
+public f<bool> FnCheckContext.isOuterLocal(Symbol name) {
+    FnCheckContext* outer = this.parent;
+    while outer != nil<FnCheckContext*> {
+        LocalId found;
+        // The search for `result` ends at the lambda: a lambda does not see the result variable of the function around it
+        if outer.lookupLocal(name, found) && !outer.getLocal(found).isResult {
+            return true;
+        }
+        outer = outer.parent;
     }
     return false;
 }

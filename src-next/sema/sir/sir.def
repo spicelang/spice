@@ -199,7 +199,7 @@ node CAPTURE_INIT call
 
 node LAMBDA call
   list captures: CAPTURE_INIT
-  field fnInstance: FunctionInstanceId
+  field body: SirBodyId
 
 # Temporaries and lifetimes
 node TEMP temp

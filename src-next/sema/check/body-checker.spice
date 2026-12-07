@@ -12,6 +12,8 @@ import "@/sema/check/control-flow";
 import "@/sema/check/expr-checker";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/interface-checks";
+import "@/sema/check/lambda-bodies";
+import "@/sema/check/lambda-factory";
 import "@/sema/check/manifestation";
 import "@/sema/check/stmt-checker";
 import "@/sema/check/struct-checker";
@@ -416,6 +418,11 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
+    // The lambdas of the body are bodies of their own, which share the services of this one
+    LambdaFactory lambdaFactory = LambdaFactory(this.ast, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.file, this.sink, this.ops,
+        envPtr, &this.calls.matcher, &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph, targetsPtr, this.consts, this.bodies);
+    ILambdaBodies* lambdaFactoryPtr = &lambdaFactory;
+    exprs.lambdas = lambdaFactoryPtr;
     ctx.lifetime.bindFields(&this.sema.analysis);
     StmtChecker stmts = StmtChecker(&ctx);
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);

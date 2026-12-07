@@ -1,0 +1,188 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/stmt-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-stmt" as sirn;
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/ast/nodes-expr" as astn;
+import "@/syntax/ast/nodes-stmt" as asts;
+
+/**
+ * What the check of the body of a lambda found out: its signature and its root block
+ */
+public type LambdaOutcome struct {
+    public bool failed // An error ended the check: the lambda has no type
+    public bool isFunction // A lambda function (or an expression with a value) rather than a procedure
+    public QualType returnType // A procedure has `dyn` here
+    public Vector<QualType> paramTypes
+    public SirId root // The block of the body
+}
+
+public p LambdaOutcome.ctor() {
+    this.failed = true;
+    this.isFunction = false;
+    this.root = noSirId();
+}
+
+/**
+ * The check of a lambda function, a lambda procedure and a lambda expression, in the context of the body of the lambda (plan section 5.10). The context is the
+ * one of a body of its own: its first scope is the scope of the lambda, which holds the `result` variable of a lambda function, the parameters and what the body
+ * declares.
+ *
+ * Not in 5f.3, and left incomplete (`markUnsupported`): a lambda that uses a variable of an enclosing body (the captures, 5f.4). Not yet: the dangling
+ * reference check of the value of a lambda expression (`checkReturnValueOutlivesFunction`, with the dangling checks of 5h), the warning for a parameter that is
+ * passed by value and not trivially copyable (5h) and the `used` marks (5h).
+ */
+// legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr), 5943-5955 (visitLambdaParams)
+public type LambdaChecker struct {
+    FnCheckContext* ctx
+    StmtChecker* stmts
+    const Interner* interner
+    Symbol resultName
+}
+
+public p LambdaChecker.ctor(FnCheckContext* ctx, StmtChecker* stmts, const Interner* interner, Symbol resultName) {
+    this.ctx = ctx;
+    this.stmts = stmts;
+    this.interner = interner;
+    this.resultName = resultName;
+}
+
+/**
+ * @param lambda The `LAMBDA_FUNC`, `LAMBDA_PROC` or `LAMBDA_EXPR` node
+ * @return The signature and the body of the lambda, failed if an error ended the check
+ */
+public f<LambdaOutcome> LambdaChecker.check(NodeId lambda) {
+    switch this.ctx.ast.getKind(lambda) {
+        case AstNodeKind::LAMBDA_FUNC: { return this.checkFunc(lambda); }
+        case AstNodeKind::LAMBDA_PROC: { return this.checkProc(lambda); }
+        default: { return this.checkExpr(lambda); }
+    }
+}
+
+// legacy: TC:5807-5858 (visitLambdaFunc). The marking of the unreachable statements in advance (step 1 of legacy) is the check of the statement lists
+f<LambdaOutcome> LambdaChecker.checkFunc(NodeId id) {
+    const astn::LambdaFuncNode& node = this.ctx.ast.getLambdaFunc(id);
+    LambdaOutcome outcome;
+    outcome.isFunction = true;
+    this.ctx.enterScope(ScopeKind::LAMBDA_BODY);
+    const QualType returnType = this.ctx.exprs.resolveDataType(node.returnType);
+    if isUnresolvedType(*this.ctx.types, returnType) {
+        return outcome;
+    }
+    if is(*this.ctx.types, returnType, TypeKind::DYN) {
+        this.ctx.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, id, String("Dyn return types are not allowed"));
+        return outcome;
+    }
+    const LocalId resultLocal = this.ctx.declareResult(this.resultName, returnType);
+    this.checkParams(id, node.paramLst, outcome.paramTypes);
+    outcome.root = this.stmts.checkStmtLst(node.body);
+    // The check for a missing return follows the body, so that the calls are resolved
+    if isSirId(outcome.root) && !this.ctx.unsupported && !this.stmts.checkReturnsOnAllPaths(outcome.root, id, "lambda function") {
+        return outcome;
+    }
+    outcome.returnType = returnType;
+    outcome.failed = false;
+    return outcome;
+}
+
+// legacy: TC:5860-5893 (visitLambdaProc)
+f<LambdaOutcome> LambdaChecker.checkProc(NodeId id) {
+    const astn::LambdaProcNode& node = this.ctx.ast.getLambdaProc(id);
+    LambdaOutcome outcome;
+    this.ctx.enterScope(ScopeKind::LAMBDA_BODY);
+    this.checkParams(id, node.paramLst, outcome.paramTypes);
+    outcome.root = this.stmts.checkStmtLst(node.body);
+    outcome.returnType = makeSimpleQualType(*this.ctx.types, TypeKind::DYN);
+    outcome.failed = false;
+    return outcome;
+}
+
+/**
+ * The expression is the value that the lambda returns. Its type is the return type, and `dyn` is an error. A lambda expression has no `result` variable, no check
+ * for a missing return and no cleanup of its scope, like legacy
+ */
+// legacy: TC:5895-5933 (visitLambdaExpr)
+f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
+    const astn::LambdaExprNode& node = this.ctx.ast.getLambdaExpr(id);
+    LambdaOutcome outcome;
+    outcome.isFunction = true;
+    this.ctx.enterScope(ScopeKind::LAMBDA_BODY);
+    this.checkParams(id, node.paramLst, outcome.paramTypes);
+    const TypedExpr expr = this.ctx.exprs.checkExpr(node.body);
+    if isUnresolvedExpr(*this.ctx.types, expr) {
+        return outcome;
+    }
+    if is(*this.ctx.types, expr.valueType, TypeKind::DYN) {
+        this.ctx.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, id, String("Dyn return types are not allowed"));
+        return outcome;
+    }
+    sirn::ReturnNode ret;
+    ret.value = expr.node;
+    Vector<SirId> items;
+    items.pushBack(this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(node.body)));
+    sirn::BlockNode block;
+    block.statements = this.ctx.sir.addChildren(items);
+    block.locals = this.ctx.sir.addIds(this.ctx.getScopeLocals());
+    outcome.root = this.ctx.sir.addBlock(block, QualType(), this.ctx.getSpan(node.body));
+    outcome.returnType = expr.valueType;
+    outcome.failed = false;
+    return outcome;
+}
+
+/**
+ * The parameters of the lambda, declared in its scope. A parameter of the type `dyn` and a mandatory one behind an optional one are reported and dropped, and
+ * every parameter that is optional is an error of its own: a lambda has no optional parameters. The kept parameters have the types of the signature, whatever
+ * their type is
+ *
+ * @param lambda The lambda node, which the error of an optional parameter is reported at
+ * @param paramLst The `PARAM_LST` node, none for a lambda without parameters
+ * @param paramTypes Receives the types of the kept parameters
+ */
+// legacy: TC:2352-2388 (visitParamLst), 5943-5955 (visitLambdaParams)
+p LambdaChecker.checkParams(NodeId lambda, NodeId paramLst, Vector<QualType>& paramTypes) {
+    if !isNodeId(paramLst) {
+        return;
+    }
+    const ChildRange params = this.ctx.ast.getParamLst(paramLst).params;
+    Vector<bool> optional;
+    bool metOptional = false;
+    for unsigned int i = 0u; i < params.count; i++ {
+        const NodeId param = this.ctx.ast.getChild(params, i);
+        QualType paramType;
+        const SirId _ = this.stmts.checkParamDecl(param, paramType);
+        const asts::DeclStmtNode& decl = this.ctx.ast.getDeclStmt(param);
+        if is(*this.ctx.types, paramType, TypeKind::DYN) {
+            this.ctx.softError(SemanticErrorType::FCT_PARAM_IS_TYPE_DYN, paramLst, String("Type of parameter '") + this.interner.get(decl.varName) + "' is invalid");
+            continue;
+        }
+        if isNodeId(decl.assignExpr) {
+            metOptional = true;
+        } else if metOptional {
+            this.ctx.softError(SemanticErrorType::INVALID_PARAM_ORDER, param, String("Mandatory parameters must go before any optional parameters"));
+            continue;
+        }
+        paramTypes.pushBack(paramType);
+        optional.pushBack(metOptional);
+    }
+    for unsigned long i = 0ul; i < optional.getSize(); i++ {
+        if optional.get(i) {
+            this.ctx.softError(SemanticErrorType::LAMBDA_WITH_OPTIONAL_PARAMS, lambda, String("Lambdas cannot have optional parameters"));
+        }
+    }
+}

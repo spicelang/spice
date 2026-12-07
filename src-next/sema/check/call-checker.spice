@@ -352,6 +352,10 @@ f<CallKind> CallChecker.getCallKind(NodeId call, const astn::FctCallNode& node, 
         }
         return CallKind::ORDINARY;
     }
+    // A local of a body that the lambda sits in is captured (5f.4): the body of the lambda stays incomplete until then
+    if this.ctx.isOuterLocal(first) {
+        return CallKind::LATER_PACKAGE;
+    }
     // The field is reported before it is marked as used
     FieldRef field;
     if this.ctx.hasOwner() && this.fields.lookupOwnField(this.ctx.ownerType, first, field) == FieldLookupResult::FOUND {

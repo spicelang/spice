@@ -29,10 +29,10 @@ KEYWORDS = {"type", "struct", "enum", "interface", "alias", "const", "signed", "
 SCALARS = {"bool": "false", "unsigned int": "0u", "unsigned long": "0ul", "Span": "Span()", "QualType": "QualType()",
            "SirId": "noSirId()", "LocalId": "noLocalId()", "TempId": "noTempId()", "FieldIndex": "noFieldIndex()",
            "ConstId": "noConstId()", "StringId": "noStringId()", "OpRuleId": "noOpRuleId()", "DeclId": "noDeclId()",
-           "FunctionInstanceId": "noFunctionInstanceId()", "StructInstanceId": "Id<StructInstance>(UINT_MAX_VALUE)",
+           "FunctionInstanceId": "noFunctionInstanceId()", "SirBodyId": "noSirBodyId()", "StructInstanceId": "Id<StructInstance>(UINT_MAX_VALUE)",
            "InterfaceInstanceId": "Id<InterfaceInstance>(UINT_MAX_VALUE)"}
 ID_TYPES = {"SirId", "LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "OpRuleId", "DeclId", "FunctionInstanceId",
-            "StructInstanceId", "InterfaceInstanceId"}
+            "SirBodyId", "StructInstanceId", "InterfaceInstanceId"}
 ID_LISTS = {"LocalId": "Id<LocalTag>", "FieldIndex": "Id<FieldTag>"}  # the types of an `ids` member and their constructor
 
 
@@ -152,7 +152,7 @@ def own(path: str) -> str:
 
 
 TYPE_IMPORTS = {"Span": '"@/source/span"', "QualType": '"@/sema/types/type-store"', "DeclId": '"@/sema/model/decl-id"',
-                "FunctionInstanceId": '"@/sema/model/instances"', "StructInstanceId": '"@/sema/model/instances"',
+                "FunctionInstanceId": '"@/sema/model/instances"', "SirBodyId": '"@/sema/model/instances"', "StructInstanceId": '"@/sema/model/instances"',
                 "InterfaceInstanceId": '"@/sema/model/instances"'}
 
 

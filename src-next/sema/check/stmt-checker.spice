@@ -170,6 +170,25 @@ f<SirId> StmtChecker.checkExprStmt(NodeId id) {
  */
 // legacy: TC:2870-2973 (visitDeclStmt)
 f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
+    QualType declared;
+    return this.checkDeclStmt(id, declared);
+}
+
+/**
+ * The declaration of a parameter of a lambda: legacy visits the parameter list of a lambda in the scope of the lambda, and a parameter is a declaration
+ * statement there
+ *
+ * @param id The `DECL_STMT` node of the parameter
+ * @param declared Receives the type of the parameter, which an rvalue reference keeps (the local of the body has an lvalue reference then)
+ * @return The declaration, or `noSirId()` if the check stopped
+ */
+// legacy: TC:2352-2388 (visitParamLst: the visit of each parameter), 2870-2973 (visitDeclStmt)
+public f<SirId> StmtChecker.checkParamDecl(NodeId id, QualType& declared) {
+    return this.checkDeclStmt(id, declared);
+}
+
+// legacy: TC:2870-2973 (visitDeclStmt)
+f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
     const astn::DeclStmtNode& node = this.ctx.ast.getDeclStmt(id);
     TypeStore& types = *this.ctx.types;
     const bool hasInit = isNodeId(node.assignExpr);
@@ -213,6 +232,7 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
         }
     }
     // The type of a parameter in the body: an rvalue reference is an lvalue reference there
+    declared = localType;
     QualType entryType = localType;
     if node.isFctParam && !this.isUnresolved(localType) {
         entryType = toLValueRef(types, localType);
@@ -569,7 +589,20 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
  */
 // legacy: TC:907-915 (checkReturnsOnAllControlPaths)
 public p StmtChecker.checkMissingReturn(SirId body, NodeId defNode) {
-    if !this.ctx.flow.returnsOnAllPaths(body) {
-        this.ctx.softError(SemanticErrorType::MISSING_RETURN_STMT, defNode, String("Not all control paths of this function have a return statement"));
+    const bool returns = this.checkReturnsOnAllPaths(body, defNode, "function");
+}
+
+/**
+ * @param body The block of the body
+ * @param defNode The definition of the function or lambda function: the error is reported there
+ * @param kind The word for the message: `function` or `lambda function`
+ * @return Whether every path returns. The soft error `MISSING_RETURN_STMT` is reported otherwise
+ */
+// legacy: TC:907-915 (checkReturnsOnAllControlPaths)
+public f<bool> StmtChecker.checkReturnsOnAllPaths(SirId body, NodeId defNode, const string kind) {
+    if this.ctx.flow.returnsOnAllPaths(body) {
+        return true;
     }
+    this.ctx.softError(SemanticErrorType::MISSING_RETURN_STMT, defNode, String("Not all control paths of this ") + kind + " have a return statement");
+    return false;
 }

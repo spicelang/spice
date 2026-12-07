@@ -264,6 +264,11 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         expr.alwaysConstructed = this.isAlwaysConstructedLocal(local, localType);
         return expr;
     }
+    // A local of a body that the lambda sits in is captured (5f.4): the body of the lambda stays incomplete until then
+    if node.nameFragments.size() == 1u && this.ctx.isOuterLocal(node.fqIdentifier) {
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(store);
+    }
     // The fields of the struct of a method come behind the locals and before the globals
     if node.nameFragments.size() == 1u && this.ctx.hasOwner() {
         FieldRef field;
