@@ -10,8 +10,8 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
 /**
- * The checked body of a function instance (plan section 4.4): its own SIR store and the block that is the body. The body is checked into its own SIR, so no
- * scope is copied for an instance, like legacy does.
+ * The checked body of a function instance or of a lambda (plan section 4.4): its own SIR store and the block that is the body. The body is checked into its own
+ * SIR, so no scope is copied for an instance, like legacy does.
  */
 public type SirBody struct {
     public SirStore store
@@ -29,7 +29,8 @@ public p SirBody.ctor() {
 }
 
 /**
- * The bodies of a compilation, by `SirBodyId`. `FunctionInstance.body` refers to an entry
+ * The bodies of a compilation, by `SirBodyId`. `FunctionInstance.body` and the node `LAMBDA` refer to an entry. The entries are not one per instance: the body of a
+ * lambda is added before the body that holds it, which is added when its check is done. A pass over the bodies reaches the lambdas through their nodes
  */
 public type SirBodyTable struct {
     Vector<SirBody> bodies

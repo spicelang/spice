@@ -46,7 +46,9 @@ public p LambdaOutcome.ctor() {
  *
  * Not in 5f.3, and left incomplete (`markUnsupported`): a lambda that uses a variable of an enclosing body (the captures, 5f.4). Not yet: the dangling
  * reference check of the value of a lambda expression (`checkReturnValueOutlivesFunction`, with the dangling checks of 5h), the warning for a parameter that is
- * passed by value and not trivially copyable (5h) and the `used` marks (5h).
+ * passed by value and not trivially copyable (5h) and the `used` marks (5h). The value of a lambda expression is returned as it is: the ownership of a
+ * struct temporary and the copy of a struct that is returned (the return mode of `StmtChecker.checkReturnStmt`) are decided with the lowering (5i) and the code
+ * generation of lambdas (6e).
  */
 // legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr), 5943-5955 (visitLambdaParams)
 public type LambdaChecker struct {

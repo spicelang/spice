@@ -123,11 +123,11 @@ f<bool> testLambdaDoesNotSeeTheResultOfTheFunctionAround() {
     return true;
 }
 
-// A lambda that uses a variable of the body around it captures it, which comes with 5f.4: nothing is reported, and both bodies are left incomplete
+// A lambda that uses a variable of the body around it captures it, which comes with 5f.4: nothing is reported, and the body of the lambda is left incomplete
 #[test]
 f<bool> testCapturedVariableLeavesTheBodiesIncomplete() {
     CallRun run = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int x) {\n        return base + x;\n    };\n}\n");
-    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u) && !run.isComplete(1u);
+    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u) && run.isComplete(1u);
     // A name that is a local of the lambda itself is no capture, also if the body around has one of the same name
     CallRun shadowed = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int base) {\n        return base;\n    };\n}\n");
     assert shadowed.isClean() && shadowed.isComplete(0u) && shadowed.isComplete(1u);
@@ -139,5 +139,42 @@ f<bool> testCapturedVariableLeavesTheBodiesIncomplete() {
 f<bool> testLocalsOfALambdaAreItsOwn() {
     CallRun run = CallRun("p test() {\n    int a = 1;\n    p(int) fct = p(int x) {\n        int y = x;\n        int z = y;\n    };\n}\n");
     assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
+    return true;
+}
+
+// A variable of the body around that is not captured yet: the name is a local of the lambda's parent chain. The lambda is incomplete, the body around it is not,
+// so its own checks still run, like the missing return of the function here (legacy reports it)
+#[test]
+f<bool> testIncompleteLambdaDoesNotHideTheChecksOfTheBodyAround() {
+    CallRun run = CallRun("f<int> test() {\n    int base = 1;\n    f<int>() fct = f<int>() {\n        return base;\n    };\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    assert !run.isComplete(0u);
+    // A local of a function type is no capture in legacy, but the lambda finds it through the scopes of the function: it is left to 5f.4 too
+    CallRun pointer = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    f<int>() outer = f<int>() {\n        return inner();\n    };\n}\n");
+    assert pointer.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// The search for `result` ends at the lambda by its name: a variable of that name of the function around it is not found either
+#[test]
+f<bool> testVariableNamedResultIsNotSeenByTheLambda() {
+    CallRun run = CallRun("p test() {\n    int result = 5;\n    p() fct = p() {\n        result = 1;\n    };\n}\n");
+    assert run.reported("The variable 'result' could not be found");
+    return true;
+}
+
+// A lambda in a method sees the fields of the struct by name like the method does, which is an error without `this.`
+#[test]
+f<bool> testLambdaInAMethodSeesTheFieldsByName() {
+    CallRun run = CallRun("type Box struct {\n    int value\n}\n\np Box.set() {\n    p() fct = p() {\n        value = 2;\n    };\n}\n");
+    assert run.reported("The symbol 'value' could not be found. Missing 'this.' prefix?");
+    return true;
+}
+
+// A lambda in a generic function resolves the template types of the instance like the function does
+#[test]
+f<bool> testLambdaInAGenericFunction() {
+    CallRun run = CallRun("type T dyn;\n\nf<int> make<T>(T value) {\n    p(T) fct = p(T x) {\n        T copy = x;\n    };\n    return 1;\n}\n\np test() {\n    int a = make<int>(1);\n}\n");
+    assert run.isClean();
     return true;
 }

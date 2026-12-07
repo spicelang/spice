@@ -41,7 +41,8 @@ import "@/syntax/ast/ast-store";
  * around it, an expression checker and a statement checker, like a function. The finished body goes into the table of the bodies, and the node of the lambda
  * refers to it. It owns no function instance: a lambda has no declaration, and the instance table is what the overload resolution looks at.
  *
- * The lambda of a lambda is checked by the same factory: every expression checker that the factory builds asks it too.
+ * The lambda of a lambda is checked by the same factory: every expression checker that the factory builds asks it too. The factory points into the frame of the
+ * check of one body (`BodyChecker.checkBody`), so it must not be stored beyond it.
  */
 // legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
 public type LambdaFactory struct : ILambdaBodies {
@@ -94,6 +95,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     SirBody checked;
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, this.targets);
     ctx.parent = parent;
+    ctx.resultName = this.interner.intern("result");
     ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes of legacy
     ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.ops, this.env, this.matcher,
         this.builtins, this.runtime, this.options, this.graph);
@@ -103,12 +105,13 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     ctx.exprs = exprsPtr;
     ctx.lifetime.bindFields(&this.sema.analysis);
     StmtChecker stmts = StmtChecker(&ctx);
-    LambdaChecker checker = LambdaChecker(&ctx, &stmts, this.interner, this.interner.intern("result"));
+    LambdaChecker checker = LambdaChecker(&ctx, &stmts, this.interner, ctx.resultName);
     const LambdaOutcome outcome = checker.check(lambda);
-    // What went wrong in the lambda leaves the body around it incomplete too: its SIR holds the lambda
+    // An error in the lambda is an error of the body around it too: the compilation fails, and a hard error stops it behind the module. A construct that is not
+    // checked yet (`unsupported`) stays in the body of the lambda, which is incomplete then (`SirBody.hasErrors`): the checks of the body around it, like the one
+    // for a missing return, still run, as they do in legacy
     parent.errored = parent.errored || ctx.errored;
     parent.hardErrored = parent.hardErrored || ctx.hardErrored;
-    parent.unsupported = parent.unsupported || ctx.unsupported;
     LambdaResult lambdaResult;
     if outcome.failed { // The result is failed from the start
         return lambdaResult;

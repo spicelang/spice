@@ -101,6 +101,7 @@ public type FnCheckContext struct {
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
     public FnCheckContext* parent // The context of the body that a lambda sits in, nil for a function, procedure or method
+    public Symbol resultName // The name `result`, which the search for a variable of the bodies around does not look for. Set for the body of a lambda
 }
 
 public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* sir, ConstPool* consts, IDiagnosticSink* sink, FileId file, IExprChecker* exprs,
@@ -122,6 +123,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.errored = false;
     this.hardErrored = false;
     this.parent = nil<FnCheckContext*>;
+    this.resultName = noSymbol();
 }
 
 /**
@@ -364,16 +366,19 @@ public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
 
 /**
  * @param name A name that this body does not know as a local
- * @return Whether the name is a local of a body that the lambda sits in, which the lambda would capture (5f.4). Legacy finds it through the scopes of the
- * enclosing functions. The captures are not recorded yet, so the lambda checker leaves the body incomplete
+ * @return Whether the name is a local of a body that the lambda sits in, which the lambda would capture (5f.4), or refer to: legacy captures no local of a function
+ * or procedure type, but finds it through the scopes of the enclosing functions too. The captures are not recorded yet, so the lambda checker leaves the body incomplete
  */
 // legacy: symbol-table.spice:189-204 (lookup: the capture of a symbol of an enclosing scope)
 public f<bool> FnCheckContext.isOuterLocal(Symbol name) {
+    // The search for `result` ends at the lambda, by its name: a lambda does not see the variable of that name of the function around it
+    if name == this.resultName {
+        return false;
+    }
     FnCheckContext* outer = this.parent;
     while outer != nil<FnCheckContext*> {
         LocalId found;
-        // The search for `result` ends at the lambda: a lambda does not see the result variable of the function around it
-        if outer.lookupLocal(name, found) && !outer.getLocal(found).isResult {
+        if outer.lookupLocal(name, found) {
             return true;
         }
         outer = outer.parent;

@@ -589,7 +589,7 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
  */
 // legacy: TC:907-915 (checkReturnsOnAllControlPaths)
 public p StmtChecker.checkMissingReturn(SirId body, NodeId defNode) {
-    const bool returns = this.checkReturnsOnAllPaths(body, defNode, "function");
+    const bool _ = this.checkReturnsOnAllPaths(body, defNode, "function");
 }
 
 /**
