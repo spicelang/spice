@@ -379,6 +379,37 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
 }
 
 /**
+ * The declaration of an item with an initializer, like a declaration statement: the initializer, the data type and the assignment with the rules of a
+ * declaration. The initializer only matters for its diagnostics and for the type of the item, the loop assigns the item of the iterator in each round
+ *
+ * @return The type of the item, unresolved if the initializer or the data type is
+ */
+// legacy: typechecker/type-checker.spice:2870-2938 (visitDeclStmt, the branch with an assignment, reached through visitType(node.itemVarDecl) in 3269)
+f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::DeclStmtNode& itemDecl) {
+    TypeStore& store = *this.ctx.types;
+    const TypedExpr rhs = this.ctx.exprs.checkExpr(itemDecl.assignExpr);
+    QualType localType = this.ctx.exprs.resolveDataType(itemDecl.dataType);
+    if isUnresolvedType(store, localType) || isUnresolvedExpr(store, rhs) {
+        return makeSimpleQualType(store, TypeKind::UNRESOLVED);
+    }
+    const bool isDeclaredConst = localType.quals.isConst();
+    StructAssignment outcome;
+    localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, declId, localType, rhs, outcome);
+    if !isUnresolvedType(store, localType) {
+        // The declared constness holds, a copy is not const, a pointer or reference keeps the qualifiers of its source
+        if isDeclaredConst {
+            localType.quals.set(QUAL_CONST, true);
+        } else if !isPtr(store, localType) && !isRef(store, localType) {
+            localType.quals.set(QUAL_CONST, false);
+        }
+    }
+    if !isRef(store, localType) {
+        this.ctx.takeOverTemp(rhs.temp);
+    }
+    return localType;
+}
+
+/**
  * The fourth step, in the body scope: the type of the item (a `dyn` item takes the type of the item of the iterator), the assignment from that item, which is
  * always a temporary and decides the copy constructor, and the local of the item. The item is initialized in each round
  */
@@ -388,7 +419,8 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
     const astn::DeclStmtNode& itemDecl = this.ctx.ast.getDeclStmt(node.itemVarDecl);
     const QualType iteratorItemType = parts.itemType;
-    QualType itemType = this.ctx.exprs.resolveDataType(itemDecl.dataType);
+    // Legacy visits the declaration of the item as a declaration statement, so an initializer is checked first
+    QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl) : this.ctx.exprs.resolveDataType(itemDecl.dataType);
     if isUnresolvedType(store, itemType) {
         return false;
     }

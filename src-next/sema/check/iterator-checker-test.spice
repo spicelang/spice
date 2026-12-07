@@ -34,18 +34,26 @@ f<unsigned int> countForeach(CallRun& run) {
 }
 
 // The first foreach node of the bodies, with the store that it is in
-f<SirId> findForeach(CallRun& run, unsigned long& bodyOut) {
+f<SirId> findForeach(CallRun& run, unsigned int index, unsigned long& bodyOut) {
+    unsigned int seen = 0u;
     for unsigned long body = 0ul; body < run.bodyCount(); body++ {
         const SirStore& sir = run.getBodyStore(body);
         for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
             if sir.getKind(makeSirId(i)) == SirKind::FOREACH {
-                bodyOut = body;
-                return makeSirId(i);
+                if seen == index {
+                    bodyOut = body;
+                    return makeSirId(i);
+                }
+                seen++;
             }
         }
     }
     assert false;
     return noSirId();
+}
+
+f<SirId> findForeach(CallRun& run, unsigned long& bodyOut) {
+    return findForeach(run, 0u, bodyOut);
 }
 
 // legacy: TC:3173-3306. An iterator is iterated as it is: the declaration of the anonymous iterator binds it by reference, and the protocol functions are found
@@ -185,6 +193,19 @@ f<bool> testForeachItemIsCopiedWithTheCopyConstructor() {
     unsigned long body;
     const SirId id = findForeach(run, body);
     assert isFunctionInstanceId(run.getBodyStore(body).getForeach(id).itemCtor);
+    // The item of the `dyn` loop takes the type of the item of the iterator, which is a reference here (`get` returns `T&`), so nothing is copied
+    const SirId inferred = findForeach(run, 1u, body);
+    assert !isFunctionInstanceId(run.getBodyStore(body).getForeach(inferred).itemCtor);
+    return true;
+}
+
+// legacy visits the declaration of the item as a declaration statement, so the initializer of an item is checked, and it can not be assigned to the item
+#[test]
+f<bool> testForeachItemInitializerIsChecked() {
+    CallRun missing = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item = missing : numbers {\n    }\n}\n", true);
+    assert missing.reported("The variable 'missing' could not be found");
+    CallRun wrong = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item = \"text\" : numbers {\n    }\n}\n", true);
+    assert !wrong.isClean();
     return true;
 }
 
