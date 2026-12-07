@@ -159,6 +159,10 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
             continue;
         }
         chain.step(*this.ctx.consts, op, rhs);
+        if chain.divisionByZero {
+            chain.divZeroNode = rhsNode;
+            chain.divisionByZero = false;
+        }
         current = makeTemporaryExpr(this.makeStep(op, current, rhs, rule, resultType, node, false), resultType);
     }
     if failed {

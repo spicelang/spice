@@ -65,6 +65,12 @@ f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedE
         this.ctx.softError(SemanticErrorType::CONDITION_MUST_BE_BOOL, condNode, String(message));
         return false;
     }
+    // The compile-time value of the condition is asked for. A fold with a division by zero aborts there
+    // legacy: AN:3575-3610 (getCompileTimeValue, MULTIPLICATIVE_EXPR)
+    if out.isConstantWithoutValue && out.divZeroNode != noNodeId() {
+        this.ctx.fatalError(SemanticErrorType::DIVISION_BY_ZERO, out.divZeroNode, String("Dividing by zero is not allowed."));
+        return false;
+    }
     return true;
 }
 

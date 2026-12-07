@@ -551,6 +551,34 @@ f<bool> testFoldedChains() {
     return true;
 }
 
+// A division by zero in a fold leaves the chain without a value, flags it once, and the divisor node is carried on by the chain that folds the result
+#[test]
+f<bool> testDivisionByZeroInAFold() {
+    Interner interner;
+    ConstPool consts;
+    TypedExpr one;
+    one.isConstant = true;
+    one.constant = consts.add(makeConstLong(1l));
+    TypedExpr zero;
+    zero.isConstant = true;
+    zero.constant = consts.add(makeConstLong(0l));
+    ConstChain chain;
+    chain.begin(consts, one);
+    chain.step(consts, OpKind::DIV, zero);
+    assert chain.divisionByZero;
+    chain.divZeroNode = makeNodeId(7u);
+    chain.divisionByZero = false;
+    TypedExpr out;
+    chain.finish(consts, out);
+    assert out.isConstantWithoutValue && !out.isConstant && out.divZeroNode == makeNodeId(7u);
+    // `(1 / 0) == 0`: the outer chain keeps the divisor of the first division
+    ConstChain outer;
+    outer.begin(consts, out);
+    outer.step(consts, OpKind::EQUAL, zero);
+    assert !outer.divisionByZero && outer.divZeroNode == makeNodeId(7u);
+    return true;
+}
+
 // A reference to a local variable or to a parameter that is passed by value dangles once the function returns. A reference parameter, a field that is a reference and
 // a variable of the caller do not
 #[test]

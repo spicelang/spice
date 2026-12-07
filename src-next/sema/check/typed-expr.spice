@@ -30,6 +30,7 @@ public type TypedExpr struct {
     public bool isConstant // The expression folds to a constant, that `constant` holds
     public ConstId constant
     public bool isConstantWithoutValue // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
+    public NodeId divZeroNode // The divisor node of the first division by zero in the fold, `noNodeId()` if none. Asking for the compile-time value of such an expression is fatal
     public bool containsDouble // A double constant is among the operands that folded into the constant (legacy: `containsDoubleConstant`)
     // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns. The temporary is tracked by
     // `LifetimeTracker` (legacy: the anonymous entry of `insertAnonymous`). A by-value argument takes it over instead of copying it. `noTempId()` for any other value
@@ -46,6 +47,7 @@ public p TypedExpr.ctor() {
     this.constant = noConstId();
     this.containsDouble = false;
     this.isConstantWithoutValue = false;
+    this.divZeroNode = noNodeId();
     this.temp = noTempId();
 }
 

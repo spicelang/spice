@@ -569,6 +569,18 @@ public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, cons
 }
 
 /**
+ * Report a fatal error: the compilation stops at once, pending soft errors are dropped (legacy: `abortWithSemanticError`)
+ */
+// legacy: error-manager.spice (abortWithSemanticError)
+public p FnCheckContext.fatalError(SemanticErrorType errorType, NodeId node, const String& message) {
+    this.errored = true;
+    this.hardErrored = true;
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
+    diagnostic.immediate = true;
+    this.sink.report(this.file, diagnostic);
+}
+
+/**
  * Report a compiler warning
  */
 // legacy: TC:558-560 (addWarning)
