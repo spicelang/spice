@@ -59,7 +59,7 @@ const unsigned long ITERABLE_INTERFACE_TYPE_ID = 256ul; // legacy: symboltablebu
  * The protocol of a foreach loop (plan section 5.10, WP 5g.4): an array or a struct that implements `IIterable<T>` is turned into its iterator (`getIterator()`
  * of the struct, `iterate(array, size)` of `std/iterator/array-iterator` for an array), and the iterator, a struct that implements `IIterator<T>`, is asked for
  * `get()` (or `getIdx()` with an index), `isValid()` and `next()`. The checker finds the functions and the type of the item, and checks the assignment of the item
- * from the item of the iterator, which decides the copy constructor of the item. The statement checker drives the three steps, because it owns the scopes and
+ * from the item of the iterator, which decides the copy constructor of the item. The statement checker drives the four steps, because it owns the scopes and
  * the body: the anonymous iterator lives in the scope around the loop, the index in the head, and the item in the body, where legacy declares them.
  */
 // legacy: typechecker/type-checker.spice:3173-3306 (visitForeachLoop)
@@ -296,12 +296,11 @@ f<TypedExpr> IteratorChecker.makeArraySize(NodeId node, const QualType& arrayTyp
 }
 
 /**
- * The second step, in the head scope: the iterator has to be a struct that implements `IIterator<T>` with template types, the index of the loop is a `long`, and
- * the functions are found on the struct of the iterator. The first one that is not found ends the check without an error, like legacy (the body is not checked,
- * and the code generation fails on it)
+ * The second step, in the head scope: the iterator has to be a struct that implements `IIterator<T>`, and it needs template types for the item. The index
+ * declaration comes next (the statement checker checks it like any declaration), then `checkProtocol`
  */
-// legacy: typechecker/type-checker.spice:3226-3265
-public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
+// legacy: typechecker/type-checker.spice:3226-3243
+public f<bool> IteratorChecker.checkHead(NodeId id, ForeachParts& parts) {
     TypeStore& store = *this.ctx.types;
     const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
     const QualType iteratorType = parts.iteratorType;
@@ -321,18 +320,23 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
             String("Iterator has no generic arguments so that the item type could not be inferred"));
         return false;
     }
+    return true;
+}
+
+/**
+ * The third step, in the head scope, behind the declaration of the index: the index of the loop is a `long`, and the functions are found on the struct of the
+ * iterator. The first one that is not found ends the check without an error, like legacy (the body is not checked, and the code generation fails on it)
+ */
+// legacy: typechecker/type-checker.spice:3245-3265
+public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
+    const QualType iteratorType = parts.iteratorType;
     const bool hasIdx = isNodeId(node.idxVarDecl);
-    QualType indexType;
-    if hasIdx {
-        indexType = this.ctx.exprs.resolveDataType(this.ctx.ast.getDeclStmt(node.idxVarDecl).dataType);
-        if isUnresolvedType(store, indexType) {
-            return false;
-        }
-        if !is(store, indexType, TypeKind::LONG) {
-            this.ctx.softError(SemanticErrorType::FOREACH_IDX_NOT_LONG, node.idxVarDecl,
-                String("Index in foreach loop must be of type long. You provided ") + this.printer.getName(indexType, false));
-            return false;
-        }
+    if hasIdx && !is(store, parts.idxType, TypeKind::LONG) {
+        this.ctx.softError(SemanticErrorType::FOREACH_IDX_NOT_LONG, node.idxVarDecl,
+            String("Index in foreach loop must be of type long. You provided ") + this.printer.getName(parts.idxType, false));
+        return false;
     }
     DeclId owner;
     if !this.findStructDecl(iteratorType, owner) {
@@ -366,20 +370,11 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
         return false;
     }
     parts.next = fct.instance;
-    // The index lives in the head scope. It starts at zero and is set by the code generation in each round
-    if hasIdx {
-        const astn::DeclStmtNode& idxDecl = this.ctx.ast.getDeclStmt(node.idxVarDecl);
-        DeclNode decl;
-        decl.local = this.ctx.declareLocal(idxDecl.varName, indexType, node.idxVarDecl, false);
-        decl.kind = InitKind::ZERO;
-        this.ctx.lifetime.initialize(decl.local);
-        parts.idxDecl = this.ctx.sir.addDecl(decl, indexType, this.ctx.getSpan(node.idxVarDecl));
-    }
     return true;
 }
 
 /**
- * The third step, in the body scope: the type of the item (a `dyn` item takes the type of the item of the iterator), the assignment from that item, which is
+ * The fourth step, in the body scope: the type of the item (a `dyn` item takes the type of the item of the iterator), the assignment from that item, which is
  * always a temporary and decides the copy constructor, and the local of the item. The item is initialized in each round
  */
 // legacy: typechecker/type-checker.spice:3267-3290

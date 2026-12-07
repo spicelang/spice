@@ -359,7 +359,7 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "", outcome);
     }
     // The item of a foreach loop is declared by the assignment from the item of the iterator
-    // legacy: TC:3285 (ERROR_FOREACH_ITEM)
+    // legacy: TC:3296 (ERROR_FOREACH_ITEM, op-rule-manager.spice:30)
     if mode == AssignmentMode::FOREACH_ITEM {
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "Passed wrong data type to foreach item", outcome);
     }
@@ -385,6 +385,10 @@ public f<bool> ExprChecker.coversAllEnumItems(NodeId switchStmt) {
 
 public f<bool> ExprChecker.checkForeachIterator(NodeId foreachNode, ForeachParts& parts) {
     return this.iterators.checkIterator(foreachNode, parts);
+}
+
+public f<bool> ExprChecker.checkForeachHead(NodeId foreachNode, ForeachParts& parts) {
+    return this.iterators.checkHead(foreachNode, parts);
 }
 
 public f<bool> ExprChecker.checkForeachProtocol(NodeId foreachNode, ForeachParts& parts) {

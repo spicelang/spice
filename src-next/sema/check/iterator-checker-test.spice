@@ -139,3 +139,51 @@ f<bool> testForeachOverAnIterableWithoutGetIteratorIsAnError() {
     assert run.reported("No getIterator() function found for the given iterable type") && countForeach(run) == 0u;
     return true;
 }
+
+// An index is declared in the head scope like a declaration, and `getIdx` replaces `get`: the item is the last template type of the pair that it returns
+const string INDEXED_PAIR = "type A dyn;\ntype B dyn;\n\ntype Pair<A, B> struct {\n    A first\n    B second\n}\n\ntype Indexed<T> struct : IIterator<T> {\n    T value\n}\n\n";
+const string INDEXED_FUNCTIONS = "f<T&> Indexed.get() {\n    return this.value;\n}\n\nf<Pair<unsigned long, T>> Indexed.getIdx() {\n    Pair<unsigned long, T> pair;\n    return pair;\n}\n\nf<bool> Indexed.isValid() {\n    return true;\n}\n\np Indexed.next() {}\n\n";
+
+#[test]
+f<bool> testForeachWithAnIndexUsesGetIdx() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long i, int item : numbers {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 1u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    const SirStore& sir = run.getBodyStore(body);
+    const ForeachNode& node = sir.getForeach(id);
+    assert isFunctionInstanceId(node.getIdx) && !isFunctionInstanceId(node.get) && isSirId(node.idxDecl);
+    assert sir.getDecl(node.idxDecl).kind == InitKind::ZERO;
+    return true;
+}
+
+// The names of the loop are not visible behind it: the item lives in the body scope, the index in the head scope
+#[test]
+f<bool> testNamesOfTheLoopAreNotVisibleBehindIt() {
+    CallRun item = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item : numbers {\n    }\n    int again = item;\n}\n", true);
+    assert item.reported("The variable 'item' could not be found");
+    CallRun index = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long i, int item : numbers {\n    }\n    long again = i;\n}\n", true);
+    assert index.reported("The variable 'i' could not be found");
+    return true;
+}
+
+// The index is checked like a declaration: a reference without an initializer is an error (legacy visits the declaration), and the type has to be a long
+#[test]
+f<bool> testForeachIndexIsCheckedLikeADeclaration() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long& i, int item : numbers {\n    }\n}\n", true);
+    assert run.reported("References must always be initialized directly", "Index in foreach loop must be of type long. You provided long&");
+    return true;
+}
+
+// An item that is a struct is copied with the copy constructor that the assignment decided, the item of a `dyn` item is the one of the iterator
+const string POINT = "type Point struct {\n    int x\n}\n\np Point.ctor() {}\n\np Point.ctor(const Point& other) {\n    this.x = other.x;\n}\n\n";
+
+#[test]
+f<bool> testForeachItemIsCopiedWithTheCopyConstructor() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + POINT + NUMBERS + "p test() {\n    Numbers<Point> numbers;\n    foreach Point point : numbers {\n    }\n    foreach dyn inferred : numbers {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 2u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    assert isFunctionInstanceId(run.getBodyStore(body).getForeach(id).itemCtor);
+    return true;
+}

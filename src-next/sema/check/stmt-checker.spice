@@ -595,7 +595,9 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
 
 /**
  * A foreach loop. The iterator lives in the scope around the loop, the index in the head scope and the item in the body scope, which is the scope of the
- * statement list of the body. The three steps of the protocol belong to `IteratorChecker`. A step that ends the check leaves the loop out, with or without an
+ * statement list of the body. The steps of the protocol belong to `IteratorChecker`. A step that ends the check after the iterator was declared leaves its
+ * local in the scope around the loop without a node in the tree: legacy has the same anonymous entry, and the body is incomplete or has an error then, or is one
+ * that legacy cannot generate either (the silent return of the missing function). A step that ends the check leaves the loop out, with or without an
  * error, like legacy returns from the visit: the body of the loop is not checked then
  */
 // legacy: TC:3173-3306 (visitForeachLoop)
@@ -607,6 +609,21 @@ f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
         return noSirId();
     }
     this.ctx.enterScope(ScopeKind::LOOP_HEAD);
+    if !this.ctx.exprs.checkForeachHead(id, parts) {
+        this.ctx.leaveScope();
+        this.loseControlFlow();
+        return noSirId();
+    }
+    // The index is an ordinary declaration without an initializer of the head scope (legacy visits it like one: a reference or a struct without a default
+    // constructor is reported there). The type has to be a long, which the next step checks
+    if isNodeId(node.idxVarDecl) {
+        parts.idxDecl = this.checkDeclStmt(node.idxVarDecl, parts.idxType);
+        if !isSirId(parts.idxDecl) || this.isUnresolved(parts.idxType) {
+            this.ctx.leaveScope();
+            this.loseControlFlow();
+            return noSirId();
+        }
+    }
     if !this.ctx.exprs.checkForeachProtocol(id, parts) {
         this.ctx.leaveScope();
         this.loseControlFlow();

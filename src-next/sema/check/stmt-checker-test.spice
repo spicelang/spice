@@ -77,7 +77,7 @@ type StmtFake struct : IExprChecker {
     Interner* interner
     Vector<String> log
     bool coversAll
-    unsigned int foreachStopsAt // The step of a foreach loop that ends the check: 1, 2 or 3. 0 for none
+    unsigned int foreachStopsAt // The step of a foreach loop that ends the check: 1 to 4. 0 for none
 }
 
 f<TypedExpr> StmtFake.constant(const ConstValue& value, TypeKind kind) {
@@ -110,20 +110,25 @@ public f<bool> StmtFake.coversAllEnumItems(NodeId switchStmt) {
     return this.coversAll;
 }
 
-// The three steps of a foreach loop: each logs the scope it is called in, and the one that is named in `foreachStopsAt` ends the check
+// The three steps of a foreach loop: each logs the scope it is called in, and the one that is numbered in `foreachStopsAt` ends the check
 public f<bool> StmtFake.checkForeachIterator(NodeId foreachNode, ForeachParts& parts) {
     this.log.pushBack(String("foreach:iterator:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
     return this.foreachStopsAt != 1u;
 }
 
+public f<bool> StmtFake.checkForeachHead(NodeId foreachNode, ForeachParts& parts) {
+    this.log.pushBack(String("foreach:head:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
+    return this.foreachStopsAt != 2u;
+}
+
 public f<bool> StmtFake.checkForeachProtocol(NodeId foreachNode, ForeachParts& parts) {
     this.log.pushBack(String("foreach:protocol:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
-    return this.foreachStopsAt != 2u;
+    return this.foreachStopsAt != 3u;
 }
 
 public f<bool> StmtFake.checkForeachItem(NodeId foreachNode, ForeachParts& parts) {
     this.log.pushBack(String("foreach:item:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
-    return this.foreachStopsAt != 3u;
+    return this.foreachStopsAt != 4u;
 }
 
 f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
@@ -508,7 +513,7 @@ f<bool> testForLoopOrder() {
 f<bool> testForeachScopesAndSteps() {
     StmtRun run = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
     const SirId block = run.check();
-    assert run.logIs("foreach:iterator:0:0 foreach:protocol:0:1 foreach:item:1:2 e:y");
+    assert run.logIs("foreach:iterator:0:0 foreach:head:0:1 foreach:protocol:0:1 foreach:item:1:2 e:y");
     assert run.statementCount(block) == 1u;
     const SirId loop = run.sir.getChild(run.sir.getBlock(block).statements, 0u);
     assert run.sir.getKind(loop) == SirKind::FOREACH && isSirId(run.sir.getForeach(loop).body);
@@ -518,15 +523,19 @@ f<bool> testForeachScopesAndSteps() {
 // A step that ends the check leaves the loop out, and the steps behind it are not asked: the body is not checked
 #[test]
 f<bool> testForeachStepsThatEndTheCheck() {
-    StmtRun noIterator = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
+    const string text = "p test() {\n    foreach int i : items {\n        y;\n    }\n}\n";
+    StmtRun noIterator = StmtRun(text, false);
     noIterator.fake.foreachStopsAt = 1u;
     assert noIterator.statementCount(noIterator.check()) == 0u && noIterator.logIs("foreach:iterator:0:0");
-    StmtRun noProtocol = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
-    noProtocol.fake.foreachStopsAt = 2u;
-    assert noProtocol.statementCount(noProtocol.check()) == 0u && noProtocol.logIs("foreach:iterator:0:0 foreach:protocol:0:1");
-    StmtRun noItem = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
-    noItem.fake.foreachStopsAt = 3u;
-    assert noItem.statementCount(noItem.check()) == 0u && noItem.logIs("foreach:iterator:0:0 foreach:protocol:0:1 foreach:item:1:2");
+    StmtRun noHead = StmtRun(text, false);
+    noHead.fake.foreachStopsAt = 2u;
+    assert noHead.statementCount(noHead.check()) == 0u && noHead.logIs("foreach:iterator:0:0 foreach:head:0:1");
+    StmtRun noProtocol = StmtRun(text, false);
+    noProtocol.fake.foreachStopsAt = 3u;
+    assert noProtocol.statementCount(noProtocol.check()) == 0u && noProtocol.logIs("foreach:iterator:0:0 foreach:head:0:1 foreach:protocol:0:1");
+    StmtRun noItem = StmtRun(text, false);
+    noItem.fake.foreachStopsAt = 4u;
+    assert noItem.statementCount(noItem.check()) == 0u && noItem.logIs("foreach:iterator:0:0 foreach:head:0:1 foreach:protocol:0:1 foreach:item:1:2");
     return true;
 }
 
