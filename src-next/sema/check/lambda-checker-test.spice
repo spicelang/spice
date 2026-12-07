@@ -468,3 +468,21 @@ f<bool> testConstructorCallWithACapturingLambdaKeepsTheReturnCheck() {
     assert run.reported("Not all control paths of this function have a return statement");
     return true;
 }
+
+// A deferred call as condition of an `if` takes the branches with it, so the check of the missing return would see no return: the body is not checked for it.
+// Legacy accepts this program
+#[test]
+f<bool> testDeferredConditionDoesNotHideTheReturnsOfItsBranches() {
+    CallRun run = CallRun("type Box struct {\n    int value\n}\n\nf<bool> Box.check(p() fct) {\n    return true;\n}\n\nf<int> test(Box& box) {\n    int a = 1;\n    if box.check(p() {\n        int copy = a;\n    }) {\n        return 1;\n    } else {\n        return 2;\n    }\n}\n");
+    assert run.isClean() && !run.isComplete(2u);
+    return true;
+}
+
+// Legacy gives a local the type of its initializer, so a local that starts with a lambda without captures and is assigned a capturing one is no escape when it
+// is returned (reproduced, deviations log)
+#[test]
+f<bool> testReassignedLocalKeepsTheTypeOfItsInitializer() {
+    CallRun run = CallRun("f<f<int>()> make(int value) {\n    f<int>() cb = f<int>() { return 1; };\n    cb = f<int>() { return value; };\n    return cb;\n}\n");
+    assert run.isClean();
+    return true;
+}
