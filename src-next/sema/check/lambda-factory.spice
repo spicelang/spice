@@ -125,7 +125,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
     lambdaResult.body = this.bodies.add(checked);
-    // The type: a function or procedure with the return type and the parameter types. It captures nothing (5f.4), and it is no public type
+    // The type: a function or procedure with the return type and the parameter types, and the flag for the captures. It is no public type
     TypeStore& types = this.sema.types;
     const TypeKind kind = outcome.isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
     Vector<QualType> signature;
@@ -133,7 +133,8 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     for unsigned long i = 0ul; i < outcome.paramTypes.getSize(); i++ {
         signature.pushBack(outcome.paramTypes.get(i));
     }
-    lambdaResult.valueType = QualType(types.getFunction(kind, signature, false), getDefaultQualifiers(kind));
+    lambdaResult.valueType = QualType(types.getFunction(kind, signature, !ctx.captures.isEmpty()), getDefaultQualifiers(kind));
+    lambdaResult.captures = ctx.captures;
     lambdaResult.failed = false;
     return lambdaResult;
 }

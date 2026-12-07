@@ -1,0 +1,45 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/sir/sir-enums";
+import "@/sema/types/type-store";
+
+/**
+ * Where a captured variable comes from, seen from the body that creates the lambda
+ */
+public type CaptureSourceKind enum {
+    LOCAL, // A local of the body around the lambda
+    CAPTURE, // A capture of the body around the lambda, which is a lambda too
+    GLOBAL // A global variable of the file (only the lambda directly in a function or method gets this, one in a lambda captures it from there)
+}
+
+/**
+ * A variable of an enclosing body that a lambda uses (plan section 5.10). It is recorded explicitly when the body of the lambda names the variable, the first use
+ * decides the position, which the `CaptureRef` nodes of the body hold. Legacy keeps the captures of a lambda in a map by name, and the layout of the captures
+ * struct follows that order: the code generation sorts them by the name of their source.
+ */
+// legacy: symboltablebuilder/capture.spice (Capture)
+public type LambdaCapture struct {
+    public Symbol name
+    public CaptureSourceKind sourceKind
+    public LocalId local // For a local
+    public unsigned int outerIndex // For a capture of the body around the lambda
+    public DeclId global // For a global variable
+    public QualType valueType // The type of the variable
+    public bool isThis // The variable is the `this` of a method, which is no candidate for the checks of an always constructed value
+    // BY_REFERENCE for a struct, interface or union and for every capture that is written by an assignment, `++` or `--`, BY_VALUE for the rest
+    public CaptureMode mode
+}
+
+public p LambdaCapture.ctor() {
+    this.name = noSymbol();
+    this.sourceKind = CaptureSourceKind::LOCAL;
+    this.local = noLocalId();
+    this.outerIndex = 0u;
+    this.global = noDeclId();
+    this.isThis = false;
+    this.mode = CaptureMode::BY_VALUE;
+}

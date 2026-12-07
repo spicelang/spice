@@ -193,7 +193,10 @@ p collectErrPropagateChildren(const SirStore& store, SirId id, Vector<SirId>& ou
     pushChild(out, node.expr);
 }
 
-p collectCaptureInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
+p collectCaptureInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const CaptureInitNode& node = store.getCaptureInit(id);
+    pushChild(out, node.source);
+}
 
 p collectLambdaChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const LambdaNode& node = store.getLambda(id);

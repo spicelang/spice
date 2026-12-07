@@ -39,13 +39,11 @@ public p GlobalRefNode.ctor() {
 public type CaptureRefNode struct {
     public SirHeader header
     public unsigned int index
-    public CaptureMode mode
 }
 
 public p CaptureRefNode.ctor() {
     this.header = SirHeader(SirKind::CAPTURE_REF);
     this.index = 0u;
-    this.mode = CaptureMode::BY_VALUE;
 }
 
 /**

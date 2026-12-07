@@ -121,6 +121,15 @@ public f<TypeId> getWithLambdaCaptures(TypeStore& store, TypeId id, bool hasCapt
 }
 
 /**
+ * @return Whether the type is a function or procedure type of a lambda that has captures
+ */
+// legacy: symboltablebuilder/type.spice:145-149 (hasLambdaCaptures)
+public f<bool> hasLambdaCaptures(TypeStore& store, TypeId id) {
+    const TypeNode node = store.get(getBaseType(store, id));
+    return (node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE) && node.flag;
+}
+
+/**
  * @return The same type with other template types on its base, which is a struct, interface or union
  */
 // legacy: symboltablebuilder/type.spice:556-565 (getWithBaseTemplateTypes)

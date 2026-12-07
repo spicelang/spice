@@ -84,8 +84,6 @@ p writeCaptureRef(StringStream& out, const SirStore& store, SirId id) {
     out << "CaptureRef(";
     out << "index=";
     out << toString(cast<long>(node.index));
-    out << ", mode=";
-    out << getCaptureModeName(node.mode);
     out << ")";
 }
 
@@ -444,8 +442,8 @@ p writeErrPropagate(StringStream& out, const SirStore& store, SirId id) {
 p writeCaptureInit(StringStream& out, const SirStore& store, SirId id) {
     const CaptureInitNode& node = store.getCaptureInit(id);
     out << "CaptureInit(";
-    out << "local=";
-    writeSirIndex(out, node.local.index);
+    out << "source=";
+    writeSirIndex(out, node.source.index);
     out << ", mode=";
     out << getCaptureModeName(node.mode);
     out << ")";

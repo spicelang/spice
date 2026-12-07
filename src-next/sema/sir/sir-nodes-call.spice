@@ -186,13 +186,13 @@ public p ErrPropagateNode.ctor() {
  */
 public type CaptureInitNode struct {
     public SirHeader header
-    public LocalId local
+    public SirId source // EXPR
     public CaptureMode mode
 }
 
 public p CaptureInitNode.ctor() {
     this.header = SirHeader(SirKind::CAPTURE_INIT);
-    this.local = noLocalId();
+    this.source = noSirId();
     this.mode = CaptureMode::BY_VALUE;
 }
 

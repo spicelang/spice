@@ -17,6 +17,7 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/lambda-bodies";
+import "@/sema/check/lambda-capture";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
 import "@/sema/check/scope-cleanup";
@@ -33,6 +34,7 @@ import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-place";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
@@ -266,7 +268,44 @@ f<TypedExpr> ExprChecker.checkLambda(NodeId lambda) {
     }
     LambdaNode node;
     node.body = lambdaResult.body;
+    node.captures = this.ctx.sir.addChildren(this.makeCaptureInits(lambda, lambdaResult.captures));
     return makeTemporaryExpr(this.ctx.sir.addLambda(node, lambdaResult.valueType, this.ctx.getSpan(lambda)), lambdaResult.valueType);
+}
+
+/**
+ * The captures of a lambda, as the nodes that initialize them in the body that creates the lambda: each is initialized from the place of the variable there, which
+ * is a local, a capture of this body if it is the body of a lambda too, or a global variable
+ */
+// legacy: IRG (visitLambda: the capture struct is filled from the entries of the captured symbols)
+f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<LambdaCapture>& captures) {
+    Vector<SirId> inits;
+    const Span span = this.ctx.getSpan(lambda);
+    for unsigned long i = 0ul; i < captures.getSize(); i++ {
+        const LambdaCapture& capture = captures.get(i);
+        SirId source;
+        switch capture.sourceKind {
+            case CaptureSourceKind::LOCAL: {
+                LocalRefNode ref;
+                ref.local = capture.local;
+                source = this.ctx.sir.addLocalRef(ref, capture.valueType, span);
+            }
+            case CaptureSourceKind::CAPTURE: {
+                CaptureRefNode ref;
+                ref.index = capture.outerIndex;
+                source = this.ctx.sir.addCaptureRef(ref, capture.valueType, span);
+            }
+            default: {
+                GlobalRefNode ref;
+                ref.global = capture.global;
+                source = this.ctx.sir.addGlobalRef(ref, capture.valueType, span);
+            }
+        }
+        CaptureInitNode init;
+        init.source = source;
+        init.mode = capture.mode;
+        inits.pushBack(this.ctx.sir.addCaptureInit(init, capture.valueType, span));
+    }
+    return inits;
 }
 
 /**

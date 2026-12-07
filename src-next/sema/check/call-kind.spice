@@ -1,0 +1,32 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/types/type-store";
+
+/**
+ * The kind of a call, as far as this checker is concerned
+ */
+public type CallKind enum {
+    ORDINARY,
+    METHOD, // The first fragment is a local variable of a struct or interface type: the call of a method on it
+    FCT_PTR, // The first fragment is a local variable of a function or procedure type: the call through the function pointer
+    UNRESOLVED,
+    LATER_PACKAGE
+}
+
+/**
+ * The variable that the first fragment of a call names: a local of the body, or a variable of a body around the lambda that the lambda captures
+ */
+public type CallTarget struct {
+    public LocalId local
+    public bool isCapture
+    public unsigned int captureIndex
+    public QualType valueType
+}
+
+public p CallTarget.ctor() {
+    this.local = noLocalId();
+    this.isCapture = false;
+    this.captureIndex = 0u;
+}

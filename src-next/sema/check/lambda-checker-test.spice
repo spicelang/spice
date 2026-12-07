@@ -4,7 +4,11 @@
 import "@/sema/check/call-checker-test";
 import "@/base/id";
 import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/types/type-ops";
 
 // Tests of the lambdas without captures (WP 5f.3). The expectations are the diagnostics of legacy (TC:5807-5955) and the cases lambdas/error-dyn-return-type,
 // error-function-no-return-value, error-function-wrong-return-type, error-not-all-paths-return, error-optional-params, error-procedure-return-value and
@@ -123,33 +127,125 @@ f<bool> testLambdaDoesNotSeeTheResultOfTheFunctionAround() {
     return true;
 }
 
-// A lambda that uses a variable of the body around it captures it, which comes with 5f.4: nothing is reported, and the body of the lambda is left incomplete
+// The nodes of a body, in the order of their creation
+f<unsigned int> countNodes(CallRun& run, unsigned int body, SirKind kind) {
+    const SirBody& checked = run.bodies.get(Id<SirBodyTag>(body));
+    unsigned int count = 0u;
+    for unsigned int i = 0u; i < checked.store.getNodeCount(); i++ {
+        if checked.store.getKind(makeSirId(i)) == kind {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The modes of the captures of the lambdas in a body, `V` for a capture by value and `R` by reference
+f<String> captureModes(CallRun& run, unsigned int body) {
+    const SirBody& checked = run.bodies.get(Id<SirBodyTag>(body));
+    String modes;
+    for unsigned int i = 0u; i < checked.store.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if checked.store.getKind(id) == SirKind::CAPTURE_INIT {
+            modes += checked.store.getCaptureInit(id).mode == CaptureMode::BY_REFERENCE ? "R" : "V";
+        }
+    }
+    return modes;
+}
+
+// Whether the type of the first lambda in a body has captures
+f<bool> lambdaHasCaptures(CallRun& run, unsigned int body) {
+    const SirBody& checked = run.bodies.get(Id<SirBodyTag>(body));
+    for unsigned int i = 0u; i < checked.store.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if checked.store.getKind(id) == SirKind::LAMBDA {
+            return hasLambdaCaptures(run.sema.types, checked.store.getLambda(id).header.valueType.id);
+        }
+    }
+    assert false;
+    return false;
+}
+
+// A lambda that uses a variable of the body around it captures it: the body of the lambda reads it through a `CaptureRef`, the body around initializes the capture
+// from the variable, and the type of the lambda has the capture flag. A lambda without any use of an outer variable has no captures
+// legacy: SymbolTable.lookup (symbol-table.spice:181-210)
 #[test]
-f<bool> testCapturedVariableLeavesTheBodiesIncomplete() {
+f<bool> testCapturedVariableIsRecorded() {
     CallRun run = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int x) {\n        return base + x;\n    };\n}\n");
-    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u) && run.isComplete(1u);
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 1u && countNodes(run, 1u, SirKind::CAPTURE_INIT) == 1u && countNodes(run, 1u, SirKind::LAMBDA) == 1u;
+    assert captureModes(run, 1u) == "V" && lambdaHasCaptures(run, 1u);
+    CallRun none = CallRun("p test() {\n    int base = 1;\n    f<int>(int) twice = f<int>(int x) {\n        return x * 2;\n    };\n}\n");
+    assert none.isClean() && countNodes(none, 1u, SirKind::CAPTURE_INIT) == 0u && !lambdaHasCaptures(none, 1u);
     // A name that is a local of the lambda itself is no capture, also if the body around has one of the same name
     CallRun shadowed = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int base) {\n        return base;\n    };\n}\n");
-    assert shadowed.isClean() && shadowed.isComplete(0u) && shadowed.isComplete(1u);
+    assert shadowed.isClean() && countNodes(shadowed, 0u, SirKind::CAPTURE_REF) == 0u && countNodes(shadowed, 1u, SirKind::CAPTURE_INIT) == 0u;
     return true;
 }
 
-// A lambda expression that fails because it uses a variable of the body around it has no body and no type: the body around it is incomplete then, without the
-// checks that need all of it being skipped
+// Every variable is captured once, in the order of its first use, whatever the number of its uses
 #[test]
-f<bool> testFailedLambdaWithCaptureLeavesTheBodyAroundIncomplete() {
-    CallRun run = CallRun("p test() {\n    int base = 1;\n    dyn cb = () -> base;\n}\n");
-    assert run.isClean() && run.bodies.getCount() == 1ul && !run.isComplete(0u);
-    CallRun missing = CallRun("f<int> test() {\n    int base = 1;\n    dyn cb = () -> base;\n}\n");
-    assert missing.reported("Not all control paths of this function have a return statement");
+f<bool> testVariableIsCapturedOnce() {
+    CallRun run = CallRun("p test() {\n    int a = 1;\n    int b = 2;\n    f<int>() sum = f<int>() {\n        return a + b + a + b;\n    };\n}\n");
+    assert run.isClean() && countNodes(run, 0u, SirKind::CAPTURE_REF) == 4u && countNodes(run, 1u, SirKind::CAPTURE_INIT) == 2u;
     return true;
 }
 
-// A call of a name that is an integer variable of the body around the lambda is an ordinary call and takes no capture: it resolves to the function of the name
+// The mode of a capture: a struct is captured by reference, so is every capture that an assignment, `++` or `--` writes. The rest is captured by value
+// legacy: capture.spice:27-58 (the mode, setAccessType), TC:3953-3957, 4469-4492, 4681-4705
 #[test]
-f<bool> testCallOfAnOuterNonCallableLocalIsOrdinary() {
-    CallRun run = CallRun("f<int> answer() {\n    return 42;\n}\n\np test() {\n    int answer = 1;\n    f<int>() fct = f<int>() {\n        return answer();\n    };\n}\n");
-    assert run.isClean() && run.isComplete(0u);
+f<bool> testModeOfACapture() {
+    CallRun written = CallRun("p test() {\n    int i = 1;\n    int j = 2;\n    p() inc = p() {\n        i++;\n        i += j;\n    };\n}\n");
+    assert written.isClean() && captureModes(written, 1u) == "RV";
+    CallRun decremented = CallRun("p test() {\n    int i = 1;\n    int j = 2;\n    int k = 3;\n    int l = 4;\n    p() dec = p() {\n        --i;\n        j--;\n        k = 0;\n        int m = l;\n    };\n}\n");
+    assert decremented.isClean() && captureModes(decremented, 1u) == "RRRV";
+    // The write through a pointer or an index writes the pointer too, a read of a struct field or of a global variable does not. The modes are those of the symbol
+    // table dump of legacy (`ptr` READ_WRITE, `box` BY_REFERENCE, `LIMIT` BY_VALUE), here in the order of the first use
+    CallRun through = CallRun("type Box struct {\n    int value\n}\n\nconst int LIMIT = 5;\n\np test() {\n    int i = 1;\n    int n = 6;\n    int* ptr = &n;\n    Box box = Box{ 1 };\n    p() all = p() {\n        --i;\n        *ptr = 7;\n        int v = box.value + LIMIT;\n    };\n}\n");
+    assert through.isClean() && captureModes(through, 1u) == "RRRV";
+    CallRun structs = CallRun("type Box struct {\n    int value\n}\n\np test() {\n    Box box = Box{ 1 };\n    p() show = p() {\n        int copy = box.value;\n    };\n}\n");
+    assert structs.isClean() && captureModes(structs, 1u) == "R";
+    return true;
+}
+
+// The lambda in a lambda captures a variable of the function through the lambda around it: the one around captures it too
+// legacy: SymbolTable.lookup runs through the symbol table of every lambda body on the way
+#[test]
+f<bool> testNestedLambdaCapturesThroughTheLambdaAround() {
+    CallRun run = CallRun("p test() {\n    int base = 1;\n    p() outer = p() {\n        p() inner = p() {\n            int copy = base;\n        };\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 1u; // The inner lambda reads it from its capture
+    assert countNodes(run, 1u, SirKind::CAPTURE_INIT) == 1u && countNodes(run, 1u, SirKind::CAPTURE_REF) == 1u; // The inner one is initialized from the capture of the outer one
+    assert countNodes(run, 2u, SirKind::CAPTURE_INIT) == 1u && countNodes(run, 2u, SirKind::LOCAL_REF) >= 1u; // The outer one from the variable
+    return true;
+}
+
+// Legacy finds a global variable of the file in the scopes behind the bodies and captures it like a local, so the lambda that uses one has captures
+// legacy: SymbolTable.lookup (a symbol of the global scope is captured)
+#[test]
+f<bool> testGlobalVariableOfTheFileIsCaptured() {
+    CallRun run = CallRun("const int LIMIT = 5;\n\np test() {\n    f<int>() limit = f<int>() {\n        return LIMIT;\n    };\n}\n");
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
+    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 1u && countNodes(run, 1u, SirKind::CAPTURE_INIT) == 1u && countNodes(run, 1u, SirKind::GLOBAL_REF) == 1u;
+    assert lambdaHasCaptures(run, 1u);
+    return true;
+}
+
+// The `this` of a method is a variable like the others: the lambda captures it, by value, since it is a pointer
+#[test]
+f<bool> testThisIsCaptured() {
+    CallRun run = CallRun("type Box struct {\n    int value\n}\n\np Box.set() {\n    p() fct = p() {\n        this.value = 2;\n    };\n}\n");
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u) && captureModes(run, 1u) == "V";
+    return true;
+}
+
+// A call on a captured variable of a struct type is a method call with the capture as receiver. The call of a variable that is no struct, interface or function takes
+// part in no call, but the lookup captures it all the same
+#[test]
+f<bool> testCallOnACapturedVariable() {
+    CallRun method = CallRun("type Counter struct {\n    int value\n}\n\np Counter.inc() {\n    this.value++;\n}\n\np test() {\n    Counter counter = Counter{ 0 };\n    p() bump = p() {\n        counter.inc();\n    };\n}\n");
+    assert method.isClean() && method.bodies.getCount() == 3ul && method.isComplete(1u) && method.isComplete(2u) && captureModes(method, 2u) == "R";
+    CallRun ordinary = CallRun("f<int> answer() {\n    return 42;\n}\n\np test() {\n    int answer = 1;\n    f<int>() fct = f<int>() {\n        return answer();\n    };\n}\n");
+    assert ordinary.isClean() && captureModes(ordinary, 2u) == "V" && lambdaHasCaptures(ordinary, 2u);
     return true;
 }
 
@@ -161,16 +257,25 @@ f<bool> testLocalsOfALambdaAreItsOwn() {
     return true;
 }
 
-// A variable of the body around that is not captured yet: the name is a local of the lambda's parent chain. The lambda is incomplete, the body around it is not,
-// so its own checks still run, like the missing return of the function here (legacy reports it)
+// A function or procedure of a body around the lambda is no capture in legacy: it is found through the scopes of the functions, which the code generation
+// cannot read. The port leaves the lambda incomplete. The body around it is not incomplete because of it, so its own checks still run: the missing return here
 #[test]
-f<bool> testIncompleteLambdaDoesNotHideTheChecksOfTheBodyAround() {
-    CallRun run = CallRun("f<int> test() {\n    int base = 1;\n    f<int>() fct = f<int>() {\n        return base;\n    };\n}\n");
+f<bool> testFunctionVariableOfTheBodyAroundLeavesTheLambdaIncomplete() {
+    CallRun run = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    f<int>() outer = f<int>() {\n        return inner();\n    };\n}\n");
     assert run.reported("Not all control paths of this function have a return statement");
-    assert !run.isComplete(0u);
-    // A local of a function type is no capture in legacy, but the lambda finds it through the scopes of the function: it is left to 5f.4 too
-    CallRun pointer = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    f<int>() outer = f<int>() {\n        return inner();\n    };\n}\n");
-    assert pointer.reported("Not all control paths of this function have a return statement");
+    assert run.bodies.getCount() == 3ul && run.isComplete(0u) && !run.isComplete(1u);
+    const SirBody& outer = run.bodies.get(Id<SirBodyTag>(1u));
+    assert countNodes(run, 1u, SirKind::CAPTURE_REF) == 0u && isSirId(outer.root);
+    return true;
+}
+
+// A lambda expression that fails for such a reason has no body and no type: the body around it is incomplete then, and the checks that need all of it still run
+#[test]
+f<bool> testFailedLambdaLeavesTheBodyAroundIncomplete() {
+    CallRun run = CallRun("p test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    dyn cb = () -> inner();\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(1u);
+    CallRun missing = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    dyn cb = () -> inner();\n}\n");
+    assert missing.reported("Not all control paths of this function have a return statement");
     return true;
 }
 

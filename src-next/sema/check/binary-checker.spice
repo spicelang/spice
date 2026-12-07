@@ -394,7 +394,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         }
     }
     // The place that was written is initialized from now on, also if it is a field or is reached through an index or a pointer (legacy: `lhsVar.updateState`)
-    this.ctx.lifetime.initializeEntry(lhs.entry);
+    this.ctx.markWritten(lhs.entry);
     if isUnresolvedType(store, rhsType) {
         return this.unresolved();
     }
