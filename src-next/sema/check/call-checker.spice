@@ -219,7 +219,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
         return this.checkExprCall(call, receiver, args, argNodes);
     }
     CallTarget target;
-    const CallKind kind = this.getCallKind(call, node, target);
+    const CallKind kind = getCallKind(this.ctx, this.sema, this.fields, this.interner, this.module, call, node, target);
     if kind == CallKind::UNRESOLVED {
         return this.unresolved();
     }
@@ -319,67 +319,6 @@ f<bool> CallChecker.isRuntimeName(Symbol name) {
 }
 
 /**
- * What kind of call it is, which the first fragment of its name decides: a local variable of a struct or interface type makes it a method call, one of a function
- * type a call through a function pointer. A local whose type is unresolved ends the call without a message. In the body of a method, a field of its struct
- * comes behind the locals: it needs the prefix `this.`, which is an error. A struct or an alias as target makes it a constructor call (see `checkOrdinaryCall`),
- * a global variable of a struct or interface type is left to later packages. One of a function type is looked up as a function, which finds none
- *
- * @param target Receives the variable of a method call or of a call through a function pointer
- */
-// legacy: TC:5080-5130
-f<CallKind> CallChecker.getCallKind(NodeId call, const astn::FctCallNode& node, CallTarget& target) {
-    TypeStore& store = *this.ctx.types;
-    const Symbol first = node.nameFragments.get(0u);
-    bool found = false;
-    if this.ctx.lookupLocal(first, target.local) {
-        found = true;
-        target.valueType = this.ctx.getLocal(target.local).valueType;
-    } else {
-        // A variable of a body that the lambda sits in is captured by the lookup, whatever the call turns out to be. A function or procedure is no capture (5f.4)
-        const OuterLookup outer = this.ctx.captureOuter(first, target.captureIndex);
-        if outer == OuterLookup::NOT_CAPTURED {
-            return CallKind::LATER_PACKAGE;
-        }
-        if outer == OuterLookup::CAPTURED {
-            found = true;
-            target.isCapture = true;
-            target.valueType = this.ctx.captures.get(target.captureIndex).valueType;
-        }
-    }
-    if found {
-        if isUnresolvedType(store, target.valueType) {
-            return CallKind::UNRESOLVED;
-        }
-        if isBase(store, target.valueType, TypeKind::STRUCT) || isBase(store, target.valueType, TypeKind::INTERFACE) {
-            return CallKind::METHOD;
-        }
-        if isBase(store, target.valueType, TypeKind::FUNCTION) || isBase(store, target.valueType, TypeKind::PROCEDURE) {
-            return CallKind::FCT_PTR;
-        }
-        return CallKind::ORDINARY;
-    }
-    // The field is reported before it is marked as used
-    FieldRef field;
-    if this.ctx.hasOwner() && this.fields.lookupOwnField(this.ctx.ownerType, first, field) == FieldLookupResult::FOUND {
-        this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, call,
-            String("The symbol '") + this.text(first) + "' could not be found. Missing 'this.' prefix?");
-        return CallKind::UNRESOLVED;
-    }
-    ScopeEntry scopeEntry;
-    if this.sema.names.get(this.module).scope.lookupStrict(first, scopeEntry) && scopeEntry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(scopeEntry.decl) {
-        const QualType globalType = this.sema.resolved.getDeclType(scopeEntry.decl);
-        if isUnresolvedType(store, globalType) {
-            return CallKind::UNRESOLVED;
-        }
-        // A global variable of a function type is no function pointer call: the call looks for a function of the name and finds none, like in legacy
-        if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) {
-            return CallKind::LATER_PACKAGE;
-        }
-    }
-    return CallKind::ORDINARY;
-}
-
-/**
  * A method call on the value of an expression (`getS().method()`): the value has to be a struct or interface, or a pointer or reference to one
  */
 // legacy: TC:5133-5142
@@ -405,7 +344,6 @@ f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNo
     receiver.node = this.makeTargetRef(call, target);
     receiver.valueType = target.valueType;
     receiver.local = target.local;
-    receiver.entry = target.isCapture ? makeCaptureEntry(target.captureIndex) : noEntry();
     return this.checkMethodCall(call, node, receiver, args, argNodes, templateTypes);
 }
 

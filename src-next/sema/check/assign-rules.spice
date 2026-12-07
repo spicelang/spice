@@ -116,6 +116,9 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     // would share the members of the value that it is assigned
     if !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() {
         const QualType contained = getContained(store, lhsType);
+        if lhsEntry.isCapture() && is(store, contained, TypeKind::STRUCT) { // The state of a captured variable is tracked in the body around the lambda (5f.4)
+            this.ctx.markUnsupported();
+        }
         if is(store, contained, TypeKind::STRUCT) && this.ctx.lifetime.isEntryInitialized(lhsEntry) &&
             matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);

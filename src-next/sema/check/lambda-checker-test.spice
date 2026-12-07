@@ -230,6 +230,55 @@ f<bool> testGlobalVariableOfTheFileIsCaptured() {
     return true;
 }
 
+// The order of the captures is the order of their first use, not the order of their names: `b` is captured first and is the only one that is written
+#[test]
+f<bool> testCapturesAreInTheOrderOfTheirFirstUse() {
+    CallRun run = CallRun("p test() {\n    int a = 1;\n    int b = 2;\n    p() fct = p() {\n        b++;\n        int copy = a;\n    };\n}\n");
+    assert run.isClean() && captureModes(run, 1u) == "RV";
+    CallRun apart = CallRun("p test() {\n    int a = 1;\n    int b = 2;\n    p() first = p() {\n        int copy = a;\n    };\n    p() second = p() {\n        b++;\n    };\n}\n");
+    assert apart.isClean() && apart.bodies.getCount() == 3ul && captureModes(apart, 2u) == "VR";
+    return true;
+}
+
+// The lambda in a lambda that writes a variable captures it by reference, the one around it by value: the write marks the capture of the innermost lambda only
+// legacy: SymbolTable.lookupCapture (symbol-table.spice:296-309)
+#[test]
+f<bool> testWriteInANestedLambdaMarksTheInnerCaptureOnly() {
+    CallRun run = CallRun("p test() {\n    int base = 1;\n    p() outer = p() {\n        p() inner = p() {\n            base++;\n        };\n    };\n}\n");
+    assert run.isClean() && captureModes(run, 1u) == "R" && captureModes(run, 2u) == "V";
+    return true;
+}
+
+// A global variable and `this` reach a nested lambda through the lambda around it, which captures them too
+#[test]
+f<bool> testGlobalAndThisInANestedLambda() {
+    CallRun global = CallRun("const int LIMIT = 5;\n\np test() {\n    p() outer = p() {\n        p() inner = p() {\n            int copy = LIMIT;\n        };\n    };\n}\n");
+    assert global.isClean() && countNodes(global, 0u, SirKind::CAPTURE_REF) == 1u && countNodes(global, 1u, SirKind::CAPTURE_INIT) == 1u;
+    assert countNodes(global, 1u, SirKind::GLOBAL_REF) == 0u && countNodes(global, 2u, SirKind::GLOBAL_REF) == 1u;
+    CallRun self = CallRun("type Box struct {\n    int value\n}\n\np Box.set() {\n    p() outer = p() {\n        p() inner = p() {\n            this.value = 2;\n        };\n    };\n}\n");
+    assert self.isClean() && self.bodies.getCount() == 3ul && captureModes(self, 1u) == "V" && captureModes(self, 2u) == "V";
+    return true;
+}
+
+// Every lambda has the captures of its own, and a capture has the mode of the type that it has: a pointer by value, an array that is written by reference
+#[test]
+f<bool> testCapturesOfTheLambdasAreIndependent() {
+    CallRun run = CallRun("p test() {\n    int a = 1;\n    int b = 2;\n    p() first = p() {\n        int copy = a;\n    };\n    p() second = p() {\n        int copy = b;\n        int again = b;\n    };\n}\n");
+    assert run.isClean() && countNodes(run, 2u, SirKind::CAPTURE_INIT) == 2u && countNodes(run, 0u, SirKind::CAPTURE_REF) == 1u && countNodes(run, 1u, SirKind::CAPTURE_REF) == 2u;
+    CallRun types = CallRun("p test() {\n    int n = 1;\n    int* ptr = &n;\n    int[3] arr;\n    p() fct = p() {\n        int* copy = ptr;\n        arr[0] = 5;\n    };\n}\n");
+    assert types.isClean() && captureModes(types, 1u) == "VR";
+    return true;
+}
+
+// Assigning a struct that is captured, or assigning through a reference to one, decides on the state of the variable in the body around the lambda, which the
+// body of the lambda does not track: the body stays incomplete
+#[test]
+f<bool> testAssignToACapturedStructLeavesTheLambdaIncomplete() {
+    CallRun run = CallRun("type Box struct {\n    int value\n}\n\np Box.dtor() {}\n\np test() {\n    Box box = Box{ 1 };\n    p() fct = p() {\n        box = Box{ 2 };\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && !run.isComplete(1u);
+    return true;
+}
+
 // The `this` of a method is a variable like the others: the lambda captures it, by value, since it is a pointer
 #[test]
 f<bool> testThisIsCaptured() {

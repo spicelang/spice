@@ -1,8 +1,22 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/names/module-scope";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/nodes-expr" as astn;
 
 /**
  * The kind of a call, as far as this checker is concerned
@@ -29,4 +43,69 @@ public p CallTarget.ctor() {
     this.local = noLocalId();
     this.isCapture = false;
     this.captureIndex = 0u;
+}
+
+/**
+ * What kind of call it is, which the first fragment of its name decides: a local variable of a struct or interface type makes it a method call, one of a function
+ * type a call through a function pointer. A local whose type is unresolved ends the call without a message. In the body of a method, a field of its struct
+ * comes behind the locals: it needs the prefix `this.`, which is an error. A struct or an alias as target makes it a constructor call (see `checkOrdinaryCall`),
+ * a global variable of a struct or interface type is left to later packages. One of a function type is looked up as a function, which finds none
+ *
+ * @param target Receives the variable of a method call or of a call through a function pointer
+ */
+// legacy: TC:5080-5130
+public f<CallKind> getCallKind(FnCheckContext* ctx, SemaContext* sema, FieldLookup& fields, const Interner* interner, ModuleId module, NodeId call,
+    const astn::FctCallNode& node, CallTarget& target) {
+    TypeStore& store = *ctx.types;
+    const Symbol first = node.nameFragments.get(0u);
+    bool found = false;
+    if ctx.lookupLocal(first, target.local) {
+        found = true;
+        target.valueType = ctx.getLocal(target.local).valueType;
+    } else {
+        // A variable of a body that the lambda sits in is captured by the lookup, whatever the call turns out to be. A function or procedure is no capture (5f.4)
+        const OuterLookup outer = ctx.captureOuter(first, target.captureIndex);
+        if outer == OuterLookup::NOT_CAPTURED {
+            return CallKind::LATER_PACKAGE;
+        }
+        if outer == OuterLookup::CAPTURED {
+            found = true;
+            target.isCapture = true;
+            target.valueType = ctx.captures.get(target.captureIndex).valueType;
+        }
+    }
+    if found {
+        if isUnresolvedType(store, target.valueType) {
+            return CallKind::UNRESOLVED;
+        }
+        if isBase(store, target.valueType, TypeKind::STRUCT) || isBase(store, target.valueType, TypeKind::INTERFACE) {
+            return CallKind::METHOD;
+        }
+        if isBase(store, target.valueType, TypeKind::FUNCTION) || isBase(store, target.valueType, TypeKind::PROCEDURE) {
+            return CallKind::FCT_PTR;
+        }
+        return CallKind::ORDINARY;
+    }
+    // The field is reported before it is marked as used
+    FieldRef field;
+    if ctx.hasOwner() && fields.lookupOwnField(ctx.ownerType, first, field) == FieldLookupResult::FOUND {
+        ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, call,
+            String("The symbol '") + String(interner.get(first)) + "' could not be found. Missing 'this.' prefix?");
+        return CallKind::UNRESOLVED;
+    }
+    ScopeEntry scopeEntry;
+    if sema.names.get(module).scope.lookupStrict(first, scopeEntry) && scopeEntry.kind == DeclKind::GLOBAL_VAR && sema.resolved.hasDeclType(scopeEntry.decl) {
+        const QualType globalType = sema.resolved.getDeclType(scopeEntry.decl);
+        // A global variable of the file is captured by the lookup of a lambda, like a local (5f.4)
+        unsigned int globalIndex = 0u;
+        const bool _ = ctx.captureGlobal(first, scopeEntry.decl, globalType, globalIndex);
+        if isUnresolvedType(store, globalType) {
+            return CallKind::UNRESOLVED;
+        }
+        // A global variable of a function type is no function pointer call: the call looks for a function of the name and finds none, like in legacy
+        if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) {
+            return CallKind::LATER_PACKAGE;
+        }
+    }
+    return CallKind::ORDINARY;
 }
