@@ -13,8 +13,10 @@ import "@/sema/check/binary-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-checker";
+import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
+import "@/sema/check/lambda-bodies";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
 import "@/sema/check/scope-cleanup";
@@ -30,6 +32,7 @@ import "@/sema/ops/ops-rules";
 import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
@@ -60,6 +63,7 @@ public type ExprChecker struct : IExprChecker {
     AtomicChecker atomic
     CallChecker calls
     InitChecker inits
+    public ILambdaBodies* lambdas // The check of the bodies of lambdas. Nil if there is none: a lambda leaves the body incomplete then
 }
 
 /**
@@ -93,6 +97,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);
     this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options, graph, &this.structs);
+    this.lambdas = nil<ILambdaBodies*>;
 }
 
 f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {
@@ -220,7 +225,7 @@ f<TypedExpr> ExprChecker.markConstructedAtom(TypedExpr expr) {
     return expr;
 }
 
-// legacy: TC:4906-4948 (visitValue): the call, the struct instantiation and the typed nil. The other values belong to later work packages
+// legacy: TC:4906-4948 (visitValue): the call, the struct instantiation, the lambdas and the typed nil. The array initializer belongs to a later work package
 f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
     const ValueNode& node = this.ctx.ast.getValue(expr);
     if isNodeId(node.fctCall) {
@@ -229,11 +234,39 @@ f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
     if isNodeId(node.structInstantiation) {
         return this.inits.checkStructInstantiation(node.structInstantiation);
     }
-    if !isNodeId(node.nilType) { // 5c.2f to 5f: array initializers, lambdas
+    if isNodeId(node.lambdaFunc) {
+        return this.checkLambda(node.lambdaFunc);
+    }
+    if isNodeId(node.lambdaProc) {
+        return this.checkLambda(node.lambdaProc);
+    }
+    if isNodeId(node.lambdaExpr) {
+        return this.checkLambda(node.lambdaExpr);
+    }
+    if !isNodeId(node.nilType) { // 5c.2f: array initializers
         this.ctx.markUnsupported();
         return makeUnresolvedExpr(*this.ctx.types);
     }
     return this.atomic.checkNil(expr, node.nilType);
+}
+
+/**
+ * A lambda: its body is checked in a context of its own, and the expression is a value of the function or procedure type, with a node that refers to the body.
+ * The lambda is no variable and has no entry: it is a temporary value of a type that needs no destructor
+ */
+// legacy: TC:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
+f<TypedExpr> ExprChecker.checkLambda(NodeId lambda) {
+    if this.lambdas == nil<ILambdaBodies*> {
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(*this.ctx.types);
+    }
+    const LambdaResult lambdaResult = this.lambdas.checkLambda(this.ctx, lambda);
+    if lambdaResult.failed {
+        return makeUnresolvedExpr(*this.ctx.types);
+    }
+    LambdaNode node;
+    node.body = lambdaResult.body;
+    return makeTemporaryExpr(this.ctx.sir.addLambda(node, lambdaResult.valueType, this.ctx.getSpan(lambda)), lambdaResult.valueType);
 }
 
 /**

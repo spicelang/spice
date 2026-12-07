@@ -1,0 +1,199 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/call-checker-test";
+import "@/base/id";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-ids";
+
+// Tests of the lambdas without captures (WP 5f.3). The expectations are the diagnostics of legacy (TC:5807-5955) and the cases lambdas/error-dyn-return-type,
+// error-function-no-return-value, error-function-wrong-return-type, error-not-all-paths-return, error-optional-params, error-procedure-return-value and
+// references/error-lvalue-to-rvalue-ref-fct-ptr of test/test-files/typechecker. The body of a lambda is a body of its own: it comes into the table before the body
+// of the function around it, which is added when the check of that function is done.
+
+// A lambda function has a function type and a body of its own. The assignment to the declared type shows the type of the lambda
+#[test]
+f<bool> testLambdaFunctionHasAFunctionTypeAndABodyOfItsOwn() {
+    CallRun run = CallRun("p test() {\n    f<int>(int, int) add = f<int>(int x, int y) {\n        return x + y;\n    };\n    int sum = add(1, 2);\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && run.isComplete(0u) && run.isComplete(1u);
+    assert isSirId(run.bodies.get(Id<SirBodyTag>(0u)).root) && isSirId(run.bodies.get(Id<SirBodyTag>(1u)).root);
+    return true;
+}
+
+// A lambda procedure has a procedure type, a lambda expression is a function whose return type is the type of the expression
+#[test]
+f<bool> testLambdaProcedureAndLambdaExpression() {
+    CallRun procedure = CallRun("p test() {\n    p(int) show = p(int x) {\n        int y = x;\n    };\n    show(1);\n}\n");
+    assert procedure.isClean() && procedure.isComplete(0u) && procedure.isComplete(1u);
+    CallRun expression = CallRun("p test() {\n    f<int>(int) twice = (int x) -> x * 2;\n    f<bool>() yes = () -> true;\n}\n");
+    assert expression.isClean() && expression.bodies.getCount() == 3ul && expression.isComplete(0u) && expression.isComplete(1u) && expression.isComplete(2u);
+    CallRun mismatch = CallRun("p test() {\n    f<bool>(int) twice = (int x) -> x * 2;\n}\n");
+    assert mismatch.reported("Cannot apply '=' operator on types f<bool>(int) and f<int>(int)");
+    return true;
+}
+
+// A lambda in a lambda is a body of its own too, which comes first
+#[test]
+f<bool> testLambdaInALambda() {
+    CallRun run = CallRun("p test() {\n    p() outer = p() {\n        f<int>() inner = f<int>() {\n            return 1;\n        };\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 3ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    return true;
+}
+
+// A lambda has no types to infer: the return type must not be dyn
+// legacy case lambdas/error-dyn-return-type
+#[test]
+f<bool> testDynReturnTypeOfALambda() {
+    CallRun run = CallRun("p test() {\n    dyn add = f<dyn>(int x, int y) {\n        return x + y;\n    };\n}\n");
+    assert run.reported("Dyn return types are not allowed");
+    return true;
+}
+
+// The return statements of a lambda are checked against its return type, and a lambda procedure returns no value
+// legacy cases lambdas/error-function-wrong-return-type, error-function-no-return-value, error-procedure-return-value
+#[test]
+f<bool> testReturnOfALambda() {
+    CallRun wrong = CallRun("p test() {\n    dyn add = f<int>(int x) {\n        return \"String\";\n    };\n}\n");
+    assert wrong.reported("Passed wrong data type to return statement. Expected int but got string");
+    CallRun none = CallRun("p test() {\n    dyn add = f<int>(int x) {\n        return;\n    };\n}\n");
+    assert none.reported("Return without value, but result variable is not initialized yet");
+    CallRun procedure = CallRun("p test() {\n    dyn add = p(int x) {\n        return x;\n    };\n}\n");
+    assert procedure.reported("Return with value in procedure is not allowed");
+    return true;
+}
+
+// The check for a missing return of a lambda function names it. A procedure and an expression have none
+// legacy case lambdas/error-not-all-paths-return
+#[test]
+f<bool> testMissingReturnOfALambdaFunction() {
+    CallRun run = CallRun("p test() {\n    dyn fct = f<int>(bool flag) {\n        if flag {\n            return 1;\n        }\n    };\n}\n");
+    assert run.reported("Not all control paths of this lambda function have a return statement");
+    CallRun complete = CallRun("p test() {\n    dyn fct = f<int>(bool flag) {\n        if flag {\n            return 1;\n        } else {\n            return 2;\n        }\n    };\n}\n");
+    assert complete.isClean() && complete.isComplete(0u);
+    CallRun assigned = CallRun("p test() {\n    dyn fct = f<int>(bool flag) {\n        result = 1;\n    };\n}\n");
+    assert assigned.isClean();
+    return true;
+}
+
+// A lambda has no optional parameters. The error is reported at the lambda, and a mandatory parameter behind an optional one is dropped with its own error first
+// legacy case lambdas/error-optional-params
+#[test]
+f<bool> testParametersOfALambda() {
+    CallRun optional = CallRun("p test() {\n    dyn fct = p(int x, bool y = false) {\n        int z = x;\n    };\n}\n");
+    assert optional.reported("Lambdas cannot have optional parameters");
+    CallRun order = CallRun("p test() {\n    dyn fct = p(int a = 1, int b) {};\n}\n");
+    assert order.reported("Mandatory parameters must go before any optional parameters", "Lambdas cannot have optional parameters");
+    CallRun invalid = CallRun("p test() {\n    dyn fct = p(dyn a) {};\n}\n");
+    assert invalid.reported("Type of parameter 'a' is invalid");
+    return true;
+}
+
+// A parameter of a rvalue reference type is an lvalue in the body, but the type of the lambda keeps the rvalue reference
+// legacy case references/error-lvalue-to-rvalue-ref-fct-ptr
+#[test]
+f<bool> testRvalueReferenceParameterOfALambda() {
+    CallRun run = CallRun("p test() {\n    p(int&&) consume = p(int&& value) {\n        int copy = value;\n    };\n    consume(1);\n}\n");
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
+    CallRun lvalue = CallRun("p test() {\n    p(int&&) consume = p(int&& value) {};\n    int a = 1;\n    consume(a);\n}\n");
+    assert lvalue.reported("LValues cannot be bound to RValue reference parameters. Use move() to move from them");
+    return true;
+}
+
+// Legacy walks up through the scopes of the function around the lambda, so a break, a continue and the unsafe state cross the lambda. The port reproduces it
+// (deviations log, 5f.3): the lambda inside a loop accepts a break, the one outside a loop does not
+#[test]
+f<bool> testScopeQueriesCrossTheBoundaryOfALambda() {
+    CallRun inLoop = CallRun("p test() {\n    while true {\n        p() stop = p() {\n            break;\n        };\n        p() next = p() {\n            continue;\n        };\n    }\n}\n");
+    assert inLoop.isClean();
+    CallRun outside = CallRun("p test() {\n    p() stop = p() {\n        break;\n    };\n}\n");
+    assert outside.reported("We can only break 0 time(s) here");
+    const string subscript = "p(int*) read = p(int* ptr) {\n        int value = ptr[0];\n    };\n";
+    CallRun safe = CallRun(String("p test() {\n    unsafe {\n    ") + subscript + "    }\n}\n");
+    assert safe.isClean();
+    CallRun unsafeOutside = CallRun(String("p test() {\n    ") + subscript + "}\n");
+    assert unsafeOutside.reported("The subscript operator on pointers is an unsafe operation. Use unsafe blocks if you know what you are doing.");
+    return true;
+}
+
+// The result variable of the function around is no variable of a lambda: the search for it ends at the lambda
+#[test]
+f<bool> testLambdaDoesNotSeeTheResultOfTheFunctionAround() {
+    CallRun run = CallRun("f<int> test() {\n    p() fct = p() {\n        result = 1;\n    };\n    return 0;\n}\n");
+    assert run.reported("The variable 'result' could not be found");
+    return true;
+}
+
+// A lambda that uses a variable of the body around it captures it, which comes with 5f.4: nothing is reported, and the body of the lambda is left incomplete
+#[test]
+f<bool> testCapturedVariableLeavesTheBodiesIncomplete() {
+    CallRun run = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int x) {\n        return base + x;\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u) && run.isComplete(1u);
+    // A name that is a local of the lambda itself is no capture, also if the body around has one of the same name
+    CallRun shadowed = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int base) {\n        return base;\n    };\n}\n");
+    assert shadowed.isClean() && shadowed.isComplete(0u) && shadowed.isComplete(1u);
+    return true;
+}
+
+// A lambda expression that fails because it uses a variable of the body around it has no body and no type: the body around it is incomplete then, without the
+// checks that need all of it being skipped
+#[test]
+f<bool> testFailedLambdaWithCaptureLeavesTheBodyAroundIncomplete() {
+    CallRun run = CallRun("p test() {\n    int base = 1;\n    dyn cb = () -> base;\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 1ul && !run.isComplete(0u);
+    CallRun missing = CallRun("f<int> test() {\n    int base = 1;\n    dyn cb = () -> base;\n}\n");
+    assert missing.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// A call of a name that is an integer variable of the body around the lambda is an ordinary call and takes no capture: it resolves to the function of the name
+#[test]
+f<bool> testCallOfAnOuterNonCallableLocalIsOrdinary() {
+    CallRun run = CallRun("f<int> answer() {\n    return 42;\n}\n\np test() {\n    int answer = 1;\n    f<int>() fct = f<int>() {\n        return answer();\n    };\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
+// The locals of a lambda are its own: its parameters and variables start at the first local of the body
+#[test]
+f<bool> testLocalsOfALambdaAreItsOwn() {
+    CallRun run = CallRun("p test() {\n    int a = 1;\n    p(int) fct = p(int x) {\n        int y = x;\n        int z = y;\n    };\n}\n");
+    assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
+    return true;
+}
+
+// A variable of the body around that is not captured yet: the name is a local of the lambda's parent chain. The lambda is incomplete, the body around it is not,
+// so its own checks still run, like the missing return of the function here (legacy reports it)
+#[test]
+f<bool> testIncompleteLambdaDoesNotHideTheChecksOfTheBodyAround() {
+    CallRun run = CallRun("f<int> test() {\n    int base = 1;\n    f<int>() fct = f<int>() {\n        return base;\n    };\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    assert !run.isComplete(0u);
+    // A local of a function type is no capture in legacy, but the lambda finds it through the scopes of the function: it is left to 5f.4 too
+    CallRun pointer = CallRun("f<int> test() {\n    f<int>() inner = f<int>() {\n        return 1;\n    };\n    f<int>() outer = f<int>() {\n        return inner();\n    };\n}\n");
+    assert pointer.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// The search for `result` ends at the lambda by its name: a variable of that name of the function around it is not found either
+#[test]
+f<bool> testVariableNamedResultIsNotSeenByTheLambda() {
+    CallRun run = CallRun("p test() {\n    int result = 5;\n    p() fct = p() {\n        result = 1;\n    };\n}\n");
+    assert run.reported("The variable 'result' could not be found");
+    return true;
+}
+
+// A lambda in a method sees the fields of the struct by name like the method does, which is an error without `this.`
+#[test]
+f<bool> testLambdaInAMethodSeesTheFieldsByName() {
+    CallRun run = CallRun("type Box struct {\n    int value\n}\n\np Box.set() {\n    p() fct = p() {\n        value = 2;\n    };\n}\n");
+    assert run.reported("The symbol 'value' could not be found. Missing 'this.' prefix?");
+    return true;
+}
+
+// A lambda in a generic function resolves the template types of the instance like the function does
+#[test]
+f<bool> testLambdaInAGenericFunction() {
+    CallRun run = CallRun("type T dyn;\n\nf<int> make<T>(T value) {\n    p(T) fct = p(T x) {\n        T copy = x;\n    };\n    return 1;\n}\n\np test() {\n    int a = make<int>(1);\n}\n");
+    assert run.isClean();
+    return true;
+}

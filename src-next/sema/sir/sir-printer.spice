@@ -456,8 +456,8 @@ p writeLambda(StringStream& out, const SirStore& store, SirId id) {
     out << "Lambda(";
     out << "captures=";
     writeSirChildren(out, store, node.captures);
-    out << ", fnInstance=";
-    writeSirIndex(out, node.fnInstance.index);
+    out << ", body=";
+    writeSirIndex(out, node.body.index);
     out << ")";
 }
 

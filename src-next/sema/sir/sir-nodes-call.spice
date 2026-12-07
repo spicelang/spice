@@ -202,11 +202,11 @@ public p CaptureInitNode.ctor() {
 public type LambdaNode struct {
     public SirHeader header
     public SirRange captures // CAPTURE_INIT
-    public FunctionInstanceId fnInstance
+    public SirBodyId body
 }
 
 public p LambdaNode.ctor() {
     this.header = SirHeader(SirKind::LAMBDA);
     this.captures = SirRange();
-    this.fnInstance = noFunctionInstanceId();
+    this.body = noSirBodyId();
 }

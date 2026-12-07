@@ -1,0 +1,139 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-env";
+import "@/sema/check/builtin-table";
+import "@/sema/check/control-flow";
+import "@/sema/check/expr-checker";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/lambda-bodies";
+import "@/sema/check/lambda-checker";
+import "@/sema/check/stmt-checker";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-pool";
+import "@/sema/model/instances";
+import "@/sema/ops/ops-rules";
+import "@/sema/overload/function-matcher";
+import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+
+/**
+ * Checks the body of a lambda into a SIR body of its own (plan section 5.10). It holds the services of the body that the lambda sits in, which the body of the
+ * lambda shares: the resolver with its template binding, the instantiators and the printer. The lambda gets a context of its own, whose `parent` is the context
+ * around it, an expression checker and a statement checker, like a function. The finished body goes into the table of the bodies, and the node of the lambda
+ * refers to it. It owns no function instance: a lambda has no declaration, and the instance table is what the overload resolution looks at.
+ *
+ * The lambda of a lambda is checked by the same factory: every expression checker that the factory builds asks it too. The factory points into the frame of the
+ * check of one body (`BodyChecker.checkBody`), so it must not be stored beyond it.
+ */
+// legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
+public type LambdaFactory struct : ILambdaBodies {
+    const AstStore* ast
+    SemaContext* sema
+    TypeResolver* resolver
+    const SourceManager* sources
+    Interner* interner
+    TypePrinter* printer
+    ModuleId module
+    FileId file
+    IDiagnosticSink* sink
+    const OpRuleTable* ops
+    IRelationsEnv* env
+    FunctionMatcher* matcher
+    const BuiltinTable* builtins
+    const RuntimeCatalog* runtime
+    const BuiltinOptions* options
+    ModuleGraph* graph
+    ICallTargets* targets
+    ConstPool* consts
+    SirBodyTable* bodies
+}
+
+public p LambdaFactory.ctor(const AstStore* ast, SemaContext* sema, TypeResolver* resolver, const SourceManager* sources, Interner* interner, TypePrinter* printer,
+    ModuleId module, FileId file, IDiagnosticSink* sink, const OpRuleTable* ops, IRelationsEnv* env, FunctionMatcher* matcher, const BuiltinTable* builtins,
+    const RuntimeCatalog* runtime, const BuiltinOptions* options, ModuleGraph* graph, ICallTargets* targets, ConstPool* consts, SirBodyTable* bodies) {
+    this.ast = ast;
+    this.sema = sema;
+    this.resolver = resolver;
+    this.sources = sources;
+    this.interner = interner;
+    this.printer = printer;
+    this.module = module;
+    this.file = file;
+    this.sink = sink;
+    this.ops = ops;
+    this.env = env;
+    this.matcher = matcher;
+    this.builtins = builtins;
+    this.runtime = runtime;
+    this.options = options;
+    this.graph = graph;
+    this.targets = targets;
+    this.consts = consts;
+    this.bodies = bodies;
+}
+
+public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId lambda) {
+    SirBody checked;
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, this.targets);
+    ctx.parent = parent;
+    ctx.resultName = this.interner.intern("result");
+    ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes of legacy
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.ops, this.env, this.matcher,
+        this.builtins, this.runtime, this.options, this.graph);
+    ILambdaBodies* self = this;
+    exprs.lambdas = self;
+    IExprChecker* exprsPtr = &exprs;
+    ctx.exprs = exprsPtr;
+    ctx.lifetime.bindFields(&this.sema.analysis);
+    StmtChecker stmts = StmtChecker(&ctx);
+    LambdaChecker checker = LambdaChecker(&ctx, &stmts, this.interner, ctx.resultName);
+    const LambdaOutcome outcome = checker.check(lambda);
+    // An error in the lambda is an error of the body around it too: the compilation fails, and a hard error stops it behind the module. A construct that is not
+    // checked yet (`unsupported`) stays in the body of the lambda, which is incomplete then (`SirBody.hasErrors`): the checks of the body around it, like the one
+    // for a missing return, still run, as they do in legacy
+    parent.errored = parent.errored || ctx.errored;
+    parent.hardErrored = parent.hardErrored || ctx.hardErrored;
+    // A lambda that ends without a type but with a construct left to a later work package leaves a hole in the body around it. That is a marker of its own, so
+    // that the checks of the body around it still run (`unsupported` would skip them)
+    parent.incomplete = parent.incomplete || ctx.incomplete || (outcome.failed && ctx.unsupported);
+    LambdaResult lambdaResult;
+    if outcome.failed { // The result is failed from the start
+        return lambdaResult;
+    }
+    checked.root = outcome.root;
+    checked.hasErrors = !isSirId(outcome.root) || ctx.unsupported || ctx.incomplete || ctx.errored;
+    checked.resultInitialized = ctx.isResultInitialized();
+    checked.temps = ctx.lifetime.getTemps();
+    checked.cleanups = ctx.cleanups;
+    lambdaResult.body = this.bodies.add(checked);
+    // The type: a function or procedure with the return type and the parameter types. It captures nothing (5f.4), and it is no public type
+    TypeStore& types = this.sema.types;
+    const TypeKind kind = outcome.isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    Vector<QualType> signature;
+    signature.pushBack(outcome.returnType);
+    for unsigned long i = 0ul; i < outcome.paramTypes.getSize(); i++ {
+        signature.pushBack(outcome.paramTypes.get(i));
+    }
+    lambdaResult.valueType = QualType(types.getFunction(kind, signature, false), getDefaultQualifiers(kind));
+    lambdaResult.failed = false;
+    return lambdaResult;
+}
