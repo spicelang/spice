@@ -38,8 +38,8 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * scope only, and every struct type of the `TypeStore` names its declaration.
  *
  * Not in the SIR yet, because they belong to later work packages (5a.4 decision): the checks for a returned reference or address of a local, the capturing
- * lambda that is returned, the runtime module of an assert, the instructions of the cleanups at the scope ends (`sema/lower`, with the plans of `sema/check/scope-cleanup`) and the statements foreach and
- * switch. A temporary that a declaration or a return takes over is dropped from the tracking of `LifetimeTracker`.
+ * lambda that is returned, the runtime module of an assert and the instructions of the cleanups at the scope ends (`sema/lower`, with the plans of
+ * `sema/check/scope-cleanup`). A temporary that a declaration or a return takes over is dropped from the tracking of `LifetimeTracker`.
  */
 // legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
 public type StmtChecker struct {
@@ -152,8 +152,9 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
         case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
         case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
+        case AstNodeKind::FOREACH_LOOP: { return this.checkForeachLoop(stmt); }
         case AstNodeKind::SWITCH_STMT: { return this.checkSwitchStmt(stmt); }
-        // Foreach and the anonymous block come with 5g: the check of the body is incomplete until then
+        // The anonymous block comes with 5g: the check of the body is incomplete until then
         default: {
             this.ctx.markUnsupported();
             return noSirId();
@@ -590,6 +591,50 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
     this.ctx.exprs.closeStmtScope(id, forLoop);
     this.ctx.leaveScope();
     return forLoop;
+}
+
+/**
+ * A foreach loop. The iterator lives in the scope around the loop, the index in the head scope and the item in the body scope, which is the scope of the
+ * statement list of the body. The three steps of the protocol belong to `IteratorChecker`. A step that ends the check leaves the loop out, with or without an
+ * error, like legacy returns from the visit: the body of the loop is not checked then
+ */
+// legacy: TC:3173-3306 (visitForeachLoop)
+f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
+    const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
+    ForeachParts parts;
+    if !this.ctx.exprs.checkForeachIterator(id, parts) {
+        this.loseControlFlow();
+        return noSirId();
+    }
+    this.ctx.enterScope(ScopeKind::LOOP_HEAD);
+    if !this.ctx.exprs.checkForeachProtocol(id, parts) {
+        this.ctx.leaveScope();
+        this.loseControlFlow();
+        return noSirId();
+    }
+    this.ctx.enterScope(ScopeKind::FOREACH_BODY);
+    if !this.ctx.exprs.checkForeachItem(id, parts) {
+        this.ctx.leaveScope();
+        this.ctx.leaveScope();
+        this.loseControlFlow();
+        return noSirId();
+    }
+    sirn::ForeachNode loop;
+    loop.iteratorInit = parts.iteratorInit;
+    loop.idxDecl = parts.idxDecl;
+    loop.isValid = parts.isValid;
+    loop.get = parts.get;
+    loop.getIdx = parts.getIdx;
+    loop.next = parts.next;
+    loop.itemBinding = parts.itemBinding;
+    loop.itemCtor = parts.itemCtor;
+    loop.body = this.checkStmtLst(node.body);
+    this.ctx.leaveScope();
+    const SirId foreachLoop = this.ctx.sir.addForeach(loop, QualType(), this.ctx.getSpan(id));
+    // The index of the head is cleaned up once the loop is left (legacy: TC:3302)
+    this.ctx.exprs.closeStmtScope(id, foreachLoop);
+    this.ctx.leaveScope();
+    return foreachLoop;
 }
 
 /**

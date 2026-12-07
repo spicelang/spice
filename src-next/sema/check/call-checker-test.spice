@@ -236,6 +236,15 @@ public f<bool> CallRun.isComplete(unsigned int body) {
     return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
 }
 
+// The number of bodies, and the SIR of the body with this index, for the tests of the checkers that build their own nodes
+public f<unsigned long> CallRun.bodyCount() {
+    return this.bodies.getCount();
+}
+
+public f<const SirStore&> CallRun.getBodyStore(unsigned long body) {
+    return this.bodies.get(Id<SirBodyTag>(cast<unsigned int>(body))).store;
+}
+
 // How many calls and constructor calls of all bodies start an error trace
 f<unsigned int> CallRun.originCount() {
     unsigned int count = 0u;

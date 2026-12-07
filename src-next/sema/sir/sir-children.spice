@@ -270,6 +270,7 @@ p collectForChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
 p collectForeachChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const ForeachNode& node = store.getForeach(id);
     pushChild(out, node.iteratorInit);
+    pushChild(out, node.idxDecl);
     pushChild(out, node.body);
     pushChildRange(store, out, node.headCleanups);
 }

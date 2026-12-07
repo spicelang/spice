@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/id";
@@ -76,6 +77,7 @@ type StmtFake struct : IExprChecker {
     Interner* interner
     Vector<String> log
     bool coversAll
+    unsigned int foreachStopsAt // The step of a foreach loop that ends the check: 1, 2 or 3. 0 for none
 }
 
 f<TypedExpr> StmtFake.constant(const ConstValue& value, TypeKind kind) {
@@ -106,6 +108,22 @@ public f<TypedExpr> StmtFake.checkCaseConstant(NodeId constant) {
 
 public f<bool> StmtFake.coversAllEnumItems(NodeId switchStmt) {
     return this.coversAll;
+}
+
+// The three steps of a foreach loop: each logs the scope it is called in, and the one that is named in `foreachStopsAt` ends the check
+public f<bool> StmtFake.checkForeachIterator(NodeId foreachNode, ForeachParts& parts) {
+    this.log.pushBack(String("foreach:iterator:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
+    return this.foreachStopsAt != 1u;
+}
+
+public f<bool> StmtFake.checkForeachProtocol(NodeId foreachNode, ForeachParts& parts) {
+    this.log.pushBack(String("foreach:protocol:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
+    return this.foreachStopsAt != 2u;
+}
+
+public f<bool> StmtFake.checkForeachItem(NodeId foreachNode, ForeachParts& parts) {
+    this.log.pushBack(String("foreach:item:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
+    return this.foreachStopsAt != 3u;
 }
 
 f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
@@ -482,6 +500,33 @@ f<bool> testForLoopOrder() {
     StmtRun run = StmtRun("p test() {\n    bool b;\n    for int i = 0; b; b {\n        y;\n    }\n}\n", false);
     run.check();
     assert run.logIs("t:bool e:0 t:int a:decl c:b c:b e:y");
+    return true;
+}
+
+// legacy: TC:3173-3306. The iterator is checked in the scope around the loop, the protocol in the head scope, the item in the body scope, which counts as a loop
+#[test]
+f<bool> testForeachScopesAndSteps() {
+    StmtRun run = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
+    const SirId block = run.check();
+    assert run.logIs("foreach:iterator:0:0 foreach:protocol:0:1 foreach:item:1:2 e:y");
+    assert run.statementCount(block) == 1u;
+    const SirId loop = run.sir.getChild(run.sir.getBlock(block).statements, 0u);
+    assert run.sir.getKind(loop) == SirKind::FOREACH && isSirId(run.sir.getForeach(loop).body);
+    return true;
+}
+
+// A step that ends the check leaves the loop out, and the steps behind it are not asked: the body is not checked
+#[test]
+f<bool> testForeachStepsThatEndTheCheck() {
+    StmtRun noIterator = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
+    noIterator.fake.foreachStopsAt = 1u;
+    assert noIterator.statementCount(noIterator.check()) == 0u && noIterator.logIs("foreach:iterator:0:0");
+    StmtRun noProtocol = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
+    noProtocol.fake.foreachStopsAt = 2u;
+    assert noProtocol.statementCount(noProtocol.check()) == 0u && noProtocol.logIs("foreach:iterator:0:0 foreach:protocol:0:1");
+    StmtRun noItem = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);
+    noItem.fake.foreachStopsAt = 3u;
+    assert noItem.statementCount(noItem.check()) == 0u && noItem.logIs("foreach:iterator:0:0 foreach:protocol:0:1 foreach:item:1:2");
     return true;
 }
 

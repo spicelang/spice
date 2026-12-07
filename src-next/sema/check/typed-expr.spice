@@ -84,7 +84,8 @@ public f<bool> isUnresolvedExpr(const TypeStore& store, const TypedExpr& expr) {
 // legacy: OR:631-734 (getAssignResultType: isDecl, isReturn, errMsgPrefix)
 public type AssignmentMode enum {
     DECLARATION,
-    RETURN
+    RETURN,
+    FOREACH_ITEM
 }
 
 /**
@@ -107,6 +108,35 @@ public p StructAssignment.ctor() {
     this.isMove = false;
     this.stealsTemporary = false;
     this.isReturnOptimized = false;
+}
+
+/**
+ * What the check of a foreach loop finds out, step by step (WP 5g.4): the statement checker owns the scopes and the body, `IteratorChecker` the protocol. The
+ * functions of the protocol are none until they are matched
+ */
+// legacy: typechecker/type-checker.spice:3173-3306 (visitForeachLoop: `ForeachLoopData`)
+public type ForeachParts struct {
+    public SirId iteratorInit // The DECL of the anonymous iterator local, in the enclosing scope
+    public SirId idxDecl // The DECL of the index local, none without an index
+    public QualType iteratorType // The type of the iterator: the one of the expression, or the one that `getIterator` or `iterate` returns for an iterable
+    public QualType itemType // The type of the item, after the inference of a `dyn` item
+    public FunctionInstanceId isValid
+    public FunctionInstanceId get
+    public FunctionInstanceId getIdx
+    public FunctionInstanceId next
+    public FunctionInstanceId itemCtor // The copy constructor of the item, none for an assignment
+    public LocalId itemBinding
+}
+
+public p ForeachParts.ctor() {
+    this.iteratorInit = noSirId();
+    this.idxDecl = noSirId();
+    this.isValid = noFunctionInstanceId();
+    this.get = noFunctionInstanceId();
+    this.getIdx = noFunctionInstanceId();
+    this.next = noFunctionInstanceId();
+    this.itemCtor = noFunctionInstanceId();
+    this.itemBinding = noLocalId();
 }
 
 /**
@@ -178,4 +208,28 @@ public type IExprChecker interface {
      * @return Whether the cases name every item of one enum, and nothing else
      */
     public f<bool> coversAllEnumItems(NodeId switchStmt);
+
+    /**
+     * The first step of a foreach loop, in the scope around it: the check of the expression, the call of `getIterator` or `iterate` if it is an iterable, and the
+     * declaration of the iterator local
+     *
+     * @param foreachNode The `FOREACH_LOOP` node
+     * @param parts Receives the iterator declaration and type
+     * @return Whether the check goes on. An error was reported, or the body is incomplete, otherwise
+     */
+    public f<bool> checkForeachIterator(NodeId foreachNode, ForeachParts& parts);
+
+    /**
+     * The second step, in the head scope: the iterator type, the index, and the functions `get` or `getIdx`, `isValid` and `next`
+     *
+     * @return Whether the check goes on. A function that is not found ends it without an error, like legacy does
+     */
+    public f<bool> checkForeachProtocol(NodeId foreachNode, ForeachParts& parts);
+
+    /**
+     * The third step, in the body scope: the type of the item, its assignment from the item of the iterator, and the declaration of the item local
+     *
+     * @return Whether the check goes on
+     */
+    public f<bool> checkForeachItem(NodeId foreachNode, ForeachParts& parts);
 }

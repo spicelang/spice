@@ -594,6 +594,8 @@ p writeForeach(StringStream& out, const SirStore& store, SirId id) {
     out << "Foreach(";
     out << "iteratorInit=";
     writeSirIndex(out, node.iteratorInit.index);
+    out << ", idxDecl=";
+    writeSirIndex(out, node.idxDecl.index);
     out << ", body=";
     writeSirIndex(out, node.body.index);
     out << ", headCleanups=";
@@ -608,6 +610,8 @@ p writeForeach(StringStream& out, const SirStore& store, SirId id) {
     writeSirIndex(out, node.next.index);
     out << ", itemBinding=";
     writeSirIndex(out, node.itemBinding.index);
+    out << ", itemCtor=";
+    writeSirIndex(out, node.itemCtor.index);
     out << ")";
 }
 
