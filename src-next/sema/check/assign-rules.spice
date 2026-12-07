@@ -87,10 +87,14 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
         return this.getAssignResultType(node, lhsType, isLhsTemporary, lhsEntry, asLvalue, isDecl, isReturn, customPrefix, outcome);
     }
     this.ops.ensureNoConstAssign(node, lhsType, isDecl, isReturn);
+    // The state of a captured struct variable is tracked in the body around the lambda, which the decisions below need (5f.4)
+    if !isDecl && !isReturn && isRef(store, lhsType) && lhsEntry.isCapture() && is(store, getContained(store, lhsType), TypeKind::STRUCT) {
+        this.ctx.markUnsupported();
+    }
     // Pointers and references take the type of the value if the types match
     if (isPtr(store, lhsType) || isRef(store, lhsType)) && matchesQual(store, lhsType, rhsType, false, false, true) {
         // A heap pointer that is assigned to a heap pointer hands its memory over
-        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.entry);
+        this.moveHeapPointer(lhsType, rhs);
         return rhsType;
     }
     // A reference on the right hand side is read as the value it refers to
@@ -116,9 +120,6 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     // would share the members of the value that it is assigned
     if !isDecl && !isReturn && isRef(store, lhsType) && !lhsEntry.isNone() {
         const QualType contained = getContained(store, lhsType);
-        if lhsEntry.isCapture() && is(store, contained, TypeKind::STRUCT) { // The state of a captured variable is tracked in the body around the lambda (5f.4)
-            this.ctx.markUnsupported();
-        }
         if is(store, contained, TypeKind::STRUCT) && this.ctx.lifetime.isEntryInitialized(lhsEntry) &&
             matchesQual(store, contained, removeReferenceWrapper(store, rhsType), false, true, true) {
             return this.structs.perform(node, contained, rhs, isDecl, isReturn, outcome);
@@ -152,6 +153,16 @@ public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& 
     return this.ops.checkBinary(node, OpKind::ASSIGN, lhsType, rhsType, customPrefix, false, rule);
 }
 
+// A heap pointer that is assigned to a heap pointer hands its memory over, and the variable that it came from is moved from. The state of a captured variable is
+// tracked in the body around the lambda, so a lambda that moves from one stays incomplete (5f.4)
+p AssignRules.moveHeapPointer(const QualType& lhsType, const TypedExpr& rhs) {
+    TypeStore& store = *this.ctx.types;
+    if rhs.entry.isCapture() && this.ctx.lifetime.isHeapPointerMove(store, lhsType, rhs.valueType) {
+        this.ctx.markUnsupported();
+    }
+    this.ctx.lifetime.moveHeapPointer(store, lhsType, rhs.valueType, rhs.entry);
+}
+
 /**
  * The assignment of the value of a field in a struct instantiation. A field is constructed, so the struct rules decide with `isDecl` set, and a reference
  * that is the value of a field is copied through the copy constructor by its type, because a call that returns a reference has no variable. The rules that
@@ -170,7 +181,7 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     const QualType rhsType = rhs.valueType;
     // Pointers and arrays of the same type. A heap pointer on the right hand side is moved from
     if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id && lhsType.quals.equals(rhsType.quals) {
-        this.ctx.lifetime.moveHeapPointer(store, lhsType, rhsType, rhs.entry);
+        this.moveHeapPointer(lhsType, rhs);
         return rhsType;
     }
     if is(store, lhsType, TypeKind::STRUCT) && matchesQual(store, lhsType, rhsType, false, true, true) {

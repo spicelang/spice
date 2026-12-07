@@ -982,9 +982,10 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    // 5f: a call that needs an instance of its own (a lambda with captures as argument)
+    // 5f.5: a call that needs an instance of its own (a lambda with captures as argument). The body is incomplete, but the checks that need all of it still run
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        return this.unsupported();
+        this.ctx.incomplete = true;
+        return this.unresolved();
     }
     if !this.isVisible(call, entry, match) {
         return this.unresolved();

@@ -29,6 +29,7 @@ public type LambdaCapture struct {
     public unsigned int outerIndex // For a capture of the body around the lambda
     public DeclId global // For a global variable
     public QualType valueType // The type of the variable
+    public bool isGlobal // The variable is a global one, however many lambdas it came through: a call on it is no method call on a local
     public bool isThis // The variable is the `this` of a method, which is no candidate for the checks of an always constructed value
     // BY_REFERENCE for a struct, interface or union and for every capture that is written by an assignment, `++` or `--`, BY_VALUE for the rest
     public CaptureMode mode
@@ -40,6 +41,7 @@ public p LambdaCapture.ctor() {
     this.local = noLocalId();
     this.outerIndex = 0u;
     this.global = noDeclId();
+    this.isGlobal = false;
     this.isThis = false;
     this.mode = CaptureMode::BY_VALUE;
 }

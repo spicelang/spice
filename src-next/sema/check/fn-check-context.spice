@@ -399,7 +399,7 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
     // The captures are in the symbol table of the lambda like its locals, a capture of a global variable is found by the global lookup instead
     for unsigned long i = 0ul; i < this.captures.getSize(); i++ {
         const LambdaCapture& existing = this.captures.get(i);
-        if existing.name == name && existing.sourceKind != CaptureSourceKind::GLOBAL {
+        if existing.name == name && !existing.isGlobal {
             index = cast<unsigned int>(i);
             return OuterLookup::CAPTURED;
         }
@@ -425,6 +425,7 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
         capture.outerIndex = outerIndex;
         capture.valueType = this.parent.captures.get(outerIndex).valueType;
         capture.isThis = this.parent.captures.get(outerIndex).isThis;
+        capture.isGlobal = this.parent.captures.get(outerIndex).isGlobal;
     }
     if this.isCaptureSkipped(capture.valueType) {
         return OuterLookup::NOT_CAPTURED;
@@ -458,6 +459,7 @@ public f<bool> FnCheckContext.captureGlobal(Symbol name, DeclId global, const Qu
     LambdaCapture capture;
     capture.name = name;
     capture.valueType = valueType;
+    capture.isGlobal = true;
     unsigned int outerIndex = 0u;
     if this.parent.captureGlobal(name, global, valueType, outerIndex) {
         capture.sourceKind = CaptureSourceKind::CAPTURE;

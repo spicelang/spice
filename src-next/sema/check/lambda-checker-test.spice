@@ -279,6 +279,32 @@ f<bool> testAssignToACapturedStructLeavesTheLambdaIncomplete() {
     return true;
 }
 
+// Handing the memory of a captured heap pointer over to another one moves from the variable around the lambda, whose state the body of the lambda does not track
+#[test]
+f<bool> testMovingFromACapturedHeapPointerLeavesTheLambdaIncomplete() {
+    CallRun run = CallRun("p test(heap int* source) {\n    p() fct = p() {\n        heap int* target = source;\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 2ul && !run.isComplete(0u);
+    return true;
+}
+
+// A call that needs an instance of its own (a lambda with captures as argument) leaves the body incomplete, but the check of the missing return still runs
+#[test]
+f<bool> testLambdaWithCapturesAsArgumentKeepsTheReturnCheck() {
+    CallRun run = CallRun("p call(p() fct) {}\n\nf<int> test() {\n    int a = 1;\n    call(p() {\n        int copy = a;\n    });\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// A global variable that a lambda captures through the lambda around it stays a global variable: each lambda of three levels captures it once, and a use of the
+// same name in the lambda below finds the capture of the global, not a local of the lambda around
+#[test]
+f<bool> testGlobalVariableInThreeNestedLambdas() {
+    CallRun run = CallRun("const int LIMIT = 5;\n\np test() {\n    p() outer = p() {\n        int a = LIMIT;\n        p() middle = p() {\n            int b = LIMIT;\n            p() inner = p() {\n                int c = LIMIT;\n                int d = LIMIT;\n            };\n        };\n    };\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 4ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
+    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 2u && countNodes(run, 2u, SirKind::GLOBAL_REF) == 0u && countNodes(run, 3u, SirKind::GLOBAL_REF) == 1u;
+    return true;
+}
+
 // The `this` of a method is a variable like the others: the lambda captures it, by value, since it is a pointer
 #[test]
 f<bool> testThisIsCaptured() {

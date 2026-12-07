@@ -169,6 +169,14 @@ public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
 }
 
 /**
+ * @return Whether assigning the value to the target hands the memory of a heap pointer over: both are heap pointers
+ */
+// legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
+public f<bool> LifetimeTracker.isHeapPointerMove(TypeStore& store, const QualType& lhsType, const QualType& rhsType) {
+    return isPtr(store, lhsType) && lhsType.quals.isHeap() && isPtr(store, removeReferenceWrapper(store, rhsType)) && rhsType.quals.isHeap();
+}
+
+/**
  * The assignment of a heap pointer to a heap pointer hands the memory over: the local on the right hand side is moved from, so its scope does not free it. The
  * rule is the one of an assignment, a declaration and a return alike. Only a local is moved from: the right hand side of another kind has no state
  *
@@ -179,12 +187,12 @@ public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
  */
 // legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
 public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, const PlaceEntry& rhsEntry) {
-    if rhsEntry.isNone() || !isPtr(store, lhsType) || !lhsType.quals.isHeap() || !isPtr(store, removeReferenceWrapper(store, rhsType)) || !rhsType.quals.isHeap() {
+    if rhsEntry.isNone() || !this.isHeapPointerMove(store, lhsType, rhsType) {
         return;
     }
     if rhsEntry.isLocal() {
         this.markMoved(rhsEntry.local);
-    } else {
+    } else if rhsEntry.isField() {
         assert this.analysis != nil<AnalysisTables*>;
         this.analysis.setFieldState(rhsEntry.owner, rhsEntry.orderIndex, LifecycleState::MOVED);
     }
