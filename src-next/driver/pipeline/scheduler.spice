@@ -130,6 +130,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     ModuleLoader loader = ModuleLoader(&this.context.sourceManager, &this.context.interner, sink, this.fileSystem, hooks, loaderOptions);
     dumpHooks.loader = &loader;
     pipelineHooks.loader = &loader;
+    pipelineHooks.engine = &this.context.engine;
     pipelineHooks.roots = loaderOptions.roots;
     IFrontEndObserver* observer = this;
     loader.observer = observer;
@@ -145,6 +146,10 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     // Every module is collected now: merge the names, prepare the declarations and check the bodies, which ends with a hard error where legacy stops. A load that
     // was ended on request has not collected all modules
     if !aborted && !pipelineHooks.runMiddleEnd(loader.root) {
+        // The rounds of the bodies end with the soft errors, if no hard error was reported before (legacy: `checkForSoftErrors` behind the loop of a module)
+        if !this.context.engine.mustStop() {
+            this.context.engine.flushSoftErrors(this.context.sourceManager);
+        }
         this.context.progress.clear();
         return this.failWithStop();
     }

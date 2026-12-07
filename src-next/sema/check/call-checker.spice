@@ -21,6 +21,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/fn-ptr-call";
 import "@/sema/check/manifestation";
 import "@/sema/check/member-checker";
+import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
 import "@/sema/check/trace-origin";
 import "@/sema/check/typed-expr";
@@ -59,6 +60,7 @@ import "@/syntax/ast/nodes-expr" as astn;
 
 const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
 const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
+const string ERROR_NAME = "Error"; // legacy: symboltablebuilder/qual-type.spice:30 (ERROBJ_NAME)
 const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spice:29 (RESULTOBJ_NAME)
 
 /**
@@ -101,6 +103,7 @@ public type CallChecker struct {
     TraceOriginQuery traceOrigins // Which calls start an error trace
     BuiltinChecker builtinChecker
     FnPtrCallChecker fnPtrs
+    RuntimeNeeds needs // For the second member checker, which only asks for the visibility of fields
     MemberChecker members // The visibility of the fields that hold function pointers
     StructAssign* structs // The triviality of the structs and the implicit copy and move constructors of the expression checker
 }
@@ -127,10 +130,11 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.traceOrigins = TraceOriginQuery(ctx, sema, resolver, interner, graph, module, options);
     this.fnPtrs = FnPtrCallChecker(ctx, sema, printer, structs, graph, module, resultName);
     // A second instance next to the one of the expression checker: it holds only pointers and no state, and the call needs its visibility query of fields
-    this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
+    this.needs = RuntimeNeeds(resolver, options);
+    this.members = MemberChecker(ctx, sema, printer, interner, module, graph, &this.needs);
     this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options, interner,
         MemberQueries(&sema.types, &sema.decls, &sema.instances, interner), FieldLookup(&sema.decls, &sema.instances, &sema.names),
-        ModelEnv(&sema.types, &sema.decls, &sema.instances)));
+        ModelEnv(&sema.types, &sema.decls, &sema.instances), StdStructQuery(sema, graph, module, interner.intern(ERROR_NAME))));
 }
 
 f<String> CallChecker.text(Symbol symbol) {
@@ -208,13 +212,25 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     Vector<TypedExpr> args;
     Vector<NodeId> argNodes;
     // The builtins. The name is the full one, so `foo::printf` is no builtin, and neither is a method on an expression. `__offsetof` reads the types of its
-    // arguments and `move` only turns the type of its argument into an rvalue reference, so their arguments may be structs. The other builtins that take a struct
+    // arguments and `move` only turns the type of its argument into an rvalue reference, and `panic` takes an `Error`, so their arguments may be structs. The other builtins that take a struct
     // value are left to the packages that `BuiltinChecker` names. `__new` and `__placement_new` construct a struct from them
     BuiltinKind builtin;
     const bool isBuiltin = !hasReceiver && !hasCalleeExpr && this.builtins.find(node.fqFunctionName, builtin);
     const bool allowStructs = !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE || builtin == BuiltinKind::NEW ||
-        builtin == BuiltinKind::PLACEMENT_NEW;
-    if !this.checkArgs(node, args, argNodes, allowStructs) {
+        builtin == BuiltinKind::PLACEMENT_NEW || builtin == BuiltinKind::PANIC;
+    // The flags are sticky for the whole body: only what the arguments of this call did counts, so they are cleared for the check and put back behind it
+    const bool wasErrored = this.ctx.errored;
+    const bool wasUnsupported = this.ctx.unsupported;
+    this.ctx.errored = false;
+    this.ctx.unsupported = false;
+    const bool argsChecked = this.checkArgs(node, args, argNodes, allowStructs);
+    const bool argsErrored = this.ctx.errored;
+    const bool argsUnsupported = this.ctx.unsupported;
+    this.ctx.errored = wasErrored || argsErrored;
+    this.ctx.unsupported = wasUnsupported || argsUnsupported;
+    if !argsChecked {
+        const bool leftToLaterPackage = argsUnsupported && !argsErrored;
+        this.requestRuntimeOfUnfinishedCall(node, !(isBuiltin || hasReceiver || hasCalleeExpr) && leftToLaterPackage);
         return this.unresolved();
     }
     Vector<QualType> templateTypes;
@@ -275,6 +291,19 @@ f<bool> CallChecker.checkCtorDelegation(NodeId call, const astn::FctCallNode& no
         return false;
     }
     return true;
+}
+
+/**
+ * An argument that a later work package checks (`sizeof` while the target layout is not injected) ends the call before the name is asked for: the call leaves
+ * the body incomplete, but legacy resolves the argument and then loads the runtime module that declares the name, so it is loaded here at the same point. An
+ * argument that ended with an error does not load anything, like in legacy
+ */
+// legacy: TC:5040-5043, 5393-5394 (the unresolved argument ends the call, the name of an ordinary call asks for the runtime module)
+p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool applies) {
+    if !applies || node.nameFragments.size() != 1u {
+        return;
+    }
+    this.resolver.ensureLoadedForCallName(node.fqFunctionName);
 }
 
 // The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own. So does one that involves a struct, if the call
@@ -654,8 +683,9 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
     const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
     NameEntry entry;
     if !this.sema.names.lookup(this.module, targetName, entry) {
-        // 5g: the name of a runtime module is known as soon as the module is loaded, which the checker does not request yet
-        if node.nameFragments.size() == 1u && this.isRuntimeName(targetName) {
+        // The request above loads the runtime module that declares the name, so a name that is still not found is unknown, like in legacy. Without hooks nothing
+        // is loaded (a check outside the pipeline): the body is left incomplete then, because the module would have declared the name
+        if !this.resolver.hasRuntimeHooks() && node.nameFragments.size() == 1u && this.isRuntimeName(targetName) {
             return this.unsupported();
         }
         if this.sema.names.isAmbiguous(this.module, targetName) {

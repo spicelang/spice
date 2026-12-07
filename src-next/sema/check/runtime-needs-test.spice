@@ -1,0 +1,339 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
+import "@/sema/check/builtin-env";
+import "@/sema/check/call-checker-test";
+import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-store";
+
+/**
+ * Remembers what the checks asked the hooks for, in order: the names of types and functions that may need a runtime module, and the runtime modules that were
+ * requested. No module is the one that is checked
+ */
+type RecordingHooks struct : ITypeRuntimeHooks {
+    Vector<Symbol> typeNames
+    Vector<Symbol> functionNames
+    Vector<RuntimeModule> requested
+    unsigned int itself // The bits of the runtime modules that the checked module is
+}
+
+p RecordingHooks.ctor() {
+    this.itself = 0u;
+}
+
+p RecordingHooks.markItself(RuntimeModule module) {
+    this.itself |= cast<unsigned int>(module);
+}
+
+public p RecordingHooks.ensureLoadedForTypeName(ModuleId parent, Symbol typeName) {
+    this.typeNames.pushBack(typeName);
+}
+
+public p RecordingHooks.ensureLoadedForFunctionName(ModuleId parent, Symbol functionName) {
+    this.functionNames.pushBack(functionName);
+}
+
+public p RecordingHooks.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
+    this.requested.pushBack(module);
+}
+
+public f<bool> RecordingHooks.isRuntimeModule(ModuleId module, RuntimeModule kind) {
+    return (this.itself & cast<unsigned int>(kind)) != 0u;
+}
+
+f<unsigned int> RecordingHooks.countRequests(RuntimeModule module) {
+    unsigned int count = 0u;
+    for unsigned long i = 0ul; i < this.requested.getSize(); i++ {
+        if this.requested.get(i) == module {
+            count++;
+        }
+    }
+    return count;
+}
+
+f<unsigned int> RecordingHooks.countTypeName(Symbol name) {
+    unsigned int count = 0u;
+    for unsigned long i = 0ul; i < this.typeNames.getSize(); i++ {
+        if this.typeNames.get(i) == name {
+            count++;
+        }
+    }
+    return count;
+}
+
+f<BuiltinOptions> makeOptions(bool printsStackTraceOnAbort, bool releaseBuild) {
+    BuiltinOptions options;
+    options.printsStackTraceOnAbort = printsStackTraceOnAbort;
+    options.releaseBuild = releaseBuild;
+    return options;
+}
+
+// An assertion that is checked prints the stack trace when it fails, but not in a release build, which generates no assertions
+#[test]
+f<bool> testAssertRequestsTheStackTraceRuntime() {
+    const string text = "p test() {\n    assert true;\n}\n";
+    RecordingHooks debug;
+    ITypeRuntimeHooks* debugPtr = &debug;
+    const BuiltinOptions debugOptions = makeOptions(true, false);
+    CallRun debugRun = CallRun(String(text), debugPtr, &debugOptions);
+    assert debugRun.isClean() && debug.countRequests(RuntimeModule::STACK_TRACE_RT) == 1u && debug.requested.getSize() == 1ul;
+
+    RecordingHooks release;
+    ITypeRuntimeHooks* releasePtr = &release;
+    const BuiltinOptions releaseOptions = makeOptions(true, true);
+    CallRun releaseRun = CallRun(String(text), releasePtr, &releaseOptions);
+    assert releaseRun.isClean() && release.requested.isEmpty();
+
+    RecordingHooks quiet;
+    ITypeRuntimeHooks* quietPtr = &quiet;
+    const BuiltinOptions quietOptions = makeOptions(false, false);
+    CallRun quietRun = CallRun(String(text), quietPtr, &quietOptions);
+    assert quietRun.isClean() && quiet.requested.isEmpty();
+    return true;
+}
+
+// The request comes after the checks of the condition: a condition that is no bool asks for nothing
+#[test]
+f<bool> testAssertWithAWrongConditionRequestsNothing() {
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(true, false);
+    CallRun run = CallRun(String("p test() {\n    assert 1;\n}\n"), hooksPtr, &options);
+    assert run.reported("The asserted condition must be of type bool") && hooks.requested.isEmpty();
+    return true;
+}
+
+// Two strings that are compared for equality need the string runtime, with `==` and with `!=`, but no other comparison does
+#[test]
+f<bool> testStringEqualityRequestsTheStringRuntime() {
+    RecordingHooks equal;
+    ITypeRuntimeHooks* equalPtr = &equal;
+    const BuiltinOptions options = makeOptions(false, false);
+    CallRun equalRun = CallRun(String("p test() {\n    string a = \"x\";\n    bool b = a == \"y\";\n}\n"), equalPtr, &options);
+    assert equalRun.isClean() && equal.countRequests(RuntimeModule::STRING_RT) == 1u && equal.requested.getSize() == 1ul;
+
+    RecordingHooks notEqual;
+    ITypeRuntimeHooks* notEqualPtr = &notEqual;
+    CallRun notEqualRun = CallRun(String("p test() {\n    string a = \"x\";\n    bool b = a != \"y\";\n}\n"), notEqualPtr, &options);
+    assert notEqualRun.isClean() && notEqual.countRequests(RuntimeModule::STRING_RT) == 1u && notEqual.requested.getSize() == 1ul;
+
+    RecordingHooks numbers;
+    ITypeRuntimeHooks* numbersPtr = &numbers;
+    CallRun numbersRun = CallRun(String("p test() {\n    int a = 1;\n    bool b = a == 2;\n}\n"), numbersPtr, &options);
+    assert numbersRun.isClean() && numbers.requested.isEmpty();
+    return true;
+}
+
+// The access of a field of a union asks for the stack trace runtime, for a write as well as for a read, and in a release build too. An unknown field asks for nothing
+const string UNION_TYPE = "type Number union {\n    int whole\n    double fraction\n}\n\n";
+
+#[test]
+f<bool> testUnionFieldRequestsTheStackTraceRuntime() {
+    const string body = "p test() {\n    Number n;\n    n.whole = 1;\n    int w = n.whole;\n}\n";
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(true, false);
+    CallRun run = CallRun(String(UNION_TYPE) + body, hooksPtr, &options);
+    assert run.isClean() && hooks.countRequests(RuntimeModule::STACK_TRACE_RT) == 2u;
+
+    RecordingHooks release;
+    ITypeRuntimeHooks* releasePtr = &release;
+    const BuiltinOptions releaseOptions = makeOptions(true, true);
+    CallRun releaseRun = CallRun(String(UNION_TYPE) + body, releasePtr, &releaseOptions);
+    assert releaseRun.isClean() && release.countRequests(RuntimeModule::STACK_TRACE_RT) == 2u;
+
+    RecordingHooks quiet;
+    ITypeRuntimeHooks* quietPtr = &quiet;
+    const BuiltinOptions quietOptions = makeOptions(false, false);
+    CallRun quietRun = CallRun(String(UNION_TYPE) + body, quietPtr, &quietOptions);
+    assert quietRun.isClean() && quiet.requested.isEmpty();
+
+    RecordingHooks missing;
+    ITypeRuntimeHooks* missingPtr = &missing;
+    CallRun missingRun = CallRun(String(UNION_TYPE) + "p test() {\n    Number n;\n    int w = n.missing;\n}\n", missingPtr, &options);
+    assert missingRun.reported("Field 'missing' not found in union Number") && missing.requested.isEmpty();
+    return true;
+}
+
+// A generic type name that stands for a struct in the body of an instance asks for the runtime module by the name of the struct
+#[test]
+f<bool> testGenericTypeBoundToAStructAsksForTheStructName() {
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(false, false);
+    CallRun run = CallRun(String("type T dyn;\n\ntype Point struct {\n    int x\n}\n\nf<int> use<T>(T value) {\n    T copy = value;\n    return 0;\n}\n\np test() {\n    Point point;\n    int result = use(point);\n}\n"),
+        hooksPtr, &options);
+    assert run.isClean();
+    // The declaration `Point point` and the instance of `use` that has `T` for `Point`
+    assert hooks.countTypeName(run.symbolOf("Point")) >= 2u;
+    return true;
+}
+
+// The name of a function of a runtime module is asked for before the call is looked up. With hooks that load the module the name is found afterwards. The hooks
+// of this test load nothing, so the name stays unknown and is reported like in legacy. Without hooks the check leaves the body incomplete instead of reporting it
+#[test]
+f<bool> testCallOfARuntimeNameAsksBeforeTheLookup() {
+    const string text = "p test() {\n    ok(1);\n}\n";
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(false, false);
+    CallRun withHooks = CallRun(String(text), hooksPtr, &options);
+    assert withHooks.reported("Function/procedure/struct 'ok' could not be found");
+    assert hooks.functionNames.getSize() == 1ul && hooks.functionNames.get(0ul) == withHooks.symbolOf("ok");
+    assert hooks.countTypeName(withHooks.symbolOf("ok")) == 1u;
+    CallRun withoutHooks = CallRun(text, true);
+    assert withoutHooks.isClean();
+    return true;
+}
+
+// `sizeof` waits for the layout of the target (phase 6): the call that has it as an argument is left incomplete, but legacy has resolved the argument and loaded the
+// runtime module of the name by then, so the name is asked for. An argument with an error asks for nothing
+#[test]
+f<bool> testCallWithAnArgumentOfALaterPackageStillAsksForTheName() {
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(false, false);
+    CallRun later = CallRun(String("p test() {\n    double value = 1.0;\n    ok(sizeof(value));\n}\n"), hooksPtr, &options);
+    assert hooks.functionNames.getSize() == 1ul && hooks.functionNames.get(0ul) == later.symbolOf("ok");
+    // The flags of the body are sticky: an earlier `sizeof` in the body does not hide the request of a later call
+    RecordingHooks twice;
+    ITypeRuntimeHooks* twicePtr = &twice;
+    CallRun repeated = CallRun(String("p test() {\n    double value = 1.0;\n    long size = sizeof(value);\n    ok(sizeof(value));\n}\n"), twicePtr, &options);
+    assert twice.functionNames.getSize() == 1ul && twice.functionNames.get(0ul) == repeated.symbolOf("ok");
+    // An error in the arguments of the call itself asks for nothing
+    RecordingHooks errorHooks;
+    ITypeRuntimeHooks* errorHooksPtr = &errorHooks;
+    CallRun failed = CallRun(String("p test() {\n    ok(missing);\n}\n"), errorHooksPtr, &options);
+    assert errorHooks.functionNames.isEmpty();
+    return true;
+}
+
+// The `Builtin` nodes of kind `panic` of all bodies
+f<unsigned int> countPanics(CallRun& run) {
+    unsigned int count = 0u;
+    for unsigned long body = 0ul; body < run.bodyCount(); body++ {
+        const SirStore& sir = run.getBodyStore(body);
+        for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+            if sir.getKind(makeSirId(i)) == SirKind::BUILTIN && sir.getBuiltin(makeSirId(i)).kind == BuiltinKind::PANIC {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// `panic` takes an `Error` of the std (the text is a file of the std), prints the stack trace and so asks for the runtime module that does that, if the options
+// need it
+const string ERROR_TYPE = "type Error struct {\n    int code\n}\n\n";
+
+#[test]
+f<bool> testPanicWithAnErrorRequestsTheStackTraceRuntime() {
+    const string body = "p test() {\n    Error e;\n    panic(e);\n}\n";
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(true, false);
+    CallRun run = CallRun(String(ERROR_TYPE) + body, hooksPtr, &options);
+    assert run.isClean() && countPanics(run) == 1u && hooks.countRequests(RuntimeModule::STACK_TRACE_RT) == 1u;
+
+    // A release build asks as well: only the assertions are left out of it
+    RecordingHooks release;
+    ITypeRuntimeHooks* releasePtr = &release;
+    const BuiltinOptions releaseOptions = makeOptions(true, true);
+    CallRun releaseRun = CallRun(String(ERROR_TYPE) + body, releasePtr, &releaseOptions);
+    assert releaseRun.isClean() && release.countRequests(RuntimeModule::STACK_TRACE_RT) == 1u;
+
+    RecordingHooks quiet;
+    ITypeRuntimeHooks* quietPtr = &quiet;
+    const BuiltinOptions quietOptions = makeOptions(false, false);
+    CallRun quietRun = CallRun(String(ERROR_TYPE) + body, quietPtr, &quietOptions);
+    assert quietRun.isClean() && countPanics(quietRun) == 1u && quiet.requested.isEmpty();
+    return true;
+}
+
+// Anything but an `Error` is reported, and asks for nothing. A struct of another name is no error either
+#[test]
+f<bool> testPanicWithSomethingElseIsAnError() {
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    const BuiltinOptions options = makeOptions(true, false);
+    CallRun number = CallRun(String("p test() {\n    panic(1);\n}\n"), hooksPtr, &options);
+    assert number.reported("The panic builtin can only work with errors") && hooks.requested.isEmpty() && countPanics(number) == 0u;
+    CallRun other = CallRun(String("type Other struct {\n    int code\n}\n\np test() {\n    Other o;\n    panic(o);\n}\n"), hooksPtr, &options);
+    assert other.reported("The panic builtin can only work with errors") && hooks.requested.isEmpty();
+    return true;
+}
+
+// A heap variable that is freed at the end of its scope calls into the memory runtime. The memory runtime and the string runtime free nothing themselves, so the
+// request is left out in them, and a variable that does not own heap memory asks for nothing
+const string HEAP_BODY = "p test() {\n    heap int* h = __new<int>(1);\n}\n";
+
+#[test]
+f<bool> testScopeEndOfAHeapVariableRequestsTheMemoryRuntime() {
+    const BuiltinOptions options = makeOptions(false, false);
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(HEAP_BODY), hooksPtr, &options);
+    assert run.isClean() && hooks.countRequests(RuntimeModule::MEMORY_RT) >= 1u;
+
+    RecordingHooks memory;
+    memory.markItself(RuntimeModule::MEMORY_RT);
+    ITypeRuntimeHooks* memoryPtr = &memory;
+    CallRun memoryRun = CallRun(String(HEAP_BODY), memoryPtr, &options);
+    assert memoryRun.isClean() && memory.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks strings;
+    strings.markItself(RuntimeModule::STRING_RT);
+    ITypeRuntimeHooks* stringPtr = &strings;
+    CallRun stringRun = CallRun(String(HEAP_BODY), stringPtr, &options);
+    assert stringRun.isClean() && strings.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks plain;
+    ITypeRuntimeHooks* plainPtr = &plain;
+    CallRun plainRun = CallRun(String("p test() {\n    int a = 1;\n}\n"), plainPtr, &options);
+    assert plainRun.isClean() && plain.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+    return true;
+}
+
+// The implicit destructor of a struct with a field that owns heap memory frees it, so the module that declares the struct asks for the memory runtime, but not
+// the string runtime, and a struct without such a field asks for nothing
+const string OWNING_STRUCT = "type Holder struct {\n    heap int* data\n}\n\np test() {\n    Holder h;\n}\n";
+
+#[test]
+f<bool> testImplicitDtorOfAStructWithAHeapFieldRequestsTheMemoryRuntime() {
+    const BuiltinOptions options = makeOptions(false, false);
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(OWNING_STRUCT), hooksPtr, &options);
+    assert run.isClean() && hooks.countRequests(RuntimeModule::MEMORY_RT) >= 1u;
+
+    RecordingHooks strings;
+    strings.markItself(RuntimeModule::STRING_RT);
+    ITypeRuntimeHooks* stringPtr = &strings;
+    CallRun stringRun = CallRun(String(OWNING_STRUCT), stringPtr, &options);
+    assert stringRun.isClean() && strings.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks plain;
+    ITypeRuntimeHooks* plainPtr = &plain;
+    CallRun plainRun = CallRun(String("type Plain struct {\n    int a\n}\n\np test() {\n    Plain value;\n}\n"), plainPtr, &options);
+    assert plainRun.isClean() && plain.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+    return true;
+}
+
+// The name of a type that a runtime module declares is not known until the module is loaded, so the call is left to 5g and the name is no error
+#[test]
+f<bool> testNameOfARuntimeModuleLeavesTheCallToLaterPackages() {
+    CallRun run = CallRun("p test() {\n    Error(\"x\");\n}\n");
+    assert run.isClean() && !run.isComplete(0u);
+    CallRun unknown = CallRun("p test() {\n    Unknown(\"x\");\n}\n");
+    assert unknown.reported("Function/procedure/struct 'Unknown' could not be found");
+    return true;
+}

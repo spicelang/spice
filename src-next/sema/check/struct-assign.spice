@@ -10,6 +10,8 @@ import "@/modules/graph/module-graph";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
+import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/instantiate/function-instantiator";
 import "@/sema/members/member-lookup";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
@@ -19,6 +21,7 @@ import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/signatures";
 import "@/sema/model/triviality";
+import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -43,7 +46,7 @@ public type StructAssign struct {
     FnCheckContext* ctx
     SemaContext* sema
     TypePrinter* printer
-    const Interner* interner
+    Interner* interner
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
     IRelationsEnv* env
@@ -99,13 +102,18 @@ public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
 
 // The method of a struct that matches the arguments, strictly, and counts as used. A struct type that is not a value of the struct itself (no instance) has none
 // legacy: typechecker/type-checker.spice:7957-7969 (implicitlyCallStructMethod)
-f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Symbol name, const Vector<RequestedArg>& args) {
+f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Symbol name, const Vector<RequestedArg>& args, NodeId node) {
     StructInstanceId id;
     if !this.findInstance(structType, id) {
         return noFunctionInstanceId();
     }
+    // The method of a manifestation of a generic struct gets the instance of its own behind the match, with the hooks, so its body is checked (matchFunction of
+    // legacy manifests the method). The errors of the instantiation are reported at the node, if there is one
+    AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.ctx.sink, this.ctx.file);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
+    IGenericHooks* hooks = &functions;
     return lookupMethod(this.sema.types, this.sema.instances, this.sema.decls, this.sema.analysis, this.env, this.queries, this.sema.instances.structs.get(id), name,
-        toNonConst(structType), args, true, true);
+        toNonConst(structType), args, true, true, hooks, isNodeId(node) ? this.ctx.getSpan(node) : Span());
 }
 
 /**
@@ -116,7 +124,7 @@ f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Sy
 // legacy: typechecker/type-checker.spice:7996-8006 (implicitlyCallStructCopyCtor)
 public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& structType, NodeId node) {
     const QualType unwrapped = removeReferenceWrapper(this.sema.types, structType);
-    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped));
+    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped), node);
     this.ensureVisible(ctor, node);
     return ctor;
 }
@@ -133,7 +141,7 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
     DerivationError error;
     Vector<RequestedArg> args;
     args.pushBack(RequestedArg(toRef(store, unwrapped, true, error), true));
-    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, args);
+    const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, args, node);
     this.ensureVisible(ctor, node);
     return ctor;
 }
@@ -143,9 +151,9 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
  * @return The destructor without the check of its visibility, none if the struct has none
  */
 // legacy: typechecker/type-checker.spice:8148 (implicitlyCallStructMethod of doExprScopeCleanup, which checks nothing)
-public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType) {
+public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType, NodeId node = noNodeId()) {
     const Vector<RequestedArg> noArgs;
-    return this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs);
+    return this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs, node);
 }
 
 /**
@@ -155,7 +163,7 @@ public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType)
  */
 // legacy: typechecker/type-checker.spice:3915-3916 (implicitlyCallStructMethod for the destructor, ensureImplicitCallVisibility)
 public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structType, NodeId node) {
-    const FunctionInstanceId dtor = this.lookupDtor(structType);
+    const FunctionInstanceId dtor = this.lookupDtor(structType, node);
     this.ensureVisible(dtor, node);
     return dtor;
 }

@@ -62,9 +62,8 @@ public f<TypedExpr> checkMove(BuiltinEnv& env, const BuiltinCall& call) {
 }
 
 /**
- * `panic` takes an `Error` and ends the control flow. The `Error` is a struct, and a call with a struct as argument is left to 5c by the call checker, so the only
- * call that is checked here is the one with an argument that is no error. 5c adds the request of the stack trace runtime module
- * (`options.printsStackTraceOnAbort`) and the result of the call with the `Error`
+ * `panic` takes an `Error`, prints the stack trace and ends the control flow. The call is a `Builtin` node with the error as argument, and its type is `dyn`: a
+ * statement that has no value. The stack trace is printed by a runtime module, which is requested when the options need it
  */
 // legacy: TC:6403-6423 (visitBuiltinPanicCall)
 public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
@@ -73,8 +72,15 @@ public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
     if isUnresolvedType(store, argType) {
         return env.unresolved();
     }
-    // `isErrorObj` is a struct named `Error`, so no argument that gets here is one
-    return env.softError(SemanticErrorType::EXPECTED_ERROR_TYPE, call.argNodes.get(0ul), String("The panic builtin can only work with errors"));
+    if !env.errors.isStdStruct(*env.ctx, argType) {
+        return env.softError(SemanticErrorType::EXPECTED_ERROR_TYPE, call.argNodes.get(0ul), String("The panic builtin can only work with errors"));
+    }
+    if env.options.printsStackTraceOnAbort {
+        env.resolver.requestRuntimeModule(RuntimeModule::STACK_TRACE_RT);
+    }
+    Vector<unsigned long> argIndexes;
+    argIndexes.pushBack(0ul);
+    return env.runtimeResult(call, makeSimpleQualType(store, TypeKind::DYN), argIndexes);
 }
 
 /**

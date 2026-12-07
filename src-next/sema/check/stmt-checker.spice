@@ -461,7 +461,7 @@ f<SirId> StmtChecker.checkFallthroughStmt(NodeId id) {
     return this.ctx.sir.addFallthrough(sirn::FallthroughNode(), QualType(), this.ctx.getSpan(id));
 }
 
-// legacy: TC:3111-3129 (visitAssertStmt), without the request of the stack trace runtime module
+// legacy: TC:3111-3129 (visitAssertStmt)
 f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
     const NodeId condNode = this.ctx.ast.getAssertStmt(id).assignExpr;
     const TypedExpr cond = this.ctx.exprs.checkExpr(condNode);
@@ -472,6 +472,8 @@ f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
         this.ctx.softError(SemanticErrorType::ASSERTION_CONDITION_BOOL, condNode, String("The asserted condition must be of type bool"));
         return noSirId();
     }
+    // The failed assertion prints the stack trace, which a runtime module does. The request comes after the checks, so a condition that is no bool asks for nothing
+    this.ctx.exprs.requestAssertRuntime();
     sirn::AssertNode node;
     node.cond = cond.node;
     return this.ctx.sir.addAssert(node, QualType(), this.ctx.getSpan(id));

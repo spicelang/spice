@@ -23,6 +23,7 @@ import "@/sema/check/lambda-capture";
 import "@/sema/check/lambda-escape";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
+import "@/sema/check/runtime-needs";
 import "@/sema/check/scope-cleanup";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
@@ -58,6 +59,7 @@ import "@/syntax/ast/nodes-expr";
 public type ExprChecker struct : IExprChecker {
     FnCheckContext* ctx
     TypeResolver* resolver
+    RuntimeNeeds needs
     OpChecker ops
     StructAssign structs
     CleanupPlanner cleanup
@@ -95,15 +97,16 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     const BuiltinOptions* options, ModuleGraph* graph) {
     this.ctx = ctx;
     this.resolver = resolver;
-    this.ops = OpChecker(ctx, printer, table);
+    this.needs = RuntimeNeeds(resolver, options);
+    this.ops = OpChecker(ctx, printer, table, sema, interner);
     this.structs = StructAssign(ctx, sema, printer, interner, module, graph, env);
-    this.cleanup = CleanupPlanner(ctx, sema, &this.structs);
+    this.cleanup = CleanupPlanner(ctx, sema, &this.structs, &this.needs);
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
-    this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer);
+    this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer, &this.needs);
     this.escape = LambdaEscape(ctx, printer);
     this.errs = ErrPropagationChecker(ctx, sema, matcher, printer, interner, graph, module, interner.intern("Result"));
     this.unary = UnaryChecker(ctx, &this.ops, printer, env, &this.errs);
-    this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
+    this.members = MemberChecker(ctx, sema, printer, interner, module, graph, &this.needs);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);
     this.iterators = IteratorChecker(ctx, sema, matcher, printer, &this.structs, interner, module);
@@ -397,4 +400,8 @@ public f<bool> ExprChecker.checkForeachProtocol(NodeId foreachNode, ForeachParts
 
 public f<bool> ExprChecker.checkForeachItem(NodeId foreachNode, ForeachParts& parts) {
     return this.iterators.checkItem(foreachNode, parts);
+}
+
+public p ExprChecker.requestAssertRuntime() {
+    this.needs.forAssert();
 }

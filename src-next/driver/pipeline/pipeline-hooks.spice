@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
 import "@/driver/observers/ast-dump";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
@@ -42,6 +43,7 @@ import "@/source/source-manager";
  */
 public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
+    public const DiagnosticEngine* engine // May be nil: the soft errors that the rounds of the bodies end with
     AstDumpHooks* dumpHooks
     SemaContext* sema
     Interner* interner
@@ -68,6 +70,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.sourceManager = sourceManager;
     this.fs = fs;
     this.loader = nil<ModuleLoader*>;
+    this.engine = nil<const DiagnosticEngine*>;
     this.dumpHooks = dumpHooks;
     this.sema = sema;
     this.interner = interner;
@@ -162,6 +165,7 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     // behind the visit of the module
     BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls,
         this.runtimeHooks);
+    visitor.setEngine(this.engine);
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
     return rounds.run(mainModule) && !this.runtimeRequests.fatal;
@@ -227,6 +231,7 @@ p PipelineHooks.configureBuiltins() {
     builtins.targetHasOs = this.options.targetHasOs;
     builtins.tpdeBackend = this.options.backend == Backend::TPDE;
     builtins.printsStackTraceOnAbort = this.options.printsStackTraceOnAbort();
+    builtins.releaseBuild = this.options.buildMode == BuildMode::RELEASE;
     builtins.errorReturnTracing = this.options.errorReturnTracing();
     builtins.targetTriple = String(this.options.targetTriple.value);
     builtins.buildVars = &this.options.buildVars;

@@ -370,6 +370,40 @@ f<bool> testTernaryWithALiteralKeepsTheReferenceOfTheVariable() {
     return true;
 }
 
+// legacy: `QualType.isConst` is false for a reference, so the result of a ternary of two const references is not const and binds to a mutable reference. The
+// std relies on it (`Result.unwrapOr` returns such a ternary as `T&`)
+#[test]
+f<bool> testTernaryOfConstReferencesIsNotConst() {
+    ExprRun run = ExprRun("f<int&> test(const int& a, const int& b, bool c) {\n    return c ? a : b;\n}\n");
+    assert run.isClean();
+    ExprRun mixed = ExprRun("f<int&> test(int& field, const int& alternative, bool c) {\n    return c ? field : alternative;\n}\n");
+    assert mixed.isClean();
+    // A const value is const, and no mutable reference binds to it
+    ExprRun values = ExprRun("p test(bool c) {\n    const int a = 1;\n    const int b = 2;\n    int& r = c ? a : b;\n}\n");
+    assert values.reported("Cannot apply '=' operator on types int& and const int&");
+    return true;
+}
+
+// legacy: the result of a cast keeps the entry of its operand, so a cast of a variable is no temporary and binds to a mutable reference (the std passes the result of
+// a cast of a field on)
+#[test]
+f<bool> testCastOfAVariableIsNoTemporary() {
+    ExprRun run = ExprRun("p take(int& r) {}\n\np test(unsigned int value) {\n    take(cast<int>(value));\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// An operator that has no row in the table is no error if a function of its overload name is declared somewhere: the lookup of the overload is not ported yet, so
+// the body is left incomplete. Without such a function the operands are wrong
+#[test]
+f<bool> testOperatorWithADeclaredOverloadLeavesTheBodyIncomplete() {
+    ExprRun plain = ExprRun("p test() {\n    string a = \"a\";\n    string b = a * a;\n}\n");
+    assert plain.reported("Cannot apply '*' operator on types string and string");
+    ExprRun overloaded = ExprRun("type S struct {\n    int v\n}\n\nf<S> operator*(const S& a, const S& b) {\n    return S{a.v * b.v};\n}\n\np test() {\n    string a = \"a\";\n    string b = a * a;\n}\n");
+    assert overloaded.isClean();
+    return true;
+}
+
 // The assignment rule looks at the reference target as it is: a const value does not bind to a mutable reference
 #[test]
 f<bool> testConstValueDoesNotBindToAMutableReference() {

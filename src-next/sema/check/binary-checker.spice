@@ -11,6 +11,7 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/lambda-escape";
 import "@/sema/check/op-checker";
+import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
@@ -50,16 +51,18 @@ public type BinaryChecker struct {
     AssignRules* assign
     StructAssign* structs
     TypePrinter* printer
+    RuntimeNeeds* needs
     LambdaEscape escape
 }
 
-public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, AssignRules* assign, StructAssign* structs, TypePrinter* printer) {
+public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, AssignRules* assign, StructAssign* structs, TypePrinter* printer, RuntimeNeeds* needs) {
     this.ctx = ctx;
     this.escape = LambdaEscape(ctx, printer);
     this.ops = ops;
     this.assign = assign;
     this.structs = structs;
     this.printer = printer;
+    this.needs = needs;
 }
 
 f<bool> BinaryChecker.isUnresolved(const TypedExpr& expr) {
@@ -162,7 +165,8 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
 /**
  * `==`, `!=`, `<`, `>`, `<=` and `>=`. The right operand is checked before the left one, like legacy does, so its diagnostics come first
  */
-// legacy: TC:4244-4305 (visitEqualityExpr, visitRelationalExpr), without the request of the string runtime for the comparison of two strings (5g)
+// legacy: TC:4244-4305 (visitEqualityExpr, visitRelationalExpr). Two strings that are compared for equality need the string runtime, after both operands are checked
+// and before the operator is (TC:4257-4260)
 public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange& operands, OpKind op) {
     IExprChecker* exprs = this.ctx.exprs;
     if operands.count == 1u {
@@ -175,6 +179,9 @@ public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange&
     const TypedExpr lhs = exprs.checkExpr(this.ctx.ast.getChild(operands, 0u));
     if this.isUnresolved(lhs) {
         return lhs;
+    }
+    if (op == OpKind::EQUAL || op == OpKind::NOT_EQUAL) && is(*this.ctx.types, lhs.valueType, TypeKind::STRING) && is(*this.ctx.types, rhs.valueType, TypeKind::STRING) {
+        this.needs.forStringComparison();
     }
     if this.hasStructOperand(lhs) || this.hasStructOperand(rhs) {
         return this.unresolved();
@@ -252,15 +259,15 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     // The result is a reference if one of the sides is one, or if both sides are variables. A literal has no entry, so it does not count as a variable, and no
     // operand is an anonymous temporary before the structs (5c)
     QualType resultType = trueSide.valueType;
-    if isRef(store, trueSide.valueType) {
-        resultType = trueSide.valueType;
-    } else if isRef(store, falseSide.valueType) {
-        resultType = falseSide.valueType;
+    // A side with a temporary of a struct is left out before (`hasStructOperand`), so only the guard of legacy (`isTemporaryTernaryOperand`) is kept for the structs of 5c
+    if !trueSide.hasTemp() && !falseSide.hasTemp() && (isRef(store, trueSide.valueType) || isRef(store, falseSide.valueType)) {
+        resultType = isRef(store, trueSide.valueType) ? trueSide.valueType : falseSide.valueType;
     } else if !trueSide.isTemporary && !falseSide.isTemporary {
         DerivationError derivationError = DerivationError::NONE;
         resultType = toRef(store, trueSide.valueType, false, derivationError);
     }
-    resultType.quals.set(QUAL_CONST, trueSide.valueType.quals.isConst() || falseSide.valueType.quals.isConst());
+    // `isConst` is false for a reference, whose qualifiers are not the ones of the value: the result of `c ? constRef : constRef` is not const (legacy: `QualType.isConst`)
+    resultType.quals.set(QUAL_CONST, isConst(store, trueSide.valueType) || isConst(store, falseSide.valueType));
     TernaryNode ternary;
     ternary.cond = condition.node;
     ternary.thenExpr = trueSide.node;

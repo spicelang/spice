@@ -131,6 +131,10 @@ public f<bool> StmtFake.checkForeachItem(NodeId foreachNode, ForeachParts& parts
     return this.foreachStopsAt != 4u;
 }
 
+public p StmtFake.requestAssertRuntime() {
+    this.log.pushBack(String("assert-runtime"));
+}
+
 f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     TypeStore& types = *this.ctx.types;
     const String text = this.sources.getText(this.ctx.getSpan(expr));

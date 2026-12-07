@@ -10,6 +10,7 @@ import "@/diag/codes";
 import "@/modules/graph/module-graph";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/manifestation";
+import "@/sema/check/runtime-needs";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/members/field-lookup";
@@ -48,16 +49,19 @@ public type MemberChecker struct {
     Interner* interner
     ModuleId module
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
+    RuntimeNeeds* needs
     FieldLookup fields
 }
 
-public p MemberChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph) {
+public p MemberChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph,
+    RuntimeNeeds* needs) {
     this.ctx = ctx;
     this.sema = sema;
     this.printer = printer;
     this.interner = interner;
     this.module = module;
     this.graph = graph;
+    this.needs = needs;
     this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names);
 }
 
@@ -225,7 +229,7 @@ f<bool> MemberChecker.isDirectAssignTarget(NodeId id) {
     return assign.lhs == id && assign.op == AssignOp::OP_ASSIGN;
 }
 
-// legacy: TC:4596-4633
+// legacy: TC:4596-4633 (the request of the runtime module: 4626-4629)
 f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {
     TypeStore& store = *this.ctx.types;
     FieldRef field;
@@ -244,7 +248,8 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
         return this.unresolved();
     }
     this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
-    // 5g: a read of an inactive field panics and prints the stack trace, so the runtime module of the stack trace is requested here when the options ask for it
+    // A read of an inactive field panics and prints the stack trace, so the runtime module of the stack trace is requested here when the options ask for it
+    this.needs.forUnionField();
     if this.reportInvalidFieldType(id, node.identifier, field.fieldType) {
         return this.unresolved();
     }

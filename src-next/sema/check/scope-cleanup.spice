@@ -5,6 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/sema/check/fn-check-context";
+import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
@@ -60,12 +61,14 @@ public type CleanupPlanner struct {
     FnCheckContext* ctx
     SemaContext* sema
     StructAssign* structs
+    RuntimeNeeds* needs
 }
 
-public p CleanupPlanner.ctor(FnCheckContext* ctx, SemaContext* sema, StructAssign* structs) {
+public p CleanupPlanner.ctor(FnCheckContext* ctx, SemaContext* sema, StructAssign* structs, RuntimeNeeds* needs) {
     this.ctx = ctx;
     this.sema = sema;
     this.structs = structs;
+    this.needs = needs;
 }
 
 // legacy: scope.spice:652-691 (getVarsGoingOutOfScope, the locals of the scope without `this`, the implicit `result` and the parameters that own nothing)
@@ -170,8 +173,9 @@ f<bool> CleanupPlanner.isFreedType(const QualType& localType) {
 p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
     TypeStore& store = *this.ctx.types;
     if this.isFreedType(candidate.valueType) {
-        // 5g: the memory and string runtime modules free nothing, and the free asks for the memory runtime module
-        if this.ctx.lifetime.isEntryInOwningState(candidate.place) {
+        // The memory and string runtime modules free nothing, and the free of any other module asks for the memory runtime module
+        if this.needs.freesHeapVariables() && this.ctx.lifetime.isEntryInOwningState(candidate.place) {
+            this.needs.forScopeFree();
             plan.frees.pushBack(candidate.place);
         }
         return;

@@ -15,6 +15,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/body-checker";
 import "@/sema/check/builtin-data";
+import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-services";
 import "@/sema/collect/collector";
@@ -121,33 +122,38 @@ public type CallRun struct {
 }
 
 public p CallRun.ctor(const string text) {
-    this.init(text, false, nil<ITypeRuntimeHooks*>, false);
+    this.init(text, false, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
 }
 
 public p CallRun.ctor(const String& text) {
-    this.init(text.getRaw(), false, nil<ITypeRuntimeHooks*>, false);
+    this.init(text.getRaw(), false, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
 }
 
 // A text that is a file of the std: the escape checks of the capturing lambdas do not apply to it
 public p CallRun.ctor(const string text, bool isStdFile) {
-    this.init(text, isStdFile, nil<ITypeRuntimeHooks*>, false);
+    this.init(text, isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
 }
 
 public p CallRun.ctor(const String& text, bool isStdFile) {
-    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false);
+    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false, nil<const BuiltinOptions*>);
 }
 
 // A file of the std that is checked with the error return tracing on and these hooks, which answer the questions about runtime modules
 public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks) {
-    this.init(text.getRaw(), true, hooks, true);
+    this.init(text.getRaw(), true, hooks, true, nil<const BuiltinOptions*>);
 }
 
 // The same, with the error return tracing switched on or off independently of the hooks
 public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, bool errorReturnTracing) {
-    this.init(text.getRaw(), true, hooks, errorReturnTracing);
+    this.init(text.getRaw(), true, hooks, errorReturnTracing, nil<const BuiltinOptions*>);
 }
 
-p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool errorReturnTracing) {
+// The same, with the options that the builtins and the runtime requests ask about (`printsStackTraceOnAbort`, `releaseBuild`)
+public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, const BuiltinOptions* options) {
+    this.init(text.getRaw(), true, hooks, false, options);
+}
+
+p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool errorReturnTracing, const BuiltinOptions* options) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);
@@ -195,6 +201,10 @@ p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool
     this.members.sweepModule(this.module);
     this.services.init(&this.sema, this.interner);
     this.services.options.errorReturnTracing = errorReturnTracing;
+    if options != nil<const BuiltinOptions*> {
+        this.services.options.printsStackTraceOnAbort = options.printsStackTraceOnAbort;
+        this.services.options.releaseBuild = options.releaseBuild;
+    }
     IDeclLocations* locationsPtr = &this.locations;
     this.services.locations = locationsPtr;
     this.services.refresh(locationsPtr);
@@ -219,6 +229,11 @@ public f<bool> CallRun.reported(const string first, const string second = "") {
         }
     }
     return ok;
+}
+
+// The symbol of a name, for the tests that look at the names that the hooks were asked about
+public f<Symbol> CallRun.symbolOf(const string name) {
+    return this.interner.intern(String(name));
 }
 
 public f<bool> CallRun.isClean() {
@@ -697,16 +712,6 @@ f<bool> testUnusedReturnValueOfAnExternalFunction() {
 f<bool> testCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     CallRun builtin = CallRun("f<int> test() {\n    __err_trace_buffer();\n}\n");
     assert builtin.isClean() && !builtin.isComplete(0u);
-    return true;
-}
-
-// The name of a type that a runtime module declares is not known until the module is loaded, so the call is left to 5g and the name is no error
-#[test]
-f<bool> testNameOfARuntimeModuleLeavesTheCallToLaterPackages() {
-    CallRun run = CallRun("p test() {\n    Error(\"x\");\n}\n");
-    assert run.isClean() && !run.isComplete(0u);
-    CallRun unknown = CallRun("p test() {\n    Unknown(\"x\");\n}\n");
-    assert unknown.reported("Function/procedure/struct 'Unknown' could not be found");
     return true;
 }
 

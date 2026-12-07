@@ -3,6 +3,7 @@
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/check/body-checker";
@@ -16,8 +17,8 @@ import "@/sema/sir/sir-body-table";
 import "@/source/source-manager";
 
 /**
- * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. A std module is trusted and its bodies hold what the
- * checker does not know yet (structs, generics), so it is not visited
+ * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
+ * only the escape checks of the capturing lambdas and the lookup of the struct of the runtime without a module graph use the flag (legacy: `SourceFile.isStdFile`)
  */
 // legacy: source-file.spice:448-462 (the visit of the type checker in the loop of the post stage)
 public type BodyVisitor struct : IModuleVisitor {
@@ -31,6 +32,7 @@ public type BodyVisitor struct : IModuleVisitor {
     ConstPool* consts
     CallServices* calls
     ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, which load them while the bodies are checked
+    const DiagnosticEngine* engine // May be nil: asked whether soft errors were reported
 }
 
 public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
@@ -45,16 +47,23 @@ public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* int
     this.consts = consts;
     this.calls = calls;
     this.runtimeHooks = runtimeHooks;
+    this.engine = nil<const DiagnosticEngine*>;
+}
+
+public p BodyVisitor.setEngine(const DiagnosticEngine* engine) {
+    this.engine = engine;
+}
+
+public f<bool> BodyVisitor.hasSoftErrors() {
+    return this.engine != nil<const DiagnosticEngine*> && this.engine.hasSoftErrors();
 }
 
 public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
-    if this.loader.graph.get(module).isStd {
-        return true;
-    }
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
     BodyChecker bodyChecker = BodyChecker(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file, this.ops, this.bodies,
         this.consts, this.calls);
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
+    bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
     bodyChecker.visitModule(syntax.entry, first);
     return !bodyChecker.hardErrorReported;
 }

@@ -25,11 +25,17 @@ type RecordingVisitor struct : IModuleVisitor {
     Vector<bool> firsts // Whether the visit was the first one of its module
     Vector<RevisitRequest> requests
     unsigned int abortAt // The visit (by position) that reports a hard error, or UINT_MAX_VALUE
+    unsigned int softErrorAt // The visit (by position) that reports a soft error, or UINT_MAX_VALUE
 }
 
 p RecordingVisitor.ctor(AnalysisTables* analysis) {
     this.analysis = analysis;
     this.abortAt = UINT_MAX_VALUE;
+    this.softErrorAt = UINT_MAX_VALUE;
+}
+
+f<bool> RecordingVisitor.hasSoftErrors() {
+    return this.softErrorAt != UINT_MAX_VALUE && this.visits.getSize() > cast<unsigned long>(this.softErrorAt);
 }
 
 f<bool> RecordingVisitor.visit(ModuleId module, bool first) {
@@ -87,6 +93,25 @@ f<bool> testTheRootIsVisitedFirstAndItsDependenciesInTheOrderOfTheirNames() {
     // Created in the order root, b, a: the module `a` sorts first by its name
     assert describe(visitor) == "0 2 1";
     assert visitor.firsts.get(0ul) && visitor.firsts.get(1ul) && visitor.firsts.get(2ul);
+    return true;
+}
+
+#[test]
+f<bool> testSoftErrorsEndTheRoundsBehindTheFirstModuleThatFinishes() {
+    // main imports a and b. The soft error comes with the visit of main: a is the first module that finishes its loop, and b is never visited
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    const ModuleId b = addModule(graph, "b", root);
+    const ModuleId a = addModule(graph, "a", root);
+    graph.addDependency(root, b, String("b"));
+    graph.addDependency(root, a, String("a"));
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    visitor.softErrorAt = 0u;
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert !rounds.run(root);
+    assert describe(visitor) == "0 2";
     return true;
 }
 
@@ -240,6 +265,10 @@ type LoadingVisitor struct : IModuleVisitor {
 p LoadingVisitor.ctor(ModuleGraph* graph) {
     this.graph = graph;
     this.loaded = false;
+}
+
+f<bool> LoadingVisitor.hasSoftErrors() {
+    return false;
 }
 
 f<bool> LoadingVisitor.visit(ModuleId module, bool first) {
