@@ -96,6 +96,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, this.targets);
     ctx.parent = parent;
     ctx.resultName = this.interner.intern("result");
+    ctx.isStdFile = parent.isStdFile;
     ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes of legacy
     ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.ops, this.env, this.matcher,
         this.builtins, this.runtime, this.options, this.graph);

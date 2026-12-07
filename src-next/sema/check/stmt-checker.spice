@@ -58,6 +58,7 @@ f<bool> StmtChecker.isUnresolved(const QualType& qualType) {
 f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedExpr& out) {
     out = this.ctx.exprs.checkConditionExpr(condNode);
     if isUnresolvedExpr(*this.ctx.types, out) {
+        this.loseControlFlow();
         return false;
     }
     if !is(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, out.valueType), TypeKind::BOOL) {
@@ -65,6 +66,15 @@ f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedE
         return false;
     }
     return true;
+}
+
+// A statement that is left out because its condition is unresolved takes its branches or body with it, and with them the returns that decide whether every path
+// returns. Legacy decides that on the AST, the SIR has no node for it. If the condition was left to a later package (the body is `incomplete`), the check of the
+// missing return would report a path without return that legacy does not see, so the body is `unsupported` then and the check is skipped
+p StmtChecker.loseControlFlow() {
+    if this.ctx.incomplete {
+        this.ctx.markUnsupported();
+    }
 }
 
 // The condition of a loop for the SIR. A condition that folds is stored as a constant node: the control flow analysis looks for one to find a loop that
@@ -357,6 +367,7 @@ f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {
     const astn::SwitchStmtNode& node = this.ctx.ast.getSwitchStmt(id);
     const TypedExpr expr = this.ctx.exprs.checkExpr(node.assignExpr);
     if isUnresolvedExpr(store, expr) {
+        this.loseControlFlow();
         return noSirId();
     }
     if !isSwitchType(store, expr.valueType) {

@@ -96,6 +96,7 @@ public type BodyChecker struct {
     ConstPool* consts // The pool of the compilation: the stored bodies refer to it
     CallServices* calls // The candidates and the matcher of the calls
     ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
+    public bool isStdFile // The bodies are in a file of the std, which the escape checks of the capturing lambdas exempt. The visit of a module skips the std
     public bool hardErrorReported // A body reported a hard error: legacy ends the compilation behind the visit of the module, before the soft errors are flushed
 }
 
@@ -113,6 +114,7 @@ public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* inte
     this.consts = consts;
     this.calls = calls;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.isStdFile = false;
     this.hardErrorReported = false;
 }
 
@@ -418,6 +420,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
+    ctx.isStdFile = this.isStdFile;
     // The lambdas of the body are bodies of their own, which share the services of this one
     LambdaFactory lambdaFactory = LambdaFactory(this.ast, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.file, this.sink, this.ops,
         envPtr, &this.calls.matcher, &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph, targetsPtr, this.consts, this.bodies);

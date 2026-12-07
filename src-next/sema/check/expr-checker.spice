@@ -18,6 +18,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
 import "@/sema/check/lambda-bodies";
 import "@/sema/check/lambda-capture";
+import "@/sema/check/lambda-escape";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
 import "@/sema/check/scope-cleanup";
@@ -60,6 +61,7 @@ public type ExprChecker struct : IExprChecker {
     CleanupPlanner cleanup
     AssignRules assign
     BinaryChecker binary
+    LambdaEscape escape
     UnaryChecker unary
     MemberChecker members
     AtomicChecker atomic
@@ -94,6 +96,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.cleanup = CleanupPlanner(ctx, sema, &this.structs);
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer);
+    this.escape = LambdaEscape(ctx, printer);
     this.unary = UnaryChecker(ctx, &this.ops, printer, env);
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
@@ -348,6 +351,11 @@ public f<QualType> ExprChecker.resolveDataType(NodeId dataType) {
 public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome) {
     if mode == AssignmentMode::DECLARATION {
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "", outcome);
+    }
+    // A capturing lambda keeps its captures in the frame that is left by the return. The check comes before the rules of the assignment, like in legacy
+    // legacy: TC:3006-3015
+    if !this.escape.checkReturn(node, value) {
+        return this.ops.getUnresolved();
     }
     return this.assign.getAssignResultType(node, target, false, noEntry(), value, false, true, "Passed wrong data type to return statement", outcome);
 }

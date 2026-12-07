@@ -45,7 +45,7 @@ public p LambdaOutcome.ctor() {
  * declares.
  *
  * The variables of the bodies around that the lambda uses are captured (5f.4, `FnCheckContext.captureOuter`). A function or procedure of a body around is left incomplete
- * (`markUnsupported`): legacy does not capture it. The escape checks of a capturing lambda are 5f.5. Not yet: the dangling
+ * (`markUnsupported`): legacy does not capture it. The escape checks of a capturing lambda are in `lambda-escape.spice` (5f.5). Not yet: the dangling
  * reference check of the value of a lambda expression (`checkReturnValueOutlivesFunction`, with the dangling checks of 5h), the warning for a parameter that is
  * passed by value and not trivially copyable (5h) and the `used` marks (5h). The value of a lambda expression is returned as it is: the ownership of a
  * struct temporary and the copy of a struct that is returned (the return mode of `StmtChecker.checkReturnStmt`) are decided with the lowering (5i) and the code
