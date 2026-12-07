@@ -377,3 +377,70 @@ f<bool> testLambdaInAGenericFunction() {
     assert run.isClean();
     return true;
 }
+
+// ─── the escape of a capturing lambda (WP 5f.5) ───────────────────────────────
+
+// Cases typechecker/lambdas/error-capturing-lambda-return and -field. The error is at the lambda, the text names the wrapper with the type of the lambda
+#[test]
+f<bool> testReturnOfACapturingLambdaIsAnError() {
+    CallRun run = CallRun("f<f<int>()> makeConstant(int value) {\n    return f<int>() { return value; };\n}\n");
+    assert run.reported("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<f<int>()>' from std/type/lambda instead.");
+    return true;
+}
+
+// A lambda without captures is a plain function pointer: it can be returned. A variable that holds a capturing lambda keeps the capture flag, so returning
+// it is an error too, and so is a procedure with its parameter list in the text
+#[test]
+f<bool> testOnlyTheCapturingLambdaIsRejectedAsReturnValue() {
+    CallRun plain = CallRun("f<f<int>()> makePlain() {\n    return f<int>() { return 1; };\n}\n");
+    assert plain.isClean();
+    CallRun variable = CallRun("f<p(int)> make(int value) {\n    p(int) fct = p(int x) { int sum = x + value; };\n    return fct;\n}\n");
+    assert variable.reported("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<p(int)>' from std/type/lambda instead.");
+    return true;
+}
+
+// A return inside a lambda function is checked like the one of any function
+#[test]
+f<bool> testReturnOfACapturingLambdaInALambda() {
+    CallRun run = CallRun("p test(int value) {\n    f<f<int>()>() outer = f<f<int>()>() {\n        return f<int>() { return value; };\n    };\n}\n");
+    assert run.reported("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<f<int>()>' from std/type/lambda instead.");
+    return true;
+}
+
+// The files of the std are exempt: the owning wrapper hands its lambda back
+#[test]
+f<bool> testStdFileMayReturnACapturingLambda() {
+    CallRun run = CallRun("f<f<int>()> makeConstant(int value) {\n    return f<int>() { return value; };\n}\n", true);
+    assert run.isClean();
+    return true;
+}
+
+// Case typechecker/lambdas/error-capturing-lambda-field: `=` to a field, in a constructor or anywhere else
+#[test]
+f<bool> testStoreOfACapturingLambdaInAFieldIsAnError() {
+    CallRun ctor = CallRun("type Container struct {\n    f<int>(int) cb\n}\n\np Container.ctor(int base) {\n    this.cb = f<int>(int x) { return base + x; };\n}\n");
+    assert ctor.reported("A capturing lambda cannot be stored in a field, because its captures live in the frame that created it and would dangle. Wrap it in 'Lambda<f<int>(int)>' from std/type/lambda instead.");
+    CallRun outside = CallRun("type Container struct {\n    p() cb\n}\n\np test(int base) {\n    Container box;\n    box.cb = p() { int copy = base; };\n}\n");
+    assert outside.reported("A capturing lambda cannot be stored in a field, because its captures live in the frame that created it and would dangle. Wrap it in 'Lambda<p()>' from std/type/lambda instead.");
+    return true;
+}
+
+// A lambda without captures can be stored in a field, a capturing one can be stored in a local variable, and so can the std do it with a field
+#[test]
+f<bool> testStoreOfALambdaThatIsNoEscape() {
+    CallRun plain = CallRun("type Container struct {\n    f<int>() cb\n}\n\np Container.ctor() {\n    this.cb = f<int>() { return 1; };\n}\n");
+    assert plain.isClean();
+    CallRun local = CallRun("p test(int base) {\n    p() cb = p() { int copy = base; };\n    cb = p() { int again = base; };\n}\n");
+    assert local.isClean();
+    CallRun std = CallRun("type Container struct {\n    p() cb\n}\n\np Container.ctor(int base) {\n    this.cb = p() { int copy = base; };\n}\n", true);
+    assert std.isClean();
+    return true;
+}
+
+// A method call that needs an instance of its own (a lambda with captures as argument) keeps the check of the missing return too
+#[test]
+f<bool> testMethodCallWithACapturingLambdaKeepsTheReturnCheck() {
+    CallRun run = CallRun("type Box struct {\n    int value\n}\n\np Box.call(p() fct) {}\n\nf<int> test(Box& box) {\n    int a = 1;\n    box.call(p() {\n        int copy = a;\n    });\n}\n");
+    assert run.reported("Not all control paths of this function have a return statement");
+    return true;
+}

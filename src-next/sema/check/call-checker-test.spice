@@ -90,14 +90,19 @@ public type CallRun struct {
 }
 
 public p CallRun.ctor(const string text) {
-    this.init(text);
+    this.init(text, false);
 }
 
 public p CallRun.ctor(const String& text) {
-    this.init(text.getRaw());
+    this.init(text.getRaw(), false);
 }
 
-p CallRun.init(const string text) {
+// A text that is a file of the std: the escape checks of the capturing lambdas do not apply to it
+public p CallRun.ctor(const string text, bool isStdFile) {
+    this.init(text, isStdFile);
+}
+
+p CallRun.init(const string text, bool isStdFile) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);
@@ -148,6 +153,7 @@ p CallRun.init(const string text) {
     this.services.refresh(locationsPtr);
     BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
         &this.consts, &this.services);
+    checker.isStdFile = isStdFile;
     checker.checkModule(this.root);
 }
 

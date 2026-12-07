@@ -1,0 +1,78 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The escape checks of the capturing lambda (plan section 5.10, WP 5f.5). A native lambda keeps its captures in the frame that created it, so a capturing lambda
+ * must not leave that frame: not as the value of a return, and not as the value that is stored in a field. Both are soft errors that name the owning wrapper
+ * `Lambda<...>` of `std/type/lambda` instead, with the type of the lambda without its capture flag. A function or procedure without captures is a plain function
+ * pointer and passes. The wrapper itself hands its lambda back and stores it in a field of its own, so the files of the std are exempt (`FnCheckContext.isStdFile`).
+ */
+// legacy: typechecker/type-checker.spice:3006-3015 (visitReturnStmt), 3858-3872 (visitAssignExpr)
+public type LambdaEscape struct {
+    FnCheckContext* ctx
+    TypePrinter* printer
+}
+
+public p LambdaEscape.ctor(FnCheckContext* ctx, TypePrinter* printer) {
+    this.ctx = ctx;
+    this.printer = printer;
+}
+
+/**
+ * @return Whether the value is a lambda with captures, which the check of this file applies to
+ */
+f<bool> LambdaEscape.isCapturingLambda(const TypedExpr& value) {
+    TypeStore& store = *this.ctx.types;
+    return !this.ctx.isStdFile && hasLambdaCaptures(store, value.valueType.id);
+}
+
+/**
+ * @return The text of the type of the lambda without the flag for the captures, like the argument of the wrapper `Lambda<...>`
+ */
+f<String> LambdaEscape.getWrappedTypeName(const TypedExpr& value) {
+    TypeStore& store = *this.ctx.types;
+    const TypeId base = getBaseType(store, value.valueType.id);
+    return this.printer.getName(QualType(getWithLambdaCaptures(store, base, false), value.valueType.quals), false);
+}
+
+/**
+ * The value of a return statement
+ *
+ * @param node The node of the value
+ * @return Whether the value may be returned. If not, the error is reported
+ */
+// legacy: TC:3006-3015
+public f<bool> LambdaEscape.checkReturn(NodeId node, const TypedExpr& value) {
+    if !this.isCapturingLambda(value) {
+        return true;
+    }
+    this.ctx.softError(SemanticErrorType::LAMBDA_CAPTURE_ESCAPE, node,
+        String("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<") +
+        this.getWrappedTypeName(value) + ">' from std/type/lambda instead.");
+    return false;
+}
+
+/**
+ * The value of an assignment to a field
+ *
+ * @param node The node of the value
+ * @return Whether the value may be stored. If not, the error is reported
+ */
+// legacy: TC:3858-3872
+public f<bool> LambdaEscape.checkFieldStore(NodeId node, const TypedExpr& value) {
+    if !this.isCapturingLambda(value) {
+        return true;
+    }
+    this.ctx.softError(SemanticErrorType::LAMBDA_CAPTURE_ESCAPE, node,
+        String("A capturing lambda cannot be stored in a field, because its captures live in the frame that created it and would dangle. Wrap it in 'Lambda<") +
+        this.getWrappedTypeName(value) + ">' from std/type/lambda instead.");
+    return false;
+}

@@ -133,6 +133,13 @@ f<String> CallChecker.text(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
+// 5f.6: a call that needs an instance of its own (a lambda with captures as argument) is not checked yet. The body is incomplete, but the checks that need all of
+// it still run, like the missing return
+f<TypedExpr> CallChecker.needsOwnInstance() {
+    this.ctx.incomplete = true;
+    return this.unresolved();
+}
+
 f<TypedExpr> CallChecker.unresolved() {
     return makeUnresolvedExpr(*this.ctx.types);
 }
@@ -459,7 +466,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        return this.unsupported();
+        return this.needsOwnInstance();
     }
     if !this.isMethodVisible(call, request.owner, match) {
         return this.unresolved();
@@ -494,7 +501,7 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        return this.unsupported();
+        return this.needsOwnInstance();
     }
     if !this.isMethodVisible(call, request.owner, match) {
         return this.unresolved();
@@ -733,7 +740,7 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        return this.unsupported();
+        return this.needsOwnInstance();
     }
     if !this.isMethodVisible(call, entry.decl, match) {
         return this.unresolved();
@@ -862,7 +869,7 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        this.ctx.markUnsupported();
+        this.ctx.incomplete = true;
         return false;
     }
     ctor = match.instance;
@@ -982,10 +989,8 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    // 5f.5: a call that needs an instance of its own (a lambda with captures as argument). The body is incomplete, but the checks that need all of it still run
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        this.ctx.incomplete = true;
-        return this.unresolved();
+        return this.needsOwnInstance();
     }
     if !this.isVisible(call, entry, match) {
         return this.unresolved();
