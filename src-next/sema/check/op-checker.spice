@@ -1,9 +1,13 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports
+import "@/base/interner";
 import "@/diag/codes";
 import "@/sema/check/fn-check-context";
+import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/ops/op-check";
 import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rule";
@@ -27,12 +31,39 @@ public type OpChecker struct {
     FnCheckContext* ctx
     TypePrinter* printer
     const OpRuleTable* table
+    SemaContext* sema
+    Interner* interner
 }
 
-public p OpChecker.ctor(FnCheckContext* ctx, TypePrinter* printer, const OpRuleTable* table) {
+public p OpChecker.ctor(FnCheckContext* ctx, TypePrinter* printer, const OpRuleTable* table, SemaContext* sema, Interner* interner) {
     this.ctx = ctx;
     this.printer = printer;
     this.table = table;
+    this.sema = sema;
+    this.interner = interner;
+}
+
+/**
+ * Whether a function that overloads the operator is declared anywhere in the compilation. Legacy looks in all source files (OR:1350-1441, the lookup of
+ * `op.plus` and the like). The lookup itself is not ported yet: an operator without a row in the table is left to it, if such a function exists. The scan
+ * runs only on the path of the missing row
+ */
+// legacy: OR:1350-1410 (isOperatorOverloadingFctAvailable)
+f<bool> OpChecker.isOverloadDeclared(OpKind op) {
+    const string name = getOpInfo(op).overloadName;
+    if String(name).isEmpty() {
+        return false;
+    }
+    const Symbol symbol = this.interner.intern(name);
+    const DeclTable& decls = this.sema.decls;
+    const unsigned long size = decls.size();
+    for unsigned long i = 0ul; i < size; i++ {
+        const DeclHeader header = decls.get(makeDeclId(cast<unsigned int>(i)));
+        if (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) && header.name == symbol {
+            return true;
+        }
+    }
+    return false;
 }
 
 public f<QualType> OpChecker.getUnresolved() {
@@ -94,6 +125,10 @@ public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType&
     const OpInfo info = getOpInfo(op);
     rule = lookupOpRule(store, *this.table, op, lhs, rhs);
     if rule == noOpRuleId() {
+        if this.isOverloadDeclared(op) {
+            this.ctx.markUnsupported(); // 5g: the overloaded operators are looked up in a later work package
+            return this.getUnresolved();
+        }
         this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getBinaryOpErrorMessage(*this.printer, info.symbol, lhs, rhs, customPrefix));
         return this.getUnresolved();
     }
@@ -113,6 +148,10 @@ public f<QualType> OpChecker.checkUnary(NodeId node, OpKind op, const QualType& 
     const OpInfo info = getOpInfo(op);
     rule = lookupOpRule(store, *this.table, op, operand, operand);
     if rule == noOpRuleId() {
+        if this.isOverloadDeclared(op) {
+            this.ctx.markUnsupported(); // 5g: the overloaded operators are looked up in a later work package
+            return this.getUnresolved();
+        }
         this.ctx.hardError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node, getUnaryOpErrorMessage(*this.printer, info.symbol, operand));
         return this.getUnresolved();
     }

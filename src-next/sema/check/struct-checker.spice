@@ -8,6 +8,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/interface-conformance";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
@@ -24,6 +25,7 @@ import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
+import "@/sema/resolve/type-resolver";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -61,6 +63,7 @@ public type StructChecker struct {
     Span hookSpan // Where the errors of the instantiation of a callee are reported: the struct definition, like legacy (the node of the struct)
     MemberQueries queries
     ModelEnv env
+    ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
     public bool hardErrorReported // A callee of an implicit member is not visible: legacy ends the compilation behind the visit of the module
 }
 
@@ -73,7 +76,12 @@ public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* in
     this.file = file;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
     this.env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.hardErrorReported = false;
+}
+
+public p StructChecker.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
+    this.runtimeHooks = hooks;
 }
 
 // The errors that the instantiation of a callee raises point at the definition of the struct
@@ -176,6 +184,7 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     }
     if this.isImplicit(this.queries.findDtor(instance)) {
         this.checkFieldCalls(instance, node, this.queries.dtorName, false, true, false);
+        this.requestMemoryRuntime(instance);
     }
     // The preambles of the implicit members mark the fields as initialized in legacy, and the check of the definition puts every member back to declared
     // behind them. The bodies that follow in the source start from there, and the bodies that were checked before it lose what they left
@@ -201,6 +210,25 @@ public p StructChecker.checkCtorPreamble(DeclId structDecl, const QualType& stru
     this.setHookSpan(def);
     const StructInstance instance = this.sema.instances.structs.get(id); // A copy: the lookups make instances, which grow the tables
     this.checkFieldCalls(instance, this.ast.getStructDef(def), this.queries.ctorName, false, false, true);
+}
+
+/**
+ * The body of an implicit destructor frees the fields that own memory, which calls into the memory runtime. The module that declares the struct asks for it, and
+ * the string runtime does not (it frees manually, to avoid a cycle)
+ */
+// legacy: typechecker/type-checker.spice:7905-7916 (createDtorBodyPreamble)
+p StructChecker.requestMemoryRuntime(const StructInstance& instance) {
+    if this.runtimeHooks == nil<ITypeRuntimeHooks*> {
+        return;
+    }
+    bool hasFieldsToDeAllocate = false;
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize() && !hasFieldsToDeAllocate; i++ {
+        hasFieldsToDeAllocate = needsDeAllocation(this.sema.types, instance.fieldTypes.get(i));
+    }
+    const ModuleId declModule = this.sema.decls.get(instance.decl).module;
+    if hasFieldsToDeAllocate && !this.runtimeHooks.isRuntimeModule(declModule, RuntimeModule::STRING_RT) {
+        this.runtimeHooks.requestRuntimeModule(declModule, RuntimeModule::MEMORY_RT);
+    }
 }
 
 // Whether the method exists and is one that the compiler added

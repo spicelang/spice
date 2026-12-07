@@ -179,8 +179,8 @@ p AssignRules.moveHeapPointer(const QualType& lhsType, const TypedExpr& rhs) {
 public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualType& lhsType, const TypedExpr& rhs, bool imm, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
-    // Pointers and arrays of the same type. A heap pointer on the right hand side is moved from
-    if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id && lhsType.quals.equals(rhsType.quals) {
+    // Pointers and arrays of the same type, whatever their qualifiers: legacy compares the type chains only (`operator==` of `QualType`). A heap pointer on the right hand side is moved from
+    if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id {
         this.moveHeapPointer(lhsType, rhs);
         return rhsType;
     }

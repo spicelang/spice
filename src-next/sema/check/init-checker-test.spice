@@ -243,3 +243,13 @@ f<bool> testInstantiationMarksTheStructAsUsed() {
     assert run.sema.analysis.structState(instance).used;
     return true;
 }
+
+// legacy: a pointer or an array field that is initialized with a pointer of the same type takes the value, whatever the qualifiers of the pointer are (`==` of
+// `QualType` compares the type chains only): `byte*` field of a `const byte*` value
+#[test]
+f<bool> testPointerFieldTakesAConstPointerOfTheSameType() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type S struct {\n    byte* address\n    int x\n}\n\np test(byte* base) {\n    const byte* address = base;\n    S s = S{address, 1};\n}\n", options);
+    assert run.isClean();
+    return true;
+}

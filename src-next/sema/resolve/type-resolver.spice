@@ -151,6 +151,14 @@ public f<bool> TypeResolver.isRuntimeModule(ModuleId module, RuntimeModule kind)
 }
 
 /**
+ * @param kind A runtime module
+ * @return Whether the module that is resolved is that runtime module
+ */
+public f<bool> TypeResolver.isRuntimeItself(RuntimeModule kind) {
+    return this.isRuntimeModule(this.module, kind);
+}
+
+/**
  * A reference to a struct that the module declares by this name, for `__err_trace_buffer`, which legacy looks up in the root scope. The struct is not generic,
  * so its first instance is the one
  *
@@ -172,6 +180,13 @@ public f<bool> TypeResolver.lookupStructReference(const string name, QualType& o
     DerivationError error;
     out = toRef(this.sema.types, structType, false, error);
     return error == DerivationError::NONE;
+}
+
+/**
+ * Whether the requests for runtime modules are answered. Without hooks no runtime module is ever loaded
+ */
+public f<bool> TypeResolver.hasRuntimeHooks() {
+    return this.runtimeHooks != nil<ITypeRuntimeHooks*>;
 }
 
 /**
@@ -483,7 +498,14 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
         assert node.nameFragments.size() == 1u;
         QualType bound;
         if this.binding != nil<TemplateBinding*> && this.binding.find(firstFragment, bound) {
-            // 5g: legacy asks for the runtime module of the struct that the generic type stands for (`ensureLoadedRuntimeForTypeName`)
+            // Legacy asks for the runtime module of the struct that the generic type stands for, by the name of the struct (`ensureLoadedRuntimeForTypeName`).
+            // legacy: typechecker/type-checker.spice:2672-2675
+            if this.runtimeHooks != nil<ITypeRuntimeHooks*> && is(this.sema.types, bound, TypeKind::STRUCT) {
+                StructInstanceId structId;
+                if this.sema.instances.findStruct(bound.id, structId) {
+                    this.runtimeHooks.ensureLoadedForTypeName(this.module, this.sema.decls.get(this.sema.instances.structs.get(structId).decl).name);
+                }
+            }
             // The type of the node is the one of the last instance that is checked. Nothing reads the types of the nodes yet
             this.sema.resolved.setNodeType(this.module, customDataType, bound);
             return bound;

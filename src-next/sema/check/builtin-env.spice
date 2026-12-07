@@ -7,6 +7,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/diag/codes";
+import "@/sema/check/call-args";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
@@ -42,6 +43,7 @@ public type BuiltinOptions struct {
     public bool targetHasOs // False for a target without an OS kernel: `syscall` is an error
     public bool tpdeBackend // The TPDE backend cannot compile inline assembly, which `syscall` uses
     public bool printsStackTraceOnAbort // `panic` prints the stack trace, so it needs the stack trace runtime module
+    public bool releaseBuild // Assertions are not generated: they need no runtime module
     public bool errorReturnTracing // Not a release build and not freestanding: the calls of `err<T>` start a fresh error trace (`SourceFile.errorReturnTracing`)
     public String targetTriple
     public const Map<String, String>* buildVars // The `--build-var` values, nil for none
@@ -53,6 +55,7 @@ public p BuiltinOptions.ctor() {
     this.targetHasOs = true;
     this.tpdeBackend = false;
     this.printsStackTraceOnAbort = false;
+    this.releaseBuild = false;
     this.errorReturnTracing = false;
     this.buildVars = nil<const Map<String, String>*>;
     this.layout = nil<ITargetLayout*>;
@@ -88,10 +91,12 @@ public type BuiltinEnv struct {
     public MemberQueries members // The methods of the structs, for the builtins that ask about the triviality of a type
     public FieldLookup fields // The fields of the structs, for `__offsetof`
     public ModelEnv shapes // The elements of the structs, for the offsets of their fields. The interface of it is taken where it is used: the environment is copied
+    public StdStructQuery errors // The question whether a type is the `Error` of the runtime, for `panic`
 }
 
 public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinter* printer, const SourceManager* sources, const BuiltinOptions* options,
-    const Interner* interner, const MemberQueries& members, const FieldLookup& fields, const ModelEnv& shapes) {
+    const Interner* interner, const MemberQueries& members, const FieldLookup& fields, const ModelEnv& shapes, const StdStructQuery& errors) {
+    this.errors = errors;
     this.interner = interner;
     this.members = members;
     this.fields = fields;

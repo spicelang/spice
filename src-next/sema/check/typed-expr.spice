@@ -240,4 +240,9 @@ public type IExprChecker interface {
      * @return Whether the check goes on
      */
     public f<bool> checkForeachItem(NodeId foreachNode, ForeachParts& parts);
+
+    /**
+     * An assertion that is checked prints the stack trace when it fails: asks for the runtime module that does that, if the options need it (not in a release build)
+     */
+    public p requestAssertRuntime();
 }

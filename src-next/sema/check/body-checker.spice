@@ -96,7 +96,7 @@ public type BodyChecker struct {
     ConstPool* consts // The pool of the compilation: the stored bodies refer to it
     CallServices* calls // The candidates and the matcher of the calls
     ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
-    public bool isStdFile // The bodies are in a file of the std, which the escape checks of the capturing lambdas exempt. The visit of a module skips the std
+    public bool isStdFile // The bodies are in a file of the std, which the escape checks of the capturing lambdas exempt
     public bool hardErrorReported // A body reported a hard error: legacy ends the compilation behind the visit of the module, before the soft errors are flushed
 }
 
@@ -163,6 +163,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
         if kind == AstNodeKind::STRUCT_DEF {
             // The manifestations of a generic struct that a body created since the last pass are checked in this one
             StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+            structs.setRuntimeHooks(this.runtimeHooks);
             if first {
                 progress = structs.checkStructDef(def) || progress; // A preamble may create instances of the declarations that the pass has visited
             } else {
@@ -459,6 +460,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator);
     if ctx.isCtorBody {
         StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
+        structs.setRuntimeHooks(this.runtimeHooks);
         structs.checkCtorPreamble(function.owner, thisType);
         this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
     }
