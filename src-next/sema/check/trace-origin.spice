@@ -25,8 +25,9 @@ const string CTOR_NAME = "ctor";
 /**
  * Which calls are the origin of an error trace (WP 5g.3): a direct call of `err<T>(...)`, or of the error constructor of `Result<T>`, from a file other than the
  * runtime of `Result` itself, so that the origin is the call site of `err<T>` and not its delegation to the constructor. Only where the error return tracing
- * is on. A function without a body (an external one) is no origin. Legacy marks the node of the AST, so all manifestations of a generic function share the mark;
- * the decision depends only on the callee, which is the same for all of them
+ * is on. A function without a body (an external one) is no origin. Legacy marks the node of the AST and never clears the mark, so once one manifestation of a generic
+ * body selects such a callee, all of them read it. The port decides for every checked call, so a manifestation that selects another overload (the callee depends
+ * on the template types) is no origin (deviations log, 5g.3)
  */
 // legacy: typechecker/type-checker.spice:5236-5246, 5368-5382 (isResultErrorCtor)
 public type TraceOriginQuery struct {
