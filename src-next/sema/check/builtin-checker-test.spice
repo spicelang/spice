@@ -437,6 +437,18 @@ f<bool> testSyscallNeedsAnAssemblerAndAnOs() {
 
 // ─── the low level builtins ───────────────────────────────────────────────────
 
+// legacy: TC:6906-6921. `__err_trace_buffer()` is a reference to the struct `ErrorTraceBuffer` that the file declares, and reports nothing
+#[test]
+f<bool> testErrTraceBufferIsAReferenceToTheErrorTraceBuffer() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type ErrorTraceBuffer struct {\n    int count\n}\n\np test() {\n    ErrorTraceBuffer& buffer = __err_trace_buffer();\n}\n", options);
+    assert run.isClean() && run.isComplete(0u) && run.hasBuiltin(0u, BuiltinKind::ERR_TRACE_BUFFER);
+    // A file without the struct has nothing to refer to: legacy asserts, the body is left incomplete here
+    BuiltinRun missing = BuiltinRun("p test() {\n    __err_trace_buffer();\n}\n", options);
+    assert missing.isClean() && !missing.isComplete(0u);
+    return true;
+}
+
 #[test]
 f<bool> testStdErrAndFrameAddress() {
     BuiltinRunOptions options;

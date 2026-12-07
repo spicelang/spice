@@ -60,6 +60,7 @@ public type ITypeRuntimeHooks interface {
     public p ensureLoadedForTypeName(ModuleId parent, Symbol typeName);
     public p ensureLoadedForFunctionName(ModuleId parent, Symbol functionName);
     public p requestRuntimeModule(ModuleId parent, RuntimeModule module);
+    public f<bool> isRuntimeModule(ModuleId module, RuntimeModule kind);
 }
 
 public type TypeResolver struct {
@@ -137,6 +138,40 @@ public f<Symbol> TypeResolver.substituteStructName(Symbol name) {
         return name;
     }
     return this.sema.decls.get(this.sema.instances.structs.get(id).decl).name;
+}
+
+/**
+ * @param module A module of the compilation
+ * @param kind A runtime module
+ * @return Whether the module is that runtime module. Without hooks, none is
+ */
+// legacy: source-file.spice:1623-1631 (isRT)
+public f<bool> TypeResolver.isRuntimeModule(ModuleId module, RuntimeModule kind) {
+    return this.runtimeHooks != nil<ITypeRuntimeHooks*> && this.runtimeHooks.isRuntimeModule(module, kind);
+}
+
+/**
+ * A reference to a struct that the module declares by this name, for `__err_trace_buffer`, which legacy looks up in the root scope. The struct is not generic,
+ * so its first instance is the one
+ *
+ * @param name The name of the struct
+ * @param out Receives the lvalue reference to the struct
+ * @return Whether the module declares such a struct, and it has an instance
+ */
+// legacy: typechecker/type-checker.spice:6914-6917 (visitBuiltinErrTraceBufferCall)
+public f<bool> TypeResolver.lookupStructReference(const string name, QualType& out) {
+    NameEntry entry;
+    if !this.sema.names.lookup(this.module, this.interner.intern(name), entry) || entry.kind != DeclKind::STRUCT {
+        return false;
+    }
+    if this.sema.instances.getInstanceCount(entry.decl) == 0ul {
+        return false;
+    }
+    const StructInstanceId instance = Id<StructInstance>(this.sema.instances.getInstanceIndex(entry.decl, 0ul));
+    const QualType structType = QualType(this.sema.instances.structs.get(instance).typeId, getDefaultQualifiers(TypeKind::STRUCT));
+    DerivationError error;
+    out = toRef(this.sema.types, structType, false, error);
+    return error == DerivationError::NONE;
 }
 
 /**

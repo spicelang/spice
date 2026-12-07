@@ -291,6 +291,14 @@ public const f<bool> ResolvedOptions.printsStackTraceOnAbort() {
 }
 
 /**
+ * Whether the calls that create an error start a fresh error return trace: not in release builds and not freestanding
+ */
+// legacy: source-file.spice:244
+public const f<bool> ResolvedOptions.errorReturnTracing() {
+    return this.buildMode != BuildMode::RELEASE && !this.freestanding;
+}
+
+/**
  * Whether the code is generated position independent. Only meaningful after the option resolver ran.
  */
 // legacy: driver.spice:230-232

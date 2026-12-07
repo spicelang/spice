@@ -143,12 +143,15 @@ node ARG call
   field passing: ArgPassing
   field ctorFn: FunctionInstanceId
 
+# `traceOrigin`: a direct call of `err<T>(...)`, or of the error constructor of `Result<T>`, while the error return tracing is on: the lowering starts a fresh
+# trace at the call (legacy: `isErrorTraceOrigin` of the call node, TC:5236-5246). The `CtorCall` of `Result<T>(error)` has it too
 node CALL call
   child receiver?: EXPR
   list args: ARG
   field callee: FunctionInstanceId
   field calleeDecl: DeclId
   field sretTemp: TempId
+  field traceOrigin: bool
 
 node VIRTUAL_CALL call
   child receiver: EXPR
@@ -166,6 +169,7 @@ node CTOR_CALL call
   child targetPlace?: EXPR
   list args: ARG
   field ctorFn: FunctionInstanceId
+  field traceOrigin: bool
 
 # `__new<T>(args)` and `__placement_new<T>(ptr, args)`. The value type is `T*` (a heap pointer for `__new`), so `T` is its contained type.
 # `__new` allocates `sizeof(T)` bytes, `__placement_new` constructs in the memory that `placement` points to. Both construct the value by the constructor

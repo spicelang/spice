@@ -44,7 +44,7 @@ public type ErrPropagationChecker struct {
     SemaContext* sema
     FunctionMatcher* matcher
     TypePrinter* printer
-    ResultObjQuery results
+    StdStructQuery results
     Symbol isErrName
     Symbol unwrapName
     Symbol getErrName
@@ -57,7 +57,7 @@ public p ErrPropagationChecker.ctor(FnCheckContext* ctx, SemaContext* sema, Func
     this.sema = sema;
     this.matcher = matcher;
     this.printer = printer;
-    this.results = ResultObjQuery(sema, graph, module, resultName);
+    this.results = StdStructQuery(sema, graph, module, resultName);
     this.isErrName = interner.intern(IS_ERR_NAME);
     this.unwrapName = interner.intern(UNWRAP_NAME);
     this.getErrName = interner.intern(GET_ERR_NAME);
@@ -97,7 +97,7 @@ public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& oper
     TypeStore& store = *this.ctx.types;
     // The operand has to be a Result<T>
     const QualType resultType = removeReferenceWrapper(store, operand.valueType);
-    if !this.results.isResultObj(*this.ctx, resultType) {
+    if !this.results.isStdStruct(*this.ctx, resultType) {
         this.ctx.softError(SemanticErrorType::ERR_PROPAGATION_INVALID_OPERAND, id,
             String("The error propagation operator '!' can only be applied to a value of type Result<T>, got ") + this.printer.getName(operand.valueType, false));
         return this.unresolved();
@@ -108,7 +108,7 @@ public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& oper
     if enclosingReturnVar != noLocalId() {
         enclosingReturnType = this.ctx.getLocal(enclosingReturnVar).valueType;
     }
-    if enclosingReturnVar == noLocalId() || !this.results.isResultObj(*this.ctx, enclosingReturnType) {
+    if enclosingReturnVar == noLocalId() || !this.results.isStdStruct(*this.ctx, enclosingReturnType) {
         this.ctx.softError(SemanticErrorType::ERR_PROPAGATION_INVALID_CONTEXT, id,
             String("The error propagation operator '!' can only be used inside a function that itself returns Result<U>"));
         return this.unresolved();

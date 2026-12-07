@@ -25,7 +25,7 @@ import "@/syntax/ast/ast-node";
  * `__new` and `__placement_new` are checked by `CallChecker` (`checkNewCall`), which does the counts of this checker first.
  *
  * Left to later work packages, as an unresolved expression and an incomplete body: the builtins that need interfaces or generics:
- * `__implements_interface` and `__err_trace_buffer` (5e, 5g). `sizeof`, `alignof` and `typeid`
+ * `__implements_interface` (5e). `sizeof`, `alignof` and `typeid`
  * of a type that is not a primitive are left as well, and so are `sizeof` and `alignof` as long as the target layout is not injected (phase 6)
  */
 // legacy: typechecker/type-checker.spice:5997-6055 (visitBuiltinCall)
@@ -119,10 +119,11 @@ public f<TypedExpr> BuiltinChecker.check(const BuiltinCall& call) {
         case BuiltinKind::SOURCE_COLUMN: { return checkSourceColumn(this.env, call); }
         case BuiltinKind::STDERR: { return checkStdErr(this.env, call); }
         case BuiltinKind::FRAME_ADDRESS: { return checkFrameAddress(this.env, call); }
+        case BuiltinKind::ERR_TRACE_BUFFER: { return checkErrTraceBuffer(this.env, call); }
         case BuiltinKind::VOLATILE_LOAD: { return checkVolatileLoad(this.env, call); }
         case BuiltinKind::VOLATILE_STORE: { return checkVolatileStore(this.env, call); }
         case BuiltinKind::OFFSETOF: { return checkOffsetOf(this.env, call); }
-        // `__new` and `__placement_new` are checked by `CallChecker` and never get here. 5e, 5g: the builtins that need interfaces or the error trace
+        // `__new` and `__placement_new` are checked by `CallChecker` and never get here. 5e: the builtins that need interfaces
         default: { return this.env.unsupported(); }
     }
 }

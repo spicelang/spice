@@ -22,6 +22,7 @@ import "@/sema/check/fn-ptr-call";
 import "@/sema/check/manifestation";
 import "@/sema/check/member-checker";
 import "@/sema/check/struct-assign";
+import "@/sema/check/trace-origin";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
@@ -96,7 +97,8 @@ public type CallChecker struct {
     FieldLookup fields
     Symbol thisName
     Symbol ctorName
-    ResultObjQuery results // The question whether a returned type is the `Result` of the runtime, for the check of a discarded value
+    StdStructQuery results // The question whether a returned type is the `Result` of the runtime, for the check of a discarded value
+    TraceOriginQuery traceOrigins // Which calls start an error trace
     BuiltinChecker builtinChecker
     FnPtrCallChecker fnPtrs
     MemberChecker members // The visibility of the fields that hold function pointers
@@ -121,7 +123,8 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.thisName = interner.intern(THIS_NAME);
     this.ctorName = interner.intern(CTOR_NAME);
     const Symbol resultName = interner.intern(RESULT_NAME);
-    this.results = ResultObjQuery(sema, graph, module, resultName);
+    this.results = StdStructQuery(sema, graph, module, resultName);
+    this.traceOrigins = TraceOriginQuery(ctx, sema, resolver, interner, graph, module, options);
     this.fnPtrs = FnPtrCallChecker(ctx, sema, printer, structs, graph, module, resultName);
     // A second instance next to the one of the expression checker: it holds only pointers and no state, and the call needs its visibility query of fields
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
@@ -769,6 +772,7 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     CtorCallNode ctorCall;
     ctorCall.args = this.ctx.sir.addChildren(argIds);
     ctorCall.ctorFn = match.instance;
+    ctorCall.traceOrigin = this.traceOrigins.isOrigin(match);
     TypedExpr ctorExpr = makeTemporaryExpr(this.ctx.sir.addCtorCall(ctorCall, structType, this.ctx.getSpan(call)), structType);
     // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327, `returnType = thisType` of a constructor call)
     if !isTriviallyDestructible(this.structs.queries, structType) {
@@ -1124,6 +1128,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
         ctorCall.targetPlace = receiver;
         ctorCall.args = this.ctx.sir.addChildren(argIds);
         ctorCall.ctorFn = match.instance;
+        ctorCall.traceOrigin = this.traceOrigins.isOrigin(match);
         return makeTemporaryExpr(this.ctx.sir.addCtorCall(ctorCall, returnType, this.ctx.getSpan(call)), returnType);
     }
     CallNode callNode;
@@ -1131,6 +1136,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     callNode.args = this.ctx.sir.addChildren(argIds);
     callNode.callee = match.instance;
     callNode.calleeDecl = match.decl;
+    callNode.traceOrigin = this.traceOrigins.isOrigin(match);
     TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
     // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327). A reference is no struct and has none
     if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {

@@ -12,6 +12,7 @@ import "@/diag/diagnostic";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
+import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/body-checker";
 import "@/sema/check/builtin-data";
 import "@/sema/check/builtin-table";
@@ -28,6 +29,7 @@ import "@/sema/ops/ops-rules";
 import "@/sema/overload/candidate-index";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
+import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -68,6 +70,35 @@ f<String> CallLocations.getLocation(DeclId decl) {
 }
 
 /**
+ * Answers the questions about runtime modules for a test with one module: the first question of a call is about the module of the body, the second one about the
+ * module of the callee, so a test says whether each of them is the runtime of `Result`. The texts of a test are one module, so the answers go by the order of the
+ * questions and not by the module that is asked about
+ */
+type ScriptedRuntimeHooks struct : ITypeRuntimeHooks {
+    bool currentIsResultRt
+    bool calleeIsResultRt
+    unsigned int queries
+}
+
+p ScriptedRuntimeHooks.ctor(bool currentIsResultRt, bool calleeIsResultRt) {
+    this.currentIsResultRt = currentIsResultRt;
+    this.calleeIsResultRt = calleeIsResultRt;
+    this.queries = 0u;
+}
+
+public p ScriptedRuntimeHooks.ensureLoadedForTypeName(ModuleId parent, Symbol typeName) {}
+
+public p ScriptedRuntimeHooks.ensureLoadedForFunctionName(ModuleId parent, Symbol functionName) {}
+
+public p ScriptedRuntimeHooks.requestRuntimeModule(ModuleId parent, RuntimeModule module) {}
+
+public f<bool> ScriptedRuntimeHooks.isRuntimeModule(ModuleId module, RuntimeModule kind) {
+    const bool answer = kind == RuntimeModule::RESULT_RT && (this.queries % 2u == 0u ? this.currentIsResultRt : this.calleeIsResultRt);
+    this.queries++;
+    return answer;
+}
+
+/**
  * A text that is checked as the one module of a compilation. It is built in place, the passes point into it
  */
 public type CallRun struct {
@@ -90,23 +121,33 @@ public type CallRun struct {
 }
 
 public p CallRun.ctor(const string text) {
-    this.init(text, false);
+    this.init(text, false, nil<ITypeRuntimeHooks*>, false);
 }
 
 public p CallRun.ctor(const String& text) {
-    this.init(text.getRaw(), false);
+    this.init(text.getRaw(), false, nil<ITypeRuntimeHooks*>, false);
 }
 
 // A text that is a file of the std: the escape checks of the capturing lambdas do not apply to it
 public p CallRun.ctor(const string text, bool isStdFile) {
-    this.init(text, isStdFile);
+    this.init(text, isStdFile, nil<ITypeRuntimeHooks*>, false);
 }
 
 public p CallRun.ctor(const String& text, bool isStdFile) {
-    this.init(text.getRaw(), isStdFile);
+    this.init(text.getRaw(), isStdFile, nil<ITypeRuntimeHooks*>, false);
 }
 
-p CallRun.init(const string text, bool isStdFile) {
+// A file of the std that is checked with the error return tracing on and these hooks, which answer the questions about runtime modules
+public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks) {
+    this.init(text.getRaw(), true, hooks, true);
+}
+
+// The same, with the error return tracing switched on or off independently of the hooks
+public p CallRun.ctor(const String& text, ITypeRuntimeHooks* hooks, bool errorReturnTracing) {
+    this.init(text.getRaw(), true, hooks, errorReturnTracing);
+}
+
+p CallRun.init(const string text, bool isStdFile, ITypeRuntimeHooks* hooks, bool errorReturnTracing) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);
@@ -153,12 +194,14 @@ p CallRun.init(const string text, bool isStdFile) {
     this.sema.manifestations = manifestationHooks;
     this.members.sweepModule(this.module);
     this.services.init(&this.sema, this.interner);
+    this.services.options.errorReturnTracing = errorReturnTracing;
     IDeclLocations* locationsPtr = &this.locations;
     this.services.locations = locationsPtr;
     this.services.refresh(locationsPtr);
     BodyChecker checker = BodyChecker(&this.store, &this.sema, &this.interner, sinkPtr, &this.sourceManager, this.module, this.file, &this.ops, &this.bodies,
         &this.consts, &this.services);
     checker.isStdFile = isStdFile;
+    checker.setRuntimeHooks(hooks);
     checker.checkModule(this.root);
 }
 
@@ -191,6 +234,21 @@ public f<bool> CallRun.isClean() {
 // Whether the body of the function with this index (in the order of the bodies) is complete: nothing was reported and nothing is left to a later package
 public f<bool> CallRun.isComplete(unsigned int body) {
     return !this.bodies.get(Id<SirBodyTag>(body)).hasErrors;
+}
+
+// How many calls and constructor calls of all bodies start an error trace
+f<unsigned int> CallRun.originCount() {
+    unsigned int count = 0u;
+    for unsigned long body = 0ul; body < this.bodies.getCount(); body++ {
+        const SirStore& sir = this.bodies.get(Id<SirBodyTag>(cast<unsigned int>(body))).store;
+        for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+            const SirId id = makeSirId(i);
+            if (sir.getKind(id) == SirKind::CALL && sir.getCall(id).traceOrigin) || (sir.getKind(id) == SirKind::CTOR_CALL && sir.getCtorCall(id).traceOrigin) {
+                count++;
+            }
+        }
+    }
+    return count;
 }
 
 // ─── the table of the builtins ────────────────────────────────────────────────
@@ -473,6 +531,76 @@ f<bool> testErrPropagationNeedsTheErrFunction() {
     CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_GET_ERR + PROPAGATING_FUNCTION, true);
     assert run.sink.messages.getSize() == 1ul && run.sink.soft.get(0ul);
     assert run.sink.messages.get(0ul).contains("Failed to resolve 'err<U>(const Error&)' required for the error propagation operator");
+    return true;
+}
+
+// ─── the origins of error traces (5g.3) ──────────────────────────────────────
+
+const string RESULT_ERROR_CTOR = "p Result.ctor(const Error& error) {\n    this.failed = true;\n}\n\n";
+const string ERR_CALL_BODY = "p test() {\n    Error e;\n    Result<int> r = err<int>(e);\n}\n";
+const string OTHER_FUNCTION = "f<Result<U>> other<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
+
+// legacy: TC:5236-5246. A direct call of `err<T>` from a file other than the runtime of `Result` starts an error trace
+#[test]
+f<bool> testCallOfErrIsAnErrorTraceOrigin() {
+    ScriptedRuntimeHooks hooks = ScriptedRuntimeHooks(false, true);
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_ERR + ERR_CALL_BODY, hooksPtr);
+    assert run.isClean() && run.originCount() == 1u;
+    return true;
+}
+
+// ... and so does the error constructor of `Result<T>`
+#[test]
+f<bool> testCallOfTheErrorConstructorOfResultIsAnErrorTraceOrigin() {
+    ScriptedRuntimeHooks hooks = ScriptedRuntimeHooks(false, true);
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_ERROR_CTOR + "p test() {\n    Error e;\n    Result<int> r = Result<int>(e);\n}\n", hooksPtr);
+    assert run.isClean() && run.originCount() == 1u;
+    return true;
+}
+
+// The delegations of `err<T>` to the constructor inside the runtime of `Result` are no origins: the call site of `err<T>` is
+#[test]
+f<bool> testCallInTheRuntimeOfResultIsNoErrorTraceOrigin() {
+    ScriptedRuntimeHooks hooks = ScriptedRuntimeHooks(true, true);
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_ERR + ERR_CALL_BODY, hooksPtr);
+    assert run.isClean() && run.originCount() == 0u;
+    return true;
+}
+
+// The callee has to be declared in the runtime of `Result`, and to be `err` or the error constructor
+#[test]
+f<bool> testOnlyErrAndTheErrorConstructorOfTheResultRuntimeAreOrigins() {
+    ScriptedRuntimeHooks other = ScriptedRuntimeHooks(false, true);
+    ITypeRuntimeHooks* otherPtr = &other;
+    CallRun otherFunction = CallRun(String(RESULT_TYPES) + OTHER_FUNCTION + "p test() {\n    Error e;\n    Result<int> r = other<int>(e);\n}\n", otherPtr);
+    assert otherFunction.isClean() && otherFunction.originCount() == 0u;
+    ScriptedRuntimeHooks elsewhere = ScriptedRuntimeHooks(false, false);
+    ITypeRuntimeHooks* elsewherePtr = &elsewhere;
+    CallRun otherModule = CallRun(String(RESULT_TYPES) + RESULT_ERR + ERR_CALL_BODY, elsewherePtr);
+    assert otherModule.isClean() && otherModule.originCount() == 0u;
+    // The body is in the runtime of `Result` and the callee is not: no origin either
+    ScriptedRuntimeHooks inside = ScriptedRuntimeHooks(true, false);
+    ITypeRuntimeHooks* insidePtr = &inside;
+    CallRun insideRuntime = CallRun(String(RESULT_TYPES) + RESULT_ERR + ERR_CALL_BODY, insidePtr);
+    assert insideRuntime.isClean() && insideRuntime.originCount() == 0u;
+    return true;
+}
+
+// Without the error return tracing (release builds and freestanding) nothing is an origin
+#[test]
+f<bool> testNoErrorTraceOriginWithoutTheErrorReturnTracing() {
+    ScriptedRuntimeHooks hooks = ScriptedRuntimeHooks(false, true);
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    // The control: the same text and hooks mark the call when the tracing is on
+    CallRun traced = CallRun(String(RESULT_TYPES) + RESULT_ERR + ERR_CALL_BODY, hooksPtr, true);
+    assert traced.isClean() && traced.originCount() == 1u;
+    ScriptedRuntimeHooks sameHooks = ScriptedRuntimeHooks(false, true);
+    ITypeRuntimeHooks* sameHooksPtr = &sameHooks;
+    CallRun run = CallRun(String(RESULT_TYPES) + RESULT_ERR + ERR_CALL_BODY, sameHooksPtr, false);
+    assert run.isClean() && run.originCount() == 0u;
     return true;
 }
 
