@@ -207,6 +207,9 @@ public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
     const QualType iterableOrIterator = removeReferenceWrapper(store, iterator.valueType);
     parts.iteratorType = iterableOrIterator;
     const bool isArrayType = isArray(store, iterableOrIterator);
+    if isArrayType {
+        parts.iterableSir = iterator.node;
+    }
     bool known = true;
     const bool isIterable = isArrayType || (is(store, iterableOrIterator, TypeKind::STRUCT) &&
         this.implementsInterface(iterableOrIterator, ITERABLE_INTERFACE_TYPE_ID, known));
@@ -436,5 +439,9 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     parts.itemType = itemType;
     parts.itemBinding = this.ctx.declareLocal(itemDecl.varName, itemType, node.itemVarDecl, false);
     this.ctx.lifetime.initialize(parts.itemBinding);
+    // A reference item of an array refers to the items of the array, which the check of the escapes follows
+    if isSirId(parts.iterableSir) && isRef(store, itemType) {
+        this.ctx.setReferent(parts.itemBinding, parts.iterableSir);
+    }
     return true;
 }

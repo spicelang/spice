@@ -254,6 +254,10 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
     decl.local = local;
     if hasInit && !isUnresolvedExpr(types, rhs) {
         decl.init = rhs.node;
+        // A reference variable is bound to its initializer once and for all, which the check of the escapes follows
+        if is(types, entryType, TypeKind::REF) {
+            this.ctx.setReferent(local, rhs.node);
+        }
         decl.kind = InitKind::DIRECT;
         // A struct is copied or moved with the constructor that the struct rules chose. A temporary is taken over and a trivial struct is copied bit by bit
         if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {

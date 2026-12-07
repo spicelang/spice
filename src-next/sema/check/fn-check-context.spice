@@ -58,6 +58,7 @@ public type LocalInfo struct {
     public NodeId declNode // The declaration, `noNodeId()` for the `result` variable
     public bool isParam
     public bool isResult
+    public SirId referent // What a reference variable is bound to: the SIR of its initializer, or the iterable of a foreach item over an array. None otherwise
 }
 
 public p LocalInfo.ctor() {
@@ -65,6 +66,7 @@ public p LocalInfo.ctor() {
     this.declNode = noNodeId();
     this.isParam = false;
     this.isResult = false;
+    this.referent = noSirId();
 }
 
 /**
@@ -297,6 +299,13 @@ public f<bool> FnCheckContext.hasOwner() {
 // legacy: IRG:1794, 1831, 1977, 2046, 5177, 5243 (the state of `result` after the type checking)
 public f<bool> FnCheckContext.isResultInitialized() {
     return this.resultLocal != noLocalId() && this.lifetime.isInitialized(this.resultLocal);
+}
+
+/**
+ * Record what a reference variable is bound to, for the check of what a return statement lets escape (`ReturnEscape`)
+ */
+public p FnCheckContext.setReferent(LocalId local, SirId referent) {
+    this.getLocal(local).referent = referent;
 }
 
 public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {

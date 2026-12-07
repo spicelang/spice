@@ -135,6 +135,9 @@ f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
         this.ctx.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, id, String("Dyn return types are not allowed"));
         return outcome;
     }
+    // The expression is returned implicitly, so it must not refer to the parameters of the lambda either
+    // legacy: TC:5918
+    this.ctx.exprs.checkReturnEscape(node.body, expr, expr.valueType);
     sirn::ReturnNode ret;
     ret.value = expr.node;
     Vector<SirId> items;
