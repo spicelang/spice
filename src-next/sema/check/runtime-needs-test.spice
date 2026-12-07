@@ -23,6 +23,15 @@ type RecordingHooks struct : ITypeRuntimeHooks {
     Vector<Symbol> typeNames
     Vector<Symbol> functionNames
     Vector<RuntimeModule> requested
+    unsigned int itself // The bits of the runtime modules that the checked module is
+}
+
+p RecordingHooks.ctor() {
+    this.itself = 0u;
+}
+
+p RecordingHooks.markItself(RuntimeModule module) {
+    this.itself |= cast<unsigned int>(module);
 }
 
 public p RecordingHooks.ensureLoadedForTypeName(ModuleId parent, Symbol typeName) {
@@ -38,7 +47,7 @@ public p RecordingHooks.requestRuntimeModule(ModuleId parent, RuntimeModule modu
 }
 
 public f<bool> RecordingHooks.isRuntimeModule(ModuleId module, RuntimeModule kind) {
-    return false;
+    return (this.itself & cast<unsigned int>(kind)) != 0u;
 }
 
 f<unsigned int> RecordingHooks.countRequests(RuntimeModule module) {
@@ -254,5 +263,71 @@ f<bool> testPanicWithSomethingElseIsAnError() {
     assert number.reported("The panic builtin can only work with errors") && hooks.requested.isEmpty() && countPanics(number) == 0u;
     CallRun other = CallRun(String("type Other struct {\n    int code\n}\n\np test() {\n    Other o;\n    panic(o);\n}\n"), hooksPtr, &options);
     assert other.reported("The panic builtin can only work with errors") && hooks.requested.isEmpty();
+    return true;
+}
+
+// A heap variable that is freed at the end of its scope calls into the memory runtime. The memory runtime and the string runtime free nothing themselves, so the
+// request is left out in them, and a variable that does not own heap memory asks for nothing
+const string HEAP_BODY = "p test() {\n    heap int* h = __new<int>(1);\n}\n";
+
+#[test]
+f<bool> testScopeEndOfAHeapVariableRequestsTheMemoryRuntime() {
+    const BuiltinOptions options = makeOptions(false, false);
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(HEAP_BODY), hooksPtr, &options);
+    assert run.isClean() && hooks.countRequests(RuntimeModule::MEMORY_RT) >= 1u;
+
+    RecordingHooks memory;
+    memory.markItself(RuntimeModule::MEMORY_RT);
+    ITypeRuntimeHooks* memoryPtr = &memory;
+    CallRun memoryRun = CallRun(String(HEAP_BODY), memoryPtr, &options);
+    assert memoryRun.isClean() && memory.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks strings;
+    strings.markItself(RuntimeModule::STRING_RT);
+    ITypeRuntimeHooks* stringPtr = &strings;
+    CallRun stringRun = CallRun(String(HEAP_BODY), stringPtr, &options);
+    assert stringRun.isClean() && strings.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks plain;
+    ITypeRuntimeHooks* plainPtr = &plain;
+    CallRun plainRun = CallRun(String("p test() {\n    int a = 1;\n}\n"), plainPtr, &options);
+    assert plainRun.isClean() && plain.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+    return true;
+}
+
+// The implicit destructor of a struct with a field that owns heap memory frees it, so the module that declares the struct asks for the memory runtime, but not
+// the string runtime, and a struct without such a field asks for nothing
+const string OWNING_STRUCT = "type Holder struct {\n    heap int* data\n}\n\np test() {\n    Holder h;\n}\n";
+
+#[test]
+f<bool> testImplicitDtorOfAStructWithAHeapFieldRequestsTheMemoryRuntime() {
+    const BuiltinOptions options = makeOptions(false, false);
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(OWNING_STRUCT), hooksPtr, &options);
+    assert run.isClean() && hooks.countRequests(RuntimeModule::MEMORY_RT) >= 1u;
+
+    RecordingHooks strings;
+    strings.markItself(RuntimeModule::STRING_RT);
+    ITypeRuntimeHooks* stringPtr = &strings;
+    CallRun stringRun = CallRun(String(OWNING_STRUCT), stringPtr, &options);
+    assert stringRun.isClean() && strings.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks plain;
+    ITypeRuntimeHooks* plainPtr = &plain;
+    CallRun plainRun = CallRun(String("type Plain struct {\n    int a\n}\n\np test() {\n    Plain value;\n}\n"), plainPtr, &options);
+    assert plainRun.isClean() && plain.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+    return true;
+}
+
+// The name of a type that a runtime module declares is not known until the module is loaded, so the call is left to 5g and the name is no error
+#[test]
+f<bool> testNameOfARuntimeModuleLeavesTheCallToLaterPackages() {
+    CallRun run = CallRun("p test() {\n    Error(\"x\");\n}\n");
+    assert run.isClean() && !run.isComplete(0u);
+    CallRun unknown = CallRun("p test() {\n    Unknown(\"x\");\n}\n");
+    assert unknown.reported("Function/procedure/struct 'Unknown' could not be found");
     return true;
 }

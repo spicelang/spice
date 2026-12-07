@@ -218,8 +218,12 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     const bool isBuiltin = !hasReceiver && !hasCalleeExpr && this.builtins.find(node.fqFunctionName, builtin);
     const bool allowStructs = !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE || builtin == BuiltinKind::NEW ||
         builtin == BuiltinKind::PLACEMENT_NEW || builtin == BuiltinKind::PANIC;
+    // The flags are sticky for the whole body: only what the arguments of this call did counts
+    const bool wasErrored = this.ctx.errored;
+    const bool wasUnsupported = this.ctx.unsupported;
     if !this.checkArgs(node, args, argNodes, allowStructs) {
-        this.requestRuntimeOfUnfinishedCall(node, !(isBuiltin || hasReceiver || hasCalleeExpr));
+        const bool leftToLaterPackage = this.ctx.unsupported && !wasUnsupported && this.ctx.errored == wasErrored;
+        this.requestRuntimeOfUnfinishedCall(node, !(isBuiltin || hasReceiver || hasCalleeExpr) && leftToLaterPackage);
         return this.unresolved();
     }
     Vector<QualType> templateTypes;
@@ -288,8 +292,8 @@ f<bool> CallChecker.checkCtorDelegation(NodeId call, const astn::FctCallNode& no
  * argument that ended with an error does not load anything, like in legacy
  */
 // legacy: TC:5040-5043, 5393-5394 (the unresolved argument ends the call, the name of an ordinary call asks for the runtime module)
-p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool isOrdinaryCall) {
-    if !isOrdinaryCall || this.ctx.errored || !this.ctx.unsupported || node.nameFragments.size() != 1u {
+p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool applies) {
+    if !applies || node.nameFragments.size() != 1u {
         return;
     }
     this.resolver.ensureLoadedForCallName(node.fqFunctionName);

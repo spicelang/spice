@@ -44,12 +44,15 @@ public p OpChecker.ctor(FnCheckContext* ctx, TypePrinter* printer, const OpRuleT
 }
 
 /**
- * Whether a function that overloads the operator is declared anywhere in the compilation. Legacy looks in all source files (OR:1350-1441, the lookup of
- * `op.plus` and the like). The lookup itself is not ported yet: an operator without a row in the table is left to it, if such a function exists. The scan
- * runs only on the path of the missing row
+ * Whether a free function that could overload the operator is declared anywhere in the compilation: one of the overload name with as many parameters as the
+ * operator has operands. Legacy looks in all source files (OR:1350-1441, the lookup of `op.plus` and the like) and matches the arguments. The lookup itself is not
+ * ported yet: an operator without a row in the table is left to it, if such a function exists. The scan runs only on the path of the missing row
+ *
+ * @param op The operator
+ * @param operands The number of operands: 1 or 2
  */
 // legacy: OR:1350-1410 (isOperatorOverloadingFctAvailable)
-f<bool> OpChecker.isOverloadDeclared(OpKind op) {
+f<bool> OpChecker.isOverloadDeclared(OpKind op, unsigned long operands) {
     const string name = getOpInfo(op).overloadName;
     if String(name).isEmpty() {
         return false;
@@ -58,8 +61,13 @@ f<bool> OpChecker.isOverloadDeclared(OpKind op) {
     const DeclTable& decls = this.sema.decls;
     const unsigned long size = decls.size();
     for unsigned long i = 0ul; i < size; i++ {
-        const DeclHeader header = decls.get(makeDeclId(cast<unsigned int>(i)));
-        if (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) && header.name == symbol {
+        const DeclId id = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader header = decls.get(id);
+        if (header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE) || header.name != symbol {
+            continue;
+        }
+        const FunctionDecl& function = decls.getFunction(id);
+        if !function.isMethod() && function.params.getSize() == operands {
             return true;
         }
     }
@@ -125,7 +133,7 @@ public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType&
     const OpInfo info = getOpInfo(op);
     rule = lookupOpRule(store, *this.table, op, lhs, rhs);
     if rule == noOpRuleId() {
-        if this.isOverloadDeclared(op) {
+        if this.isOverloadDeclared(op, 2ul) {
             this.ctx.markUnsupported(); // 5g: the overloaded operators are looked up in a later work package
             return this.getUnresolved();
         }
@@ -148,7 +156,7 @@ public f<QualType> OpChecker.checkUnary(NodeId node, OpKind op, const QualType& 
     const OpInfo info = getOpInfo(op);
     rule = lookupOpRule(store, *this.table, op, operand, operand);
     if rule == noOpRuleId() {
-        if this.isOverloadDeclared(op) {
+        if this.isOverloadDeclared(op, 1ul) {
             this.ctx.markUnsupported(); // 5g: the overloaded operators are looked up in a later work package
             return this.getUnresolved();
         }

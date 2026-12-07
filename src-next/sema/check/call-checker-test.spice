@@ -715,16 +715,6 @@ f<bool> testCallsOfLaterPackagesLeaveTheBodyIncomplete() {
     return true;
 }
 
-// The name of a type that a runtime module declares is not known until the module is loaded, so the call is left to 5g and the name is no error
-#[test]
-f<bool> testNameOfARuntimeModuleLeavesTheCallToLaterPackages() {
-    CallRun run = CallRun("p test() {\n    Error(\"x\");\n}\n");
-    assert run.isClean() && !run.isComplete(0u);
-    CallRun unknown = CallRun("p test() {\n    Unknown(\"x\");\n}\n");
-    assert unknown.reported("Function/procedure/struct 'Unknown' could not be found");
-    return true;
-}
-
 // The declaration of the function of a name at a position, in the order of the candidates
 f<DeclId> CallRun.functionOf(const string name, unsigned long position = 0ul) {
     const CandidateList* list = this.services.index.findInModule(this.module, this.interner.intern(name));

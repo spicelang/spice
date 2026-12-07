@@ -259,6 +259,7 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     // The result is a reference if one of the sides is one, or if both sides are variables. A literal has no entry, so it does not count as a variable, and no
     // operand is an anonymous temporary before the structs (5c)
     QualType resultType = trueSide.valueType;
+    // A side with a temporary of a struct is left out before (`hasStructOperand`), so only the guard of legacy (`isTemporaryTernaryOperand`) is kept for the structs of 5c
     if !trueSide.hasTemp() && !falseSide.hasTemp() && (isRef(store, trueSide.valueType) || isRef(store, falseSide.valueType)) {
         resultType = isRef(store, trueSide.valueType) ? trueSide.valueType : falseSide.valueType;
     } else if !trueSide.isTemporary && !falseSide.isTemporary {

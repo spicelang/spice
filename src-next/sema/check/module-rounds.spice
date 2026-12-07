@@ -142,7 +142,7 @@ f<bool> ModuleRounds.post(ModuleId module) {
     }
     this.running[index] = false;
     this.completed[index] = true;
-    // legacy: source-file.spice:491 (checkForSoftErrors)
+    // legacy: source-file.spice:466 (checkForSoftErrors)
     if this.visitor.hasSoftErrors() {
         this.aborted = true;
     }
