@@ -2303,7 +2303,7 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 **Errors and lambdas**
 
 - `ErrPropagate(expr, resultInfo, traceOrigin)`
-- `Lambda(body, captures: [CaptureInit { local; mode }])` (`body` is a `SirBodyId`, a lambda has no function instance, decision of 5f.3)
+- `Lambda(body, captures: [CaptureInit { local; mode }])` (the body is an id in the table of the bodies, a lambda has no function instance, decision of 5f.3)
 
 **Statements**
 
