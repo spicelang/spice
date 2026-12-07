@@ -133,8 +133,15 @@ f<String> CallChecker.text(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
-// 5f.6: a call that needs an instance of its own (a lambda with captures as argument, or the extra arguments of a vararg function) is not checked yet. The body is incomplete, but the checks that need all of
-// it still run, like the missing return
+// A call that needs an instance of its own for the extra arguments of a vararg function is not checked yet. The instance for a lambda with captures as argument
+// is made by the matcher like the one of a generic call, and its body is checked with the types of the call (WP 5f.6)
+// legacy: typechecker/function-manager.spice:651-656 (matchArgTypes)
+f<bool> CallChecker.hasVarargInstance(const OverloadMatch& match) {
+    return match.forceSubstantiation && isFunctionInstanceId(match.instance) &&
+        this.sema.instances.functions.get(match.instance).paramTypes.getSize() > this.sema.instances.functions.get(match.instance).arity;
+}
+
+// The body is incomplete, but the checks that need all of it still run, like the missing return
 f<TypedExpr> CallChecker.needsOwnInstance() {
     this.ctx.incomplete = true;
     return this.unresolved();
@@ -465,7 +472,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+    if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }
     if !this.isMethodVisible(call, request.owner, match) {
@@ -500,7 +507,7 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+    if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }
     if !this.isMethodVisible(call, request.owner, match) {
@@ -739,7 +746,7 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+    if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }
     if !this.isMethodVisible(call, entry.decl, match) {
@@ -868,7 +875,7 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+    if this.hasVarargInstance(match) {
         this.ctx.incomplete = true;
         return false;
     }
@@ -989,7 +996,7 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
+    if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }
     if !this.isVisible(call, entry, match) {
