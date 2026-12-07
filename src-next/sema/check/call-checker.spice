@@ -14,6 +14,7 @@ import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-new";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-args";
+import "@/sema/check/call-kind";
 import "@/sema/check/call-util";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
@@ -31,6 +32,7 @@ import "@/sema/model/instances";
 import "@/sema/members/field-lookup";
 import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
+import "@/sema/model/place-entry";
 import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/names/ambiguity-message";
@@ -53,17 +55,6 @@ import "@/source/source-manager";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-expr" as astn;
-
-/**
- * The kind of a call, as far as this checker is concerned
- */
-type CallKind enum {
-    ORDINARY,
-    METHOD, // The first fragment is a local variable of a struct or interface type: the call of a method on it
-    FCT_PTR, // The first fragment is a local variable of a function or procedure type: the call through the function pointer
-    UNRESOLVED,
-    LATER_PACKAGE
-}
 
 const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
 const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
@@ -227,16 +218,16 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     if hasCalleeExpr {
         return this.checkExprCall(call, receiver, args, argNodes);
     }
-    LocalId firstLocal;
-    const CallKind kind = this.getCallKind(call, node, firstLocal);
+    CallTarget target;
+    const CallKind kind = getCallKind(this.ctx, this.sema, this.fields, this.interner, this.module, call, node, target);
     if kind == CallKind::UNRESOLVED {
         return this.unresolved();
     }
     if kind == CallKind::METHOD {
-        return this.checkLocalMethodCall(call, node, firstLocal, args, argNodes, templateTypes);
+        return this.checkLocalMethodCall(call, node, target, args, argNodes, templateTypes);
     }
     if kind == CallKind::FCT_PTR {
-        return this.checkLocalFctPtrCall(call, firstLocal, args, argNodes);
+        return this.checkLocalFctPtrCall(call, target, args, argNodes);
     }
     if kind == CallKind::LATER_PACKAGE {
         return this.unsupported();
@@ -328,65 +319,6 @@ f<bool> CallChecker.isRuntimeName(Symbol name) {
 }
 
 /**
- * What kind of call it is, which the first fragment of its name decides: a local variable of a struct or interface type makes it a method call, one of a function
- * type a call through a function pointer. A local whose type is unresolved ends the call without a message. In the body of a method, a field of its struct
- * comes behind the locals: it needs the prefix `this.`, which is an error. A struct or an alias as target makes it a constructor call (see `checkOrdinaryCall`),
- * a global variable of a struct or interface type is left to later packages. One of a function type is looked up as a function, which finds none
- *
- * @param local Receives the local of a method call
- */
-// legacy: TC:5080-5130
-f<CallKind> CallChecker.getCallKind(NodeId call, const astn::FctCallNode& node, LocalId& local) {
-    TypeStore& store = *this.ctx.types;
-    const Symbol first = node.nameFragments.get(0u);
-    if this.ctx.lookupLocal(first, local) {
-        const QualType localType = this.ctx.getLocal(local).valueType;
-        if isUnresolvedType(store, localType) {
-            return CallKind::UNRESOLVED;
-        }
-        if isBase(store, localType, TypeKind::STRUCT) || isBase(store, localType, TypeKind::INTERFACE) {
-            return CallKind::METHOD;
-        }
-        if isBase(store, localType, TypeKind::FUNCTION) || isBase(store, localType, TypeKind::PROCEDURE) {
-            return CallKind::FCT_PTR;
-        }
-        return CallKind::ORDINARY;
-    }
-    // A local of a body that the lambda sits in: a struct, interface, function or procedure needs its captured value for the call (5f.4), the body of the lambda
-    // stays incomplete until then. The call of any other type is an ordinary one, which the local does not take part in, like in legacy
-    QualType outerType;
-    if this.ctx.lookupOuterLocal(first, outerType) {
-        if isUnresolvedType(store, outerType) {
-            return CallKind::UNRESOLVED;
-        }
-        if isBase(store, outerType, TypeKind::STRUCT) || isBase(store, outerType, TypeKind::INTERFACE) || isBase(store, outerType, TypeKind::FUNCTION) ||
-            isBase(store, outerType, TypeKind::PROCEDURE) {
-            return CallKind::LATER_PACKAGE;
-        }
-        return CallKind::ORDINARY;
-    }
-    // The field is reported before it is marked as used
-    FieldRef field;
-    if this.ctx.hasOwner() && this.fields.lookupOwnField(this.ctx.ownerType, first, field) == FieldLookupResult::FOUND {
-        this.ctx.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, call,
-            String("The symbol '") + this.text(first) + "' could not be found. Missing 'this.' prefix?");
-        return CallKind::UNRESOLVED;
-    }
-    ScopeEntry scopeEntry;
-    if this.sema.names.get(this.module).scope.lookupStrict(first, scopeEntry) && scopeEntry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(scopeEntry.decl) {
-        const QualType globalType = this.sema.resolved.getDeclType(scopeEntry.decl);
-        if isUnresolvedType(store, globalType) {
-            return CallKind::UNRESOLVED;
-        }
-        // A global variable of a function type is no function pointer call: the call looks for a function of the name and finds none, like in legacy
-        if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) {
-            return CallKind::LATER_PACKAGE;
-        }
-    }
-    return CallKind::ORDINARY;
-}
-
-/**
  * A method call on the value of an expression (`getS().method()`): the value has to be a struct or interface, or a pointer or reference to one
  */
 // legacy: TC:5133-5142
@@ -406,16 +338,24 @@ f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode&
  * A method call on a local variable (`s.method()`, `this.method()`, `s.field.method()`): the local is the receiver
  */
 // legacy: TC:5143-5144
-f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNode& node, LocalId local, const Vector<TypedExpr>& args,
+f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNode& node, const CallTarget& target, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
-    const QualType localType = this.ctx.getLocal(local).valueType;
-    LocalRefNode ref;
-    ref.local = local;
     TypedExpr receiver;
-    receiver.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(call));
-    receiver.valueType = localType;
-    receiver.local = local;
+    receiver.node = this.makeTargetRef(call, target);
+    receiver.valueType = target.valueType;
+    receiver.local = target.local;
     return this.checkMethodCall(call, node, receiver, args, argNodes, templateTypes);
+}
+
+f<SirId> CallChecker.makeTargetRef(NodeId call, const CallTarget& target) {
+    if target.isCapture {
+        CaptureRefNode captureRef;
+        captureRef.index = target.captureIndex;
+        return this.ctx.sir.addCaptureRef(captureRef, target.valueType, this.ctx.getSpan(call));
+    }
+    LocalRefNode ref;
+    ref.local = target.local;
+    return this.ctx.sir.addLocalRef(ref, target.valueType, this.ctx.getSpan(call));
 }
 
 /**
@@ -624,12 +564,9 @@ f<TypedExpr> CallChecker.checkFctPtrFieldCall(NodeId call, const TypedExpr& plac
  * The call through a local variable or a parameter of a function or procedure type (`callback(1)`)
  */
 // legacy: TC:5109-5111, 5168-5175
-f<TypedExpr> CallChecker.checkLocalFctPtrCall(NodeId call, LocalId local, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
-    const QualType localType = this.ctx.getLocal(local).valueType;
-    LocalRefNode ref;
-    ref.local = local;
-    const SirId callee = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(call));
-    return this.fnPtrs.check(call, callee, getBase(*this.ctx.types, localType), args, argNodes);
+f<TypedExpr> CallChecker.checkLocalFctPtrCall(NodeId call, const CallTarget& target, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
+    const SirId callee = this.makeTargetRef(call, target);
+    return this.fnPtrs.check(call, callee, getBase(*this.ctx.types, target.valueType), args, argNodes);
 }
 
 /**
@@ -1045,9 +982,10 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
     }
     this.markUsed(answer);
     const OverloadMatch match = answer.matches.get(0ul);
-    // 5f: a call that needs an instance of its own (a lambda with captures as argument)
+    // 5f.5: a call that needs an instance of its own (a lambda with captures as argument). The body is incomplete, but the checks that need all of it still run
     if match.forceSubstantiation && isFunctionInstanceId(match.instance) {
-        return this.unsupported();
+        this.ctx.incomplete = true;
+        return this.unresolved();
     }
     if !this.isVisible(call, entry, match) {
         return this.unresolved();

@@ -156,7 +156,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
 // The operand of `++` and `--` was written, so it is initialized from now on
 // legacy: TC:4469-4477, 4483-4491, 4681-4689, 4696-4704 (updateState(INITIALIZED) of the operand entry)
 p UnaryChecker.markWritten(const TypedExpr& operand) {
-    this.ctx.lifetime.initializeEntry(operand.entry);
+    this.ctx.markWritten(operand.entry);
 }
 
 /**

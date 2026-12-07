@@ -237,8 +237,29 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
     const astn::AtomicExprNode& node = this.ctx.ast.getAtomicExpr(id);
     // A name with a scope skips the locals: legacy looks up the scopes for a single fragment only (TC:4805)
     LocalId local;
-    if node.nameFragments.size() == 1u && this.ctx.lookupLocal(node.fqIdentifier, local) {
-        const QualType localType = this.ctx.getLocal(local).valueType;
+    unsigned int captureIndex = 0u;
+    bool isCapture = false;
+    QualType localType;
+    bool found = false;
+    if node.nameFragments.size() == 1u {
+        if this.ctx.lookupLocal(node.fqIdentifier, local) {
+            found = true;
+            localType = this.ctx.getLocal(local).valueType;
+        } else {
+            // A variable of a body that the lambda sits in is captured, recorded before the checks of the variable, like in legacy (5f.4)
+            const OuterLookup outer = this.ctx.captureOuter(node.fqIdentifier, captureIndex);
+            if outer == OuterLookup::NOT_CAPTURED { // A function or procedure of a body around: the lambda has no way to refer to it yet
+                this.ctx.markUnsupported();
+                return makeUnresolvedExpr(store);
+            }
+            if outer == OuterLookup::CAPTURED {
+                found = true;
+                isCapture = true;
+                localType = this.ctx.captures.get(captureIndex).valueType;
+            }
+        }
+    }
+    if found {
         if isUnresolvedType(store, localType) {
             return makeUnresolvedExpr(store);
         }
@@ -254,20 +275,23 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
                 String("A symbol of type ") + this.printer.getName(localType, false) + " cannot be accessed here");
             return makeUnresolvedExpr(store);
         }
-        LocalRefNode ref;
-        ref.local = local;
         TypedExpr expr;
-        expr.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id));
+        if isCapture {
+            CaptureRefNode ref;
+            ref.index = captureIndex;
+            expr.node = this.ctx.sir.addCaptureRef(ref, localType, this.ctx.getSpan(id));
+            expr.entry = makeCaptureEntry(captureIndex);
+            expr.alwaysConstructed = this.ctx.captures.get(captureIndex).isThis || this.isConstructedAtom(localType);
+        } else {
+            LocalRefNode ref;
+            ref.local = local;
+            expr.node = this.ctx.sir.addLocalRef(ref, localType, this.ctx.getSpan(id));
+            expr.local = local;
+            expr.entry = makeLocalEntry(local);
+            expr.alwaysConstructed = this.isAlwaysConstructedLocal(local, localType);
+        }
         expr.valueType = localType;
-        expr.local = local;
-        expr.entry = makeLocalEntry(local);
-        expr.alwaysConstructed = this.isAlwaysConstructedLocal(local, localType);
         return expr;
-    }
-    // A local of a body that the lambda sits in is captured (5f.4): the body of the lambda stays incomplete until then
-    if node.nameFragments.size() == 1u && this.ctx.isOuterLocal(node.fqIdentifier) {
-        this.ctx.markUnsupported();
-        return makeUnresolvedExpr(store);
     }
     // The fields of the struct of a method come behind the locals and before the globals
     if node.nameFragments.size() == 1u && this.ctx.hasOwner() {
@@ -388,6 +412,9 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         return makeUnresolvedExpr(store);
     }
     const QualType globalType = this.sema.resolved.getDeclType(entry.decl);
+    // Legacy finds a global variable of the file in the scopes behind the bodies, so the lambda captures it. One of another file comes from the registry (5f.4)
+    unsigned int captureIndex = 0u;
+    const bool isCapture = name == entryName && entry.owner == this.module && this.ctx.captureGlobal(name, entry.decl, globalType, captureIndex);
     if isUnresolvedType(store, globalType) {
         return makeUnresolvedExpr(store);
     }
@@ -401,10 +428,17 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(entryName) + "' due to its private visibility");
         return makeUnresolvedExpr(store);
     }
-    GlobalRefNode ref;
-    ref.global = entry.decl;
     TypedExpr expr;
-    expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
+    if isCapture {
+        CaptureRefNode captureRef;
+        captureRef.index = captureIndex;
+        expr.node = this.ctx.sir.addCaptureRef(captureRef, globalType, this.ctx.getSpan(id));
+        expr.entry = makeCaptureEntry(captureIndex);
+    } else {
+        GlobalRefNode ref;
+        ref.global = entry.decl;
+        expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
+    }
     expr.valueType = globalType;
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
     return expr;

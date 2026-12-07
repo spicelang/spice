@@ -271,8 +271,10 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     if !isFunctionInstanceId(outcome.ctor) && !takesTemporary {
         return noFunctionInstanceId();
     }
-    if lhs.entry.isNone() {
-        this.ctx.markUnsupported(); // A global, a call or a ternary as target: legacy has no entry for it here, or one that the checks of these constructs have to provide
+    // A global, a call or a ternary as target: legacy has no entry for it here, or one that the checks of these constructs have to provide. A captured variable has
+    // the state of the variable in the body around the lambda, which the body of the lambda does not track (5f.4)
+    if lhs.entry.isNone() || lhs.entry.isCapture() {
+        this.ctx.markUnsupported();
         return noFunctionInstanceId();
     }
     bool overwrites = this.ctx.lifetime.isEntryInitialized(lhs.entry);

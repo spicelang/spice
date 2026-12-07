@@ -35,9 +35,9 @@ node LOCAL_REF place
 node GLOBAL_REF place
   field global: DeclId
 
+# The place of a captured variable in the body of a lambda: the index is the position in the `captures` of its `Lambda` node, which also holds the mode (5f.4)
 node CAPTURE_REF place
   field index: unsigned int
-  field mode: CaptureMode
 
 node THIS place
 
@@ -193,8 +193,10 @@ node ERR_PROPAGATE call
   field resultType: QualType
   field traceOrigin: Span
 
+# `source` is the place that the capture is initialized from, in the body that creates the lambda: a `LocalRef`, the `CaptureRef` of that body if it is a lambda too,
+# or a `GlobalRef` (legacy captures the global variables of the file as well, 5f.4)
 node CAPTURE_INIT call
-  field local: LocalId
+  child source: EXPR
   field mode: CaptureMode
 
 node LAMBDA call

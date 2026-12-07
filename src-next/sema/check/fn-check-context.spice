@@ -8,14 +8,20 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/sema/check/control-flow";
+import "@/sema/check/lambda-capture";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-pool";
 import "@/sema/lifetime/lifetime-tracker";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/place-entry";
 import "@/sema/model/temps";
+import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/span";
@@ -100,6 +106,7 @@ public type FnCheckContext struct {
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
+    public Vector<LambdaCapture> captures // The variables of the bodies around that the body of a lambda uses, in the order of their first use. Empty for any other body
     public bool incomplete // A lambda that was left to a later work package ended without a type: the SIR of the body is incomplete, but its checks still run
     public FnCheckContext* parent // The context of the body that a lambda sits in, nil for a function, procedure or method
     public Symbol resultName // The name `result`, which the search for a variable of the bodies around does not look for. Set for the body of a lambda
@@ -367,36 +374,151 @@ public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
 }
 
 /**
- * @param name A name that this body does not know as a local
- * @return Whether the name is a local of a body that the lambda sits in, which the lambda would capture (5f.4), or refer to: legacy captures no local of a function
- * or procedure type, but finds it through the scopes of the enclosing functions too. The captures are not recorded yet, so the lambda checker leaves the body incomplete
+ * What the search for a variable of the bodies around a lambda found
  */
-// legacy: symbol-table.spice:189-204 (lookup: the capture of a symbol of an enclosing scope)
-public f<bool> FnCheckContext.isOuterLocal(Symbol name) {
-    QualType outerType;
-    return this.lookupOuterLocal(name, outerType);
+public type OuterLookup enum {
+    NOT_FOUND, // No body around the lambda has a variable of the name
+    NOT_CAPTURED, // There is one, but it is a function or procedure, which legacy does not capture (5f.4 leaves the use of it incomplete)
+    CAPTURED // The lambda has a capture of the name now
 }
 
 /**
+ * Search the name in the bodies around the lambda, after the locals of the lambda itself, and capture the variable that is found. A lambda that sits in a lambda
+ * makes the one around it capture the variable too, from the body that has it: that is the order of the lookup of legacy, which records the capture in the symbol
+ * table of every lambda body that it passes. A variable of a function or procedure type is no capture. Neither is the `result` variable of the function around
+ * the lambda: the search for it stops at the lambda, by its name
+ *
  * @param name A name that this body does not know as a local
- * @param valueType Receives the type of the local of the body around, if there is one
- * @return Whether the name is a local of a body that the lambda sits in
+ * @param index Receives the position of the capture
  */
-public f<bool> FnCheckContext.lookupOuterLocal(Symbol name, QualType& valueType) {
-    // The search for `result` ends at the lambda, by its name: a lambda does not see the variable of that name of the function around it
+// legacy: symbol-table.spice:181-210 (lookup: the capture of a symbol of an enclosing scope), capture.spice:27-35 (the mode)
+public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& index) {
+    if this.parent == nil<FnCheckContext*> {
+        return OuterLookup::NOT_FOUND;
+    }
+    // The captures are in the symbol table of the lambda like its locals, a capture of a global variable is found by the global lookup instead
+    for unsigned long i = 0ul; i < this.captures.getSize(); i++ {
+        const LambdaCapture& existing = this.captures.get(i);
+        if existing.name == name && !existing.isGlobal {
+            index = cast<unsigned int>(i);
+            return OuterLookup::CAPTURED;
+        }
+    }
     if name == this.resultName {
+        return OuterLookup::NOT_FOUND;
+    }
+    LambdaCapture capture;
+    capture.name = name;
+    LocalId parentLocal;
+    if this.parent.lookupLocal(name, parentLocal) {
+        capture.sourceKind = CaptureSourceKind::LOCAL;
+        capture.local = parentLocal;
+        capture.valueType = this.parent.getLocal(parentLocal).valueType;
+        capture.isThis = parentLocal == this.parent.thisLocal;
+    } else {
+        unsigned int outerIndex = 0u;
+        const OuterLookup outer = this.parent.captureOuter(name, outerIndex);
+        if outer != OuterLookup::CAPTURED {
+            return outer;
+        }
+        capture.sourceKind = CaptureSourceKind::CAPTURE;
+        capture.outerIndex = outerIndex;
+        capture.valueType = this.parent.captures.get(outerIndex).valueType;
+        capture.isThis = this.parent.captures.get(outerIndex).isThis;
+        capture.isGlobal = this.parent.captures.get(outerIndex).isGlobal;
+    }
+    if this.isCaptureSkipped(capture.valueType) {
+        return OuterLookup::NOT_CAPTURED;
+    }
+    index = this.addCapture(capture);
+    return OuterLookup::CAPTURED;
+}
+
+/**
+ * Capture a global variable of the file, which legacy finds in the global scope behind the scopes of the bodies and captures like a local. The lambda in a lambda
+ * captures it from the lambda around it
+ *
+ * @param name The name of the variable
+ * @param global The declaration of the variable
+ * @param valueType The type of the variable
+ * @param index Receives the position of the capture
+ * @return Whether the variable is captured: the body has to be one of a lambda, and the variable is no function or procedure
+ */
+// legacy: symbol-table.spice:181-210 (lookup)
+public f<bool> FnCheckContext.captureGlobal(Symbol name, DeclId global, const QualType& valueType, unsigned int& index) {
+    if this.parent == nil<FnCheckContext*> || this.isCaptureSkipped(valueType) {
         return false;
     }
-    FnCheckContext* outer = this.parent;
-    while outer != nil<FnCheckContext*> {
-        LocalId found;
-        if outer.lookupLocal(name, found) {
-            valueType = outer.getLocal(found).valueType;
+    for unsigned long i = 0ul; i < this.captures.getSize(); i++ {
+        const LambdaCapture& existing = this.captures.get(i);
+        if existing.name == name {
+            index = cast<unsigned int>(i);
             return true;
         }
-        outer = outer.parent;
     }
-    return false;
+    LambdaCapture capture;
+    capture.name = name;
+    capture.valueType = valueType;
+    capture.isGlobal = true;
+    unsigned int outerIndex = 0u;
+    if this.parent.captureGlobal(name, global, valueType, outerIndex) {
+        capture.sourceKind = CaptureSourceKind::CAPTURE;
+        capture.outerIndex = outerIndex;
+    } else {
+        capture.sourceKind = CaptureSourceKind::GLOBAL;
+        capture.global = global;
+    }
+    index = this.addCapture(capture);
+    return true;
+}
+
+// Functions and procedures are not captured: their value is looked up through the scopes of the bodies around, which the code generation cannot read from the lambda
+f<bool> FnCheckContext.isCaptureSkipped(const QualType& valueType) {
+    return is(*this.types, valueType, TypeKind::FUNCTION) || is(*this.types, valueType, TypeKind::PROCEDURE);
+}
+
+// The mode of a capture is decided by its type: a struct, interface or union is captured by reference, the other types by value, until a write comes
+f<unsigned int> FnCheckContext.addCapture(LambdaCapture& capture) {
+    const bool byReference = is(*this.types, capture.valueType, TypeKind::STRUCT) || is(*this.types, capture.valueType, TypeKind::INTERFACE) ||
+        is(*this.types, capture.valueType, TypeKind::UNION);
+    capture.mode = byReference ? CaptureMode::BY_REFERENCE : CaptureMode::BY_VALUE;
+    this.captures.pushBack(capture);
+    return cast<unsigned int>(this.captures.getSize() - 1ul);
+}
+
+/**
+ * The place that an assignment, `++` or `--` wrote is initialized from now on, and a capture of its name is written: it is captured by reference. Legacy asks the
+ * symbol tables by the name of the entry, from the scope of the write upwards, and takes the first lambda body that has a capture of the name, whichever
+ * variable the name stands for there. A field has no name here, so it never writes a capture (legacy: a field of the name of a capture does)
+ *
+ * @param place The entry of the place
+ */
+// legacy: TC:3953-3960, 4469-4492, 4681-4705 (lookupCapture, setAccessType(READ_WRITE), updateState(INITIALIZED)), capture.spice:52-58
+public p FnCheckContext.markWritten(const PlaceEntry& place) {
+    Symbol name = noSymbol();
+    if place.isLocal() {
+        name = this.getLocal(place.local).name;
+    } else if place.isCapture() {
+        name = this.captures.get(place.captureIndex).name;
+    }
+    if name != noSymbol() {
+        FnCheckContext* scope = this;
+        while scope != nil<FnCheckContext*> {
+            bool found = false;
+            for unsigned long i = 0ul; i < scope.captures.getSize(); i++ {
+                if scope.captures.get(i).name == name {
+                    scope.captures.get(i).mode = CaptureMode::BY_REFERENCE;
+                    found = true;
+                    break;
+                }
+            }
+            if found {
+                break;
+            }
+            scope = scope.parent;
+        }
+    }
+    this.lifetime.initializeEntry(place);
 }
 
 public f<Span> FnCheckContext.getSpan(NodeId node) {

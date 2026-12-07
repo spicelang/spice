@@ -1,7 +1,11 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/sema/check/fn-check-context";
+import "@/sema/check/lambda-capture";
 import "@/sema/model/instances";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
@@ -13,6 +17,7 @@ public type LambdaResult struct {
     public bool failed // An error ended the check: the lambda has no type, and the error is reported
     public QualType valueType // The function or procedure type of the lambda
     public SirBodyId body // The checked body in the table of the bodies
+    public Vector<LambdaCapture> captures // The variables of the bodies around that the lambda uses, in the order of their first use (`CaptureRef` holds the position)
 }
 
 public p LambdaResult.ctor() {

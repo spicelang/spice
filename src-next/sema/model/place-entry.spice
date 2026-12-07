@@ -10,7 +10,8 @@ import "@/sema/types/type-store";
 public type EntryKind enum {
     NONE,
     LOCAL,
-    FIELD
+    FIELD,
+    CAPTURE
 }
 
 /**
@@ -25,6 +26,7 @@ public type PlaceEntry struct {
     public LocalId local // For a local
     public TypeId owner // For a field: the struct or union that declares it
     public unsigned long orderIndex // For a field: the position among the members of the owner, the implicit fields of the interfaces included
+    public unsigned int captureIndex // For a capture: the position among the captures of the lambda body, whose lifetime state the body of the lambda does not track
 }
 
 public p PlaceEntry.ctor() {
@@ -32,6 +34,7 @@ public p PlaceEntry.ctor() {
     this.local = noLocalId();
     this.owner = noTypeId();
     this.orderIndex = 0ul;
+    this.captureIndex = 0u;
 }
 
 public const f<bool> PlaceEntry.isNone() {
@@ -44,6 +47,10 @@ public const f<bool> PlaceEntry.isLocal() {
 
 public const f<bool> PlaceEntry.isField() {
     return this.kind == EntryKind::FIELD;
+}
+
+public const f<bool> PlaceEntry.isCapture() {
+    return this.kind == EntryKind::CAPTURE;
 }
 
 public f<PlaceEntry> noEntry() {
@@ -64,5 +71,17 @@ public f<PlaceEntry> makeFieldEntry(TypeId owner, unsigned long orderIndex) {
     entry.kind = EntryKind::FIELD;
     entry.owner = owner;
     entry.orderIndex = orderIndex;
+    return entry;
+}
+
+/**
+ * @param index The position of the capture among the captures of the lambda body
+ * @return The entry of a variable of the body around the lambda that the lambda captures. Legacy has the entry of that variable itself, but the lifetimes of a
+ * variable are tracked in its own body, so a write in the lambda body does not change its state there (5f.4)
+ */
+public f<PlaceEntry> makeCaptureEntry(unsigned int index) {
+    PlaceEntry entry;
+    entry.kind = EntryKind::CAPTURE;
+    entry.captureIndex = index;
     return entry;
 }
