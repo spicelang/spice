@@ -106,7 +106,8 @@ p CallRun.init(const string text, bool isStdFile) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), String(text));
     this.stream = lex(this.sourceManager, this.file, this.sink);
-    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.sink, true);
+    // The reserved type names (`Result`) are rejected everywhere but in the files of the std, like the loader does
+    this.root = parse(this.sourceManager, this.stream, this.interner, this.store, this.sink, !isStdFile);
     if !isNodeId(this.root) {
         for unsigned long i = 0ul; i < this.sink.messages.getSize(); i++ {
             printf("Parse error: %s\n", this.sink.messages.get(i).getRaw());
@@ -372,6 +373,32 @@ f<bool> testResultOfAFunctionHasItsReturnType() {
 f<bool> testUnusedReturnValueIsAWarning() {
     CallRun run = CallRun("f<int> value() {\n    return 1;\n}\n\np test() {\n    value();\n}\n");
     assert run.reported("The return value of the function call is unused") && run.sink.warnings.get(0ul);
+    return true;
+}
+
+// legacy: TC:5334-5342. A discarded `Result` of the runtime (a struct named `Result` in a file of the std) is a soft error, not a warning
+#[test]
+f<bool> testDiscardedResultIsASoftError() {
+    CallRun run = CallRun("type Result struct {\n    int value\n}\n\nf<Result> make() {\n    Result r;\n    return r;\n}\n\np test() {\n    make();\n}\n", true);
+    assert run.sink.messages.getSize() == 1ul && run.sink.messages.get(0ul).contains("A Result<T> returned from a call must be handled");
+    assert run.sink.soft.get(0ul) && !run.sink.warnings.get(0ul);
+    return true;
+}
+
+// The attribute only weakens the warning: the error is reported before the attribute is looked at
+#[test]
+f<bool> testIgnoreAttributeDoesNotSuppressTheDiscardedResultError() {
+    CallRun run = CallRun("type Result struct {\n    int value\n}\n\n#[ignoreUnusedReturnValue]\nf<Result> make() {\n    Result r;\n    return r;\n}\n\np test() {\n    make();\n}\n", true);
+    assert run.sink.messages.getSize() == 1ul && run.sink.messages.get(0ul).contains("A Result<T> returned from a call must be handled");
+    assert run.sink.soft.get(0ul);
+    return true;
+}
+
+// A `Result` that is bound to a variable is handled
+#[test]
+f<bool> testBoundResultIsHandled() {
+    CallRun run = CallRun("type Result struct {\n    int value\n}\n\nf<Result> make() {\n    Result r;\n    return r;\n}\n\np test() {\n    Result bound = make();\n}\n", true);
+    assert run.isClean();
     return true;
 }
 

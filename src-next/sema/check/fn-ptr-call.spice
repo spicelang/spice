@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/diag/codes";
+import "@/modules/graph/module-graph";
 import "@/sema/check/call-args";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/expr-util";
@@ -39,15 +40,15 @@ public type FnPtrCallChecker struct {
     SemaContext* sema
     TypePrinter* printer
     StructAssign* structs
-    Symbol resultName
+    ResultObjQuery results
 }
 
-public p FnPtrCallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, StructAssign* structs, Symbol resultName) {
+public p FnPtrCallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, StructAssign* structs, const ModuleGraph* graph, ModuleId module, Symbol resultName) {
     this.ctx = ctx;
     this.sema = sema;
     this.printer = printer;
     this.structs = structs;
-    this.resultName = resultName;
+    this.results = ResultObjQuery(sema, graph, module, resultName);
 }
 
 /**
@@ -91,7 +92,7 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
     if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {
         callExpr.temp = this.ctx.addTemp(call, returnType, callExpr.node);
     }
-    reportDiscardedResult(*this.ctx, call, isFunction, false, returnType, this.resultName);
+    reportDiscardedResult(*this.ctx, call, isFunction, false, returnType, this.results);
     return callExpr;
 }
 
