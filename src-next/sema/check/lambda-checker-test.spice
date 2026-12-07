@@ -437,7 +437,7 @@ f<bool> testStoreOfALambdaThatIsNoEscape() {
     return true;
 }
 
-// A method call that needs an instance of its own (a lambda with captures as argument) keeps the check of the missing return too
+// The method call with a capturing lambda as argument does not hide the missing return of the function
 #[test]
 f<bool> testMethodCallWithACapturingLambdaKeepsTheReturnCheck() {
     CallRun run = CallRun("type Box struct {\n    int value\n}\n\np Box.call(p() fct) {}\n\nf<int> test(Box& box) {\n    int a = 1;\n    box.call(p() {\n        int copy = a;\n    });\n}\n");
@@ -461,7 +461,7 @@ f<bool> testStoreInAFieldFromALambdaInAMethod() {
     return true;
 }
 
-// A constructor call that needs an instance of its own (a lambda with captures as argument) keeps the check of the missing return
+// The constructor call with a capturing lambda as argument does not hide the missing return of the function
 #[test]
 f<bool> testConstructorCallWithACapturingLambdaKeepsTheReturnCheck() {
     CallRun run = CallRun("type Holder struct {\n    int x\n}\n\np Holder.ctor(p() fct) {}\n\nf<int> test() {\n    int a = 1;\n    Holder holder = Holder(p() {\n        int copy = a;\n    });\n}\n");
@@ -469,12 +469,11 @@ f<bool> testConstructorCallWithACapturingLambdaKeepsTheReturnCheck() {
     return true;
 }
 
-// A deferred call as condition of an `if` takes the branches with it, so the check of the missing return would see no return: the body is not checked for it.
-// Legacy accepts this program
+// A call with a capturing lambda as argument is a call like the others: it can be the condition of an `if`, whose branches both return
 #[test]
-f<bool> testDeferredConditionDoesNotHideTheReturnsOfItsBranches() {
+f<bool> testCapturingLambdaArgumentInTheConditionOfAnIf() {
     CallRun run = CallRun("type Box struct {\n    int value\n}\n\nf<bool> Box.check(p() fct) {\n    return true;\n}\n\nf<int> test(Box& box) {\n    int a = 1;\n    if box.check(p() {\n        int copy = a;\n    }) {\n        return 1;\n    } else {\n        return 2;\n    }\n}\n");
-    assert run.isClean() && !run.isComplete(2u);
+    assert run.isClean() && allComplete(run);
     return true;
 }
 
@@ -484,5 +483,70 @@ f<bool> testDeferredConditionDoesNotHideTheReturnsOfItsBranches() {
 f<bool> testReassignedLocalKeepsTheTypeOfItsInitializer() {
     CallRun run = CallRun("f<f<int>()> make(int value) {\n    f<int>() cb = f<int>() { return 1; };\n    cb = f<int>() { return value; };\n    return cb;\n}\n");
     assert run.isClean();
+    return true;
+}
+
+// Whether every body of the run is complete
+f<bool> allComplete(CallRun& run) {
+    for unsigned int i = 0u; i < cast<unsigned int>(run.bodies.getCount()); i++ {
+        if !run.isComplete(i) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// ─── the capturing lambda as argument (WP 5f.6) ───────────────────────────────
+
+// The argument that has captures needs an instance of its own: the parameter of the instance has the capture flag, the function of the declaration stays. A second
+// call with the same flag shares the instance, a lambda without captures uses the function of the declaration
+#[test]
+f<bool> testCapturingLambdaArgumentGetsAnInstanceOfItsOwn() {
+    CallRun plain = CallRun("p call(p() fct) {}\n\np test() {\n    call(p() {});\n}\n");
+    assert plain.isClean() && plain.instanceCount("call") == 1ul;
+    CallRun run = CallRun("p call(p() fct) {}\n\np test() {\n    int a = 1;\n    call(p() { int copy = a; });\n    call(p() { int again = a; });\n    call(p() {});\n}\n");
+    assert run.isClean() && run.instanceCount("call") == 2ul && allComplete(run) && run.bodies.getCount() == 6ul;
+    return true;
+}
+
+// The parameter of the instance has the type of the lambda with its flag (legacy: `annotateLambdaCaptureParams`), so the callee that returns it is an escape error in
+// that instance only: the function of the declaration has the plain function type
+#[test]
+f<bool> testParameterOfTheInstanceCarriesTheCaptureFlag() {
+    CallRun run = CallRun("f<f<int>()> pass(f<int>() fct) {\n    return fct;\n}\n\np test() {\n    int a = 1;\n    f<int>() back = pass(f<int>() { return a; });\n}\n");
+    assert run.reported("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<f<int>()>' from std/type/lambda instead.");
+    CallRun plain = CallRun("f<f<int>()> pass(f<int>() fct) {\n    return fct;\n}\n\np test() {\n    f<int>() back = pass(f<int>() { return 1; });\n}\n");
+    assert plain.isClean();
+    return true;
+}
+
+// A method, a constructor and the argument of a generic function make the instance of their own too
+#[test]
+f<bool> testMethodConstructorAndGenericCallsWithACapturingLambda() {
+    CallRun method = CallRun("type Box struct {\n    int value\n}\n\np Box.call(p() fct) {}\n\np test(Box& box) {\n    int a = 1;\n    box.call(p() { int copy = a; });\n}\n");
+    assert method.isClean() && allComplete(method);
+    CallRun ctor = CallRun("type Holder struct {\n    int x\n}\n\np Holder.ctor(p() fct) {}\n\np test() {\n    int a = 1;\n    Holder holder = Holder(p() { int copy = a; });\n}\n");
+    assert ctor.isClean() && allComplete(ctor);
+    CallRun generic = CallRun("type T dyn;\n\nf<T> apply<T>(f<T>() fct) {\n    return fct();\n}\n\np test() {\n    int a = 1;\n    int x = apply(f<int>() { return a; });\n}\n");
+    assert generic.isClean() && allComplete(generic);
+    return true;
+}
+
+// Legacy annotates only a parameter whose own type is a function or procedure: a reference to one gets the flag in the signature of the instance, but the parameter
+// of the body keeps the plain type, so returning it is no escape (reproduced: the matcher puts the flag on the base of the type)
+#[test]
+f<bool> testReferenceParameterOfTheInstanceHasNoCaptureFlagInTheBody() {
+    CallRun reference = CallRun("f<f<int>()> pass(const f<int>()& fct) {\n    return fct;\n}\n\np test() {\n    int a = 1;\n    f<int>() back = pass(f<int>() { return a; });\n}\n");
+    assert reference.isClean();
+    CallRun value = CallRun("f<f<int>()> pass(f<int>() fct) {\n    return fct;\n}\n\np test() {\n    int a = 1;\n    f<int>() back = pass(f<int>() { return a; });\n}\n");
+    assert value.reported("A capturing lambda cannot be returned, because its captures live in this frame and would dangle. Wrap it in 'Lambda<f<int>()>' from std/type/lambda instead.");
+    return true;
+}
+
+// A function with an optional parameter makes an instance per arity, and the capturing lambda argument gets one for each of them
+#[test]
+f<bool> testCapturingLambdaArgumentWithAnOptionalParameter() {
+    CallRun run = CallRun("p call(p() fct, int count = 1) {}\n\np test() {\n    int a = 1;\n    call(p() { int copy = a; });\n    call(p() { int again = a; }, 2);\n}\n");
+    assert run.isClean() && allComplete(run);
     return true;
 }

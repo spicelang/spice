@@ -480,7 +480,7 @@ f<DeclId> CallRun.functionOf(const string name, unsigned long position = 0ul) {
 }
 
 // The number of instances that a function declaration has: its preset and the ones that calls made
-f<unsigned long> CallRun.instanceCount(const string name, unsigned long position = 0ul) {
+public f<unsigned long> CallRun.instanceCount(const string name, unsigned long position = 0ul) {
     return this.sema.instances.getInstanceCount(this.functionOf(name, position));
 }
 
