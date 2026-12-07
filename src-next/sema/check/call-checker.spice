@@ -218,11 +218,18 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     const bool isBuiltin = !hasReceiver && !hasCalleeExpr && this.builtins.find(node.fqFunctionName, builtin);
     const bool allowStructs = !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE || builtin == BuiltinKind::NEW ||
         builtin == BuiltinKind::PLACEMENT_NEW || builtin == BuiltinKind::PANIC;
-    // The flags are sticky for the whole body: only what the arguments of this call did counts
+    // The flags are sticky for the whole body: only what the arguments of this call did counts, so they are cleared for the check and put back behind it
     const bool wasErrored = this.ctx.errored;
     const bool wasUnsupported = this.ctx.unsupported;
-    if !this.checkArgs(node, args, argNodes, allowStructs) {
-        const bool leftToLaterPackage = this.ctx.unsupported && !wasUnsupported && this.ctx.errored == wasErrored;
+    this.ctx.errored = false;
+    this.ctx.unsupported = false;
+    const bool argsChecked = this.checkArgs(node, args, argNodes, allowStructs);
+    const bool argsErrored = this.ctx.errored;
+    const bool argsUnsupported = this.ctx.unsupported;
+    this.ctx.errored = wasErrored || argsErrored;
+    this.ctx.unsupported = wasUnsupported || argsUnsupported;
+    if !argsChecked {
+        const bool leftToLaterPackage = argsUnsupported && !argsErrored;
         this.requestRuntimeOfUnfinishedCall(node, !(isBuiltin || hasReceiver || hasCalleeExpr) && leftToLaterPackage);
         return this.unresolved();
     }

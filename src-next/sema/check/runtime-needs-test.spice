@@ -204,6 +204,12 @@ f<bool> testCallWithAnArgumentOfALaterPackageStillAsksForTheName() {
     const BuiltinOptions options = makeOptions(false, false);
     CallRun later = CallRun(String("p test() {\n    double value = 1.0;\n    ok(sizeof(value));\n}\n"), hooksPtr, &options);
     assert hooks.functionNames.getSize() == 1ul && hooks.functionNames.get(0ul) == later.symbolOf("ok");
+    // The flags of the body are sticky: an earlier `sizeof` in the body does not hide the request of a later call
+    RecordingHooks twice;
+    ITypeRuntimeHooks* twicePtr = &twice;
+    CallRun repeated = CallRun(String("p test() {\n    double value = 1.0;\n    long size = sizeof(value);\n    ok(sizeof(value));\n}\n"), twicePtr, &options);
+    assert twice.functionNames.getSize() == 1ul && twice.functionNames.get(0ul) == repeated.symbolOf("ok");
+    // An error in the arguments of the call itself asks for nothing
     RecordingHooks errorHooks;
     ITypeRuntimeHooks* errorHooksPtr = &errorHooks;
     CallRun failed = CallRun(String("p test() {\n    ok(missing);\n}\n"), errorHooksPtr, &options);
