@@ -154,13 +154,13 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::FALLTHROUGH_STMT: { return this.checkFallthroughStmt(stmt); }
         case AstNodeKind::ASSERT_STMT: { return this.checkAssertStmt(stmt); }
         case AstNodeKind::UNSAFE_BLOCK: { return this.checkUnsafeBlock(stmt); }
+        case AstNodeKind::ANONYMOUS_BLOCK_STMT: { return this.checkAnonymousBlock(stmt); }
         case AstNodeKind::IF_STMT: { return this.checkIfStmt(stmt); }
         case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
         case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
         case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
         case AstNodeKind::FOREACH_LOOP: { return this.checkForeachLoop(stmt); }
         case AstNodeKind::SWITCH_STMT: { return this.checkSwitchStmt(stmt); }
-        // The anonymous block comes with 5g: the check of the body is incomplete until then
         default: {
             this.ctx.markUnsupported();
             return noSirId();
@@ -494,6 +494,15 @@ f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
 f<SirId> StmtChecker.checkUnsafeBlock(NodeId id) {
     this.ctx.enterScope(ScopeKind::UNSAFE_BODY);
     const SirId body = this.checkStmtLst(this.ctx.ast.getUnsafeBlock(id).body, true);
+    this.ctx.leaveScope();
+    return body;
+}
+
+// An anonymous block is a scope of its own around a statement list
+// legacy: TC:3511-3519 (visitAnonymousBlockStmt)
+f<SirId> StmtChecker.checkAnonymousBlock(NodeId id) {
+    this.ctx.enterScope(ScopeKind::ANONYMOUS_BLOCK_BODY);
+    const SirId body = this.checkStmtLst(this.ctx.ast.getAnonymousBlockStmt(id).body);
     this.ctx.leaveScope();
     return body;
 }

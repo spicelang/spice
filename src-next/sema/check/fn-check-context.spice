@@ -38,6 +38,7 @@ public type ScopeKind enum {
     FUNC_PROC_BODY,
     LAMBDA_BODY,
     UNSAFE_BODY,
+    ANONYMOUS_BLOCK_BODY,
     IF_ELSE_BODY,
     WHILE_BODY,
     FOR_BODY,

@@ -616,7 +616,9 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
     }
 
     const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);
-    const QualType aggregateType = QualType(id, getDefaultQualifiers(kind));
+    // The type of a name has the qualifiers of the entry: a public declaration makes a public type, which the messages print
+    QualType aggregateType = QualType(id, getDefaultQualifiers(kind));
+    aggregateType.quals.set(QUAL_PUBLIC, header.isPublic);
     this.sema.resolved.setNodeType(this.module, customDataType, aggregateType);
     return aggregateType;
 }

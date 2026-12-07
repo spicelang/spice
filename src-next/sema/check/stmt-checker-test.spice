@@ -593,6 +593,19 @@ f<bool> testMissingReturn() {
     return true;
 }
 
+// An anonymous block is a scope of its own: a variable of it is not visible behind it, and the block is a statement of the block around it
+#[test]
+f<bool> testAnonymousBlock() {
+    StmtRun run = StmtRun("p test() {\n    {\n        bool b;\n    }\n    bool c;\n}\n", false);
+    const SirId outer = run.check();
+    assert run.count() == 0ul && !run.ctx.unsupported;
+    assert run.statementCount(outer) == 2u && run.statementKind(outer, 0u) == SirKind::BLOCK;
+    const SirId inner = run.sir.getChild(run.sir.getBlock(outer).statements, 0u);
+    assert run.sir.getBlock(inner).locals.count == 1u && !run.sir.getBlock(inner).isUnsafe;
+    assert run.sir.getBlock(outer).locals.count == 1u;
+    return true;
+}
+
 #[test]
 f<bool> testUnsafeBlockAndFallthrough() {
     StmtRun unsafeRun = StmtRun("p test() {\n    unsafe {\n        x;\n    }\n    y;\n}\n", false);

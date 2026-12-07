@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests of tools/ir_normalize.py and tools/diff_compilers.py. Run: python -m unittest tools/test_diff_tools.py
+"""Unit tests of tools/ir_normalize.py, tools/diff_compilers.py and tools/mutate_corpus.py. Run: python -m unittest tools/test_diff_tools.py
 
 The harness is tested with fake compilers (small Python scripts that mimic the CLI dump flags), so that no real compiler is
 needed.
@@ -270,6 +270,113 @@ class DocsSourceTest(unittest.TestCase):
             case = dc.Case("docs", "docs", "docs.x_1", Path(tmp) / "x.md", text=code)
             source = dc.prepare_case_source(case, Path(tmp))
             self.assertEqual(source.read_bytes().decode("utf-8"), code)
+
+
+SOURCE = """import "std/io/print";
+
+f<int> add(int a, double b) {
+    return a + cast<int>(b);
+}
+
+f<int> main() {
+    int x = 1; // a comment with add(1, 2)
+    double d = 2.0;
+    int y = add(x, d);
+    printf("%d\\n", y);
+    return 0;
+}
+"""
+
+
+class MutateCorpusTest(unittest.TestCase):
+    def setUp(self):
+        import mutate_corpus as mc
+        self.mc = mc
+        self.lines = SOURCE.split("\n")
+
+    def texts(self, operator):
+        return ["\n".join(new) for _, _, new in self.mc.OPERATORS[operator](self.lines)]
+
+    def test_remove_statement_only_removes_statements_of_bodies(self):
+        texts = self.texts("remove-statement")
+        self.assertTrue(texts)
+        for text in texts:
+            self.assertEqual(len(text.split("\n")), len(self.lines) - 1)
+            self.assertIn("import", text)  # The import stays
+        self.assertFalse(any("f<int> main()" not in t for t in texts))
+
+    def test_remove_and_swap_arguments_work_on_calls_only_and_skip_printf_and_comments(self):
+        removed = self.texts("remove-argument")
+        self.assertIn("    int y = add(x);", [line for t in removed for line in t.split("\n")])
+        self.assertIn("    int y = add(d);", [line for t in removed for line in t.split("\n")])
+        swapped = [line for t in self.texts("swap-arguments") for line in t.split("\n")]
+        self.assertIn("    int y = add(d, x);", swapped)
+        for text in removed + self.texts("swap-arguments"):
+            self.assertIn('printf("%d\\n", y);', text)  # printf asserts in legacy
+            self.assertIn("// a comment with add(1, 2)", text)  # a comment is not code
+
+    def test_definitions_are_not_calls(self):
+        self.assertEqual(self.mc.calls_of("f<int> add(int a, double b) {"), [])
+
+    def test_rename_symbol_renames_a_use_not_the_declaration(self):
+        news = [t for t in self.texts("rename-symbol")]
+        self.assertTrue(news)
+        for text in news:
+            self.assertIn("int x = 1;", text)
+            self.assertIn("Renamed", text)
+        self.assertTrue(any("add(xRenamed, d)" in t for t in news))
+
+    def test_change_type_add_const_and_duplicate_declaration(self):
+        self.assertTrue(any("string x = 1;" in t for t in self.texts("change-type")))
+        self.assertTrue(any("const int x = 1;" in t for t in self.texts("add-const")))
+        for text in self.texts("duplicate-declaration"):
+            self.assertEqual(len(text.split("\n")), len(self.lines) + 1)
+
+    def test_mutants_are_deterministic_and_round_robin(self):
+        a = self.mc.mutate("S.x", SOURCE, self.mc.MUTATIONS, 5, 7)
+        b = self.mc.mutate("S.x", SOURCE, self.mc.MUTATIONS, 5, 7)
+        self.assertEqual(a, b)
+        self.assertEqual(len(a), 5)
+        self.assertEqual(len({m.mutation for m in a}), 5)
+        self.assertNotEqual(a, self.mc.mutate("S.x", SOURCE, self.mc.MUTATIONS, 5, 8))
+
+    def test_classification(self):
+        c = self.mc.classify
+        err = "[Error|Semantic] ./source.spice:3:5:\nboom"
+        self.assertEqual(c((0, ""), (0, ""))[0], "accepted")
+        self.assertEqual(c((1, err), (1, err))[0], "match")
+        self.assertEqual(c((1, err), (1, err + "x"))[0], "mismatch")
+        self.assertEqual(c((1, err), (0, ""))[0], "missed")
+        self.assertEqual(c((0, ""), (1, err))[0], "spurious")
+        self.assertEqual(c((0, ""), (2, self.mc.NOT_IMPLEMENTED))[0], "unfinished")
+        self.assertEqual(c((1, err), (2, self.mc.NOT_IMPLEMENTED))[0], "missed")
+        self.assertEqual(c((134, "Assertion failed: x\nStack trace:\n"), (1, err))[0], "crash")
+
+    def test_end_to_end_with_fake_compilers(self):
+        fake = "#!/usr/bin/env python3\nimport sys\nsrc = open(sys.argv[-1]).read()\n{body}\n"
+        legacy_body = "if 'Renamed' in src:\n    print('[Error|Semantic] ./x:1:1:\\nunknown'); sys.exit(1)"
+        next_bodies = {"same": legacy_body, "lax": "pass"}
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            case_dir = tmp / "case"
+            case_dir.mkdir()
+            source = case_dir / "source.spice"
+            source.write_text(SOURCE, encoding="utf-8")
+            case = self.mc.dc.Case("tests", "S", "S.x", source, (), cwd=tmp)
+            verdicts = {}
+            for name, body in next_bodies.items():
+                compilers = []
+                for side, b in (("legacy", legacy_body), (name, body)):
+                    path = tmp / f"{side}-{name}"
+                    path.write_text(fake.format(body=b), encoding="utf-8")
+                    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+                    compilers.append(path)
+                mutants = [m for m in self.mc.mutate("S.x", SOURCE, ["rename-symbol"], 1, 0)]
+                self.assertEqual(len(mutants), 1)
+                result = self.mc.run_mutant(compilers[0], compilers[1], case, mutants[0], tmp / f"work-{name}", 0)
+                self.assertEqual(result.error, "")
+                verdicts[name] = result.verdict
+            self.assertEqual(verdicts, {"same": "match", "lax": "missed"})
 
 
 if __name__ == "__main__":
