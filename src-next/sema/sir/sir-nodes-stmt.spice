@@ -115,6 +115,7 @@ public p ForNode.ctor() {
 public type ForeachNode struct {
     public SirHeader header
     public SirId iteratorInit // DECL
+    public SirId idxDecl // DECL (optional)
     public SirId body // BLOCK
     public SirRange headCleanups // DROP or FREE or LIFETIME_END
     public FunctionInstanceId isValid
@@ -122,11 +123,13 @@ public type ForeachNode struct {
     public FunctionInstanceId getIdx
     public FunctionInstanceId next
     public LocalId itemBinding
+    public FunctionInstanceId itemCtor
 }
 
 public p ForeachNode.ctor() {
     this.header = SirHeader(SirKind::FOREACH);
     this.iteratorInit = noSirId();
+    this.idxDecl = noSirId();
     this.body = noSirId();
     this.headCleanups = SirRange();
     this.isValid = noFunctionInstanceId();
@@ -134,6 +137,7 @@ public p ForeachNode.ctor() {
     this.getIdx = noFunctionInstanceId();
     this.next = noFunctionInstanceId();
     this.itemBinding = noLocalId();
+    this.itemCtor = noFunctionInstanceId();
 }
 
 /**

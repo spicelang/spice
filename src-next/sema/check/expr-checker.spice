@@ -17,6 +17,7 @@ import "@/sema/check/err-propagation";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/init-checker";
+import "@/sema/check/iterator-checker";
 import "@/sema/check/lambda-bodies";
 import "@/sema/check/lambda-capture";
 import "@/sema/check/lambda-escape";
@@ -69,6 +70,7 @@ public type ExprChecker struct : IExprChecker {
     AtomicChecker atomic
     CallChecker calls
     InitChecker inits
+    IteratorChecker iterators
     public ILambdaBodies* lambdas // The check of the bodies of lambdas. Nil if there is none: a lambda leaves the body incomplete then
 }
 
@@ -104,6 +106,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);
+    this.iterators = IteratorChecker(ctx, sema, matcher, printer, &this.structs, interner, module);
     this.calls = CallChecker(ctx, sema, resolver, matcher, builtins, runtime, printer, interner, module, sources, options, graph, &this.structs);
     this.lambdas = nil<ILambdaBodies*>;
 }
@@ -355,6 +358,11 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
     if mode == AssignmentMode::DECLARATION {
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "", outcome);
     }
+    // The item of a foreach loop is declared by the assignment from the item of the iterator
+    // legacy: TC:3296 (ERROR_FOREACH_ITEM, op-rule-manager.spice:30)
+    if mode == AssignmentMode::FOREACH_ITEM {
+        return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "Passed wrong data type to foreach item", outcome);
+    }
     // A capturing lambda keeps its captures in the frame that is left by the return. The check comes before the rules of the assignment, like in legacy
     // legacy: TC:3006-3015
     if !this.escape.checkReturn(node, value) {
@@ -373,4 +381,20 @@ public f<TypedExpr> ExprChecker.checkCaseConstant(NodeId constant) {
 
 public f<bool> ExprChecker.coversAllEnumItems(NodeId switchStmt) {
     return this.atomic.coversAllEnumItems(switchStmt);
+}
+
+public f<bool> ExprChecker.checkForeachIterator(NodeId foreachNode, ForeachParts& parts) {
+    return this.iterators.checkIterator(foreachNode, parts);
+}
+
+public f<bool> ExprChecker.checkForeachHead(NodeId foreachNode, ForeachParts& parts) {
+    return this.iterators.checkHead(foreachNode, parts);
+}
+
+public f<bool> ExprChecker.checkForeachProtocol(NodeId foreachNode, ForeachParts& parts) {
+    return this.iterators.checkProtocol(foreachNode, parts);
+}
+
+public f<bool> ExprChecker.checkForeachItem(NodeId foreachNode, ForeachParts& parts) {
+    return this.iterators.checkItem(foreachNode, parts);
 }

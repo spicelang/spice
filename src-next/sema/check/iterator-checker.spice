@@ -1,0 +1,440 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/call-args";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/manifestation";
+import "@/sema/check/struct-assign";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/consteval/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/names/name-registry";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/nodes-stmt" as astn;
+
+/**
+ * The outcome of the search for a function of the protocol
+ */
+type IteratorMatch enum {
+    FOUND,
+    NOT_FOUND,
+    AMBIGUOUS
+}
+
+const string ARRAY_ITERATOR_NAME = "ArrayIterator"; // legacy: symboltablebuilder/qual-type.spice:33
+const string ITERATE_NAME = "iterate";
+const string GET_ITERATOR_NAME = "getIterator";
+const string GET_NAME = "get";
+const string GET_IDX_NAME = "getIdx";
+const string IS_VALID_NAME = "isValid";
+const string NEXT_NAME = "next";
+// The type ids that `std/iterator/iterator` and `std/iterator/iterable` ask for with `core.compiler.fixedTypeId`. Legacy compares an interface by its type id only
+const unsigned long ITERATOR_INTERFACE_TYPE_ID = 255ul; // legacy: symboltablebuilder/qual-type.spice:34 (TYPE_ID_ITERATOR_INTERFACE)
+const unsigned long ITERABLE_INTERFACE_TYPE_ID = 256ul; // legacy: symboltablebuilder/qual-type.spice:36 (TYPE_ID_ITERABLE_INTERFACE)
+
+/**
+ * The protocol of a foreach loop (plan section 5.10, WP 5g.4): an array or a struct that implements `IIterable<T>` is turned into its iterator (`getIterator()`
+ * of the struct, `iterate(array, size)` of `std/iterator/array-iterator` for an array), and the iterator, a struct that implements `IIterator<T>`, is asked for
+ * `get()` (or `getIdx()` with an index), `isValid()` and `next()`. The checker finds the functions and the type of the item, and checks the assignment of the item
+ * from the item of the iterator, which decides the copy constructor of the item. The statement checker drives the four steps, because it owns the scopes and
+ * the body: the anonymous iterator lives in the scope around the loop, the index in the head, and the item in the body, where legacy declares them.
+ */
+// legacy: typechecker/type-checker.spice:3173-3306 (visitForeachLoop)
+public type IteratorChecker struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    FunctionMatcher* matcher
+    TypePrinter* printer
+    StructAssign* structs
+    ModuleId module
+    Symbol arrayIteratorName
+    Symbol iterateName
+    Symbol getIteratorName
+    Symbol getName
+    Symbol getIdxName
+    Symbol isValidName
+    Symbol nextName
+}
+
+public p IteratorChecker.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMatcher* matcher, TypePrinter* printer, StructAssign* structs, Interner* interner,
+    ModuleId module) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.matcher = matcher;
+    this.printer = printer;
+    this.structs = structs;
+    this.module = module;
+    this.arrayIteratorName = interner.intern(ARRAY_ITERATOR_NAME);
+    this.iterateName = interner.intern(ITERATE_NAME);
+    this.getIteratorName = interner.intern(GET_ITERATOR_NAME);
+    this.getName = interner.intern(GET_NAME);
+    this.getIdxName = interner.intern(GET_IDX_NAME);
+    this.isValidName = interner.intern(IS_VALID_NAME);
+    this.nextName = interner.intern(NEXT_NAME);
+}
+
+/**
+ * Whether a struct implements the interface with the type id. A manifestation that is not made yet has no interfaces (legacy asserts), the answer is unknown then
+ *
+ * @param known Receives whether the struct has an instance
+ */
+// legacy: symboltablebuilder/qual-type.spice:623-632 (doesImplement)
+f<bool> IteratorChecker.implementsInterface(const QualType& structType, unsigned long interfaceTypeId, bool& known) {
+    TypeStore& store = *this.ctx.types;
+    StructInstanceId structId;
+    known = this.sema.instances.findStruct(getBase(store, structType).id, structId);
+    if !known {
+        return false;
+    }
+    const Vector<QualType>& interfaces = this.sema.instances.structs.get(structId).interfaceTypes;
+    for unsigned long i = 0ul; i < interfaces.getSize(); i++ {
+        if store.get(interfaces.get(i).id).typeId == interfaceTypeId {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Find a function the way `matchFunction` does for a call with a node: a candidate that only failed on the binding of an argument is a hard error, and every
+ * candidate that matched is marked as used. An ambiguity leaves the body incomplete (its message prints the signatures, which the checker of the calls does)
+ */
+// legacy: function-manager.spice:366-546 (matchFunction)
+f<IteratorMatch> IteratorChecker.match(NodeId node, const OverloadRequest& request, OverloadMatch& out) {
+    const OverloadResult answer = this.matcher.match(request);
+    if !answer.isFound() {
+        if answer.rejection != BindingRejection::NONE {
+            this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), node, String(getBindingRejectionMessage(answer.rejection)));
+        }
+        return IteratorMatch::NOT_FOUND;
+    }
+    if answer.isAmbiguous() {
+        this.ctx.markUnsupported();
+        return IteratorMatch::AMBIGUOUS;
+    }
+    for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
+        if isFunctionInstanceId(answer.considered.get(i).instance) {
+            this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
+        }
+    }
+    out = answer.matches.get(0ul);
+    return IteratorMatch::FOUND;
+}
+
+// A method of the struct of the iterator or iterable, without arguments
+f<IteratorMatch> IteratorChecker.matchMethod(NodeId node, DeclId owner, const QualType& thisType, Symbol name, bool strict, OverloadMatch& out) {
+    OverloadRequest request;
+    request.owner = owner;
+    request.thisType = thisType;
+    request.name = name;
+    request.strict = strict;
+    request.matchGenerics = true;
+    request.span = this.ctx.getSpan(node);
+    return this.match(node, request, out);
+}
+
+// The return type of a matched protocol function. A procedure has none, legacy sees `dyn` there
+f<QualType> IteratorChecker.returnTypeOf(const OverloadMatch& match) {
+    return isTypeId(match.returnType.id) ? match.returnType : makeSimpleQualType(*this.ctx.types, TypeKind::DYN);
+}
+
+// The declaration of the struct that a struct type names
+f<bool> IteratorChecker.findStructDecl(const QualType& structType, DeclId& out) {
+    StructInstanceId structId;
+    if !this.sema.instances.findStruct(getBase(*this.ctx.types, structType).id, structId) {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    out = this.sema.instances.structs.get(structId).decl;
+    return true;
+}
+
+// The lookup of `iterate` in the module of `ArrayIterator`, with an array and its size
+// legacy: type-checker.spice:3194-3211
+f<IteratorMatch> IteratorChecker.matchArrayIterate(ModuleId module, NodeId iterableNode, const QualType& arrayType, OverloadMatch& out) {
+    TypeStore& store = *this.ctx.types;
+    QualType sizeType = makeSimpleQualType(store, TypeKind::LONG);
+    sizeType.quals.set(QUAL_UNSIGNED, true);
+    sizeType.quals.set(QUAL_SIGNED, false);
+    OverloadRequest request;
+    request.module = module;
+    request.name = this.iterateName;
+    request.thisType = makeSimpleQualType(store, TypeKind::DYN);
+    request.strict = true;
+    request.matchGenerics = true;
+    request.span = this.ctx.getSpan(iterableNode);
+    request.args.pushBack(RequestedArg(arrayType, false));
+    request.args.pushBack(RequestedArg(sizeType, false));
+    return this.match(iterableNode, request, out);
+}
+
+/**
+ * The first step: the expression, the iterator that it stands for, and the local that holds it. An iterable is turned into its iterator by an explicit call, and
+ * the local holds that value. An iterator is bound by a reference, like legacy iterates the object itself and not a copy of it. The local is declared in the
+ * scope around the loop, where legacy inserts the anonymous entry that destructs the iterator of an iterable once that scope ends
+ */
+// legacy: typechecker/type-checker.spice:3173-3224
+public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
+    const TypedExpr iterator = this.ctx.exprs.checkExpr(node.iteratorAssign);
+    if isUnresolvedExpr(store, iterator) {
+        return false;
+    }
+    const QualType iterableOrIterator = removeReferenceWrapper(store, iterator.valueType);
+    parts.iteratorType = iterableOrIterator;
+    const bool isArrayType = isArray(store, iterableOrIterator);
+    bool known = true;
+    const bool isIterable = isArrayType || (is(store, iterableOrIterator, TypeKind::STRUCT) &&
+        this.implementsInterface(iterableOrIterator, ITERABLE_INTERFACE_TYPE_ID, known));
+    if !known {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    DeclNode decl;
+    if !isIterable {
+        // The iterator is the expression itself. Whether it is one is asked in the head scope
+        decl.local = this.ctx.declareLocal(noSymbol(), toLValueRef(store, iterableOrIterator), node.iteratorAssign, false);
+        decl.init = iterator.node;
+        decl.kind = InitKind::DIRECT;
+        this.ctx.lifetime.initialize(decl.local);
+        parts.iteratorInit = this.ctx.sir.addDecl(decl, toLValueRef(store, iterableOrIterator), this.ctx.getSpan(node.iteratorAssign));
+        return true;
+    }
+    OverloadMatch getIterator;
+    IteratorMatch found;
+    if isArrayType {
+        // The array iterator is declared in a module that the file has to import. The `used` mark of the entry of `ArrayIterator` belongs to the warnings for
+        // unused declarations (5h), the lookup marks the import
+        NameEntry entry;
+        if !this.sema.names.lookup(this.module, this.arrayIteratorName, entry) {
+            this.ctx.softError(SemanticErrorType::UNKNOWN_DATATYPE, id, String("Forgot to import \"std/iterator/array-iterator\"?"));
+            return false;
+        }
+        found = this.matchArrayIterate(entry.owner, node.iteratorAssign, iterableOrIterator, getIterator);
+    } else {
+        DeclId owner;
+        if !this.findStructDecl(iterableOrIterator, owner) {
+            return false;
+        }
+        // Methods have no constness, so a const iterable is iterated like any other method is called on a const struct
+        found = this.matchMethod(node.iteratorAssign, owner, toNonConst(iterableOrIterator), this.getIteratorName, true, getIterator);
+    }
+    if found != IteratorMatch::FOUND {
+        if found == IteratorMatch::NOT_FOUND {
+            this.ctx.hardError(SemanticErrorType::INVALID_ITERATOR, node.iteratorAssign, String("No getIterator() function found for the given iterable type"));
+        }
+        return false;
+    }
+    const QualType iteratorType = this.returnTypeOf(getIterator);
+    if is(store, iteratorType, TypeKind::STRUCT) && !isDecided(*this.sema, store, iteratorType) {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    parts.iteratorType = iteratorType;
+    // The call: `getIterator()` on the iterable, or `iterate(array, size)`
+    Vector<TypedExpr> args;
+    Vector<NodeId> argNodes;
+    SirId receiver = noSirId();
+    if isArrayType {
+        args.pushBack(iterator);
+        argNodes.pushBack(node.iteratorAssign);
+        args.pushBack(this.makeArraySize(node.iteratorAssign, iterableOrIterator));
+        argNodes.pushBack(node.iteratorAssign);
+    } else {
+        receiver = iterator.node;
+    }
+    Vector<SirId> argIds;
+    if !buildArgNodes(*this.ctx, *this.sema, *this.structs, node.iteratorAssign, this.matcher.getParamTypes(getIterator), false, args, argNodes, argIds) {
+        return false;
+    }
+    CallNode call;
+    call.receiver = receiver;
+    call.args = this.ctx.sir.addChildren(argIds);
+    call.callee = getIterator.instance;
+    call.calleeDecl = getIterator.decl;
+    const SirId callId = this.ctx.sir.addCall(call, iteratorType, this.ctx.getSpan(node.iteratorAssign));
+    // The local takes the value over, like the anonymous entry of legacy that destructs it with the scope
+    decl.local = this.ctx.declareLocal(noSymbol(), iteratorType, node.iteratorAssign, false);
+    decl.init = callId;
+    decl.kind = InitKind::DIRECT;
+    this.ctx.lifetime.initialize(decl.local);
+    parts.iteratorInit = this.ctx.sir.addDecl(decl, iteratorType, this.ctx.getSpan(node.iteratorAssign));
+    return true;
+}
+
+// The constant `unsigned long` of the size of an array
+f<TypedExpr> IteratorChecker.makeArraySize(NodeId node, const QualType& arrayType) {
+    TypeStore& store = *this.ctx.types;
+    QualType sizeType = makeSimpleQualType(store, TypeKind::LONG);
+    sizeType.quals.set(QUAL_UNSIGNED, true);
+    sizeType.quals.set(QUAL_SIGNED, false);
+    ConstNode constNode;
+    constNode.value = this.ctx.consts.add(makeConstLong(cast<long>(store.get(arrayType.id).arraySize)));
+    TypedExpr size = makeTemporaryExpr(this.ctx.sir.addConst(constNode, sizeType, this.ctx.getSpan(node)), sizeType);
+    size.isConstant = true;
+    size.constant = constNode.value;
+    return size;
+}
+
+/**
+ * The second step, in the head scope: the iterator has to be a struct that implements `IIterator<T>`, and it needs template types for the item. The index
+ * declaration comes next (the statement checker checks it like any declaration), then `checkProtocol`
+ */
+// legacy: typechecker/type-checker.spice:3226-3243
+public f<bool> IteratorChecker.checkHead(NodeId id, ForeachParts& parts) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
+    const QualType iteratorType = parts.iteratorType;
+    bool known = true;
+    const bool isIterator = is(store, iteratorType, TypeKind::STRUCT) && this.implementsInterface(iteratorType, ITERATOR_INTERFACE_TYPE_ID, known);
+    if !known {
+        this.ctx.markUnsupported();
+        return false;
+    }
+    if !isIterator {
+        this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node.iteratorAssign, String("Can only iterate over arrays or data structures, ") +
+            "inheriting from IIterator or IIterable. You provided " + this.printer.getName(iteratorType, false, true));
+        return false;
+    }
+    if store.get(iteratorType.id).templateTypes.isEmpty() {
+        this.ctx.softError(SemanticErrorType::INVALID_ITERATOR, node.iteratorAssign,
+            String("Iterator has no generic arguments so that the item type could not be inferred"));
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The third step, in the head scope, behind the declaration of the index: the index of the loop is a `long`, and the functions are found on the struct of the
+ * iterator. The first one that is not found ends the check without an error, like legacy (the body is not checked, and the code generation fails on it)
+ */
+// legacy: typechecker/type-checker.spice:3245-3265
+public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
+    const QualType iteratorType = parts.iteratorType;
+    const bool hasIdx = isNodeId(node.idxVarDecl);
+    if hasIdx && !is(store, parts.idxType, TypeKind::LONG) {
+        this.ctx.softError(SemanticErrorType::FOREACH_IDX_NOT_LONG, node.idxVarDecl,
+            String("Index in foreach loop must be of type long. You provided ") + this.printer.getName(parts.idxType, false));
+        return false;
+    }
+    DeclId owner;
+    if !this.findStructDecl(iteratorType, owner) {
+        return false;
+    }
+    OverloadMatch fct;
+    if hasIdx {
+        if this.matchMethod(id, owner, iteratorType, this.getIdxName, false, fct) != IteratorMatch::FOUND {
+            return false;
+        }
+        parts.getIdx = fct.instance;
+        // The item is the last template type of the pair that `getIdx` returns
+        const QualType pairType = this.returnTypeOf(fct);
+        if !is(store, pairType, TypeKind::STRUCT) || store.get(pairType.id).templateTypes.isEmpty() {
+            this.ctx.markUnsupported();
+            return false;
+        }
+        parts.itemType = store.get(pairType.id).templateTypes.back();
+    } else {
+        if this.matchMethod(id, owner, iteratorType, this.getName, false, fct) != IteratorMatch::FOUND {
+            return false;
+        }
+        parts.get = fct.instance;
+        parts.itemType = this.returnTypeOf(fct);
+    }
+    if this.matchMethod(id, owner, iteratorType, this.isValidName, false, fct) != IteratorMatch::FOUND {
+        return false;
+    }
+    parts.isValid = fct.instance;
+    if this.matchMethod(id, owner, iteratorType, this.nextName, false, fct) != IteratorMatch::FOUND {
+        return false;
+    }
+    parts.next = fct.instance;
+    return true;
+}
+
+/**
+ * The declaration of an item with an initializer, like a declaration statement: the initializer, the data type and the assignment with the rules of a
+ * declaration. The initializer only matters for its diagnostics and for the type of the item, the loop assigns the item of the iterator in each round
+ *
+ * @return The type of the item, unresolved if the initializer or the data type is
+ */
+// legacy: typechecker/type-checker.spice:2870-2938 (visitDeclStmt, the branch with an assignment, reached through visitType(node.itemVarDecl) in 3269)
+f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::DeclStmtNode& itemDecl) {
+    TypeStore& store = *this.ctx.types;
+    const TypedExpr rhs = this.ctx.exprs.checkExpr(itemDecl.assignExpr);
+    QualType localType = this.ctx.exprs.resolveDataType(itemDecl.dataType);
+    if isUnresolvedType(store, localType) || isUnresolvedExpr(store, rhs) {
+        return makeSimpleQualType(store, TypeKind::UNRESOLVED);
+    }
+    const bool isDeclaredConst = localType.quals.isConst();
+    StructAssignment outcome;
+    localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, declId, localType, rhs, outcome);
+    if !isUnresolvedType(store, localType) {
+        // The declared constness holds, a copy is not const, a pointer or reference keeps the qualifiers of its source
+        if isDeclaredConst {
+            localType.quals.set(QUAL_CONST, true);
+        } else if !isPtr(store, localType) && !isRef(store, localType) {
+            localType.quals.set(QUAL_CONST, false);
+        }
+    }
+    if !isRef(store, localType) {
+        this.ctx.takeOverTemp(rhs.temp);
+    }
+    return localType;
+}
+
+/**
+ * The fourth step, in the body scope: the type of the item (a `dyn` item takes the type of the item of the iterator), the assignment from that item, which is
+ * always a temporary and decides the copy constructor, and the local of the item. The item is initialized in each round
+ */
+// legacy: typechecker/type-checker.spice:3267-3290
+public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
+    const astn::DeclStmtNode& itemDecl = this.ctx.ast.getDeclStmt(node.itemVarDecl);
+    const QualType iteratorItemType = parts.itemType;
+    // Legacy visits the declaration of the item as a declaration statement, so an initializer is checked first
+    QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl) : this.ctx.exprs.resolveDataType(itemDecl.dataType);
+    if isUnresolvedType(store, itemType) {
+        return false;
+    }
+    if is(store, itemType, TypeKind::DYN) {
+        itemType = iteratorItemType;
+    }
+    const TypedExpr item = makeTemporaryExpr(noSirId(), iteratorItemType);
+    StructAssignment outcome;
+    const QualType _ = this.ctx.exprs.checkAssignment(AssignmentMode::FOREACH_ITEM, node.itemVarDecl, itemType, item, outcome);
+    if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
+        parts.itemCtor = outcome.ctor;
+    }
+    parts.itemType = itemType;
+    parts.itemBinding = this.ctx.declareLocal(itemDecl.varName, itemType, node.itemVarDecl, false);
+    this.ctx.lifetime.initialize(parts.itemBinding);
+    return true;
+}

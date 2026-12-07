@@ -1,0 +1,223 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/call-checker-test";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-store";
+
+// The two interfaces of std/iterator, with the fixed type ids that the std asks for, and an iterator that is a generic struct like all of them
+const string ITERATOR_INTERFACE = "type T dyn;\n\n#[core.compiler.fixedTypeId = 255]\npublic type IIterator<T> interface {\n    public f<T&> get<T>();\n    public f<bool> isValid();\n    public p next();\n}\n\n";
+const string ITERABLE_INTERFACE = "#[core.compiler.fixedTypeId = 256]\npublic type IIterable<T> interface {\n    public f<IIterator<T>> getIterator<T>();\n}\n\n";
+const string NUMBERS = "type Numbers<T> struct : IIterator<T> {\n    T value\n}\n\nf<T&> Numbers.get() {\n    return this.value;\n}\n\nf<bool> Numbers.isValid() {\n    return true;\n}\n\np Numbers.next() {}\n\n";
+const string BAG = "type Bag<T> struct : IIterable<T> {\n    T value\n}\n\nf<Numbers<T>> Bag.getIterator() {\n    Numbers<T> numbers;\n    return numbers;\n}\n\n";
+const string ARRAY_ITERATOR_TYPE = "type I dyn;\n\ntype ArrayIterator<I> struct : IIterator<I> {\n    I* array\n    unsigned long size\n}\n\np ArrayIterator.ctor(I[] array, unsigned long size) {\n    this.array = array;\n    this.size = size;\n}\n\n";
+const string ARRAY_ITERATOR_FUNCTIONS = "f<I&> ArrayIterator.get() {\n    unsafe {\n        return this.array[0];\n    }\n}\n\nf<bool> ArrayIterator.isValid() {\n    return true;\n}\n\np ArrayIterator.next() {}\n\nf<ArrayIterator<I>> iterate<I>(I[] array, unsigned long size) {\n    return ArrayIterator<I>(array, size);\n}\n\n";
+
+// The foreach nodes of all bodies, in order
+f<unsigned int> countForeach(CallRun& run) {
+    unsigned int count = 0u;
+    for unsigned long body = 0ul; body < run.bodyCount(); body++ {
+        const SirStore& sir = run.getBodyStore(body);
+        for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+            if sir.getKind(makeSirId(i)) == SirKind::FOREACH {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+// The first foreach node of the bodies, with the store that it is in
+f<SirId> findForeach(CallRun& run, unsigned int index, unsigned long& bodyOut) {
+    unsigned int seen = 0u;
+    for unsigned long body = 0ul; body < run.bodyCount(); body++ {
+        const SirStore& sir = run.getBodyStore(body);
+        for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+            if sir.getKind(makeSirId(i)) == SirKind::FOREACH {
+                if seen == index {
+                    bodyOut = body;
+                    return makeSirId(i);
+                }
+                seen++;
+            }
+        }
+    }
+    assert false;
+    return noSirId();
+}
+
+f<SirId> findForeach(CallRun& run, unsigned long& bodyOut) {
+    return findForeach(run, 0u, bodyOut);
+}
+
+// legacy: TC:3173-3306. An iterator is iterated as it is: the declaration of the anonymous iterator binds it by reference, and the protocol functions are found
+#[test]
+f<bool> testForeachOverAnIterator() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item : numbers {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 1u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    const SirStore& sir = run.getBodyStore(body);
+    const ForeachNode& node = sir.getForeach(id);
+    assert isFunctionInstanceId(node.get) && isFunctionInstanceId(node.isValid) && isFunctionInstanceId(node.next);
+    assert !isFunctionInstanceId(node.getIdx) && !isFunctionInstanceId(node.itemCtor) && !isSirId(node.idxDecl);
+    assert node.itemBinding != noLocalId();
+    // The iterator is the expression itself
+    const DeclNode& iterator = sir.getDecl(node.iteratorInit);
+    assert iterator.kind == InitKind::DIRECT && isSirId(iterator.init);
+    return true;
+}
+
+// An iterable is turned into its iterator by a call of `getIterator()` on it, which initializes the anonymous local
+#[test]
+f<bool> testForeachOverAnIterableCallsGetIterator() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + BAG + "p test() {\n    Bag<int> bag;\n    foreach dyn item : bag {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 1u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    const SirStore& sir = run.getBodyStore(body);
+    const DeclNode& iterator = sir.getDecl(sir.getForeach(id).iteratorInit);
+    assert sir.getKind(iterator.init) == SirKind::CALL;
+    const CallNode& call = sir.getCall(iterator.init);
+    assert isFunctionInstanceId(call.callee) && isSirId(call.receiver) && call.args.count == 0u;
+    return true;
+}
+
+// An array is iterated with `iterate(array, size)` of std/iterator/array-iterator, if the file has the import. The size comes from the type of the array
+#[test]
+f<bool> testForeachOverAnArrayCallsIterate() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + ARRAY_ITERATOR_TYPE + ARRAY_ITERATOR_FUNCTIONS + "p test() {\n    int[3] values;\n    foreach int item : values {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 1u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    const SirStore& sir = run.getBodyStore(body);
+    const CallNode& call = sir.getCall(sir.getDecl(sir.getForeach(id).iteratorInit).init);
+    assert call.args.count == 2u && !isSirId(call.receiver);
+    const SirId size = sir.getArg(sir.getChild(call.args, 1u)).expr;
+    assert sir.getKind(size) == SirKind::CONST;
+    return true;
+}
+
+#[test]
+f<bool> testForeachOverAnArrayWithoutTheImportIsAnError() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "p test() {\n    int[3] values;\n    foreach int item : values {\n    }\n}\n", true);
+    assert run.reported("Forgot to import \"std/iterator/array-iterator\"?") && countForeach(run) == 0u;
+    return true;
+}
+
+// The type of the value has to be an iterator after the iterable was turned into one, and the iterator needs template types for the item
+#[test]
+f<bool> testForeachOverSomethingElseIsAnError() {
+    CallRun notIterable = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "p test() {\n    bool b = true;\n    foreach bool item : b {\n    }\n}\n", true);
+    assert notIterable.reported("Can only iterate over arrays or data structures, inheriting from IIterator or IIterable. You provided bool");
+    CallRun plain = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Plain struct : IIterator<int> {\n    int value\n}\n\nf<int&> Plain.get() {\n    return this.value;\n}\n\nf<bool> Plain.isValid() {\n    return true;\n}\n\n" +
+        "p Plain.next() {}\n\np test() {\n    Plain plain;\n    foreach dyn item : plain {\n    }\n}\n", true);
+    assert plain.reported("Iterator has no generic arguments so that the item type could not be inferred");
+    return true;
+}
+
+// The index has to be a long, and the item has to take the item of the iterator
+#[test]
+f<bool> testForeachIndexAndItemTypesAreChecked() {
+    CallRun index = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach double i, int item : numbers {\n    }\n}\n", true);
+    assert index.reported("Index in foreach loop must be of type long. You provided double");
+    CallRun item = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach double item : numbers {\n    }\n}\n", true);
+    assert item.reported("Passed wrong data type to foreach item. Expected double but got int&");
+    return true;
+}
+
+// legacy quirk: a function of the protocol that is not found ends the check without an error, and the loop is left out. Here `getIdx` is missing
+#[test]
+f<bool> testForeachWithAMissingFunctionOfTheProtocolIsSilent() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach long i, int item : numbers {\n        int broken = true;\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 0u;
+    return true;
+}
+
+// An iterable without `getIterator()` is a hard error. The reference case of the struct that does not implement it uses a manifestation that is never made
+#[test]
+f<bool> testForeachOverAnIterableWithoutGetIteratorIsAnError() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Container<T> struct : IIterable<T> {}\n\np test() {\n    Container<int> container;\n    foreach dyn item : container {\n    }\n}\n", true);
+    assert run.reported("No getIterator() function found for the given iterable type") && countForeach(run) == 0u;
+    return true;
+}
+
+// An index is declared in the head scope like a declaration, and `getIdx` replaces `get`: the item is the last template type of the pair that it returns
+const string INDEXED_PAIR = "type A dyn;\ntype B dyn;\n\ntype Pair<A, B> struct {\n    A first\n    B second\n}\n\ntype Indexed<T> struct : IIterator<T> {\n    T value\n}\n\n";
+const string INDEXED_FUNCTIONS = "f<T&> Indexed.get() {\n    return this.value;\n}\n\nf<Pair<unsigned long, T>> Indexed.getIdx() {\n    Pair<unsigned long, T> pair;\n    return pair;\n}\n\nf<bool> Indexed.isValid() {\n    return true;\n}\n\np Indexed.next() {}\n\n";
+
+#[test]
+f<bool> testForeachWithAnIndexUsesGetIdx() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long i, int item : numbers {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 1u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    const SirStore& sir = run.getBodyStore(body);
+    const ForeachNode& node = sir.getForeach(id);
+    assert isFunctionInstanceId(node.getIdx) && !isFunctionInstanceId(node.get) && isSirId(node.idxDecl);
+    assert sir.getDecl(node.idxDecl).kind == InitKind::ZERO;
+    return true;
+}
+
+// The names of the loop are not visible behind it: the item lives in the body scope, the index in the head scope
+#[test]
+f<bool> testNamesOfTheLoopAreNotVisibleBehindIt() {
+    CallRun item = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item : numbers {\n    }\n    int again = item;\n}\n", true);
+    assert item.reported("The variable 'item' could not be found");
+    CallRun index = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long i, int item : numbers {\n    }\n    long again = i;\n}\n", true);
+    assert index.reported("The variable 'i' could not be found");
+    return true;
+}
+
+// The index is checked like a declaration: a reference without an initializer is an error (legacy visits the declaration), and the type has to be a long
+#[test]
+f<bool> testForeachIndexIsCheckedLikeADeclaration() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long& i, int item : numbers {\n    }\n}\n", true);
+    assert run.reported("References must always be initialized directly", "Index in foreach loop must be of type long. You provided long&");
+    return true;
+}
+
+// An item that is a struct is copied with the copy constructor that the assignment decided, the item of a `dyn` item is the one of the iterator
+const string POINT = "type Point struct {\n    int x\n}\n\np Point.ctor() {}\n\np Point.ctor(const Point& other) {\n    this.x = other.x;\n}\n\n";
+
+#[test]
+f<bool> testForeachItemIsCopiedWithTheCopyConstructor() {
+    CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + POINT + NUMBERS + "p test() {\n    Numbers<Point> numbers;\n    foreach Point point : numbers {\n    }\n    foreach dyn inferred : numbers {\n    }\n}\n", true);
+    assert run.isClean() && countForeach(run) == 2u;
+    unsigned long body;
+    const SirId id = findForeach(run, body);
+    assert isFunctionInstanceId(run.getBodyStore(body).getForeach(id).itemCtor);
+    // The item of the `dyn` loop takes the type of the item of the iterator, which is a reference here (`get` returns `T&`), so nothing is copied
+    const SirId inferred = findForeach(run, 1u, body);
+    assert !isFunctionInstanceId(run.getBodyStore(body).getForeach(inferred).itemCtor);
+    return true;
+}
+
+// legacy visits the declaration of the item as a declaration statement, so the initializer of an item is checked, and it can not be assigned to the item
+#[test]
+f<bool> testForeachItemInitializerIsChecked() {
+    CallRun missing = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item = missing : numbers {\n    }\n}\n", true);
+    assert missing.reported("The variable 'missing' could not be found");
+    CallRun wrong = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item = \"text\" : numbers {\n    }\n}\n", true);
+    assert !wrong.isClean();
+    return true;
+}
+
+// A protocol function that is a procedure has no return type. Legacy sees `dyn` there, so the iterator of a procedure `getIterator()` is rejected by the head check
+// and a procedure `getIdx()` ends the check, instead of reading a type that does not exist
+#[test]
+f<bool> testProtocolFunctionsThatAreProceduresDoNotAbort() {
+    CallRun iterator = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Bad<T> struct : IIterable<T> {\n    T value\n}\n\np Bad.getIterator() {}\n\np test() {\n    Bad<int> bad;\n    foreach dyn item : bad {\n    }\n}\n", true);
+    assert iterator.reported("Can only iterate over arrays or data structures, inheriting from IIterator or IIterable. You provided dyn",
+        "The struct 'Bad' does not implement method 'f<IIterator<int>> IIterable<int>.getIterator<int>()'. The return type does not match.") && countForeach(iterator) == 0u;
+    CallRun index = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Idx<T> struct : IIterator<T> {\n    T value\n}\n\nf<T&> Idx.get() {\n    return this.value;\n}\n\np Idx.getIdx() {}\n\nf<bool> Idx.isValid() {\n    return true;\n}\n\np Idx.next() {}\n\n" +
+        "p test() {\n    Idx<int> idx;\n    foreach long i, int item : idx {\n    }\n}\n", true);
+    assert countForeach(index) == 0u;
+    return true;
+}

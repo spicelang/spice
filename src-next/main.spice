@@ -85,6 +85,8 @@ import "@/sema/check/init-checker-test";
 import "@/sema/check/interface-call-test";
 import "@/sema/check/interface-checks-test";
 import "@/sema/check/interface-conformance-test";
+import "@/sema/check/iterator-checker";
+import "@/sema/check/iterator-checker-test";
 import "@/sema/check/lambda-checker";
 import "@/sema/check/lambda-checker-test";
 import "@/sema/check/lambda-factory";
