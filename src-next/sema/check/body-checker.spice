@@ -446,7 +446,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
         stmts.checkMissingReturn(checked.root, def);
     }
-    checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.errored;
+    checked.hasErrors = !isSirId(checked.root) || ctx.unsupported || ctx.incomplete || ctx.errored;
     checked.resultInitialized = ctx.isResultInitialized();
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;

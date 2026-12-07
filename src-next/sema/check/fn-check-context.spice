@@ -100,6 +100,7 @@ public type FnCheckContext struct {
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
+    public bool incomplete // A lambda that was left to a later work package ended without a type: the SIR of the body is incomplete, but its checks still run
     public FnCheckContext* parent // The context of the body that a lambda sits in, nil for a function, procedure or method
     public Symbol resultName // The name `result`, which the search for a variable of the bodies around does not look for. Set for the body of a lambda
 }
@@ -120,6 +121,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.isCtorBody = false;
     this.isDtorBody = false;
     this.unsupported = false;
+    this.incomplete = false;
     this.errored = false;
     this.hardErrored = false;
     this.parent = nil<FnCheckContext*>;
@@ -371,6 +373,16 @@ public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
  */
 // legacy: symbol-table.spice:189-204 (lookup: the capture of a symbol of an enclosing scope)
 public f<bool> FnCheckContext.isOuterLocal(Symbol name) {
+    QualType outerType;
+    return this.lookupOuterLocal(name, outerType);
+}
+
+/**
+ * @param name A name that this body does not know as a local
+ * @param valueType Receives the type of the local of the body around, if there is one
+ * @return Whether the name is a local of a body that the lambda sits in
+ */
+public f<bool> FnCheckContext.lookupOuterLocal(Symbol name, QualType& valueType) {
     // The search for `result` ends at the lambda, by its name: a lambda does not see the variable of that name of the function around it
     if name == this.resultName {
         return false;
@@ -379,6 +391,7 @@ public f<bool> FnCheckContext.isOuterLocal(Symbol name) {
     while outer != nil<FnCheckContext*> {
         LocalId found;
         if outer.lookupLocal(name, found) {
+            valueType = outer.getLocal(found).valueType;
             return true;
         }
         outer = outer.parent;

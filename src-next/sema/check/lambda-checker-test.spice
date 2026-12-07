@@ -134,6 +134,25 @@ f<bool> testCapturedVariableLeavesTheBodiesIncomplete() {
     return true;
 }
 
+// A lambda expression that fails because it uses a variable of the body around it has no body and no type: the body around it is incomplete then, without the
+// checks that need all of it being skipped
+#[test]
+f<bool> testFailedLambdaWithCaptureLeavesTheBodyAroundIncomplete() {
+    CallRun run = CallRun("p test() {\n    int base = 1;\n    dyn cb = () -> base;\n}\n");
+    assert run.isClean() && run.bodies.getCount() == 1ul && !run.isComplete(0u);
+    CallRun missing = CallRun("f<int> test() {\n    int base = 1;\n    dyn cb = () -> base;\n}\n");
+    assert missing.reported("Not all control paths of this function have a return statement");
+    return true;
+}
+
+// A call of a name that is an integer variable of the body around the lambda is an ordinary call and takes no capture: it resolves to the function of the name
+#[test]
+f<bool> testCallOfAnOuterNonCallableLocalIsOrdinary() {
+    CallRun run = CallRun("f<int> answer() {\n    return 42;\n}\n\np test() {\n    int answer = 1;\n    f<int>() fct = f<int>() {\n        return answer();\n    };\n}\n");
+    assert run.isClean() && run.isComplete(0u);
+    return true;
+}
+
 // The locals of a lambda are its own: its parameters and variables start at the first local of the body
 #[test]
 f<bool> testLocalsOfALambdaAreItsOwn() {
