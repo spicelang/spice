@@ -290,6 +290,7 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     ternary.elseExpr = falseSide.node;
     ternary.mode = trueSide.isConstant && falseSide.isConstant ? TernaryMode::SELECT : TernaryMode::BRANCH;
     TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addTernary(ternary, resultType, this.ctx.getSpan(id)), resultType);
+    outExpr.constAccess = isRef(store, resultType) && (trueSide.constAccess || falseSide.constAccess); // A reference to a part of the object of a const method
     // The temporaries of the branches are destructed at the end of their scopes, unless the result is a reference to one of them: they leak then, which is the safe
     // choice in legacy (TC:4107-4121)
     if !isRef(store, resultType) {
@@ -380,6 +381,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if op != OpKind::ASSIGN && (this.hasStructOperand(lhs) || this.hasStructOperand(rhs)) {
         return this.unresolved();
     }
+    this.ops.warnConstObjectWrite(id, lhs);
     // In a constructor, an assignment to a field of `this` that is not initialized yet binds or constructs it: the preamble initializes the other fields (`isDecl`
     // of legacy). This `isDecl` is not the one of a declaration: it asks the lifecycle of the field at this moment, where it may be left by an earlier body
     bool isFieldDecl = false;

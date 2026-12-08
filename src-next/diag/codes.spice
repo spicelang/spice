@@ -505,7 +505,7 @@ f<bool> testCliErrorTypeCodes() {
     return true;
 }
 
-// Warning: 22 code(s)
+// Warning: 23 code(s)
 public type CompilerWarningType enum {
     UNUSED_FUNCTION,
     UNUSED_PROCEDURE,
@@ -528,12 +528,13 @@ public type CompilerWarningType enum {
     NON_TRIVIAL_TYPE_PASSED_BY_VALUE,
     RETURN_OF_LOCAL_ADDRESS,
     UNINSTALL_FAILED,
-    BACKEND_WARNING
+    BACKEND_WARNING,
+    CONST_VIOLATION
 }
 
 // Number of codes of CompilerWarningType
 public f<unsigned int> getCompilerWarningTypeCount() {
-    return 22u;
+    return 23u;
 }
 
 // Text before the message of a diagnostic with a code of CompilerWarningType
@@ -561,17 +562,18 @@ public f<string> getCompilerWarningTypePrefix(const CompilerWarningType code) {
         case CompilerWarningType::RETURN_OF_LOCAL_ADDRESS: { return "Return of address of local variable"; }
         case CompilerWarningType::UNINSTALL_FAILED: { return "Uninstall failed"; }
         case CompilerWarningType::BACKEND_WARNING: { return "Backend warning"; }
+        case CompilerWarningType::CONST_VIOLATION: { return "Const violation"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }
 
 #[test]
 f<bool> testCompilerWarningTypeCodes() {
-    assert getCompilerWarningTypeCount() == 22u;
+    assert getCompilerWarningTypeCount() == 23u;
     for unsigned int i = 0u; i < getCompilerWarningTypeCount(); i++ {
         assert len(getCompilerWarningTypePrefix(cast<CompilerWarningType>(i))) > 0l;
     }
     assert String(getCompilerWarningTypePrefix(CompilerWarningType::UNUSED_FUNCTION)) == "Unused function";
-    assert String(getCompilerWarningTypePrefix(CompilerWarningType::BACKEND_WARNING)) == "Backend warning";
+    assert String(getCompilerWarningTypePrefix(CompilerWarningType::CONST_VIOLATION)) == "Const violation";
     return true;
 }

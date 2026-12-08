@@ -26,11 +26,13 @@ import "@/sema/types/type-store";
 public type FieldRef struct {
     public QualType fieldType // The type of the field with its qualifiers: `public` and `compose` are among them
     public Vector<unsigned long> path // The element indices of the LLVM structs on the way: the struct, then the struct of the composed field, and so on. The vtable pointer is element 0 of a struct that has one
+    public bool throughConst // A composed field on the way to the field is const (`compose const Middle middle`), so the field is const, although its own type is not
     public unsigned long orderIndex // The position of the field among the members of the struct that declares it
     public TypeId ownerType // The struct or union that declares the field (not the one that was asked, if the field is composed)
 }
 
 public p FieldRef.ctor() {
+    this.throughConst = false;
     this.orderIndex = 0ul;
     this.ownerType = noTypeId();
 }
@@ -102,10 +104,13 @@ public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& struct
             continue;
         }
         out.path.pushBack(this.getElementIndex(instance, entry.orderIndex));
+        const bool wasThroughConst = out.throughConst;
+        out.throughConst = wasThroughConst || fieldType.quals.isConst();
         const FieldLookupResult nested = this.lookupStructField(fieldType, name, out);
         if nested != FieldLookupResult::MISSING {
             return nested;
         }
+        out.throughConst = wasThroughConst;
         const unsigned long dropped = out.path.popBack();
     }
     return FieldLookupResult::MISSING;

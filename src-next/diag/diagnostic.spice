@@ -152,7 +152,7 @@ f<bool> testCodeCounts() {
     assert getCodeCount(DiagnosticFamily::COMPILER) == 13u;
     assert getCodeCount(DiagnosticFamily::LINKER) == 5u;
     assert getCodeCount(DiagnosticFamily::CLI) == 13u;
-    assert getCodeCount(DiagnosticFamily::WARNING) == 22u;
+    assert getCodeCount(DiagnosticFamily::WARNING) == 23u;
     assert getCodeCount(DiagnosticFamily::LINT) == 0u;
     return true;
 }

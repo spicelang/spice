@@ -16,6 +16,7 @@ import "@/sema/check/builtin-table";
 import "@/sema/check/call-args";
 import "@/sema/check/call-kind";
 import "@/sema/check/call-util";
+import "@/sema/check/const-receiver";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/fn-ptr-call";
@@ -454,6 +455,8 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
         access.base = receiver.node;
         access.fieldPath = this.ctx.sir.addIds(path);
         receiver.node = this.ctx.sir.addFieldAccess(access, field.fieldType, this.ctx.getSpan(call));
+        // A field of a const struct, or of the object of a const method, is const too. Legacy keeps the type of the field, so the constness is carried along
+        receiver.constAccess = this.ctx.isConstObjectPart(receiver) || isConst(store, currentBase) || field.throughConst;
         receiver.valueType = field.fieldType;
         receiver.local = noLocalId();
     }
@@ -514,6 +517,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     if !this.isMethodVisible(call, request.owner, match) {
         return this.unresolved();
     }
+    warnConstReceiver(*this.ctx, this.sema.decls, *this.interner, call, name, match.decl, thisType, place);
     return this.buildCall(call, match, args, argNodes, place.node);
 }
 

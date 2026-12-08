@@ -215,6 +215,8 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     outExpr.valueType = memberType;
     outExpr.entry = makeFieldEntry(field.ownerType, field.orderIndex);
     outExpr.alwaysConstructed = operand.alwaysConstructed && this.isConstructedField(memberType);
+    // The referent of a reference field is another object: writing it does not modify this one
+    outExpr.constAccess = !isRef(store, memberType) && this.ctx.isConstObjectPart(operand);
     return outExpr;
 }
 
@@ -262,5 +264,6 @@ f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryEx
     outExpr.valueType = field.fieldType;
     outExpr.entry = makeFieldEntry(field.ownerType, field.orderIndex);
     outExpr.alwaysConstructed = operand.alwaysConstructed && this.isConstructedField(field.fieldType);
+    outExpr.constAccess = !isRef(store, field.fieldType) && this.ctx.isConstObjectPart(operand);
     return outExpr;
 }

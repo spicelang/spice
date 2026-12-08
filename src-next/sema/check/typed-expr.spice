@@ -35,6 +35,9 @@ public type TypedExpr struct {
     // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns. The temporary is tracked by
     // `LifetimeTracker` (legacy: the anonymous entry of `insertAnonymous`). A by-value argument takes it over instead of copying it. `noTempId()` for any other value
     public TempId temp
+    // The place is a part of the object of a `const` method: `this` itself, a field of it that is no pointer or reference, and the fields of those. A write to it, or a
+    // call of a non-const method on it, breaks the promise of the method (issue #1827)
+    public bool constAccess
 }
 
 public p TypedExpr.ctor() {
@@ -49,6 +52,7 @@ public p TypedExpr.ctor() {
     this.isConstantWithoutValue = false;
     this.divZeroNode = noNodeId();
     this.temp = noTempId();
+    this.constAccess = false;
 }
 
 /**

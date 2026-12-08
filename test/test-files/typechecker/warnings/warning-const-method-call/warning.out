@@ -1,0 +1,6 @@
+[Warning] ./source.spice:29:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:30:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:38:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:39:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:40:5: Const violation: The method 'bump' is not const, but its receiver is
+[Warning] ./source.spice:41:5: Const violation: The method 'bump' is not const, but its receiver is

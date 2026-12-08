@@ -493,6 +493,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
     decl.params = collectParamDecls(*this.store, paramLst);
     decl.returnTypeExpr = returnType;
     decl.flags = this.readFunctionFlags(attrLst, !isNodeId(returnType), true);
+    decl.flags.isConstMethod = isMethod && declHasQualifier(*this.store, qualifierLst, QualifierType::CONST);
     const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
     this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);

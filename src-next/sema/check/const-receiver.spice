@@ -1,0 +1,43 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * A method without the `const` qualifier that is called on a const receiver is a warning: the receiver is a const struct, a const reference or pointer, or a part
+ * of the object of a const method. The matcher ignores the qualifiers of the receiver, like in legacy, so the overload resolution is not affected. Constructors and
+ * destructors are no subject of the check. A later change turns the warning into an error (issue #1827)
+ *
+ * @param ctx The context of the body that is checked
+ * @param decls The declarations, for the `const` of the callee
+ * @param interner The interner, for the text of the name
+ * @param call The call node
+ * @param name The name of the method
+ * @param callee The method that the call found
+ * @param thisType The struct of the receiver, without the pointers and references
+ * @param place The receiver
+ */
+// New in spice-next (issue #1827): legacy matches a const receiver to a method without `const` (function-manager.spice:612-629)
+public p warnConstReceiver(FnCheckContext& ctx, const DeclTable& decls, const Interner& interner, NodeId call, Symbol name, DeclId callee, const QualType& thisType,
+    const TypedExpr& place) {
+    const FunctionDecl& function = decls.getFunction(callee);
+    const string text = interner.get(name);
+    if function.flags.isConstMethod || !function.isMethod() || String(text) == "ctor" || String(text) == "dtor" {
+        return;
+    }
+    if !isConst(*ctx.types, thisType) && !ctx.isConstObjectPart(place) {
+        return;
+    }
+    ctx.addWarning(CompilerWarningType::CONST_VIOLATION, call, String("The method '") + text + "' is not const, but its receiver is");
+}

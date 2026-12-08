@@ -1,0 +1,49 @@
+type Inner struct {
+    int n
+}
+
+p Inner.bump() {
+    this.n++;
+}
+
+public const f<int> Inner.get() {
+    return this.n;
+}
+
+type Box struct {
+    int value
+    Inner inner
+    Inner* ptr
+}
+
+p Box.bump() {
+    this.value++;
+}
+
+public const f<int> Box.read() {
+    return this.value;
+}
+
+// A method without const is called on the object of a const method. The call of a const method and the call through a pointer field are fine
+public const p Box.bad() {
+    this.bump();
+    this.inner.bump();
+    this.ptr.bump();
+    printf("%d\n", this.read() + this.inner.get());
+}
+
+// A const value, a const reference and a const pointer are const receivers as well
+p show(const Box& ref, const Box* ptr) {
+    const Box value;
+    value.bump();
+    ref.bump();
+    ptr.bump();
+    ref.inner.bump();
+    printf("%d\n", value.read() + ref.read() + ptr.read());
+}
+
+f<int> main() {
+    Box box;
+    box.bad();
+    show(box, &box);
+}

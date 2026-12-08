@@ -202,6 +202,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             outExpr.valueType = contained;
             // The entry of the pointer: the state of a place that is reached through it is the one of the variable (legacy: `operandEntry` is returned as it is)
             outExpr.entry = operand.entry;
+            outExpr.constAccess = this.ctx.isConstObjectPart(operand); // `*this` of a const method is its object, the pointee of any other pointer is not
             return outExpr;
         }
         case PrefixUnaryOp::OP_ADDRESS_OF: {
@@ -219,6 +220,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
         }
         case PrefixUnaryOp::OP_PLUS_PLUS, PrefixUnaryOp::OP_MINUS_MINUS: {
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
+            this.ops.warnConstObjectWrite(id, operand);
             const bool isIncrement = node.op == PrefixUnaryOp::OP_PLUS_PLUS;
             const QualType resultType = this.ops.checkUnary(id, isIncrement ? OpKind::PREFIX_PLUS_PLUS : OpKind::PREFIX_MINUS_MINUS, operand.valueType, rule);
             this.markWritten(operand);
@@ -296,6 +298,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             }
             const bool isIncrement = node.op == PostfixUnaryOp::OP_PLUS_PLUS;
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
+            this.ops.warnConstObjectWrite(id, operand);
             OpRuleId rule;
             const QualType resultType = this.ops.checkUnary(id, isIncrement ? OpKind::POSTFIX_PLUS_PLUS : OpKind::POSTFIX_MINUS_MINUS, operand.valueType, rule);
             this.markWritten(operand);
@@ -372,5 +375,6 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     outExpr.valueType = itemType;
     // The entry of the array or pointer: writing an element initializes the variable (legacy: `operandEntry` is returned as it is)
     outExpr.entry = operand.entry;
+    outExpr.constAccess = operandKind == TypeKind::ARRAY && this.ctx.isConstObjectPart(operand); // The elements of an array that is held by value, not the pointee of a pointer
     return outExpr;
 }

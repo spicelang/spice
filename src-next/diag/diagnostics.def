@@ -217,3 +217,4 @@ NON_TRIVIAL_TYPE_PASSED_BY_VALUE = Non-trivial type passed by value
 RETURN_OF_LOCAL_ADDRESS = Return of address of local variable
 UNINSTALL_FAILED = Uninstall failed
 BACKEND_WARNING = Backend warning
+CONST_VIOLATION = Const violation
