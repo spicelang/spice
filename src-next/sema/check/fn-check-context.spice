@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/types";
 
 // Own imports
 import "@/base/interner";
@@ -17,6 +18,7 @@ import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/place-entry";
 import "@/sema/model/temps";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
@@ -30,26 +32,6 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
 /**
- * The kinds of lexical scopes of a body. They are the scope types of legacy that decide a check: the loop nesting depth, the case branch, the unsafe block and
- * the function that a `return` belongs to. The scopes live as long as the check of the body (plan section 4.4), not in a global tree
- */
-// legacy: symboltablebuilder/scope.spice (ScopeType)
-public type ScopeKind enum {
-    FUNC_PROC_BODY,
-    LAMBDA_BODY,
-    UNSAFE_BODY,
-    ANONYMOUS_BLOCK_BODY,
-    IF_ELSE_BODY,
-    WHILE_BODY,
-    FOR_BODY,
-    FOREACH_BODY,
-    LOOP_HEAD,
-    CASE_BODY,
-    DEFAULT_BODY,
-    EXPR_BODY
-}
-
-/**
  * A local variable of a body: a parameter, the `result` variable or a declared variable. The id is the index in the table of the body
  */
 // legacy: symboltablebuilder/symbol-table-entry.spice
@@ -60,6 +42,8 @@ public type LocalInfo struct {
     public bool isParam
     public bool isResult
     public SirId referent // What a reference variable is bound to: the SIR of its initializer, or the iterable of a foreach item over an array. None otherwise
+    public bool used // A name resolved to the variable: a read, a write, a call through it or a capture (legacy: `SymbolTableEntry.used`)
+    public unsigned int scope // The serial number of the scope that declared the variable
 }
 
 public p LocalInfo.ctor() {
@@ -68,6 +52,8 @@ public p LocalInfo.ctor() {
     this.isParam = false;
     this.isResult = false;
     this.referent = noSirId();
+    this.used = false;
+    this.scope = 0u;
 }
 
 /**
@@ -94,6 +80,7 @@ public type FnCheckContext struct {
     public IExprChecker* exprs
     public ControlFlowAnalyzer flow
     public LifetimeTracker lifetime // The state of the locals: declared, initialized or moved
+    public Vector<ScopeRecord> scopeRecords // Every scope that was opened, by its serial number
     public Vector<ScopeCleanup> cleanups // What the ends of the scopes destruct and free, in the order in which the scopes were closed
     Vector<LocalInfo> locals
     Vector<ScopeKind> frameKinds // The open scopes, outermost first
@@ -105,6 +92,7 @@ public type FnCheckContext struct {
     LocalId thisLocal
     public QualType ownerType // The struct of a method, whose fields the body sees by name (legacy: the scope of the struct). `noTypeId()` for a function
     public bool isCtorBody // The body of a constructor of a struct (legacy: `isCtorScope`, a procedure method named `ctor`)
+    public bool hasTypeMapping // The body is the one of a manifestation of a generic function, or of a method of a manifestation of a generic struct (legacy: `typeMapping` is not empty)
     public bool isStdFile // The body is in a file of the std, which the escape checks of the capturing lambdas exempt (legacy: `SourceFile.isStdFile`)
     public bool isDtorBody // The body of a destructor of a struct (legacy: `isDtorScope`, a procedure method named `dtor`): the scope end of its body cleans up the fields too
     public bool errored // An error was reported in this body: its SIR is incomplete
@@ -132,6 +120,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.isCtorBody = false;
     this.isDtorBody = false;
     this.isStdFile = false;
+    this.hasTypeMapping = false;
     this.unsupported = false;
     this.incomplete = false;
     this.errored = false;
@@ -144,6 +133,10 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
  * Open a scope
  */
 public p FnCheckContext.enterScope(ScopeKind kind) {
+    ScopeRecord record;
+    record.kind = kind;
+    record.parent = this.frameIds.isEmpty() ? UINT_MAX_VALUE : this.frameIds.back();
+    this.scopeRecords.pushBack(record);
     this.frameKinds.pushBack(kind);
     this.frameStarts.pushBack(this.visible.getSize());
     this.frameIds.pushBack(this.nextScopeId);
@@ -169,6 +162,25 @@ public p FnCheckContext.leaveScope() {
     const unsigned long droppedStart = this.frameStarts.popBack();
     const unsigned int droppedId = this.frameIds.popBack();
     const ScopeKind droppedKind = this.frameKinds.popBack();
+}
+
+/**
+ * @return The variables of the body with their scopes and their final types, for the symbol table dump
+ */
+public f<Vector<LocalRecord>> FnCheckContext.exportLocals() {
+    Vector<LocalRecord> records;
+    for unsigned long i = 0ul; i < this.locals.getSize(); i++ {
+        const LocalInfo& info = this.locals.get(i);
+        LocalRecord record;
+        record.name = info.name;
+        record.valueType = info.valueType;
+        record.scope = info.scope;
+        record.isParam = info.isParam;
+        record.isResult = info.isResult;
+        record.used = info.used;
+        records.pushBack(record);
+    }
+    return records;
 }
 
 /**
@@ -248,6 +260,7 @@ public f<LocalId> FnCheckContext.declareLocal(Symbol name, const QualType& local
     info.valueType = localType;
     info.declNode = declNode;
     info.isParam = isParam;
+    info.scope = this.frameIds.back();
     const LocalId id = Id<LocalTag>(cast<unsigned int>(this.locals.getSize()));
     this.lifetime.declare(id);
     this.locals.pushBack(info);
@@ -314,6 +327,39 @@ public p FnCheckContext.setReferent(LocalId local, SirId referent) {
  */
 public f<unsigned long> FnCheckContext.getLocalCount() {
     return this.locals.getSize();
+}
+
+/**
+ * Note that a name resolved to the local. Legacy sets the flag right behind the lookup, before the checks of the entry, so a use that is an error counts too
+ */
+// legacy: TC:4824 (visitAtomicExpr), TC:3488 (visitCaseConstant), TC:5098 (visitFctCall)
+public p FnCheckContext.markLocalUsed(LocalId local) {
+    this.getLocal(local).used = true;
+}
+
+/**
+ * Remember the variables of the body that no name resolved to. The collector of the warnings decides which of them are reported: the names that start with an
+ * underscore and `this` are not, and neither are the declarations of a file of the std
+ *
+ * @param module The index of the module of the body
+ * @param bodyStart The start of the body in its file, which orders the warnings of the bodies
+ * @param out Receives the variables, in the order of their declarations
+ */
+// legacy: scope.spice:225-232 (collectWarnings, the scopes of the bodies)
+public p FnCheckContext.collectUnused(unsigned int module, unsigned int bodyStart, Vector<UnusedLocal>& out) {
+    for unsigned long i = 0ul; i < this.locals.getSize(); i++ {
+        const LocalInfo& info = this.locals.get(i);
+        // The hidden variables of a foreach loop have no name: they are anonymous entries of legacy, which nobody reports
+        if info.used || info.isResult || !isNodeId(info.declNode) || info.name == noSymbol() {
+            continue;
+        }
+        UnusedLocal entry;
+        entry.module = module;
+        entry.name = info.name;
+        entry.declNode = info.declNode;
+        entry.bodyStart = bodyStart;
+        out.pushBack(entry);
+    }
 }
 
 /**
@@ -470,6 +516,7 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
     capture.name = name;
     LocalId parentLocal;
     if this.parent.lookupLocal(name, parentLocal) {
+        this.parent.markLocalUsed(parentLocal); // The symbol of the body around is the one that the lookup of the lambda finds
         capture.sourceKind = CaptureSourceKind::LOCAL;
         capture.local = parentLocal;
         capture.valueType = this.parent.getLocal(parentLocal).valueType;

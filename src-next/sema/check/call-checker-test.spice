@@ -8,6 +8,7 @@ import "std/type/types";
 
 // Own imports
 import "@/base/interner";
+import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
@@ -55,9 +56,14 @@ type CallSink struct : IDiagnosticSink {
     Vector<String> messages
     Vector<bool> warnings
     Vector<bool> soft
+    Vector<String> byValueWarnings // The warnings for a parameter by value of a type that needs a copy: many tests pass such a struct on purpose
 }
 
 public p CallSink.report(FileId file, const Diagnostic& diagnostic) {
+    if diagnostic.family == DiagnosticFamily::WARNING && diagnostic.code == cast<unsigned int>(CompilerWarningType::NON_TRIVIAL_TYPE_PASSED_BY_VALUE) {
+        this.byValueWarnings.pushBack(diagnostic.message);
+        return;
+    }
     this.messages.pushBack(diagnostic.message);
     this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);
     this.soft.pushBack(diagnostic.soft);

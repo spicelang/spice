@@ -5,6 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
+import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/sema/check/call-services";
@@ -25,6 +26,8 @@ import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/triviality";
 import "@/sema/model/model-env";
 import "@/sema/ops/ops-rules";
 import "@/sema/instantiate/aggregate-instantiator";
@@ -33,6 +36,7 @@ import "@/sema/overload/generic-hooks";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/template-binding";
 import "@/sema/resolve/type-resolver";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
@@ -268,6 +272,9 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
         if i >= arity && binding != nil<TemplateBinding*> && hasAnyGenericParts(this.sema.types, paramType) {
             paramType = this.bindOmittedParamType(ctx, paramType, binding, instantiator, declNode);
         }
+        if isNodeId(declNode) && !isUnresolvedType(this.sema.types, paramType) {
+            this.warnAboutParamByValue(ctx, declNode, function.params.get(i).name, paramType);
+        }
         if !isUnresolvedType(this.sema.types, paramType) {
             paramType = toLValueRef(this.sema.types, paramType);
         }
@@ -282,6 +289,20 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
         const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, true);
         ctx.lifetime.initialize(local);
     }
+}
+
+// A parameter by value of a type that needs a copy constructor makes every call copy its argument. The warning is part of the check stage, so it names the types
+// of the manifestation (legacy: only in `TC_MODE_POST`, because the generic types of the prepare stage are not substituted yet)
+// legacy: TC:2376-2381 (visitParamLst)
+p BodyChecker.warnAboutParamByValue(FnCheckContext& ctx, NodeId declNode, Symbol name, const QualType& paramType) {
+    MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
+    if isTriviallyCopyable(queries, paramType) {
+        return;
+    }
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    ctx.addWarning(CompilerWarningType::NON_TRIVIAL_TYPE_PASSED_BY_VALUE, declNode, String("Parameter '") + String(this.interner.get(name)) +
+        "' has the non-trivially copyable type '" + printer.getName(paramType, false) + "' and is passed by value, which requires an implicit copy on every call. " +
+        "Consider passing it by reference instead.");
 }
 
 // The parameter of a function or procedure type has the capture flag of the lambda argument that the instance was made for. A parameter of another type that has
@@ -389,7 +410,10 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
     for unsigned long i = 1ul; i < signature.getSize(); i++ {
         paramTypes.pushBack(signature.get(i));
     }
-    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize(), nil<TemplateBinding*>));
+    const SirBodyId mainBody = this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize(),
+        nil<TemplateBinding*>);
+    this.bodies.setMain(mainBody);
+    this.bodies.setMainOf(this.module.index, mainBody);
 }
 
 /**
@@ -447,6 +471,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     ctx.lifetime.bindFields(&this.sema.analysis);
     StmtChecker stmts = StmtChecker(&ctx);
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    ctx.hasTypeMapping = binding != nil<TemplateBinding*> && !binding.isEmpty();
     if binding != nil<TemplateBinding*> && binding.incomplete {
         ctx.markUnsupported();
     }
@@ -472,8 +497,14 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.resultInitialized = ctx.isResultInitialized();
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
+    checked.scopes = ctx.scopeRecords;
+    checked.locals = ctx.exportLocals();
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
+    // A body that was not checked to its end has uses that nobody visited, so its variables are not reported
+    if !ctx.unsupported && !ctx.incomplete {
+        ctx.collectUnused(this.module.index, ctx.getSpan(def).start, this.sema.analysis.unusedLocals);
+    }
     this.calls.matcher.setHooks(nil<IGenericHooks*>);
     return this.bodies.add(checked);
 }

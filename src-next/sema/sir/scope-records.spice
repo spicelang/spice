@@ -1,0 +1,54 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/sema/types/type-store";
+
+/**
+ * The kinds of lexical scopes of a body. They are the scope types of legacy that decide a check: the loop nesting depth, the case branch, the unsafe block and
+ * the function that a `return` belongs to. The scopes live as long as the check of the body (plan section 4.4), not in a global tree
+ */
+// legacy: symboltablebuilder/scope.spice (ScopeType)
+public type ScopeKind enum {
+    FUNC_PROC_BODY,
+    LAMBDA_BODY,
+    UNSAFE_BODY,
+    ANONYMOUS_BLOCK_BODY,
+    IF_ELSE_BODY,
+    WHILE_BODY,
+    FOR_BODY,
+    FOREACH_BODY,
+    LOOP_HEAD,
+    CASE_BODY,
+    DEFAULT_BODY,
+    EXPR_BODY
+}
+
+/**
+ * A lexical scope of a checked body, by its serial number in the order of the opening. The scope of the body itself is the first and has no parent. The record
+ * is what the symbol table dump shows of the scope tree of legacy
+ */
+public type ScopeRecord struct {
+    public ScopeKind kind
+    public unsigned int parent // The serial number of the scope around, `UINT_MAX_VALUE` for the scope of the body
+}
+
+/**
+ * A local variable of a checked body with the scope that declared it and its final type, after the inference
+ */
+public type LocalRecord struct {
+    public Symbol name
+    public QualType valueType
+    public unsigned int scope // The serial number of the scope that declared the variable
+    public bool isParam
+    public bool isResult
+    public bool used
+}
+
+public p LocalRecord.ctor() {
+    this.name = noSymbol();
+    this.scope = 0u;
+    this.isParam = false;
+    this.isResult = false;
+    this.used = false;
+}

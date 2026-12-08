@@ -37,6 +37,7 @@ import "@/sema/ops/ops-enums";
 import "@/sema/ops/ops-rules";
 import "@/sema/overload/function-matcher";
 import "@/sema/resolve/type-resolver";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-place";

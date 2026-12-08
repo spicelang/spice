@@ -9,6 +9,7 @@ import "@/base/id";
 import "@/base/id-vec";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
+import "@/syntax/ast/ast-node";
 
 // The imports of the modules as sema sees them. Legacy keeps an import as a symbol in the global scope of the importer, under the import name, and the
 // name registry entries that come through the import point to that symbol. It carries the `used` mark (for the warning of an unused import) and the
@@ -23,19 +24,22 @@ public type ImportRecord struct {
     public Symbol name // The import name: the alias, or the name that the compiler derives from the path
     public String path // The path as written in the import, for the diagnostics
     public bool used // A name was resolved through the import. The warning for an unused import reads it
+    public NodeId node // The import definition, where the warning for an unused import is reported
 }
 
 public p ImportRecord.ctor() {
     this.importer = noModuleId();
     this.name = noSymbol();
     this.used = false;
+    this.node = noNodeId();
 }
 
-public p ImportRecord.ctor(ModuleId importer, Symbol name, const String& path) {
+public p ImportRecord.ctor(ModuleId importer, Symbol name, const String& path, NodeId node = noNodeId()) {
     this.importer = importer;
     this.name = name;
     this.path = path;
     this.used = false;
+    this.node = node;
 }
 
 public type ImportId alias Id<ImportRecord>;
@@ -68,8 +72,8 @@ public p ImportTable.ctor() {}
  * @param path Path of the import, as written
  * @return Id of the import
  */
-public f<ImportId> ImportTable.add(ModuleId importer, Symbol name, const String& path) {
-    return this.records.push(ImportRecord(importer, name, path));
+public f<ImportId> ImportTable.add(ModuleId importer, Symbol name, const String& path, NodeId node = noNodeId()) {
+    return this.records.push(ImportRecord(importer, name, path, node));
 }
 
 public const f<ImportRecord&> ImportTable.get(ImportId id) {

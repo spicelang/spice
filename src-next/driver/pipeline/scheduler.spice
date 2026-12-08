@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/io/filepath";
 import "std/os/system";
 import "std/text/json/json-value";
@@ -10,6 +11,7 @@ import "std/text/print";
 import "@/base/system";
 import "@/diag/codes";
 import "@/diag/diagnostic";
+import "@/diag/render";
 import "@/driver/context/compile-context";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
@@ -21,7 +23,9 @@ import "@/driver/stats/compile-stats";
 import "@/driver/stats/stage-timers";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
 import "@/modules/loader/module-loader";
+import "@/sema/warnings/unused-warnings";
 import "@/source/source-file";
 import "@/source/span";
 import "@/tools/viz/dependency-graph";
@@ -181,7 +185,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     if options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances {
         // Legacy dumps them in the type checker, at the end of the middle end and after the code generation. None of them is there, so they run behind the front end
         IDiagnosticSink* dumpSink = &this.context.engine;
-        if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader) {
+        if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader, &pipelineHooks.bodies) {
             return this.failWithStop();
         }
         if options.dump.abortAfterDump {
@@ -189,10 +193,41 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return EXIT_CODE_SUCCESS;
         }
     }
+    // Lint-only mode reports lint findings instead of the warnings of the compiler
+    if !options.lintOnly {
+        this.printWarnings(loader);
+    }
     if !options.dump.statsFile.isEmpty() {
         return this.writeStats(loader);
     }
     return EXIT_CODE_SUCCESS;
+}
+
+/**
+ * Print the warnings of the compilation: the ones of the checkers and the ones for what is never used, per module, dependencies first. The files of the std,
+ * the files of packages and the files with `core.compiler.warnings.ignore` have none. A warning that occurs twice in a file is printed once
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ */
+// legacy: source-file.spice:1552-1582 (collectAndPrintWarnings), main.spice:93
+p Scheduler.printWarnings(ModuleLoader& loader) {
+    const ResolvedOptions& options = *this.context.options;
+    const bool libraryOutput = options.outputContainer == OutputContainer::STATIC_LIBRARY || options.outputContainer == OutputContainer::SHARED_LIBRARY;
+    IDiagnosticSink* sink = &this.context.engine;
+    const Vector<ModuleId> order = getPostOrder(loader.graph, loader.root, true);
+    foreach const ModuleId module : order {
+        const Module& entry = loader.graph.get(module);
+        if entry.isPackageFile || entry.ignoreWarnings {
+            continue;
+        }
+        const ModuleSyntax& syntax = loader.syntax.get(module.index);
+        UnusedWarnings unused = UnusedWarnings(&this.context.sema, &syntax.store, &this.context.sourceManager, &this.context.interner, module, syntax.file, libraryOutput);
+        unused.collect(sink);
+        const Vector<Diagnostic> warnings = this.context.engine.collectWarnings(this.context.sourceManager, syntax.file);
+        foreach const Diagnostic& warning : warnings {
+            printf("%s", renderDiagnosticLine(this.context.sourceManager, warning).getRaw());
+        }
+    }
 }
 
 /**

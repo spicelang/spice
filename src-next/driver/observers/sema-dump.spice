@@ -15,6 +15,7 @@ import "@/modules/loader/module-loader";
 import "@/sema/collect/sema-context";
 import "@/sema/dump/instance-dump";
 import "@/sema/dump/symbol-table-dump";
+import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-printer";
 import "@/source/source-manager";
 
@@ -60,13 +61,14 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
  * @param interner Interner of the compilation
  * @param sourceManager Source manager that knows the files
  * @param loader Loader that knows the modules and their syntax
+ * @param bodies The checked bodies, which know the scopes of the instances of the functions
  * @return Whether the dumps went through. If not, the error went to the sink
  */
 // legacy: source-file.spice:483-493 (symbol table), 879-887, 898-913 (instances), 766-773 (type registry)
 public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
-    ModuleLoader& loader) {
+    ModuleLoader& loader, const SirBodyTable* bodies) {
     if options.dump.dumpSymbolTable {
-        SymbolTableDumper dumper = SymbolTableDumper(&sema, &interner, &sourceManager);
+        SymbolTableDumper dumper = SymbolTableDumper(&sema, &interner, &sourceManager, bodies);
         for unsigned long i = 0ul; i < loader.graph.size(); i++ {
             const ModuleId module = makeModuleId(cast<unsigned int>(i));
             const String json = dumper.dump(module, loader.syntax.get(i).store);

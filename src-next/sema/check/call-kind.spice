@@ -61,6 +61,7 @@ public f<CallKind> getCallKind(FnCheckContext* ctx, SemaContext* sema, FieldLook
     bool found = false;
     if ctx.lookupLocal(first, target.local) {
         found = true;
+        ctx.markLocalUsed(target.local);
         target.valueType = ctx.getLocal(target.local).valueType;
     } else {
         // A variable of a body that the lambda sits in is captured by the lookup, whatever the call turns out to be. A function or procedure is no capture (5f.4)

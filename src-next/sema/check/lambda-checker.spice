@@ -10,6 +10,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/stmt-checker";
 import "@/sema/check/typed-expr";
 import "@/sema/model/body-ids";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-stmt" as sirn;
 import "@/sema/types/type-kind";

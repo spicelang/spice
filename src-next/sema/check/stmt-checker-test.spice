@@ -19,6 +19,7 @@ import "@/sema/model/decl-id";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
@@ -55,6 +56,10 @@ type StmtSink struct : IDiagnosticSink {
 }
 
 public p StmtSink.report(FileId file, const Diagnostic& diagnostic) {
+    // Many tests pass a struct by value on purpose: the warning for it is not what they look at
+    if diagnostic.family == DiagnosticFamily::WARNING && diagnostic.code == cast<unsigned int>(CompilerWarningType::NON_TRIVIAL_TYPE_PASSED_BY_VALUE) {
+        return;
+    }
     this.messages.pushBack(diagnostic.message);
     this.codes.pushBack(diagnostic.code);
     this.warnings.pushBack(diagnostic.family == DiagnosticFamily::WARNING);

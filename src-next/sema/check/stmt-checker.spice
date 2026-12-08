@@ -12,6 +12,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";

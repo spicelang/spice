@@ -392,9 +392,10 @@ p DeclCollector.walkBody(NodeId paramLst, NodeId body, DeclId owner, bool isMeth
 // legacy: importcollector/import-collector.spice:148-154
 p DeclCollector.collectImports(const EntryNode& entry) {
     for unsigned int i = 0u; i < entry.importDefs.count; i++ {
-        const ImportDefNode& importDef = this.store.getImportDef(this.store.getChild(entry.importDefs, i));
+        const NodeId importNode = this.store.getChild(entry.importDefs, i);
+        const ImportDefNode& importDef = this.store.getImportDef(importNode);
         if this.names().scope.insert(ScopeEntry(importDef.importName, noDeclId(), DeclKind::IMPORT)) {
-            this.sema.names.imports.add(this.input.module, importDef.importName, this.text(importDef.importPath));
+            this.sema.names.imports.add(this.input.module, importDef.importName, this.text(importDef.importPath), importNode);
         }
     }
 }
