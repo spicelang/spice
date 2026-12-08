@@ -92,6 +92,14 @@ p writeThis(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
+p writeTempRef(StringStream& out, const SirStore& store, SirId id) {
+    const TempRefNode& node = store.getTempRef(id);
+    out << "TempRef(";
+    out << "temp=";
+    writeSirIndex(out, node.temp.index);
+    out << ")";
+}
+
 p writeFieldAccess(StringStream& out, const SirStore& store, SirId id) {
     const FieldAccessNode& node = store.getFieldAccess(id);
     out << "FieldAccess(";
@@ -436,6 +444,8 @@ p writeErrPropagate(StringStream& out, const SirStore& store, SirId id) {
     out << "ErrPropagate(";
     out << "expr=";
     writeSirIndex(out, node.expr.index);
+    out << ", cleanups=";
+    writeSirChildren(out, store, node.cleanups);
     out << ", resultType=";
     writeSirQualType(out, node.resultType);
     out << ", traceOrigin=";
@@ -666,7 +676,9 @@ p writeContinue(StringStream& out, const SirStore& store, SirId id) {
 p writeFallthrough(StringStream& out, const SirStore& store, SirId id) {
     const FallthroughNode& node = store.getFallthrough(id);
     out << "Fallthrough(";
-    out << "target=";
+    out << "cleanups=";
+    writeSirChildren(out, store, node.cleanups);
+    out << ", target=";
     writeSirIndex(out, node.target.index);
     out << ")";
 }
@@ -715,6 +727,7 @@ public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
         case SirKind::GLOBAL_REF: { writeGlobalRef(out, store, id); }
         case SirKind::CAPTURE_REF: { writeCaptureRef(out, store, id); }
         case SirKind::THIS: { writeThis(out, store, id); }
+        case SirKind::TEMP_REF: { writeTempRef(out, store, id); }
         case SirKind::FIELD_ACCESS: { writeFieldAccess(out, store, id); }
         case SirKind::UNION_FIELD_ACCESS: { writeUnionFieldAccess(out, store, id); }
         case SirKind::DEREF: { writeDeref(out, store, id); }

@@ -28,6 +28,7 @@ import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/lower/drop-elaboration";
 import "@/sema/ops/ops-rules";
 import "@/sema/members/default-members";
 import "@/sema/model/manifestation-hooks";
@@ -37,6 +38,7 @@ import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-verifier";
 import "@/source/source-manager";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
@@ -151,10 +153,29 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     if ok && this.options.freestanding && !this.checkForAllocatorFunctions(mainModule, manager) {
         ok = false;
     }
+    if ok {
+        elaborateDrops(*this.sema, this.bodies);
+        this.verifyBodies();
+    }
     this.sema.manifestations = nil<IManifestationHooks*>;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.runtimeRequests = nil<RuntimeRequests*>;
     return ok;
+}
+
+/**
+ * In debug builds, verify that the lowering left a complete SIR: a gap here would surface as a nil dereference in the code generation. A problem is a bug of the
+ * compiler, so it fails an assertion, like the verifier of legacy
+ */
+// legacy: source-file.spice:471-474 (runPostTypeCheckingVerifier)
+p PipelineHooks.verifyBodies() {
+    if !__get_build_var<bool>("spice.is_debug") {
+        return;
+    }
+    const Vector<String> problems = verifySirBodies(this.bodies);
+    for unsigned long i = 0ul; i < problems.getSize(); i++ {
+        printf("SIR verifier: %s\n", problems.get(i).getRaw());
+    }
 }
 
 /**

@@ -1,0 +1,159 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/stringstream";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/signatures";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-node";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-printer";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+
+// The dump of the SIR of the checked and lowered bodies (`--dump-sir`). This is a white-box dump without a counterpart in legacy (plan section 8.6). For each
+// module of the program, the std excluded and dependencies first, it lists the bodies of its functions in the order of the declarations: the instances of a
+// function in the order of their creation, the main function and the implicit members of the structs. A body is the tree of its nodes, one node per line with the
+// text form of the printer, indented by the depth and followed by the type of the node. The bodies of the lambdas that a body creates come behind it.
+//
+//   Module source.spice:
+//   function f<int> add(int,int):
+//     Block#12(statements=[...], ...)
+//       Decl#5(...) : int
+
+/**
+ * The name of the file of the dump of a compilation in the output dir: the base name of the main file and the name of the dump
+ */
+public f<String> getSirDumpFileName(const Module& mainFile) {
+    return FilePath(mainFile.path).getBaseName() + "-sir.txt";
+}
+
+/**
+ * Dumps the SIR of the bodies of a compilation. It holds pointers into the compilation, which must not move while it is alive
+ */
+public type SirDumper struct {
+    SemaContext* sema
+    Interner* interner
+    const SirBodyTable* bodies
+    TypePrinter printer
+    Vector<SirBodyId> lambdas // The bodies of the lambdas that the node tree met, in the order of the nodes
+}
+
+public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies) {
+    this.sema = sema;
+    this.interner = interner;
+    this.bodies = bodies;
+    this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
+}
+
+/**
+ * @param graph The modules of the compilation
+ * @param root The main file
+ * @return The dump of all modules except the ones of the standard library, dependencies first
+ */
+public f<String> SirDumper.dump(ModuleGraph& graph, ModuleId root) {
+    StringStream output;
+    const Vector<ModuleId> order = getPostOrder(graph, root);
+    for unsigned long i = 0ul; i < order.getSize(); i++ {
+        const ModuleId module = order.get(i);
+        const Module& info = graph.get(module);
+        if info.isStd {
+            continue;
+        }
+        output << this.dumpModule(module, FilePath(info.path).getFileName());
+    }
+    return output.str();
+}
+
+/**
+ * @param module The module
+ * @param fileName The name of the file of the module
+ * @return The dump of the bodies of one module
+ */
+public f<String> SirDumper.dumpModule(ModuleId module, const String& fileName) {
+    StringStream output;
+    output << "Module " << fileName << ":\n";
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = this.sema.decls.get(decl);
+        if header.module != module || (header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE) {
+            continue;
+        }
+        const FunctionDecl& function = this.sema.decls.getFunction(decl);
+        if function.isMain {
+            const SirBodyId mainBody = this.bodies.getMainOf(module.index);
+            if isSirBodyId(mainBody) {
+                this.dumpBody(output, String("function main"), mainBody);
+            }
+            continue;
+        }
+        const unsigned long count = this.sema.instances.getInstanceCount(decl);
+        for unsigned long j = 0ul; j < count; j++ {
+            const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, j));
+            const FunctionInstance& instance = this.sema.instances.functions.get(id);
+            if !isSirBodyId(instance.body) {
+                continue;
+            }
+            this.dumpBody(output, String("function ") + getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance), instance.body);
+        }
+    }
+    return output.str();
+}
+
+// A body and then the bodies of the lambdas that it creates, which can have lambdas of their own
+p SirDumper.dumpBody(StringStream& output, const String& title, SirBodyId id) {
+    this.lambdas.clear();
+    output << title << ":\n";
+    this.dumpTree(output, id);
+    unsigned long next = 0ul;
+    while next < this.lambdas.getSize() {
+        const SirBodyId lambda = this.lambdas.get(next);
+        next++;
+        output << "lambda body " << toString(lambda.index) << ":\n";
+        this.dumpTree(output, lambda);
+    }
+}
+
+p SirDumper.dumpTree(StringStream& output, SirBodyId id) {
+    const SirBody& body = this.bodies.getConst(id);
+    if !isSirId(body.root) {
+        output << "  (no body: the check failed)\n";
+        return;
+    }
+    this.dumpNode(output, body.store, body.root, 1u);
+}
+
+p SirDumper.dumpNode(StringStream& output, const SirStore& store, SirId id, unsigned int depth) {
+    for unsigned int i = 0u; i < depth; i++ {
+        output << "  ";
+    }
+    printSirNodeTo(output, store, id);
+    const SirHeader* header = getSirHeader(store, id);
+    if isTypeId(header.valueType.id) {
+        output << " : " << this.printer.getName(header.valueType, true, true, true);
+    }
+    output << "\n";
+    if store.getKind(id) == SirKind::LAMBDA {
+        this.lambdas.pushBack(store.getLambda(id).body);
+    }
+    Vector<SirId> children;
+    collectSirChildren(store, id, children);
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        this.dumpNode(output, store, children.get(i), depth + 1u);
+    }
+}

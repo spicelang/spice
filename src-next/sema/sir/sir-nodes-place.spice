@@ -58,6 +58,19 @@ public p ThisNode.ctor() {
 }
 
 /**
+ * Node TEMP_REF
+ */
+public type TempRefNode struct {
+    public SirHeader header
+    public TempId temp
+}
+
+public p TempRefNode.ctor() {
+    this.header = SirHeader(SirKind::TEMP_REF);
+    this.temp = noTempId();
+}
+
+/**
  * Node FIELD_ACCESS
  */
 public type FieldAccessNode struct {

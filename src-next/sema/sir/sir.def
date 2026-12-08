@@ -41,6 +41,10 @@ node CAPTURE_REF place
 
 node THIS place
 
+# The place of a temporary of the body (`SirBody.temps`): the value of the call or instantiation that made it, which the drop of the temporary names
+node TEMP_REF place
+  field temp: TempId
+
 node FIELD_ACCESS place
   child base: EXPR
   ids fieldPath: FieldIndex
@@ -194,6 +198,7 @@ node INLINE_ASM call
 
 node ERR_PROPAGATE call
   child expr: EXPR
+  list cleanups: DROP|FREE|LIFETIME_END
   field resultType: QualType
   field traceOrigin: Span
 
@@ -297,6 +302,7 @@ node CONTINUE stmt
   field target: SirId
 
 node FALLTHROUGH stmt
+  list cleanups: DROP|FREE|LIFETIME_END
   field target: SirId
 
 node RETURN stmt

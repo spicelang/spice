@@ -1,0 +1,173 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "std/type/types";
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-node";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-store";
+
+/**
+ * The checker of the SIR of a body after the lowering (plan section 5.11). It replaces `PostTypeCheckingVerifier` of legacy. A body that failed its check is not
+ * verified, since its SIR is incomplete on purpose. The verifier reports a problem as a text, which names the node: the checks are
+ *
+ * - every child that the definition does not mark optional is set, and every child id is a node of the store,
+ * - every place, value, operator and call has a type, except the nodes that make no value,
+ * - every call has a callee,
+ * - every drop has a destructor, and every jump has a target,
+ * - every local and temporary that a node names is one of the body.
+ */
+// legacy: verifier/post-type-checking-verifier.spice
+public type SirVerifier struct {
+    const SirStore* store
+    unsigned long localCount
+    unsigned long tempCount
+    public Vector<String> problems
+}
+
+/**
+ * @param body The body to verify
+ */
+public p SirVerifier.ctor(const SirBody& body) {
+    this.store = &body.store;
+    this.localCount = body.locals.getSize();
+    this.tempCount = body.temps.getSize();
+}
+
+p SirVerifier.report(SirId id, const string problem) {
+    this.problems.pushBack(String(getSirKindName(this.store.getKind(id))) + "#" + toString(id.index) + ": " + problem);
+}
+
+// Whether the node is the kind of node that makes a value, and so has a type
+f<bool> SirVerifier.makesValue(SirKind kind) {
+    switch kind {
+        case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::THIS, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS,
+            SirKind::DEREF, SirKind::ADDR_OF, SirKind::INDEX, SirKind::CONST, SirKind::STRING_LIT, SirKind::NIL, SirKind::ARRAY_LIT,
+            SirKind::STRUCT_LIT, SirKind::PRIM_BINARY, SirKind::PRIM_UNARY, SirKind::INC_DEC, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR,
+            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT: { return true; }
+        default: { return false; }
+    }
+}
+
+/**
+ * Check the whole body, from the block that is its root
+ *
+ * @param root The block of the body
+ * @return Whether the body is clean. The problems are in `problems`
+ */
+public f<bool> SirVerifier.verify(SirId root) {
+    if !isSirId(root) {
+        return true;
+    }
+    Vector<SirId> work;
+    work.pushBack(root);
+    while !work.isEmpty() {
+        const SirId id = work.popBack();
+        if id.index >= this.store.getNodeCount() {
+            this.problems.pushBack(String("A child refers to the node ") + toString(id.index) + ", which is not in the store");
+            continue;
+        }
+        this.verifyNode(id);
+        collectSirChildren(*this.store, id, work);
+    }
+    return this.problems.isEmpty();
+}
+
+p SirVerifier.verifyNode(SirId id) {
+    const SirKind kind = this.store.getKind(id);
+    Vector<String> missing;
+    collectSirMissingChildren(*this.store, id, missing);
+    for unsigned long i = 0ul; i < missing.getSize(); i++ {
+        this.report(id, (String("the child '") + missing.get(i) + "' is not set").getRaw());
+    }
+    if this.makesValue(kind) && !isTypeId(getSirHeader(*this.store, id).valueType.id) {
+        this.report(id, "has no type");
+    }
+    switch kind {
+        case SirKind::LOCAL_REF: {
+            if cast<unsigned long>(this.store.getLocalRef(id).local.index) >= this.localCount {
+                this.report(id, "names a local that the body does not have");
+            }
+        }
+        case SirKind::CALL: {
+            const CallNode& node = this.store.getCall(id);
+            if !isFunctionInstanceId(node.callee) && !isDeclId(node.calleeDecl) {
+                this.report(id, "has no callee");
+            }
+            if node.sretTemp.index != UINT_MAX_VALUE && cast<unsigned long>(node.sretTemp.index) >= this.tempCount {
+                this.report(id, "names a temporary that the body does not have");
+            }
+        }
+        case SirKind::VIRTUAL_CALL: {
+            if this.store.getVirtualCall(id).interfaceInstance.index == UINT_MAX_VALUE {
+                this.report(id, "has no interface");
+            }
+        }
+        case SirKind::DROP: {
+            if !isFunctionInstanceId(this.store.getDrop(id).dtorFn) {
+                this.report(id, "has no destructor");
+            }
+        }
+        case SirKind::TEMP_REF: {
+            if cast<unsigned long>(this.store.getTempRef(id).temp.index) >= this.tempCount {
+                this.report(id, "names a temporary that the body does not have");
+            }
+        }
+        case SirKind::TEMP: {
+            if cast<unsigned long>(this.store.getTemp(id).temp.index) >= this.tempCount {
+                this.report(id, "names a temporary that the body does not have");
+            }
+        }
+        case SirKind::BREAK: {
+            if !isSirId(this.store.getBreak(id).target) {
+                this.report(id, "has no target");
+            }
+        }
+        case SirKind::CONTINUE: {
+            if !isSirId(this.store.getContinue(id).target) {
+                this.report(id, "has no target");
+            }
+        }
+        case SirKind::FALLTHROUGH: {
+            if !isSirId(this.store.getFallthrough(id).target) {
+                this.report(id, "has no target");
+            }
+        }
+        default: {}
+    }
+}
+
+/**
+ * Verify every body of the table that was checked without an error
+ *
+ * @param bodies The bodies of the compilation
+ * @return The problems of all bodies, empty if the SIR is clean
+ */
+public f<Vector<String>> verifySirBodies(const SirBodyTable& bodies) {
+    Vector<String> problems;
+    for unsigned long i = 0ul; i < bodies.getCount(); i++ {
+        const SirBody& body = bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        if body.hasErrors || !isSirId(body.root) {
+            continue;
+        }
+        SirVerifier verifier = SirVerifier(body);
+        verifier.verify(body.root);
+        for unsigned long j = 0ul; j < verifier.problems.getSize(); j++ {
+            problems.pushBack(String("body ") + toString(i) + ": " + verifier.problems.get(j));
+        }
+    }
+    return problems;
+}

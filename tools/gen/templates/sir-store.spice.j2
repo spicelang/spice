@@ -41,6 +41,18 @@ public const f<SirId> SirStore.getChild(const SirRange& range, unsigned int i) {
 }
 
 /**
+ * Replace one entry of a list of children, which the lowering does to wrap an expression in an expression scope
+ *
+ * @param range Range of the list
+ * @param i Position in the list
+ * @param child The new child
+ */
+public p SirStore.setChild(const SirRange& range, unsigned int i, SirId child) {
+    assert i < range.count;
+    this.childArray[range.start + i] = child;
+}
+
+/**
  * Store a list of entity ids next to each other. The ids are stored as their indices
  *
  * @param items Indices of the ids, in order

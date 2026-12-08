@@ -128,6 +128,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     checked.resultInitialized = ctx.isResultInitialized();
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
+    checked.locals = ctx.exportLocals();
     lambdaResult.body = this.bodies.add(checked);
     // The type: a function or procedure with the return type and the parameter types, and the flag for the captures. It is no public type
     TypeStore& types = this.sema.types;

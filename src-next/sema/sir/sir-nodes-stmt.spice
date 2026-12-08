@@ -213,11 +213,13 @@ public p ContinueNode.ctor() {
  */
 public type FallthroughNode struct {
     public SirHeader header
+    public SirRange cleanups // DROP or FREE or LIFETIME_END
     public SirId target
 }
 
 public p FallthroughNode.ctor() {
     this.header = SirHeader(SirKind::FALLTHROUGH);
+    this.cleanups = SirRange();
     this.target = noSirId();
 }
 

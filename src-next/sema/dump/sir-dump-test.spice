@@ -1,0 +1,20 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/sema/check/call-checker-test";
+import "@/sema/dump/sir-dump";
+
+// Tests of the SIR dump (WP 5i).
+
+#[test]
+f<bool> testDumpPrintsTheBodiesOfAModule() {
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies);
+    const String text = dumper.dumpModule(run.module, String("source.spice"));
+    assert text.contains("Module source.spice:");
+    assert text.contains("function f<int> add(int,int):");
+    assert text.contains("function main:");
+    assert text.contains("LocalRef");
+    assert text.contains("Return(");
+    return true;
+}

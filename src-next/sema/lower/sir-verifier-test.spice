@@ -1,0 +1,45 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/call-checker-test";
+import "@/sema/sir/sir-verifier";
+
+// Tests of the SIR verifier (WP 5i). The verifier gets the SIR of the checker, which the lowering has not completed yet, so the jump targets
+// are the problems that the tests look for, until the lowering sets them.
+
+f<bool> hasProblem(const Vector<String>& problems, const string part) {
+    for unsigned long i = 0ul; i < problems.getSize(); i++ {
+        if problems.get(i).contains(part) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#[test]
+f<bool> testVerifierAcceptsABodyWithoutJumps() {
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    int s = a + b;\n    return s;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert problems.getSize() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testVerifierFindsAJumpWithoutTarget() {
+    CallRun run = CallRun("f<int> main() {\n    int i = 0;\n    while true {\n        i++;\n        if i > 3 { break; }\n    }\n    return i;\n}\n");
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert hasProblem(problems, "Break");
+    assert hasProblem(problems, "has no target");
+    return true;
+}
+
+#[test]
+f<bool> testVerifierSkipsBodiesWithErrors() {
+    CallRun run = CallRun("f<int> main() {\n    int i = unknownName;\n    return i;\n}\n");
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert problems.getSize() == 0ul;
+    return true;
+}

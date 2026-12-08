@@ -194,6 +194,7 @@ public type DumpSettings struct {
     public bool dumpTypes = false
     public bool dumpCacheStats = false
     public bool dumpInstances = false
+    public bool dumpSir = false
     public bool dumpDependencyGraph = false
     public bool dumpIR = false
     public bool dumpAssembly = false

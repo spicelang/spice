@@ -123,6 +123,8 @@ import "@/sema/consteval/consteval-test";
 import "@/sema/dump/dump-test";
 import "@/sema/dump/instance-dump";
 import "@/sema/dump/scope-dump-test";
+import "@/sema/dump/sir-dump";
+import "@/sema/dump/sir-dump-test";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiate-test";
@@ -130,6 +132,9 @@ import "@/sema/instantiate/function-instantiator";
 import "@/sema/instantiate/instantiate-test";
 import "@/sema/instantiate/template-match";
 import "@/sema/lifetime/lifetime-tracker-test";
+import "@/sema/lower/drop-elaboration";
+import "@/sema/lower/drop-elaboration-test";
+import "@/sema/lower/sir-verifier-test";
 import "@/sema/members/default-members";
 import "@/sema/members/member-lookup";
 import "@/sema/members/manifestation-members-test";
@@ -193,9 +198,11 @@ import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-printer";
+import "@/sema/sir/sir-replace";
 import "@/sema/sir/sir-store";
 import "@/sema/sir/sir-store-test";
 import "@/sema/sir/sir-test";
+import "@/sema/sir/sir-verifier";
 import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
 import "@/sema/types/target-layout-test";
@@ -330,7 +337,7 @@ f<int> main(int argc, string[] argv) {
     }
     // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
     // anything else would compile, so it ends with an error
-    if (options.dump.dumpAST || options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances) && !needsLaterStages(options) {
+    if (options.dump.dumpAST || options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances || options.dump.dumpSir) && !needsLaterStages(options) {
         return 0;
     }
     printf("The compiler pipeline is not implemented yet in the re-implementation\n");

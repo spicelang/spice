@@ -29,6 +29,7 @@ public type SirStore struct {
     IdVec<GlobalRefNode> globalRefNodes
     IdVec<CaptureRefNode> captureRefNodes
     IdVec<ThisNode> thisNodes
+    IdVec<TempRefNode> tempRefNodes
     IdVec<FieldAccessNode> fieldAccessNodes
     IdVec<UnionFieldAccessNode> unionFieldAccessNodes
     IdVec<DerefNode> derefNodes
@@ -110,6 +111,18 @@ public f<SirRange> SirStore.addChildren(const Vector<SirId>& items) {
 public const f<SirId> SirStore.getChild(const SirRange& range, unsigned int i) {
     assert i < range.count;
     return this.childArray.get(range.start + i);
+}
+
+/**
+ * Replace one entry of a list of children, which the lowering does to wrap an expression in an expression scope
+ *
+ * @param range Range of the list
+ * @param i Position in the list
+ * @param child The new child
+ */
+public p SirStore.setChild(const SirRange& range, unsigned int i, SirId child) {
+    assert i < range.count;
+    this.childArray[range.start + i] = child;
 }
 
 /**
@@ -201,6 +214,22 @@ public f<SirId> SirStore.addThis(ThisNode node, const QualType& valueType, const
 public const f<ThisNode&> SirStore.getThis(SirId id) {
     assert this.getKind(id) == SirKind::THIS;
     return this.thisNodes.get(Id<ThisNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a TEMP_REF node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addTempRef(TempRefNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::TEMP_REF, cast<unsigned int>(this.tempRefNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<TempRefNode> _nodeId = this.tempRefNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<TempRefNode&> SirStore.getTempRef(SirId id) {
+    assert this.getKind(id) == SirKind::TEMP_REF;
+    return this.tempRefNodes.get(Id<TempRefNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
 }
 
 // Add a FIELD_ACCESS node. The header is completed here: the id, the type and the span

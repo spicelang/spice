@@ -225,6 +225,7 @@ public type SirKind enum {
     GLOBAL_REF,
     CAPTURE_REF,
     THIS,
+    TEMP_REF,
     FIELD_ACCESS,
     UNION_FIELD_ACCESS,
     DEREF,
@@ -285,7 +286,7 @@ public type SirKind enum {
  * @return Number of node kinds without INVALID
  */
 public f<unsigned int> getSirKindCount() {
-    return 58u;
+    return 59u;
 }
 
 /**
@@ -301,6 +302,7 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::GLOBAL_REF: { return "GlobalRef"; }
         case SirKind::CAPTURE_REF: { return "CaptureRef"; }
         case SirKind::THIS: { return "This"; }
+        case SirKind::TEMP_REF: { return "TempRef"; }
         case SirKind::FIELD_ACCESS: { return "FieldAccess"; }
         case SirKind::UNION_FIELD_ACCESS: { return "UnionFieldAccess"; }
         case SirKind::DEREF: { return "Deref"; }
@@ -361,8 +363,8 @@ public f<string> getSirKindName(SirKind kind) {
 
 #[test]
 f<bool> testSirKinds() {
-    assert getSirKindCount() == 58u;
-    assert cast<unsigned int>(SirKind::UNREACHABLE) == 58u;
+    assert getSirKindCount() == 59u;
+    assert cast<unsigned int>(SirKind::UNREACHABLE) == 59u;
     assert String(getSirKindName(SirKind::LOCAL_REF)) == "LocalRef";
     assert String(getSirKindName(SirKind::UNREACHABLE)) == "Unreachable";
     assert String(getConvKindName(ConvKind::CHAR_PTR_TO_STRING)) == "CHAR_PTR_TO_STRING";
