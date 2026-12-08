@@ -116,3 +116,35 @@ f<bool> testWarnedCallStaysComplete() {
     assert run.isComplete(cast<unsigned int>(run.bodyCount() - 1ul));
     return true;
 }
+
+// ─── what counts as a part of the object ──────────────────────────────────────
+
+// An inline array, a union field and the dereference of `this` are parts of the object, a ternary of two parts is a reference to one of them
+#[test]
+f<bool> testArraysUnionsDereferenceAndTernaryOfThis() {
+    CallRun array = CallRun("type A struct {\n    int[2] items\n    int* data\n}\n\nconst p A.bad() {\n    this.items[0] = 1;\n    this.items[1]++;\n}\n");
+    assert reportedWarnings(array, WRITE_TEXT, WRITE_TEXT);
+    CallRun deref = CallRun(String(BOX) + "const p Box.bad() {\n    (*this).value++;\n    (*this).bump();\n}\n");
+    assert reportedWarnings(deref, WRITE_TEXT, CALL_BUMP);
+    CallRun ternary = CallRun("type T struct {\n    int a\n    int b\n}\n\nconst p T.bad(bool flag) {\n    (flag ? this.a : this.b)++;\n}\n");
+    assert reportedWarnings(ternary, WRITE_TEXT);
+    CallRun pointer = CallRun("type A struct {\n    int[2] items\n    int* data\n}\n\nconst p A.fine(int* other) {\n    *this.data = 1;\n    int[2] local = [1, 2];\n    local[0] = 3;\n}\n");
+    assert pointer.isClean();
+    return true;
+}
+
+// A write through a reference field changes the referent, not the object
+#[test]
+f<bool> testReferenceFieldOfThisIsNoWriteToTheObject() {
+    CallRun run = CallRun("type R struct {\n    int& ref\n    int own\n}\n\np R.ctor(int& ref) {\n    this.ref = ref;\n}\n\nconst p R.test() {\n    this.ref = 5;\n    this.own = 6;\n}\n");
+    assert reportedWarnings(run, WRITE_TEXT);
+    return true;
+}
+
+// The const of a composed field is the one of the fields behind it: the field is found through the composed field, which the path of the lookup flattens
+#[test]
+f<bool> testCallOnFieldOfAConstComposedField() {
+    CallRun run = CallRun(String(BOX) + "type Outer struct {\n    int pad\n    compose const Box box\n}\n\np test(Outer& outer) {\n    outer.inner.bump();\n    outer.box.bump();\n}\n");
+    assert reportedWarnings(run, CALL_BUMP, CALL_BUMP);
+    return true;
+}

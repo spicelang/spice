@@ -202,6 +202,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             outExpr.valueType = contained;
             // The entry of the pointer: the state of a place that is reached through it is the one of the variable (legacy: `operandEntry` is returned as it is)
             outExpr.entry = operand.entry;
+            outExpr.constAccess = this.ctx.isConstObjectPart(operand); // `*this` of a const method is its object, the pointee of any other pointer is not
             return outExpr;
         }
         case PrefixUnaryOp::OP_ADDRESS_OF: {
@@ -374,5 +375,6 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     outExpr.valueType = itemType;
     // The entry of the array or pointer: writing an element initializes the variable (legacy: `operandEntry` is returned as it is)
     outExpr.entry = operand.entry;
+    outExpr.constAccess = operandKind == TypeKind::ARRAY && this.ctx.isConstObjectPart(operand); // The elements of an array that is held by value, not the pointee of a pointer
     return outExpr;
 }
