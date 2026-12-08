@@ -420,6 +420,9 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
             valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
         }
     }
+    if op == OpKind::ASSIGN && lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar() {
+        this.ctx.markResultConstructed();
+    }
     if lhs.local != noLocalId() {
         LocalInfo& local = this.ctx.getLocal(lhs.local);
         if is(store, lhs.valueType, TypeKind::DYN) || is(store, local.valueType, TypeKind::DYN) {

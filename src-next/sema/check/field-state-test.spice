@@ -184,14 +184,14 @@ f<bool> testStructDefinitionResetsTheFields() {
     return true;
 }
 
-// The `result` variable is only constructed by assigning it: a temporary that is moved into it overwrites no value, however often it is assigned. A copy of an
-// initialized one destructs the value (legacy: the temporary steal needs a variable that was always constructed, the copy does not)
+// The `result` variable is only constructed by assigning it: the first temporary that is moved into it overwrites no value, the next ones and a copy destruct the
+// value that they overwrite (issue #1825. Legacy: the temporary steal needs a variable that was always constructed, which `result` never is, so it leaked)
 #[test]
 f<bool> testResultIsNoAlwaysConstructedTarget() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + "f<E> test(const E& other) {\n    result = E{1};\n    result = E{2};\n    result = other;\n    return result;\n}\n").getRaw(), options);
     assert run.isClean() && run.isComplete(run.getLastBody());
-    assert countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 2ul && countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 0ul;
+    assert countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul && countAssigns(run, run.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
     assert countAssigns(run, run.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
     return true;
 }

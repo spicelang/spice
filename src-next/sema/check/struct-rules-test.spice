@@ -171,6 +171,48 @@ f<bool> testAssignmentDestructsTheOverwrittenValue() {
     return true;
 }
 
+// `result` is constructed by its first assignment, so the second one destructs the first value, also if a temporary takes its place (issue #1825). The first
+// assignment of a path destructs nothing, and neither does one where an earlier assignment may not have run (in a branch or a loop)
+#[test]
+f<bool> testAssignmentOfResultDestructsTheFirstValue() {
+    BuiltinRunOptions options;
+    BuiltinRun twice = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test() {\n    result = D{1};\n    result = D{2};\n}\n").getRaw(), options);
+    assert twice.isClean() && twice.isComplete(twice.getLastBody());
+    assert countAssigns(twice, twice.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    assert countAssigns(twice, twice.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    // The second one in a branch: the first one is on every path to it
+    BuiltinRun branch = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(bool second) {\n    result = D{1};\n    if second {\n        result = D{2};\n    }\n}\n").getRaw(), options);
+    assert branch.isClean() && branch.isComplete(branch.getLastBody());
+    assert countAssigns(branch, branch.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    assert countAssigns(branch, branch.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    // A copy of a variable is overwritten like a temporary is
+    BuiltinRun copy = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a) {\n    result = a;\n    result = a;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody());
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
+    return true;
+}
+
+// The first assignment is in a branch or a loop, which may not run: `result` may hold no value at the next one, so it destructs nothing (legacy destructed the
+// garbage of the copy). The same is true for a branch of a ternary and for both branches of an if-else, which only the statement behind them could rely on
+#[test]
+f<bool> testAssignmentOfResultThatMayNotHoldAValue() {
+    BuiltinRunOptions options;
+    BuiltinRun branch = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(bool first) {\n    if first {\n        result = D{1};\n    }\n    result = D{2};\n}\n").getRaw(), options);
+    assert branch.isClean() && branch.isComplete(branch.getLastBody());
+    assert countAssigns(branch, branch.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 2ul;
+    BuiltinRun loop = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(bool more) {\n    while more {\n        result = D{1};\n    }\n    result = D{2};\n}\n").getRaw(), options);
+    assert loop.isClean() && loop.isComplete(loop.getLastBody());
+    assert countAssigns(loop, loop.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 2ul;
+    BuiltinRun copy = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool first) {\n    if first {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody());
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, false) == 2ul;
+    BuiltinRun both = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(bool first) {\n    if first {\n        result = D{1};\n    } else {\n        result = D{2};\n    }\n    result = D{3};\n}\n").getRaw(), options);
+    assert both.isClean() && both.isComplete(both.getLastBody());
+    assert countAssigns(both, both.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 3ul;
+    return true;
+}
+
 // A field holds a value if its state says so, or if it has always been constructed: the field of a struct without a constructor without arguments is not, so the
 // first assignment constructs it and calls no destructor. The assignment of a trivially destructible one is a bit copy
 #[test]

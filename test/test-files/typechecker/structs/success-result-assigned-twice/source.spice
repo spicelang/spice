@@ -1,0 +1,59 @@
+int LIVE = 0;
+
+type Tracked struct {
+    int id
+}
+
+p Tracked.ctor(int id) {
+    this.id = id;
+    LIVE++;
+}
+
+p Tracked.ctor(const Tracked& other) {
+    this.id = other.id;
+    LIVE++;
+}
+
+p Tracked.dtor() {
+    LIVE--;
+}
+
+// The second assignment of result destructs the first value, whether a temporary or a copy takes its place
+f<Tracked> choose(bool second) {
+    result = Tracked(1);
+    if second {
+        result = Tracked(2);
+    }
+}
+
+f<Tracked> copyTwice(const Tracked& value) {
+    result = value;
+    result = value;
+}
+
+// The first assignment may not run: nothing is destructed for the second one
+f<Tracked> maybeFirst(bool first) {
+    if first {
+        result = Tracked(5);
+    }
+    result = Tracked(6);
+}
+
+f<int> main() {
+    {
+        Tracked chosen = choose(true);
+        printf("chosen: %d\n", chosen.id);
+    }
+    printf("live objects: %d\n", LIVE);
+    {
+        const Tracked original = Tracked(7);
+        Tracked copied = copyTwice(original);
+        printf("copied: %d\n", copied.id);
+    }
+    printf("live objects: %d\n", LIVE);
+    {
+        Tracked skipped = maybeFirst(false);
+        printf("skipped: %d\n", skipped.id);
+    }
+    printf("live objects: %d\n", LIVE);
+}
