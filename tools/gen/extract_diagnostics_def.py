@@ -4,7 +4,7 @@
 The legacy compiler is frozen until the cutover, so the definition is extracted once and then maintained by hand (an existing
 definition is only overwritten with --force). The script and its `--check`, which the unit tests of the tools run, stay
 to document where the entries come from, and to check that nothing was lost: `--check` fails if the legacy sources and the
-definition differ in the members, their order or their prefixes.
+definition differ in the members, their order or their prefixes. The members of `NEXT_ONLY` come behind the legacy ones.
 
     python tools/gen/extract_diagnostics_def.py --force    # overwrite src-next/diag/diagnostics.def
     python tools/gen/extract_diagnostics_def.py --check    # compare only
@@ -30,6 +30,12 @@ LEGACY_SOURCES = {
     "Warning": "src/util/compiler-warning.spice",
 }
 
+# Members that only the new compiler has, appended behind the legacy ones so that the codes of the legacy members stay. A member is
+# `(name, prefix)`. It is added by a work package that fixes an issue (deviations log), the legacy compiler never gets it
+NEXT_ONLY = {
+    "Warning": [("CONST_VIOLATION", "Const violation")],  # 5j.1, issue #1827
+}
+
 ENUM_RE = re.compile(r"type (\w+) enum \{(.*?)\}", re.S)
 PREFIX_RE = re.compile(r'case \w+::(\w+): \{ return "((?:[^"\\]|\\.)*)"; \}')
 
@@ -47,7 +53,7 @@ def extract(root: Path) -> dict[str, tuple[str, list[tuple[str, str]]]]:
         missing = [m for m in members if m not in prefixes]
         if missing:
             raise SystemExit(f"error: {rel} has no prefix for {', '.join(missing)}")
-        result[family] = (match.group(1), [(m, prefixes[m]) for m in members])
+        result[family] = (match.group(1), [(m, prefixes[m]) for m in members] + NEXT_ONLY.get(family, []))
     return result
 
 
