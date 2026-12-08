@@ -209,11 +209,12 @@ public f<TempId> FnCheckContext.addTemp(NodeId declNode, const QualType& tempTyp
  *
  * @param argNode The argument expression
  * @param copyType The type of the copy
- * @param arg The `Arg` node
+ * @param argValue The node of the argument expression: the copy is made after the expression is evaluated, before the next argument is, so it is the
+ *                 producer of the temporary (an error propagation in a later argument finds the copy constructed)
  */
 // legacy: typechecker/type-checker.spice:5281-5285 (insertAnonymous with the suffix ULONG_MAX_VALUE)
-public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& copyType, SirId arg) {
-    return this.lifetime.insertTemp(argNode, argCopySuffix(), copyType, this.getScopeId(), arg.index);
+public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& copyType, SirId argValue) {
+    return this.lifetime.insertTemp(argNode, argCopySuffix(), copyType, this.getScopeId(), argValue.index);
 }
 
 /**

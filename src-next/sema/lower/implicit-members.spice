@@ -45,7 +45,9 @@ import "@/syntax/ast/ast-node";
  * one if the struct has a synthesized vtable pointer. A constructor that starts with a call of another constructor of its struct does not get the preamble.
  *
  * Left to later work packages: the expression of a field default (`DefaultValueInit` names the field, the checker makes no SIR for the expression yet), a
- * lifetime state check of the heap fields of a destructor that the source declares (already done by the checker) and the generic structs that are not made concrete.
+ * lifetime state check of the heap fields of a destructor that the source declares (already done by the checker) and the callees of a manifestation of a generic struct:
+ * the implicit members of `Box<int>` name the declared constructors and destructors of the preset, because the checker makes no instance of the callees that it
+ * looks up (5d.6b).
  */
 // legacy: typechecker/type-checker.spice:7731-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createMoveCtorBodyPreamble, createDtorBodyPreamble),
 // irgenerator/ir-generator.spice:6743-7101 (generateCtorBodyPreamble, generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble, generateDtorBodyPreamble)
@@ -394,13 +396,29 @@ p ImplicitMemberLowering.lowerStruct(StructInstanceId id) {
         if !isCtor && !this.queries.isNamed(member, this.queries.dtorName) {
             continue;
         }
-        if function.implicitDefault {
-            if !isSirBodyId(function.body) {
-                this.lowerMember(member);
-            }
-        } else if isCtor && isSirBodyId(function.body) {
-            this.prependPreamble(member);
+        if function.implicitDefault && !isSirBodyId(function.body) {
+            this.lowerMember(member);
         }
+    }
+}
+
+/**
+ * The preamble of a constructor that the source declares. The constructor of a manifestation of a generic struct (`Box<int>`) is an instance of its own that the
+ * struct does not list (the methods of a manifestation are the ones of the preset), so the constructors are looked at by their owner
+ */
+p ImplicitMemberLowering.lowerUserCtor(FunctionInstanceId member) {
+    const FunctionInstance& function = this.sema.instances.functions.get(member);
+    if function.implicitDefault || !isSirBodyId(function.body) || !this.queries.isNamed(member, this.queries.ctorName) || !is(this.sema.types, function.thisType, TypeKind::STRUCT) {
+        return;
+    }
+    StructInstanceId id;
+    if !this.queries.findStructOfType(function.thisType, id) {
+        return;
+    }
+    this.instance = &this.sema.instances.structs.get(id);
+    this.instanceId = id;
+    if this.isConcrete() {
+        this.prependPreamble(member);
     }
 }
 
@@ -417,5 +435,9 @@ public p lowerImplicitMembers(SemaContext& sema, SirBodyTable& bodies, Interner&
     const unsigned long count = sema.instances.structs.size();
     for unsigned long i = 0ul; i < count; i++ {
         lowering.lowerStruct(Id<StructInstance>(cast<unsigned int>(i)));
+    }
+    const unsigned long functionCount = sema.instances.functions.size();
+    for unsigned long i = 0ul; i < functionCount; i++ {
+        lowering.lowerUserCtor(Id<FunctionInstance>(cast<unsigned int>(i)));
     }
 }

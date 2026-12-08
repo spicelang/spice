@@ -277,3 +277,76 @@ f<bool> testUserDtorDropsItsFields() {
     assert found;
     return true;
 }
+
+// The number of drops in a cleanup list whose place is a temporary
+f<unsigned int> countTempDrops(const SirBody& body, const SirRange& list) {
+    unsigned int count = 0u;
+    for unsigned int i = 0u; i < list.count; i++ {
+        const SirId node = body.store.getChild(list, i);
+        if body.store.getKind(node) == SirKind::DROP && body.store.getKind(body.store.getDrop(node).place) == SirKind::TEMP_REF {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The copy of an argument for an external function is made right after the argument is evaluated: an error propagation in a later argument finds it
+// constructed, one in the argument itself or in an earlier one does not
+// legacy: irgenerator/ir-generator.spice:6536-6538 (generateCtorOrDtorCall skips an entry without an address)
+#[test]
+f<bool> testArgCopyIsConstructedBeforeALaterErrPropagation() {
+    CallRun run = CallRun(String(DROP_TYPES) + RESULT_HELPERS + "ext p take(D d, int v);\n\next p takeLast(int v, D d);\n\nf<Result<int>> after(Result<int> input, const D& d) {\n    take(d, input!);\n    Result<int> out;\n    return out;\n}\n\nf<Result<int>> before(Result<int> input, const D& d) {\n    takeLast(input!, d);\n    Result<int> out;\n    return out;\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    unsigned int afterDrops = 99u;
+    unsigned int beforeDrops = 99u;
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        const SirId propagate = findNode(body, SirKind::ERR_PROPAGATE, 0u);
+        if !isSirId(propagate) {
+            continue;
+        }
+        const unsigned int drops = countTempDrops(body, body.store.getErrPropagate(propagate).cleanups);
+        // The body of `after` takes `d` first, the one of `before` takes the result first
+        const SirId call = findNode(body, SirKind::CALL, 0u);
+        const SirId firstArg = body.store.getChild(body.store.getCall(call).args, 0u);
+        if body.store.getKind(body.store.getArg(firstArg).expr) == SirKind::ERR_PROPAGATE {
+            beforeDrops = drops;
+        } else {
+            afterDrops = drops;
+        }
+    }
+    assert afterDrops == 1u;
+    assert beforeDrops == 0u;
+    return true;
+}
+
+const string ITERATOR_TYPES = "type T dyn;\n\n#[core.compiler.fixedTypeId = 255]\npublic type IIterator<T> interface {\n    public f<T&> get<T>();\n    public f<bool> isValid();\n    public p next();\n}\n\n#[core.compiler.fixedTypeId = 256]\npublic type IIterable<T> interface {\n    public f<IIterator<T>> getIterator<T>();\n}\n\ntype Numbers<T> struct : IIterator<T> {\n    T value\n}\n\nf<T&> Numbers.get() {\n    return this.value;\n}\n\nf<bool> Numbers.isValid() {\n    return true;\n}\n\np Numbers.next() {}\n\n";
+
+// The iterator of a foreach loop belongs to the scope around the loop: a `return` in the loop ends its lifetime once
+#[test]
+f<bool> testForeachIteratorEndsItsLifetimeInTheOuterBlockOnly() {
+    CallRun run = CallRun(String(ITERATOR_TYPES) + "p test(int v) {\n    Numbers<int> numbers;\n    foreach int item : numbers {\n        if v == item {\n            return;\n        }\n    }\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    SirId loop = noSirId();
+    unsigned int bodyIndex = 0u;
+    for unsigned long i = 0ul; i < run.bodies.getCount() && !isSirId(loop); i++ {
+        const SirBody& candidate = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        loop = findNode(candidate, SirKind::FOREACH, 0u);
+        bodyIndex = cast<unsigned int>(i);
+    }
+    assert isSirId(loop);
+    const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(bodyIndex));
+    const LocalId iterator = body.store.getDecl(body.store.getForeach(loop).iteratorInit).local;
+    const SirRange cleanups = body.store.getReturn(findNode(body, SirKind::RETURN, 0u)).cleanups;
+    unsigned int ends = 0u;
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        const SirId node = body.store.getChild(cleanups, i);
+        if body.store.getKind(node) == SirKind::LIFETIME_END && body.store.getLifetimeEnd(node).local == iterator {
+            ends++;
+        }
+    }
+    assert ends == 1u;
+    return true;
+}

@@ -19,6 +19,8 @@ import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-verifier";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
 
 // Tests of the implicit members and of the preamble of the constructors (WP 5i). The expectations are the bodies of legacy: the members in the order of the
 // declaration, the destructor in the reverse order, the vtable pointer first.
@@ -170,8 +172,8 @@ f<bool> testUserCtorGetsThePreamble() {
     BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p Outer.ctor(int v) {\n    this.d = 1.0;\n}\n\np Outer.ctor(double v) {\n    this.ctor(1);\n}\n\np test() {\n    Outer o = Outer(1);\n    Outer p2 = Outer(1.0);\n}\n").getRaw(), options);
     lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
     assert run.isClean();
-    unsigned int withPreamble = 0u;
-    unsigned int withoutPreamble = 0u;
+    bool sawPlain = false;
+    bool sawDelegating = false;
     for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
         const FunctionInstance& function = run.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
         if function.implicitDefault || !isSirBodyId(function.body) || function.paramTypes.getSize() != 1ul || function.thisType.id != run.sema.instances.structs.get(Id<StructInstance>(1u)).typeId {
@@ -182,13 +184,24 @@ f<bool> testUserCtorGetsThePreamble() {
             continue;
         }
         const Vector<SirKind> kinds = statementKinds(body);
-        if kinds.getSize() > 0ul && kinds.get(0ul) == SirKind::CTOR_CALL {
-            withPreamble++;
+        if is(run.sema.types, function.paramTypes.get(0ul), TypeKind::INT) {
+            // The constructor that starts with a store: the construction of `in`, the default of `x`, then the statement of the source
+            assert kinds.getSize() == 3ul;
+            assert kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::DEFAULT_VALUE_INIT && kinds.get(2ul) == SirKind::ASSIGN;
+            const BlockNode& root = body.store.getBlock(body.root);
+            const SirId first = body.store.getExprStmt(body.store.getChild(root.statements, 0u)).expr;
+            assert body.store.getKind(body.store.getCtorCall(first).targetPlace) == SirKind::FIELD_ACCESS;
+            sawPlain = true;
         } else {
-            withoutPreamble++;
+            // The constructor that starts with the call of another one of its struct keeps its statements: the other one has the preamble
+            assert kinds.getSize() == 1ul && kinds.get(0ul) == SirKind::CTOR_CALL;
+            const BlockNode& root = body.store.getBlock(body.root);
+            const SirId first = body.store.getExprStmt(body.store.getChild(root.statements, 0u)).expr;
+            assert body.store.getKind(body.store.getCtorCall(first).targetPlace) == SirKind::LOCAL_REF;
+            sawDelegating = true;
         }
     }
-    assert withPreamble >= 1u;
+    assert sawPlain && sawDelegating;
     return true;
 }
 
@@ -201,5 +214,28 @@ f<bool> testVerifierAcceptsImplicitBodies() {
     lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
     const Vector<String> problems = verifySirBodies(run.bodies);
     assert problems.getSize() == 0ul;
+    return true;
+}
+
+// The constructor of a manifestation of a generic struct is an instance of its own: it gets the preamble as well
+#[test]
+f<bool> testUserCtorOfAGenericManifestationGetsThePreamble() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype Box<T> struct {\n    T v\n    int count = 5\n}\n\np Box.ctor(T x) {\n    this.v = x;\n}\n\np test() {\n    Box<int> b = Box<int>(3);\n}\n", options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    assert run.isClean();
+    bool found = false;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstance& function = run.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if function.implicitDefault || !isSirBodyId(function.body) || function.paramTypes.getSize() != 1ul || !is(run.sema.types, function.paramTypes.get(0ul), TypeKind::INT) {
+            continue;
+        }
+        const SirBody& body = run.bodies.getConst(function.body);
+        const Vector<SirKind> kinds = statementKinds(body);
+        if kinds.getSize() == 2ul && kinds.get(0ul) == SirKind::DEFAULT_VALUE_INIT && kinds.get(1ul) == SirKind::ASSIGN {
+            found = true;
+        }
+    }
+    assert found;
     return true;
 }

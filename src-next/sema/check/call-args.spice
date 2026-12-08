@@ -81,7 +81,7 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
         const SirId argId = ctx.sir.addArg(arg, value.valueType, ctx.getSpan(argNodes.get(i)));
         argIds.pushBack(argId);
         if copyNeedsDtor {
-            const TempId copy = ctx.addArgCopyTemp(argNodes.get(i), removeReferenceWrapper(store, value.valueType), argId);
+            const TempId copy = ctx.addArgCopyTemp(argNodes.get(i), removeReferenceWrapper(store, value.valueType), value.node);
         }
     }
     return true;

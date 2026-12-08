@@ -57,7 +57,7 @@ f<bool> SirVerifier.makesValue(SirKind kind) {
         case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::THIS, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS,
             SirKind::DEREF, SirKind::ADDR_OF, SirKind::INDEX, SirKind::CONST, SirKind::STRING_LIT, SirKind::NIL, SirKind::ARRAY_LIT,
             SirKind::STRUCT_LIT, SirKind::PRIM_BINARY, SirKind::PRIM_UNARY, SirKind::INC_DEC, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR,
-            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT, SirKind::TEMP_REF: { return true; }
+            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT, SirKind::TEMP_REF, SirKind::FIELD_INIT, SirKind::NEW_CALL, SirKind::ASSIGN, SirKind::DECL: { return true; }
         default: { return false; }
     }
 }
@@ -100,6 +100,30 @@ p SirVerifier.verifyNode(SirId id) {
         case SirKind::LOCAL_REF: {
             if cast<unsigned long>(this.store.getLocalRef(id).local.index) >= this.localCount {
                 this.report(id, "names a local that the body does not have");
+            }
+        }
+        case SirKind::DECL: {
+            if cast<unsigned long>(this.store.getDecl(id).local.index) >= this.localCount {
+                this.report(id, "names a local that the body does not have");
+            }
+        }
+        case SirKind::BLOCK: {
+            const IdRange locals = this.store.getBlock(id).locals;
+            for unsigned int i = 0u; i < locals.count; i++ {
+                if cast<unsigned long>(this.store.getLocalId(locals, i).index) >= this.localCount {
+                    this.report(id, "declares a local that the body does not have");
+                }
+            }
+        }
+        case SirKind::RETURN: {
+            const LocalId handed = this.store.getReturn(id).handedLocal;
+            if handed != noLocalId() && cast<unsigned long>(handed.index) >= this.localCount {
+                this.report(id, "hands over a local that the body does not have");
+            }
+        }
+        case SirKind::OP_OVERLOAD_CALL: {
+            if !isFunctionInstanceId(this.store.getOpOverloadCall(id).fnInstance) {
+                this.report(id, "has no operator function");
             }
         }
         case SirKind::CALL: {
