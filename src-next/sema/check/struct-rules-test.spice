@@ -232,6 +232,10 @@ f<bool> testAssignmentOfResultAssignedOnEveryPath() {
     BuiltinRun chain = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, int n) {\n    if n == 1 {\n        result = a;\n    } else if n == 2 {\n        result = a;\n    } else {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
     assert chain.isClean() && chain.isComplete(chain.getLastBody());
     assert countAssigns(chain, chain.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    // A branch that returns does not continue behind the if statement
+    BuiltinRun returns = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool c) {\n    if c {\n        return a;\n    } else {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
+    assert returns.isClean() && returns.isComplete(returns.getLastBody());
+    assert countAssigns(returns, returns.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
     BuiltinRun doWhile = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool more) {\n    do {\n        result = a;\n    } while more;\n    result = a;\n}\n").getRaw(), options);
     assert doWhile.isClean() && doWhile.isComplete(doWhile.getLastBody());
     assert countAssigns(doWhile, doWhile.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;

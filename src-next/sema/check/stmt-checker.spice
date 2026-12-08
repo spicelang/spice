@@ -542,14 +542,17 @@ f<SirId> StmtChecker.checkIfStmt(NodeId id) {
         ifNode.thenBody = this.makeBlock(Vector<SirId>(), node.thenBody, false);
     }
     this.ctx.leaveScope();
-    // `result` holds a value behind the statement if it did before, or if the branch that runs assigned it (issue #1825)
+    // `result` holds a value behind the statement if it did before, or if every branch that continues behind it assigned it (issue #1825)
     const bool resultAfterThen = this.ctx.getLastScopeResult();
+    const bool thenContinues = !this.ctx.flow.returnsOnAllPaths(ifNode.thenBody);
     bool resultAfterElse = resultBefore;
+    bool elseContinues = true;
     if ifNode.foldedBranch != FoldedBranch::THEN && isNodeId(node.elseStmt) {
         ifNode.elseBody = this.checkElseStmt(node.elseStmt);
         resultAfterElse = this.ctx.getLastScopeResult();
+        elseContinues = !isSirId(ifNode.elseBody) || !this.ctx.flow.returnsOnAllPaths(ifNode.elseBody);
     }
-    bool resultAfter = resultAfterThen && resultAfterElse;
+    bool resultAfter = (!thenContinues || resultAfterThen) && (!elseContinues || resultAfterElse);
     if ifNode.foldedBranch == FoldedBranch::THEN {
         resultAfter = resultAfterThen;
     } else if ifNode.foldedBranch == FoldedBranch::ELSE {
