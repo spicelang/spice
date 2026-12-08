@@ -325,6 +325,14 @@ class MutateCorpusTest(unittest.TestCase):
         self.assertEqual([d for _, d, _ in self.mc.remove_argument(lines)], ["remove the last argument `1`", "remove the first argument `0`"])
         self.assertEqual(self.mc.swap_arguments(lines)[0][1], "swap the arguments `0` and `1`")
 
+    def test_angle_brackets_in_literals_do_not_count(self):
+        line = '    consume(">" == Pair<int, string>(0, "<").getSecond());'
+        calls = self.mc.calls_of(line)
+        # The call of `consume` is skipped (its only argument holds a generic comma), the split at that comma would have balanced the literals
+        self.assertNotIn(4, [c[0] for c in calls])
+        self.assertTrue(self.mc.has_balanced_angles('">" == x'))
+        self.assertFalse(self.mc.has_balanced_angles("Pair<int"))
+
     def test_definitions_are_not_calls(self):
         self.assertEqual(self.mc.calls_of("f<int> add(int a, double b) {"), [])
 

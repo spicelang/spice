@@ -128,6 +128,28 @@ def in_literal(line: str, pos: int) -> bool:
     return bool(quote)
 
 
+def has_balanced_angles(text: str) -> bool:
+    """Whether the `<` and `>` of the text outside of string and char literals are balanced, which a split at a generic comma is not"""
+    balance = 0
+    quote = ""
+    i = 0
+    while i < len(text):
+        c = text[i]
+        if quote:
+            if c == "\\":
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'":
+            quote = c
+        elif c == "<":
+            balance += 1
+        elif c == ">":
+            balance -= 1
+        i += 1
+    return balance == 0
+
+
 def find_call_args(line: str, open_paren: int) -> tuple[int, list[tuple[int, int]]] | None:
     """The arguments of the call whose `(` is at open_paren: the position of the `)` and the spans of the arguments, without the blanks around.
     None if the call does not end in the line"""
@@ -154,7 +176,7 @@ def find_call_args(line: str, open_paren: int) -> tuple[int, list[tuple[int, int
                 trimmed = [(s + len(line[s:e]) - len(line[s:e].lstrip()), e - (len(line[s:e]) - len(line[s:e].rstrip()))) for s, e in spans]
                 found = [(s, e) for s, e in trimmed if s < e]
                 # A comma inside the angle brackets of a generic type is no argument boundary: such a call is not mutated
-                if any(line[s:e].count("<") != line[s:e].count(">") for s, e in found):
+                if any(not has_balanced_angles(line[s:e]) for s, e in found):
                     return None
                 return i, found
         elif c == "," and depth == 1:
