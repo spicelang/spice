@@ -105,7 +105,7 @@ f<bool> testCapturedVariableCountsAsUsed() {
 // legacy: scope.spice:157-168
 #[test]
 f<bool> testUnusedFunctionAndProcedure() {
-    CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\np show() {}\n\nf<int> twice(int a) {\n    return a * 2;\n}\n\np ref() {}\n\nf<int> main() {\n    p() fct = ref;\n    fct();\n    return twice(2);\n}\n");
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\np show() {}\n\nf<int> _helper() {\n    return 1;\n}\n\nf<int> twice(int a) {\n    return a * 2;\n}\n\np ref() {}\n\nf<int> main() {\n    p() fct = ref;\n    fct();\n    return twice(2);\n}\n");
     assert isExactly(collectUnused(run), "'f<int> add(int,int)' is unused", "'p show()' is unused");
     return true;
 }
