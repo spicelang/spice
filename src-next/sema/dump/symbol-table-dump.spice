@@ -150,8 +150,8 @@ f<JsonValue*> SymbolTableDumper.buildFunctions(ModuleId module, const AstStore& 
         setString(item, "name", this.getName(header.name));
         // The main function has no instance, its body is the main body of the table
         if this.bodies != nil<const SirBodyTable*> && isNodeId(header.node) && getHeader(store, header.node).kind == AstNodeKind::MAIN_FCT_DEF &&
-            isSirBodyId(this.bodies.getMain()) {
-            item.addObjectField(String("scopes"), this.buildScopes(this.bodies.get(this.bodies.getMain())));
+            isSirBodyId(this.bodies.getMainOf(module.index)) {
+            item.addObjectField(String("scopes"), this.buildScopes(this.bodies.get(this.bodies.getMainOf(module.index))));
         }
         const FunctionDecl& function = this.sema.decls.getFunction(decl);
         if function.isMethod() {

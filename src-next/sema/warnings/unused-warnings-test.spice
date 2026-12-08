@@ -150,6 +150,26 @@ f<bool> testPublicPrimitivesOfALibraryAreNotReported() {
     return true;
 }
 
+// A public procedure is part of the API of a library, a private one is reported there. An executable reports both
+// legacy: scope.spice:142-143 (a function is an extended primitive)
+#[test]
+f<bool> testPublicFunctionsOfALibraryAreNotReported() {
+    const string source = "public p api() {}\n\np idle() {}\n\nf<int> main() {\n    return 0;\n}\n";
+    CallRun program = CallRun(source);
+    assert isExactly(collectUnused(program), "'p api()' is unused", "'p idle()' is unused");
+    CallRun library = CallRun(source);
+    assert isOnly(collectUnused(library, true), "'p idle()' is unused");
+    return true;
+}
+
+// A body that was left unfinished has uses that nobody visited, so it reports no variables
+#[test]
+f<bool> testUnfinishedBodyReportsNoVariables() {
+    CallRun run = CallRun("f<int> main() {\n    String name = String(\"a\");\n    int count = 1;\n    printf(\"%s %d\", name, count);\n    return 0;\n}\n");
+    assert isEmpty(collectUnused(run));
+    return true;
+}
+
 // A parameter by value of a struct with a copy constructor gets the warning, a reference does not
 // legacy: TC:2376-2381
 #[test]

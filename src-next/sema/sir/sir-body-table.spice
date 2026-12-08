@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
@@ -37,6 +38,7 @@ public p SirBody.ctor() {
  */
 public type SirBodyTable struct {
     Vector<SirBody> bodies
+    UnorderedMap<unsigned int, SirBodyId> mainBodies // The main body of each module that has one, by the index of the module (the symbol table dump asks for the one of its module)
     SirBodyId mainBody // The body of the main function, which has no instance: `noSirBodyId()` if there is none
 }
 
@@ -46,6 +48,17 @@ public p SirBodyTable.ctor() {
 
 public p SirBodyTable.setMain(SirBodyId body) {
     this.mainBody = body;
+}
+
+public p SirBodyTable.setMainOf(unsigned int moduleIndex, SirBodyId body) {
+    this.mainBodies.upsert(moduleIndex, body);
+}
+
+/**
+ * @return The body of the main function of the module, `noSirBodyId()` if it has none
+ */
+public const f<SirBodyId> SirBodyTable.getMainOf(unsigned int moduleIndex) {
+    return this.mainBodies.contains(moduleIndex) ? this.mainBodies.get(moduleIndex) : noSirBodyId();
 }
 
 public const f<SirBodyId> SirBodyTable.getMain() {

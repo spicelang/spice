@@ -410,7 +410,10 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
     for unsigned long i = 1ul; i < signature.getSize(); i++ {
         paramTypes.pushBack(signature.get(i));
     }
-    this.bodies.setMain(this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize(), nil<TemplateBinding*>));
+    const SirBodyId mainBody = this.checkBody(def, AstNodeKind::MAIN_FCT_DEF, decl, QualType(), signature.get(0ul), paramTypes, paramTypes.getSize(),
+        nil<TemplateBinding*>);
+    this.bodies.setMain(mainBody);
+    this.bodies.setMainOf(this.module.index, mainBody);
 }
 
 /**
@@ -498,7 +501,10 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.locals = ctx.exportLocals();
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
-    ctx.collectUnused(this.module.index, ctx.getSpan(def).start, this.sema.analysis.unusedLocals);
+    // A body that was not checked to its end has uses that nobody visited, so its variables are not reported
+    if !ctx.unsupported && !ctx.incomplete {
+        ctx.collectUnused(this.module.index, ctx.getSpan(def).start, this.sema.analysis.unusedLocals);
+    }
     this.calls.matcher.setHooks(nil<IGenericHooks*>);
     return this.bodies.add(checked);
 }

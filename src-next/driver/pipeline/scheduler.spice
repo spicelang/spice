@@ -193,7 +193,10 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return EXIT_CODE_SUCCESS;
         }
     }
-    this.printWarnings(loader);
+    // Lint-only mode reports lint findings instead of the warnings of the compiler
+    if !options.lintOnly {
+        this.printWarnings(loader);
+    }
     if !options.dump.statsFile.isEmpty() {
         return this.writeStats(loader);
     }
@@ -222,7 +225,7 @@ p Scheduler.printWarnings(ModuleLoader& loader) {
         unused.collect(sink);
         const Vector<Diagnostic> warnings = this.context.engine.collectWarnings(this.context.sourceManager, syntax.file);
         foreach const Diagnostic& warning : warnings {
-            printf("%s\n", renderDiagnosticLine(this.context.sourceManager, warning).getRaw());
+            printf("%s", renderDiagnosticLine(this.context.sourceManager, warning).getRaw());
         }
     }
 }

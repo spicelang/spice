@@ -214,7 +214,8 @@ p UnusedWarnings.checkFunction(DeclId id, const DeclHeader& header) {
     if function.isMethod() || !function.templateParams.isEmpty() || function.isMain || function.flags.isTest {
         return;
     }
-    if this.sema.instances.getInstanceCount(id) == 0ul || this.isFunctionUsed(id) || this.text(header.name).startsWith("_") {
+    if this.sema.instances.getInstanceCount(id) == 0ul || this.isFunctionUsed(id) || this.text(header.name).startsWith("_") ||
+        (this.libraryOutput && header.isPublic) {
         return;
     }
     const FunctionInstance& first = this.sema.instances.functions.get(Id<FunctionInstance>(this.sema.instances.getInstanceIndex(id, 0ul)));
@@ -393,12 +394,13 @@ p UnusedWarnings.checkMembers(DeclId id, const DeclHeader& header) {
             if isGeneric && isPreset {
                 continue;
             }
-            if !this.sema.analysis.isFieldUsed(typeId, implicitFields + fieldIndex) {
+            // Every manifestation has a scope of its own in legacy, so the exemption of the API applies to the field of that manifestation
+            if !this.sema.analysis.isFieldUsed(typeId, implicitFields + fieldIndex) && !this.isApiEntry(fields.get(fieldIndex).isPublic, fieldType) {
                 unused = true;
                 break;
             }
         }
-        if !unused || this.text(fields.get(fieldIndex).name).startsWith("_") || this.isApiEntry(fields.get(fieldIndex).isPublic, fieldType) {
+        if !unused || this.text(fields.get(fieldIndex).name).startsWith("_") {
             continue;
         }
         const NodeId fieldNode = isStruct ? this.ast.getChild(this.ast.getStructDef(header.node).fields, cast<unsigned int>(fieldIndex)) :
