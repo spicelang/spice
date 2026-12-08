@@ -333,6 +333,13 @@ class MutateCorpusTest(unittest.TestCase):
         self.assertTrue(self.mc.has_balanced_angles('">" == x'))
         self.assertFalse(self.mc.has_balanced_angles("Pair<int"))
 
+    def test_comparisons_hide_no_generic_comma(self):
+        line = '    consume(1 > 0 && Pair<int, string>(0, "a").getSecond() == "a" && 1 < 2);'
+        # Each split part holds one `<` and one `>`, but the `>` of the comparison comes first
+        self.assertNotIn(4, [c[0] for c in self.mc.calls_of(line)])
+        self.assertFalse(self.mc.has_balanced_angles("1 > 0 && Pair<int"))
+        self.assertFalse(self.mc.has_balanced_angles(" string>(0"))
+
     def test_definitions_are_not_calls(self):
         self.assertEqual(self.mc.calls_of("f<int> add(int a, double b) {"), [])
 

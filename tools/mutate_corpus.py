@@ -129,7 +129,8 @@ def in_literal(line: str, pos: int) -> bool:
 
 
 def has_balanced_angles(text: str) -> bool:
-    """Whether the `<` and `>` of the text outside of string and char literals are balanced, which a split at a generic comma is not"""
+    """Whether the `<` and `>` of the text outside of string and char literals are balanced and never close before they open.
+    A split at a generic comma is not, and neither is a comparison, so such text is conservatively treated as ambiguous"""
     balance = 0
     quote = ""
     i = 0
@@ -146,6 +147,8 @@ def has_balanced_angles(text: str) -> bool:
             balance += 1
         elif c == ">":
             balance -= 1
+            if balance < 0:
+                return False
         i += 1
     return balance == 0
 
