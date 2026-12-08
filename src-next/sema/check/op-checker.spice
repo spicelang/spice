@@ -4,6 +4,7 @@
 import "@/base/interner";
 import "@/diag/codes";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
@@ -92,6 +93,21 @@ public p OpChecker.ensureNoConstAssign(NodeId node, const QualType& lhs, bool is
     String message = String("Trying to assign value to an immutable variable of type ");
     message += this.printer.getName(lhs, true);
     this.ctx.softError(SemanticErrorType::REASSIGN_CONST_VARIABLE, node, message);
+}
+
+/**
+ * A write to a part of the object of a `const` method is a warning: the method promises not to modify the object. Writing to a part that is const by its own type
+ * is the error of `ensureNoConstAssign`. A later change turns the warning into an error (issue #1827)
+ *
+ * @param node The assignment, `++` or `--`
+ * @param lhs The place that is written
+ */
+// New in spice-next (issue #1827): legacy does not look at the `const` of a method
+public p OpChecker.warnConstObjectWrite(NodeId node, const TypedExpr& lhs) {
+    if !this.ctx.isConstMethod || !lhs.constAccess || isConst(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, lhs.valueType)) {
+        return;
+    }
+    this.ctx.addWarning(CompilerWarningType::CONST_VIOLATION, node, String("The const method modifies a part of its object"));
 }
 
 /**

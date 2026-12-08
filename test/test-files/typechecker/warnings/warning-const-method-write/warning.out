@@ -1,0 +1,6 @@
+[Warning] ./source.spice:17:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:18:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:19:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:20:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:21:5: Const violation: The const method modifies a part of its object
+[Warning] ./source.spice:22:5: Const violation: The const method modifies a part of its object

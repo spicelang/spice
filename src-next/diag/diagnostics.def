@@ -215,5 +215,6 @@ INEFFECTIVE_GENERIC_TYPE_CONDITION = Ineffective type condition
 BOOL_ASSIGN_AS_CONDITION = Bool assignment as condition
 NON_TRIVIAL_TYPE_PASSED_BY_VALUE = Non-trivial type passed by value
 RETURN_OF_LOCAL_ADDRESS = Return of address of local variable
+CONST_VIOLATION = Const violation
 UNINSTALL_FAILED = Uninstall failed
 BACKEND_WARNING = Backend warning

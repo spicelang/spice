@@ -215,6 +215,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     outExpr.valueType = memberType;
     outExpr.entry = makeFieldEntry(field.ownerType, field.orderIndex);
     outExpr.alwaysConstructed = operand.alwaysConstructed && this.isConstructedField(memberType);
+    outExpr.constAccess = this.ctx.isConstObjectPart(operand);
     return outExpr;
 }
 

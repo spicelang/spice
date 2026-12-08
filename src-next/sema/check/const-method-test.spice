@@ -1,0 +1,118 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/sema/check/call-checker-test";
+
+// Tests of the `const` qualifier of methods (issue #1827): a method that is not const, called on a const receiver, and a write to a part of the object of a const
+// method are warnings for now. Legacy ignores the qualifier, so the cases are new in spice-next. The warnings do not make the body incomplete.
+
+const string WRITE_TEXT = "The const method modifies a part of its object";
+const string CALL_BUMP = "The method 'bump' is not const, but its receiver is";
+
+// A struct with a const and a non-const method, in a struct that holds it by value, a pointer to it, and a plain field
+const string BOX = "type Inner struct {\n    int n\n}\n\np Inner.bump() { this.n++; }\n\nconst f<int> Inner.get() { return this.n; }\n\ntype Box struct {\n    int value\n    Inner inner\n    Inner* ptr\n}\n\np Box.bump() { this.value++; }\n\nconst f<int> Box.read() { return this.value; }\n\n";
+
+// Whether the checks reported only warnings with these messages, in this order
+f<bool> reportedWarnings(const CallRun& run, const string first, const string second = "", const string third = "") {
+    const unsigned long expected = third[0] != '\0' ? 3ul : (second[0] != '\0' ? 2ul : (first[0] != '\0' ? 1ul : 0ul));
+    bool ok = run.sink.messages.getSize() == expected;
+    for unsigned long i = 0ul; ok && i < expected; i++ {
+        ok = run.sink.warnings.get(i) && run.sink.messages.get(i) == (i == 0ul ? first : (i == 1ul ? second : third));
+    }
+    if !ok {
+        printf("Unexpected messages (%lu):\n", run.sink.messages.getSize());
+        for unsigned long i = 0ul; i < run.sink.messages.getSize(); i++ {
+            printf("  %s%s\n", run.sink.warnings.get(i) ? "warning: " : "", run.sink.messages.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+// ─── writes in a const method ─────────────────────────────────────────────────
+
+// An assignment, a compound assignment and `++` of a field of `this` are each a warning at the statement
+#[test]
+f<bool> testWritesToFieldsOfThisInAConstMethodWarn() {
+    CallRun run = CallRun(String(BOX) + "const p Box.bad() {\n    this.value = 3;\n    this.value += 1;\n    this.value++;\n    --this.value;\n}\n");
+    assert run.sink.messages.getSize() == 4ul;
+    for unsigned long i = 0ul; i < 4ul; i++ {
+        assert run.sink.warnings.get(i) && run.sink.messages.get(i) == WRITE_TEXT;
+    }
+    assert run.isComplete(cast<unsigned int>(run.bodyCount() - 1ul));
+    return true;
+}
+
+// A field of a field that is held by value is a part of the object too, the pointer of a field is only a part itself: the value that it points to is not
+#[test]
+f<bool> testNestedFieldsAndPointersOfThis() {
+    CallRun run = CallRun(String(BOX) + "const p Box.bad() {\n    this.inner.n = 4;\n}\n");
+    assert reportedWarnings(run, WRITE_TEXT);
+    CallRun pointer = CallRun(String(BOX) + "const p Box.bad(Inner* other) {\n    this.ptr = other;\n}\n");
+    assert reportedWarnings(pointer, WRITE_TEXT);
+    CallRun pointee = CallRun(String(BOX) + "const p Box.fine() {\n    this.ptr.n = 4;\n}\n");
+    assert pointee.isClean();
+    return true;
+}
+
+// A method without `const`, and a function that writes to a field of a struct, are fine
+#[test]
+f<bool> testWritesInOtherBodiesAreFine() {
+    CallRun run = CallRun(String(BOX) + "p Box.fine() {\n    this.value = 3;\n    this.inner.n++;\n}\n\np other(Box& box) {\n    box.value = 1;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// A write to a local variable of a const method is none to the object
+#[test]
+f<bool> testLocalsOfAConstMethodAreFine() {
+    CallRun run = CallRun(String(BOX) + "const f<int> Box.sum() {\n    int total = this.value;\n    total += 1;\n    total++;\n    return total;\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// ─── calls on a const receiver ────────────────────────────────────────────────
+
+// A non-const method on `this` of a const method, and on its fields, warns. A const method is fine
+#[test]
+f<bool> testCallsOnThisOfAConstMethod() {
+    CallRun run = CallRun(String(BOX) + "const p Box.bad() {\n    this.bump();\n    this.inner.bump();\n    int total = this.read() + this.inner.get();\n    this.ptr.bump();\n}\n");
+    assert reportedWarnings(run, CALL_BUMP, CALL_BUMP);
+    return true;
+}
+
+// A const struct, a const reference and a const pointer: a method without `const` warns, one with it does not
+#[test]
+f<bool> testCallsOnConstReceivers() {
+    CallRun run = CallRun(String(BOX) + "p test(const Box& ref, const Box* ptr) {\n    const Box value;\n    value.bump();\n    ref.bump();\n    ptr.bump();\n    int total = value.read() + ref.read() + ptr.read();\n}\n");
+    assert reportedWarnings(run, CALL_BUMP, CALL_BUMP, CALL_BUMP);
+    return true;
+}
+
+// The field of a const struct is const, unless it is a pointer. Legacy loses the constness of the struct on the way to the method
+#[test]
+f<bool> testCallsOnFieldsOfConstReceivers() {
+    CallRun run = CallRun(String(BOX) + "p test(const Box& ref) {\n    ref.inner.bump();\n    int total = ref.inner.get();\n    ref.ptr.bump();\n}\n");
+    assert reportedWarnings(run, "The method 'bump' is not const, but its receiver is");
+    return true;
+}
+
+// A receiver that is not const never warns
+#[test]
+f<bool> testCallsOnMutableReceiversAreFine() {
+    CallRun run = CallRun(String(BOX) + "p test(Box& ref, Box* ptr) {\n    Box value;\n    value.bump();\n    ref.bump();\n    ptr.bump();\n    ref.inner.bump();\n}\n");
+    assert run.isClean();
+    return true;
+}
+
+// The qualifier does not change which method a call finds: the const receiver still finds the method without `const`, and the result of the call is typed
+#[test]
+f<bool> testWarnedCallStaysComplete() {
+    CallRun run = CallRun(String(BOX) + "f<int> Box.size() { return this.value; }\n\nf<int> test(const Box& ref) {\n    return ref.size();\n}\n");
+    assert run.sink.messages.getSize() == 1ul && run.sink.warnings.get(0ul) && run.sink.messages.get(0ul) == "The method 'size' is not const, but its receiver is";
+    assert run.isComplete(cast<unsigned int>(run.bodyCount() - 1ul));
+    return true;
+}

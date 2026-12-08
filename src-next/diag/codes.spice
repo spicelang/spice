@@ -505,7 +505,7 @@ f<bool> testCliErrorTypeCodes() {
     return true;
 }
 
-// Warning: 22 code(s)
+// Warning: 23 code(s)
 public type CompilerWarningType enum {
     UNUSED_FUNCTION,
     UNUSED_PROCEDURE,
@@ -527,13 +527,14 @@ public type CompilerWarningType enum {
     BOOL_ASSIGN_AS_CONDITION,
     NON_TRIVIAL_TYPE_PASSED_BY_VALUE,
     RETURN_OF_LOCAL_ADDRESS,
+    CONST_VIOLATION,
     UNINSTALL_FAILED,
     BACKEND_WARNING
 }
 
 // Number of codes of CompilerWarningType
 public f<unsigned int> getCompilerWarningTypeCount() {
-    return 22u;
+    return 23u;
 }
 
 // Text before the message of a diagnostic with a code of CompilerWarningType
@@ -559,6 +560,7 @@ public f<string> getCompilerWarningTypePrefix(const CompilerWarningType code) {
         case CompilerWarningType::BOOL_ASSIGN_AS_CONDITION: { return "Bool assignment as condition"; }
         case CompilerWarningType::NON_TRIVIAL_TYPE_PASSED_BY_VALUE: { return "Non-trivial type passed by value"; }
         case CompilerWarningType::RETURN_OF_LOCAL_ADDRESS: { return "Return of address of local variable"; }
+        case CompilerWarningType::CONST_VIOLATION: { return "Const violation"; }
         case CompilerWarningType::UNINSTALL_FAILED: { return "Uninstall failed"; }
         case CompilerWarningType::BACKEND_WARNING: { return "Backend warning"; }
         default: { panic(Error("Unknown diagnostic code")); }
@@ -567,7 +569,7 @@ public f<string> getCompilerWarningTypePrefix(const CompilerWarningType code) {
 
 #[test]
 f<bool> testCompilerWarningTypeCodes() {
-    assert getCompilerWarningTypeCount() == 22u;
+    assert getCompilerWarningTypeCount() == 23u;
     for unsigned int i = 0u; i < getCompilerWarningTypeCount(); i++ {
         assert len(getCompilerWarningTypePrefix(cast<CompilerWarningType>(i))) > 0l;
     }

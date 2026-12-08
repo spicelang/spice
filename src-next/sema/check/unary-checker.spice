@@ -219,6 +219,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
         }
         case PrefixUnaryOp::OP_PLUS_PLUS, PrefixUnaryOp::OP_MINUS_MINUS: {
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
+            this.ops.warnConstObjectWrite(id, operand);
             const bool isIncrement = node.op == PrefixUnaryOp::OP_PLUS_PLUS;
             const QualType resultType = this.ops.checkUnary(id, isIncrement ? OpKind::PREFIX_PLUS_PLUS : OpKind::PREFIX_MINUS_MINUS, operand.valueType, rule);
             this.markWritten(operand);
@@ -296,6 +297,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             }
             const bool isIncrement = node.op == PostfixUnaryOp::OP_PLUS_PLUS;
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
+            this.ops.warnConstObjectWrite(id, operand);
             OpRuleId rule;
             const QualType resultType = this.ops.checkUnary(id, isIncrement ? OpKind::POSTFIX_PLUS_PLUS : OpKind::POSTFIX_MINUS_MINUS, operand.valueType, rule);
             this.markWritten(operand);

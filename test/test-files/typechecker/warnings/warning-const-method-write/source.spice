@@ -1,0 +1,39 @@
+type Inner struct {
+    int n
+}
+
+type Box struct {
+    int value
+    Inner inner
+    Inner* ptr
+}
+
+p Box.bump() {
+    this.value++;
+}
+
+// A const method promises not to modify its object. The writes to a part of the object are warnings
+public const p Box.bad(Inner* other) {
+    this.value = 3;
+    this.value += 1;
+    this.value++;
+    --this.value;
+    this.inner.n = 4;
+    this.ptr = other;
+}
+
+// The value that a pointer field points to is not a part of the object, and a local variable is none either
+public const f<int> Box.good() {
+    this.ptr.n = 5;
+    int total = this.value;
+    total++;
+    return total;
+}
+
+f<int> main() {
+    Box box;
+    box.bump();
+    Inner inner;
+    box.bad(&inner);
+    printf("%d\n", box.good());
+}
