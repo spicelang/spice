@@ -38,6 +38,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from collections import Counter
@@ -52,7 +53,6 @@ import ir_normalize  # noqa: E402
 
 ROOT_DIR = dc.ROOT_DIR
 CRASH_MARKERS = re.compile(r"Assertion failed|^Stack trace:|Segmentation fault|AddressSanitizer", re.MULTILINE)
-SIGNAL_EXIT_CODE = 128  # dc.run reports a process that ended by a signal as 128 + the signal, which no compiler exit code reaches
 NOT_IMPLEMENTED = "The compiler pipeline is not implemented yet"
 # Builtins that assert on their arguments in legacy: mutating the arguments crashes the oracle, which tells nothing
 ASSERTING_BUILTINS = {"printf"}
@@ -325,7 +325,7 @@ def mutate(case: str, text: str, mutations: list[str], per_case: int, seed: int)
 def classify(legacy: tuple[int, str], nxt: tuple[int, str]) -> tuple[str, list[str]]:
     """Compare the exit code and the output of the two compilers for one mutant"""
     (lcode, lout), (ncode, nout) = legacy, nxt
-    if CRASH_MARKERS.search(lout) or lcode >= SIGNAL_EXIT_CODE:
+    if CRASH_MARKERS.search(lout) or lcode < 0:
         return "crash", [f"legacy (exit {lcode}):", *lout.strip().split("\n")[:2]]
     if NOT_IMPLEMENTED in nout:
         return ("unfinished", []) if lcode == 0 else ("missed", [f"legacy (exit {lcode}):", *lout.strip().split("\n")[:6]])
@@ -340,13 +340,20 @@ def classify(legacy: tuple[int, str], nxt: tuple[int, str]) -> tuple[str, list[s
     return "mismatch", [f"exit code: legacy {lcode}, next {ncode}", *ir_normalize.first_diff_lines(lout, nout)]
 
 
+def run_compiler(cmd: list[str], cwd: Path) -> tuple[str, int]:
+    """Run a compiler. A process that ended by a signal has the negative exit code of subprocess (-11 for SIGSEGV), which no ordinary exit code equals"""
+    try:
+        proc = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=dc.COMPILE_TIMEOUT)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"{cmd[0]} timed out after {dc.COMPILE_TIMEOUT}s") from e
+    return proc.stdout.decode("utf-8", errors="surrogateescape").replace("\r\n", "\n"), proc.returncode
+
+
 def compile_mutant(compiler: Path, case: dc.Case, source: Path, work: Path, side: str) -> tuple[int, str]:
     out_dir = work / side
     out_dir.mkdir(parents=True)
     args = ["build", "--test-mode", *case.args, "--output-container", "obj", "--output", str(out_dir / "object.o"), str(source)]
-    output, code = dc.run([str(compiler), *args], case.cwd or out_dir, dc.COMPILE_TIMEOUT)
-    if output.startswith(dc.TIMEOUT_PREFIX):
-        raise RuntimeError(f"{side} compiler timed out")
+    output, code = run_compiler([str(compiler), *args], case.cwd or out_dir)
     return code, dc.ANSI_ESCAPE.sub("", output).replace(str(out_dir), "<out>").replace(str(work), "<case>")
 
 

@@ -361,7 +361,8 @@ class MutateCorpusTest(unittest.TestCase):
         self.assertEqual(c((0, ""), (2, self.mc.NOT_IMPLEMENTED))[0], "unfinished")
         self.assertEqual(c((1, err), (2, self.mc.NOT_IMPLEMENTED))[0], "missed")
         self.assertEqual(c((134, "Assertion failed: x\nStack trace:\n"), (1, err))[0], "crash")
-        self.assertEqual(c((139, ""), (1, err))[0], "crash")  # A signal without a marker in the output
+        self.assertEqual(c((-11, ""), (1, err))[0], "crash")  # A signal without a marker in the output
+        self.assertEqual(c((139, err), (139, err))[0], "match")  # 139 is an ordinary exit code
 
     def test_end_to_end_with_fake_compilers(self):
         fake = "#!/usr/bin/env python3\nimport sys\nsrc = open(sys.argv[-1]).read()\n{body}\n"
@@ -388,6 +389,14 @@ class MutateCorpusTest(unittest.TestCase):
                 self.assertEqual(result.error, "")
                 verdicts[name] = result.verdict
             self.assertEqual(verdicts, {"same": "match", "lax": "missed"})
+
+    def test_a_signal_has_a_negative_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "die"
+            script.write_text("#!/usr/bin/env python3\nimport os, signal\nos.kill(os.getpid(), signal.SIGSEGV)\n", encoding="utf-8")
+            script.chmod(script.stat().st_mode | stat.S_IEXEC)
+            _, code = self.mc.run_compiler([str(script)], Path(tmp))
+            self.assertEqual(code, -11)
 
     def test_a_harness_error_fails_the_run(self):
         mutant = self.mc.Mutant("S.x", "rename-symbol", 1, "d", "")
