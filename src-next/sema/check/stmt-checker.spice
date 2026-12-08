@@ -349,6 +349,7 @@ f<SirId> StmtChecker.checkBreakStmt(NodeId id) {
         this.ctx.softError(SemanticErrorType::INVALID_BREAK_NUMBER, id, String("We can only break ") + toString(cast<long>(maxBreaks)) + " time(s) here");
         return noSirId();
     }
+    this.ctx.noteLoopExit();
     sirn::BreakNode node;
     node.times = cast<unsigned int>(times);
     return this.ctx.sir.addBreak(node, QualType(), this.ctx.getSpan(id));
@@ -366,6 +367,7 @@ f<SirId> StmtChecker.checkContinueStmt(NodeId id) {
         this.ctx.softError(SemanticErrorType::INVALID_CONTINUE_NUMBER, id, String("We can only continue ") + toString(cast<long>(maxContinues)) + " time(s) here");
         return noSirId();
     }
+    this.ctx.noteLoopExit();
     sirn::ContinueNode node;
     node.times = cast<unsigned int>(times);
     return this.ctx.sir.addContinue(node, QualType(), this.ctx.getSpan(id));
@@ -518,6 +520,7 @@ f<SirId> StmtChecker.checkAnonymousBlock(NodeId id) {
 // legacy: TC:3350-3401 (visitIfStmt)
 f<SirId> StmtChecker.checkIfStmt(NodeId id) {
     const astn::IfStmtNode& node = this.ctx.ast.getIfStmt(id);
+    const bool resultBefore = this.ctx.getResultConstructed();
     this.ctx.enterScope(ScopeKind::IF_ELSE_BODY);
     TypedExpr cond;
     if !this.checkCondition(node.condition, "If condition must be of type bool", cond) {
@@ -539,9 +542,20 @@ f<SirId> StmtChecker.checkIfStmt(NodeId id) {
         ifNode.thenBody = this.makeBlock(Vector<SirId>(), node.thenBody, false);
     }
     this.ctx.leaveScope();
+    // `result` holds a value behind the statement if it did before, or if the branch that runs assigned it (issue #1825)
+    const bool resultAfterThen = this.ctx.getLastScopeResult();
+    bool resultAfterElse = resultBefore;
     if ifNode.foldedBranch != FoldedBranch::THEN && isNodeId(node.elseStmt) {
         ifNode.elseBody = this.checkElseStmt(node.elseStmt);
+        resultAfterElse = this.ctx.getLastScopeResult();
     }
+    bool resultAfter = resultAfterThen && resultAfterElse;
+    if ifNode.foldedBranch == FoldedBranch::THEN {
+        resultAfter = resultAfterThen;
+    } else if ifNode.foldedBranch == FoldedBranch::ELSE {
+        resultAfter = resultAfterElse;
+    }
+    this.ctx.setResultConstructed(resultBefore || resultAfter);
     return this.ctx.sir.addIf(ifNode, QualType(), this.ctx.getSpan(id));
 }
 
@@ -578,6 +592,7 @@ f<SirId> StmtChecker.checkWhileLoop(NodeId id) {
 // legacy: TC:3331-3348
 f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
     const astn::DoWhileLoopNode& node = this.ctx.ast.getDoWhileLoop(id);
+    const unsigned int exitsBefore = this.ctx.getLoopExits();
     this.ctx.enterScope(ScopeKind::WHILE_BODY);
     sirn::DoWhileNode loop;
     loop.body = this.checkStmtLst(node.body);
@@ -588,6 +603,10 @@ f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
     }
     loop.cond = this.getLoopCondition(cond);
     this.ctx.leaveScope();
+    // The body runs at least once, so what it assigned holds a value behind the loop, unless a break or continue may have left it early (issue #1825)
+    if this.ctx.getLoopExits() == exitsBefore {
+        this.ctx.setResultConstructed(this.ctx.getLastScopeResult());
+    }
     return this.ctx.sir.addDoWhile(loop, QualType(), this.ctx.getSpan(id));
 }
 

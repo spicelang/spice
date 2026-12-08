@@ -194,7 +194,7 @@ f<bool> testAssignmentOfResultDestructsTheFirstValue() {
 }
 
 // The first assignment is in a branch or a loop, which may not run: `result` may hold no value at the next one, so it destructs nothing (legacy destructed the
-// garbage of the copy). The same is true for a branch of a ternary and for both branches of an if-else, which only the statement behind them could rely on
+// garbage of the copy). The same is true for a branch of a ternary, for an if without an else and for an if-else where one branch does not assign
 #[test]
 f<bool> testAssignmentOfResultThatMayNotHoldAValue() {
     BuiltinRunOptions options;
@@ -207,9 +207,34 @@ f<bool> testAssignmentOfResultThatMayNotHoldAValue() {
     BuiltinRun copy = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool first) {\n    if first {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
     assert copy.isClean() && copy.isComplete(copy.getLastBody());
     assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, false) == 2ul;
+    BuiltinRun oneSided = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool first) {\n    if first {\n        result = a;\n    } else {\n        printf(\"none\");\n    }\n    result = a;\n}\n").getRaw(), options);
+    assert oneSided.isClean() && oneSided.isComplete(oneSided.getLastBody());
+    assert countAssigns(oneSided, oneSided.getLastBody(), AssignKind::COPY_ASSIGN, false) == 2ul;
+    // A break may skip the assignment of a do-while body
+    BuiltinRun skipped = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool stop) {\n    do {\n        if stop {\n            break;\n        }\n        result = a;\n    } while false;\n    result = a;\n}\n").getRaw(), options);
+    assert skipped.isClean() && skipped.isComplete(skipped.getLastBody());
+    assert countAssigns(skipped, skipped.getLastBody(), AssignKind::COPY_ASSIGN, false) == 2ul;
+    return true;
+}
+
+// Every path to the assignment assigned `result` before: both branches of an if-else, every branch of an else-if chain, and the body of a do-while, which runs at
+// least once. This is true for the copy of a variable as well as for a temporary
+#[test]
+f<bool> testAssignmentOfResultAssignedOnEveryPath() {
+    BuiltinRunOptions options;
     BuiltinRun both = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(bool first) {\n    if first {\n        result = D{1};\n    } else {\n        result = D{2};\n    }\n    result = D{3};\n}\n").getRaw(), options);
     assert both.isClean() && both.isComplete(both.getLastBody());
-    assert countAssigns(both, both.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 3ul;
+    assert countAssigns(both, both.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    assert countAssigns(both, both.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 2ul;
+    BuiltinRun copy = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, D b, bool first) {\n    if first {\n        result = a;\n    } else {\n        result = b;\n    }\n    result = a;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody());
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    BuiltinRun chain = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, int n) {\n    if n == 1 {\n        result = a;\n    } else if n == 2 {\n        result = a;\n    } else {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
+    assert chain.isClean() && chain.isComplete(chain.getLastBody());
+    assert countAssigns(chain, chain.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    BuiltinRun doWhile = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool more) {\n    do {\n        result = a;\n    } while more;\n    result = a;\n}\n").getRaw(), options);
+    assert doWhile.isClean() && doWhile.isComplete(doWhile.getLastBody());
+    assert countAssigns(doWhile, doWhile.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
     return true;
 }
 
