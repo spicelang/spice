@@ -316,6 +316,46 @@ public f<unsigned long> FnCheckContext.getLocalCount() {
     return this.locals.getSize();
 }
 
+/**
+ * An assignment inside a lambda gives a `dyn` variable that the lambda captured its type: the variable of the body around the lambda takes it, however many
+ * lambdas the capture came through
+ *
+ * @param index The position of the capture among the captures of this body
+ * @param inferred The type of the assigned value
+ */
+// legacy: TC:3833 (visitAssignExpr, the type of the entry of the captured variable is set)
+public p FnCheckContext.inferCapturedType(unsigned int index, const QualType& inferred) {
+    assert index < this.captures.getSize() && this.parent != nil<FnCheckContext*>;
+    LambdaCapture& capture = this.captures.get(index);
+    capture.valueType = inferred;
+    if capture.sourceKind == CaptureSourceKind::LOCAL {
+        this.parent.getLocal(capture.local).valueType = inferred;
+    } else if capture.sourceKind == CaptureSourceKind::CAPTURE {
+        this.parent.inferCapturedType(capture.outerIndex, inferred);
+    }
+}
+
+/**
+ * Remember the variables of the body whose type stayed `dyn`: a lambda is a scope of the body around it, so legacy goes through its variables too
+ *
+ * @param module The index of the module of the body
+ * @param out Receives the variables, in the order of their declarations
+ */
+// legacy: scope.spice:248-265 (ensureSuccessfulTypeInference)
+public p FnCheckContext.collectUninferred(unsigned int module, Vector<UninferredVar>& out) {
+    for unsigned long i = 0ul; i < this.locals.getSize(); i++ {
+        const LocalInfo& info = this.locals.get(i);
+        if info.isResult || !isNodeId(info.declNode) || !is(*this.types, info.valueType, TypeKind::DYN) {
+            continue;
+        }
+        UninferredVar entry;
+        entry.module = module;
+        entry.name = info.name;
+        entry.declNode = info.declNode;
+        out.pushBack(entry);
+    }
+}
+
 public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {
     assert id.index < this.locals.getSize();
     return this.locals.get(id.index);

@@ -473,27 +473,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
-    this.collectUninferred(ctx);
+    ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
     this.calls.matcher.setHooks(nil<IGenericHooks*>);
     return this.bodies.add(checked);
-}
-
-/**
- * Remember the variables whose type stayed `dyn`. The check runs behind the visits of the module, like legacy runs `ensureSuccessfulTypeInference` behind the
- * loop of the post stage. The order is the one of the declarations in the body, where legacy goes by the keys of the scopes and the names of the symbols (recorded in
- * the deviations log)
- */
-// legacy: scope.spice:248-265 (ensureSuccessfulTypeInference)
-p BodyChecker.collectUninferred(FnCheckContext& ctx) {
-    for unsigned long i = 0ul; i < ctx.getLocalCount(); i++ {
-        const LocalInfo& info = ctx.getLocal(Id<LocalTag>(cast<unsigned int>(i)));
-        if info.isResult || !isNodeId(info.declNode) || !is(this.sema.types, info.valueType, TypeKind::DYN) {
-            continue;
-        }
-        UninferredVar entry;
-        entry.module = this.module.index;
-        entry.name = info.name;
-        entry.declNode = info.declNode;
-        this.sema.analysis.uninferred.pushBack(entry);
-    }
 }

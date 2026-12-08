@@ -576,6 +576,26 @@ f<bool> testDivisionByZeroInAFold() {
     outer.begin(consts, out);
     outer.step(consts, OpKind::EQUAL, zero);
     assert !outer.divisionByZero && outer.divZeroNode == makeNodeId(7u);
+    // `true || (1 / 0 == 0)`: the division is behind a deciding operand and never asked for
+    TypedExpr skipped;
+    skipped.isConstant = true;
+    skipped.constant = consts.add(makeConstBool(true));
+    skipped.divZeroNode = makeNodeId(9u);
+    TypedExpr trueFirst;
+    trueFirst.isConstant = true;
+    trueFirst.constant = consts.add(makeConstBool(true));
+    ConstChain decided;
+    decided.begin(consts, trueFirst);
+    decided.step(consts, OpKind::LOGICAL_OR, skipped);
+    assert decided.divZeroNode == noNodeId();
+    // `false || (1 / 0 == 0)`: it is
+    ConstChain evaluated;
+    TypedExpr falseFirst;
+    falseFirst.isConstant = true;
+    falseFirst.constant = consts.add(makeConstBool(false));
+    evaluated.begin(consts, falseFirst);
+    evaluated.step(consts, OpKind::LOGICAL_OR, skipped);
+    assert evaluated.divZeroNode == makeNodeId(9u);
     return true;
 }
 

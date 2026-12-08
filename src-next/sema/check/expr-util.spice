@@ -115,18 +115,18 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
         return;
     }
     this.containsDouble = this.containsDouble || operand.containsDouble;
-    if this.divZeroNode == noNodeId() {
-        this.divZeroNode = operand.divZeroNode;
-    }
     if this.decided {
         return;
     }
     const FoldOp foldOp = getFoldOp(op);
-    // An operand that is behind a deciding one is not evaluated, so it needs no value
+    // An operand that is behind a deciding one is not evaluated, so it needs no value and its division by zero is never asked for
     if this.hasValue && shortCircuits(foldOp, this.value) {
         this.decided = true;
         this.value = makeConstBool(this.value.asBool());
         return;
+    }
+    if this.divZeroNode == noNodeId() {
+        this.divZeroNode = operand.divZeroNode;
     }
     if !this.hasValue || !operand.isConstant {
         this.hasValue = false;

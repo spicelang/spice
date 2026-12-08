@@ -423,7 +423,9 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
             local.valueType = rhsType;
         }
     } else if lhs.entry.isCapture() && is(store, lhs.valueType, TypeKind::DYN) {
-        this.ctx.markUnsupported(); // Legacy sets the type of the variable in the body around the lambda (5f.4)
+        // Legacy sets the type of the variable in the body around the lambda. The lambda stays incomplete until the stores of captures exist (5f.4)
+        this.ctx.inferCapturedType(lhs.entry.captureIndex, rhsType);
+        this.ctx.markUnsupported();
     }
     // The place that was written is initialized from now on, also if it is a field or is reached through an index or a pointer (legacy: `lhsVar.updateState`)
     this.ctx.markWritten(lhs.entry);

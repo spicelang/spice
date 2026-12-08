@@ -52,6 +52,7 @@ import ir_normalize  # noqa: E402
 
 ROOT_DIR = dc.ROOT_DIR
 CRASH_MARKERS = re.compile(r"Assertion failed|^Stack trace:|Segmentation fault|AddressSanitizer", re.MULTILINE)
+SIGNAL_EXIT_CODE = 128  # dc.run reports a process that ended by a signal as 128 + the signal, which no compiler exit code reaches
 NOT_IMPLEMENTED = "The compiler pipeline is not implemented yet"
 # Builtins that assert on their arguments in legacy: mutating the arguments crashes the oracle, which tells nothing
 ASSERTING_BUILTINS = {"printf"}
@@ -151,7 +152,11 @@ def find_call_args(line: str, open_paren: int) -> tuple[int, list[tuple[int, int
             if depth == 0:
                 spans.append((start, i))
                 trimmed = [(s + len(line[s:e]) - len(line[s:e].lstrip()), e - (len(line[s:e]) - len(line[s:e].rstrip()))) for s, e in spans]
-                return i, [(s, e) for s, e in trimmed if s < e]
+                found = [(s, e) for s, e in trimmed if s < e]
+                # A comma inside the angle brackets of a generic type is no argument boundary: such a call is not mutated
+                if any(line[s:e].count("<") != line[s:e].count(">") for s, e in found):
+                    return None
+                return i, found
         elif c == "," and depth == 1:
             spans.append((start, i))
             start = i + 1
@@ -320,7 +325,7 @@ def mutate(case: str, text: str, mutations: list[str], per_case: int, seed: int)
 def classify(legacy: tuple[int, str], nxt: tuple[int, str]) -> tuple[str, list[str]]:
     """Compare the exit code and the output of the two compilers for one mutant"""
     (lcode, lout), (ncode, nout) = legacy, nxt
-    if CRASH_MARKERS.search(lout):
+    if CRASH_MARKERS.search(lout) or lcode >= SIGNAL_EXIT_CODE:
         return "crash", [f"legacy (exit {lcode}):", *lout.strip().split("\n")[:2]]
     if NOT_IMPLEMENTED in nout:
         return ("unfinished", []) if lcode == 0 else ("missed", [f"legacy (exit {lcode}):", *lout.strip().split("\n")[:6]])
@@ -388,10 +393,10 @@ def report(results: list[MutantResult], max_details: int) -> int:
             print("    " + line)
     if len(differences) > max_details:
         print(f"\n... and {len(differences) - max_details} more (see --json)")
-    for r in results:
-        if r.error:
-            print(f"\n[harness error] {r.mutant.case} line {r.mutant.line}: {r.error}")
-    return len(differences)
+    errors = [r for r in results if r.error]
+    for r in errors:
+        print(f"\n[harness error] {r.mutant.case} line {r.mutant.line}: {r.error}")
+    return len(differences) + len(errors)
 
 
 def to_json(results: list[MutantResult]) -> list[dict]:

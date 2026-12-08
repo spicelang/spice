@@ -192,7 +192,7 @@ f<LocalId> ReturnEscape.getAddressedLocal(SirId node) {
     switch sir.getKind(node) {
         case SirKind::ADDR_OF: { return this.getReferencedLocal(sir.getAddrOf(node).place); }
         case SirKind::TERNARY: {
-            // A ternary that selects one of two addresses. The shortened form takes the condition for its first value, which is no address
+            // A ternary that selects one of two addresses. The shortened form is no such ternary for legacy, which looks at neither of its arms
             const TernaryNode& ternary = sir.getTernary(node);
             if ternary.thenExpr == ternary.cond {
                 return noLocalId();

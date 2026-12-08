@@ -385,12 +385,14 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
  * The declaration of an item with an initializer, like a declaration statement: the initializer, the data type and the assignment with the rules of a
  * declaration. The initializer only matters for its diagnostics and for the type of the item, the loop assigns the item of the iterator in each round
  *
+ * @param initializer Receives the SIR of the initializer, `noSirId()` if it is unresolved
  * @return The type of the item, unresolved if the initializer or the data type is
  */
 // legacy: typechecker/type-checker.spice:2870-2938 (visitDeclStmt, the branch with an assignment, reached through visitType(node.itemVarDecl) in 3269)
-f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::DeclStmtNode& itemDecl) {
+f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::DeclStmtNode& itemDecl, SirId& initializer) {
     TypeStore& store = *this.ctx.types;
     const TypedExpr rhs = this.ctx.exprs.checkExpr(itemDecl.assignExpr);
+    initializer = rhs.node;
     QualType localType = this.ctx.exprs.resolveDataType(itemDecl.dataType);
     if isUnresolvedType(store, localType) || isUnresolvedExpr(store, rhs) {
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
@@ -423,7 +425,8 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     const astn::DeclStmtNode& itemDecl = this.ctx.ast.getDeclStmt(node.itemVarDecl);
     const QualType iteratorItemType = parts.itemType;
     // Legacy visits the declaration of the item as a declaration statement, so an initializer is checked first
-    QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl) : this.ctx.exprs.resolveDataType(itemDecl.dataType);
+    SirId initializer = noSirId();
+    QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl, initializer) : this.ctx.exprs.resolveDataType(itemDecl.dataType);
     if isUnresolvedType(store, itemType) {
         return false;
     }
@@ -439,9 +442,16 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     parts.itemType = itemType;
     parts.itemBinding = this.ctx.declareLocal(itemDecl.varName, itemType, node.itemVarDecl, false);
     this.ctx.lifetime.initialize(parts.itemBinding);
-    // A reference item of an array refers to the items of the array, which the check of the escapes follows
-    if isSirId(parts.iterableSir) && isRef(store, itemType) {
-        this.ctx.setReferent(parts.itemBinding, parts.iterableSir);
+    // A reference item is bound to its initializer, and one without it of an array refers to the items of the array, which the check of the escapes follows
+    // legacy: TC:3765-3782 (getReferencedLocalOfRefVar)
+    if isRef(store, itemType) {
+        if isNodeId(itemDecl.assignExpr) {
+            if isSirId(initializer) {
+                this.ctx.setReferent(parts.itemBinding, initializer);
+            }
+        } else if isSirId(parts.iterableSir) {
+            this.ctx.setReferent(parts.itemBinding, parts.iterableSir);
+        }
     }
     return true;
 }

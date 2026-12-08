@@ -4,6 +4,8 @@
 The harness is tested with fake compilers (small Python scripts that mimic the CLI dump flags), so that no real compiler is
 needed.
 """
+import contextlib
+import io
 import json
 import stat
 import subprocess
@@ -315,6 +317,14 @@ class MutateCorpusTest(unittest.TestCase):
             self.assertIn('printf("%d\\n", y);', text)  # printf asserts in legacy
             self.assertIn("// a comment with add(1, 2)", text)  # a comment is not code
 
+    def test_generic_arguments_are_not_split(self):
+        line = "    v.pushBack(Pair<int, string>(0, 1));"
+        # The outer call is skipped, the inner call has plain arguments
+        self.assertEqual([c[0] for c in self.mc.calls_of("    foo(Pair<int, string>(0, 1), 2);")], [8])
+        lines = ["f<int> main() {", line, "}"]
+        self.assertEqual([d for _, d, _ in self.mc.remove_argument(lines)], ["remove the last argument `1`", "remove the first argument `0`"])
+        self.assertEqual(self.mc.swap_arguments(lines)[0][1], "swap the arguments `0` and `1`")
+
     def test_definitions_are_not_calls(self):
         self.assertEqual(self.mc.calls_of("f<int> add(int a, double b) {"), [])
 
@@ -351,6 +361,7 @@ class MutateCorpusTest(unittest.TestCase):
         self.assertEqual(c((0, ""), (2, self.mc.NOT_IMPLEMENTED))[0], "unfinished")
         self.assertEqual(c((1, err), (2, self.mc.NOT_IMPLEMENTED))[0], "missed")
         self.assertEqual(c((134, "Assertion failed: x\nStack trace:\n"), (1, err))[0], "crash")
+        self.assertEqual(c((139, ""), (1, err))[0], "crash")  # A signal without a marker in the output
 
     def test_end_to_end_with_fake_compilers(self):
         fake = "#!/usr/bin/env python3\nimport sys\nsrc = open(sys.argv[-1]).read()\n{body}\n"
@@ -377,6 +388,12 @@ class MutateCorpusTest(unittest.TestCase):
                 self.assertEqual(result.error, "")
                 verdicts[name] = result.verdict
             self.assertEqual(verdicts, {"same": "match", "lax": "missed"})
+
+    def test_a_harness_error_fails_the_run(self):
+        mutant = self.mc.Mutant("S.x", "rename-symbol", 1, "d", "")
+        failed = self.mc.MutantResult(mutant, error="RuntimeError: boom")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(self.mc.report([failed], 5), 1)
 
 
 if __name__ == "__main__":
