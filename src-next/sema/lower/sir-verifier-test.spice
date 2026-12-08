@@ -10,6 +10,8 @@ import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-temp";
@@ -80,5 +82,36 @@ f<bool> testVerifierFindsTheGapsOfAHandMadeBody() {
     assert hasProblem(verifier.problems, "names a local that the body does not have");
     assert hasProblem(verifier.problems, "has no destructor");
     assert hasProblem(verifier.problems, "the child 'place' is not set");
+    return true;
+}
+
+// A local that a declaration, a block or a foreach loop names has to be one of the body. The typed call kinds have a type, a call of an operator has its function
+#[test]
+f<bool> testVerifierChecksLocalsTypesAndOperatorCalls() {
+    SirBody body;
+    DeclNode decl;
+    decl.local = Id<LocalTag>(5u);
+    ForeachNode loop;
+    loop.itemBinding = Id<LocalTag>(6u);
+    Vector<SirId> statements;
+    statements.pushBack(body.store.addDecl(decl, QualType(), Span()));
+    statements.pushBack(body.store.addForeach(loop, QualType(), Span()));
+    statements.pushBack(body.store.addFnPtrCall(FnPtrCallNode(), QualType(), Span()));
+    statements.pushBack(body.store.addNewCall(NewCallNode(), QualType(), Span()));
+    statements.pushBack(body.store.addOpOverloadCall(OpOverloadCallNode(), QualType(), Span()));
+    Vector<unsigned int> declared;
+    declared.pushBack(9u);
+    BlockNode block;
+    block.statements = body.store.addChildren(statements);
+    block.locals = body.store.addIds(declared);
+    body.root = body.store.addBlock(block, QualType(), Span());
+    SirVerifier verifier = SirVerifier(body);
+    assert !verifier.verify(body.root);
+    assert hasProblem(verifier.problems, "Decl#");
+    assert hasProblem(verifier.problems, "binds the item to a local that the body does not have");
+    assert hasProblem(verifier.problems, "declares a local that the body does not have");
+    assert hasProblem(verifier.problems, "FnPtrCall#2: has no type");
+    assert hasProblem(verifier.problems, "NewCall#3: has no type");
+    assert hasProblem(verifier.problems, "has no operator function");
     return true;
 }

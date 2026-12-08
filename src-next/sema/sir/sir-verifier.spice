@@ -57,7 +57,7 @@ f<bool> SirVerifier.makesValue(SirKind kind) {
         case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::THIS, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS,
             SirKind::DEREF, SirKind::ADDR_OF, SirKind::INDEX, SirKind::CONST, SirKind::STRING_LIT, SirKind::NIL, SirKind::ARRAY_LIT,
             SirKind::STRUCT_LIT, SirKind::PRIM_BINARY, SirKind::PRIM_UNARY, SirKind::INC_DEC, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR,
-            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT, SirKind::TEMP_REF, SirKind::FIELD_INIT, SirKind::NEW_CALL, SirKind::ASSIGN, SirKind::DECL: { return true; }
+            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT, SirKind::TEMP_REF, SirKind::FIELD_INIT, SirKind::NEW_CALL, SirKind::FN_PTR_CALL, SirKind::ASSIGN, SirKind::DECL: { return true; }
         default: { return false; }
     }
 }
@@ -113,6 +113,11 @@ p SirVerifier.verifyNode(SirId id) {
                 if cast<unsigned long>(this.store.getLocalId(locals, i).index) >= this.localCount {
                     this.report(id, "declares a local that the body does not have");
                 }
+            }
+        }
+        case SirKind::FOREACH: {
+            if cast<unsigned long>(this.store.getForeach(id).itemBinding.index) >= this.localCount {
+                this.report(id, "binds the item to a local that the body does not have");
             }
         }
         case SirKind::RETURN: {
