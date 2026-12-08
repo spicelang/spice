@@ -45,9 +45,9 @@ import "@/syntax/ast/ast-node";
  * one if the struct has a synthesized vtable pointer. A constructor that starts with a call of another constructor of its struct does not get the preamble.
  *
  * Left to later work packages: the expression of a field default (`DefaultValueInit` names the field, the checker makes no SIR for the expression yet), a
- * lifetime state check of the heap fields of a destructor that the source declares (already done by the checker) and the callees of a manifestation of a generic struct:
- * the implicit members of `Box<int>` name the declared constructors and destructors of the preset, because the checker makes no instance of the callees that it
- * looks up (5d.6b).
+ * lifetime state check of the heap fields of a destructor that the source declares (already done by the checker) and the callees of a manifestation of a generic struct that
+ * nothing substantiated: the implicit members of `Box<int>` name the substantiation of a constructor or destructor of `Inner<int>` if the checker made one, else
+ * the declared one of the preset, because the lookups of the member decisions do not record what they found (5d.6b).
  */
 // legacy: typechecker/type-checker.spice:7731-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createMoveCtorBodyPreamble, createDtorBodyPreamble),
 // irgenerator/ir-generator.spice:6743-7101 (generateCtorBodyPreamble, generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble, generateDtorBodyPreamble)
@@ -135,6 +135,31 @@ f<bool> ImplicitMemberLowering.getStructOfField(const QualType& fieldType, Struc
     return is(this.sema.types, fieldType, TypeKind::STRUCT) && this.queries.findStructOfType(fieldType, out);
 }
 
+/**
+ * The callee that a member of a field struct names. The methods that the source declares belong to the preset of a generic struct, a manifestation (`Inner<int>`)
+ * gets an instance of its own when the checker substantiates the method for a call. That instance is the one that has a body, so it is named if there is one. The
+ * callees that nothing substantiated stay the ones of the preset (5d.6b)
+ *
+ * @param callee A constructor or destructor that a scan of the methods of the field struct found
+ * @param fieldStruct The struct of the field
+ * @return The substantiation of the callee for the field struct, or the callee itself
+ */
+// legacy: typechecker/function-manager.spice (matchFunction makes the manifestation of the function of the preset)
+f<FunctionInstanceId> ImplicitMemberLowering.resolveCallee(FunctionInstanceId callee, StructInstanceId fieldStruct) {
+    const StructInstance& owner = this.sema.instances.structs.get(fieldStruct);
+    if !isFunctionInstanceId(callee) || owner.isPreset {
+        return callee;
+    }
+    const FunctionInstance& declared = this.sema.instances.functions.get(callee);
+    for unsigned long i = 0ul; i < this.sema.instances.functions.size(); i++ {
+        const FunctionInstance& candidate = this.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if candidate.isSubstantiation && candidate.decl == declared.decl && candidate.thisType.id == owner.typeId && candidate.paramTypes.getSize() == declared.paramTypes.getSize() {
+            return Id<FunctionInstance>(cast<unsigned int>(i));
+        }
+    }
+    return callee;
+}
+
 // legacy: irgenerator/ir-generator.spice:6761-6777 (the vtable of generateCtorBodyPreamble)
 p ImplicitMemberLowering.addVtableStores(Vector<SirId>& out) {
     if !this.queries.emitsVTable(*this.instance) {
@@ -173,7 +198,7 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
         const unsigned long member = interfaceCount + k;
         StructInstanceId fieldStruct;
         if this.getStructOfField(fieldType, fieldStruct) {
-            const FunctionInstanceId ctor = this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct));
+            const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
             if isFunctionInstanceId(ctor) {
                 CtorCallNode call;
                 call.targetPlace = this.memberPlace(this.thisLocal, member);
@@ -210,6 +235,7 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
         if !isFunctionInstanceId(ctor) && !isTriviallyCopyable(this.queries, memberType) {
             ctor = this.queries.findCtor(fieldInstance, CtorQuery::COPY);
         }
+        ctor = this.resolveCallee(ctor, fieldStruct);
         // Legacy asserts that a struct that is not trivially copyable has a copy constructor
         assert isFunctionInstanceId(ctor) || isTriviallyCopyable(this.queries, memberType);
         if isFunctionInstanceId(ctor) {
@@ -262,7 +288,7 @@ p ImplicitMemberLowering.addFieldDrops(Vector<SirId>& out) {
         const QualType memberType = this.getMemberType(member);
         StructInstanceId fieldStruct;
         if this.getStructOfField(memberType, fieldStruct) {
-            const FunctionInstanceId dtor = this.queries.findDtor(this.sema.instances.structs.get(fieldStruct));
+            const FunctionInstanceId dtor = this.resolveCallee(this.queries.findDtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
             if isFunctionInstanceId(dtor) {
                 DropNode drop;
                 drop.place = this.memberPlace(this.thisLocal, member);

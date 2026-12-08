@@ -239,3 +239,32 @@ f<bool> testUserCtorOfAGenericManifestationGetsThePreamble() {
     assert found;
     return true;
 }
+
+// The destructor of a manifestation names the destructor that the checker substantiated for its field, the one that has a body, and not the one of the preset
+#[test]
+f<bool> testGenericFieldIsDestructedByTheSubstantiatedDtor() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype Inner<T> struct {\n    T v\n}\n\np Inner.dtor() {}\n\ntype Box<T> struct {\n    Inner<T> inner\n}\n\np test() {\n    Box<int> b;\n}\n", options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    assert run.isClean();
+    bool found = false;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstance& function = run.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if !function.implicitDefault || !isSirBodyId(function.body) || function.paramTypes.getSize() != 0ul {
+            continue;
+        }
+        const SirBody& body = run.bodies.getConst(function.body);
+        const BlockNode& root = body.store.getBlock(body.root);
+        if root.exitCleanups.count != 1u {
+            continue;
+        }
+        const SirId drop = body.store.getChild(root.exitCleanups, 0u);
+        if body.store.getKind(drop) == SirKind::DROP {
+            const FunctionInstance& dtor = run.sema.instances.functions.get(body.store.getDrop(drop).dtorFn);
+            assert dtor.isSubstantiation && isSirBodyId(dtor.body);
+            found = true;
+        }
+    }
+    assert found;
+    return true;
+}
