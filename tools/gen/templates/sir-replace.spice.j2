@@ -1,0 +1,40 @@
+{% include "_file-start.j2" %}
+{% for n in nodes %}
+{% if n.pushes %}
+p replace{{ n.name }}Child(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    {{ n.struct }}& node = store.get{{ n.name }}(id);
+{% for m in n.pushes %}
+{% if m.form == "child" %}
+    if node.{{ m.name }} == oldChild {
+        node.{{ m.name }} = newChild;
+    }
+{% else %}
+    for unsigned int i = 0u; i < node.{{ m.name }}.count; i++ {
+        if store.getChild(node.{{ m.name }}, i) == oldChild {
+            store.setChild(node.{{ m.name }}, i, newChild);
+        }
+    }
+{% endif %}
+{% endfor %}
+}
+
+{% endif %}
+{% endfor %}
+/**
+ * Replace every child of a node that is `oldChild` by `newChild`, in the fields and in the lists of children
+ *
+ * @param store Store of the node
+ * @param id Id of the parent
+ * @param oldChild The child to replace
+ * @param newChild The child that takes its place
+ */
+public p replaceSirChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    switch store.getKind(id) {
+{% for n in nodes %}
+{% if n.pushes %}
+        case SirKind::{{ n.kind }}: { replace{{ n.name }}Child(store, id, oldChild, newChild); }
+{% endif %}
+{% endfor %}
+        default: {}
+    }
+}

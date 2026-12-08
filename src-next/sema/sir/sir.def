@@ -41,6 +41,10 @@ node CAPTURE_REF place
 
 node THIS place
 
+# The place of a temporary of the body (`SirBody.temps`): the value of the call or instantiation that made it, which the drop of the temporary names
+node TEMP_REF place
+  field temp: TempId
+
 node FIELD_ACCESS place
   child base: EXPR
   ids fieldPath: FieldIndex
@@ -194,6 +198,7 @@ node INLINE_ASM call
 
 node ERR_PROPAGATE call
   child expr: EXPR
+  list cleanups: DROP|FREE|LIFETIME_END
   field resultType: QualType
   field traceOrigin: Span
 
@@ -231,7 +236,7 @@ node EXPR_SCOPE temp
 
 # Statements
 node BLOCK stmt
-  list statements: EXPR_STMT|DECL|BLOCK|IF|WHILE|DO_WHILE|FOR|FOREACH|SWITCH|BREAK|CONTINUE|FALLTHROUGH|RETURN|ASSERT|UNREACHABLE
+  list statements: EXPR_STMT|DECL|BLOCK|IF|WHILE|DO_WHILE|FOR|FOREACH|SWITCH|BREAK|CONTINUE|FALLTHROUGH|RETURN|ASSERT|UNREACHABLE|VTABLE_STORE|ZERO_INIT|DEFAULT_VALUE_INIT|HEAP_TRANSFER
   list exitCleanups: DROP|FREE|LIFETIME_END
   ids locals: LocalId
   field isUnsafe: bool
@@ -286,6 +291,8 @@ node SWITCH stmt
   child defaultBody?: BLOCK
   field coversAllEnumItems: bool
 
+# The jumps. The `target` is set by the drop elaboration. A `break` and a `continue` name the loop (a `break` can name a switch as well) that they leave and continue
+# with. A `fallthrough` names the case that it falls into, the default body for the last case, and the switch itself if there is no default body
 node BREAK stmt
   list cleanups: DROP|FREE|LIFETIME_END
   field times: unsigned int = 1u
@@ -297,16 +304,47 @@ node CONTINUE stmt
   field target: SirId
 
 node FALLTHROUGH stmt
+  list cleanups: DROP|FREE|LIFETIME_END
   field target: SirId
 
+# `handedLocal` is the local that the return passes on to the caller without a copy (the return value optimization): its destructor is not called on this path
+# (legacy: `returnedLocal`, TC:3039-3051)
 node RETURN stmt
   child value?: EXPR
   list cleanups: DROP|FREE|LIFETIME_END
   field mode: ReturnMode
   field ctorFn: FunctionInstanceId
+  field handedLocal: LocalId
 
 node ASSERT stmt
   child cond: EXPR
   field message: StringId
 
 node UNREACHABLE stmt
+
+# The statements of the implicit members and of the preamble of a constructor (5i.3). `target` is the place that the vtable pointer is stored to: the struct itself
+# (element 0) if it has no interface, else the implicit field of the interface at position `segment` (legacy: `getVTableAddressPoint`). The copy and the move
+# constructor take the pointer from `source`, the struct that is copied, and not from the vtable of the struct (legacy: `generateCopyCtorBodyPreamble`)
+node VTABLE_STORE stmt
+  child target: EXPR
+  child source?: EXPR
+  field structInstance: StructInstanceId
+  field segment: unsigned int
+
+# Store the default value of the type of the place: zero, nil, the unset tag of a union. Legacy does this for the fields without a default value in the debug and
+# test builds (`getDefaultValueForSymbolType`)
+node ZERO_INIT stmt
+  child place: EXPR
+
+# Store the default value of the field with the position `fieldIndex` among the fields of the struct: the expression of the declaration is evaluated in the
+# constructor. The checker does not produce SIR for the expression yet
+node DEFAULT_VALUE_INIT stmt
+  child place: EXPR
+  field fieldIndex: unsigned int
+
+# The copy or move of a heap pointer field: a move stores the pointer and nils the source, a copy allocates the memory of the pointee, if the source is no nil,
+# and copies it shallowly (legacy: `nullptrcheck.then` and `nullptrcheck.exit`)
+node HEAP_TRANSFER stmt
+  child dst: EXPR
+  child src: EXPR
+  field move: bool

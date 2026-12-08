@@ -5,6 +5,7 @@ import "std/data/unordered-map";
 import "std/data/vector";
 
 // Own imports
+import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/temps";
 import "@/sema/sir/scope-records";
@@ -23,11 +24,13 @@ public type SirBody struct {
     public Vector<ScopeCleanup> cleanups // What the ends of the scopes destruct and free, for the drops of the exits (`sema/lower`)
     public Vector<ScopeRecord> scopes // The lexical scopes of the body, by serial number, for the symbol table dump
     public Vector<LocalRecord> locals // The variables of the body with their scopes
+    public LocalId thisLocal // The `this` variable of a method, `noLocalId()` for any other body (drop elaboration names the fields that the destructor of a struct cleans up by it)
     public bool resultInitialized // `result` is INITIALIZED after the check, so the code generation allocates it (legacy: `resultEntry.isInitialized()`). A moved `result` is not
 }
 
 public p SirBody.ctor() {
     this.root = noSirId();
+    this.thisLocal = noLocalId();
     this.hasErrors = false;
     this.resultInitialized = false;
 }
@@ -76,6 +79,11 @@ public f<SirBodyId> SirBodyTable.add(const SirBody& body) {
 }
 
 public f<SirBody&> SirBodyTable.get(SirBodyId id) {
+    assert id.index < this.bodies.getSize();
+    return this.bodies.get(id.index);
+}
+
+public const f<SirBody&> SirBodyTable.getConst(SirBodyId id) {
     assert id.index < this.bodies.getSize();
     return this.bodies.get(id.index);
 }

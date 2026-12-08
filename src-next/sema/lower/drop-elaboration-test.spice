@@ -1,0 +1,352 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/builtin-checker-test";
+import "@/sema/check/call-checker-test";
+import "@/sema/lower/drop-elaboration";
+import "@/base/id";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-verifier";
+
+// Tests of the drop elaboration (WP 5i). The expectations are the cleanups of legacy: the destructors in the reverse order of the declarations, the frees, the
+// lifetime ends, the scopes that a jump leaves and the temporaries of an expression scope.
+
+// A struct with a destructor, a function that makes one and a function that takes one by reference
+const string DROP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\nf<D> make() {\n    return D{1};\n}\n\nf<bool> check(const D& d) {\n    return true;\n}\n\n";
+
+// The body of `main`, which is the last that the check made
+f<SirBody&> lastBody(BuiltinRun& run) {
+    return run.bodies.get(Id<SirBodyTag>(run.getLastBody()));
+}
+
+// The nth node of the kind in the body, `noSirId()` if there are fewer
+f<SirId> findNode(const SirBody& body, SirKind kind, unsigned int nth) {
+    unsigned int seen = 0u;
+    for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if body.store.getKind(id) == kind {
+            if seen == nth {
+                return id;
+            }
+            seen++;
+        }
+    }
+    return noSirId();
+}
+
+// How many nodes of the kind are in the cleanup list
+f<unsigned int> countKind(const SirBody& body, const SirRange& list, SirKind kind) {
+    unsigned int count = 0u;
+    for unsigned int i = 0u; i < list.count; i++ {
+        if body.store.getKind(body.store.getChild(list, i)) == kind {
+            count++;
+        }
+    }
+    return count;
+}
+
+#[test]
+f<bool> testBlockEndDestructsInReverseOrderThenEndsTheLifetime() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "f<int> test() {\n    D a = D{1};\n    D b = D{2};\n    int i = 0;\n    return i;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const BlockNode& block = body.store.getBlock(body.root);
+    // b, a, then the lifetimes of a, b and i
+    assert block.exitCleanups.count == 5u;
+    assert body.store.getKind(body.store.getChild(block.exitCleanups, 0u)) == SirKind::DROP;
+    assert body.store.getKind(body.store.getChild(block.exitCleanups, 1u)) == SirKind::DROP;
+    assert body.store.getKind(body.store.getChild(block.exitCleanups, 2u)) == SirKind::LIFETIME_END;
+    const DropNode& first = body.store.getDrop(body.store.getChild(block.exitCleanups, 0u));
+    assert body.store.getLocalRef(first.place).local.index == 2u;
+    const DropNode& second = body.store.getDrop(body.store.getChild(block.exitCleanups, 1u));
+    assert body.store.getLocalRef(second.place).local.index == 1u;
+    return true;
+}
+
+#[test]
+f<bool> testReturnLeavesAllScopesButNotTheReturnedLocal() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "f<D> test(int v) {\n    D a = D{1};\n    D b = D{2};\n    if v == 1 {\n        D c = D{3};\n        return a;\n    }\n    return b;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    // The first return destructs c, b but not a: it is handed to the caller
+    const ReturnNode& ret = body.store.getReturn(findNode(body, SirKind::RETURN, 0u));
+    assert countKind(body, ret.cleanups, SirKind::DROP) == 2u;
+    // The second return destructs a, but not b
+    const ReturnNode& second = body.store.getReturn(findNode(body, SirKind::RETURN, 1u));
+    assert countKind(body, second.cleanups, SirKind::DROP) == 1u;
+    return true;
+}
+
+#[test]
+f<bool> testBreakAndContinueStopAtTheTargetLoop() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test() {\n    for int i = 0; i < 3; i++ {\n        D b = D{2};\n        while true {\n            D c = D{3};\n            if i == 1 { continue; }\n            if i == 2 { break 2; }\n            break;\n        }\n    }\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    // `continue` leaves the body of the while loop only: c
+    const ContinueNode& cont = body.store.getContinue(findNode(body, SirKind::CONTINUE, 0u));
+    assert countKind(body, cont.cleanups, SirKind::DROP) == 1u;
+    assert body.store.getKind(cont.target) == SirKind::WHILE;
+    // `break 2` leaves the while body and the for body, but not the head of the for loop that it targets
+    const BreakNode& far = body.store.getBreak(findNode(body, SirKind::BREAK, 0u));
+    assert countKind(body, far.cleanups, SirKind::DROP) == 2u;
+    assert body.store.getKind(far.target) == SirKind::FOR;
+    const BreakNode& near = body.store.getBreak(findNode(body, SirKind::BREAK, 1u));
+    assert countKind(body, near.cleanups, SirKind::DROP) == 1u;
+    assert body.store.getKind(near.target) == SirKind::WHILE;
+    return true;
+}
+
+#[test]
+f<bool> testJumpOutOfAnInnerLoopLeavesTheHeadOfTheLoopInBetween() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test() {\n    int n = 0;\n    while true {\n        for D d = D{1}; n < 5; n++ {\n            break 2;\n        }\n    }\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    // The head of the inner loop holds `d`
+    const BreakNode& jump = body.store.getBreak(findNode(body, SirKind::BREAK, 0u));
+    assert countKind(body, jump.cleanups, SirKind::DROP) == 1u;
+    const ForNode& loop = body.store.getFor(findNode(body, SirKind::FOR, 0u));
+    assert countKind(body, loop.headCleanups, SirKind::DROP) == 1u;
+    return true;
+}
+
+#[test]
+f<bool> testConditionWithATemporaryGetsAnExpressionScope() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test() {\n    if check(make()) {\n    }\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const SirId scope = findNode(body, SirKind::EXPR_SCOPE, 0u);
+    assert scope != noSirId();
+    const ExprScopeNode& node = body.store.getExprScope(scope);
+    assert countKind(body, node.cleanups, SirKind::DROP) == 1u;
+    // The condition of the if statement is the scope now
+    assert body.store.getIf(findNode(body, SirKind::IF, 0u)).cond == scope;
+    const DropNode& drop = body.store.getDrop(body.store.getChild(node.cleanups, 0u));
+    assert body.store.getKind(drop.place) == SirKind::TEMP_REF;
+    return true;
+}
+
+#[test]
+f<bool> testHeapVariableIsFreedAfterTheDestructors() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test() {\n    heap int* ptr = __new<int>();\n    D d = D{1};\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const BlockNode& block = body.store.getBlock(body.root);
+    assert body.store.getKind(body.store.getChild(block.exitCleanups, 0u)) == SirKind::DROP;
+    assert body.store.getKind(body.store.getChild(block.exitCleanups, 1u)) == SirKind::FREE;
+    return true;
+}
+
+#[test]
+f<bool> testFallthroughLeavesTheBodyOfTheCaseAndGoesToTheNextCase() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test(int v) {\n    switch v {\n        case 1: {\n            D d = D{1};\n            fallthrough;\n        }\n        case 2: {}\n        default: {}\n    }\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const FallthroughNode& jump = body.store.getFallthrough(findNode(body, SirKind::FALLTHROUGH, 0u));
+    assert countKind(body, jump.cleanups, SirKind::DROP) == 1u;
+    assert jump.target == body.store.getChild(body.store.getSwitch(findNode(body, SirKind::SWITCH, 0u)).cases, 1u);
+    return true;
+}
+
+#[test]
+f<bool> testVerifierAcceptsTheLoweredBody() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test() {\n    for int i = 0; i < 3; i++ {\n        D b = D{2};\n        if check(make()) { break; }\n        if i == 1 { continue; }\n    }\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    assert run.isClean();
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert problems.getSize() == 0ul;
+    return true;
+}
+
+// A `Result` of the std with the helpers that `!` needs
+const string RESULT_HELPERS = "type T dyn;\ntype U dyn;\n\ntype Error struct {\n    int code\n}\n\ntype Result<T> struct {\n    T value\n    bool failed\n}\n\nf<bool> Result.isErr() {\n    return this.failed;\n}\n\nf<T> Result.unwrap() {\n    return this.value;\n}\n\nf<Error> Result.getErr() {\n    Error error;\n    return error;\n}\n\nf<Result<U>> err<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
+
+// The error propagation returns from the function: it leaves all scopes, like a return
+// legacy: irgenerator/ir-generator.spice:4271-4281 (visitErrorPropagation: generateScopeCleanupUpTo the function scope)
+#[test]
+f<bool> testErrPropagationLeavesAllScopes() {
+    CallRun run = CallRun(String(DROP_TYPES) + RESULT_HELPERS + "f<Result<int>> test(Result<int> input) {\n    D a = D{1};\n    if input.failed {\n        D b = D{2};\n        int v = input!;\n    }\n    Result<int> out;\n    return out;\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    SirId propagate = noSirId();
+    unsigned int bodyIndex = 0u;
+    for unsigned long i = 0ul; i < run.bodies.getCount() && !isSirId(propagate); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        propagate = findNode(body, SirKind::ERR_PROPAGATE, 0u);
+        bodyIndex = cast<unsigned int>(i);
+    }
+    assert isSirId(propagate);
+    const SirBody& found = run.bodies.getConst(Id<SirBodyTag>(bodyIndex));
+    // b and a are destructed
+    assert countKind(found, found.store.getErrPropagate(propagate).cleanups, SirKind::DROP) == 2u;
+    return true;
+}
+
+// A jump cleans up what is constructed when it is reached: a local that is declared after it is not touched, in the same block and in a loop body
+// legacy: irgenerator/ir-generator.spice:6536-6538 (generateCtorOrDtorCall skips an entry without an address)
+#[test]
+f<bool> testJumpDoesNotCleanUpLocalsThatAreDeclaredLater() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "f<int> test(int v) {\n    D a = D{1};\n    if v == 1 {\n        return 1;\n    }\n    D b = D{2};\n    while v < 3 {\n        v++;\n        if v == 2 { continue; }\n        D z = D{3};\n        if v == 3 { break; }\n    }\n    return 2;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    // The first return destructs a only
+    assert countKind(body, body.store.getReturn(findNode(body, SirKind::RETURN, 0u)).cleanups, SirKind::DROP) == 1u;
+    // The continue leaves the loop body before z: nothing to destruct. The break destructs z
+    assert countKind(body, body.store.getContinue(findNode(body, SirKind::CONTINUE, 0u)).cleanups, SirKind::DROP) == 0u;
+    assert countKind(body, body.store.getBreak(findNode(body, SirKind::BREAK, 0u)).cleanups, SirKind::DROP) == 1u;
+    // The last return destructs b and a
+    assert countKind(body, body.store.getReturn(findNode(body, SirKind::RETURN, 1u)).cleanups, SirKind::DROP) == 2u;
+    return true;
+}
+
+// The local that the return passes on to the caller is the one that the checker decided on
+#[test]
+f<bool> testReturnRecordsTheHandedLocal() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "f<D> test() {\n    D a = D{1};\n    return a;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const ReturnNode& ret = body.store.getReturn(findNode(body, SirKind::RETURN, 0u));
+    assert ret.handedLocal != noLocalId();
+    assert countKind(body, ret.cleanups, SirKind::DROP) == 0u;
+    return true;
+}
+
+// A do-while loop is no head scope: a `break` out of it destructs the locals of its body only
+#[test]
+f<bool> testDoWhileBreak() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test(int v) {\n    D a = D{1};\n    do {\n        D b = D{2};\n        if v == 1 { break; }\n    } while v < 3;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const BreakNode& jump = body.store.getBreak(findNode(body, SirKind::BREAK, 0u));
+    assert countKind(body, jump.cleanups, SirKind::DROP) == 1u;
+    assert body.store.getKind(jump.target) == SirKind::DO_WHILE;
+    return true;
+}
+
+// The destructor that the source declares cleans up the fields of its struct, which the drop elaboration names through `this`
+#[test]
+f<bool> testUserDtorDropsItsFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "type Holder struct {\n    D d\n}\n\np Holder.dtor() {}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    bool found = false;
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        if body.thisLocal == noLocalId() || !isSirId(body.root) {
+            continue;
+        }
+        const BlockNode& root = body.store.getBlock(body.root);
+        for unsigned int j = 0u; j < root.exitCleanups.count; j++ {
+            const SirId exit = body.store.getChild(root.exitCleanups, j);
+            if body.store.getKind(exit) == SirKind::DROP && body.store.getKind(body.store.getDrop(exit).place) == SirKind::FIELD_ACCESS {
+                found = true;
+            }
+        }
+    }
+    assert found;
+    return true;
+}
+
+// The number of drops in a cleanup list whose place is a temporary
+f<unsigned int> countTempDrops(const SirBody& body, const SirRange& list) {
+    unsigned int count = 0u;
+    for unsigned int i = 0u; i < list.count; i++ {
+        const SirId node = body.store.getChild(list, i);
+        if body.store.getKind(node) == SirKind::DROP && body.store.getKind(body.store.getDrop(node).place) == SirKind::TEMP_REF {
+            count++;
+        }
+    }
+    return count;
+}
+
+// The copy of an argument for an external function is made right after the argument is evaluated: an error propagation in a later argument finds it
+// constructed, one in the argument itself or in an earlier one does not
+// legacy: irgenerator/ir-generator.spice:6536-6538 (generateCtorOrDtorCall skips an entry without an address)
+#[test]
+f<bool> testArgCopyIsConstructedBeforeALaterErrPropagation() {
+    CallRun run = CallRun(String(DROP_TYPES) + RESULT_HELPERS + "ext p take(D d, int v);\n\next p takeLast(int v, D d);\n\nf<Result<int>> after(Result<int> input, const D& d) {\n    take(d, input!);\n    Result<int> out;\n    return out;\n}\n\nf<Result<int>> before(Result<int> input, const D& d) {\n    takeLast(input!, d);\n    Result<int> out;\n    return out;\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    unsigned int afterDrops = 99u;
+    unsigned int beforeDrops = 99u;
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        const SirId propagate = findNode(body, SirKind::ERR_PROPAGATE, 0u);
+        if !isSirId(propagate) {
+            continue;
+        }
+        const unsigned int drops = countTempDrops(body, body.store.getErrPropagate(propagate).cleanups);
+        // The body of `after` takes `d` first, the one of `before` takes the result first
+        const SirId call = findNode(body, SirKind::CALL, 0u);
+        const SirId firstArg = body.store.getChild(body.store.getCall(call).args, 0u);
+        if body.store.getKind(body.store.getArg(firstArg).expr) == SirKind::ERR_PROPAGATE {
+            beforeDrops = drops;
+        } else {
+            afterDrops = drops;
+        }
+    }
+    assert afterDrops == 1u;
+    assert beforeDrops == 0u;
+    return true;
+}
+
+const string ITERATOR_TYPES = "type T dyn;\n\n#[core.compiler.fixedTypeId = 255]\npublic type IIterator<T> interface {\n    public f<T&> get<T>();\n    public f<bool> isValid();\n    public p next();\n}\n\n#[core.compiler.fixedTypeId = 256]\npublic type IIterable<T> interface {\n    public f<IIterator<T>> getIterator<T>();\n}\n\ntype Numbers<T> struct : IIterator<T> {\n    T value\n}\n\nf<T&> Numbers.get() {\n    return this.value;\n}\n\nf<bool> Numbers.isValid() {\n    return true;\n}\n\np Numbers.next() {}\n\n";
+
+// The iterator of a foreach loop belongs to the scope around the loop: a `return` in the loop ends its lifetime once
+#[test]
+f<bool> testForeachIteratorEndsItsLifetimeInTheOuterBlockOnly() {
+    CallRun run = CallRun(String(ITERATOR_TYPES) + "p test(int v) {\n    Numbers<int> numbers;\n    foreach int item : numbers {\n        if v == item {\n            return;\n        }\n    }\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    SirId loop = noSirId();
+    unsigned int bodyIndex = 0u;
+    for unsigned long i = 0ul; i < run.bodies.getCount() && !isSirId(loop); i++ {
+        const SirBody& candidate = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        loop = findNode(candidate, SirKind::FOREACH, 0u);
+        bodyIndex = cast<unsigned int>(i);
+    }
+    assert isSirId(loop);
+    const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(bodyIndex));
+    const LocalId iterator = body.store.getDecl(body.store.getForeach(loop).iteratorInit).local;
+    const SirRange cleanups = body.store.getReturn(findNode(body, SirKind::RETURN, 0u)).cleanups;
+    unsigned int ends = 0u;
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        const SirId node = body.store.getChild(cleanups, i);
+        if body.store.getKind(node) == SirKind::LIFETIME_END && body.store.getLifetimeEnd(node).local == iterator {
+            ends++;
+        }
+    }
+    assert ends == 1u;
+    return true;
+}

@@ -34,6 +34,8 @@ p collectCaptureRefChildren(const SirStore& store, SirId id, Vector<SirId>& out)
 
 p collectThisChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
 
+p collectTempRefChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
+
 p collectFieldAccessChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const FieldAccessNode& node = store.getFieldAccess(id);
     pushChild(out, node.base);
@@ -191,6 +193,7 @@ p collectInlineAsmChildren(const SirStore& store, SirId id, Vector<SirId>& out) 
 p collectErrPropagateChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const ErrPropagateNode& node = store.getErrPropagate(id);
     pushChild(out, node.expr);
+    pushChildRange(store, out, node.cleanups);
 }
 
 p collectCaptureInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
@@ -298,7 +301,10 @@ p collectContinueChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     pushChildRange(store, out, node.cleanups);
 }
 
-p collectFallthroughChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
+p collectFallthroughChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const FallthroughNode& node = store.getFallthrough(id);
+    pushChildRange(store, out, node.cleanups);
+}
 
 p collectReturnChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const ReturnNode& node = store.getReturn(id);
@@ -313,6 +319,323 @@ p collectAssertChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
 
 p collectUnreachableChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
 
+p collectVtableStoreChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const VtableStoreNode& node = store.getVtableStore(id);
+    pushChild(out, node.target);
+    pushChild(out, node.source);
+}
+
+p collectZeroInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const ZeroInitNode& node = store.getZeroInit(id);
+    pushChild(out, node.place);
+}
+
+p collectDefaultValueInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const DefaultValueInitNode& node = store.getDefaultValueInit(id);
+    pushChild(out, node.place);
+}
+
+p collectHeapTransferChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
+    const HeapTransferNode& node = store.getHeapTransfer(id);
+    pushChild(out, node.dst);
+    pushChild(out, node.src);
+}
+
+p collectFieldAccessMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const FieldAccessNode& node = store.getFieldAccess(id);
+    if !isSirId(node.base) {
+        out.pushBack(String("base"));
+    }
+}
+
+p collectUnionFieldAccessMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const UnionFieldAccessNode& node = store.getUnionFieldAccess(id);
+    if !isSirId(node.base) {
+        out.pushBack(String("base"));
+    }
+}
+
+p collectDerefMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const DerefNode& node = store.getDeref(id);
+    if !isSirId(node.ptr) {
+        out.pushBack(String("ptr"));
+    }
+}
+
+p collectAddrOfMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const AddrOfNode& node = store.getAddrOf(id);
+    if !isSirId(node.place) {
+        out.pushBack(String("place"));
+    }
+}
+
+p collectIndexMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const IndexNode& node = store.getIndex(id);
+    if !isSirId(node.base) {
+        out.pushBack(String("base"));
+    }
+    if !isSirId(node.index) {
+        out.pushBack(String("index"));
+    }
+}
+
+p collectFieldInitMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const FieldInitNode& node = store.getFieldInit(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectPrimBinaryMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const PrimBinaryNode& node = store.getPrimBinary(id);
+    if !isSirId(node.lhs) {
+        out.pushBack(String("lhs"));
+    }
+    if !isSirId(node.rhs) {
+        out.pushBack(String("rhs"));
+    }
+}
+
+p collectPrimUnaryMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const PrimUnaryNode& node = store.getPrimUnary(id);
+    if !isSirId(node.operand) {
+        out.pushBack(String("operand"));
+    }
+}
+
+p collectIncDecMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const IncDecNode& node = store.getIncDec(id);
+    if !isSirId(node.place) {
+        out.pushBack(String("place"));
+    }
+}
+
+p collectLogicalAndMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const LogicalAndNode& node = store.getLogicalAnd(id);
+    if !isSirId(node.lhs) {
+        out.pushBack(String("lhs"));
+    }
+    if !isSirId(node.rhs) {
+        out.pushBack(String("rhs"));
+    }
+}
+
+p collectLogicalOrMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const LogicalOrNode& node = store.getLogicalOr(id);
+    if !isSirId(node.lhs) {
+        out.pushBack(String("lhs"));
+    }
+    if !isSirId(node.rhs) {
+        out.pushBack(String("rhs"));
+    }
+}
+
+p collectTernaryMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const TernaryNode& node = store.getTernary(id);
+    if !isSirId(node.cond) {
+        out.pushBack(String("cond"));
+    }
+    if !isSirId(node.thenExpr) {
+        out.pushBack(String("thenExpr"));
+    }
+    if !isSirId(node.elseExpr) {
+        out.pushBack(String("elseExpr"));
+    }
+}
+
+p collectCastMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const CastNode& node = store.getCast(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectConvertMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ConvertNode& node = store.getConvert(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectAssignMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const AssignNode& node = store.getAssign(id);
+    if !isSirId(node.lhs) {
+        out.pushBack(String("lhs"));
+    }
+    if !isSirId(node.rhs) {
+        out.pushBack(String("rhs"));
+    }
+}
+
+p collectArgMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ArgNode& node = store.getArg(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectVirtualCallMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const VirtualCallNode& node = store.getVirtualCall(id);
+    if !isSirId(node.receiver) {
+        out.pushBack(String("receiver"));
+    }
+}
+
+p collectFnPtrCallMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const FnPtrCallNode& node = store.getFnPtrCall(id);
+    if !isSirId(node.callee) {
+        out.pushBack(String("callee"));
+    }
+}
+
+p collectErrPropagateMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ErrPropagateNode& node = store.getErrPropagate(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectCaptureInitMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const CaptureInitNode& node = store.getCaptureInit(id);
+    if !isSirId(node.source) {
+        out.pushBack(String("source"));
+    }
+}
+
+p collectTempMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const TempNode& node = store.getTemp(id);
+    if !isSirId(node.init) {
+        out.pushBack(String("init"));
+    }
+}
+
+p collectDropMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const DropNode& node = store.getDrop(id);
+    if !isSirId(node.place) {
+        out.pushBack(String("place"));
+    }
+}
+
+p collectFreeMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const FreeNode& node = store.getFree(id);
+    if !isSirId(node.heapPlace) {
+        out.pushBack(String("heapPlace"));
+    }
+}
+
+p collectExprScopeMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ExprScopeNode& node = store.getExprScope(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectExprStmtMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ExprStmtNode& node = store.getExprStmt(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectIfMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const IfNode& node = store.getIf(id);
+    if !isSirId(node.cond) {
+        out.pushBack(String("cond"));
+    }
+    if !isSirId(node.thenBody) {
+        out.pushBack(String("thenBody"));
+    }
+}
+
+p collectWhileMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const WhileNode& node = store.getWhile(id);
+    if !isSirId(node.cond) {
+        out.pushBack(String("cond"));
+    }
+    if !isSirId(node.body) {
+        out.pushBack(String("body"));
+    }
+}
+
+p collectDoWhileMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const DoWhileNode& node = store.getDoWhile(id);
+    if !isSirId(node.body) {
+        out.pushBack(String("body"));
+    }
+    if !isSirId(node.cond) {
+        out.pushBack(String("cond"));
+    }
+}
+
+p collectForMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ForNode& node = store.getFor(id);
+    if !isSirId(node.body) {
+        out.pushBack(String("body"));
+    }
+}
+
+p collectForeachMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ForeachNode& node = store.getForeach(id);
+    if !isSirId(node.iteratorInit) {
+        out.pushBack(String("iteratorInit"));
+    }
+    if !isSirId(node.body) {
+        out.pushBack(String("body"));
+    }
+}
+
+p collectCaseMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const CaseNode& node = store.getCase(id);
+    if !isSirId(node.body) {
+        out.pushBack(String("body"));
+    }
+}
+
+p collectSwitchMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const SwitchNode& node = store.getSwitch(id);
+    if !isSirId(node.expr) {
+        out.pushBack(String("expr"));
+    }
+}
+
+p collectAssertMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const AssertNode& node = store.getAssert(id);
+    if !isSirId(node.cond) {
+        out.pushBack(String("cond"));
+    }
+}
+
+p collectVtableStoreMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const VtableStoreNode& node = store.getVtableStore(id);
+    if !isSirId(node.target) {
+        out.pushBack(String("target"));
+    }
+}
+
+p collectZeroInitMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const ZeroInitNode& node = store.getZeroInit(id);
+    if !isSirId(node.place) {
+        out.pushBack(String("place"));
+    }
+}
+
+p collectDefaultValueInitMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const DefaultValueInitNode& node = store.getDefaultValueInit(id);
+    if !isSirId(node.place) {
+        out.pushBack(String("place"));
+    }
+}
+
+p collectHeapTransferMissing(const SirStore& store, SirId id, Vector<String>& out) {
+    const HeapTransferNode& node = store.getHeapTransfer(id);
+    if !isSirId(node.dst) {
+        out.pushBack(String("dst"));
+    }
+    if !isSirId(node.src) {
+        out.pushBack(String("src"));
+    }
+}
+
 /**
  * Header of a node
  *
@@ -326,6 +649,7 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::GLOBAL_REF: { return &store.getGlobalRef(id).header; }
         case SirKind::CAPTURE_REF: { return &store.getCaptureRef(id).header; }
         case SirKind::THIS: { return &store.getThis(id).header; }
+        case SirKind::TEMP_REF: { return &store.getTempRef(id).header; }
         case SirKind::FIELD_ACCESS: { return &store.getFieldAccess(id).header; }
         case SirKind::UNION_FIELD_ACCESS: { return &store.getUnionFieldAccess(id).header; }
         case SirKind::DEREF: { return &store.getDeref(id).header; }
@@ -380,6 +704,10 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::RETURN: { return &store.getReturn(id).header; }
         case SirKind::ASSERT: { return &store.getAssert(id).header; }
         case SirKind::UNREACHABLE: { return &store.getUnreachable(id).header; }
+        case SirKind::VTABLE_STORE: { return &store.getVtableStore(id).header; }
+        case SirKind::ZERO_INIT: { return &store.getZeroInit(id).header; }
+        case SirKind::DEFAULT_VALUE_INIT: { return &store.getDefaultValueInit(id).header; }
+        case SirKind::HEAP_TRANSFER: { return &store.getHeapTransfer(id).header; }
         default: { panic(Error("Unknown SIR node kind")); }
     }
 }
@@ -397,6 +725,7 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::GLOBAL_REF: { collectGlobalRefChildren(store, id, out); }
         case SirKind::CAPTURE_REF: { collectCaptureRefChildren(store, id, out); }
         case SirKind::THIS: { collectThisChildren(store, id, out); }
+        case SirKind::TEMP_REF: { collectTempRefChildren(store, id, out); }
         case SirKind::FIELD_ACCESS: { collectFieldAccessChildren(store, id, out); }
         case SirKind::UNION_FIELD_ACCESS: { collectUnionFieldAccessChildren(store, id, out); }
         case SirKind::DEREF: { collectDerefChildren(store, id, out); }
@@ -451,6 +780,60 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::RETURN: { collectReturnChildren(store, id, out); }
         case SirKind::ASSERT: { collectAssertChildren(store, id, out); }
         case SirKind::UNREACHABLE: { collectUnreachableChildren(store, id, out); }
+        case SirKind::VTABLE_STORE: { collectVtableStoreChildren(store, id, out); }
+        case SirKind::ZERO_INIT: { collectZeroInitChildren(store, id, out); }
+        case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitChildren(store, id, out); }
+        case SirKind::HEAP_TRANSFER: { collectHeapTransferChildren(store, id, out); }
+        default: {}
+    }
+}
+
+/**
+ * Append the names of the children of a node that are required by the SIR definition (a child that is not marked optional) and are not set
+ *
+ * @param store Store of the node
+ * @param id Id of the node
+ * @param out Vector to append the names to
+ */
+public p collectSirMissingChildren(const SirStore& store, SirId id, Vector<String>& out) {
+    switch store.getKind(id) {
+        case SirKind::FIELD_ACCESS: { collectFieldAccessMissing(store, id, out); }
+        case SirKind::UNION_FIELD_ACCESS: { collectUnionFieldAccessMissing(store, id, out); }
+        case SirKind::DEREF: { collectDerefMissing(store, id, out); }
+        case SirKind::ADDR_OF: { collectAddrOfMissing(store, id, out); }
+        case SirKind::INDEX: { collectIndexMissing(store, id, out); }
+        case SirKind::FIELD_INIT: { collectFieldInitMissing(store, id, out); }
+        case SirKind::PRIM_BINARY: { collectPrimBinaryMissing(store, id, out); }
+        case SirKind::PRIM_UNARY: { collectPrimUnaryMissing(store, id, out); }
+        case SirKind::INC_DEC: { collectIncDecMissing(store, id, out); }
+        case SirKind::LOGICAL_AND: { collectLogicalAndMissing(store, id, out); }
+        case SirKind::LOGICAL_OR: { collectLogicalOrMissing(store, id, out); }
+        case SirKind::TERNARY: { collectTernaryMissing(store, id, out); }
+        case SirKind::CAST: { collectCastMissing(store, id, out); }
+        case SirKind::CONVERT: { collectConvertMissing(store, id, out); }
+        case SirKind::ASSIGN: { collectAssignMissing(store, id, out); }
+        case SirKind::ARG: { collectArgMissing(store, id, out); }
+        case SirKind::VIRTUAL_CALL: { collectVirtualCallMissing(store, id, out); }
+        case SirKind::FN_PTR_CALL: { collectFnPtrCallMissing(store, id, out); }
+        case SirKind::ERR_PROPAGATE: { collectErrPropagateMissing(store, id, out); }
+        case SirKind::CAPTURE_INIT: { collectCaptureInitMissing(store, id, out); }
+        case SirKind::TEMP: { collectTempMissing(store, id, out); }
+        case SirKind::DROP: { collectDropMissing(store, id, out); }
+        case SirKind::FREE: { collectFreeMissing(store, id, out); }
+        case SirKind::EXPR_SCOPE: { collectExprScopeMissing(store, id, out); }
+        case SirKind::EXPR_STMT: { collectExprStmtMissing(store, id, out); }
+        case SirKind::IF: { collectIfMissing(store, id, out); }
+        case SirKind::WHILE: { collectWhileMissing(store, id, out); }
+        case SirKind::DO_WHILE: { collectDoWhileMissing(store, id, out); }
+        case SirKind::FOR: { collectForMissing(store, id, out); }
+        case SirKind::FOREACH: { collectForeachMissing(store, id, out); }
+        case SirKind::CASE: { collectCaseMissing(store, id, out); }
+        case SirKind::SWITCH: { collectSwitchMissing(store, id, out); }
+        case SirKind::ASSERT: { collectAssertMissing(store, id, out); }
+        case SirKind::VTABLE_STORE: { collectVtableStoreMissing(store, id, out); }
+        case SirKind::ZERO_INIT: { collectZeroInitMissing(store, id, out); }
+        case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitMissing(store, id, out); }
+        case SirKind::HEAP_TRANSFER: { collectHeapTransferMissing(store, id, out); }
         default: {}
     }
 }

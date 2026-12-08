@@ -6,6 +6,7 @@ Reads src-next/sema/sir/sir.def (the format is described in its header) and writ
   sir-store.spice       SirStore: one IdVec per kind, the node table, the child and id arrays, add<Kind> and get<Kind>
   sir-store-test.spice  a test that adds and reads back a node of every kind
   sir-children.spice    getSirHeader and collectSirChildren, a switch over the kinds
+  sir-replace.spice     replaceSirChild, which replaces a child of a node (the lowering wraps an expression in an expression scope)
   sir-printer.spice     printSirNode, the one-line text form of a node, for the dump and the tests
 """
 import re
@@ -206,7 +207,8 @@ def member_view(d: Definition, m: Member) -> dict:
 def node_view(d: Definition, n: Node) -> dict:
     members = [member_view(d, m) for m in n.members]
     return {"kind": n.kind, "name": n.name, "struct": n.struct, "var": n.var, "members": members,
-            "pushes": [m for m in members if m["form"] in ("child", "list")]}
+            "pushes": [m for m in members if m["form"] in ("child", "list")],
+            "required": [m for m in members if m["form"] == "child" and not m["optional"]]}
 
 
 def views(d: Definition) -> dict:
@@ -249,6 +251,11 @@ def emit_children(d: Definition) -> str:
     return render("sir-children.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 
+def emit_replace(d: Definition) -> str:
+    imports = ['"std/data/vector"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() + [own("sir-store")]
+    return render("sir-replace.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
+
+
 def emit_printer(d: Definition) -> str:
     imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', BODY_IDS, own("sir-ids"),
                own("sir-enums"), own("sir-node")] + all_node_files() + [own("sir-store"), own("sir-children")]
@@ -263,5 +270,6 @@ def generate(root: Path) -> dict[str, str]:
     files[OUT_DIR + "sir-store.spice"] = emit_store(d)
     files[OUT_DIR + "sir-store-test.spice"] = emit_store_test(d)
     files[OUT_DIR + "sir-children.spice"] = emit_children(d)
+    files[OUT_DIR + "sir-replace.spice"] = emit_replace(d)
     files[OUT_DIR + "sir-printer.spice"] = emit_printer(d)
     return files

@@ -1,0 +1,117 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/call-checker-test";
+import "@/base/id";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-verifier";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+// Tests of the SIR verifier (WP 5i). The verifier gets the SIR of the checker, which the lowering has not completed yet, so the jump targets
+// are the problems that the tests look for, until the lowering sets them.
+
+f<bool> hasProblem(const Vector<String>& problems, const string part) {
+    for unsigned long i = 0ul; i < problems.getSize(); i++ {
+        if problems.get(i).contains(part) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#[test]
+f<bool> testVerifierAcceptsABodyWithoutJumps() {
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    int s = a + b;\n    return s;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert problems.getSize() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testVerifierFindsAJumpWithoutTarget() {
+    CallRun run = CallRun("f<int> main() {\n    int i = 0;\n    while true {\n        i++;\n        if i > 3 { break; }\n    }\n    return i;\n}\n");
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert hasProblem(problems, "Break");
+    assert hasProblem(problems, "has no target");
+    return true;
+}
+
+#[test]
+f<bool> testVerifierSkipsBodiesWithErrors() {
+    CallRun run = CallRun("f<int> main() {\n    int i = unknownName;\n    return i;\n}\n");
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert problems.getSize() == 0ul;
+    return true;
+}
+
+// A body that is built by hand: a drop without a destructor and without a place, a local that the body does not have, a jump without a target
+#[test]
+f<bool> testVerifierFindsTheGapsOfAHandMadeBody() {
+    SirBody body;
+    LocalRefNode ref;
+    ref.local = Id<LocalTag>(5u);
+    const SirId place = body.store.addLocalRef(ref, QualType(), Span());
+    DropNode withoutDtor;
+    withoutDtor.place = place;
+    DropNode withoutPlace;
+    withoutPlace.dtorFn = Id<FunctionInstance>(0u);
+    Vector<SirId> exits;
+    exits.pushBack(body.store.addDrop(withoutDtor, QualType(), Span()));
+    exits.pushBack(body.store.addDrop(withoutPlace, QualType(), Span()));
+    LifetimeEndNode end;
+    end.local = Id<LocalTag>(7u);
+    exits.pushBack(body.store.addLifetimeEnd(end, QualType(), Span()));
+    BlockNode block;
+    block.exitCleanups = body.store.addChildren(exits);
+    body.root = body.store.addBlock(block, QualType(), Span());
+    SirVerifier verifier = SirVerifier(body);
+    assert !verifier.verify(body.root);
+    assert hasProblem(verifier.problems, "has no type");
+    assert hasProblem(verifier.problems, "names a local that the body does not have");
+    assert hasProblem(verifier.problems, "has no destructor");
+    assert hasProblem(verifier.problems, "the child 'place' is not set");
+    return true;
+}
+
+// A local that a declaration, a block or a foreach loop names has to be one of the body. The typed call kinds have a type, a call of an operator has its function
+#[test]
+f<bool> testVerifierChecksLocalsTypesAndOperatorCalls() {
+    SirBody body;
+    DeclNode decl;
+    decl.local = Id<LocalTag>(5u);
+    ForeachNode loop;
+    loop.itemBinding = Id<LocalTag>(6u);
+    Vector<SirId> statements;
+    statements.pushBack(body.store.addDecl(decl, QualType(), Span()));
+    statements.pushBack(body.store.addForeach(loop, QualType(), Span()));
+    statements.pushBack(body.store.addFnPtrCall(FnPtrCallNode(), QualType(), Span()));
+    statements.pushBack(body.store.addNewCall(NewCallNode(), QualType(), Span()));
+    statements.pushBack(body.store.addOpOverloadCall(OpOverloadCallNode(), QualType(), Span()));
+    Vector<unsigned int> declared;
+    declared.pushBack(9u);
+    BlockNode block;
+    block.statements = body.store.addChildren(statements);
+    block.locals = body.store.addIds(declared);
+    body.root = body.store.addBlock(block, QualType(), Span());
+    SirVerifier verifier = SirVerifier(body);
+    assert !verifier.verify(body.root);
+    assert hasProblem(verifier.problems, "Decl#");
+    assert hasProblem(verifier.problems, "binds the item to a local that the body does not have");
+    assert hasProblem(verifier.problems, "declares a local that the body does not have");
+    assert hasProblem(verifier.problems, "FnPtrCall#2: has no type");
+    assert hasProblem(verifier.problems, "NewCall#3: has no type");
+    assert hasProblem(verifier.problems, "has no operator function");
+    return true;
+}

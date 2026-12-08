@@ -19,7 +19,7 @@ import "@/syntax/ast/ast-node";
  *
  * The scope is the serial number of the lexical scope that the temporary was made in, the scopes of a body are numbered in the order they are opened. It is
  * what decides which scope end destructs the temporary. `producer` is the index of the SIR node that makes the value (`SirId.index`: the layers below the
- * checker do not know the SIR ids), and the node of an argument copy is its `Arg`.
+ * checker do not know the SIR ids), and the node of an argument copy is the expression of the argument (the copy is made right after it).
  */
 // legacy: symboltablebuilder/symbol-table-entry.spice (an entry with `anonymous`), symbol-table.spice:124-157 (insertAnonymous, the name of an anonymous entry)
 public type TempInfo struct {

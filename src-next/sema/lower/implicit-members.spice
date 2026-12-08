@@ -1,0 +1,469 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/types";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/collect/sema-context";
+import "@/sema/model/body-ids";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/triviality";
+import "@/sema/sir/scope-records";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-node";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/span";
+import "@/syntax/ast/ast-node";
+
+/**
+ * Lowers the implicit members of the structs to SIR bodies, and puts the preamble in front of the constructors that the source declares (plan section 5.11, step 2).
+ * It replaces the two copies of legacy, the preparation of the preambles in the type checker and the generation of the bodies in the IR generator.
+ *
+ * - The default constructor consists of the preamble: the vtable pointers, the default constructors of the fields that are structs, the values of the fields that
+ *   have a default value, and the default value of the type for the rest, which legacy stores in the debug and test builds only.
+ * - The copy constructor and the move constructor take the vtable pointer from the source and transfer the members in the order of the declaration: a struct
+ *   by its own constructor, a heap pointer by `HeapTransfer`, anything else bit by bit (`MEMCPY`).
+ * - The destructor drops the fields in the reverse order: a struct by its destructor, a heap pointer by a free. It has no statement of its own, the drops are the
+ *   cleanups of the exit of the block, like the ones of the destructor that the source declares.
+ *
+ * The members of the struct are the implicit fields of its interfaces first and then its fields. The element index of a member in the LLVM struct is shifted by
+ * one if the struct has a synthesized vtable pointer. A constructor that starts with a call of another constructor of its struct does not get the preamble.
+ *
+ * Left to later work packages: the expression of a field default (`DefaultValueInit` names the field, the checker makes no SIR for the expression yet), a
+ * lifetime state check of the heap fields of a destructor that the source declares (already done by the checker) and the callees of a manifestation of a generic struct that
+ * nothing substantiated: the implicit members of `Box<int>` name the substantiation of a constructor or destructor of `Inner<int>` if the checker made one, else
+ * the declared one of the preset, because the lookups of the member decisions do not record what they found (5d.6b).
+ */
+// legacy: typechecker/type-checker.spice:7731-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createMoveCtorBodyPreamble, createDtorBodyPreamble),
+// irgenerator/ir-generator.spice:6743-7101 (generateCtorBodyPreamble, generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble, generateDtorBodyPreamble)
+public type ImplicitMemberLowering struct {
+    SemaContext* sema
+    SirBodyTable* bodies
+    MemberQueries queries
+    bool zeroFields // Store the default value of the fields without a default value (the debug and test builds)
+    Symbol thisName
+    Symbol otherName
+    // The body that is built
+    SirBody* body
+    const StructInstance* instance
+    StructInstanceId instanceId
+    LocalId thisLocal
+    LocalId otherLocal
+}
+
+public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, Interner* interner, bool zeroFields) {
+    this.sema = sema;
+    this.bodies = bodies;
+    this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
+    this.zeroFields = zeroFields;
+    this.thisName = interner.intern("this");
+    this.otherName = interner.intern("other");
+    this.body = nil<SirBody*>;
+    this.instance = nil<const StructInstance*>;
+    this.thisLocal = noLocalId();
+    this.otherLocal = noLocalId();
+}
+
+// The number of members: the implicit fields of the interfaces and the fields
+f<unsigned long> ImplicitMemberLowering.getMemberCount() {
+    return this.instance.interfaceTypes.getSize() + this.instance.fieldTypes.getSize();
+}
+
+f<QualType> ImplicitMemberLowering.getMemberType(unsigned long index) {
+    const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
+    return index < interfaceCount ? this.instance.interfaceTypes.get(index) : this.instance.fieldTypes.get(index - interfaceCount);
+}
+
+// legacy: model/struct.spice:95-110 (hasSynthesizedVTablePtr, getFieldElementIndex)
+f<bool> ImplicitMemberLowering.hasSynthesizedVTablePtr() {
+    return this.sema.decls.getStruct(this.instance.decl).hasSynthesizedVTablePtr();
+}
+
+f<unsigned int> ImplicitMemberLowering.getElementIndex(unsigned long member) {
+    return cast<unsigned int>(this.hasSynthesizedVTablePtr() ? member + 1ul : member);
+}
+
+f<LocalId> ImplicitMemberLowering.addParam(Symbol name, const QualType& valueType) {
+    LocalRecord record;
+    record.name = name;
+    record.valueType = valueType;
+    record.isParam = true;
+    record.used = true;
+    this.body.locals.pushBack(record);
+    return Id<LocalTag>(cast<unsigned int>(this.body.locals.getSize() - 1ul));
+}
+
+f<SirId> ImplicitMemberLowering.localRef(LocalId local) {
+    LocalRefNode node;
+    node.local = local;
+    return this.body.store.addLocalRef(node, this.body.locals.get(local.index).valueType, Span());
+}
+
+// `base.member`, where the base is the `this` pointer or the reference to the other struct
+f<SirId> ImplicitMemberLowering.memberPlace(LocalId base, unsigned long member) {
+    Vector<unsigned int> path;
+    path.pushBack(this.getElementIndex(member));
+    FieldAccessNode access;
+    access.base = this.localRef(base);
+    access.fieldPath = this.body.store.addIds(path);
+    return this.body.store.addFieldAccess(access, this.getMemberType(member), Span());
+}
+
+f<SirId> ImplicitMemberLowering.exprStmt(SirId expr) {
+    ExprStmtNode node;
+    node.expr = expr;
+    return this.body.store.addExprStmt(node, QualType(), Span());
+}
+
+// The struct of a field type, if the field is a struct that has an instance
+f<bool> ImplicitMemberLowering.getStructOfField(const QualType& fieldType, StructInstanceId& out) {
+    return is(this.sema.types, fieldType, TypeKind::STRUCT) && this.queries.findStructOfType(fieldType, out);
+}
+
+/**
+ * The callee that a member of a field struct names. The methods that the source declares belong to the preset of a generic struct, a manifestation (`Inner<int>`)
+ * gets an instance of its own when the checker substantiates the method for a call. That instance is the one that has a body, so it is named if there is one. The
+ * callees that nothing substantiated stay the ones of the preset (5d.6b)
+ *
+ * @param callee A constructor or destructor that a scan of the methods of the field struct found
+ * @param fieldStruct The struct of the field
+ * @return The substantiation of the callee for the field struct, or the callee itself
+ */
+// legacy: typechecker/function-manager.spice (matchFunction makes the manifestation of the function of the preset)
+f<FunctionInstanceId> ImplicitMemberLowering.resolveCallee(FunctionInstanceId callee, StructInstanceId fieldStruct) {
+    const StructInstance& owner = this.sema.instances.structs.get(fieldStruct);
+    if !isFunctionInstanceId(callee) || owner.isPreset {
+        return callee;
+    }
+    const FunctionInstance& declared = this.sema.instances.functions.get(callee);
+    for unsigned long i = 0ul; i < this.sema.instances.functions.size(); i++ {
+        const FunctionInstance& candidate = this.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if candidate.isSubstantiation && candidate.decl == declared.decl && candidate.thisType.id == owner.typeId && candidate.paramTypes.getSize() == declared.paramTypes.getSize() {
+            return Id<FunctionInstance>(cast<unsigned int>(i));
+        }
+    }
+    return callee;
+}
+
+// legacy: irgenerator/ir-generator.spice:6761-6777 (the vtable of generateCtorBodyPreamble)
+p ImplicitMemberLowering.addVtableStores(Vector<SirId>& out) {
+    if !this.queries.emitsVTable(*this.instance) {
+        return;
+    }
+    const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
+    const StructInstanceId id = this.instanceId;
+    if interfaceCount == 0ul {
+        VtableStoreNode node;
+        node.target = this.localRef(this.thisLocal);
+        node.structInstance = id;
+        out.pushBack(this.body.store.addVtableStore(node, QualType(), Span()));
+        return;
+    }
+    for unsigned long i = 0ul; i < interfaceCount; i++ {
+        VtableStoreNode node;
+        node.target = this.memberPlace(this.thisLocal, i);
+        node.structInstance = id;
+        node.segment = cast<unsigned int>(i);
+        out.pushBack(this.body.store.addVtableStore(node, QualType(), Span()));
+    }
+}
+
+/**
+ * The preamble of a constructor: the vtable pointers, then the fields in the order of the declaration
+ *
+ * @param out Receives the statements
+ */
+// legacy: irgenerator/ir-generator.spice:6743-6827 (generateCtorBodyPreamble), typechecker/type-checker.spice:7731-7778 (createCtorBodyPreamble)
+p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
+    this.addVtableStores(out);
+    const StructDecl& structDecl = this.sema.decls.getStruct(this.instance.decl);
+    const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
+    for unsigned long k = 0ul; k < this.instance.fieldTypes.getSize(); k++ {
+        const QualType fieldType = this.instance.fieldTypes.get(k);
+        const unsigned long member = interfaceCount + k;
+        StructInstanceId fieldStruct;
+        if this.getStructOfField(fieldType, fieldStruct) {
+            const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
+            if isFunctionInstanceId(ctor) {
+                CtorCallNode call;
+                call.targetPlace = this.memberPlace(this.thisLocal, member);
+                call.ctorFn = ctor;
+                out.pushBack(this.exprStmt(this.body.store.addCtorCall(call, fieldType, Span())));
+            }
+            continue;
+        }
+        if isNodeId(structDecl.fields.get(k).defaultValue) {
+            DefaultValueInitNode node;
+            node.place = this.memberPlace(this.thisLocal, member);
+            node.fieldIndex = cast<unsigned int>(k);
+            out.pushBack(this.body.store.addDefaultValueInit(node, QualType(), Span()));
+        } else if this.zeroFields {
+            ZeroInitNode node;
+            node.place = this.memberPlace(this.thisLocal, member);
+            out.pushBack(this.body.store.addZeroInit(node, QualType(), Span()));
+        }
+    }
+}
+
+// One member of a copy or a move constructor
+// legacy: irgenerator/ir-generator.spice:6869-6940 (generateCopyCtorBodyPreamble), 6983-7041 (generateMoveCtorBodyPreamble)
+p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<SirId>& out) {
+    const QualType memberType = this.getMemberType(member);
+    StructInstanceId fieldStruct;
+    if this.getStructOfField(memberType, fieldStruct) {
+        const StructInstance& fieldInstance = this.sema.instances.structs.get(fieldStruct);
+        FunctionInstanceId ctor = noFunctionInstanceId();
+        if isMove {
+            ctor = this.queries.findCtor(fieldInstance, CtorQuery::MOVE);
+        }
+        // A move falls back to the copy constructor, and a trivially copyable struct is copied bit by bit
+        if !isFunctionInstanceId(ctor) && !isTriviallyCopyable(this.queries, memberType) {
+            ctor = this.queries.findCtor(fieldInstance, CtorQuery::COPY);
+        }
+        ctor = this.resolveCallee(ctor, fieldStruct);
+        // Legacy asserts that a struct that is not trivially copyable has a copy constructor
+        assert isFunctionInstanceId(ctor) || isTriviallyCopyable(this.queries, memberType);
+        if isFunctionInstanceId(ctor) {
+            ArgNode arg;
+            arg.expr = this.memberPlace(this.otherLocal, member);
+            arg.passing = ArgPassing::BY_REF;
+            Vector<SirId> args;
+            args.pushBack(this.body.store.addArg(arg, memberType, Span()));
+            CtorCallNode call;
+            call.targetPlace = this.memberPlace(this.thisLocal, member);
+            call.args = this.body.store.addChildren(args);
+            call.ctorFn = ctor;
+            out.pushBack(this.exprStmt(this.body.store.addCtorCall(call, memberType, Span())));
+            return;
+        }
+    }
+    if memberType.quals.isHeap() {
+        HeapTransferNode node;
+        node.dst = this.memberPlace(this.thisLocal, member);
+        node.src = this.memberPlace(this.otherLocal, member);
+        node.move = isMove;
+        out.pushBack(this.body.store.addHeapTransfer(node, QualType(), Span()));
+        return;
+    }
+    AssignNode assign;
+    assign.lhs = this.memberPlace(this.thisLocal, member);
+    assign.rhs = this.memberPlace(this.otherLocal, member);
+    assign.kind = AssignKind::MEMCPY;
+    out.pushBack(this.exprStmt(this.body.store.addAssign(assign, memberType, Span())));
+}
+
+// The vtable pointer of the struct that is copied or moved from
+// legacy: irgenerator/ir-generator.spice:6862-6866 (generateCopyCtorBodyPreamble)
+p ImplicitMemberLowering.addVtableCopy(Vector<SirId>& out) {
+    if !this.hasSynthesizedVTablePtr() {
+        return;
+    }
+    VtableStoreNode node;
+    node.target = this.localRef(this.thisLocal);
+    node.source = this.localRef(this.otherLocal);
+    node.structInstance = this.instanceId;
+    out.pushBack(this.body.store.addVtableStore(node, QualType(), Span()));
+}
+
+// The destructor: the fields in the reverse order, a struct by its destructor and a heap pointer by a free
+// legacy: irgenerator/ir-generator.spice:7054-7101 (generateDtorBodyPreamble)
+p ImplicitMemberLowering.addFieldDrops(Vector<SirId>& out) {
+    for long i = cast<long>(this.getMemberCount()) - 1l; i >= 0l; i-- {
+        const unsigned long member = cast<unsigned long>(i);
+        const QualType memberType = this.getMemberType(member);
+        StructInstanceId fieldStruct;
+        if this.getStructOfField(memberType, fieldStruct) {
+            const FunctionInstanceId dtor = this.resolveCallee(this.queries.findDtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
+            if isFunctionInstanceId(dtor) {
+                DropNode drop;
+                drop.place = this.memberPlace(this.thisLocal, member);
+                drop.dtorFn = dtor;
+                out.pushBack(this.body.store.addDrop(drop, QualType(), Span()));
+            }
+        } else if memberType.quals.isHeap() {
+            FreeNode free;
+            free.heapPlace = this.memberPlace(this.thisLocal, member);
+            out.pushBack(this.body.store.addFree(free, QualType(), Span()));
+        }
+    }
+}
+
+// The body of an implicit member: the block with the statements and the cleanups of its exit
+f<SirId> ImplicitMemberLowering.makeRoot(const Vector<SirId>& statements, const Vector<SirId>& exits) {
+    Vector<unsigned int> locals;
+    for unsigned long i = 0ul; i < this.body.locals.getSize(); i++ {
+        locals.pushBack(cast<unsigned int>(i));
+    }
+    BlockNode block;
+    block.statements = this.body.store.addChildren(statements);
+    block.exitCleanups = this.body.store.addChildren(exits);
+    block.locals = this.body.store.addIds(locals);
+    return this.body.store.addBlock(block, QualType(), Span());
+}
+
+// legacy: typechecker/type-checker.spice:7284-7344 (createDefaultStructMethod: the parameters of the implicit member)
+p ImplicitMemberLowering.buildBody(SirBody& built, FunctionInstanceId member, bool hasOther) {
+    this.body = &built;
+    DerivationError error;
+    const FunctionInstance& function = this.sema.instances.functions.get(member);
+    this.thisLocal = this.addParam(this.thisName, toPtr(this.sema.types, function.thisType, error));
+    this.otherLocal = noLocalId();
+    if hasOther {
+        this.otherLocal = this.addParam(this.otherName, function.paramTypes.get(0ul));
+    }
+    built.thisLocal = this.thisLocal;
+    ScopeRecord scope;
+    scope.kind = ScopeKind::FUNC_PROC_BODY;
+    scope.parent = UINT_MAX_VALUE;
+    built.scopes.pushBack(scope);
+}
+
+p ImplicitMemberLowering.lowerMember(FunctionInstanceId member) {
+    const FunctionInstance& function = this.sema.instances.functions.get(member);
+    const bool isCtor = this.queries.isNamed(member, this.queries.ctorName);
+    const CtorKind kind = this.queries.getCtorKind(function);
+    const bool hasOther = isCtor && kind != CtorKind::OTHER;
+    SirBody built;
+    this.buildBody(built, member, hasOther);
+    Vector<SirId> statements;
+    Vector<SirId> exits;
+    if !isCtor {
+        this.addFieldDrops(exits);
+    } else if hasOther {
+        this.addVtableCopy(statements);
+        for unsigned long i = 0ul; i < this.getMemberCount(); i++ {
+            this.addTransfer(i, kind == CtorKind::MOVE, statements);
+        }
+    } else {
+        this.addPreamble(statements);
+    }
+    built.root = this.makeRoot(statements, exits);
+    const SirBodyId id = this.bodies.add(built);
+    this.sema.instances.functions.get(member).body = id;
+}
+
+// A constructor that starts with a call of another constructor of its struct leaves the preamble to that one
+// legacy: ast/ast-nodes.spice:2566 (getLeadingCtorCall)
+f<bool> ImplicitMemberLowering.startsWithCtorCall(const SirBody& userBody) {
+    const BlockNode& root = userBody.store.getBlock(userBody.root);
+    if root.statements.count == 0u {
+        return false;
+    }
+    const SirId first = userBody.store.getChild(root.statements, 0u);
+    if userBody.store.getKind(first) != SirKind::EXPR_STMT {
+        return false;
+    }
+    const SirId expr = userBody.store.getExprStmt(first).expr;
+    if userBody.store.getKind(expr) != SirKind::CTOR_CALL {
+        return false;
+    }
+    const SirId target = userBody.store.getCtorCall(expr).targetPlace;
+    return isSirId(target) && userBody.store.getKind(target) == SirKind::LOCAL_REF && userBody.store.getLocalRef(target).local == userBody.thisLocal;
+}
+
+// The preamble in front of the statements of a constructor that the source declares
+// legacy: irgenerator/ir-generator.spice:2028-2033 (the call of generateCtorBodyPreamble in visitFctDef)
+p ImplicitMemberLowering.prependPreamble(FunctionInstanceId member) {
+    SirBody& userBody = this.bodies.get(this.sema.instances.functions.get(member).body);
+    if userBody.hasErrors || !isSirId(userBody.root) || userBody.thisLocal == noLocalId() || this.startsWithCtorCall(userBody) {
+        return;
+    }
+    this.body = &userBody;
+    this.thisLocal = userBody.thisLocal;
+    Vector<SirId> statements;
+    this.addPreamble(statements);
+    if statements.isEmpty() {
+        return;
+    }
+    const BlockNode& root = userBody.store.getBlock(userBody.root);
+    for unsigned int i = 0u; i < root.statements.count; i++ {
+        statements.pushBack(userBody.store.getChild(root.statements, i));
+    }
+    const SirRange range = userBody.store.addChildren(statements);
+    userBody.store.getBlock(userBody.root).statements = range;
+}
+
+// A struct that is made concrete: no field or interface is a generic type that is waiting for its template types
+f<bool> ImplicitMemberLowering.isConcrete() {
+    for unsigned long i = 0ul; i < this.instance.fieldTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, this.instance.fieldTypes.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+p ImplicitMemberLowering.lowerStruct(StructInstanceId id) {
+    this.instance = &this.sema.instances.structs.get(id);
+    this.instanceId = id;
+    if !this.isConcrete() {
+        return;
+    }
+    const Vector<FunctionInstanceId> methods = this.queries.getMethods(*this.instance);
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstanceId member = methods.get(i);
+        const FunctionInstance& function = this.sema.instances.functions.get(member);
+        const bool isCtor = this.queries.isNamed(member, this.queries.ctorName);
+        if !isCtor && !this.queries.isNamed(member, this.queries.dtorName) {
+            continue;
+        }
+        if function.implicitDefault && !isSirBodyId(function.body) {
+            this.lowerMember(member);
+        }
+    }
+}
+
+/**
+ * The preamble of a constructor that the source declares. The constructor of a manifestation of a generic struct (`Box<int>`) is an instance of its own that the
+ * struct does not list (the methods of a manifestation are the ones of the preset), so the constructors are looked at by their owner
+ */
+p ImplicitMemberLowering.lowerUserCtor(FunctionInstanceId member) {
+    const FunctionInstance& function = this.sema.instances.functions.get(member);
+    if function.implicitDefault || !isSirBodyId(function.body) || !this.queries.isNamed(member, this.queries.ctorName) || !is(this.sema.types, function.thisType, TypeKind::STRUCT) {
+        return;
+    }
+    StructInstanceId id;
+    if !this.queries.findStructOfType(function.thisType, id) {
+        return;
+    }
+    this.instance = &this.sema.instances.structs.get(id);
+    this.instanceId = id;
+    if this.isConcrete() {
+        this.prependPreamble(member);
+    }
+}
+
+/**
+ * Lower the implicit members of all structs of the compilation, and the preambles of their constructors
+ *
+ * @param sema The compilation
+ * @param bodies The bodies of the compilation, which receive the bodies of the implicit members
+ * @param interner The names
+ * @param zeroFields Whether a field without a default value gets the default value of its type (the debug and test builds)
+ */
+public p lowerImplicitMembers(SemaContext& sema, SirBodyTable& bodies, Interner& interner, bool zeroFields) {
+    ImplicitMemberLowering lowering = ImplicitMemberLowering(&sema, &bodies, &interner, zeroFields);
+    const unsigned long count = sema.instances.structs.size();
+    for unsigned long i = 0ul; i < count; i++ {
+        lowering.lowerStruct(Id<StructInstance>(cast<unsigned int>(i)));
+    }
+    const unsigned long functionCount = sema.instances.functions.size();
+    for unsigned long i = 0ul; i < functionCount; i++ {
+        lowering.lowerUserCtor(Id<FunctionInstance>(cast<unsigned int>(i)));
+    }
+}

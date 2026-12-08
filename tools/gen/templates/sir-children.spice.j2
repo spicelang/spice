@@ -29,6 +29,19 @@ p collect{{ n.name }}Children(const SirStore& store, SirId id, Vector<SirId>& ou
 
 {% endif %}
 {% endfor %}
+{% for n in nodes %}
+{% if n.required %}
+p collect{{ n.name }}Missing(const SirStore& store, SirId id, Vector<String>& out) {
+    const {{ n.struct }}& node = store.get{{ n.name }}(id);
+{% for m in n.required %}
+    if !isSirId(node.{{ m.name }}) {
+        out.pushBack(String("{{ m.name }}"));
+    }
+{% endfor %}
+}
+
+{% endif %}
+{% endfor %}
 /**
  * Header of a node
  *
@@ -56,6 +69,24 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
     switch store.getKind(id) {
 {% for n in nodes %}
         case SirKind::{{ n.kind }}: { collect{{ n.name }}Children(store, id, out); }
+{% endfor %}
+        default: {}
+    }
+}
+
+/**
+ * Append the names of the children of a node that are required by the SIR definition (a child that is not marked optional) and are not set
+ *
+ * @param store Store of the node
+ * @param id Id of the node
+ * @param out Vector to append the names to
+ */
+public p collectSirMissingChildren(const SirStore& store, SirId id, Vector<String>& out) {
+    switch store.getKind(id) {
+{% for n in nodes %}
+{% if n.required %}
+        case SirKind::{{ n.kind }}: { collect{{ n.name }}Missing(store, id, out); }
+{% endif %}
 {% endfor %}
         default: {}
     }

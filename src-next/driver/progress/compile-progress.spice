@@ -370,7 +370,7 @@ public f<unsigned long> divideRoundingUp(unsigned long dividend, unsigned long d
 public f<bool> shouldShowCompileProgress(const ResolvedOptions& options, bool stdoutIsTerminal) {
     if options.quiet || options.printDebugOutput { return false; }
     const DumpSettings& dump = options.dump;
-    const bool anyDump = dump.dumpAST || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpInstances || dump.dumpDependencyGraph || dump.dumpIR
+    const bool anyDump = dump.dumpAST || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpCacheStats || dump.dumpInstances || dump.dumpSir || dump.dumpDependencyGraph || dump.dumpIR
         || dump.dumpAssembly || dump.dumpObjectFiles;
     if anyDump && !dump.dumpToFiles { return false; }
     if dump.dumpAST || dump.dumpDependencyGraph { return false; }

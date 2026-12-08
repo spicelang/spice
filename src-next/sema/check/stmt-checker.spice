@@ -331,6 +331,9 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
         ret.mode = ReturnMode::COPY_TO_SRET;
         ret.ctorFn = outcome.ctor;
     }
+    if outcome.isStruct && outcome.isReturnOptimized {
+        ret.handedLocal = rhs.local;
+    }
     return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
 }
 

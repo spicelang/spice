@@ -28,6 +28,8 @@ import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/lower/drop-elaboration";
+import "@/sema/lower/implicit-members";
 import "@/sema/ops/ops-rules";
 import "@/sema/members/default-members";
 import "@/sema/model/manifestation-hooks";
@@ -37,6 +39,7 @@ import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-verifier";
 import "@/source/source-manager";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
@@ -151,10 +154,40 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     if ok && this.options.freestanding && !this.checkForAllocatorFunctions(mainModule, manager) {
         ok = false;
     }
+    if ok {
+        elaborateDrops(*this.sema, this.bodies);
+        lowerImplicitMembers(*this.sema, this.bodies, *this.interner, this.options.buildMode != BuildMode::RELEASE);
+        ok = this.verifyBodies(mainModule);
+    }
     this.sema.manifestations = nil<IManifestationHooks*>;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.runtimeRequests = nil<RuntimeRequests*>;
     return ok;
+}
+
+/**
+ * In debug builds, verify that the lowering left a complete SIR: a gap here would surface as a nil dereference in the code generation. A problem is a bug of the
+ * compiler: it is reported as an internal error, which stops the compilation (legacy asserts in its verifier)
+ *
+ * @return Whether the SIR is clean
+ */
+// legacy: source-file.spice:471-474 (runPostTypeCheckingVerifier)
+f<bool> PipelineHooks.verifyBodies(ModuleId mainModule) {
+    if !__get_build_var<bool>("spice.is_debug") {
+        return true;
+    }
+    const Vector<String> problems = verifySirBodies(this.bodies);
+    if problems.isEmpty() {
+        return true;
+    }
+    // The problems have no place in the source, so they are reported at the entry of the main module
+    const ModuleSyntax& syntax = this.loader.syntax.get(mainModule.index);
+    const Span span = getHeader(syntax.store, syntax.entry).span;
+    for unsigned long i = 0ul; i < problems.getSize(); i++ {
+        Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::INTERNAL_ERROR), span, String("SIR verifier: ") + problems.get(i));
+        this.sink.report(syntax.file, diagnostic);
+    }
+    return false;
 }
 
 /**

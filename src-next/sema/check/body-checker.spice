@@ -497,6 +497,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.resultInitialized = ctx.isResultInitialized();
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
+    checked.thisLocal = ctx.lookupThisVar();
     checked.scopes = ctx.scopeRecords;
     checked.locals = ctx.exportLocals();
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;

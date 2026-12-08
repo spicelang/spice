@@ -14,6 +14,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/sema/collect/sema-context";
 import "@/sema/dump/instance-dump";
+import "@/sema/dump/sir-dump";
 import "@/sema/dump/symbol-table-dump";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-printer";
@@ -86,6 +87,17 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
         const String text = dumper.dump(loader.graph, makeModuleId(0u));
         const Module& mainFile = loader.graph.get(makeModuleId(0u));
         if !outputDump(options, sink, String("Instances"), getInstanceDumpFileName(mainFile), text) {
+            return false;
+        }
+        if options.dump.abortAfterDump {
+            return true;
+        }
+    }
+    if options.dump.dumpSir {
+        SirDumper dumper = SirDumper(&sema, &interner, bodies);
+        const String text = dumper.dump(loader.graph, makeModuleId(0u));
+        const Module& mainFile = loader.graph.get(makeModuleId(0u));
+        if !outputDump(options, sink, String("SIR"), getSirDumpFileName(mainFile), text) {
             return false;
         }
         if options.dump.abortAfterDump {

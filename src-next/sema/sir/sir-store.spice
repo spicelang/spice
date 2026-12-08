@@ -29,6 +29,7 @@ public type SirStore struct {
     IdVec<GlobalRefNode> globalRefNodes
     IdVec<CaptureRefNode> captureRefNodes
     IdVec<ThisNode> thisNodes
+    IdVec<TempRefNode> tempRefNodes
     IdVec<FieldAccessNode> fieldAccessNodes
     IdVec<UnionFieldAccessNode> unionFieldAccessNodes
     IdVec<DerefNode> derefNodes
@@ -83,6 +84,10 @@ public type SirStore struct {
     IdVec<ReturnNode> returnNodes
     IdVec<AssertNode> assertNodes
     IdVec<UnreachableNode> unreachableNodes
+    IdVec<VtableStoreNode> vtableStoreNodes
+    IdVec<ZeroInitNode> zeroInitNodes
+    IdVec<DefaultValueInitNode> defaultValueInitNodes
+    IdVec<HeapTransferNode> heapTransferNodes
 }
 
 public const f<unsigned int> SirStore.getNodeCount() {
@@ -110,6 +115,18 @@ public f<SirRange> SirStore.addChildren(const Vector<SirId>& items) {
 public const f<SirId> SirStore.getChild(const SirRange& range, unsigned int i) {
     assert i < range.count;
     return this.childArray.get(range.start + i);
+}
+
+/**
+ * Replace one entry of a list of children, which the lowering does to wrap an expression in an expression scope
+ *
+ * @param range Range of the list
+ * @param i Position in the list
+ * @param child The new child
+ */
+public p SirStore.setChild(const SirRange& range, unsigned int i, SirId child) {
+    assert i < range.count;
+    this.childArray[range.start + i] = child;
 }
 
 /**
@@ -201,6 +218,22 @@ public f<SirId> SirStore.addThis(ThisNode node, const QualType& valueType, const
 public const f<ThisNode&> SirStore.getThis(SirId id) {
     assert this.getKind(id) == SirKind::THIS;
     return this.thisNodes.get(Id<ThisNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a TEMP_REF node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addTempRef(TempRefNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::TEMP_REF, cast<unsigned int>(this.tempRefNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<TempRefNode> _nodeId = this.tempRefNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<TempRefNode&> SirStore.getTempRef(SirId id) {
+    assert this.getKind(id) == SirKind::TEMP_REF;
+    return this.tempRefNodes.get(Id<TempRefNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
 }
 
 // Add a FIELD_ACCESS node. The header is completed here: the id, the type and the span
@@ -1065,4 +1098,68 @@ public f<SirId> SirStore.addUnreachable(UnreachableNode node, const QualType& va
 public const f<UnreachableNode&> SirStore.getUnreachable(SirId id) {
     assert this.getKind(id) == SirKind::UNREACHABLE;
     return this.unreachableNodes.get(Id<UnreachableNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a VTABLE_STORE node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addVtableStore(VtableStoreNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::VTABLE_STORE, cast<unsigned int>(this.vtableStoreNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<VtableStoreNode> _nodeId = this.vtableStoreNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<VtableStoreNode&> SirStore.getVtableStore(SirId id) {
+    assert this.getKind(id) == SirKind::VTABLE_STORE;
+    return this.vtableStoreNodes.get(Id<VtableStoreNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a ZERO_INIT node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addZeroInit(ZeroInitNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::ZERO_INIT, cast<unsigned int>(this.zeroInitNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<ZeroInitNode> _nodeId = this.zeroInitNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<ZeroInitNode&> SirStore.getZeroInit(SirId id) {
+    assert this.getKind(id) == SirKind::ZERO_INIT;
+    return this.zeroInitNodes.get(Id<ZeroInitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a DEFAULT_VALUE_INIT node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addDefaultValueInit(DefaultValueInitNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::DEFAULT_VALUE_INIT, cast<unsigned int>(this.defaultValueInitNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<DefaultValueInitNode> _nodeId = this.defaultValueInitNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<DefaultValueInitNode&> SirStore.getDefaultValueInit(SirId id) {
+    assert this.getKind(id) == SirKind::DEFAULT_VALUE_INIT;
+    return this.defaultValueInitNodes.get(Id<DefaultValueInitNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
+}
+
+// Add a HEAP_TRANSFER node. The header is completed here: the id, the type and the span
+public f<SirId> SirStore.addHeapTransfer(HeapTransferNode node, const QualType& valueType, const Span& span) {
+    const SirId id = makeSirId(cast<unsigned int>(this.nodes.size()));
+    const Id<SirNodeEntry> _ = this.nodes.push(SirNodeEntry(SirKind::HEAP_TRANSFER, cast<unsigned int>(this.heapTransferNodes.size())));
+    node.header.id = id;
+    node.header.valueType = valueType;
+    node.header.span = span;
+    const Id<HeapTransferNode> _nodeId = this.heapTransferNodes.push(node);
+    return id;
+}
+// The reference points into the vector of the kind and is invalid after the next add of a node of this kind
+public const f<HeapTransferNode&> SirStore.getHeapTransfer(SirId id) {
+    assert this.getKind(id) == SirKind::HEAP_TRANSFER;
+    return this.heapTransferNodes.get(Id<HeapTransferNode>(this.nodes.get(Id<SirNodeEntry>(id.index)).index));
 }

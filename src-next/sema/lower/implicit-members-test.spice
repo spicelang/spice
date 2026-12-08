@@ -1,0 +1,270 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/id";
+import "@/sema/check/builtin-checker-test";
+import "@/sema/lower/drop-elaboration";
+import "@/sema/lower/implicit-members";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-verifier";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+
+// Tests of the implicit members and of the preamble of the constructors (WP 5i). The expectations are the bodies of legacy: the members in the order of the
+// declaration, the destructor in the reverse order, the vtable pointer first.
+
+// A struct with a nested struct, a heap pointer, a field with a default value and plain fields
+const string MEMBER_TYPES = "type Inner struct {\n    int a\n}\n\np Inner.ctor() {}\n\np Inner.ctor(const Inner& o) {}\n\np Inner.dtor() {}\n\ntype Outer struct {\n    Inner in\n    heap int* hp\n    int x = 5\n    double d\n}\n\n";
+
+type MemberKind enum {
+    DEFAULT_CTOR,
+    COPY_CTOR,
+    MOVE_CTOR,
+    DTOR
+}
+
+// The body of the implicit member of the struct, `nil` if there is none
+f<const SirBody*> findImplicitBody(BuiltinRun& run, MemberKind kind) {
+    const StructInstance& lastStruct = run.sema.instances.structs.get(Id<StructInstance>(cast<unsigned int>(run.sema.instances.structs.size() - 1ul)));
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(i));
+        const FunctionInstance& function = run.sema.instances.functions.get(id);
+        if !function.implicitDefault || !isSirBodyId(function.body) {
+            continue;
+        }
+        const bool isCtor = queries.isNamed(id, queries.ctorName);
+        const CtorKind ctorKind = queries.getCtorKind(function);
+        const bool matches = (kind == MemberKind::DTOR && queries.isNamed(id, queries.dtorName)) ||
+            (isCtor && ((kind == MemberKind::DEFAULT_CTOR && ctorKind == CtorKind::OTHER) || (kind == MemberKind::COPY_CTOR && ctorKind == CtorKind::COPY) ||
+                (kind == MemberKind::MOVE_CTOR && ctorKind == CtorKind::MOVE)));
+        if matches && function.thisType.id == lastStruct.typeId {
+            return &run.bodies.getConst(function.body);
+        }
+    }
+    return nil<const SirBody*>;
+}
+
+// The kinds of the statements of the root block, in order
+f<Vector<SirKind>> statementKinds(const SirBody& body) {
+    Vector<SirKind> kinds;
+    const BlockNode& root = body.store.getBlock(body.root);
+    for unsigned int i = 0u; i < root.statements.count; i++ {
+        SirId statement = body.store.getChild(root.statements, i);
+        if body.store.getKind(statement) == SirKind::EXPR_STMT {
+            statement = body.store.getExprStmt(statement).expr;
+        }
+        kinds.pushBack(body.store.getKind(statement));
+    }
+    return kinds;
+}
+
+// The default constructor is the preamble: the default constructor of the struct field, the stores of the fields in the order of the declaration, which are the
+// default value, or the default value of the type in a debug build
+#[test]
+f<bool> testDefaultCtorIsThePreamble() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n}\n").getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
+    assert run.isClean();
+    const SirBody* body = findImplicitBody(run, MemberKind::DEFAULT_CTOR);
+    assert body != nil<const SirBody*>;
+    const Vector<SirKind> kinds = statementKinds(*body);
+    assert kinds.getSize() == 4ul;
+    assert kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::ZERO_INIT && kinds.get(2ul) == SirKind::DEFAULT_VALUE_INIT && kinds.get(3ul) == SirKind::ZERO_INIT;
+    assert body.thisLocal != noLocalId();
+    return true;
+}
+
+// A release build stores the fields that have a default value only
+#[test]
+f<bool> testReleaseBuildStoresOnlyDefaultValues() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n}\n").getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    const SirBody* body = findImplicitBody(run, MemberKind::DEFAULT_CTOR);
+    assert body != nil<const SirBody*>;
+    const Vector<SirKind> kinds = statementKinds(*body);
+    assert kinds.getSize() == 2ul && kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::DEFAULT_VALUE_INIT;
+    return true;
+}
+
+// The copy constructor copies a struct field with its copy constructor, a heap pointer by its own node and the rest bit by bit
+#[test]
+f<bool> testCopyCtorTransfersTheMembersInOrder() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
+    assert run.isClean();
+    const SirBody* body = findImplicitBody(run, MemberKind::COPY_CTOR);
+    assert body != nil<const SirBody*>;
+    const Vector<SirKind> kinds = statementKinds(*body);
+    assert kinds.getSize() == 4ul;
+    assert kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::HEAP_TRANSFER && kinds.get(2ul) == SirKind::ASSIGN && kinds.get(3ul) == SirKind::ASSIGN;
+    const BlockNode& root = body.store.getBlock(body.root);
+    assert !body.store.getHeapTransfer(body.store.getChild(root.statements, 1u)).move;
+    assert body.store.getAssign(body.store.getExprStmt(body.store.getChild(root.statements, 2u)).expr).kind == AssignKind::MEMCPY;
+    return true;
+}
+
+// The move constructor moves the heap pointer, and it copies a struct field that has no move constructor
+#[test]
+f<bool> testMoveCtorMovesTheHeapPointer() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
+    const SirBody* body = findImplicitBody(run, MemberKind::MOVE_CTOR);
+    assert body != nil<const SirBody*>;
+    const Vector<SirKind> kinds = statementKinds(*body);
+    assert kinds.getSize() == 4ul && kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::HEAP_TRANSFER;
+    const BlockNode& root = body.store.getBlock(body.root);
+    assert body.store.getHeapTransfer(body.store.getChild(root.statements, 1u)).move;
+    return true;
+}
+
+// The destructor drops the fields in the reverse order: the heap pointer is freed before the struct field is destructed
+#[test]
+f<bool> testDtorDropsTheFieldsInReverseOrder() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n}\n").getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
+    const SirBody* body = findImplicitBody(run, MemberKind::DTOR);
+    assert body != nil<const SirBody*>;
+    const BlockNode& root = body.store.getBlock(body.root);
+    assert root.statements.count == 0u && root.exitCleanups.count == 2u;
+    assert body.store.getKind(body.store.getChild(root.exitCleanups, 0u)) == SirKind::FREE;
+    assert body.store.getKind(body.store.getChild(root.exitCleanups, 1u)) == SirKind::DROP;
+    return true;
+}
+
+// A struct that implements an interface stores its vtable pointers first, the copy takes the pointer from the source
+#[test]
+f<bool> testVtablePointersComeFirst() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type I interface {\n    p act();\n}\n\ntype S struct : I {\n    int v\n}\n\np S.act() {}\n\np test() {\n    S s;\n    S c = s;\n}\n", options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    assert run.isClean();
+    const SirBody* body = findImplicitBody(run, MemberKind::DEFAULT_CTOR);
+    assert body != nil<const SirBody*>;
+    const Vector<SirKind> kinds = statementKinds(*body);
+    assert kinds.getSize() >= 1ul && kinds.get(0ul) == SirKind::VTABLE_STORE;
+    const BlockNode& root = body.store.getBlock(body.root);
+    assert body.store.getVtableStore(body.store.getChild(root.statements, 0u)).segment == 0u;
+    return true;
+}
+
+// The constructor that the source declares gets the preamble, unless it starts with a call of another constructor
+#[test]
+f<bool> testUserCtorGetsThePreamble() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p Outer.ctor(int v) {\n    this.d = 1.0;\n}\n\np Outer.ctor(double v) {\n    this.ctor(1);\n}\n\np test() {\n    Outer o = Outer(1);\n    Outer p2 = Outer(1.0);\n}\n").getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    assert run.isClean();
+    bool sawPlain = false;
+    bool sawDelegating = false;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstance& function = run.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if function.implicitDefault || !isSirBodyId(function.body) || function.paramTypes.getSize() != 1ul || function.thisType.id != run.sema.instances.structs.get(Id<StructInstance>(1u)).typeId {
+            continue;
+        }
+        const SirBody& body = run.bodies.getConst(function.body);
+        if body.hasErrors {
+            continue;
+        }
+        const Vector<SirKind> kinds = statementKinds(body);
+        if is(run.sema.types, function.paramTypes.get(0ul), TypeKind::INT) {
+            // The constructor that starts with a store: the construction of `in`, the default of `x`, then the statement of the source
+            assert kinds.getSize() == 3ul;
+            assert kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::DEFAULT_VALUE_INIT && kinds.get(2ul) == SirKind::ASSIGN;
+            const BlockNode& root = body.store.getBlock(body.root);
+            const SirId first = body.store.getExprStmt(body.store.getChild(root.statements, 0u)).expr;
+            assert body.store.getKind(body.store.getCtorCall(first).targetPlace) == SirKind::FIELD_ACCESS;
+            sawPlain = true;
+        } else {
+            // The constructor that starts with the call of another one of its struct keeps its statements: the other one has the preamble
+            assert kinds.getSize() == 1ul && kinds.get(0ul) == SirKind::CTOR_CALL;
+            const BlockNode& root = body.store.getBlock(body.root);
+            const SirId first = body.store.getExprStmt(body.store.getChild(root.statements, 0u)).expr;
+            assert body.store.getKind(body.store.getCtorCall(first).targetPlace) == SirKind::LOCAL_REF;
+            sawDelegating = true;
+        }
+    }
+    assert sawPlain && sawDelegating;
+    return true;
+}
+
+// The verifier accepts the bodies of the implicit members
+#[test]
+f<bool> testVerifierAcceptsImplicitBodies() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + "p test() {\n    Outer o;\n    Outer c = o;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
+    const Vector<String> problems = verifySirBodies(run.bodies);
+    assert problems.getSize() == 0ul;
+    return true;
+}
+
+// The constructor of a manifestation of a generic struct is an instance of its own: it gets the preamble as well
+#[test]
+f<bool> testUserCtorOfAGenericManifestationGetsThePreamble() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype Box<T> struct {\n    T v\n    int count = 5\n}\n\np Box.ctor(T x) {\n    this.v = x;\n}\n\np test() {\n    Box<int> b = Box<int>(3);\n}\n", options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    assert run.isClean();
+    bool found = false;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstance& function = run.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if function.implicitDefault || !isSirBodyId(function.body) || function.paramTypes.getSize() != 1ul || !is(run.sema.types, function.paramTypes.get(0ul), TypeKind::INT) {
+            continue;
+        }
+        const SirBody& body = run.bodies.getConst(function.body);
+        const Vector<SirKind> kinds = statementKinds(body);
+        if kinds.getSize() == 2ul && kinds.get(0ul) == SirKind::DEFAULT_VALUE_INIT && kinds.get(1ul) == SirKind::ASSIGN {
+            found = true;
+        }
+    }
+    assert found;
+    return true;
+}
+
+// The destructor of a manifestation names the destructor that the checker substantiated for its field, the one that has a body, and not the one of the preset
+#[test]
+f<bool> testGenericFieldIsDestructedByTheSubstantiatedDtor() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype Inner<T> struct {\n    T v\n}\n\np Inner.dtor() {}\n\ntype Box<T> struct {\n    Inner<T> inner\n}\n\np test() {\n    Box<int> b;\n}\n", options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false);
+    assert run.isClean();
+    bool found = false;
+    for unsigned long i = 0ul; i < run.sema.instances.functions.size(); i++ {
+        const FunctionInstance& function = run.sema.instances.functions.get(Id<FunctionInstance>(cast<unsigned int>(i)));
+        if !function.implicitDefault || !isSirBodyId(function.body) || function.paramTypes.getSize() != 0ul {
+            continue;
+        }
+        const SirBody& body = run.bodies.getConst(function.body);
+        const BlockNode& root = body.store.getBlock(body.root);
+        if root.exitCleanups.count != 1u {
+            continue;
+        }
+        const SirId drop = body.store.getChild(root.exitCleanups, 0u);
+        if body.store.getKind(drop) == SirKind::DROP {
+            const FunctionInstance& dtor = run.sema.instances.functions.get(body.store.getDrop(drop).dtorFn);
+            assert dtor.isSubstantiation && isSirBodyId(dtor.body);
+            found = true;
+        }
+    }
+    assert found;
+    return true;
+}
