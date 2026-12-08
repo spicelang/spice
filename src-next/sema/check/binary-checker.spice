@@ -83,6 +83,12 @@ f<bool> BinaryChecker.hasStructOperand(const TypedExpr& expr) {
     return false;
 }
 
+// Whether the value is a struct, without its reference
+f<bool> BinaryChecker.isStructOperand(const TypedExpr& expr) {
+    TypeStore& store = *this.ctx.types;
+    return is(store, removeReferenceWrapper(store, expr.valueType), TypeKind::STRUCT);
+}
+
 // The SIR of one step of a chain: `||` and `&&` have nodes of their own
 f<SirId> BinaryChecker.makeStep(OpKind op, const TypedExpr& lhs, const TypedExpr& rhs, OpRuleId rule, const QualType& resultType, NodeId node, bool rhsFirst) {
     const Span span = this.ctx.getSpan(node);
@@ -153,6 +159,10 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
             continue;
         }
         chain.step(*this.ctx.consts, op, rhs);
+        if chain.divisionByZero {
+            chain.divZeroNode = rhsNode;
+            chain.divisionByZero = false;
+        }
         current = makeTemporaryExpr(this.makeStep(op, current, rhs, rule, resultType, node, false), resultType);
     }
     if failed {
@@ -239,9 +249,6 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     if this.isUnresolved(falseSide) {
         return falseSide;
     }
-    if this.hasStructOperand(trueSide) || this.hasStructOperand(falseSide) {
-        return this.unresolved();
-    }
     if !is(store, removeReferenceWrapper(store, condition.valueType), TypeKind::BOOL) {
         this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node.condition, String("Condition operand in ternary must be a bool"));
         return this.unresolved();
@@ -265,6 +272,14 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     } else if !trueSide.isTemporary && !falseSide.isTemporary {
         DerivationError derivationError = DerivationError::NONE;
         resultType = toRef(store, trueSide.valueType, false, derivationError);
+    }
+    // The struct rules of the ternary (the copies of the sides and the ownership of their temporaries, 5c) are left to a later work package, so the structs are
+    // checked only where they need none: the result is a reference to a side that is no temporary, or to the sides that are moved (`move`)
+    // legacy: TC:4042-4105
+    if (this.isStructOperand(trueSide) || this.isStructOperand(falseSide)) &&
+        (!isRef(store, resultType) || trueSide.hasTemp() || falseSide.hasTemp() || isRValueRef(store, trueSide.valueType) || isRValueRef(store, falseSide.valueType)) {
+        this.ctx.markUnsupported();
+        return this.unresolved();
     }
     // `isConst` is false for a reference, whose qualifiers are not the ones of the value: the result of `c ? constRef : constRef` is not const (legacy: `QualType.isConst`)
     resultType.quals.set(QUAL_CONST, isConst(store, trueSide.valueType) || isConst(store, falseSide.valueType));
@@ -408,7 +423,9 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
             local.valueType = rhsType;
         }
     } else if lhs.entry.isCapture() && is(store, lhs.valueType, TypeKind::DYN) {
-        this.ctx.markUnsupported(); // Legacy sets the type of the variable in the body around the lambda (5f.4)
+        // Legacy sets the type of the variable in the body around the lambda. The lambda stays incomplete until the stores of captures exist (5f.4)
+        this.ctx.inferCapturedType(lhs.entry.captureIndex, rhsType);
+        this.ctx.markUnsupported();
     }
     // The place that was written is initialized from now on, also if it is a field or is reached through an index or a pointer (legacy: `lhsVar.updateState`)
     this.ctx.markWritten(lhs.entry);

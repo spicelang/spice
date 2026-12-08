@@ -25,6 +25,8 @@ type RecordingVisitor struct : IModuleVisitor {
     Vector<bool> firsts // Whether the visit was the first one of its module
     Vector<RevisitRequest> requests
     unsigned int abortAt // The visit (by position) that reports a hard error, or UINT_MAX_VALUE
+    unsigned int uninferredModule // The module that has a variable without a type, or UINT_MAX_VALUE
+    Vector<unsigned int> inferenceChecks // The modules whose loops ended, in order
     unsigned int softErrorAt // The visit (by position) that reports a soft error, or UINT_MAX_VALUE
 }
 
@@ -32,6 +34,12 @@ p RecordingVisitor.ctor(AnalysisTables* analysis) {
     this.analysis = analysis;
     this.abortAt = UINT_MAX_VALUE;
     this.softErrorAt = UINT_MAX_VALUE;
+    this.uninferredModule = UINT_MAX_VALUE;
+}
+
+f<bool> RecordingVisitor.ensureInferred(ModuleId module) {
+    this.inferenceChecks.pushBack(module.index);
+    return module.index != this.uninferredModule;
 }
 
 f<bool> RecordingVisitor.hasSoftErrors() {
@@ -271,6 +279,10 @@ f<bool> LoadingVisitor.hasSoftErrors() {
     return false;
 }
 
+f<bool> LoadingVisitor.ensureInferred(ModuleId module) {
+    return true;
+}
+
 f<bool> LoadingVisitor.visit(ModuleId module, bool first) {
     this.visits.pushBack(module.index);
     if !this.loaded {
@@ -293,5 +305,30 @@ f<bool> testAModuleThatIsLoadedWhileTheRoundsRunIsVisited() {
     assert rounds.run(root);
     // The module is a dependency of the root, which the loop of the root visits behind its first visit
     assert visitor.visits.getSize() == 2ul && visitor.visits.get(0ul) == 0u && visitor.visits.get(1ul) == 1u;
+    return true;
+}
+
+// A variable without a type ends the rounds, behind the loop of its module and only if no soft error was reported (legacy: `ensureSuccessfulTypeInference`)
+#[test]
+f<bool> testAnUninferredVariableEndsTheRoundsBehindTheLoopOfItsModule() {
+    ModuleGraph graph;
+    const ModuleId root = addRoot(graph);
+    AnalysisTables analysis;
+    RecordingVisitor visitor = RecordingVisitor(&analysis);
+    visitor.uninferredModule = 0u;
+    IModuleVisitor* visitorPtr = &visitor;
+    ModuleRounds rounds = ModuleRounds(&graph, &analysis, visitorPtr);
+    assert !rounds.run(root);
+    assert visitor.inferenceChecks.getSize() >= 1ul && visitor.inferenceChecks.get(0ul) == 0u;
+    assert rounds.aborted;
+    // A soft error ends the loop before the check: the soft errors come first
+    AnalysisTables analysis2;
+    RecordingVisitor soft = RecordingVisitor(&analysis2);
+    soft.uninferredModule = 0u;
+    soft.softErrorAt = 0u;
+    IModuleVisitor* softPtr = &soft;
+    ModuleRounds softRounds = ModuleRounds(&graph, &analysis2, softPtr);
+    softRounds.run(root);
+    assert soft.inferenceChecks.getSize() == 0ul && softRounds.aborted;
     return true;
 }

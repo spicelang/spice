@@ -21,6 +21,7 @@ import "@/sema/check/iterator-checker";
 import "@/sema/check/lambda-bodies";
 import "@/sema/check/lambda-capture";
 import "@/sema/check/lambda-escape";
+import "@/sema/check/return-escape";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
 import "@/sema/check/runtime-needs";
@@ -66,6 +67,7 @@ public type ExprChecker struct : IExprChecker {
     AssignRules assign
     BinaryChecker binary
     LambdaEscape escape
+    ReturnEscape returnEscape
     ErrPropagationChecker errs
     UnaryChecker unary
     MemberChecker members
@@ -104,6 +106,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
     this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer, &this.needs);
     this.escape = LambdaEscape(ctx, printer);
+    this.returnEscape = ReturnEscape(ctx, interner);
     this.errs = ErrPropagationChecker(ctx, sema, matcher, printer, interner, graph, module, interner.intern("Result"));
     this.unary = UnaryChecker(ctx, &this.ops, printer, env, &this.errs);
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph, &this.needs);
@@ -239,11 +242,14 @@ f<TypedExpr> ExprChecker.markConstructedAtom(TypedExpr expr) {
     return expr;
 }
 
-// legacy: TC:4906-4948 (visitValue): the call, the struct instantiation, the lambdas and the typed nil. The array initializer belongs to a later work package
+// legacy: TC:4906-4948 (visitValue): the call, the array initialization, the struct instantiation, the lambdas and the typed nil
 f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
     const ValueNode& node = this.ctx.ast.getValue(expr);
     if isNodeId(node.fctCall) {
         return this.calls.checkCall(node.fctCall);
+    }
+    if isNodeId(node.arrayInitialization) {
+        return this.inits.checkArrayInitialization(node.arrayInitialization);
     }
     if isNodeId(node.structInstantiation) {
         return this.inits.checkStructInstantiation(node.structInstantiation);
@@ -256,10 +262,6 @@ f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
     }
     if isNodeId(node.lambdaExpr) {
         return this.checkLambda(node.lambdaExpr);
-    }
-    if !isNodeId(node.nilType) { // 5c.2f: array initializers
-        this.ctx.markUnsupported();
-        return makeUnresolvedExpr(*this.ctx.types);
     }
     return this.atomic.checkNil(expr, node.nilType);
 }
@@ -371,7 +373,17 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
     if !this.escape.checkReturn(node, value) {
         return this.ops.getUnresolved();
     }
-    return this.assign.getAssignResultType(node, target, false, noEntry(), value, false, true, "Passed wrong data type to return statement", outcome);
+    const QualType assigned = this.assign.getAssignResultType(node, target, false, noEntry(), value, false, true, "Passed wrong data type to return statement", outcome);
+    // A reference to a local variable or its address would dangle, as soon as the function returns
+    // legacy: TC:3033-3036
+    if !isUnresolvedType(*this.ctx.types, assigned) {
+        this.checkReturnEscape(node, value, target);
+    }
+    return assigned;
+}
+
+public p ExprChecker.checkReturnEscape(NodeId node, const TypedExpr& value, const QualType& returnType) {
+    this.returnEscape.check(node, value.node, returnType, value.valueType);
 }
 
 public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {

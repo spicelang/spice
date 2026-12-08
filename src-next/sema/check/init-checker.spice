@@ -183,6 +183,61 @@ f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& 
 }
 
 /**
+ * The array initialization `[1, 2, 3]`: the values have to be of one type, which the first one decides. The result is a temporary of the array type with the
+ * number of values as its size. An array of structs needs the struct rules for its values (the copy of a value, the ownership of a temporary), which a later
+ * work package ports: the check leaves the body incomplete then
+ *
+ * @param id An `ARRAY_INITIALIZATION` node
+ * @return The array, or the unresolved result after an error that was reported
+ */
+// legacy: TC:5618-5642 (visitArrayInitialization)
+public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
+    TypeStore& store = *this.ctx.types;
+    const astn::ArrayInitializationNode& node = this.ctx.ast.getArrayInitialization(id);
+    if !isNodeId(node.itemLst) || this.ctx.ast.getArgLst(node.itemLst).args.count == 0u {
+        this.ctx.softError(SemanticErrorType::ARRAY_SIZE_INVALID, id, String("Array initializers must at least contain one value"));
+        return makeUnresolvedExpr(store);
+    }
+    const ChildRange range = this.ctx.ast.getArgLst(node.itemLst).args;
+    QualType actualItemType = makeSimpleQualType(store, TypeKind::DYN);
+    Vector<SirId> elements;
+    bool hasStructItem = false;
+    for unsigned int i = 0u; i < range.count; i++ {
+        const NodeId itemNode = this.ctx.ast.getChild(range, i);
+        const TypedExpr item = this.ctx.exprs.checkExpr(itemNode);
+        if isUnresolvedExpr(store, item) {
+            return makeUnresolvedExpr(store);
+        }
+        if is(store, actualItemType, TypeKind::DYN) { // The first value decides the type
+            actualItemType = item.valueType;
+        } else if item.valueType.id != actualItemType.id {
+            String message = String("All provided values have to be of the same data type. You provided ");
+            message += this.printer.getName(actualItemType, false);
+            message += " and ";
+            message += this.printer.getName(item.valueType, false);
+            this.ctx.softError(SemanticErrorType::ARRAY_ITEM_TYPE_NOT_MATCHING, itemNode, message);
+            return makeUnresolvedExpr(store);
+        }
+        hasStructItem = hasStructItem || is(store, removeReferenceWrapper(store, item.valueType), TypeKind::STRUCT);
+        elements.pushBack(item.node);
+    }
+    if hasStructItem {
+        this.ctx.markUnsupported();
+        return makeUnresolvedExpr(store);
+    }
+    DerivationError error = DerivationError::NONE;
+    const QualType arrayType = toArr(store, actualItemType, cast<unsigned long>(range.count), true, error);
+    if error != DerivationError::NONE {
+        this.ctx.hardError(SemanticErrorType::DYN_REFERENCES_NOT_ALLOWED, id, String(getDerivationErrorMessage(error)));
+        return makeUnresolvedExpr(store);
+    }
+    ArrayLitNode literal;
+    literal.elements = this.ctx.sir.addChildren(elements);
+    literal.actualSize = cast<unsigned long>(range.count);
+    return makeTemporaryExpr(this.ctx.sir.addArrayLit(literal, arrayType, this.ctx.getSpan(id)), arrayType);
+}
+
+/**
  * The instantiation `Struct{...}`
  *
  * @param id A `STRUCT_INSTANTIATION` node

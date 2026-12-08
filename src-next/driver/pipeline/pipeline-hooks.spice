@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
+import "@/diag/codes";
 import "@/diag/diagnostic-engine";
 import "@/driver/observers/ast-dump";
 import "@/driver/pipeline/body-visitor";
@@ -24,6 +25,7 @@ import "@/sema/check/call-services";
 import "@/sema/check/module-rounds";
 import "@/sema/consteval/const-pool";
 import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/ops/ops-rules";
@@ -36,6 +38,9 @@ import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
 
 /**
  * What the pipeline does where the front end of a module calls a hook: the AST dump behind the parser (legacy: `runASTVisualizer`) and the declaration
@@ -140,11 +145,54 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     // The manifestations of the structs that are made from here on get their implicit members
     IManifestationHooks* manifestationHooks = &this.members;
     this.sema.manifestations = manifestationHooks;
-    const bool ok = this.checkModules(mainModule);
+    bool ok = this.checkModules(mainModule);
+    // A freestanding program that allocates on the heap brings the allocator functions
+    // legacy: source-file.spice:871-873
+    if ok && this.options.freestanding && !this.checkForAllocatorFunctions(mainModule, manager) {
+        ok = false;
+    }
     this.sema.manifestations = nil<IManifestationHooks*>;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.runtimeRequests = nil<RuntimeRequests*>;
     return ok;
+}
+
+/**
+ * In freestanding mode, the memory and the string runtime allocate with the allocator functions of the program, so a program that uses them has to define all of
+ * them. Otherwise it would fail at link time. The error is a hard one, at the entry of the main file
+ *
+ * @return Whether the program has what it needs
+ */
+// legacy: source-file.spice:1343-1376 (checkForAllocatorFunctions)
+f<bool> PipelineHooks.checkForAllocatorFunctions(ModuleId mainModule, RuntimeModuleManager& manager) {
+    if !manager.isModuleAvailable(RuntimeModule::MEMORY_RT) && !manager.isModuleAvailable(RuntimeModule::STRING_RT) {
+        return true;
+    }
+    Vector<String> missing;
+    if !this.sema.special.allocFunction.isSet {
+        missing.pushBack(String(ATTR_CORE_COMPILER_ALLOC_FUNCTION));
+    }
+    if !this.sema.special.reallocFunction.isSet {
+        missing.pushBack(String(ATTR_CORE_COMPILER_REALLOC_FUNCTION));
+    }
+    if !this.sema.special.deallocFunction.isSet {
+        missing.pushBack(String(ATTR_CORE_COMPILER_DEALLOC_FUNCTION));
+    }
+    if missing.isEmpty() {
+        return true;
+    }
+    String message = String("The program uses heap allocations, which need allocator functions in freestanding mode. Missing: ");
+    for unsigned long i = 0ul; i < missing.getSize(); i++ {
+        message += i == 0ul ? "" : ", ";
+        message += missing.get(i);
+    }
+    const ModuleSyntax& syntax = this.loader.syntax.get(mainModule.index);
+    const Span span = getHeader(syntax.store, syntax.entry).span;
+    // Legacy adds the error without the code of the line (`addHardError(..., false)`)
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::MISSING_ALLOCATOR_FUNCTIONS), span, message);
+    diagnostic.withSnippet = false;
+    this.sink.report(syntax.file, diagnostic);
+    return false;
 }
 
 // The preparation of the declarations of the modules in the order of the front end, then the check of the bodies

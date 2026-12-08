@@ -1,0 +1,205 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/sema/check/fn-check-context";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The check of the value of a return statement and of a lambda expression for what outlives the function (plan section 5.10, WP 5h.1): the local variables and the
+ * parameters that are passed by value live in the frame of the function, so a reference to them or their address would dangle as soon as the function returns. A
+ * returned reference to one is a soft error, a returned address too, except in an unsafe block, where it is a warning.
+ *
+ * Legacy walks the AST of the value. The port walks the SIR of the checked value, which has the same shape for what the check looks at: a place of a local, the
+ * access of a field or an item of it, `move`, the address-of operator and the ternary. A value that goes through a pointer or a reference parameter, a global or a
+ * captured variable is stored outside of the frame, and the walk ends there. The parentheses of the AST leave no node
+ */
+// legacy: typechecker/type-checker.spice:3625-3831
+public type ReturnEscape struct {
+    FnCheckContext* ctx
+    const Interner* interner
+    Vector<LocalId> cacheKeys // The reference variables that the walk has followed, with the local that each one refers to
+    Vector<LocalId> cacheValues
+}
+
+public p ReturnEscape.ctor(FnCheckContext* ctx, const Interner* interner) {
+    this.ctx = ctx;
+    this.interner = interner;
+}
+
+/**
+ * @param node The AST node of the value, where the diagnostic is reported
+ * @param value The SIR node of the value
+ * @param returnType The return type of the function
+ * @param valueType The type of the value, with its reference
+ */
+// legacy: TC:3636-3662 (checkReturnValueOutlivesFunction)
+public p ReturnEscape.check(NodeId node, SirId value, const QualType& returnType, const QualType& valueType) {
+    if !isSirId(value) {
+        return;
+    }
+    TypeStore& store = *this.ctx.types;
+    this.cacheKeys.clear();
+    this.cacheValues.clear();
+    if isRef(store, returnType) {
+        const LocalId local = this.getReferencedLocal(value);
+        if local != noLocalId() {
+            this.ctx.softError(SemanticErrorType::RETURN_OF_LOCAL_REFERENCE, node,
+                String("The returned reference would dangle, because ") + this.describeLocal(local) + " does not outlive the function. Return by value instead.");
+        }
+        return;
+    }
+    if !isPtr(store, returnType) {
+        return;
+    }
+    // An array decays to the pointer to its first item
+    const LocalId local = isArray(store, removeReferenceWrapper(store, valueType)) ? this.getReferencedLocal(value) : this.getAddressedLocal(value);
+    if local == noLocalId() {
+        return;
+    }
+    const String message = String("The returned pointer would dangle, because ") + this.describeLocal(local) + " does not outlive the function";
+    if this.ctx.doesAllowUnsafeOperations() {
+        this.ctx.addWarning(CompilerWarningType::RETURN_OF_LOCAL_ADDRESS, node, message);
+    } else {
+        this.ctx.softError(SemanticErrorType::RETURN_OF_LOCAL_ADDRESS, node, message + ". Use unsafe blocks if you know what you are doing.");
+    }
+}
+
+// legacy: symboltablebuilder/symbol-table-entry.spice:166-169 (describeLocal)
+f<String> ReturnEscape.describeLocal(LocalId local) {
+    const LocalInfo& info = this.ctx.getLocal(local);
+    String text = info.isParam ? String("the parameter '") : String("the local variable '");
+    text += this.interner.get(info.name);
+    text += "'";
+    return text;
+}
+
+/**
+ * @return The type of a SIR node, without its reference
+ */
+f<QualType> ReturnEscape.getTypeOf(SirId id) {
+    return removeReferenceWrapper(*this.ctx.types, getSirHeader(*this.ctx.sir, id).valueType);
+}
+
+/**
+ * The local variable or by-value parameter of the body that the expression refers to: the variable itself, a field or an array item that is stored in it, a
+ * reference variable that is bound to it, or one of the operands of a ternary with a reference result
+ *
+ * @return The local, `noLocalId()` if the expression does not refer to the storage of a local variable
+ */
+// legacy: TC:3674-3769 (getReferencedLocal)
+f<LocalId> ReturnEscape.getReferencedLocal(SirId node) {
+    const SirStore& sir = *this.ctx.sir;
+    TypeStore& store = *this.ctx.types;
+    switch sir.getKind(node) {
+        case SirKind::LOCAL_REF: { return this.getReferencedLocalOfPlace(sir.getLocalRef(node).local); }
+        case SirKind::BUILTIN: {
+            // The result of `move` refers to its argument
+            const BuiltinNode& builtin = sir.getBuiltin(node);
+            if builtin.kind == BuiltinKind::MOVE && builtin.args.count > 0u {
+                return this.getReferencedLocal(sir.getChild(builtin.args, 0u));
+            }
+            return noLocalId();
+        }
+        case SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS, SirKind::INDEX: {
+            // A reference field refers to a value that is stored somewhere else
+            if isRef(store, getSirHeader(sir, node).valueType) {
+                return noLocalId();
+            }
+            const SirKind kind = sir.getKind(node);
+            const SirId base = kind == SirKind::FIELD_ACCESS ? sir.getFieldAccess(node).base : (kind == SirKind::INDEX ? sir.getIndex(node).base : sir.getUnionFieldAccess(node).base);
+            const LocalId local = this.getReferencedLocal(base);
+            if local == noLocalId() {
+                return noLocalId();
+            }
+            // The access of a member or an item through a pointer reaches the memory that the pointer points to
+            const QualType baseType = this.getTypeOf(base);
+            const bool storedInBase = kind == SirKind::INDEX ? isArray(store, baseType) : (is(store, baseType, TypeKind::STRUCT) || is(store, baseType, TypeKind::UNION));
+            return storedInBase ? local : noLocalId();
+        }
+        case SirKind::TERNARY: {
+            // A ternary with a reference result refers to one of its operands. The shortened form has the condition as its first one
+            if !isRef(store, getSirHeader(sir, node).valueType) {
+                return noLocalId();
+            }
+            const TernaryNode& ternary = sir.getTernary(node);
+            const LocalId first = this.getReferencedLocal(ternary.thenExpr);
+            return first != noLocalId() ? first : this.getReferencedLocal(ternary.elseExpr);
+        }
+        default: { return noLocalId(); }
+    }
+}
+
+// The local of the place of a local variable, if it is in the frame: the result of `getReferencedLocal` for a variable. A parameter that is a reference or an array refers to values of the caller
+f<LocalId> ReturnEscape.getReferencedLocalOfPlace(LocalId local) {
+    TypeStore& store = *this.ctx.types;
+    const LocalInfo& info = this.ctx.getLocal(local);
+    if info.isParam {
+        return isRef(store, info.valueType) || isArray(store, info.valueType) ? noLocalId() : local;
+    }
+    if !isRef(store, info.valueType) {
+        return local;
+    }
+    // The result for a reference variable is cached, because ternaries could otherwise follow the same reference variable an exponential number of times
+    for unsigned long i = 0ul; i < this.cacheKeys.getSize(); i++ {
+        if this.cacheKeys.get(i) == local {
+            return this.cacheValues.get(i);
+        }
+    }
+    const LocalId referenced = this.getReferencedLocalOfRefVar(local);
+    this.cacheKeys.pushBack(local);
+    this.cacheValues.pushBack(referenced);
+    return referenced;
+}
+
+/**
+ * The local that a local reference variable refers to. A reference variable is bound once and for all at its declaration, so the initializer is followed. A
+ * reference item of a foreach loop over an array refers to the items of that array. The checker recorded what the variable is bound to
+ */
+// legacy: TC:3771-3793 (getReferencedLocalOfRefVar)
+f<LocalId> ReturnEscape.getReferencedLocalOfRefVar(LocalId local) {
+    const LocalInfo& info = this.ctx.getLocal(local);
+    if !isNodeId(info.declNode) || this.ctx.ast.getKind(info.declNode) != AstNodeKind::DECL_STMT || !isSirId(info.referent) {
+        return noLocalId();
+    }
+    return this.getReferencedLocal(info.referent);
+}
+
+/**
+ * The local whose address a pointer expression takes with the address-of operator
+ *
+ * @return The local, `noLocalId()` if the expression does not take the address of a local variable
+ */
+// legacy: TC:3798-3831 (getAddressedLocal)
+f<LocalId> ReturnEscape.getAddressedLocal(SirId node) {
+    const SirStore& sir = *this.ctx.sir;
+    switch sir.getKind(node) {
+        case SirKind::ADDR_OF: { return this.getReferencedLocal(sir.getAddrOf(node).place); }
+        case SirKind::TERNARY: {
+            // A ternary that selects one of two addresses. The shortened form is no such ternary for legacy, which looks at neither of its arms
+            const TernaryNode& ternary = sir.getTernary(node);
+            if ternary.thenExpr == ternary.cond {
+                return noLocalId();
+            }
+            const LocalId first = this.getAddressedLocal(ternary.thenExpr);
+            return first != noLocalId() ? first : this.getAddressedLocal(ternary.elseExpr);
+        }
+        default: { return noLocalId(); }
+    }
+}

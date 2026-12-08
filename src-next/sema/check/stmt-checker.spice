@@ -65,6 +65,12 @@ f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedE
         this.ctx.softError(SemanticErrorType::CONDITION_MUST_BE_BOOL, condNode, String(message));
         return false;
     }
+    // The compile-time value of the condition is asked for. A fold with a division by zero aborts there
+    // legacy: AN:3575-3610 (getCompileTimeValue, MULTIPLICATIVE_EXPR)
+    if out.isConstantWithoutValue && out.divZeroNode != noNodeId() {
+        this.ctx.fatalError(SemanticErrorType::DIVISION_BY_ZERO, out.divZeroNode, String("Dividing by zero is not allowed."));
+        return false;
+    }
     return true;
 }
 
@@ -148,13 +154,13 @@ public f<SirId> StmtChecker.checkStatement(NodeId stmt) {
         case AstNodeKind::FALLTHROUGH_STMT: { return this.checkFallthroughStmt(stmt); }
         case AstNodeKind::ASSERT_STMT: { return this.checkAssertStmt(stmt); }
         case AstNodeKind::UNSAFE_BLOCK: { return this.checkUnsafeBlock(stmt); }
+        case AstNodeKind::ANONYMOUS_BLOCK_STMT: { return this.checkAnonymousBlock(stmt); }
         case AstNodeKind::IF_STMT: { return this.checkIfStmt(stmt); }
         case AstNodeKind::WHILE_LOOP: { return this.checkWhileLoop(stmt); }
         case AstNodeKind::DO_WHILE_LOOP: { return this.checkDoWhileLoop(stmt); }
         case AstNodeKind::FOR_LOOP: { return this.checkForLoop(stmt); }
         case AstNodeKind::FOREACH_LOOP: { return this.checkForeachLoop(stmt); }
         case AstNodeKind::SWITCH_STMT: { return this.checkSwitchStmt(stmt); }
-        // The anonymous block comes with 5g: the check of the body is incomplete until then
         default: {
             this.ctx.markUnsupported();
             return noSirId();
@@ -254,6 +260,10 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
     decl.local = local;
     if hasInit && !isUnresolvedExpr(types, rhs) {
         decl.init = rhs.node;
+        // A reference variable is bound to its initializer once and for all, which the check of the escapes follows
+        if is(types, entryType, TypeKind::REF) {
+            this.ctx.setReferent(local, rhs.node);
+        }
         decl.kind = InitKind::DIRECT;
         // A struct is copied or moved with the constructor that the struct rules chose. A temporary is taken over and a trivial struct is copied bit by bit
         if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
@@ -484,6 +494,15 @@ f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
 f<SirId> StmtChecker.checkUnsafeBlock(NodeId id) {
     this.ctx.enterScope(ScopeKind::UNSAFE_BODY);
     const SirId body = this.checkStmtLst(this.ctx.ast.getUnsafeBlock(id).body, true);
+    this.ctx.leaveScope();
+    return body;
+}
+
+// An anonymous block is a scope of its own around a statement list
+// legacy: TC:3511-3519 (visitAnonymousBlockStmt)
+f<SirId> StmtChecker.checkAnonymousBlock(NodeId id) {
+    this.ctx.enterScope(ScopeKind::ANONYMOUS_BLOCK_BODY);
+    const SirId body = this.checkStmtLst(this.ctx.ast.getAnonymousBlockStmt(id).body);
     this.ctx.leaveScope();
     return body;
 }

@@ -72,6 +72,8 @@ public type ConstChain struct {
     bool hasValue // And the fold has a value
     bool decided
     bool containsDouble
+    public bool divisionByZero // The fold met a division by zero that no earlier operand had
+    public NodeId divZeroNode // The divisor node of the first division by zero in the fold, `noNodeId()` if none
     ConstValue value
 }
 
@@ -80,6 +82,8 @@ public p ConstChain.ctor() {
     this.hasValue = false;
     this.decided = false;
     this.containsDouble = false;
+    this.divisionByZero = false;
+    this.divZeroNode = noNodeId();
 }
 
 /**
@@ -90,6 +94,8 @@ public p ConstChain.begin(const ConstPool& consts, const TypedExpr& first) {
     this.hasValue = first.isConstant;
     this.decided = false;
     this.containsDouble = first.containsDouble;
+    this.divisionByZero = false;
+    this.divZeroNode = first.divZeroNode;
     if this.hasValue {
         this.value = consts.get(first.constant);
     }
@@ -113,11 +119,14 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
         return;
     }
     const FoldOp foldOp = getFoldOp(op);
-    // An operand that is behind a deciding one is not evaluated, so it needs no value
+    // An operand that is behind a deciding one is not evaluated, so it needs no value and its division by zero is never asked for
     if this.hasValue && shortCircuits(foldOp, this.value) {
         this.decided = true;
         this.value = makeConstBool(this.value.asBool());
         return;
+    }
+    if this.divZeroNode == noNodeId() {
+        this.divZeroNode = operand.divZeroNode;
     }
     if !this.hasValue || !operand.isConstant {
         this.hasValue = false;
@@ -126,6 +135,7 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
     const FoldResult folded = foldBinary(foldOp, this.value, consts.get(operand.constant));
     if folded.divisionByZero {
         this.hasValue = false;
+        this.divisionByZero = this.divZeroNode == noNodeId();
         return;
     }
     this.value = folded.value;
@@ -138,6 +148,7 @@ public p ConstChain.finish(ConstPool& consts, TypedExpr& out) {
     out.isConstant = this.structural && this.hasValue;
     out.isConstantWithoutValue = this.structural && !this.hasValue;
     out.containsDouble = this.containsDouble;
+    out.divZeroNode = this.divZeroNode;
     if out.isConstant {
         out.constant = consts.add(this.value);
     }

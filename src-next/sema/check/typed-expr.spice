@@ -30,6 +30,7 @@ public type TypedExpr struct {
     public bool isConstant // The expression folds to a constant, that `constant` holds
     public ConstId constant
     public bool isConstantWithoutValue // All operands are constants, but the fold has no value (a division by zero). A decided `||` or `&&` does not need it
+    public NodeId divZeroNode // The divisor node of the first division by zero in the fold, `noNodeId()` if none. Asking for the compile-time value of such an expression is fatal
     public bool containsDouble // A double constant is among the operands that folded into the constant (legacy: `containsDoubleConstant`)
     // The value is a temporary struct that needs a destructor: a struct instantiation or the struct that a call returns. The temporary is tracked by
     // `LifetimeTracker` (legacy: the anonymous entry of `insertAnonymous`). A by-value argument takes it over instead of copying it. `noTempId()` for any other value
@@ -46,6 +47,7 @@ public p TypedExpr.ctor() {
     this.constant = noConstId();
     this.containsDouble = false;
     this.isConstantWithoutValue = false;
+    this.divZeroNode = noNodeId();
     this.temp = noTempId();
 }
 
@@ -127,6 +129,7 @@ public type ForeachParts struct {
     public FunctionInstanceId next
     public FunctionInstanceId itemCtor // The copy constructor of the item, none for an assignment
     public LocalId itemBinding
+    public SirId iterableSir // The SIR of the iterable if it is an array: the items of a reference item refer to it. None otherwise
 }
 
 public p ForeachParts.ctor() {
@@ -138,6 +141,7 @@ public p ForeachParts.ctor() {
     this.next = noFunctionInstanceId();
     this.itemCtor = noFunctionInstanceId();
     this.itemBinding = noLocalId();
+    this.iterableSir = noSirId();
 }
 
 /**
@@ -187,6 +191,16 @@ public type IExprChecker interface {
      * @return The type of the variable after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error that was reported
      */
     public f<QualType> checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome);
+
+    /**
+     * The value that a function returns must not refer to the frame of the function: a reference to a local variable or a by-value parameter would dangle, and so
+     * would the address of one. The check of a return statement is part of its assignment; the value of a lambda expression is returned implicitly and asks for it
+     *
+     * @param node The node of the returned value, where the diagnostic is reported
+     * @param value The returned value
+     * @param returnType The return type of the function
+     */
+    public p checkReturnEscape(NodeId node, const TypedExpr& value, const QualType& returnType);
 
     /**
      * The constructor without arguments of a struct variable that is declared without a value. A struct that is not trivially constructible needs one

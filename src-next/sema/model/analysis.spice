@@ -11,6 +11,7 @@ import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
 
 // The results of analysis that change while the type checker runs (plan section 4.4: 'Mutable analysis results are kept in side tables owned by sema, not in the
 // declarations'). Legacy keeps them as fields of the models (`used`, `alreadyTypeChecked`, `isNewlyInserted`, `implicitDefaultMembersDecided`), of the symbol table
@@ -68,6 +69,16 @@ public type LifecycleState enum {
 }
 
 /**
+ * A variable of a body that no type could be inferred for. The first one of a module ends the compilation behind the visits of the module
+ */
+// legacy: symboltablebuilder/scope.spice:248-265 (ensureSuccessfulTypeInference)
+public type UninferredVar struct {
+    public unsigned int module // The index of the module id
+    public Symbol name
+    public NodeId declNode
+}
+
+/**
  * The side tables of the instances. A state is created with its defaults when it is first written, and the tables are frozen before the back end, which only
  * reads them
  */
@@ -79,6 +90,7 @@ public type AnalysisTables struct {
     UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
     UnorderedMap<unsigned long, LifecycleState> fieldStates // The state of the fields that left DECLARED, by the key of the field. Shared by all bodies of the compilation
     Vector<bool> revisits // By the index of the module: an instance of a declaration of the module waits for its check (`reVisitRequested` of legacy, without the initial true)
+    public Vector<UninferredVar> uninferred // The variables with the type `dyn` after the check of their body, in the order of the checks
     bool frozen
 }
 

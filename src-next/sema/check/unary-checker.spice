@@ -154,6 +154,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     // A cast does not convert the value of a constant (legacy folds the operand unchanged)
     outExpr.isConstant = src.isConstant;
     outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
+    outExpr.divZeroNode = src.divZeroNode;
     outExpr.constant = src.constant;
     outExpr.containsDouble = src.containsDouble;
     return outExpr;
@@ -229,6 +230,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addIncDec(incDec, resultType, span), resultType);
             outExpr.entry = operand.entry;
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
+            outExpr.divZeroNode = operand.divZeroNode;
             if operand.isConstant {
                 outExpr.isConstant = true;
                 outExpr.containsDouble = operand.containsDouble;
@@ -258,6 +260,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
                 outExpr.entry = operand.entry;
             }
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
+            outExpr.divZeroNode = operand.divZeroNode;
             if operand.isConstant {
                 outExpr.isConstant = true;
                 outExpr.containsDouble = operand.containsDouble;
@@ -306,6 +309,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             // The postfix `++` and `--` of a constant give the operand unchanged
             outExpr.isConstant = operand.isConstant;
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
+            outExpr.divZeroNode = operand.divZeroNode;
             outExpr.constant = operand.constant;
             outExpr.containsDouble = operand.containsDouble;
             return outExpr;

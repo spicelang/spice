@@ -473,6 +473,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.temps = ctx.lifetime.getTemps();
     checked.cleanups = ctx.cleanups;
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
+    ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
     this.calls.matcher.setHooks(nil<IGenericHooks*>);
     return this.bodies.add(checked);
 }

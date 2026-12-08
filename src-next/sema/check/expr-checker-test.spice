@@ -550,3 +550,119 @@ f<bool> testFoldedChains() {
     assert !outOpen.isConstant;
     return true;
 }
+
+// A division by zero in a fold leaves the chain without a value, flags it once, and the divisor node is carried on by the chain that folds the result
+#[test]
+f<bool> testDivisionByZeroInAFold() {
+    Interner interner;
+    ConstPool consts;
+    TypedExpr one;
+    one.isConstant = true;
+    one.constant = consts.add(makeConstLong(1l));
+    TypedExpr zero;
+    zero.isConstant = true;
+    zero.constant = consts.add(makeConstLong(0l));
+    ConstChain chain;
+    chain.begin(consts, one);
+    chain.step(consts, OpKind::DIV, zero);
+    assert chain.divisionByZero;
+    chain.divZeroNode = makeNodeId(7u);
+    chain.divisionByZero = false;
+    TypedExpr out;
+    chain.finish(consts, out);
+    assert out.isConstantWithoutValue && !out.isConstant && out.divZeroNode == makeNodeId(7u);
+    // `(1 / 0) == 0`: the outer chain keeps the divisor of the first division
+    ConstChain outer;
+    outer.begin(consts, out);
+    outer.step(consts, OpKind::EQUAL, zero);
+    assert !outer.divisionByZero && outer.divZeroNode == makeNodeId(7u);
+    // `true || (1 / 0 == 0)`: the division is behind a deciding operand and never asked for
+    TypedExpr skipped;
+    skipped.isConstant = true;
+    skipped.constant = consts.add(makeConstBool(true));
+    skipped.divZeroNode = makeNodeId(9u);
+    TypedExpr trueFirst;
+    trueFirst.isConstant = true;
+    trueFirst.constant = consts.add(makeConstBool(true));
+    ConstChain decided;
+    decided.begin(consts, trueFirst);
+    decided.step(consts, OpKind::LOGICAL_OR, skipped);
+    assert decided.divZeroNode == noNodeId();
+    // `false || (1 / 0 == 0)`: it is
+    ConstChain evaluated;
+    TypedExpr falseFirst;
+    falseFirst.isConstant = true;
+    falseFirst.constant = consts.add(makeConstBool(false));
+    evaluated.begin(consts, falseFirst);
+    evaluated.step(consts, OpKind::LOGICAL_OR, skipped);
+    assert evaluated.divZeroNode == makeNodeId(9u);
+    return true;
+}
+
+// A reference to a local variable or to a parameter that is passed by value dangles once the function returns. A reference parameter, a field that is a reference and
+// a variable of the caller do not
+#[test]
+f<bool> testReturnOfAReferenceToALocalIsReported() {
+    ExprRun local = ExprRun("f<int&> test() {\n    int local = 1;\n    return local;\n}\n");
+    assert local.reported("The returned reference would dangle, because the local variable 'local' does not outlive the function. Return by value instead.");
+    ExprRun param = ExprRun("f<int&> test(int param) {\n    return param;\n}\n");
+    assert param.reported("The returned reference would dangle, because the parameter 'param' does not outlive the function. Return by value instead.");
+    ExprRun refParam = ExprRun("f<int&> test(int& param) {\n    return param;\n}\n");
+    assert refParam.isClean();
+    ExprRun global = ExprRun("int ANSWER = 1;\n\nf<int&> test() {\n    return ANSWER;\n}\n");
+    assert global.isClean();
+    return true;
+}
+
+// The value that is stored in a local counts as local: a field of a struct, an item of an array, the sides of a ternary with a reference result, a reference
+// variable that is bound to a local, and `move` of one. A field that is reached through a pointer does not
+#[test]
+f<bool> testReturnOfAPartOfALocalIsFollowed() {
+    const string inner = "type Inner struct {\n    int value\n}\n\n";
+    ExprRun field = ExprRun((String(inner) + "f<int&> test() {\n    Inner local;\n    return local.value;\n}\n").getRaw());
+    assert field.reported("The returned reference would dangle, because the local variable 'local' does not outlive the function. Return by value instead.");
+    ExprRun item = ExprRun("f<int&> test() {\n    int[3] items = [1, 2, 3];\n    return items[1];\n}\n");
+    assert item.reported("The returned reference would dangle, because the local variable 'items' does not outlive the function. Return by value instead.");
+    ExprRun ternary = ExprRun("f<int&> test(bool condition, int& other) {\n    int local = 1;\n    return condition ? other : local;\n}\n");
+    assert ternary.reported("The returned reference would dangle, because the local variable 'local' does not outlive the function. Return by value instead.");
+    ExprRun chain = ExprRun("f<int&> test() {\n    int local = 1;\n    int& first = local;\n    int& second = first;\n    return second;\n}\n");
+    assert chain.reported("The returned reference would dangle, because the local variable 'local' does not outlive the function. Return by value instead.");
+    ExprRun unbound = ExprRun("f<int&> test(int& other) {\n    int& ref = other;\n    return ref;\n}\n");
+    assert unbound.isClean();
+    ExprRun viaPointer = ExprRun((String(inner) + "f<int&> test(Inner* inner) {\n    return inner.value;\n}\n").getRaw());
+    assert viaPointer.isClean();
+    return true;
+}
+
+// The address of a local is an error, in an unsafe block a warning. An array decays to the address of its first item
+#[test]
+f<bool> testReturnOfTheAddressOfALocalIsReported() {
+    const string message = "The returned pointer would dangle, because the local variable 'local' does not outlive the function";
+    ExprRun address = ExprRun("f<int*> test() {\n    int local = 1;\n    return &local;\n}\n");
+    assert address.reported((String(message) + ". Use unsafe blocks if you know what you are doing.").getRaw());
+    ExprRun decayed = ExprRun("f<int*> test() {\n    int[3] local = [1, 2, 3];\n    return local;\n}\n");
+    assert decayed.reported((String(message) + ". Use unsafe blocks if you know what you are doing.").getRaw());
+    ExprRun unsafeBlock = ExprRun("f<int*> test() {\n    int local = 1;\n    unsafe {\n        return &local;\n    }\n}\n");
+    assert unsafeBlock.reported(message) && unsafeBlock.sink.warnings.get(0ul);
+    ExprRun other = ExprRun("f<int*> test(int* param) {\n    return param;\n}\n");
+    assert other.isClean();
+    return true;
+}
+
+// The value of a lambda expression is returned implicitly, so it is checked like the value of a return statement
+#[test]
+f<bool> testValueOfALambdaExpressionIsChecked() {
+    ExprRun run = ExprRun("f<int*> take(f<int*>(int) fct) {\n    return fct(1);\n}\n\np test() {\n    int* taken = take((int param) -> &param);\n}\n");
+    assert run.reported("The returned pointer would dangle, because the parameter 'param' does not outlive the function. Use unsafe blocks if you know what you are doing.");
+    return true;
+}
+
+// An array initialization needs a value, and all values of the type of the first one
+#[test]
+f<bool> testArrayInitializationChecksItsValues() {
+    ExprRun ok = ExprRun("p test() {\n    int[3] items = [1, 2, 3];\n}\n");
+    assert ok.isClean();
+    ExprRun mixed = ExprRun("p test() {\n    int[2] items = [1, 2.0];\n}\n");
+    assert mixed.reported("All provided values have to be of the same data type. You provided int and double");
+    return true;
+}

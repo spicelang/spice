@@ -241,6 +241,8 @@ public f<QualType> StmtFake.resolveDataType(NodeId dataType) {
     return makeSimpleQualType(types, TypeKind::UNRESOLVED);
 }
 
+public p StmtFake.checkReturnEscape(NodeId node, const TypedExpr& value, const QualType& returnType) {}
+
 public f<QualType> StmtFake.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome) {
     TypeStore& types = *this.ctx.types;
     this.log.pushBack(mode == AssignmentMode::DECLARATION ? String("a:decl") : String("a:return"));
@@ -588,6 +590,19 @@ f<bool> testMissingReturn() {
     StmtRun stopped = StmtRun("f<int> test() {\n    stop();\n}\n", true);
     stopped.checker.checkMissingReturn(stopped.check(), getHeader(stopped.ast, stopped.body).parent);
     assert stopped.count() == 0ul;
+    return true;
+}
+
+// An anonymous block is a scope of its own: a variable of it is not visible behind it, and the block is a statement of the block around it
+#[test]
+f<bool> testAnonymousBlock() {
+    StmtRun run = StmtRun("p test() {\n    {\n        bool b;\n    }\n    bool c;\n}\n", false);
+    const SirId outer = run.check();
+    assert run.count() == 0ul && !run.ctx.unsupported;
+    assert run.statementCount(outer) == 2u && run.statementKind(outer, 0u) == SirKind::BLOCK;
+    const SirId inner = run.sir.getChild(run.sir.getBlock(outer).statements, 0u);
+    assert run.sir.getBlock(inner).locals.count == 1u && !run.sir.getBlock(inner).isUnsafe;
+    assert run.sir.getBlock(outer).locals.count == 1u;
     return true;
 }
 

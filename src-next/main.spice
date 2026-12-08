@@ -95,6 +95,7 @@ import "@/sema/check/member-checker";
 import "@/sema/check/member-checker-test";
 import "@/sema/check/module-rounds";
 import "@/sema/check/module-rounds-test";
+import "@/sema/check/return-escape";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/runtime-needs-test";
 import "@/sema/check/scope-cleanup";
