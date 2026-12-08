@@ -239,6 +239,40 @@ f<bool> testReturnRecordsTheHandedLocal() {
     return true;
 }
 
+// How many returns in the bodies of a run hand a local over to the caller
+f<unsigned int> countHandedReturns(BuiltinRun& run) {
+    unsigned int handed = 0u;
+    for unsigned long b = 0ul; b < run.bodies.getCount(); b++ {
+        const SirBody& body = run.bodies.get(Id<SirBodyTag>(cast<unsigned int>(b)));
+        for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
+            const SirId id = makeSirId(i);
+            if body.store.getKind(id) == SirKind::RETURN && body.store.getReturn(id).handedLocal != noLocalId() {
+                handed++;
+            }
+        }
+    }
+    return handed;
+}
+
+// A local that the return passes on is handed over in the instance of a generic function and in the method of a generic struct as well. Each instance has its
+// own scopes, so the local is declared in the function of the instance. Legacy copies the local there, as the entries of the instance point to the scopes of
+// the generic declaration (issue #1868)
+#[test]
+f<bool> testReturnHandsOverTheLocalInGenericInstances() {
+    BuiltinRunOptions options;
+    String source = String(DROP_TYPES) + "type T int|double;\n\nf<D> plain() {\n    D a = D{1};\n    return a;\n}\n\n";
+    source += "f<D> keep<T>(T tag) {\n    D a = D{2};\n    return a;\n}\n\n";
+    source += "f<D> keepNested<T>(T tag) {\n    {\n        D a = D{3};\n        return a;\n    }\n}\n\n";
+    source += "type Factory<T> struct {\n    T tag\n}\n\nf<D> Factory.build() {\n    D a = D{4};\n    return a;\n}\n\n";
+    source += "f<int> main() {\n    D pl = plain();\n    D k = keep(1);\n    D n = keepNested(1.0);\n    Factory<int> factory = Factory<int>{0};\n    D b = factory.build();\n    return 0;\n}\n";
+    BuiltinRun run = BuiltinRun(source.getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    assert run.isClean();
+    // The one of the plain function, the two instances of generic functions and the method of the generic struct
+    assert countHandedReturns(run) == 4u;
+    return true;
+}
+
 // A do-while loop is no head scope: a `break` out of it destructs the locals of its body only
 #[test]
 f<bool> testDoWhileBreak() {

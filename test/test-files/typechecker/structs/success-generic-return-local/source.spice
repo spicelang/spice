@@ -1,0 +1,81 @@
+type T int|double;
+
+type Tracked struct {
+    int id
+}
+
+p Tracked.ctor(int id) {
+    this.id = id;
+}
+
+p Tracked.ctor(const Tracked& other) {
+    this.id = other.id;
+    printf("copy %d\n", this.id);
+}
+
+p Tracked.dtor() {
+    printf("dtor %d\n", this.id);
+}
+
+f<Tracked> makeNonGeneric() {
+    Tracked tracked = Tracked(1);
+    return tracked;
+}
+
+f<Tracked> makeGeneric<T>(T _tag) {
+    Tracked tracked = Tracked(2);
+    return tracked;
+}
+
+// The returned local is declared in a nested scope of the generic function
+f<Tracked> makeGenericNested<T>(T _tag) {
+    {
+        Tracked tracked = Tracked(4);
+        return tracked;
+    }
+}
+
+// The returned local has the type parameter as an argument
+type Holder<T> struct {
+    T tag
+}
+
+f<Holder<T>> makeHolder<T>(T tag) {
+    Holder<T> holder = Holder<T>{tag};
+    return holder;
+}
+
+type Factory<T> struct {
+    T tag
+}
+
+f<Tracked> Factory.make() {
+    Tracked tracked = Tracked(3);
+    return tracked;
+}
+
+f<int> main() {
+    printf("-- non-generic\n");
+    {
+        Tracked a = makeNonGeneric();
+    }
+    printf("-- generic\n");
+    {
+        Tracked b = makeGeneric(0);
+    }
+    printf("-- generic, nested scope\n");
+    {
+        Tracked c = makeGenericNested(1.0);
+    }
+    printf("-- generic, generic return type\n");
+    {
+        Holder<int> d = makeHolder(6);
+        printf("tag %d\n", d.tag);
+    }
+    printf("-- method of generic struct\n");
+    {
+        Factory<int> factory = Factory<int>{0};
+        Tracked e = factory.make();
+    }
+    printf("-- end\n");
+}
