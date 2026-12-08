@@ -16,6 +16,8 @@ from pathlib import Path
 
 SUBCOMMANDS = [("build", "b"), ("run", "r"), ("test", "t"), ("lint", "l"), ("format", "fmt"), ("install", "i"), ("uninstall", "u")]
 YEAR_PATTERN = re.compile(r"2021-\d{4}")
+# Flags of the re-implementation that legacy cannot have, because they print its own IR (plan 5.11): the line of the flag is left out of the comparison
+NEXT_ONLY_FLAGS = ("--dump-sir",)
 
 
 def help_output(compiler: Path, args: list[str]) -> tuple[int, str]:
@@ -25,6 +27,7 @@ def help_output(compiler: Path, args: list[str]) -> tuple[int, str]:
     result = subprocess.run([executable, *args], capture_output=True, text=True, timeout=60)
     # The usage line starts with the path of the executable
     output = (result.stdout + result.stderr).replace(executable, "<spice>")
+    output = "\n".join(line for line in output.split("\n") if not any(flag in line for flag in NEXT_ONLY_FLAGS))
     return result.returncode, YEAR_PATTERN.sub("2021-YYYY", output)
 
 

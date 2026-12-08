@@ -168,10 +168,6 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
     const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
     for unsigned long k = 0ul; k < this.instance.fieldTypes.getSize(); k++ {
         const QualType fieldType = this.instance.fieldTypes.get(k);
-        // A reference is set by the constructor that the source declares
-        if is(this.sema.types, fieldType, TypeKind::REF) {
-            continue;
-        }
         const unsigned long member = interfaceCount + k;
         StructInstanceId fieldStruct;
         if this.getStructOfField(fieldType, fieldStruct) {
@@ -212,6 +208,8 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
         if !isFunctionInstanceId(ctor) && !isTriviallyCopyable(this.queries, memberType) {
             ctor = this.queries.findCtor(fieldInstance, CtorQuery::COPY);
         }
+        // Legacy asserts that a struct that is not trivially copyable has a copy constructor
+        assert isFunctionInstanceId(ctor) || isTriviallyCopyable(this.queries, memberType);
         if isFunctionInstanceId(ctor) {
             ArgNode arg;
             arg.expr = this.memberPlace(this.otherLocal, member);

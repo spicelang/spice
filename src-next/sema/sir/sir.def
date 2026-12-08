@@ -291,6 +291,8 @@ node SWITCH stmt
   child defaultBody?: BLOCK
   field coversAllEnumItems: bool
 
+# The jumps. The `target` is set by the drop elaboration. A `break` and a `continue` name the loop (a `break` can name a switch as well) that they leave and continue
+# with. A `fallthrough` names the case that it falls into, the default body for the last case, and the switch itself if there is no default body
 node BREAK stmt
   list cleanups: DROP|FREE|LIFETIME_END
   field times: unsigned int = 1u
@@ -305,11 +307,14 @@ node FALLTHROUGH stmt
   list cleanups: DROP|FREE|LIFETIME_END
   field target: SirId
 
+# `handedLocal` is the local that the return passes on to the caller without a copy (the return value optimization): its destructor is not called on this path
+# (legacy: `returnedLocal`, TC:3039-3051)
 node RETURN stmt
   child value?: EXPR
   list cleanups: DROP|FREE|LIFETIME_END
   field mode: ReturnMode
   field ctorFn: FunctionInstanceId
+  field handedLocal: LocalId
 
 node ASSERT stmt
   child cond: EXPR

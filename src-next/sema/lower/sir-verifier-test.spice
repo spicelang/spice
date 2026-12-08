@@ -5,7 +5,17 @@ import "std/data/vector";
 
 // Own imports
 import "@/sema/check/call-checker-test";
+import "@/base/id";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-verifier";
+import "@/sema/types/type-store";
+import "@/source/span";
 
 // Tests of the SIR verifier (WP 5i). The verifier gets the SIR of the checker, which the lowering has not completed yet, so the jump targets
 // are the problems that the tests look for, until the lowering sets them.
@@ -41,5 +51,34 @@ f<bool> testVerifierSkipsBodiesWithErrors() {
     CallRun run = CallRun("f<int> main() {\n    int i = unknownName;\n    return i;\n}\n");
     const Vector<String> problems = verifySirBodies(run.bodies);
     assert problems.getSize() == 0ul;
+    return true;
+}
+
+// A body that is built by hand: a drop without a destructor and without a place, a local that the body does not have, a jump without a target
+#[test]
+f<bool> testVerifierFindsTheGapsOfAHandMadeBody() {
+    SirBody body;
+    LocalRefNode ref;
+    ref.local = Id<LocalTag>(5u);
+    const SirId place = body.store.addLocalRef(ref, QualType(), Span());
+    DropNode withoutDtor;
+    withoutDtor.place = place;
+    DropNode withoutPlace;
+    withoutPlace.dtorFn = Id<FunctionInstance>(0u);
+    Vector<SirId> exits;
+    exits.pushBack(body.store.addDrop(withoutDtor, QualType(), Span()));
+    exits.pushBack(body.store.addDrop(withoutPlace, QualType(), Span()));
+    LifetimeEndNode end;
+    end.local = Id<LocalTag>(7u);
+    exits.pushBack(body.store.addLifetimeEnd(end, QualType(), Span()));
+    BlockNode block;
+    block.exitCleanups = body.store.addChildren(exits);
+    body.root = body.store.addBlock(block, QualType(), Span());
+    SirVerifier verifier = SirVerifier(body);
+    assert !verifier.verify(body.root);
+    assert hasProblem(verifier.problems, "has no type");
+    assert hasProblem(verifier.problems, "names a local that the body does not have");
+    assert hasProblem(verifier.problems, "has no destructor");
+    assert hasProblem(verifier.problems, "the child 'place' is not set");
     return true;
 }

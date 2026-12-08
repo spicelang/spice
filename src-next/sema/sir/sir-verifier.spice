@@ -57,7 +57,7 @@ f<bool> SirVerifier.makesValue(SirKind kind) {
         case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::THIS, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS,
             SirKind::DEREF, SirKind::ADDR_OF, SirKind::INDEX, SirKind::CONST, SirKind::STRING_LIT, SirKind::NIL, SirKind::ARRAY_LIT,
             SirKind::STRUCT_LIT, SirKind::PRIM_BINARY, SirKind::PRIM_UNARY, SirKind::INC_DEC, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR,
-            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT: { return true; }
+            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT, SirKind::TEMP_REF: { return true; }
         default: { return false; }
     }
 }
@@ -119,6 +119,21 @@ p SirVerifier.verifyNode(SirId id) {
         case SirKind::DROP: {
             if !isFunctionInstanceId(this.store.getDrop(id).dtorFn) {
                 this.report(id, "has no destructor");
+            }
+        }
+        case SirKind::LIFETIME_START: {
+            if cast<unsigned long>(this.store.getLifetimeStart(id).local.index) >= this.localCount {
+                this.report(id, "names a local that the body does not have");
+            }
+        }
+        case SirKind::LIFETIME_END: {
+            if cast<unsigned long>(this.store.getLifetimeEnd(id).local.index) >= this.localCount {
+                this.report(id, "names a local that the body does not have");
+            }
+        }
+        case SirKind::CTOR_CALL: {
+            if !isFunctionInstanceId(this.store.getCtorCall(id).ctorFn) {
+                this.report(id, "has no constructor");
             }
         }
         case SirKind::TEMP_REF: {

@@ -205,3 +205,75 @@ f<bool> testErrPropagationLeavesAllScopes() {
     assert countKind(found, found.store.getErrPropagate(propagate).cleanups, SirKind::DROP) == 2u;
     return true;
 }
+
+// A jump cleans up what is constructed when it is reached: a local that is declared after it is not touched, in the same block and in a loop body
+// legacy: irgenerator/ir-generator.spice:6536-6538 (generateCtorOrDtorCall skips an entry without an address)
+#[test]
+f<bool> testJumpDoesNotCleanUpLocalsThatAreDeclaredLater() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "f<int> test(int v) {\n    D a = D{1};\n    if v == 1 {\n        return 1;\n    }\n    D b = D{2};\n    while v < 3 {\n        v++;\n        if v == 2 { continue; }\n        D z = D{3};\n        if v == 3 { break; }\n    }\n    return 2;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    // The first return destructs a only
+    assert countKind(body, body.store.getReturn(findNode(body, SirKind::RETURN, 0u)).cleanups, SirKind::DROP) == 1u;
+    // The continue leaves the loop body before z: nothing to destruct. The break destructs z
+    assert countKind(body, body.store.getContinue(findNode(body, SirKind::CONTINUE, 0u)).cleanups, SirKind::DROP) == 0u;
+    assert countKind(body, body.store.getBreak(findNode(body, SirKind::BREAK, 0u)).cleanups, SirKind::DROP) == 1u;
+    // The last return destructs b and a
+    assert countKind(body, body.store.getReturn(findNode(body, SirKind::RETURN, 1u)).cleanups, SirKind::DROP) == 2u;
+    return true;
+}
+
+// The local that the return passes on to the caller is the one that the checker decided on
+#[test]
+f<bool> testReturnRecordsTheHandedLocal() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "f<D> test() {\n    D a = D{1};\n    return a;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const ReturnNode& ret = body.store.getReturn(findNode(body, SirKind::RETURN, 0u));
+    assert ret.handedLocal != noLocalId();
+    assert countKind(body, ret.cleanups, SirKind::DROP) == 0u;
+    return true;
+}
+
+// A do-while loop is no head scope: a `break` out of it destructs the locals of its body only
+#[test]
+f<bool> testDoWhileBreak() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "p test(int v) {\n    D a = D{1};\n    do {\n        D b = D{2};\n        if v == 1 { break; }\n    } while v < 3;\n}\n").getRaw(), options);
+    elaborateDrops(run.sema, run.bodies);
+    const SirBody& body = lastBody(run);
+    assert run.isClean();
+    const BreakNode& jump = body.store.getBreak(findNode(body, SirKind::BREAK, 0u));
+    assert countKind(body, jump.cleanups, SirKind::DROP) == 1u;
+    assert body.store.getKind(jump.target) == SirKind::DO_WHILE;
+    return true;
+}
+
+// The destructor that the source declares cleans up the fields of its struct, which the drop elaboration names through `this`
+#[test]
+f<bool> testUserDtorDropsItsFields() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun((String(DROP_TYPES) + "type Holder struct {\n    D d\n}\n\np Holder.dtor() {}\n\np test() {\n    Holder h;\n}\n").getRaw(), options);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    bool found = false;
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        if body.thisLocal == noLocalId() || !isSirId(body.root) {
+            continue;
+        }
+        const BlockNode& root = body.store.getBlock(body.root);
+        for unsigned int j = 0u; j < root.exitCleanups.count; j++ {
+            const SirId exit = body.store.getChild(root.exitCleanups, j);
+            if body.store.getKind(exit) == SirKind::DROP && body.store.getKind(body.store.getDrop(exit).place) == SirKind::FIELD_ACCESS {
+                found = true;
+            }
+        }
+    }
+    assert found;
+    return true;
+}

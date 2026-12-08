@@ -694,6 +694,8 @@ p writeReturn(StringStream& out, const SirStore& store, SirId id) {
     out << getReturnModeName(node.mode);
     out << ", ctorFn=";
     writeSirIndex(out, node.ctorFn.index);
+    out << ", handedLocal=";
+    writeSirIndex(out, node.handedLocal.index);
     out << ")";
 }
 

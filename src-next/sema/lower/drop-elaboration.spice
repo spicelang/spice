@@ -74,6 +74,10 @@ public type DropElaborator struct {
     SirBody* body
     UnorderedMap<unsigned int, unsigned int> cleanupOfNode // The index of the plan in `body.cleanups`, by the index of the node
     UnorderedMap<unsigned int, bool> wrapped // The expressions that an expression scope wraps already
+    UnorderedMap<unsigned int, bool> pendingLocals // The locals that a declaration of the body constructs
+    UnorderedMap<unsigned int, bool> declared // The ones of them that the visit has passed already
+    bool inJump // A jump collects its cleanups: only what is constructed at the jump is cleaned up
+    unsigned int jumpIndex // The index of the jump node: the temporaries that were produced after it are not constructed
     Vector<LowerFrame> frames
     SirId nextCaseBody // The block that is the body of the case that is visited next
     SirId nextCaseTarget
@@ -84,6 +88,14 @@ public p DropElaborator.ctor(SemaContext* sema, SirBody* body) {
     this.body = body;
     this.nextCaseBody = noSirId();
     this.nextCaseTarget = noSirId();
+    this.inJump = false;
+    this.jumpIndex = UINT_MAX_VALUE;
+    for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if body.store.getKind(id) == SirKind::DECL {
+            this.pendingLocals.upsert(body.store.getDecl(id).local.index, true);
+        }
+    }
     for unsigned long i = 0ul; i < body.cleanups.getSize(); i++ {
         this.cleanupOfNode.upsert(body.cleanups.get(i).node, cast<unsigned int>(i));
     }
@@ -99,9 +111,15 @@ public p DropElaborator.run() {
     this.visit(this.body.root);
 }
 
+// A jump cleans up what has been constructed when it is reached: legacy generates the code in the order of the source, and a local that is declared later has no
+// address yet, which makes the destructor call, the free and the lifetime end of it a no-op (`generateCtorOrDtorCall`, `generateScopeCleanup`)
+f<bool> DropElaborator.isConstructed(LocalId local) {
+    return !this.inJump || !this.pendingLocals.contains(local.index) || this.declared.contains(local.index);
+}
+
 // legacy: scope.spice:652-691 (getVarsGoingOutOfScope): the implicit `result` and `this` live on, and the parameters are left to the code generation
 f<bool> DropElaborator.endsLifetime(LocalId local) {
-    if local == this.body.thisLocal || cast<unsigned long>(local.index) >= this.body.locals.getSize() {
+    if local == this.body.thisLocal || cast<unsigned long>(local.index) >= this.body.locals.getSize() || !this.isConstructed(local) {
         return false;
     }
     const LocalRecord& record = this.body.locals.get(local.index);
@@ -152,11 +170,10 @@ f<SirId> DropElaborator.makeTempPlace(TempId temp, const Span& span) {
  *
  * @param node The index of the node that the plan belongs to
  * @param skipLocal A local that is handed to the caller by a `return`, which is not destructed. `noLocalId()` if there is none
- * @param before Only the temporaries that were produced before this node, `UINT_MAX_VALUE` for all
  * @param span The span of the nodes
  * @param out Receives the nodes
  */
-p DropElaborator.addPlanNodes(unsigned int node, LocalId skipLocal, unsigned int before, const Span& span, Vector<SirId>& out) {
+p DropElaborator.addPlanNodes(unsigned int node, LocalId skipLocal, const Span& span, Vector<SirId>& out) {
     if !this.cleanupOfNode.contains(node) {
         return;
     }
@@ -166,10 +183,10 @@ p DropElaborator.addPlanNodes(unsigned int node, LocalId skipLocal, unsigned int
     for unsigned long i = 0ul; i < plan.dtors.getSize(); i++ {
         const CleanupEntry& entry = plan.dtors.get(i);
         if entry.isTemp {
-            if before != UINT_MAX_VALUE && this.body.temps.get(entry.temp.index).producer >= before {
+            if this.inJump && this.body.temps.get(entry.temp.index).producer >= this.jumpIndex {
                 continue;
             }
-        } else if skipLocal != noLocalId() && entry.place.isLocal() && entry.place.local == skipLocal {
+        } else if (skipLocal != noLocalId() && entry.place.isLocal() && entry.place.local == skipLocal) || (entry.place.isLocal() && !this.isConstructed(entry.place.local)) {
             continue;
         }
         const SirId place = entry.isTemp ? this.makeTempPlace(entry.temp, span) : this.makePlace(entry.place, span);
@@ -182,6 +199,9 @@ p DropElaborator.addPlanNodes(unsigned int node, LocalId skipLocal, unsigned int
         out.pushBack(store.addDrop(drop, QualType(), span));
     }
     for unsigned long i = 0ul; i < plan.frees.getSize(); i++ {
+        if plan.frees.get(i).isLocal() && !this.isConstructed(plan.frees.get(i).local) {
+            continue;
+        }
         const SirId place = this.makePlace(plan.frees.get(i), span);
         if !isSirId(place) {
             continue;
@@ -208,7 +228,7 @@ f<const Span&> DropElaborator.spanOf(SirId id) {
 // The cleanup of the end of a statement list: the plan, then the lifetime ends of the locals that it declared
 p DropElaborator.addBlockCleanups(SirId block, LocalId skipLocal, Vector<SirId>& out) {
     const Span span = this.spanOf(block);
-    this.addPlanNodes(block.index, skipLocal, UINT_MAX_VALUE, span, out);
+    this.addPlanNodes(block.index, skipLocal, span, out);
     const IdRange locals = this.body.store.getBlock(block).locals;
     for unsigned int i = 0u; i < locals.count; i++ {
         this.addLifetimeEnd(this.body.store.getLocalId(locals, i), span, out);
@@ -222,7 +242,7 @@ p DropElaborator.addHeadCleanups(SirId loop, LocalId skipLocal, Vector<SirId>& o
         return;
     }
     const Span span = this.spanOf(loop);
-    this.addPlanNodes(loop.index, skipLocal, UINT_MAX_VALUE, span, out);
+    this.addPlanNodes(loop.index, skipLocal, span, out);
     Vector<SirId> decls;
     if loopKind == SirKind::FOR {
         decls.pushBack(this.body.store.getFor(loop).init);
@@ -249,6 +269,15 @@ p DropElaborator.addHeadCleanups(SirId loop, LocalId skipLocal, Vector<SirId>& o
  */
 // legacy: irgenerator/ir-generator.spice:6399-6438 (generateScopeCleanupUpTo), 3173-3210 (visitBreakStmt, visitContinueStmt, visitFallthroughStmt)
 f<SirId> DropElaborator.cleanupJump(SirId jump, SirKind kind, unsigned int times, LocalId skipLocal, Vector<SirId>& out) {
+    this.inJump = true;
+    this.jumpIndex = jump.index;
+    const SirId target = this.walkJump(kind, times, skipLocal, out);
+    this.inJump = false;
+    this.jumpIndex = UINT_MAX_VALUE;
+    return target;
+}
+
+f<SirId> DropElaborator.walkJump(SirKind kind, unsigned int times, LocalId skipLocal, Vector<SirId>& out) {
     unsigned int seen = 0u;
     for long i = cast<long>(this.frames.getSize()) - 1l; i >= 0l; i-- {
         const LowerFrame frame = this.frames.get(i);
@@ -260,7 +289,10 @@ f<SirId> DropElaborator.cleanupJump(SirId jump, SirKind kind, unsigned int times
                     return frame.target;
                 }
             }
-            case FrameKind::EXPR: { this.addPlanNodes(frame.cleanupNode, skipLocal, jump.index, this.spanOf(frame.node), out); }
+            case FrameKind::EXPR: {
+                const Span span = this.spanOf(frame.node);
+                this.addPlanNodes(frame.cleanupNode, skipLocal, span, out);
+            }
             case FrameKind::SWITCH: {
                 // A `break` leaves a switch, a `continue` goes through it
                 if kind == SirKind::BREAK {
@@ -284,14 +316,10 @@ f<SirId> DropElaborator.cleanupJump(SirId jump, SirKind kind, unsigned int times
     return noSirId();
 }
 
-// The local that a return statement hands over: its value is the local itself, which the return does not copy
+// The local that a return statement hands over, which the checker decided: its value is the local itself, which the return does not copy
 // legacy: type-checker.spice:3039-3051 (returnedLocal)
 f<LocalId> DropElaborator.getReturnedLocal(SirId ret) {
-    const ReturnNode& node = this.body.store.getReturn(ret);
-    if !isSirId(node.value) || isFunctionInstanceId(node.ctorFn) || this.body.store.getKind(node.value) != SirKind::LOCAL_REF {
-        return noLocalId();
-    }
-    return this.body.store.getLocalRef(node.value).local;
+    return this.body.store.getReturn(ret).handedLocal;
 }
 
 p DropElaborator.lowerReturn(SirId id) {
@@ -351,7 +379,7 @@ f<SirId> DropElaborator.wrapExprScope(SirId expr) {
     const QualType valueType = header.valueType;
     const Span span = header.span;
     Vector<SirId> exits;
-    this.addPlanNodes(expr.index, noLocalId(), UINT_MAX_VALUE, span, exits);
+    this.addPlanNodes(expr.index, noLocalId(), span, exits);
     ExprScopeNode scope;
     scope.expr = expr;
     scope.cleanups = store.addChildren(exits);
@@ -459,6 +487,10 @@ p DropElaborator.visit(SirId id) {
         case SirKind::BLOCK: { this.visitBlock(id); }
         case SirKind::WHILE, SirKind::DO_WHILE, SirKind::FOR, SirKind::FOREACH: { this.visitLoop(id); }
         case SirKind::SWITCH: { this.visitSwitch(id); }
+        case SirKind::DECL: {
+            this.visitChildren(id);
+            this.declared.upsert(this.body.store.getDecl(id).local.index, true);
+        }
         case SirKind::EXPR_SCOPE: {
             this.pushFrame(FrameKind::EXPR, id, noSirId(), UINT_MAX_VALUE);
             this.visitChildren(id);

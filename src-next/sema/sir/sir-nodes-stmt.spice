@@ -233,6 +233,7 @@ public type ReturnNode struct {
     public SirRange cleanups // DROP or FREE or LIFETIME_END
     public ReturnMode mode
     public FunctionInstanceId ctorFn
+    public LocalId handedLocal
 }
 
 public p ReturnNode.ctor() {
@@ -241,6 +242,7 @@ public p ReturnNode.ctor() {
     this.cleanups = SirRange();
     this.mode = ReturnMode::DIRECT;
     this.ctorFn = noFunctionInstanceId();
+    this.handedLocal = noLocalId();
 }
 
 /**

@@ -178,6 +178,7 @@ p PipelineHooks.verifyBodies() {
     for unsigned long i = 0ul; i < problems.getSize(); i++ {
         printf("SIR verifier: %s\n", problems.get(i).getRaw());
     }
+    assert problems.isEmpty();
 }
 
 /**
