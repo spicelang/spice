@@ -712,6 +712,50 @@ p writeUnreachable(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
+p writeVtableStore(StringStream& out, const SirStore& store, SirId id) {
+    const VtableStoreNode& node = store.getVtableStore(id);
+    out << "VtableStore(";
+    out << "target=";
+    writeSirIndex(out, node.target.index);
+    out << ", source=";
+    writeSirIndex(out, node.source.index);
+    out << ", structInstance=";
+    writeSirIndex(out, node.structInstance.index);
+    out << ", segment=";
+    out << toString(cast<long>(node.segment));
+    out << ")";
+}
+
+p writeZeroInit(StringStream& out, const SirStore& store, SirId id) {
+    const ZeroInitNode& node = store.getZeroInit(id);
+    out << "ZeroInit(";
+    out << "place=";
+    writeSirIndex(out, node.place.index);
+    out << ")";
+}
+
+p writeDefaultValueInit(StringStream& out, const SirStore& store, SirId id) {
+    const DefaultValueInitNode& node = store.getDefaultValueInit(id);
+    out << "DefaultValueInit(";
+    out << "place=";
+    writeSirIndex(out, node.place.index);
+    out << ", fieldIndex=";
+    out << toString(cast<long>(node.fieldIndex));
+    out << ")";
+}
+
+p writeHeapTransfer(StringStream& out, const SirStore& store, SirId id) {
+    const HeapTransferNode& node = store.getHeapTransfer(id);
+    out << "HeapTransfer(";
+    out << "dst=";
+    writeSirIndex(out, node.dst.index);
+    out << ", src=";
+    writeSirIndex(out, node.src.index);
+    out << ", move=";
+    writeSirBool(out, node.move);
+    out << ")";
+}
+
 /**
  * Write the text form of a node on one line to a stream, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=#3, rhsFirst=false)`. A child is
  * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it, the dump of a body prints it next to
@@ -782,6 +826,10 @@ public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
         case SirKind::RETURN: { writeReturn(out, store, id); }
         case SirKind::ASSERT: { writeAssert(out, store, id); }
         case SirKind::UNREACHABLE: { writeUnreachable(out, store, id); }
+        case SirKind::VTABLE_STORE: { writeVtableStore(out, store, id); }
+        case SirKind::ZERO_INIT: { writeZeroInit(out, store, id); }
+        case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInit(out, store, id); }
+        case SirKind::HEAP_TRANSFER: { writeHeapTransfer(out, store, id); }
         default: { panic(Error("Unknown SIR node kind")); }
     }
 }

@@ -3,6 +3,7 @@
 
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "std/type/types";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-node";
@@ -12,7 +13,7 @@ import "@/sema/sir/sir-node";
  */
 public type BlockNode struct {
     public SirHeader header
-    public SirRange statements // EXPR_STMT or DECL or BLOCK or IF or WHILE or DO_WHILE or FOR or FOREACH or SWITCH or BREAK or CONTINUE or FALLTHROUGH or RETURN or ASSERT or UNREACHABLE
+    public SirRange statements // EXPR_STMT or DECL or BLOCK or IF or WHILE or DO_WHILE or FOR or FOREACH or SWITCH or BREAK or CONTINUE or FALLTHROUGH or RETURN or ASSERT or UNREACHABLE or VTABLE_STORE or ZERO_INIT or DEFAULT_VALUE_INIT or HEAP_TRANSFER
     public SirRange exitCleanups // DROP or FREE or LIFETIME_END
     public IdRange locals // LocalId
     public bool isUnsafe
@@ -266,4 +267,68 @@ public type UnreachableNode struct {
 
 public p UnreachableNode.ctor() {
     this.header = SirHeader(SirKind::UNREACHABLE);
+}
+
+/**
+ * Node VTABLE_STORE
+ */
+public type VtableStoreNode struct {
+    public SirHeader header
+    public SirId target // EXPR
+    public SirId source // EXPR (optional)
+    public StructInstanceId structInstance
+    public unsigned int segment
+}
+
+public p VtableStoreNode.ctor() {
+    this.header = SirHeader(SirKind::VTABLE_STORE);
+    this.target = noSirId();
+    this.source = noSirId();
+    this.structInstance = Id<StructInstance>(UINT_MAX_VALUE);
+    this.segment = 0u;
+}
+
+/**
+ * Node ZERO_INIT
+ */
+public type ZeroInitNode struct {
+    public SirHeader header
+    public SirId place // EXPR
+}
+
+public p ZeroInitNode.ctor() {
+    this.header = SirHeader(SirKind::ZERO_INIT);
+    this.place = noSirId();
+}
+
+/**
+ * Node DEFAULT_VALUE_INIT
+ */
+public type DefaultValueInitNode struct {
+    public SirHeader header
+    public SirId place // EXPR
+    public unsigned int fieldIndex
+}
+
+public p DefaultValueInitNode.ctor() {
+    this.header = SirHeader(SirKind::DEFAULT_VALUE_INIT);
+    this.place = noSirId();
+    this.fieldIndex = 0u;
+}
+
+/**
+ * Node HEAP_TRANSFER
+ */
+public type HeapTransferNode struct {
+    public SirHeader header
+    public SirId dst // EXPR
+    public SirId src // EXPR
+    public bool move
+}
+
+public p HeapTransferNode.ctor() {
+    this.header = SirHeader(SirKind::HEAP_TRANSFER);
+    this.dst = noSirId();
+    this.src = noSirId();
+    this.move = false;
 }

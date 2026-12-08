@@ -29,6 +29,7 @@ import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/lower/drop-elaboration";
+import "@/sema/lower/implicit-members";
 import "@/sema/ops/ops-rules";
 import "@/sema/members/default-members";
 import "@/sema/model/manifestation-hooks";
@@ -155,6 +156,7 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     }
     if ok {
         elaborateDrops(*this.sema, this.bodies);
+        lowerImplicitMembers(*this.sema, this.bodies, *this.interner, this.options.buildMode != BuildMode::RELEASE);
         this.verifyBodies();
     }
     this.sema.manifestations = nil<IManifestationHooks*>;

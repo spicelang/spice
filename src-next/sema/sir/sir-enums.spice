@@ -279,14 +279,18 @@ public type SirKind enum {
     FALLTHROUGH,
     RETURN,
     ASSERT,
-    UNREACHABLE
+    UNREACHABLE,
+    VTABLE_STORE,
+    ZERO_INIT,
+    DEFAULT_VALUE_INIT,
+    HEAP_TRANSFER
 }
 
 /**
  * @return Number of node kinds without INVALID
  */
 public f<unsigned int> getSirKindCount() {
-    return 59u;
+    return 63u;
 }
 
 /**
@@ -357,16 +361,20 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::RETURN: { return "Return"; }
         case SirKind::ASSERT: { return "Assert"; }
         case SirKind::UNREACHABLE: { return "Unreachable"; }
+        case SirKind::VTABLE_STORE: { return "VtableStore"; }
+        case SirKind::ZERO_INIT: { return "ZeroInit"; }
+        case SirKind::DEFAULT_VALUE_INIT: { return "DefaultValueInit"; }
+        case SirKind::HEAP_TRANSFER: { return "HeapTransfer"; }
     }
     panic(Error("Unknown SIR node kind"));
 }
 
 #[test]
 f<bool> testSirKinds() {
-    assert getSirKindCount() == 59u;
-    assert cast<unsigned int>(SirKind::UNREACHABLE) == 59u;
+    assert getSirKindCount() == 63u;
+    assert cast<unsigned int>(SirKind::HEAP_TRANSFER) == 63u;
     assert String(getSirKindName(SirKind::LOCAL_REF)) == "LocalRef";
-    assert String(getSirKindName(SirKind::UNREACHABLE)) == "Unreachable";
+    assert String(getSirKindName(SirKind::HEAP_TRANSFER)) == "HeapTransfer";
     assert String(getConvKindName(ConvKind::CHAR_PTR_TO_STRING)) == "CHAR_PTR_TO_STRING";
     return true;
 }

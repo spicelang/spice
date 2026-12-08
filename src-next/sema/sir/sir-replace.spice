@@ -491,6 +491,40 @@ p replaceAssertChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) 
     }
 }
 
+p replaceVtableStoreChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    VtableStoreNode& node = store.getVtableStore(id);
+    if node.target == oldChild {
+        node.target = newChild;
+    }
+    if node.source == oldChild {
+        node.source = newChild;
+    }
+}
+
+p replaceZeroInitChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    ZeroInitNode& node = store.getZeroInit(id);
+    if node.place == oldChild {
+        node.place = newChild;
+    }
+}
+
+p replaceDefaultValueInitChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    DefaultValueInitNode& node = store.getDefaultValueInit(id);
+    if node.place == oldChild {
+        node.place = newChild;
+    }
+}
+
+p replaceHeapTransferChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
+    HeapTransferNode& node = store.getHeapTransfer(id);
+    if node.dst == oldChild {
+        node.dst = newChild;
+    }
+    if node.src == oldChild {
+        node.src = newChild;
+    }
+}
+
 /**
  * Replace every child of a node that is `oldChild` by `newChild`, in the fields and in the lists of children
  *
@@ -549,6 +583,10 @@ public p replaceSirChild(SirStore& store, SirId id, SirId oldChild, SirId newChi
         case SirKind::FALLTHROUGH: { replaceFallthroughChild(store, id, oldChild, newChild); }
         case SirKind::RETURN: { replaceReturnChild(store, id, oldChild, newChild); }
         case SirKind::ASSERT: { replaceAssertChild(store, id, oldChild, newChild); }
+        case SirKind::VTABLE_STORE: { replaceVtableStoreChild(store, id, oldChild, newChild); }
+        case SirKind::ZERO_INIT: { replaceZeroInitChild(store, id, oldChild, newChild); }
+        case SirKind::DEFAULT_VALUE_INIT: { replaceDefaultValueInitChild(store, id, oldChild, newChild); }
+        case SirKind::HEAP_TRANSFER: { replaceHeapTransferChild(store, id, oldChild, newChild); }
         default: {}
     }
 }

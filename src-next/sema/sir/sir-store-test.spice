@@ -210,6 +210,25 @@ f<bool> testAddAndGetEverySirKind3() {
     const SirId id58 = store.addUnreachable(UnreachableNode(), QualType(), Span());
     assert store.getKind(id58) == SirKind::UNREACHABLE && id58.index == 18u;
     assert store.getUnreachable(id58).header.id == id58 && store.getUnreachable(id58).header.kind == SirKind::UNREACHABLE;
-    assert store.getNodeCount() == 19u;
+    const SirId id59 = store.addVtableStore(VtableStoreNode(), QualType(), Span());
+    assert store.getKind(id59) == SirKind::VTABLE_STORE && id59.index == 19u;
+    assert store.getVtableStore(id59).header.id == id59 && store.getVtableStore(id59).header.kind == SirKind::VTABLE_STORE;
+    assert store.getNodeCount() == 20u;
+    return true;
+}
+
+#[test]
+f<bool> testAddAndGetEverySirKind4() {
+    SirStore store;
+    const SirId id60 = store.addZeroInit(ZeroInitNode(), QualType(), Span());
+    assert store.getKind(id60) == SirKind::ZERO_INIT && id60.index == 0u;
+    assert store.getZeroInit(id60).header.id == id60 && store.getZeroInit(id60).header.kind == SirKind::ZERO_INIT;
+    const SirId id61 = store.addDefaultValueInit(DefaultValueInitNode(), QualType(), Span());
+    assert store.getKind(id61) == SirKind::DEFAULT_VALUE_INIT && id61.index == 1u;
+    assert store.getDefaultValueInit(id61).header.id == id61 && store.getDefaultValueInit(id61).header.kind == SirKind::DEFAULT_VALUE_INIT;
+    const SirId id62 = store.addHeapTransfer(HeapTransferNode(), QualType(), Span());
+    assert store.getKind(id62) == SirKind::HEAP_TRANSFER && id62.index == 2u;
+    assert store.getHeapTransfer(id62).header.id == id62 && store.getHeapTransfer(id62).header.kind == SirKind::HEAP_TRANSFER;
+    assert store.getNodeCount() == 3u;
     return true;
 }
