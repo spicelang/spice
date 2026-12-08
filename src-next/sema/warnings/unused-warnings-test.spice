@@ -150,6 +150,15 @@ f<bool> testPublicPrimitivesOfALibraryAreNotReported() {
     return true;
 }
 
+// An alias that only a constructor call names is used
+// legacy: symbol-table.spice:283
+#[test]
+f<bool> testAliasOfAConstructorCallIsUsed() {
+    CallRun run = CallRun("type Point struct {\n    int x\n}\n\np Point.ctor(int x) {\n    this.x = x;\n}\n\ntype Alias alias Point;\n\nf<int> main() {\n    Point pt = Alias(1);\n    return pt.x;\n}\n");
+    assert isEmpty(collectUnused(run));
+    return true;
+}
+
 // A public procedure is part of the API of a library, a private one is reported there. An executable reports both
 // legacy: scope.spice:142-143 (a function is an extended primitive)
 #[test]

@@ -726,6 +726,8 @@ f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetNa
     if !this.sema.names.get(this.module).scope.lookupStrict(node.fqFunctionName, scopeEntry) || scopeEntry.kind != DeclKind::ALIAS {
         return true;
     }
+    // legacy: symbol-table.spice:283 (lookupWithAliasResolution marks the alias)
+    this.sema.analysis.markDeclUsed(scopeEntry.decl);
     TypeStore& store = *this.ctx.types;
     QualType aliased;
     if !this.resolver.getAliasedType(scopeEntry.decl, aliased) || !is(store, aliased, TypeKind::STRUCT) {
