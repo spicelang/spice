@@ -1,0 +1,11 @@
+-- non-generic
+dtor 1
+-- generic
+dtor 2
+-- generic, nested scope
+dtor 4
+-- generic, generic return type
+tag 6
+-- method of generic struct
+dtor 3
+-- end
