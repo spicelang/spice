@@ -1,0 +1,207 @@
+# Design note: fields with a manual lifetime
+
+**Status:** proposed, for review (WP 5j.4 of [compiler-reimplementation.md](compiler-reimplementation.md), decision D8).
+The implementation (WP 5j.5) starts after this note is approved. Issue:
+[#1812](https://github.com/spicelang/spice/issues/1812).
+
+## Problem
+
+`Result<T>` holds a `T data` next to an `Error error`, and `Optional<T>` holds a `T data` next to a `bool present`. In the
+error or empty state `data` is never constructed, because the constructors `Result.ctor(const Error&)` and
+`Optional.ctor()` do not assign it. The compiler treats `data` like any other field though:
+
+| Place                          | What it does with `data`                                                                                     | Legacy                                                                             |
+|--------------------------------|--------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
+| Preamble of a constructor      | Calls the default constructor of a struct field, stores the default value, zero-initializes (debug builds)    | `createCtorBodyPreamble` (TC:7731-7778), `generateCtorBodyPreamble` (IRG:6743-6827) |
+| Implicit copy and move ctor    | Copies the field with the copy constructor of its type, a `heap` field with a transfer, the rest bit by bit   | `createCopyCtorBodyPreamble`, `generateCopyCtorBodyPreamble` (IRG:6869-6940, 6983-7041) |
+| End of every destructor        | Destructs every field of the struct, also after the body of a destructor that the source declares            | `getVarsGoingOutOfScope` (`scope.spice:652-691`), `generateDtorBodyPreamble` (IRG:7054-7101) |
+
+So a failed `Result<Buffer>` runs `Buffer.dtor()` on stack garbage, and a copy of it copies that garbage. The standard
+library cannot fix this alone: the cleanup of the fields is appended after the user's destructor body, and the std is
+compiled by the stage0 compiler, so it cannot use a new builtin before stage0 is bumped.
+
+## Decision D8
+
+The compiler gets a general mechanism and hard-codes no std type: **a struct field can have a manual lifetime**. It is
+comparable to a member of a C++ union, which `std::optional` is built on. The implicit members and the preambles neither
+construct, copy nor destruct such a field. The struct manages it itself.
+
+`Result` and `Optional` adopt the mechanism after cutover (phase 9), once a stage0 compiler supports it (see
+[Adoption](#adoption)). Until then the issue stays open. The mechanism and its tests live in `src-next` only.
+
+## Syntax
+
+A field attribute, using the attribute grammar that already exists for functions, structs and variables:
+
+```spice
+public type Slot<T> struct {
+    #[core.compiler.manualLifetime]
+    T value
+    bool present = false
+}
+```
+
+Grammar change: `field: topLevelDefAttr? dataType IDENTIFIER (ASSIGN ternaryExpr)?`. The `#[` preamble token cannot start a
+data type, so the grammar stays unambiguous with one token of lookahead. The attribute has the form of the other boolean
+attributes, like `#[core.compiler.noReturn]`, and `= false` switches it off.
+
+Why an attribute and no new keyword:
+
+- No identifier becomes reserved (`manual` and `unmanaged` are plausible names of variables and fields in user code).
+- An attribute is easy to extend and does not change the type grammar, which has many entry points (parameters, return
+  types, casts, template arguments).
+- It is a property of the field, not of its type. A `T` in a field is the same type as a `T` in a parameter.
+
+## Semantics
+
+A field with the attribute is called a *manual field* below. Its type, its offset in the LLVM struct and the name
+mangling are the same as without the attribute, so no existing program and no existing reference file changes.
+
+### Where it is allowed
+
+| Position                                | Result                                                                        |
+|-----------------------------------------|-------------------------------------------------------------------------------|
+| Field of a struct (also a generic one)  | Allowed. For `Slot<int>` and `Slot<Buffer>` alike, the instances share the declaration |
+| Field of a union                        | Error `INVALID_ATTR_TARGET`. A union only holds trivial types and has no members that run code |
+| Field with a reference type             | Error. A reference field has to be bound in the constructor                   |
+| Field that composes (`compose`)         | Error. The interfaces and the vtable of a base struct need a constructed base |
+| Field with a default value              | Error. A default value is a construction, so it contradicts the attribute      |
+| Anywhere else (local, parameter, ...)   | Error `INVALID_ATTR_TARGET` of the existing attribute check (`sema/collect/attr-check.spice`) |
+
+### Constructors
+
+The preamble of a constructor skips a manual field: no call of its default constructor, no default value and no
+zero-initialization, also not in debug and test builds. The bytes are whatever the memory held. The check that the struct of a field has a no-args
+constructor (the cases `error-missing-no-args-ctor-*`) leaves out manual fields.
+
+### Copy and move constructor, destructor
+
+The struct has to declare its own copy constructor and its own destructor, as it has to for a `heap` field today
+(`COPY_CTOR_REQUIRED`, TC:7500-7530). The compiler does not generate an implicit copy constructor, move constructor or
+destructor for it, because every body it could generate is wrong for at least one state of the struct. A declared copy
+constructor is the fallback of a move, like for any other struct. Whether a struct without a declared move constructor
+gets an implicit one, which skips the manual field, is decided in 5j.5 by what the lookup of legacy does for the other
+fields.
+
+The cleanup of a destructor that the source declares leaves out manual fields: `CleanupPlanner.collectFields` skips
+them, so the destructor body is the only place that destructs the payload. The other fields are cleaned up as before.
+
+### Assignment
+
+An assignment to a manual field never destructs the old value: it constructs in place. The field is never treated as
+initialized, whatever the lifetime state of the field says, so `decideTargetDtor` returns no destructor for it. This is
+what a constructor needs (`this.data = data;` copies or moves the value into the field, `STEAL_TEMPORARY` for a
+temporary, `COPY_ASSIGN`/`MOVE_ASSIGN` for a variable, all without the destructor call).
+
+Destruction is explicit. The destructor of the payload is called by name, which the language and the std already allow
+(`obj.dtor()`, as in `sDestruct`). An assignment cannot do both, so there is no implicit replace-and-destruct for a
+manual field. The struct that wants it writes `this.data.dtor();` and assigns after that.
+
+### Reads, lifetime state, triviality
+
+- A read of a manual field is not checked: no use-before-initialization diagnostic, no field state. The struct knows
+  whether the payload is alive.
+- `isTriviallyConstructible`, `isTriviallyCopyable` and `isTriviallyDestructible` are false for a struct with a manual
+  field, whatever its type is. Otherwise a value pass or a copy of the struct could be a `memcpy` of a payload that does
+  not exist, and an array of such structs could skip its destructor calls. (Triviality is about what the compiler may do
+  without running the declared members: the declared ones decide.)
+- The generics substitute as usual: `Slot<int>` has a manual field of type `int`. Nothing is constructed or destructed
+  for an `int` anyway, but the rules above (no zero-initialization, no implicit members) hold.
+- `heap` fields: `#[core.compiler.manualLifetime] heap byte* bytes` is allowed. The generated destructor does not free
+  it, and the struct has to declare its own, so a free of an uninitialized pointer (the release-build case of #1812) is
+  not reachable.
+
+## Diagnostics
+
+All are semantic errors, reported at the field (or at the struct definition for the missing members). The new ones go into
+`diagnostics.def` after the legacy members (`NEXT_ONLY`, see `tools/gen/extract_diagnostics_def.py`).
+
+| Name                                  | Text                                                              |
+|---------------------------------------|-------------------------------------------------------------------|
+| `MANUAL_LIFETIME_FIELD_TYPE`          | A field with a manual lifetime cannot be a reference or a composed field |
+| `MANUAL_LIFETIME_DEFAULT_VALUE`       | A field with a manual lifetime cannot have a default value        |
+| `INVALID_ATTR_TARGET` (exists)        | Invalid attribute target (a union field and every other place)    |
+| `COPY_CTOR_REQUIRED` (exists)         | Missing mandatory copy ctor                                       |
+| `DTOR_REQUIRED` (new)                 | Missing mandatory dtor                                            |
+
+## Where it lives in `src-next`
+
+| Layer / folder   | Change                                                                                                                         |
+|------------------|--------------------------------------------------------------------------------------------------------------------------------|
+| `syntax/parser`  | `DeclParser.parseField` parses `topLevelDefAttr?`. `FieldNode` gets an `attrs` child (AST definition and generator in `tools/gen`) |
+| `syntax` tools   | The formatter and the linter print and pass the new child                                                                      |
+| `sema/collect`   | Reads the attribute into a flag of the field declaration (`StructDecl.fields`), reports the placement errors above (`attr-check.spice` for the target) |
+| `sema/model`     | `triviality.spice` and `member-queries.spice` read the flag                                                                    |
+| `sema/members`   | `default-members.spice` does not generate copy, move and destructor for a struct with a manual field and checks the mandatory ones |
+| `sema/check`     | `scope-cleanup.spice` (`collectFields`), `struct-assign.spice` (`decideTargetDtor`) and the no-args constructor check of `call-checker.spice` |
+| `sema/lower`     | `implicit-members.spice` (`addPreamble`, `addTransfer`, `addFieldDrops`) skips manual fields                                    |
+
+SIR gets no new node: the skipped members are missing statements. The SIR dump of every program without the attribute is
+unchanged, which is the check for the parity gate. The back end needs no change.
+
+## Adoption
+
+`Result` and `Optional` mark their `data` field and declare a copy constructor and a destructor, like this:
+
+```spice
+public type Result<T> struct {
+    #[core.compiler.manualLifetime]
+    T data
+    Error error
+}
+
+public p Result.ctor(const T& data) { this.data = data; }
+
+public p Result.ctor(const Error& error) { this.error = error; }
+
+public p Result.ctor(const Result<T>& other) {
+    if !other.isErr() { this.data = other.data; }
+    this.error = other.error;
+}
+
+public p Result.dtor() {
+    if !this.isErr() { sDestruct(this.data); }
+}
+```
+
+This is the shape, not the final code: the exact `isErr` test and the move semantics of `unwrapAndMove` are part of the
+std change. The stage0 compiler cannot parse the attribute on a field, so the std keeps its current definition until a
+stage0 compiler that supports it is the pinned one. That is after cutover, when stage0 is a release of the new compiler
+(phase 9), and the issue is closed with that change. Until then, the four reproducers of #1812
+(a failed result, its copy, an empty optional and the release-build heap case) are covered by `next-only` cases with a
+user-defined `Slot<T>` and `Buffer`.
+
+## Tests of 5j.5
+
+- Parser: attribute on a field, with a value, on a union field, in a generic struct, formatter round trip.
+- `sema/collect`: the placement errors of the table, one unit test each.
+- `sema/members` and `sema/lower`: a struct with a manual field has no implicit copy, move and destructor, and the
+  preamble of its constructors skips the field (`implicit-members-test.spice`).
+- `sema/check`: the cleanup of a destructor leaves the manual field out, the assignment constructs without a destructor,
+  the no-args constructor check passes, triviality is false.
+- `next-only` cases in `typechecker/structs`: `success-manual-lifetime` (the four reproducers of #1812 with a user-defined
+  `Slot<T>`, output checked by hand against the expected `isErr`/`present` lines, no crash), `error-manual-lifetime-*` for
+  each diagnostic (`exception-next.out`).
+- The SIR dump of the corpus (1,017 programs) stays identical.
+
+## Alternatives considered
+
+| Alternative                                                                       | Why not                                                                                                      |
+|-----------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------|
+| Special-case `Result<T>` and `Optional<T>` in the compiler                        | Hard-codes two std types, and a user-defined optional or variant has the same bug. Rejected in D8             |
+| Allow non-trivial fields in a `union`                                             | A union has no members that run code and a runtime check of the active field. It would need all of this and more |
+| A wrapper type `ManualLifetime<T>` that the compiler knows                         | Special-cases a std type again, and the field type changes (`this.data.value`), which breaks every use of `Result` |
+| A keyword (`manual T data`)                                                       | Reserves a word, and a qualifier can appear in many type positions the attribute does not                    |
+| Skip the field in the implicit copy and move constructor instead of making them mandatory | The copy would hold an unconstructed payload without any hint in the source. Mandatory is the rule of `heap` too |
+
+## Open questions for the review
+
+1. **Syntax.** The attribute `#[core.compiler.manualLifetime]` on a field (proposed), or a keyword? The name of the attribute?
+2. **Mandatory members.** Copy constructor and destructor have to be declared (proposed), or is skipping the field
+   silently in the implicit members preferred?
+3. **Assignment.** Never destructs the old value (proposed), or should an assignment to a manual field whose struct
+   declares a state flag be able to opt in?
+4. **Zero-initialization.** A manual field is not zeroed in debug builds (proposed, so debug and release behave the same),
+   or keep the zeroing as a debugging help?
+5. **Composition and interfaces.** `compose` fields are rejected (proposed). Is there a use for a manual composed field
+   that outweighs the vtable problem?
