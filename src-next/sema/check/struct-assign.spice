@@ -259,7 +259,8 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
  * A place holds a value if its entry is initialized. A field that is not initialized yet (`isFieldDecl`) holds one if it has always been constructed
  * (`TypedExpr.alwaysConstructed`) and is not a direct field of `this` in a constructor (`isFieldInit`): the first assignment of that field is its construction
  * there. A temporary that is taken over needs the target to have been constructed in every case: a place that is reached through a pointer or an index has an
- * entry, but its state does not tell whether the memory holds a value, and `result` is only constructed by assigning it
+ * entry, but its state does not tell whether the memory holds a value. `result` is only constructed by assigning it: it holds a value where an assignment to it is on
+ * every path to this one (issue #1825)
  *
  * @param node The node of the error of the visibility
  * @param lhs The target of the assignment
@@ -285,14 +286,17 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
         this.ctx.markUnsupported();
         return noFunctionInstanceId();
     }
-    bool overwrites = this.ctx.lifetime.isEntryInitialized(lhs.entry);
+    // `result` is constructed by its first assignment. It holds a value only where an earlier assignment is on every path to this one, which the context tracks
+    // (issue #1825: legacy did not destruct the value that a temporary replaces, and it destructed one that a branch may not have assigned)
+    const bool isResult = this.ctx.lookupResultVar() != noLocalId() && lhs.local == this.ctx.lookupResultVar();
+    bool overwrites = isResult ? this.ctx.isResultConstructed(lhs.local) : this.ctx.lifetime.isEntryInitialized(lhs.entry);
     if isFieldDecl {
         overwrites = !isFieldInit && lhs.alwaysConstructed;
     }
     if !overwrites {
         return noFunctionInstanceId();
     }
-    if !isFunctionInstanceId(outcome.ctor) && !lhs.alwaysConstructed {
+    if !isFunctionInstanceId(outcome.ctor) && !lhs.alwaysConstructed && !isResult {
         return noFunctionInstanceId();
     }
     return this.implicitDtor(lhsStruct, node);

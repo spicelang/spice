@@ -89,6 +89,10 @@ public type FnCheckContext struct {
     unsigned int nextScopeId // The serial number of the next scope that is opened
     Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
     LocalId resultLocal
+    bool resultConstructed // `result` holds a value on every path to the statement that is checked: it was assigned outside of any branch or loop (issue #1825)
+    Vector<bool> frameResultStates // For each open scope: `resultConstructed` when it was opened. A branch or loop gives it back when it closes
+    bool lastScopeResult // `resultConstructed` at the end of the scope that was closed last, before a branch or loop gave the old state back
+    unsigned int loopExits // The number of `break` and `continue` statements that were checked so far
     LocalId thisLocal
     public QualType ownerType // The struct of a method, whose fields the body sees by name (legacy: the scope of the struct). `noTypeId()` for a function
     public bool isCtorBody // The body of a constructor of a struct (legacy: `isCtorScope`, a procedure method named `ctor`)
@@ -117,6 +121,9 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.flow = ControlFlowAnalyzer(sir, consts, calls);
     this.nextScopeId = 0u;
     this.resultLocal = noLocalId();
+    this.resultConstructed = false;
+    this.lastScopeResult = false;
+    this.loopExits = 0u;
     this.thisLocal = noLocalId();
     this.isCtorBody = false;
     this.isDtorBody = false;
@@ -142,6 +149,7 @@ public p FnCheckContext.enterScope(ScopeKind kind) {
     this.frameKinds.pushBack(kind);
     this.frameStarts.pushBack(this.visible.getSize());
     this.frameIds.pushBack(this.nextScopeId);
+    this.frameResultStates.pushBack(this.resultConstructed);
     this.nextScopeId++;
 }
 
@@ -164,6 +172,65 @@ public p FnCheckContext.leaveScope() {
     const unsigned long droppedStart = this.frameStarts.popBack();
     const unsigned int droppedId = this.frameIds.popBack();
     const ScopeKind droppedKind = this.frameKinds.popBack();
+    const bool resultStateBefore = this.frameResultStates.popBack();
+    this.lastScopeResult = this.resultConstructed;
+    // A branch or a loop may not run, so an assignment in it does not construct `result` for the statements behind it
+    if droppedKind != ScopeKind::FUNC_PROC_BODY && droppedKind != ScopeKind::ANONYMOUS_BLOCK_BODY && droppedKind != ScopeKind::UNSAFE_BODY {
+        this.resultConstructed = resultStateBefore;
+    }
+}
+
+/**
+ * Note that `result` was assigned: from here on, up to the end of the innermost branch or loop, it holds a value
+ */
+// New in spice-next (issue #1825): legacy has no state for this, its `result` entry is initialized by the first assignment in the order of the source
+public p FnCheckContext.markResultConstructed() {
+    this.resultConstructed = true;
+}
+
+/**
+ * @return Whether `result` holds a value on every path to the statement that is checked
+ */
+public f<bool> FnCheckContext.getResultConstructed() {
+    return this.resultConstructed;
+}
+
+/**
+ * @return Whether `result` held a value at the end of the scope that was closed last, or of the if statement that was checked last
+ */
+public f<bool> FnCheckContext.getLastScopeResult() {
+    return this.lastScopeResult;
+}
+
+/**
+ * Set the state of `result` behind a statement that joins several paths: an if statement, or a loop that runs its body at least once
+ * @param constructed Whether `result` holds a value on every path through the statement
+ */
+public p FnCheckContext.setResultConstructed(bool constructed) {
+    this.resultConstructed = constructed;
+    this.lastScopeResult = constructed;
+}
+
+/**
+ * Note that a `break` or `continue` statement was checked
+ */
+public p FnCheckContext.noteLoopExit() {
+    this.loopExits++;
+}
+
+/**
+ * @return The number of `break` and `continue` statements that were checked so far
+ */
+public f<unsigned int> FnCheckContext.getLoopExits() {
+    return this.loopExits;
+}
+
+/**
+ * @param local A variable
+ * @return Whether it is `result` and holds a value on every path to the statement that is checked, so an assignment overwrites a value that has to be destructed
+ */
+public f<bool> FnCheckContext.isResultConstructed(LocalId local) {
+    return local != noLocalId() && local == this.resultLocal && this.resultConstructed;
 }
 
 /**
