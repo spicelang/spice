@@ -236,6 +236,10 @@ f<bool> testAssignmentOfResultAssignedOnEveryPath() {
     BuiltinRun returns = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool c) {\n    if c {\n        return a;\n    } else {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
     assert returns.isClean() && returns.isComplete(returns.getLastBody());
     assert countAssigns(returns, returns.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    // The assignment of a field of `result` does not end the path, and it does not construct the whole of `result`
+    BuiltinRun field = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool c) {\n    if c {\n        result.x = 1;\n    } else {\n        result = a;\n    }\n    result = a;\n}\n").getRaw(), options);
+    assert field.isClean() && field.isComplete(field.getLastBody());
+    assert countAssigns(field, field.getLastBody(), AssignKind::COPY_ASSIGN, true) == 0ul;
     BuiltinRun doWhile = BuiltinRun((String(DESTRUCTIBLE) + "f<D> test(D a, bool more) {\n    do {\n        result = a;\n    } while more;\n    result = a;\n}\n").getRaw(), options);
     assert doWhile.isClean() && doWhile.isComplete(doWhile.getLastBody());
     assert countAssigns(doWhile, doWhile.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;

@@ -41,6 +41,7 @@ public type ControlFlowAnalyzer struct {
     ICallTargets* calls
     LocalId resultLocal
     bool resultAssigned
+    bool resultAssignEnds // An assignment to `result` ends the path. Off while `leavesOnAllPaths` looks at a node
 }
 
 public p ControlFlowAnalyzer.ctor(const SirStore* sir, const ConstPool* consts, ICallTargets* calls) {
@@ -49,6 +50,7 @@ public p ControlFlowAnalyzer.ctor(const SirStore* sir, const ConstPool* consts, 
     this.calls = calls;
     this.resultLocal = noLocalId();
     this.resultAssigned = false;
+    this.resultAssignEnds = true;
 }
 
 public p ControlFlowAnalyzer.setResultLocal(LocalId local) {
@@ -127,6 +129,21 @@ f<bool> ControlFlowAnalyzer.switchReturns(SirId node) {
 
 /**
  * @param node A SIR node, normally a statement
+ * @return Whether no path through the node continues behind it: every path returns or calls a function that does not return. In contrast to
+ * `returnsOnAllPaths`, an assignment to `result` does not end the path, and the flag `resultAssigned` is not touched
+ */
+// New in spice-next (issue #1825): the merge of the state of `result` behind an if statement needs the branches that continue
+public f<bool> ControlFlowAnalyzer.leavesOnAllPaths(SirId node) {
+    const bool assignedBefore = this.resultAssigned;
+    this.resultAssignEnds = false;
+    const bool leaves = this.returnsOnAllPaths(node);
+    this.resultAssignEnds = true;
+    this.resultAssigned = assignedBefore;
+    return leaves;
+}
+
+/**
+ * @param node A SIR node, normally a statement
  * @return Whether every path through the node returns, calls a function that does not return, or assigns the result variable
  */
 // legacy: AST:3053-3214 (returnsOnAllControlPaths)
@@ -152,7 +169,7 @@ public f<bool> ControlFlowAnalyzer.returnsOnAllPaths(SirId node) {
         case SirKind::RETURN: { return true; }
         case SirKind::ASSERT: { return this.returnsOnAllPaths(this.sir.getAssert(node).cond); }
         case SirKind::ASSIGN: {
-            if this.isResultPlace(this.sir.getAssign(node).lhs) {
+            if this.resultAssignEnds && this.isResultPlace(this.sir.getAssign(node).lhs) {
                 this.resultAssigned = true;
                 return true;
             }
