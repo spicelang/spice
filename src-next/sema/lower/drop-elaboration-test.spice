@@ -5,6 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/sema/check/builtin-checker-test";
+import "@/sema/check/call-checker-test";
 import "@/sema/lower/drop-elaboration";
 import "@/base/id";
 import "@/sema/model/body-ids";
@@ -178,5 +179,29 @@ f<bool> testVerifierAcceptsTheLoweredBody() {
     assert run.isClean();
     const Vector<String> problems = verifySirBodies(run.bodies);
     assert problems.getSize() == 0ul;
+    return true;
+}
+
+// A `Result` of the std with the helpers that `!` needs
+const string RESULT_HELPERS = "type T dyn;\ntype U dyn;\n\ntype Error struct {\n    int code\n}\n\ntype Result<T> struct {\n    T value\n    bool failed\n}\n\nf<bool> Result.isErr() {\n    return this.failed;\n}\n\nf<T> Result.unwrap() {\n    return this.value;\n}\n\nf<Error> Result.getErr() {\n    Error error;\n    return error;\n}\n\nf<Result<U>> err<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
+
+// The error propagation returns from the function: it leaves all scopes, like a return
+// legacy: irgenerator/ir-generator.spice:4271-4281 (visitErrorPropagation: generateScopeCleanupUpTo the function scope)
+#[test]
+f<bool> testErrPropagationLeavesAllScopes() {
+    CallRun run = CallRun(String(DROP_TYPES) + RESULT_HELPERS + "f<Result<int>> test(Result<int> input) {\n    D a = D{1};\n    if input.failed {\n        D b = D{2};\n        int v = input!;\n    }\n    Result<int> out;\n    return out;\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    SirId propagate = noSirId();
+    unsigned int bodyIndex = 0u;
+    for unsigned long i = 0ul; i < run.bodies.getCount() && !isSirId(propagate); i++ {
+        const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        propagate = findNode(body, SirKind::ERR_PROPAGATE, 0u);
+        bodyIndex = cast<unsigned int>(i);
+    }
+    assert isSirId(propagate);
+    const SirBody& found = run.bodies.getConst(Id<SirBodyTag>(bodyIndex));
+    // b and a are destructed
+    assert countKind(found, found.store.getErrPropagate(propagate).cleanups, SirKind::DROP) == 2u;
     return true;
 }
