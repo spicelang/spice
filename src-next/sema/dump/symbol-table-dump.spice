@@ -7,6 +7,7 @@ import "std/data/vector";
 import "std/io/filepath";
 import "std/text/json/json-serializer";
 import "std/text/json/json-value";
+import "std/type/types";
 
 // Own imports
 import "@/base/interner";
@@ -17,20 +18,22 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/signatures";
 import "@/sema/names/module-scope";
+import "@/sema/sir/scope-records";
+import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-printer";
 import "@/source/location";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
 // The dump of the symbol table of a module (`--dump-symtab`). This is a white-box dump (plan section 8.6, decision D2): it serializes the new model, not the
-// scope tree of legacy. The scopes of the bodies of the functions are not in the model before phase 5, so the dump has the module scope, the member tables
-// and the instances. The format is deterministic: the keys of an object and the symbols of the module scope are sorted by name, the other lists keep
+// scope tree of legacy. The dump has the module scope, the member tables, the instances and, with the checked bodies, the lexical scopes of the instances of the functions. The format is deterministic: the keys of an object and the symbols of the module scope are sorted by name, the other lists keep
 // the order of the declarations or of the creation.
 //
 // {
-//   "functions": [ { "codeLoc", "instances": [ { "signature", "used" } ], "kind", "name", "owner"?, "public" } ],
+//   "functions": [ { "codeLoc", "instances": [ { "scopes"?: [ { "id", "kind", "locals": [ { "isParam", "name", "type", "used" } ], "parent"? } ], "signature", "used" } ], "kind", "name", "owner"?, "public" } ],
 //   "symbols": [ { "codeLoc", "instances"?, "kind", "members"?, "name", "public", "type"? } ]
 // }
 //
@@ -93,13 +96,15 @@ public type SymbolTableDumper struct {
     SemaContext* sema
     Interner* interner
     const SourceManager* sourceManager
+    const SirBodyTable* bodies // The checked bodies, which know the scopes of the instances of the functions. `nil` dumps no scopes
     TypePrinter printer
 }
 
-public p SymbolTableDumper.ctor(SemaContext* sema, Interner* interner, const SourceManager* sourceManager) {
+public p SymbolTableDumper.ctor(SemaContext* sema, Interner* interner, const SourceManager* sourceManager, const SirBodyTable* bodies = nil<const SirBodyTable*>) {
     this.sema = sema;
     this.interner = interner;
     this.sourceManager = sourceManager;
+    this.bodies = bodies;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
 }
 
@@ -143,6 +148,11 @@ f<JsonValue*> SymbolTableDumper.buildFunctions(ModuleId module, const AstStore& 
         item.addObjectField(String("instances"), this.buildInstances(decl));
         setString(item, "kind", getDeclKindName(header.kind));
         setString(item, "name", this.getName(header.name));
+        // The main function has no instance, its body is the main body of the table
+        if this.bodies != nil<const SirBodyTable*> && isNodeId(header.node) && getHeader(store, header.node).kind == AstNodeKind::MAIN_FCT_DEF &&
+            isSirBodyId(this.bodies.getMain()) {
+            item.addObjectField(String("scopes"), this.buildScopes(this.bodies.get(this.bodies.getMain())));
+        }
         const FunctionDecl& function = this.sema.decls.getFunction(decl);
         if function.isMethod() {
             setString(item, "owner", this.getName(this.sema.decls.get(function.owner).name));
@@ -205,6 +215,55 @@ f<JsonValue*> SymbolTableDumper.buildMembers(DeclId decl) {
     return list;
 }
 
+// The text of a kind of a scope in the dump
+f<String> getScopeKindName(ScopeKind kind) {
+    switch kind {
+        case ScopeKind::FUNC_PROC_BODY: { return String("function"); }
+        case ScopeKind::LAMBDA_BODY: { return String("lambda"); }
+        case ScopeKind::UNSAFE_BODY: { return String("unsafe"); }
+        case ScopeKind::ANONYMOUS_BLOCK_BODY: { return String("block"); }
+        case ScopeKind::IF_ELSE_BODY: { return String("if-else"); }
+        case ScopeKind::WHILE_BODY: { return String("while"); }
+        case ScopeKind::FOR_BODY: { return String("for"); }
+        case ScopeKind::FOREACH_BODY: { return String("foreach"); }
+        case ScopeKind::LOOP_HEAD: { return String("loop-head"); }
+        case ScopeKind::CASE_BODY: { return String("case"); }
+        case ScopeKind::DEFAULT_BODY: { return String("default"); }
+        default: { return String("expr"); }
+    }
+}
+
+// The lexical scopes of a checked body in the order of their opening, each with its parent and the variables that it declared, in the order of the declarations.
+// The name of a scope is its kind and its serial number. The scopes of the lambdas in the body are bodies of their own and not part of it
+f<JsonValue*> SymbolTableDumper.buildScopes(const SirBody& body) {
+    JsonValue* list = newArray();
+    for unsigned long i = 0ul; i < body.scopes.getSize(); i++ {
+        const ScopeRecord& scope = body.scopes.get(i);
+        JsonValue* item = newObject();
+        setNumber(item, "id", i);
+        setString(item, "kind", getScopeKindName(scope.kind));
+        JsonValue* locals = newArray();
+        for unsigned long j = 0ul; j < body.locals.getSize(); j++ {
+            const LocalRecord& local = body.locals.get(j);
+            if cast<unsigned long>(local.scope) != i {
+                continue;
+            }
+            JsonValue* variable = newObject();
+            setBool(variable, "isParam", local.isParam);
+            setString(variable, "name", this.getName(local.name));
+            setString(variable, "type", this.printer.getName(local.valueType, true, true, true));
+            setBool(variable, "used", local.used);
+            locals.addArrayItem(variable);
+        }
+        item.addObjectField(String("locals"), locals);
+        if scope.parent != UINT_MAX_VALUE {
+            setNumber(item, "parent", cast<unsigned long>(scope.parent));
+        }
+        list.addArrayItem(item);
+    }
+    return list;
+}
+
 // The signatures of the instances of a declaration, in creation order
 f<JsonValue*> SymbolTableDumper.buildInstances(DeclId decl) {
     const DeclHeader& header = this.sema.decls.get(decl);
@@ -219,6 +278,9 @@ f<JsonValue*> SymbolTableDumper.buildInstances(DeclId decl) {
                 const FunctionInstance& instance = this.sema.instances.functions.get(id);
                 setString(item, "signature", getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance));
                 setBool(item, "used", this.sema.analysis.getFunctionState(id).used);
+                if this.bodies != nil<const SirBodyTable*> && isSirBodyId(instance.body) {
+                    item.addObjectField(String("scopes"), this.buildScopes(this.bodies.get(instance.body)));
+                }
             }
             case DeclKind::STRUCT: {
                 const StructInstance& instance = this.sema.instances.structs.get(Id<StructInstance>(index));

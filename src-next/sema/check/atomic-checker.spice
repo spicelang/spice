@@ -244,6 +244,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
     if node.nameFragments.size() == 1u {
         if this.ctx.lookupLocal(node.fqIdentifier, local) {
             found = true;
+            this.ctx.markLocalUsed(local);
             localType = this.ctx.getLocal(local).valueType;
         } else {
             // A variable of a body that the lambda sits in is captured, recorded before the checks of the variable, like in legacy (5f.4)
@@ -344,6 +345,14 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
 // IRG:4365-4373 (the constant)
 f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symbol itemName) {
     TypeStore& store = *this.ctx.types;
+    // The use counts before the checks of the entry, also if the enum is not prepared yet
+    const EnumDecl& markedEnum = this.sema.decls.getEnum(entry.decl);
+    for unsigned long m = 0ul; m < markedEnum.items.getSize(); m++ {
+        if markedEnum.items.get(m).name == itemName {
+            this.sema.analysis.markEnumItemUsed(entry.decl, cast<unsigned long>(markedEnum.items.get(m).position));
+            break;
+        }
+    }
     if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum is not prepared yet, so the items have no type: a default value that comes before the enum
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(itemName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
@@ -361,7 +370,6 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
         const QualType itemType = makeSimpleQualType(store, TypeKind::INT);
         ConstNode constNode;
         constNode.value = this.ctx.consts.add(makeConstInt(cast<int>(values.values.get(cast<unsigned long>(item.position)))));
-        // 5h: the `used` mark of the item
         return makeTemporaryExpr(this.ctx.sir.addConst(constNode, itemType, this.ctx.getSpan(id)), itemType);
     }
     // The registry has the item, so the declaration has it too: the item has no value only if the enum has not been prepared completely
@@ -391,6 +399,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         }
         return makeUnresolvedExpr(store);
     }
+    this.sema.analysis.markDeclUsed(entry.decl); // legacy: TC:4824, before every later check
     if entry.kind == DeclKind::ENUM_ITEM {
         return this.checkEnumItem(id, entry, entryName);
     }
@@ -471,7 +480,7 @@ f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& en
         this.ctx.softError(SemanticErrorType::REFERENCED_OVERLOADED_FCT, id, String("Generic functions cannot be referenced"));
         return makeUnresolvedExpr(store);
     }
-    this.sema.analysis.functionState(instanceId).used = true; // 5h: the `used` mark of the entry of the function, TC:4803 and 4853
+    this.sema.analysis.functionState(instanceId).used = true; // legacy: TC:4853-4854, the `used` mark of the function and of its entry
     // The type of the entry: the return type and the parameter types of the declaration, with its qualifiers. A procedure has `dyn` as return type
     const bool isFunction = entry.kind == DeclKind::FUNCTION;
     Vector<QualType> signature;
@@ -518,6 +527,7 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     }
     LocalId local;
     if node.nameFragments.size() == 1u && this.ctx.lookupLocal(node.fqIdentifier, local) {
+        this.ctx.markLocalUsed(local);
         const QualType localType = this.ctx.getLocal(local).valueType;
         if !isSwitchType(store, localType) {
             return this.invalidCaseConstant(id);
@@ -540,6 +550,7 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
         }
         return makeUnresolvedExpr(store);
     }
+    this.sema.analysis.markDeclUsed(entry.decl); // legacy: TC:3488
     if entry.kind == DeclKind::ENUM_ITEM {
         return this.checkEnumItem(id, entry, node.nameFragments.get(node.nameFragments.size() - 1u));
     }

@@ -120,7 +120,8 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     if this.isUnresolved(src) {
         return src;
     }
-    if src.valueType.id == dstType.id && src.valueType.quals.equals(dstType.quals) {
+    // Inside a manifestation the cast may be an identity cast for some substitutions only, so legacy raises it for the other bodies (the type mapping is empty)
+    if src.valueType.id == dstType.id && src.valueType.quals.equals(dstType.quals) && !this.ctx.hasTypeMapping {
         this.ctx.addWarning(CompilerWarningType::IDENTITY_CAST, id, String("You cast from a type to itself. Thus, this can be simplified."));
     }
     // 5d: the interfaces of a struct without an instance are unknown

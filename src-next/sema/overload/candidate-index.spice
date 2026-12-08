@@ -39,7 +39,7 @@ public type ICandidateSource interface {
 }
 
 // Compare two texts byte by byte, like `std::string` does
-f<int> compareText(const String& lhs, const String& rhs) {
+public f<int> compareText(const String& lhs, const String& rhs) {
     const unsigned long common = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
     for unsigned long i = 0ul; i < common; i++ {
         const unsigned int a = cast<unsigned int>(cast<unsigned char>(lhs[i]));

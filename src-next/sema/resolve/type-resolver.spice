@@ -525,6 +525,8 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
         return this.softError(SemanticErrorType::UNKNOWN_DATATYPE, span, String(UNKNOWN_DATATYPE_PREFIX) + this.text(node.fqTypeName) + "'");
     }
 
+    this.sema.analysis.markDeclUsed(entry.decl); // legacy: TC:2690
+
     // An enum is an int. Legacy returns before it records the type of the node, the base data type does it
     if entry.kind == DeclKind::ENUM {
         return this.getSimpleType(TypeKind::INT);

@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/sema/model/instances";
 import "@/sema/model/temps";
+import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
@@ -19,6 +20,8 @@ public type SirBody struct {
     public bool hasErrors // The check reported an error: the SIR is incomplete and no later phase uses it
     public Vector<TempInfo> temps // The anonymous temporaries of the body, by `TempId`. The ones that nobody took over are destructed at the end of their scope
     public Vector<ScopeCleanup> cleanups // What the ends of the scopes destruct and free, for the drops of the exits (`sema/lower`)
+    public Vector<ScopeRecord> scopes // The lexical scopes of the body, by serial number. Empty for a body that nobody dumps
+    public Vector<LocalRecord> locals // The variables of the body with their scopes
     public bool resultInitialized // `result` is INITIALIZED after the check, so the code generation allocates it (legacy: `resultEntry.isInitialized()`). A moved `result` is not
 }
 

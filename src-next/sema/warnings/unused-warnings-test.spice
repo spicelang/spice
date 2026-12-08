@@ -1,0 +1,161 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/diag/diagnostic";
+import "@/sema/check/call-checker-test";
+import "@/sema/warnings/unused-warnings";
+
+// Tests of the warnings for what is never used (WP 5h-b). The expectations are the cases of test/test-files/typechecker/warnings, the order of the checks of
+// `Scope.collectWarnings` (SC:122-242) and the legacy output of the corpus.
+
+/**
+ * The warnings that the collector reports for the module of a run, as the texts without a position
+ */
+f<Vector<String>> collectUnused(CallRun& run, bool libraryOutput = false) {
+    CallSink collected;
+    IDiagnosticSink* sinkPtr = &collected;
+    UnusedWarnings collector = UnusedWarnings(&run.sema, &run.store, &run.sourceManager, &run.interner, run.module, run.file, libraryOutput);
+    collector.collect(sinkPtr);
+    return collected.messages;
+}
+
+f<bool> isOnly(const Vector<String>& messages, const string expected) {
+    const bool ok = messages.getSize() == 1ul && messages.get(0ul) == expected;
+    if !ok {
+        printf("Expected only '%s', got %lu messages:\n", expected, messages.getSize());
+        for unsigned long i = 0ul; i < messages.getSize(); i++ {
+            printf("  %s\n", messages.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+// Whether the collector reported exactly these messages, in this order
+f<bool> isExactly(const Vector<String>& messages, const string first, const string second, const string third = "", const string fourth = "") {
+    Vector<String> expected;
+    expected.pushBack(String(first));
+    expected.pushBack(String(second));
+    if third[0] != '\0' {
+        expected.pushBack(String(third));
+    }
+    if fourth[0] != '\0' {
+        expected.pushBack(String(fourth));
+    }
+    bool ok = messages.getSize() == expected.getSize();
+    for unsigned long i = 0ul; ok && i < expected.getSize(); i++ {
+        ok = messages.get(i) == expected.get(i);
+    }
+    if !ok {
+        printf("Expected %lu messages, got %lu:\n", expected.getSize(), messages.getSize());
+        for unsigned long i = 0ul; i < messages.getSize(); i++ {
+            printf("  %s\n", messages.get(i).getRaw());
+        }
+    }
+    return ok;
+}
+
+f<bool> isEmpty(const Vector<String>& messages) {
+    if !messages.isEmpty() {
+        printf("Expected no warnings, got:\n");
+        for unsigned long i = 0ul; i < messages.getSize(); i++ {
+            printf("  %s\n", messages.get(i).getRaw());
+        }
+    }
+    return messages.isEmpty();
+}
+
+// A variable that no name resolves to is reported, a variable that starts with an underscore is not
+// legacy: scope.spice:130-132, 225-228
+#[test]
+f<bool> testUnusedVariable() {
+    CallRun run = CallRun("f<int> main() {\n    int unusedVar = 12;\n    double _ = 13.34;\n    int used = 1;\n    return used;\n}\n");
+    assert isOnly(collectUnused(run), "The variable 'unusedVar' is unused");
+    return true;
+}
+
+// Writing to a variable counts as a use, like in legacy, where the left side goes through the atomic expression
+#[test]
+f<bool> testAssignmentCountsAsUse() {
+    CallRun run = CallRun("f<int> main() {\n    int x = 0;\n    x = 1;\n    return 0;\n}\n");
+    assert isEmpty(collectUnused(run));
+    return true;
+}
+
+// A parameter that is not used is reported as a variable, `this` and `result` are not
+// legacy: scope.spice:130-132, 225-228
+#[test]
+f<bool> testUnusedParameterIsAVariable() {
+    CallRun run = CallRun("type Counter struct {\n    int count\n}\n\nf<int> Counter.get(int offset) {\n    return this.count;\n}\n\nf<int> main() {\n    Counter c = Counter{1};\n    return c.get(2);\n}\n");
+    assert isOnly(collectUnused(run), "The variable 'offset' is unused");
+    return true;
+}
+
+// A variable of a body around a lambda that the lambda uses counts as used
+#[test]
+f<bool> testCapturedVariableCountsAsUsed() {
+    CallRun run = CallRun("f<int> main() {\n    int base = 4;\n    f<int>() fct = f<int>() { return base; };\n    return fct();\n}\n");
+    assert isEmpty(collectUnused(run));
+    return true;
+}
+
+// A function that nobody calls is reported with its signature. `main`, a function that is called and a function that is referenced are not
+// legacy: scope.spice:157-168
+#[test]
+f<bool> testUnusedFunctionAndProcedure() {
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\np show() {}\n\nf<int> twice(int a) {\n    return a * 2;\n}\n\np ref() {}\n\nf<int> main() {\n    p() fct = ref;\n    fct();\n    return twice(2);\n}\n");
+    assert isExactly(collectUnused(run), "'f<int> add(int,int)' is unused", "'p show()' is unused");
+    return true;
+}
+
+// A struct that is not used, and the field and the method of a struct that is
+// legacy: scope.spice:169-181, 190-220
+#[test]
+f<bool> testUnusedStructFieldAndMethod() {
+    CallRun run = CallRun("type Unused struct {\n    int x\n}\n\ntype Counter struct {\n    int used\n    int idle\n}\n\np Counter.reset() {}\n\np Counter.bump() {\n    this.used++;\n}\n\nf<int> main() {\n    Counter c = Counter{1, 2};\n    c.bump();\n    return 0;\n}\n");
+    assert isExactly(collectUnused(run), "The struct 'Unused' is unused", "The field 'idle' is unused", "The method 'p Counter.reset()' is unused", "The field 'x' is unused");
+    return true;
+}
+
+// The items of an enum are reported, the enum itself is not. A case constant and a name with a scope mark an item
+// legacy: scope.spice:221-224
+#[test]
+f<bool> testUnusedEnumItem() {
+    CallRun run = CallRun("type Color enum {\n    RED,\n    GREEN,\n    BLUE\n}\n\nf<int> main() {\n    int c = Color::RED;\n    switch c {\n        case Color::GREEN: { return 1; }\n        default: {}\n    }\n    return 0;\n}\n");
+    assert isOnly(collectUnused(run), "The enum item 'BLUE' is unused");
+    return true;
+}
+
+// A type alias that no type name uses, and a global variable that no name uses
+// legacy: scope.spice:182-187
+#[test]
+f<bool> testUnusedAliasAndGlobal() {
+    CallRun run = CallRun("type Number alias int;\ntype Other alias long;\nconst int LIMIT = 4;\nint UNUSED_GLOBAL = 5;\n\nf<int> main() {\n    Number n = 1;\n    return n + LIMIT;\n}\n");
+    assert isExactly(collectUnused(run), "The type alias 'Other' is unused", "The variable 'UNUSED_GLOBAL' is unused");
+    return true;
+}
+
+// The public primitives and enums of a library are its API: they are never unused there, a function or a struct is
+// legacy: scope.spice:142-143
+#[test]
+f<bool> testPublicPrimitivesOfALibraryAreNotReported() {
+    const string source = "public int EXPORTED = 3;\npublic type Mode enum {\n    FAST,\n    SLOW\n}\n\np idle() {}\n\nf<int> main() {\n    return 0;\n}\n";
+    CallRun program = CallRun(source);
+    assert isExactly(collectUnused(program), "The variable 'EXPORTED' is unused", "'p idle()' is unused", "The enum item 'FAST' is unused", "The enum item 'SLOW' is unused");
+    CallRun library = CallRun(source);
+    const Vector<String> libraryWarnings = collectUnused(library, true);
+    assert isOnly(libraryWarnings, "'p idle()' is unused");
+    return true;
+}
+
+// A parameter by value of a struct with a copy constructor gets the warning, a reference does not
+// legacy: TC:2376-2381
+#[test]
+f<bool> testNonTrivialParamByValueWarns() {
+    CallRun run = CallRun("type Obj struct {\n    int a\n}\n\np Obj.ctor(const Obj& other) {\n    this.a = other.a;\n}\n\np take(Obj value) {\n    int a = value.a;\n}\n\np look(const Obj& value) {\n    int a = value.a;\n}\n\nf<int> main() {\n    Obj o = Obj{1};\n    take(o);\n    look(o);\n    return 0;\n}\n");
+    assert run.sink.byValueWarnings.getSize() == 1ul;
+    assert run.sink.byValueWarnings.get(0ul).startsWith("Parameter 'value' has the non-trivially copyable type 'Obj'");
+    return true;
+}

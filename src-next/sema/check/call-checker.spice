@@ -1049,6 +1049,8 @@ p CallChecker.markUsed(const OverloadResult& answer) {
     for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
         if isFunctionInstanceId(answer.considered.get(i).instance) {
             this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
+        } else {
+            this.sema.analysis.markDeclUsed(answer.considered.get(i).decl); // An external function has no instance
         }
     }
 }

@@ -97,6 +97,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     ctx.parent = parent;
     ctx.resultName = this.interner.intern("result");
     ctx.isStdFile = parent.isStdFile;
+    ctx.hasTypeMapping = parent.hasTypeMapping;
     ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes of legacy
     ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.ops, this.env, this.matcher,
         this.builtins, this.runtime, this.options, this.graph);
@@ -109,6 +110,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     LambdaChecker checker = LambdaChecker(&ctx, &stmts, this.interner, ctx.resultName);
     const LambdaOutcome outcome = checker.check(lambda);
     ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
+    ctx.collectUnused(this.module.index, ctx.getSpan(lambda).start, this.sema.analysis.unusedLocals);
     // An error in the lambda is an error of the body around it too: the compilation fails, and a hard error stops it behind the module. A construct that is not
     // checked yet (`unsupported`) stays in the body of the lambda, which is incomplete then (`SirBody.hasErrors`): the checks of the body around it, like the one
     // for a missing return, still run, as they do in legacy

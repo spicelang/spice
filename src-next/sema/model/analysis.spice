@@ -6,6 +6,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
+import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
@@ -79,6 +80,17 @@ public type UninferredVar struct {
 }
 
 /**
+ * A variable of a body that no name resolved to. The collector of the warnings (5h-b) turns the ones that count into `Unused variable` warnings
+ */
+// legacy: symboltablebuilder/scope.spice:225-232 (collectWarnings, the default scope branch)
+public type UnusedLocal struct {
+    public unsigned int module // The index of the module id
+    public Symbol name
+    public NodeId declNode
+    public unsigned int bodyStart // The start of the function or lambda that declares it, in the file of the module
+}
+
+/**
  * The side tables of the instances. A state is created with its defaults when it is first written, and the tables are frozen before the back end, which only
  * reads them
  */
@@ -90,6 +102,9 @@ public type AnalysisTables struct {
     UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
     UnorderedMap<unsigned long, LifecycleState> fieldStates // The state of the fields that left DECLARED, by the key of the field. Shared by all bodies of the compilation
     Vector<bool> revisits // By the index of the module: an instance of a declaration of the module waits for its check (`reVisitRequested` of legacy, without the initial true)
+    UnorderedMap<unsigned long, bool> usedDecls // The declarations that a name resolved to: a global variable, a function, a type name or an alias (legacy: the `used` flag of the entry)
+    UnorderedMap<unsigned long, bool> usedEnumItems // The enum items that a name resolved to, by the key of the enum declaration and the position of the item
+    public Vector<UnusedLocal> unusedLocals // The variables that no name resolved to, per body, in the order of the checks
     public Vector<UninferredVar> uninferred // The variables with the type `dyn` after the check of their body, in the order of the checks
     bool frozen
 }
@@ -199,6 +214,42 @@ public p AnalysisTables.markFieldUsed(TypeId owner, unsigned long orderIndex) {
 
 public f<bool> AnalysisTables.isFieldUsed(TypeId owner, unsigned long orderIndex) {
     return this.usedFields.contains(getFieldKey(owner, orderIndex));
+}
+
+/**
+ * Note that a name resolved to a declaration. Legacy sets the flag of the entry in the registry of the file right behind the lookup, before the checks of the
+ * entry, so a use that turns out to be an error counts too
+ *
+ * @param decl A global variable, function, procedure, struct, interface, union, enum, alias or external declaration
+ */
+// legacy: TC:2690 (visitCustomDataType), TC:4824 (visitAtomicExpr), TC:3488 (visitCaseConstant), TC:4853-4854 (a function as a value)
+public p AnalysisTables.markDeclUsed(DeclId decl) {
+    assert !this.frozen;
+    this.usedDecls.upsert(cast<unsigned long>(decl.index), true);
+}
+
+public f<bool> AnalysisTables.isDeclUsed(DeclId decl) {
+    return this.usedDecls.contains(cast<unsigned long>(decl.index));
+}
+
+f<unsigned long> getEnumItemKey(DeclId decl, unsigned long position) {
+    return (cast<unsigned long>(decl.index) << 32ul) | position;
+}
+
+/**
+ * Note that a name resolved to an item of an enum
+ *
+ * @param decl The enum
+ * @param position The position of the item among the items of the enum
+ */
+// legacy: TC:4824, TC:3488 (the entry of an item, which the enum scope holds)
+public p AnalysisTables.markEnumItemUsed(DeclId decl, unsigned long position) {
+    assert !this.frozen;
+    this.usedEnumItems.upsert(getEnumItemKey(decl, position), true);
+}
+
+public f<bool> AnalysisTables.isEnumItemUsed(DeclId decl, unsigned long position) {
+    return this.usedEnumItems.contains(getEnumItemKey(decl, position));
 }
 
 /**

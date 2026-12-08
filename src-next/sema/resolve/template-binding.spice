@@ -34,6 +34,13 @@ public p TemplateBinding.bind(Symbol name, const QualType& concrete) {
 }
 
 /**
+ * @return Whether no generic type name is bound: the instance is no manifestation of a generic function or of a method of a generic struct
+ */
+public const f<bool> TemplateBinding.isEmpty() {
+    return this.names.isEmpty();
+}
+
+/**
  * @param out Receives the type of the name
  * @return Whether the name is bound
  */
