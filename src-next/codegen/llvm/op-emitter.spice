@@ -1,0 +1,324 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/ops-enums";
+import "@/sema/model/ops-rule";
+import "@/sema/sir/sir-enums";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+/**
+ * The instruction recipes of the operators on primitive operands. A rule of the table (`OpRule`) says which recipe (`LoweringKind`) and how the operands are
+ * prepared (`OperandPrep`: the conversion and the order in which the operands are loaded). The emitter takes the operands as results of their emission, so it
+ * loads them in the order of legacy: the rhs before the lhs, unless the rule says otherwise
+ *
+ * Legacy builds all instructions without names, and the IR builder folds an operation on constants
+ */
+// legacy: irgenerator/op-rule-conversion-manager.spice (OpRuleConversionManager)
+public type OpEmitter struct {
+    public FnEmitContext* ctx
+}
+
+public p OpEmitter.ctor(FnEmitContext* ctx) {
+    this.ctx = ctx;
+}
+
+/**
+ * @return The width of an integer type, which decides the common type of two operands
+ */
+// legacy: op-rule-conversion-manager.spice:155-162 (getIntegerWidth)
+f<unsigned int> OpEmitter.getIntegerWidth(const QualType& intType) {
+    switch this.ctx.store.get(intType.id).kind {
+        case TypeKind::LONG: { return 64u; }
+        case TypeKind::INT: { return 32u; }
+        case TypeKind::SHORT: { return 16u; }
+        default: { return 8u; }
+    }
+}
+
+/**
+ * Whether an integer operation on the two types is signed. Like in C, both operands are converted to the wider type, so its signedness decides. For the same
+ * width, the operation is unsigned if one of the operands is
+ */
+// legacy: op-rule-conversion-manager.spice:145-152 (isSignedOperation)
+f<bool> OpEmitter.isSignedOperation(const QualType& lhsType, const QualType& rhsType) {
+    const unsigned int lhsWidth = this.getIntegerWidth(lhsType);
+    const unsigned int rhsWidth = this.getIntegerWidth(rhsType);
+    if lhsWidth != rhsWidth {
+        return lhsWidth > rhsWidth ? lhsType.quals.isSigned() : rhsType.quals.isSigned();
+    }
+    return lhsType.quals.isSigned() && rhsType.quals.isSigned();
+}
+
+/**
+ * @return The LLVM type of the element that a pointer type points to
+ */
+f<llvm::Type> OpEmitter.getPointeeType(const QualType& pointerType) {
+    return this.ctx.unit.types.lower(this.ctx.store.get(pointerType.id).inner);
+}
+
+// legacy: op-rule-conversion-manager.spice:1237-1243 (generateIToFp)
+f<llvm::Value> OpEmitter.convertIntToFp(const QualType& srcType, llvm::Value src, llvm::Type targetType) {
+    if srcType.quals.isSigned() {
+        return this.ctx.unit.builder.createSIToFP(src, targetType);
+    }
+    return this.ctx.unit.builder.createUIToFP(src, targetType);
+}
+
+/**
+ * Load and convert the operands in the order that the preparation of the rule says
+ *
+ * @param lhsV Receives the value of the left operand
+ * @param rhsV Receives the value of the right operand
+ */
+// legacy: op-rule-conversion-manager.spice (the order of lhsV and rhsV in every branch)
+p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType& lhsType, ExprResult& rhs, const QualType& rhsType,
+    llvm::Value& lhsV, llvm::Value& rhsV) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    switch rule.prep {
+        case OperandPrep::NONE: {
+            rhsV = resolveValue(ctx, rhs, rhsType);
+            lhsV = resolveValue(ctx, lhs, lhsType);
+        }
+        case OperandPrep::LHS_FIRST: {
+            lhsV = resolveValue(ctx, lhs, lhsType);
+            rhsV = resolveValue(ctx, rhs, rhsType);
+        }
+        case OperandPrep::RHS_TO_LHS: {
+            // The rhs is converted to the type of the lhs, which is loaded afterwards
+            rhsV = builder.createIntCast(resolveValue(ctx, rhs, rhsType), lowerReferenced(ctx, lhsType), rhsType.quals.isSigned());
+            lhsV = resolveValue(ctx, lhs, lhsType);
+        }
+        case OperandPrep::LHS_TO_RHS: {
+            lhsV = builder.createIntCast(resolveValue(ctx, lhs, lhsType), lowerReferenced(ctx, rhsType), lhsType.quals.isSigned());
+            rhsV = resolveValue(ctx, rhs, rhsType);
+        }
+        case OperandPrep::RHS_TO_FP: {
+            rhsV = this.convertIntToFp(rhsType, resolveValue(ctx, rhs, rhsType), lowerReferenced(ctx, lhsType));
+            lhsV = resolveValue(ctx, lhs, lhsType);
+        }
+        case OperandPrep::LHS_TO_FP: {
+            lhsV = this.convertIntToFp(lhsType, resolveValue(ctx, lhs, lhsType), lowerReferenced(ctx, rhsType));
+            rhsV = resolveValue(ctx, rhs, rhsType);
+        }
+        case OperandPrep::RHS_TO_I64: {
+            // The offset of a pointer. A subtraction negates the offset at its own width and then extends it, a compound subtraction extends first
+            llvm::Value offset = resolveValue(ctx, rhs, rhsType);
+            if rule.lowering == LoweringKind::PTR_SUB {
+                offset = builder.createNeg(offset);
+            }
+            offset = builder.createIntCast(offset, llvm::getInt64Ty(ctx.unit.context), rhsType.quals.isSigned());
+            if rule.lowering == LoweringKind::PTR_SUB_ASSIGN {
+                offset = builder.createNeg(offset);
+            }
+            rhsV = offset;
+            lhsV = resolveValue(ctx, lhs, lhsType);
+        }
+        case OperandPrep::LHS_TO_I64: {
+            lhsV = builder.createIntCast(resolveValue(ctx, lhs, lhsType), llvm::getInt64Ty(ctx.unit.context), lhsType.quals.isSigned());
+            rhsV = resolveValue(ctx, rhs, rhsType);
+        }
+        case OperandPrep::LHS_TO_INT: {
+            lhsV = builder.createPtrToInt(resolveValue(ctx, lhs, lhsType), lowerReferenced(ctx, rhsType));
+            rhsV = resolveValue(ctx, rhs, rhsType);
+        }
+    }
+}
+
+/**
+ * The value of a binary operator on primitive operands
+ *
+ * @param rule The row of the rule table
+ * @param lhs The left operand
+ * @param lhsType The type of the left operand
+ * @param rhs The right operand
+ * @param rhsType The type of the right operand
+ * @return The result, a value
+ */
+// legacy: op-rule-conversion-manager.spice:225-913 (the get*Inst methods)
+public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, const QualType& lhsType, ExprResult& rhs, const QualType& rhsType) {
+    llvm::Value lhsV;
+    llvm::Value rhsV;
+    this.resolveOperands(rule, lhs, lhsType, rhs, rhsType, lhsV, rhsV);
+    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    // The compound `/=` and `%=` take the signedness of the lhs (legacy passes the type of the lhs twice)
+    const QualType signRhsType = rule.hasFlag(OPF_SIGN_FROM_LHS) ? lhsType : rhsType;
+    const bool nsw = lhsType.quals.isSigned() && rhsType.quals.isSigned();
+    llvm::Value res;
+    switch rule.lowering {
+        case LoweringKind::FADD: { res = builder.createFAdd(lhsV, rhsV); }
+        case LoweringKind::FSUB: { res = builder.createFSub(lhsV, rhsV); }
+        case LoweringKind::FMUL: { res = builder.createFMul(lhsV, rhsV); }
+        case LoweringKind::FDIV: { res = builder.createFDiv(lhsV, rhsV); }
+        case LoweringKind::FREM: { res = builder.createFRem(lhsV, rhsV); }
+        case LoweringKind::IADD: { res = nsw ? builder.createNSWAdd(lhsV, rhsV) : builder.createAdd(lhsV, rhsV); }
+        case LoweringKind::ISUB: { res = nsw ? builder.createNSWSub(lhsV, rhsV) : builder.createSub(lhsV, rhsV); }
+        case LoweringKind::IMUL: { res = nsw ? builder.createNSWMul(lhsV, rhsV) : builder.createMul(lhsV, rhsV); }
+        case LoweringKind::IDIV: { res = this.isSignedOperation(lhsType, signRhsType) ? builder.createSDiv(lhsV, rhsV) : builder.createUDiv(lhsV, rhsV); }
+        case LoweringKind::IREM: { res = this.isSignedOperation(lhsType, signRhsType) ? builder.createSRem(lhsV, rhsV) : builder.createURem(lhsV, rhsV); }
+        case LoweringKind::SHL: { res = builder.createShl(lhsV, rhsV); }
+        case LoweringKind::ASHR_OR_LSHR: { res = lhsType.quals.isSigned() ? builder.createAShr(lhsV, rhsV) : builder.createLShr(lhsV, rhsV); }
+        case LoweringKind::LSHR: { res = builder.createLShr(lhsV, rhsV); }
+        case LoweringKind::AND: { res = builder.createAnd(lhsV, rhsV); }
+        case LoweringKind::OR: { res = builder.createOr(lhsV, rhsV); }
+        case LoweringKind::XOR: { res = builder.createXor(lhsV, rhsV); }
+        case LoweringKind::ICMP_EQ, LoweringKind::PTR_INT_EQ: { res = builder.createICmp(llvm::LLVMIntPredicate::EQ, lhsV, rhsV); }
+        case LoweringKind::ICMP_NE, LoweringKind::PTR_INT_NE: { res = builder.createICmp(llvm::LLVMIntPredicate::NE, lhsV, rhsV); }
+        case LoweringKind::ICMP_LT: { res = this.createRelational(llvm::LLVMIntPredicate::SLT, llvm::LLVMIntPredicate::ULT, lhsType, rhsType, lhsV, rhsV); }
+        case LoweringKind::ICMP_GT: { res = this.createRelational(llvm::LLVMIntPredicate::SGT, llvm::LLVMIntPredicate::UGT, lhsType, rhsType, lhsV, rhsV); }
+        case LoweringKind::ICMP_LE: { res = this.createRelational(llvm::LLVMIntPredicate::SLE, llvm::LLVMIntPredicate::ULE, lhsType, rhsType, lhsV, rhsV); }
+        case LoweringKind::ICMP_GE: { res = this.createRelational(llvm::LLVMIntPredicate::SGE, llvm::LLVMIntPredicate::UGE, lhsType, rhsType, lhsV, rhsV); }
+        case LoweringKind::FCMP_EQ: { res = builder.createFCmp(llvm::LLVMRealPredicate::OEQ, lhsV, rhsV); }
+        case LoweringKind::FCMP_NE: { res = builder.createFCmp(llvm::LLVMRealPredicate::ONE, lhsV, rhsV); }
+        case LoweringKind::FCMP_LT: { res = builder.createFCmp(llvm::LLVMRealPredicate::OLT, lhsV, rhsV); }
+        case LoweringKind::FCMP_GT: { res = builder.createFCmp(llvm::LLVMRealPredicate::OGT, lhsV, rhsV); }
+        case LoweringKind::FCMP_LE: { res = builder.createFCmp(llvm::LLVMRealPredicate::OLE, lhsV, rhsV); }
+        case LoweringKind::FCMP_GE: { res = builder.createFCmp(llvm::LLVMRealPredicate::OGE, lhsV, rhsV); }
+        // The pointers compare unsigned
+        case LoweringKind::PTR_CMP_LT: { res = builder.createICmp(llvm::LLVMIntPredicate::ULT, lhsV, rhsV); }
+        case LoweringKind::PTR_CMP_GT: { res = builder.createICmp(llvm::LLVMIntPredicate::UGT, lhsV, rhsV); }
+        case LoweringKind::PTR_CMP_LE: { res = builder.createICmp(llvm::LLVMIntPredicate::ULE, lhsV, rhsV); }
+        case LoweringKind::PTR_CMP_GE: { res = builder.createICmp(llvm::LLVMIntPredicate::UGE, lhsV, rhsV); }
+        case LoweringKind::PTR_ADD, LoweringKind::PTR_SUB, LoweringKind::PTR_ADD_ASSIGN, LoweringKind::PTR_SUB_ASSIGN: {
+            // A plain GEP, not an inbounds one
+            res = builder.createGEP(this.getPointeeType(lhsType), lhsV, rhsV);
+        }
+        case LoweringKind::INT_PTR_ADD: {
+            // legacy: `int - ptr` does not exist, so the offset is positive
+            res = builder.createGEP(this.getPointeeType(rhsType), rhsV, lhsV);
+        }
+        default: {
+            // The strings and the functions are compared with calls (6b)
+            assert false;
+        }
+    }
+    return makeValueResult(res);
+}
+
+f<llvm::Value> OpEmitter.createRelational(llvm::LLVMIntPredicate signedPredicate, llvm::LLVMIntPredicate unsignedPredicate, const QualType& lhsType,
+    const QualType& rhsType, llvm::Value lhsV, llvm::Value rhsV) {
+    const llvm::LLVMIntPredicate predicate = this.isSignedOperation(lhsType, rhsType) ? signedPredicate : unsignedPredicate;
+    return this.ctx.unit.builder.createICmp(predicate, lhsV, rhsV);
+}
+
+/**
+ * The value of a prefix operator that does not change its operand: `-`, `!` and `~`
+ *
+ * @return The result. The minus needs a stack slot for its result, which the caller adds
+ */
+// legacy: op-rule-conversion-manager.spice:917-932, 977-1005 (getPrefixMinusInst, getPrefixNotInst, getPrefixBitwiseNotInst)
+public f<ExprResult> OpEmitter.emitUnary(const OpRule& rule, ExprResult& operand, const QualType& operandType) {
+    const llvm::Value value = resolveValue(*this.ctx, operand, operandType);
+    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    switch rule.lowering {
+        case LoweringKind::FNEG: { return makeValueResult(builder.createFNeg(value)); }
+        case LoweringKind::INEG: { return makeValueResult(builder.createNeg(value)); }
+        case LoweringKind::NOT, LoweringKind::BIT_NOT: { return makeValueResult(builder.createNot(value)); }
+        default: {
+            assert false;
+            return ExprResult();
+        }
+    }
+}
+
+/**
+ * The new value of `++` and `--`: one added to or subtracted from the value
+ *
+ * @param rule The row of the rule table
+ * @param value The loaded value of the place
+ * @param operandType The type of the place
+ */
+// legacy: op-rule-conversion-manager.spice:935-967 (getIncDecInst)
+public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value, const QualType& operandType) {
+    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    const bool isSigned = operandType.quals.isSigned();
+    switch rule.lowering {
+        case LoweringKind::INC, LoweringKind::DEC: {
+            const llvm::Value one = llvm::getConstInt(lowerReferenced(*this.ctx, operandType), 1ul);
+            if rule.lowering == LoweringKind::INC {
+                return isSigned ? builder.createNSWAdd(value, one) : builder.createAdd(value, one);
+            }
+            return isSigned ? builder.createNSWSub(value, one) : builder.createSub(value, one);
+        }
+        case LoweringKind::PTR_INC, LoweringKind::PTR_DEC: {
+            const unsigned long offset = rule.lowering == LoweringKind::PTR_INC ? 1ul : cast<unsigned long>(-1l);
+            const llvm::Value offsetValue = llvm::getConstInt(llvm::getInt64Ty(this.ctx.unit.context), offset, true);
+            return builder.createGEP(this.getPointeeType(operandType), value, offsetValue);
+        }
+        default: {
+            assert false;
+            return llvm::Value();
+        }
+    }
+}
+
+/**
+ * The conversion of an explicit cast between two primitive types, pointers and strings. The kind of the SIR is too coarse for the recipe of legacy, so the types
+ * decide, in the order of legacy
+ *
+ * @param operand The operand
+ * @param dstType The target type
+ * @param srcType The type of the operand
+ * @return The result. A cast that changes nothing returns the operand as it is, a place stays a place
+ */
+// legacy: op-rule-conversion-manager.spice:1031-1107 (getCastInst)
+public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& dstType, const QualType& srcType) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const TypeKind dstKind = ctx.store.get(dstType.id).kind;
+    const TypeKind srcKind = ctx.store.get(srcType.id).kind;
+    const llvm::Type dstLlvm = ctx.unit.types.lower(dstType.id);
+    // The same kind of type, e.g. a change of the signedness or of the const qualifier
+    if dstKind == srcKind {
+        return operand;
+    }
+    const bool dstInt = isIntegerTypeKind(dstKind);
+    const bool srcInt = isIntegerTypeKind(srcKind);
+    if dstKind == TypeKind::DOUBLE && srcInt {
+        return makeValueResult(this.convertIntToFp(srcType, resolveValue(ctx, operand, srcType), dstLlvm));
+    }
+    if dstInt && srcKind == TypeKind::DOUBLE {
+        const llvm::Value value = resolveValue(ctx, operand, srcType);
+        return makeValueResult(dstType.quals.isSigned() ? builder.createFPToSI(value, dstLlvm) : builder.createFPToUI(value, dstLlvm));
+    }
+    // A byte and a char are the same, a string and a pointer too: the value is loaded, no instruction follows
+    if (dstKind == TypeKind::BYTE && srcKind == TypeKind::CHAR) || (dstKind == TypeKind::CHAR && srcKind == TypeKind::BYTE) ||
+        (dstKind == TypeKind::STRING && srcKind == TypeKind::PTR) || (dstKind == TypeKind::PTR && srcKind == TypeKind::STRING) {
+        return makeValueResult(resolveValue(ctx, operand, srcType));
+    }
+    if dstInt && srcInt {
+        return makeValueResult(builder.createIntCast(resolveValue(ctx, operand, srcType), dstLlvm, srcType.quals.isSigned()));
+    }
+    if dstInt && srcKind == TypeKind::BOOL {
+        return makeValueResult(builder.createZExt(resolveValue(ctx, operand, srcType), dstLlvm));
+    }
+    // An array decays to the address of its first element
+    if (dstKind == TypeKind::PTR || dstKind == TypeKind::STRING) && srcKind == TypeKind::ARRAY {
+        const llvm::Value address = resolveAddress(ctx, operand);
+        const llvm::Value zero = llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul);
+        return makeValueResult(builder.createInBoundsGEP(llvm::getInt8Ty(ctx.unit.context), address, zero));
+    }
+    if dstKind == TypeKind::LONG && (srcKind == TypeKind::PTR || srcKind == TypeKind::STRING) {
+        return makeValueResult(builder.createPtrToInt(resolveValue(ctx, operand, srcType), dstLlvm));
+    }
+    if (dstKind == TypeKind::PTR || dstKind == TypeKind::STRING) && srcKind == TypeKind::LONG {
+        return makeValueResult(builder.createIntToPtr(resolveValue(ctx, operand, srcType), dstLlvm));
+    }
+    // legacy: "Operator fallthrough: (cast)"
+    assert false;
+    return ExprResult();
+}
+
+// The kinds that legacy handles as integers: not the bool
+f<bool> isIntegerTypeKind(TypeKind kind) {
+    return kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE || kind == TypeKind::CHAR;
+}

@@ -1,0 +1,175 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/ops-enums";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/source/span";
+
+// Tests of the emission of the operators with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: the operands in the order of
+// the preparation of the rule (the rhs is loaded first for most of them), `nsw` only if both operands are signed, and the blocks and phis of the
+// short-circuit operators and the ternary with the names that legacy gives them
+
+f<String> emitStatements(TestBodyBuilder& builder, const Vector<SirId>& statements) {
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testAddLoadsTheRhsFirstAndIsNswIfBothAreSigned() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType uintType = builder.integer(TypeKind::INT, false);
+    const SirId a = builder.declared(statements, "a", intType);
+    const SirId b = builder.declared(statements, "b", intType);
+    const SirId u = builder.declared(statements, "u", uintType);
+    const LocalId c = builder.addLocal("c", intType, false, false);
+    statements.pushBack(builder.decl(c, InitKind::DIRECT, builder.binary(OpKind::PLUS, a, b, intType)));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::PLUS, u, u, uintType)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %1 = load i32, ptr %b, align 4\n  %2 = load i32, ptr %a, align 4\n  %3 = add nsw i32 %2, %1\n  store i32 %3, ptr %c, align 4\n");
+    assert ir.contains("  %6 = add i32 %5, %4\n");
+    return true;
+}
+
+#[test]
+f<bool> testMixedWidthExtendsTheNarrowerOperand() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId s = builder.declared(statements, "s", builder.simple(TypeKind::SHORT));
+    const SirId i = builder.declared(statements, "i", builder.simple(TypeKind::INT));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::PLUS, s, i, builder.simple(TypeKind::INT))));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %1 = load i16, ptr %s, align 2\n  %2 = sext i16 %1 to i32\n  %3 = load i32, ptr %i, align 4\n  %4 = add nsw i32 %2, %3\n");
+    return true;
+}
+
+#[test]
+f<bool> testPredicatesAndShiftsFollowTheSign() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId u = builder.declared(statements, "u", builder.integer(TypeKind::INT, false));
+    const SirId i = builder.declared(statements, "i", builder.simple(TypeKind::INT));
+    const QualType boolType = builder.simple(TypeKind::BOOL);
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::LESS, u, i, boolType)));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::SHIFT_RIGHT, u, i, builder.integer(TypeKind::INT, false))));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::SHIFT_RIGHT, i, i, builder.simple(TypeKind::INT))));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::DIV, i, i, builder.simple(TypeKind::INT))));
+    const String ir = emitStatements(builder, statements);
+    // Unsigned if one operand of the same width is unsigned
+    assert ir.contains("  %3 = icmp ult i32 %2, %1\n");
+    assert ir.contains("  %6 = lshr i32 %5, %4\n");
+    assert ir.contains("  %9 = ashr i32 %8, %7\n");
+    assert ir.contains("  %12 = sdiv i32 %11, %10\n");
+    return true;
+}
+
+#[test]
+f<bool> testCompoundAssignIncDecAndUnary() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const SirId i = builder.declared(statements, "i", intType);
+    const SirId j = builder.declared(statements, "j", intType);
+    statements.pushBack(builder.exprStmt(builder.compound(OpKind::PLUS_EQUAL, i, j)));
+    statements.pushBack(builder.exprStmt(builder.incDec(OpKind::PREFIX_PLUS_PLUS, i, true)));
+    statements.pushBack(builder.exprStmt(builder.incDec(OpKind::POSTFIX_MINUS_MINUS, i, false)));
+    statements.pushBack(builder.exprStmt(builder.unary(OpKind::PREFIX_MINUS, i, intType)));
+    statements.pushBack(builder.exprStmt(builder.unary(OpKind::PREFIX_BITWISE_NOT, i, intType)));
+    const String ir = emitStatements(builder, statements);
+    // The temporary of the negation is an alloca in the entry block, after the ones of the variables
+    assert ir.contains("  %j = alloca i32, align 4\n  %1 = alloca i32, align 4\n  store i32 0, ptr %i, align 4\n");
+    // The rhs is visited first, and the result is stored to the place
+    assert ir.contains("  %2 = load i32, ptr %j, align 4\n  %3 = load i32, ptr %i, align 4\n  %4 = add nsw i32 %3, %2\n  store i32 %4, ptr %i, align 4\n");
+    assert ir.contains("  %6 = add nsw i32 %5, 1\n  store i32 %6, ptr %i, align 4\n");
+    assert ir.contains("  %8 = sub nsw i32 %7, 1\n  store i32 %8, ptr %i, align 4\n");
+    assert ir.contains("  %10 = sub i32 0, %9\n  store i32 %10, ptr %1, align 4\n");
+    assert ir.contains("  %12 = xor i32 %11, -1\n");
+    return true;
+}
+
+#[test]
+f<bool> testCastsByTheKindsOfTheTypes() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId i = builder.declared(statements, "i", builder.simple(TypeKind::INT));
+    const SirId d = builder.declared(statements, "d", builder.simple(TypeKind::DOUBLE));
+    statements.pushBack(builder.exprStmt(builder.castTo(i, builder.simple(TypeKind::LONG), ConvKind::INT_RESIZE)));
+    statements.pushBack(builder.exprStmt(builder.castTo(i, builder.simple(TypeKind::DOUBLE), ConvKind::INT_TO_FP)));
+    statements.pushBack(builder.exprStmt(builder.castTo(d, builder.simple(TypeKind::INT), ConvKind::FP_TO_INT)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %2 = sext i32 %1 to i64\n");
+    assert ir.contains("  %4 = sitofp i32 %3 to double\n");
+    assert ir.contains("  %6 = fptosi double %5 to i32\n");
+    return true;
+}
+
+#[test]
+f<bool> testLogicalChainIsOneSequenceOfBlocksWithOnePhi() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType boolType = builder.simple(TypeKind::BOOL);
+    const SirId x = builder.declared(statements, "x", boolType);
+    const SirId y = builder.declared(statements, "y", boolType);
+    const SirId z = builder.declared(statements, "z", boolType);
+    // `x && y && z`: the chain steps share their span, so they are one chain
+    const Span chainSpan = builder.spanAt(13u, 46u);
+    const SirId inner = builder.logical(false, x, y, chainSpan);
+    statements.pushBack(builder.exprStmt(builder.logical(false, inner, z, chainSpan)));
+    statements.pushBack(builder.exprStmt(builder.logical(true, x, y, builder.spanAt(16u, 45u))));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %1 = load i1, ptr %x, align 1\n  br i1 %1, label %land.1.L13C46, label %land.exit.L13C46\n");
+    assert ir.contains("  %2 = load i1, ptr %y, align 1\n  br i1 %2, label %land.2.L13C46, label %land.exit.L13C46\n");
+    assert ir.contains("  %3 = load i1, ptr %z, align 1\n  br label %land.exit.L13C46\n");
+    assert ir.contains("  %land_phi = phi i1 [ %1, %0 ], [ %2, %land.1.L13C46 ], [ %3, %land.2.L13C46 ]\n");
+    assert ir.contains("  br i1 %4, label %lor.exit.L16C45, label %lor.1.L16C45\n");
+    assert ir.contains("  %lor_phi = phi i1 [ %4, %land.exit.L13C46 ], [ %5, %lor.1.L16C45 ]\n");
+    return true;
+}
+
+#[test]
+f<bool> testTernaryIsASelectOrBranches() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::BOOL));
+    const SirId i = builder.declared(statements, "i", builder.simple(TypeKind::INT));
+    statements.pushBack(builder.exprStmt(builder.ternary(x, builder.constInt(1), builder.constInt(2), TernaryMode::SELECT, builder.spanAt(5u, 5u))));
+    statements.pushBack(builder.exprStmt(builder.ternary(x, i, builder.constInt(2), TernaryMode::BRANCH, builder.spanAt(6u, 7u))));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %2 = select i1 %1, i32 1, i32 2\n");
+    assert ir.contains("  br i1 %3, label %cond.true.L6C7, label %cond.false.L6C7\n");
+    assert ir.contains("cond.exit.L6C7:");
+    assert ir.contains("  %cond.result = phi i32 [ %4, %cond.true.L6C7 ], [ 2, %cond.false.L6C7 ]\n");
+    return true;
+}
+
+#[test]
+f<bool> testPointerOperations() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType ptrType = QualType(builder.store.getPtr(intType.id), getDefaultQualifiers(TypeKind::PTR));
+    const SirId i = builder.declared(statements, "i", intType);
+    const SirId ptr = builder.declared(statements, "ptr", ptrType);
+    statements.pushBack(builder.exprStmt(builder.assign(ptr, builder.addrOf(i, ptrType))));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.deref(ptr, intType), builder.constInt(5))));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::PLUS, ptr, builder.constInt(2), ptrType)));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::MINUS, ptr, builder.constInt(2), ptrType)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  store ptr %i, ptr %ptr, align 8\n");
+    // The address of the dereference is the loaded pointer
+    assert ir.contains("  %1 = load ptr, ptr %ptr, align 8\n  store i32 5, ptr %1, align 4\n");
+    // The pointer arithmetic is a plain GEP in elements; a subtraction negates the offset
+    assert ir.contains("  %3 = getelementptr i32, ptr %2, i64 2\n");
+    assert ir.contains("  %5 = getelementptr i32, ptr %4, i64 -2\n");
+    return true;
+}

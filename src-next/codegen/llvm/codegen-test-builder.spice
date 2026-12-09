@@ -1,0 +1,270 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-test-util";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/function-emitter";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
+import "@/sema/model/ops-enums";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/scope-records";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+
+// A builder of SIR bodies for the tests of the emitters, and the emission of a body as a function into a fresh unit
+
+/**
+ * A body under construction: the types, the constants and the SIR of a test
+ */
+public type TestBodyBuilder struct {
+    TypeStore store
+    Interner interner
+    ConstPool consts
+    SourceManager sources
+    OpRuleTable ops
+    SirBody body
+    FileId file
+}
+
+public p TestBodyBuilder.ctor() {
+    this.file = noFileId();
+}
+
+public f<QualType> TestBodyBuilder.simple(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+public f<LocalId> TestBodyBuilder.addLocal(string name, const QualType& localType, bool isParam, bool isResult) {
+    LocalRecord record;
+    record.name = this.interner.intern(name);
+    record.valueType = localType;
+    record.isParam = isParam;
+    record.isResult = isResult;
+    const LocalId id = Id<LocalTag>(cast<unsigned int>(this.body.locals.getSize()));
+    this.body.locals.pushBack(record);
+    return id;
+}
+
+public f<SirId> TestBodyBuilder.constInt(int value) {
+    ConstNode node;
+    node.value = this.consts.add(makeConstInt(value));
+    return this.body.store.addConst(node, this.simple(TypeKind::INT), Span());
+}
+
+public f<SirId> TestBodyBuilder.stringLit(const String& text) {
+    StringLitNode node;
+    node.stringId = this.consts.addString(text);
+    return this.body.store.addStringLit(node, this.simple(TypeKind::STRING), Span());
+}
+
+public f<SirId> TestBodyBuilder.localRef(LocalId local) {
+    LocalRefNode node;
+    node.local = local;
+    return this.body.store.addLocalRef(node, this.body.locals.get(local.index).valueType, Span());
+}
+
+public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init) {
+    DeclNode node;
+    node.local = local;
+    node.kind = kind;
+    node.init = init;
+    return this.body.store.addDecl(node, this.body.locals.get(local.index).valueType, Span());
+}
+
+public f<SirId> TestBodyBuilder.assign(SirId lhs, SirId rhs) {
+    AssignNode node;
+    node.lhs = lhs;
+    node.rhs = rhs;
+    return this.body.store.addAssign(node, getSirHeader(this.body.store, rhs).valueType, Span());
+}
+
+public f<SirId> TestBodyBuilder.exprStmt(SirId expr) {
+    ExprStmtNode node;
+    node.expr = expr;
+    return this.body.store.addExprStmt(node, QualType(), Span());
+}
+
+public f<SirId> TestBodyBuilder.ret(SirId value) {
+    ReturnNode node;
+    node.value = value;
+    return this.body.store.addReturn(node, QualType(), Span());
+}
+
+/**
+ * @return The type of the kind with the signedness that the argument asks for (for the integer types)
+ */
+public f<QualType> TestBodyBuilder.integer(TypeKind kind, bool isSigned) {
+    QualType integerType = this.simple(kind);
+    integerType.quals.set(QUAL_SIGNED, isSigned);
+    integerType.quals.set(QUAL_UNSIGNED, !isSigned);
+    return integerType;
+}
+
+public f<QualType> TestBodyBuilder.typeOf(SirId id) {
+    return getSirHeader(this.body.store, id).valueType;
+}
+
+public f<SirId> TestBodyBuilder.constValue(const ConstValue& value, const QualType& valueType) {
+    ConstNode node;
+    node.value = this.consts.add(value);
+    return this.body.store.addConst(node, valueType, Span());
+}
+
+/**
+ * A reference to a new local, that is declared with the zero value (an alloca with a store of the default value) before the use
+ */
+public f<SirId> TestBodyBuilder.declared(Vector<SirId>& statements, string name, const QualType& localType) {
+    const LocalId local = this.addLocal(name, localType, false, false);
+    statements.pushBack(this.decl(local, InitKind::ZERO, noSirId()));
+    return this.localRef(local);
+}
+
+public f<SirId> TestBodyBuilder.binary(OpKind op, SirId lhs, SirId rhs, const QualType& resultType) {
+    PrimBinaryNode node;
+    node.lhs = lhs;
+    node.rhs = rhs;
+    node.opRule = this.ops.find(op, getKind(this.store, this.typeOf(lhs).id), getKind(this.store, this.typeOf(rhs).id));
+    assert node.opRule != noOpRuleId();
+    return this.body.store.addPrimBinary(node, resultType, Span());
+}
+
+public f<SirId> TestBodyBuilder.unary(OpKind op, SirId operand, const QualType& resultType) {
+    PrimUnaryNode node;
+    node.operand = operand;
+    node.opRule = this.ops.find(op, getKind(this.store, this.typeOf(operand).id), TypeKind::INVALID);
+    assert node.opRule != noOpRuleId();
+    return this.body.store.addPrimUnary(node, resultType, Span());
+}
+
+public f<SirId> TestBodyBuilder.incDec(OpKind op, SirId place, bool prefix) {
+    IncDecNode node;
+    node.place = place;
+    node.prefix = prefix;
+    node.opRule = this.ops.find(op, getKind(this.store, this.typeOf(place).id), TypeKind::INVALID);
+    assert node.opRule != noOpRuleId();
+    return this.body.store.addIncDec(node, this.typeOf(place), Span());
+}
+
+public f<SirId> TestBodyBuilder.castTo(SirId expr, const QualType& dstType, ConvKind kind) {
+    CastNode node;
+    node.expr = expr;
+    node.kind = kind;
+    return this.body.store.addCast(node, dstType, Span());
+}
+
+/**
+ * A compound assignment as the checker builds it: a store of the operation, whose left side is the place itself
+ */
+public f<SirId> TestBodyBuilder.compound(OpKind op, SirId place, SirId rhs) {
+    const SirId operation = this.binary(op, place, rhs, this.typeOf(place));
+    return this.assign(place, operation);
+}
+
+public f<SirId> TestBodyBuilder.addrOf(SirId place, const QualType& pointerType) {
+    AddrOfNode node;
+    node.place = place;
+    return this.body.store.addAddrOf(node, pointerType, Span());
+}
+
+public f<SirId> TestBodyBuilder.deref(SirId ptr, const QualType& pointeeType) {
+    DerefNode node;
+    node.ptr = ptr;
+    return this.body.store.addDeref(node, pointeeType, Span());
+}
+
+/**
+ * @return The span at the line and column (both 1-based) of a source file with 40 lines of 60 columns, which the builder creates on the first use
+ */
+public f<Span> TestBodyBuilder.spanAt(unsigned int line, unsigned int col) {
+    if !isValid(this.file) {
+        String text;
+        for unsigned int i = 0u; i < 40u; i++ {
+            for unsigned int j = 0u; j < 59u; j++ {
+                text += " ";
+            }
+            text += "\n";
+        }
+        this.file = this.sources.addString(String("test.spice"), text);
+    }
+    const unsigned int start = (line - 1u) * 60u + (col - 1u);
+    return Span(this.file, start, start + 1u);
+}
+
+public f<SirId> TestBodyBuilder.logical(bool isOr, SirId lhs, SirId rhs, const Span& span) {
+    const QualType boolType = this.simple(TypeKind::BOOL);
+    if isOr {
+        LogicalOrNode node;
+        node.lhs = lhs;
+        node.rhs = rhs;
+        return this.body.store.addLogicalOr(node, boolType, span);
+    }
+    LogicalAndNode node;
+    node.lhs = lhs;
+    node.rhs = rhs;
+    return this.body.store.addLogicalAnd(node, boolType, span);
+}
+
+public f<SirId> TestBodyBuilder.ternary(SirId cond, SirId thenExpr, SirId elseExpr, TernaryMode mode, const Span& span) {
+    TernaryNode node;
+    node.cond = cond;
+    node.thenExpr = thenExpr;
+    node.elseExpr = elseExpr;
+    node.mode = mode;
+    return this.body.store.addTernary(node, this.typeOf(thenExpr), span);
+}
+
+public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
+    BlockNode node;
+    node.statements = this.body.store.addChildren(statements);
+    this.body.root = this.body.store.addBlock(node, QualType(), Span());
+}
+
+/**
+ * Emit the body as a function into a fresh unit and return the printed IR. The module is verified
+ */
+public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec) {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &builder.store, &builder.interner, shapePtr);
+    FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources);
+    emitter.emit(spec, builder.body);
+    String verifyError;
+    assert !unit.module.verify(verifyError);
+    return unit.printIR();
+}
+
+public f<FunctionSpec> mainSpec() {
+    FunctionSpec spec;
+    spec.isMain = true;
+    spec.name = String("main");
+    return spec;
+}
+

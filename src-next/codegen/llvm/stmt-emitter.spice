@@ -13,6 +13,7 @@ import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
 /**
@@ -85,10 +86,17 @@ p StmtEmitter.emitDecl(SirId id) {
     switch node.kind {
         case InitKind::DIRECT: {
             ExprResult rhs = this.exprs.emit(node.init);
-            address = this.ctx.insertAlloca(this.ctx.lower(localType));
-            this.ctx.setLocalAddr(node.local, address);
-            const llvm::Value rhsValue = resolveValue(*this.ctx, rhs, this.exprs.getType(node.init));
-            this.ctx.unit.builder.createStore(rhsValue, address);
+            if this.ctx.store.get(localType.id).kind == TypeKind::REF {
+                // A reference variable holds the address of its referent
+                address = this.ctx.insertAlloca(llvm::getPtrTy(this.ctx.unit.context));
+                this.ctx.setLocalAddr(node.local, address);
+                this.ctx.unit.builder.createStore(resolveAddress(*this.ctx, rhs), address);
+            } else {
+                address = this.ctx.insertAlloca(this.ctx.lower(localType));
+                this.ctx.setLocalAddr(node.local, address);
+                const llvm::Value rhsValue = resolveValue(*this.ctx, rhs, this.exprs.getType(node.init));
+                this.ctx.unit.builder.createStore(rhsValue, address);
+            }
         }
         case InitKind::ZERO: {
             // A variable without initializer. Legacy stores the default value in the debug and test builds

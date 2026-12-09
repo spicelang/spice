@@ -15,12 +15,14 @@ import "@/codegen/llvm/stmt-emitter";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
+import "@/sema/model/ops-rules";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
+import "@/source/source-manager";
 
 /**
  * What the code generation needs to know about a function, beside its checked body: the name and the linkage the driver chose, and the attributes. The driver
@@ -59,13 +61,18 @@ public type FunctionEmitter struct {
     const TypeStore* store
     const ConstPool* consts
     const Interner* interner
+    const OpRuleTable* ops
+    const SourceManager* sources
 }
 
-public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const ConstPool* consts, const Interner* interner) {
+public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const ConstPool* consts, const Interner* interner, const OpRuleTable* ops,
+    const SourceManager* sources) {
     this.unit = unit;
     this.store = store;
     this.consts = consts;
     this.interner = interner;
+    this.ops = ops;
+    this.sources = sources;
 }
 
 /**
@@ -77,7 +84,7 @@ public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const C
  */
 public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
     assert isSirId(body.root);
-    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner);
+    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources);
     ctx.storeDefaults = true;
     // The locals of a body: `this`, `result` and the parameters, then the variables. `result` exists for a function only
     Vector<unsigned long> paramLocals;
