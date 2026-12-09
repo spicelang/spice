@@ -6,7 +6,7 @@ import "std/type/types";
 
 // Own imports
 import "@/base/id-vec";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 
 /**

@@ -5,7 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/sema/check/builtin-checker-test";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-value";
 
 // Tests of the names with a scope (`Enum::ITEM`). The expectations are the diagnostics of legacy (TC:4797-4902). The harness has one module, so the names of an
 // import (`alias::GLOBAL`, the visibility of a global through its alias, the text of the ambiguity of two imports) are covered by the corpus cases

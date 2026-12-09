@@ -363,14 +363,16 @@ src/
 │                      runtime module catalog
 ├── sema/          L4
 │   ├── types/         TypeStore (interned), QualType, type printer, TypeRelations, ITargetLayout (interface)
-│   ├── model/         declarations (FunctionDecl, StructDecl, …) and instances (FunctionInstance, …)
+│   ├── model/         declarations (FunctionDecl, StructDecl, …) and instances (FunctionInstance, …); the read-only data that sema and
+│   │                  codegen share: the operator rule table `OpRuleTable` with `LoweringKind`/`OperandPrep` (generated from `ops.def`),
+│   │                  `ConstValue` and `ConstPool` (decision of 6a.0: codegen may not import `sema/ops` and `sema/consteval`)
 │   ├── names/         module scope, member tables, lexical scopes, export tables, lookup
 │   ├── collect/       declaration collector (per module)
 │   ├── resolve/       type expression resolver, signature resolver, struct layouts, cycle handling
-│   ├── ops/           operator + conversion rule table (generated) and queries
+│   ├── ops/           queries on the operator rule table (the table itself is in `sema/model`)
 │   ├── overload/      candidate index, argument matching, scoring, generic inference
 │   ├── instantiate/   instance memo tables + round-based worklist
-│   ├── consteval/     ConstValue + folding
+│   ├── consteval/     constant folding (`ConstValue` and `ConstPool` are in `sema/model`)
 │   ├── members/       implicit default members, interface conformance, vtable layout, union checks
 │   ├── lifetime/      init/move state tracker, escaping-reference checks, temporaries
 │   ├── check/         body checker: statements, expressions, calls, builtins, inline asm, lambdas, switch
@@ -692,7 +694,7 @@ that matter for compatibility or performance. A complete file mapping is in
     `OperandPrep` says how the operands are prepared: which one is converted and which one is evaluated first (the rhs, except for
     `LHS_FIRST`, the rows of a string and a function, and the `LHS_TO_*` conversions). The flag `SIGN_FROM_LHS` is codegen's too: `/=` and
     `%=` with two kinds take the signedness of the lhs for both.
-  - The table is a value (`OpRuleTable`), built once per compilation. It replaces `typechecker/op-rule-manager.spice` and the
+  - The table is a value (`OpRuleTable`, in `sema/model` with the generated `ops-*.spice` files, so that codegen can read it), built once per compilation. It replaces `typechecker/op-rule-manager.spice` and the
     `isComb` chains of `irgenerator/op-rule-conversion-manager.spice`. The special cases that legacy checks before its table
     (pointer arithmetic, `ptr == unsigned long`, `string == char*`) are rows of their own with flags, so a key never has two rows.
   - Not table-driven: the casts. `getCastResultType` is `checkCast` (a verdict `OK`, `NEEDS_UNSAFE` or `REJECTED`, in the order
@@ -993,7 +995,7 @@ Outputs must be below `src-next/` and start with the generated header. The CI jo
 | `syntax/ast/ast.def`            | `AstNodeKind` and its names, node structs with typed child fields and child ranges, `AstStore` (`add<Kind>`, `get<Kind>`), `collectChildren`, `acceptAstNode`, `IAstVisitor` with defaults. The dot printer is written by hand; there is no destruct switch (WP 2.1) |
 | `sema/sir/sir.def`              | `SirKind`, node structs, the `SirStore` with `add<Kind>`/`get<Kind>`, `collectSirChildren`, the one-line text printer (WP 5a.1). The header field is `valueType`, because `type` is a keyword. The verifier skeletons follow with 5i |
 | `diag/diagnostics.def`          | error and warning enums, their prefixes, the code counts and a test that visits every code                                                  |
-| `sema/ops/ops.def`              | the operator rule tables for sema (result kind and flags) and the `LoweringKind` mapping for codegen                                        |
+| `sema/model/ops.def`            | the operator rule tables for sema (result kind and flags) and the `LoweringKind` mapping for codegen                                        |
 | `sema/check/builtins.def`       | the name of every builtin and its counts of template types and arguments (`BuiltinInfo`), checked against `enum BuiltinKind` of `sir.def` (WP 5b.2) |
 
 **Trade-off.** A generator is one more tool to maintain, and Jinja2 is a dependency of the tooling. In exchange, adding a
@@ -2217,13 +2219,13 @@ the third column.
 | `typechecker/type-checker.spice`                    | `sema/check/*`                               | declaration preparation → `sema/collect`, `sema/resolve`; default members → `sema/members`; lifetime → `sema/lifetime`; desugaring → `sema/lower` |
 | `typechecker/function-manager.spice`, `type-matcher.spice` | `sema/overload`                       | instantiation → `sema/instantiate`                                                                                          |
 | `typechecker/{struct,interface,union}-manager.spice` | `sema/overload/nominal-type-matcher`        | instantiation → `sema/instantiate`                                                                                          |
-| `typechecker/op-rule-manager.spice`                 | `sema/ops` (generated from `ops.def`)        | ownership side effects → `sema/lifetime`                                                                                    |
+| `typechecker/op-rule-manager.spice`                 | `sema/model` (generated from `ops.def`)      | ownership side effects → `sema/lifetime`                                                                                    |
 | `typechecker/builtin-functions.spice`               | `sema/check/builtin-checker`                 | builtin names → `syntax` (`BuiltinKind`)                                                                                    |
 | `typechecker/inline-asm.spice`                      | `sema/check/asm-checker`, `sema/sir/asm-constraints`                     |                                                                                                                               |
 | `typechecker/expr-result.spice`                     | `sema/check/typed-expr`                      |                                                                                                                               |
 | `typechecker/post-type-checking-verifier.spice`     | `sema/sir/verifier`                          |                                                                                                                               |
 | `irgenerator/ir-generator.spice`                    | `codegen/llvm/*` emitters                    | semantic decisions → `sema` (see R4)                                                                                        |
-| `irgenerator/op-rule-conversion-manager.spice`      | `codegen/llvm/op-emitter`                    | rule selection → `sema/ops`                                                                                                 |
+| `irgenerator/op-rule-conversion-manager.spice`      | `codegen/llvm/op-emitter`                    | rule selection → `sema/model` (`OpRuleTable`)                                                                                    |
 | `irgenerator/abi-info.spice`                        | `codegen/abi`                                |                                                                                                                               |
 | `irgenerator/name-mangling.spice`                   | `codegen/mangle`                             |                                                                                                                               |
 | `irgenerator/debug-info-generator.spice`, `metadata-generator.spice` | `codegen/llvm/debug-info-emitter`, `metadata-emitter` |                                                                                        |

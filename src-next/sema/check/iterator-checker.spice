@@ -14,7 +14,7 @@ import "@/sema/check/manifestation";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";

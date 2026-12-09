@@ -2,9 +2,9 @@
 
 // Own imports
 import "@/sema/model/body-ids";
-import "@/sema/ops/ops-enums";
-import "@/sema/ops/ops-rule";
-import "@/sema/ops/ops-rules";
+import "@/sema/model/ops-enums";
+import "@/sema/model/ops-rule";
+import "@/sema/model/ops-rules";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";

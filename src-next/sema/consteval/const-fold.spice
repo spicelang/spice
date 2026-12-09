@@ -1,7 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Own imports
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-value";
 
 /**
  * The folding of the operators of constant expressions (plan section 5.8), as pure functions over `ConstValue`. They port
