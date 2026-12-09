@@ -5,7 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/sema/check/builtin-checker-test";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-value";
 
 // Tests of `__offsetof`. The expectations are the diagnostics of legacy (TC:6248-6329) and the cases `typechecker/builtins/error-offsetof*` and
 // `irgenerator/builtins/success-offsetof` of the corpus. The layout of the tests is the x86-64 one of `X86Layout`.

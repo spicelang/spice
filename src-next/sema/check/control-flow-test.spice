@@ -6,8 +6,8 @@ import "std/data/vector";
 // Own imports
 import "@/base/id";
 import "@/sema/check/control-flow";
-import "@/sema/consteval/const-pool";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";

@@ -11,7 +11,7 @@ import "@/diag/diagnostic";
 import "@/sema/check/control-flow";
 import "@/sema/check/lambda-capture";
 import "@/sema/check/typed-expr";
-import "@/sema/consteval/const-pool";
+import "@/sema/model/const-pool";
 import "@/sema/lifetime/lifetime-tracker";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";

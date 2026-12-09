@@ -137,9 +137,9 @@ class Parser(unittest.TestCase):
 
     def test_generates_the_files(self):
         files = generate(self.GOOD)
-        self.assertEqual(sorted(files), [f"src-next/sema/ops/{n}.spice" for n in ("ops-enums", "ops-rows-1", "ops-rule", "ops-rules-test", "ops-rules")])
-        self.assertIn("rules.pushBack(OpRule(OpKind::PLUS, TypeKind::DOUBLE, TypeKind::INT", files["src-next/sema/ops/ops-rows-1.spice"])
-        self.assertIn("assert table.getCount() == 5ul;", files["src-next/sema/ops/ops-rules-test.spice"])
+        self.assertEqual(sorted(files), [f"src-next/sema/model/{n}.spice" for n in ("ops-enums", "ops-rows-1", "ops-rule", "ops-rules-test", "ops-rules")])
+        self.assertIn("rules.pushBack(OpRule(OpKind::PLUS, TypeKind::DOUBLE, TypeKind::INT", files["src-next/sema/model/ops-rows-1.spice"])
+        self.assertIn("assert table.getCount() == 5ul;", files["src-next/sema/model/ops-rules-test.spice"])
 
     def test_result_options(self):
         d = gen.parse(PRELUDE + 'op LESS "<" binary legacy=OR:1 result=bool lower=float:FADD,int:IADD prep=widen\n  row I: L>I\n  row D: D\n')

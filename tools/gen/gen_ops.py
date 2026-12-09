@@ -1,6 +1,6 @@
 """Generator of the operator rules (media/specs/compiler-reimplementation.md, sections 5.8 and 6.6).
 
-Reads src-next/sema/ops/ops.def (the format is described in its header) and writes, below src-next/sema/ops/:
+Reads src-next/sema/model/ops.def (the format is described in its header) and writes, below src-next/sema/model/:
   ops-enums.spice  OpKind, LoweringKind, OperandPrep, the flags, ResultSel, SignPolicy and getOpInfo (the properties of an operator)
   ops-rule.spice   OpRule, a row of the table
   ops-rules.spice  OpRuleTable (the rows in the order of the definition, built once, and the lookup by operator and operand kinds)
@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from templating import render  # noqa: E402
 
 NAME = "ops"
-DEF_PATH = "src-next/sema/ops/ops.def"
-OUT_DIR = "src-next/sema/ops/"
+DEF_PATH = "src-next/sema/model/ops.def"
+OUT_DIR = "src-next/sema/model/"
 GENERATOR = "tools/gen/gen_ops.py"
 ROWS_PER_FILE = 130
 
@@ -339,22 +339,22 @@ def emit_enums(d: Definition) -> str:
 def emit_rows(d: Definition, number: int) -> str:
     group = chunks(d)[number - 1]
     first = sum(len(o.rules) for o in d.ops[:d.ops.index(group[0])])
-    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/ops/ops-enums"', '"@/sema/ops/ops-rule"', '"@/sema/types/type-kind"']
+    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/model/ops-enums"', '"@/sema/model/ops-rule"', '"@/sema/types/type-kind"']
     return render("ops-rows.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(group, first))
 
 
 def emit_rule_struct() -> str:
-    return render("ops-rule.spice.j2", GENERATOR, DEF_PATH, imports=['"@/sema/ops/ops-enums"', '"@/sema/types/type-kind"'])
+    return render("ops-rule.spice.j2", GENERATOR, DEF_PATH, imports=['"@/sema/model/ops-enums"', '"@/sema/types/type-kind"'])
 
 
 def emit_rules(d: Definition) -> str:
-    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/model/body-ids"', '"@/sema/ops/ops-enums"', '"@/sema/ops/ops-rule"', '"@/sema/types/type-kind"'] \
-        + [f'"@/sema/ops/ops-rows-{n}"' for n in range(1, len(chunks(d)) + 1)]
+    imports = ['"std/data/vector"', '"std/type/types"', '"@/sema/model/body-ids"', '"@/sema/model/ops-enums"', '"@/sema/model/ops-rule"', '"@/sema/types/type-kind"'] \
+        + [f'"@/sema/model/ops-rows-{n}"' for n in range(1, len(chunks(d)) + 1)]
     return render("ops-rules.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(d.ops), total=len(d.rules()))
 
 
 def emit_rules_test(d: Definition) -> str:
-    imports = ['"@/base/id"', '"@/sema/model/body-ids"', '"@/sema/ops/ops-enums"', '"@/sema/ops/ops-rules"', '"@/sema/types/type-kind"']
+    imports = ['"@/base/id"', '"@/sema/model/body-ids"', '"@/sema/model/ops-enums"', '"@/sema/model/ops-rules"', '"@/sema/types/type-kind"']
     return render("ops-rules-test.spice.j2", GENERATOR, DEF_PATH, imports=imports, ops=op_views(d.ops), total=len(d.rules()))
 
 

@@ -9,7 +9,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/sema/check/builtin-env";
 import "@/sema/check/typed-expr";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-value";
 import "@/sema/members/field-lookup";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";

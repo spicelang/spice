@@ -10,7 +10,7 @@ import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
-import "@/sema/ops/ops-enums";
+import "@/sema/model/ops-enums";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";

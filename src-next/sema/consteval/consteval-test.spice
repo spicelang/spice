@@ -5,8 +5,8 @@ import "std/type/types";
 
 // Own imports
 import "@/sema/consteval/const-fold";
-import "@/sema/consteval/const-pool";
-import "@/sema/consteval/const-value";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 
 // Tests of the constant values and their folding. The expectations are the behavior of legacy (AST:3404-3659), also where it looks wrong:
