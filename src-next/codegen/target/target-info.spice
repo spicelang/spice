@@ -1,0 +1,113 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-settings";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+
+/**
+ * Initialize the LLVM targets that a compilation needs. Call it once, before the first `TargetInfo` is initialized
+ *
+ * @param nativeOnly Only the native target is needed. An explicit target triple needs all targets
+ */
+// legacy: global-resource-manager.spice:131-143
+public p initializeLLVMTargets(bool nativeOnly) {
+    if nativeOnly {
+        llvm::initializeNativeTarget();
+        llvm::initializeNativeAsmPrinter();
+        llvm::initializeNativeAsmParser();
+    } else {
+        llvm::initializeAllTargetInfos(); // Unlike the C++ variant, the C variant of initializeAllTargets does not do this
+        llvm::initializeAllTargets();
+        llvm::initializeAllTargetMCs();
+        llvm::initializeAllAsmPrinters();
+        llvm::initializeAllAsmParsers();
+    }
+}
+
+// legacy: source-file.spice:140-152 (getCodeGenOptLevel). The LLVM C API cannot change the opt level of a target machine, so it is chosen when it is created
+f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
+    switch optLevel {
+        case TargetOptLevel::O0: { return llvm::LLVMCodeGenOptLevel::None; }
+        case TargetOptLevel::O1: { return llvm::LLVMCodeGenOptLevel::Less; }
+        case TargetOptLevel::O3: { return llvm::LLVMCodeGenOptLevel::Aggressive; }
+        default: { return llvm::LLVMCodeGenOptLevel::Default; } // O2, Os, Oz
+    }
+}
+
+// legacy: source-file.spice:154-165 (getLLVMRelocMode). PIE code is PIC for LLVM, the difference is the 'PIE Level' module flag
+f<llvm::LLVMRelocMode> getLLVMRelocMode(TargetReloc relocModel) {
+    switch relocModel {
+        case TargetReloc::STATIC: { return llvm::LLVMRelocMode::Static; }
+        default: { return llvm::LLVMRelocMode::PIC; } // PIC, PIE
+    }
+}
+
+// legacy: source-file.spice:167-182 (getLLVMCodeModel)
+f<llvm::LLVMCodeModel> getLLVMCodeModel(TargetCodeModel codeModel) {
+    switch codeModel {
+        case TargetCodeModel::TINY: { return llvm::LLVMCodeModel::Tiny; }
+        case TargetCodeModel::SMALL: { return llvm::LLVMCodeModel::Small; }
+        case TargetCodeModel::KERNEL: { return llvm::LLVMCodeModel::Kernel; }
+        case TargetCodeModel::MEDIUM: { return llvm::LLVMCodeModel::Medium; }
+        case TargetCodeModel::LARGE: { return llvm::LLVMCodeModel::Large; }
+        default: { return llvm::LLVMCodeModel::Default; }
+    }
+}
+
+/**
+ * The target of a compilation: the target machine and its data layout. It gives sema the layout of the scalars (`ITargetLayout`), so that `sizeof`, `alignof` and
+ * `offsetof` need no module, and it hands the data layout and the machine to the code generation units. It holds a context of its own, that only creates the scalar
+ * types it asks the data layout for. Initialize it with `init` before use
+ */
+// legacy: source-file.spice:250-275 (the target machine), type.spice:770-786 (size and alignment from the data layout of the target machine)
+public type TargetInfo struct : ITargetLayout {
+    llvm::LLVMContext context
+    public llvm::TargetMachine machine
+    public llvm::DataLayout dataLayout
+    public llvm::Triple triple
+}
+
+public p TargetInfo.ctor() {}
+
+/**
+ * Look up the target of the settings and create the target machine
+ *
+ * @param settings Triple, CPU, features, opt level, relocation and code model
+ * @param error Receives the message of LLVM, if the target was not found
+ * @return Whether the target machine exists. LLVM has to be initialized with `initializeLLVMTargets` before
+ */
+// legacy: source-file.spice:253-274 (the error is TARGET_NOT_AVAILABLE, "Selected target was not found: <message>")
+public f<bool> TargetInfo.init(const TargetSettings& settings, String& error) {
+    string message = nil<string>;
+    const llvm::Target target = llvm::getTargetFromTriple(settings.triple, &message);
+    if message != nil<string> {
+        error = String(message);
+        return false;
+    }
+    this.triple = settings.triple;
+    this.machine = target.createTargetMachine(settings.triple, settings.cpuName.getRaw(), settings.cpuFeatures.getRaw(), getCodeGenOptLevel(settings.optLevel),
+        getLLVMRelocMode(settings.relocModel), getLLVMCodeModel(settings.codeModel));
+    // Emit the assembly code with comments. This only affects the assembly code, not the object files
+    this.machine.setAsmVerbosity(true);
+    this.dataLayout = this.machine.createDataLayout();
+    return true;
+}
+
+// legacy: type.spice:593-635 (the scalar types), 770-786 (getTypeAllocSize, getABITypeAlign)
+public f<ScalarLayout> TargetInfo.getScalarLayout(TypeKind kind) {
+    llvm::Type scalar;
+    switch kind {
+        case TypeKind::DOUBLE: { scalar = llvm::getDoubleTy(this.context); }
+        case TypeKind::INT: { scalar = llvm::getInt32Ty(this.context); }
+        case TypeKind::SHORT: { scalar = llvm::getInt16Ty(this.context); }
+        case TypeKind::LONG: { scalar = llvm::getInt64Ty(this.context); }
+        case TypeKind::BYTE, TypeKind::CHAR: { scalar = llvm::getInt8Ty(this.context); }
+        case TypeKind::BOOL: { scalar = llvm::getInt1Ty(this.context); }
+        default: { scalar = llvm::getPtrTy(this.context); } // PTR, and every kind that is lowered to a pointer
+    }
+    return ScalarLayout(this.dataLayout.getTypeAllocSize(scalar), cast<unsigned long>(this.dataLayout.getABITypeAlign(scalar)));
+}

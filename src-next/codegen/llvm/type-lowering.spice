@@ -1,0 +1,163 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/target/target-info";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+/**
+ * Lowers a `TypeId` to an LLVM type. The result is cached per type id, so a struct gets one named LLVM type, and LLVM numbers the types of equal name (`struct.Box`,
+ * `struct.Box.0`) in the order of the first lowering, like in legacy. The lowering needs nothing but the type store, the element lists of the aggregates
+ * (`IAggregateShapes`, implemented by `ModelEnv`) and the data layout, so it asks sema nothing
+ */
+// legacy: symboltablebuilder/type.spice:593-758 (toLLVMType), source-file.spice:1643-1657 (getLLVMType and its cache)
+public type TypeLowering struct {
+    const llvm::LLVMContext* context
+    const TypeStore* store
+    const Interner* interner
+    IAggregateShapes* shapes
+    const llvm::DataLayout* dataLayout
+    Vector<llvm::Type> cache // Indexed by the type id
+    Vector<bool> cached
+    llvm::Type fatPtrType // The lambda: { ptr, ptr, i64 }
+    bool hasFatPtrType
+}
+
+public p TypeLowering.ctor(const llvm::LLVMContext* context, const TypeStore* store, const Interner* interner, IAggregateShapes* shapes,
+    const llvm::DataLayout* dataLayout) {
+    this.context = context;
+    this.store = store;
+    this.interner = interner;
+    this.shapes = shapes;
+    this.dataLayout = dataLayout;
+    this.hasFatPtrType = false;
+}
+
+/**
+ * The type of a function or a procedure (a fat pointer): the function pointer, the pointer to the captures and the size of the captures. It is a literal struct, so
+ * LLVM makes equal ones the same type
+ */
+// legacy: type.spice:743-754, ir-generator.spice:~186-190 (llvmTypes.lambdaFatPtrType)
+public f<llvm::Type> TypeLowering.getFatPtrType() {
+    if !this.hasFatPtrType {
+        Vector<llvm::Type> elements;
+        elements.pushBack(llvm::getPtrTy(*this.context));
+        elements.pushBack(llvm::getPtrTy(*this.context));
+        elements.pushBack(llvm::getInt64Ty(*this.context));
+        this.fatPtrType = llvm::getStructType(*this.context, elements);
+        this.hasFatPtrType = true;
+    }
+    return this.fatPtrType;
+}
+
+/**
+ * @param id A type without generic parts that is lowered to a type: not a dyn, a generic type, an alias or an invalid type
+ * @return The LLVM type
+ */
+// legacy: type.spice:593-758, source-file.spice:1643-1657
+public f<llvm::Type> TypeLowering.lower(TypeId id) {
+    assert isTypeId(id);
+    const unsigned long index = cast<unsigned long>(id.index);
+    if index < this.cached.getSize() && this.cached.get(index) {
+        return this.cache.get(index);
+    }
+    const llvm::Type lowered = this.lowerUncached(id);
+    // The lowering of a struct lowers its fields, which grows the cache: store after the lowering
+    while this.cached.getSize() <= index {
+        this.cached.pushBack(false);
+        this.cache.pushBack(lowered);
+    }
+    llvm::Type& slot = this.cache.get(index);
+    slot = lowered;
+    bool& flag = this.cached.get(index);
+    flag = true;
+    return lowered;
+}
+
+f<llvm::Type> TypeLowering.lowerUncached(TypeId id) {
+    const TypeNode& node = this.store.get(id);
+    switch node.kind {
+        case TypeKind::PTR, TypeKind::REF, TypeKind::STRING: { return llvm::getPtrTy(*this.context); }
+        case TypeKind::ARRAY: {
+            // An array of an unknown size is a pointer
+            if node.arraySize == ARRAY_SIZE_UNKNOWN {
+                return llvm::getPtrTy(*this.context);
+            }
+            return llvm::getArrayType(this.lower(node.inner), node.arraySize);
+        }
+        case TypeKind::DOUBLE: { return llvm::getDoubleTy(*this.context); }
+        case TypeKind::INT, TypeKind::ENUM: { return llvm::getInt32Ty(*this.context); }
+        case TypeKind::SHORT: { return llvm::getInt16Ty(*this.context); }
+        case TypeKind::LONG: { return llvm::getInt64Ty(*this.context); }
+        case TypeKind::CHAR, TypeKind::BYTE: { return llvm::getInt8Ty(*this.context); }
+        case TypeKind::BOOL: { return llvm::getInt1Ty(*this.context); }
+        case TypeKind::STRUCT: { return this.lowerStruct(id); }
+        case TypeKind::INTERFACE: { return this.lowerInterface(id); }
+        case TypeKind::UNION: { return this.lowerUnion(id); }
+        case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return this.getFatPtrType(); }
+        default: {
+            // legacy: "Cannot determine LLVM type of ..." (a compiler panic)
+            assert false;
+            return llvm::getPtrTy(*this.context);
+        }
+    }
+}
+
+// legacy: type.spice:637-692. The vtable pointer of a struct without interfaces comes first, then the implicit fields of the interfaces, then the fields
+f<llvm::Type> TypeLowering.lowerStruct(TypeId id) {
+    Vector<llvm::Type> elements;
+    if this.shapes.hasVTablePtr(id) {
+        elements.pushBack(llvm::getPtrTy(*this.context));
+    }
+    const Vector<QualType> members = this.shapes.getStructElements(id);
+    for unsigned long i = 0ul; i < members.getSize(); i++ {
+        elements.pushBack(this.lower(members.get(i).id));
+    }
+    const String name = String("struct.") + this.interner.get(this.store.get(id).name);
+    return llvm::createStructType(*this.context, elements, name.getRaw(), this.shapes.isPacked(id));
+}
+
+// legacy: type.spice:694-715. An interface is its vtable pointer
+f<llvm::Type> TypeLowering.lowerInterface(TypeId id) {
+    Vector<llvm::Type> elements;
+    elements.pushBack(llvm::getPtrTy(*this.context));
+    const String name = String("interface.") + this.interner.get(this.store.get(id).name);
+    return llvm::createStructType(*this.context, elements, name.getRaw());
+}
+
+/**
+ * A union is `{ i32, [0 x MaxAlignType], [maxSize x i8] }`: the tag, an empty array that gives the payload the alignment of the field with the greatest alignment,
+ * and the payload, as big as the biggest field. The first field of the greatest alignment wins
+ */
+// legacy: type.spice:717-742
+f<llvm::Type> TypeLowering.lowerUnion(TypeId id) {
+    unsigned long maxSize = 0ul;
+    unsigned int maxAlign = 1u;
+    llvm::Type maxAlignFieldType = llvm::getInt8Ty(*this.context);
+    const Vector<QualType> fields = this.shapes.getUnionFields(id);
+    for unsigned long i = 0ul; i < fields.getSize(); i++ {
+        const llvm::Type fieldType = this.lower(fields.get(i).id);
+        const unsigned long fieldSize = this.dataLayout.getTypeAllocSize(fieldType);
+        const unsigned int fieldAlign = this.dataLayout.getABITypeAlign(fieldType);
+        if fieldSize > maxSize {
+            maxSize = fieldSize;
+        }
+        if fieldAlign > maxAlign {
+            maxAlign = fieldAlign;
+            maxAlignFieldType = fieldType;
+        }
+    }
+    Vector<llvm::Type> elements;
+    elements.pushBack(llvm::getInt32Ty(*this.context));
+    elements.pushBack(llvm::getArrayType(maxAlignFieldType, 0ul));
+    elements.pushBack(llvm::getArrayType(llvm::getInt8Ty(*this.context), maxSize));
+    const String name = String("union.") + this.interner.get(this.store.get(id).name);
+    return llvm::createStructType(*this.context, elements, name.getRaw());
+}

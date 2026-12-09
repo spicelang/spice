@@ -1,0 +1,62 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+
+// The behaviors of module flags, as LLVM stores them in the metadata (llvm::Module::ModFlagBehavior). They are not the values of the C API enum
+public const int MODULE_FLAG_ERROR = 1;
+public const int MODULE_FLAG_WARNING = 2;
+public const int MODULE_FLAG_MAX = 7;
+public const int MODULE_FLAG_MIN = 8;
+
+/**
+ * @return The producer string of `llvm.ident`
+ */
+// legacy: ir-generator.spice:73-76 (getProducerString)
+public f<String> getProducerString() {
+    return String("spice version ") + String(__get_build_var<string>("SPICE_VERSION", "dev")) + String(" (https://github.com/spicelang/spice)");
+}
+
+// legacy: ir-generator.spice:193-200 (getLLVMCodeModelFlagValue)
+f<unsigned int> getCodeModelFlagValue(TargetCodeModel codeModel) {
+    switch codeModel {
+        case TargetCodeModel::TINY: { return 0u; }
+        case TargetCodeModel::SMALL: { return 1u; }
+        case TargetCodeModel::KERNEL: { return 2u; }
+        case TargetCodeModel::MEDIUM: { return 3u; }
+        default: { return 4u; } // LARGE
+    }
+}
+
+/**
+ * Attach the target and the module flags to a new module, in the order of legacy: the triple, the data layout, the PIC and PIE levels (none for static code), the
+ * code model (if not the default), `uwtable` (not freestanding), `frame-pointer`, and `llvm.ident`
+ *
+ * @param module The new module
+ * @param target The target, which gives the data layout
+ * @param settings Relocation and code model, freestanding, frame pointers
+ */
+// legacy: ir-generator.spice:~144-190 (the constructor of the IRGenerator)
+public p emitModuleHeader(llvm::Module& module, const TargetInfo& target, const TargetSettings& settings) {
+    module.setTargetTriple(settings.triple);
+    module.setDataLayout(target.machine.createDataLayout());
+    if settings.relocModel == TargetReloc::PIC {
+        module.addModuleFlag(MODULE_FLAG_MIN, "PIC Level", 1u);
+        module.addModuleFlag(MODULE_FLAG_MAX, "PIE Level", 0u);
+    } else if settings.relocModel == TargetReloc::PIE {
+        module.addModuleFlag(MODULE_FLAG_MIN, "PIC Level", 2u);
+        module.addModuleFlag(MODULE_FLAG_MAX, "PIE Level", 2u);
+    }
+    if settings.codeModel != TargetCodeModel::DEFAULT {
+        module.addModuleFlag(MODULE_FLAG_ERROR, "Code Model", getCodeModelFlagValue(settings.codeModel));
+    }
+    if !settings.freestanding {
+        module.addModuleFlag(MODULE_FLAG_MAX, "uwtable", 2u);
+    }
+    module.addModuleFlag(MODULE_FLAG_MAX, "frame-pointer", settings.keepFramePointers ? 2u : 0u);
+    module.addNamedStringMetadata("llvm.ident", getProducerString());
+}
