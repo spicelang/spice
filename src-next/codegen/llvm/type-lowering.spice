@@ -81,6 +81,7 @@ public f<llvm::Type> TypeLowering.lower(TypeId id) {
     return lowered;
 }
 
+// legacy: symboltablebuilder/type.spice:593-758 (toLLVMType)
 f<llvm::Type> TypeLowering.lowerUncached(TypeId id) {
     const TypeNode& node = this.store.get(id);
     switch node.kind {
