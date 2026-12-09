@@ -1,0 +1,78 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+/**
+ * The optimization level that the target machine is created for. It only steers the machine code generation: the IR of the code generator does not depend on it
+ */
+// legacy: source-file.spice:140-152 (getCodeGenOptLevel)
+public type TargetOptLevel enum {
+    O0 = 0,
+    O1 = 1,
+    O2 = 2,
+    O3 = 3,
+    Os = 4,
+    Oz = 5
+}
+
+/**
+ * The relocation model. `DEFAULT` is resolved to one of the others by the driver (the option resolver), `PIE` and `PIC` both use the PIC mode of LLVM
+ */
+// legacy: driver.spice:975-989 (RelocModel), source-file.spice:154-165 (getLLVMRelocMode)
+public type TargetReloc enum {
+    DEFAULT = 0,
+    STATIC = 1,
+    PIC = 2,
+    PIE = 3
+}
+
+// legacy: driver.spice (CodeModel), source-file.spice:167-182 (getLLVMCodeModel)
+public type TargetCodeModel enum {
+    DEFAULT = 0,
+    TINY = 1,
+    SMALL = 2,
+    KERNEL = 3,
+    MEDIUM = 4,
+    LARGE = 5
+}
+
+/**
+ * Everything that codegen needs to know about the target and the shape of the IR, as plain data. The driver fills it from the resolved options, so that codegen does
+ * not import the driver
+ */
+// legacy: driver.spice:357-562 (the resolution), global-resource-manager.spice:56-158 (cpuName, cpuFeatures)
+public type TargetSettings struct {
+    public llvm::Triple triple // Normalized, e.g. x86_64-unknown-linux-gnu
+    public String cpuName // "generic", or the name of the host CPU for a native target with native features
+    public String cpuFeatures // Comma-separated list of CPU features, e.g. "+avx2,-sse4.1"
+    public TargetOptLevel optLevel = TargetOptLevel::O0
+    public TargetReloc relocModel = TargetReloc::PIE
+    public TargetCodeModel codeModel = TargetCodeModel::DEFAULT
+    public bool isNativeTarget = true // Without it, the triple and the data layout stay in the printed IR (driver.spice:380-384)
+    public bool freestanding = false // No hosted libc, crt0 or OS: no `uwtable` flag
+    public bool keepFramePointers = false
+    public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
+    public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
+}
+
+public p TargetSettings.ctor() {
+    this.cpuName = String("generic");
+}
+
+/**
+ * Append CPU features that were requested explicitly. LLVM applies the features in order, so they override the native ones
+ *
+ * @param requested Comma-separated list of CPU features, may be empty
+ */
+// legacy: global-resource-manager.spice:153-158
+public p TargetSettings.addCpuFeatures(const String& requested) {
+    if requested.isEmpty() {
+        return;
+    }
+    if !this.cpuFeatures.isEmpty() {
+        this.cpuFeatures += ',';
+    }
+    this.cpuFeatures += requested;
+}

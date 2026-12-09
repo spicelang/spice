@@ -38,7 +38,7 @@ public type ITargetLayout interface {
      * @param kind DOUBLE, INT, SHORT, LONG, BYTE, CHAR, BOOL, or PTR for every pointer (also references, strings and arrays of an unknown size)
      * @return Size and alignment of the scalar
      */
-    f<ScalarLayout> getScalarLayout(TypeKind kind);
+    public f<ScalarLayout> getScalarLayout(TypeKind kind);
 }
 
 /**
@@ -49,26 +49,26 @@ public type IAggregateShapes interface {
      * @param structType A struct type
      * @return The elements in the order of the LLVM struct after the vtable pointer: the implicit interface fields and the fields
      */
-    f<Vector<QualType>> getStructElements(TypeId structType);
+    public f<Vector<QualType>> getStructElements(TypeId structType);
 
     /**
      * @param structType A struct type
      * @return Whether the struct has a vtable pointer of its own, which is the first element of the LLVM struct (a struct without interfaces that emits a
      * vtable). The layout adds the pointer itself: legacy asks LLVM for a pointer type and registers no type for it
      */
-    f<bool> hasVTablePtr(TypeId structType);
+    public f<bool> hasVTablePtr(TypeId structType);
 
     /**
      * @param structType A struct type
      * @return Whether the struct is `core.compiler.packed`
      */
-    f<bool> isPacked(TypeId structType);
+    public f<bool> isPacked(TypeId structType);
 
     /**
      * @param unionType A union type
      * @return The types of the fields of the union
      */
-    f<Vector<QualType>> getUnionFields(TypeId unionType);
+    public f<Vector<QualType>> getUnionFields(TypeId unionType);
 }
 
 /**

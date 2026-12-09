@@ -1,0 +1,117 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/module-header";
+import "@/codegen/llvm/type-lowering";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-store";
+
+// The base name of the globals of string literals, e.g. `anon.string.0`
+public const string ANON_GLOBAL_STRING_NAME = "anon.string.";
+
+/**
+ * The LLVM state of one module of the source code: the context, the module, the builder and the type lowering (plan 6.6). A unit owns its context, so units can
+ * be built in parallel. The target (machine and data layout) is shared and read-only. Build a unit in place: the type lowering points into it, so it must not move
+ */
+// legacy: source-file.spice:231-250, 529-545 (the context, builder and module of a SourceFile), ir-generator.spice:~144-190 (the constructor of the IRGenerator)
+public type CodegenUnit struct {
+    public llvm::LLVMContext context
+    public llvm::Module module
+    public llvm::IRBuilder builder
+    public TypeLowering types
+    public const TargetInfo* target
+    public const TargetSettings* settings
+}
+
+/**
+ * @param moduleName The name of the module, which is also the `source_filename`: the file name of the source file, e.g. `source.spice`
+ * @param target The target, initialized
+ * @param settings The settings of the target and the shape of the IR
+ * @param store The type store
+ * @param interner The interner of the names of the types
+ * @param shapes The element lists of the structs and unions
+ */
+public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, const TargetSettings* settings, const TypeStore* store, const Interner* interner,
+    IAggregateShapes* shapes) {
+    this.target = target;
+    this.settings = settings;
+    // Discard value names if not required
+    this.context.setDiscardValueNames(!settings.namesForIRValues);
+    this.builder = llvm::IRBuilder(this.context);
+    this.module = llvm::Module(moduleName, this.context);
+    this.types = TypeLowering(&this.context, store, interner, shapes, &target.dataLayout);
+    emitModuleHeader(this.module, *target, *settings);
+}
+
+/**
+ * Probe `<baseName>0`, `<baseName>1`, ... for the first name that no global of the module has. All globals share one namespace, so a name that is taken by a
+ * global of another kind counts
+ */
+// legacy: ir-generator.spice:1275-1288 (getUnusedGlobalName)
+public f<String> CodegenUnit.getUnusedGlobalName(const String& baseName) {
+    String globalName;
+    unsigned int suffixNumber = 0u;
+    while true {
+        globalName = baseName + toString(suffixNumber);
+        suffixNumber++;
+        const llvm::Value existingGlobal = this.module.getNamedGlobal(globalName.getRaw());
+        if existingGlobal.isNull() {
+            break;
+        }
+    }
+    return globalName;
+}
+
+/**
+ * A global that holds a string literal: `private unnamed_addr constant [N x i8] c"...\00", align 1`. The alignment is 4 for comparable output
+ */
+// legacy: ir-generator.spice:1253-1263 (createGlobalStringConst)
+public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName, const String& value) {
+    const String globalName = this.getUnusedGlobalName(baseName);
+    llvm::Value global = this.module.createGlobalString(value, globalName.getRaw());
+    if this.settings.comparableOutput {
+        global.setAlignment(4u);
+    }
+    return global;
+}
+
+/**
+ * A global that holds the given constant: private, unnamed_addr and constant, without an alignment
+ */
+// legacy: ir-generator.spice:1237-1251 (createGlobalConst)
+public f<llvm::Value> CodegenUnit.createGlobalConst(const String& baseName, llvm::Value constant) {
+    const String globalName = this.getUnusedGlobalName(baseName);
+    llvm::Value global = this.module.getOrInsertGlobal(globalName.getRaw(), constant.getType());
+    global.setInitializer(constant);
+    global.setConstant(true);
+    global.setLinkage(llvm::LLVMLinkage::PrivateLinkage);
+    global.setUnnamedAddr(llvm::LLVMUnnamedAddr::GlobalUnnamedAddr);
+    return global;
+}
+
+/**
+ * @return The textual IR of the module. For comparable output of a native target, the triple and the data layout are left out
+ */
+// legacy: ir-generator.spice:1684-1709 (getIRString)
+public f<String> CodegenUnit.printIR() {
+    const bool eliminateTarget = this.settings.comparableOutput && this.settings.isNativeTarget;
+    const String targetTriple = this.module.getTargetTripleString();
+    const String targetDataLayout = this.module.getDataLayoutString();
+    if eliminateTarget {
+        this.module.setTargetTripleString("");
+        this.module.setDataLayoutString("");
+    }
+    const String output = this.module.printToString();
+    if eliminateTarget {
+        this.module.setTargetTripleString(targetTriple.getRaw());
+        this.module.setDataLayoutString(targetDataLayout.getRaw());
+    }
+    return output;
+}

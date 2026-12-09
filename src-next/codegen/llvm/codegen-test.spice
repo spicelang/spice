@@ -1,0 +1,374 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/module-header";
+import "@/codegen/llvm/type-lowering";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Tests of the target, the lowering of types and the module of a codegen unit. The expected IR is the one of legacy for x86-64 Linux: the header of a module in
+// test/test-files/irgenerator, with the triple and the data layout that comparable output leaves out
+
+/**
+ * The element lists of the structs and unions of a test, found by type id
+ */
+type TestShapes struct : IAggregateShapes {
+    Vector<TypeId> ids
+    Vector<Vector<QualType>> elements
+    Vector<bool> packed
+    Vector<bool> vtablePtr
+}
+
+p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked, bool hasVTablePtr = false) {
+    this.ids.pushBack(id);
+    this.elements.pushBack(types);
+    this.packed.pushBack(isPacked);
+    this.vtablePtr.pushBack(hasVTablePtr);
+}
+
+f<unsigned long> TestShapes.indexOf(TypeId id) {
+    for unsigned long i = 0ul; i < this.ids.getSize(); i++ {
+        if this.ids.get(i) == id {
+            return i;
+        }
+    }
+    return this.ids.getSize();
+}
+
+f<Vector<QualType>> TestShapes.getStructElements(TypeId structType) {
+    return this.elements.get(this.indexOf(structType));
+}
+
+f<bool> TestShapes.hasVTablePtr(TypeId structType) {
+    return this.vtablePtr.get(this.indexOf(structType));
+}
+
+f<bool> TestShapes.isPacked(TypeId structType) {
+    return this.packed.get(this.indexOf(structType));
+}
+
+f<Vector<QualType>> TestShapes.getUnionFields(TypeId unionType) {
+    return this.elements.get(this.indexOf(unionType));
+}
+
+/**
+ * The settings of x86-64 Linux, like the test mode of legacy has them: PIE, comparable output, names for IR values
+ */
+f<TargetSettings> linuxSettings(bool comparable) {
+    TargetSettings settings;
+    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    settings.comparableOutput = comparable;
+    settings.namesForIRValues = true;
+    return settings;
+}
+
+f<TypeId> nominal(TypeStore& store, Interner& interner, TypeKind kind, string name, unsigned long typeId) {
+    Vector<QualType> none;
+    return store.getNominal(kind, interner.intern(name), typeId, none);
+}
+
+#[test]
+f<bool> testTargetLayoutOfScalars() {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    assert target.getScalarLayout(TypeKind::INT).size == 4ul;
+    assert target.getScalarLayout(TypeKind::INT).align == 4ul;
+    assert target.getScalarLayout(TypeKind::LONG).size == 8ul;
+    assert target.getScalarLayout(TypeKind::DOUBLE).align == 8ul;
+    assert target.getScalarLayout(TypeKind::SHORT).size == 2ul;
+    assert target.getScalarLayout(TypeKind::BYTE).size == 1ul;
+    assert target.getScalarLayout(TypeKind::CHAR).size == 1ul;
+    assert target.getScalarLayout(TypeKind::BOOL).size == 1ul;
+    assert target.getScalarLayout(TypeKind::BOOL).align == 1ul;
+    assert target.getScalarLayout(TypeKind::PTR).size == 8ul;
+    assert target.getScalarLayout(TypeKind::PTR).align == 8ul;
+    return true;
+}
+
+#[test]
+f<bool> testUnknownTargetIsAnError() {
+    initializeLLVMTargets(false);
+    TargetSettings settings;
+    settings.triple = llvm::Triple("nonsense-unknown-nowhere");
+    TargetInfo target;
+    String error;
+    assert !target.init(settings, error);
+    assert !error.isEmpty();
+    return true;
+}
+
+/**
+ * Declare an external global of the type in the module, so that the printed IR shows the type: a scalar inline, a struct as its own `%name = type` line
+ */
+p declareGlobal(CodegenUnit& unit, TypeId id, string name) {
+    unit.module.addGlobal(unit.types.lower(id), name);
+}
+
+#[test]
+f<bool> testLayoutAgreesWithTheLoweredTypes() {
+    // The layout that sema computes from the scalars is the layout of the lowered LLVM types, for the aggregates of the shapes of toLLVMType
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    Vector<QualType> fields;
+    fields.pushBack(makeSimpleQualType(store, TypeKind::BOOL));
+    fields.pushBack(makeSimpleQualType(store, TypeKind::INT));
+    fields.pushBack(makeSimpleQualType(store, TypeKind::SHORT));
+    const TypeId mixed = nominal(store, interner, TypeKind::STRUCT, "Mixed", 1ul);
+    shapes.add(mixed, fields, false);
+    Vector<QualType> unionFields;
+    unionFields.pushBack(makeSimpleQualType(store, TypeKind::BYTE));
+    unionFields.pushBack(makeSimpleQualType(store, TypeKind::LONG));
+    const TypeId number = nominal(store, interner, TypeKind::UNION, "Number", 2ul);
+    shapes.add(number, unionFields, false);
+    IAggregateShapes* shapePtr = &shapes;
+    ITargetLayout* layoutPtr = &target;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    for unsigned long i = 0ul; i < 2ul; i++ {
+        const TypeId id = i == 0ul ? mixed : number;
+        ScalarLayout fromScalars;
+        assert getTypeLayout(layoutPtr, shapePtr, store, id, fromScalars);
+        const llvm::Type lowered = unit.types.lower(id);
+        assert fromScalars.size == target.dataLayout.getTypeAllocSize(lowered);
+        assert fromScalars.align == cast<unsigned long>(target.dataLayout.getABITypeAlign(lowered));
+    }
+    return true;
+}
+
+#[test]
+f<bool> testLoweringOfScalarsAndArrays() {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    declareGlobal(unit, store.getSimple(TypeKind::INT), "g.int");
+    declareGlobal(unit, store.getSimple(TypeKind::SHORT), "g.short");
+    declareGlobal(unit, store.getSimple(TypeKind::LONG), "g.long");
+    declareGlobal(unit, store.getSimple(TypeKind::BYTE), "g.byte");
+    declareGlobal(unit, store.getSimple(TypeKind::CHAR), "g.char");
+    declareGlobal(unit, store.getSimple(TypeKind::BOOL), "g.bool");
+    declareGlobal(unit, store.getSimple(TypeKind::DOUBLE), "g.double");
+    declareGlobal(unit, store.getSimple(TypeKind::STRING), "g.string");
+    declareGlobal(unit, store.getPtr(store.getSimple(TypeKind::INT)), "g.ptr");
+    declareGlobal(unit, store.getRef(store.getSimple(TypeKind::INT), false), "g.ref");
+    declareGlobal(unit, store.getArray(store.getSimple(TypeKind::INT), 3ul), "g.array");
+    // An array of an unknown size is a pointer
+    declareGlobal(unit, store.getArray(store.getSimple(TypeKind::INT), ARRAY_SIZE_UNKNOWN), "g.unknown");
+    declareGlobal(unit, nominal(store, interner, TypeKind::ENUM, "Color", 1ul), "g.enum");
+    const String ir = unit.printIR();
+    assert ir.contains("@g.int = external global i32");
+    assert ir.contains("@g.short = external global i16");
+    assert ir.contains("@g.long = external global i64");
+    assert ir.contains("@g.byte = external global i8");
+    assert ir.contains("@g.char = external global i8");
+    assert ir.contains("@g.bool = external global i1");
+    assert ir.contains("@g.double = external global double");
+    assert ir.contains("@g.string = external global ptr");
+    assert ir.contains("@g.ptr = external global ptr");
+    assert ir.contains("@g.ref = external global ptr");
+    assert ir.contains("@g.array = external global [3 x i32]");
+    assert ir.contains("@g.unknown = external global ptr");
+    assert ir.contains("@g.enum = external global i32");
+    return true;
+}
+
+#[test]
+f<bool> testLoweringOfAggregates() {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    // struct Pair { bool a; int b; }, a packed struct of the same fields, a struct with a vtable pointer, an interface, a struct that implements it and a union
+    Vector<QualType> fields;
+    fields.pushBack(makeSimpleQualType(store, TypeKind::BOOL));
+    fields.pushBack(makeSimpleQualType(store, TypeKind::INT));
+    const TypeId pair = nominal(store, interner, TypeKind::STRUCT, "Pair", 1ul);
+    const TypeId tight = nominal(store, interner, TypeKind::STRUCT, "Tight", 2ul);
+    const TypeId virtualStruct = nominal(store, interner, TypeKind::STRUCT, "Virtual", 3ul);
+    shapes.add(pair, fields, false);
+    shapes.add(tight, fields, true);
+    shapes.add(virtualStruct, fields, false, true);
+    const TypeId shape = nominal(store, interner, TypeKind::INTERFACE, "Shape", 4ul);
+    Vector<QualType> withInterface;
+    withInterface.pushBack(QualType(shape, Qualifiers(0u)));
+    withInterface.pushBack(makeSimpleQualType(store, TypeKind::LONG));
+    const TypeId circle = nominal(store, interner, TypeKind::STRUCT, "Circle", 5ul);
+    shapes.add(circle, withInterface, false);
+    Vector<QualType> unionFields;
+    unionFields.pushBack(makeSimpleQualType(store, TypeKind::BYTE));
+    unionFields.pushBack(makeSimpleQualType(store, TypeKind::DOUBLE));
+    unionFields.pushBack(makeSimpleQualType(store, TypeKind::LONG));
+    const TypeId number = nominal(store, interner, TypeKind::UNION, "Number", 6ul);
+    shapes.add(number, unionFields, false);
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    declareGlobal(unit, pair, "g.pair");
+    declareGlobal(unit, tight, "g.tight");
+    declareGlobal(unit, virtualStruct, "g.virtual");
+    declareGlobal(unit, circle, "g.circle");
+    declareGlobal(unit, number, "g.number");
+    // A function and a procedure are the fat pointer
+    Vector<QualType> signature;
+    signature.pushBack(makeSimpleQualType(store, TypeKind::INT));
+    declareGlobal(unit, store.getFunction(TypeKind::FUNCTION, signature, false), "g.function");
+    const String ir = unit.printIR();
+    assert ir.contains("%struct.Pair = type { i1, i32 }");
+    assert ir.contains("%struct.Tight = type <{ i1, i32 }>");
+    assert ir.contains("%struct.Virtual = type { ptr, i1, i32 }");
+    assert ir.contains("%interface.Shape = type { ptr }");
+    assert ir.contains("%struct.Circle = type { %interface.Shape, i64 }");
+    // The first field of the greatest alignment gives the alignment of the payload: the double, which comes before the long
+    assert ir.contains("%union.Number = type { i32, [0 x double], [8 x i8] }");
+    assert ir.contains("@g.function = external global { ptr, ptr, i64 }");
+    // The result is cached: the same type again is the same LLVM type
+    assert unit.types.lower(pair).isSameAs(unit.types.lower(pair));
+    return true;
+}
+
+#[test]
+f<bool> testStructsOfEqualNamesAreNumbered() {
+    // Two structs of the same name (two manifestations of a generic struct) get the names of LLVM: struct.Box and struct.Box.0
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    Vector<QualType> first;
+    first.pushBack(makeSimpleQualType(store, TypeKind::INT));
+    Vector<QualType> second;
+    second.pushBack(makeSimpleQualType(store, TypeKind::LONG));
+    const TypeId boxOfInt = nominal(store, interner, TypeKind::STRUCT, "Box", 1ul);
+    const TypeId boxOfLong = nominal(store, interner, TypeKind::STRUCT, "Box", 2ul);
+    shapes.add(boxOfInt, first, false);
+    shapes.add(boxOfLong, second, false);
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    declareGlobal(unit, boxOfInt, "g.first");
+    declareGlobal(unit, boxOfLong, "g.second");
+    const String ir = unit.printIR();
+    assert ir.contains("%struct.Box = type { i32 }");
+    assert ir.contains("%struct.Box.0 = type { i64 }");
+    return true;
+}
+
+#[test]
+f<bool> testModuleHeaderOfAPieExecutable() {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    const String ir = unit.printIR();
+    const String expected = String("; ModuleID = 'source.spice'\nsource_filename = \"source.spice\"\n\n") +
+        String("!llvm.module.flags = !{!0, !1, !2, !3}\n!llvm.ident = !{!4}\n\n") +
+        String("!0 = !{i32 8, !\"PIC Level\", i32 2}\n!1 = !{i32 7, !\"PIE Level\", i32 2}\n!2 = !{i32 7, !\"uwtable\", i32 2}\n") +
+        String("!3 = !{i32 7, !\"frame-pointer\", i32 0}\n") +
+        String("!4 = !{!\"") + getProducerString() + String("\"}\n");
+    assert ir == expected;
+    return true;
+}
+
+#[test]
+f<bool> testModuleHeaderOfAnExplicitTargetKeepsTheTriple() {
+    // Not comparable output, or not the native target: the triple and the data layout are printed
+    initializeLLVMTargets(false);
+    TargetSettings settings = linuxSettings(true);
+    settings.isNativeTarget = false;
+    settings.relocModel = TargetReloc::STATIC;
+    settings.freestanding = true;
+    settings.keepFramePointers = true;
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    const String ir = unit.printIR();
+    assert ir.contains("target datalayout = \"e-m:e-");
+    assert ir.contains("target triple = \"x86_64-unknown-linux-gnu\"");
+    // Static code has no PIC and PIE level, a freestanding program no uwtable, and the frame pointers are kept
+    assert !ir.contains("PIC Level");
+    assert !ir.contains("uwtable");
+    assert ir.contains("!{i32 7, !\"frame-pointer\", i32 2}");
+    return true;
+}
+
+#[test]
+f<bool> testStringGlobals() {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(true);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    // The names of one base name count up, the names of another base name count on their own
+    assert unit.createGlobalStringConst(String("printf.str."), String("Step %d\n")).getName() == "printf.str.0";
+    assert unit.createGlobalStringConst(String("printf.str."), String("Done\n")).getName() == "printf.str.1";
+    assert unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), String("a")).getName() == "anon.string.0";
+    const String ir = unit.printIR();
+    // The alignment is 4 for comparable output, and the string ends with a zero byte
+    assert ir.contains("@printf.str.0 = private unnamed_addr constant [9 x i8] c\"Step %d\\0A\\00\", align 4");
+    assert ir.contains("@printf.str.1 = private unnamed_addr constant [6 x i8] c\"Done\\0A\\00\", align 4");
+    assert ir.contains("@anon.string.0 = private unnamed_addr constant [2 x i8] c\"a\\00\", align 4");
+    return true;
+}
+
+#[test]
+f<bool> testStringGlobalsKeepTheDefaultAlignmentWithoutComparableOutput() {
+    initializeLLVMTargets(false);
+    const TargetSettings settings = linuxSettings(false);
+    TargetInfo target;
+    String error;
+    assert target.init(settings, error);
+    TypeStore store;
+    Interner interner;
+    TestShapes shapes;
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &store, &interner, shapePtr);
+    unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), String("a"));
+    assert unit.printIR().contains("@anon.string.0 = private unnamed_addr constant [2 x i8] c\"a\\00\", align 1");
+    return true;
+}
