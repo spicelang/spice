@@ -6,6 +6,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/base/interner";
+import "@/codegen/llvm/codegen-test-util";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
@@ -19,64 +20,6 @@ import "@/sema/types/type-store";
 
 // Tests of the target, the lowering of types and the module of a codegen unit. The expected IR is the one of legacy for x86-64 Linux: the header of a module in
 // test/test-files/irgenerator, with the triple and the data layout that comparable output leaves out
-
-/**
- * The element lists of the structs and unions of a test, found by type id
- */
-type TestShapes struct : IAggregateShapes {
-    Vector<TypeId> ids
-    Vector<Vector<QualType>> elements
-    Vector<bool> packed
-    Vector<bool> vtablePtr
-}
-
-p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked, bool hasVTablePtr = false) {
-    this.ids.pushBack(id);
-    this.elements.pushBack(types);
-    this.packed.pushBack(isPacked);
-    this.vtablePtr.pushBack(hasVTablePtr);
-}
-
-f<unsigned long> TestShapes.indexOf(TypeId id) {
-    for unsigned long i = 0ul; i < this.ids.getSize(); i++ {
-        if this.ids.get(i) == id {
-            return i;
-        }
-    }
-    return this.ids.getSize();
-}
-
-f<Vector<QualType>> TestShapes.getStructElements(TypeId structType) {
-    return this.elements.get(this.indexOf(structType));
-}
-
-f<bool> TestShapes.hasVTablePtr(TypeId structType) {
-    return this.vtablePtr.get(this.indexOf(structType));
-}
-
-f<bool> TestShapes.isPacked(TypeId structType) {
-    return this.packed.get(this.indexOf(structType));
-}
-
-f<Vector<QualType>> TestShapes.getUnionFields(TypeId unionType) {
-    return this.elements.get(this.indexOf(unionType));
-}
-
-/**
- * The settings of x86-64 Linux, like the test mode of legacy has them: PIE, comparable output, names for IR values
- */
-f<TargetSettings> linuxSettings(bool comparable) {
-    TargetSettings settings;
-    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
-    settings.comparableOutput = comparable;
-    settings.namesForIRValues = true;
-    return settings;
-}
-
-f<TypeId> nominal(TypeStore& store, Interner& interner, TypeKind kind, string name, unsigned long typeId) {
-    Vector<QualType> none;
-    return store.getNominal(kind, interner.intern(name), typeId, none);
-}
 
 #[test]
 f<bool> testTargetLayoutOfScalars() {
@@ -109,13 +52,6 @@ f<bool> testUnknownTargetIsAnError() {
     assert !target.init(settings, error);
     assert !error.isEmpty();
     return true;
-}
-
-/**
- * Declare an external global of the type in the module, so that the printed IR shows the type: a scalar inline, a struct as its own `%name = type` line
- */
-p declareGlobal(CodegenUnit& unit, TypeId id, string name) {
-    unit.module.addGlobal(unit.types.lower(id), name);
 }
 
 #[test]

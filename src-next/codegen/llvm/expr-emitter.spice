@@ -1,0 +1,118 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-store";
+
+/**
+ * Emits the expressions of a body. `emit` visits a node and yields an `ExprResult`, `resolveValue` and `resolveAddress` yield the value or the address of a node.
+ * The order of the visits and the loads is the one of legacy: the operands are visited left to right, and a place is loaded when its value is used
+ */
+// legacy: ir-generator.spice (visitExpr and the visit methods of the expressions)
+public type ExprEmitter struct {
+    public FnEmitContext* ctx
+}
+
+public p ExprEmitter.ctor(FnEmitContext* ctx) {
+    this.ctx = ctx;
+}
+
+/**
+ * @param id An expression of the body
+ * @return The type of its value
+ */
+public f<QualType> ExprEmitter.getType(SirId id) {
+    return getSirHeader(this.ctx.body.store, id).valueType;
+}
+
+/**
+ * Emit an expression
+ *
+ * @param id The expression
+ * @return Its value or its address
+ */
+public f<ExprResult> ExprEmitter.emit(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    const SirKind kind = sir.getKind(id);
+    switch kind {
+        case SirKind::CONST: { return this.emitConst(id); }
+        case SirKind::STRING_LIT: { return this.emitStringLit(id); }
+        case SirKind::NIL: { return makeValueResult(llvm::getNullValue(llvm::getPtrTy(this.ctx.unit.context))); }
+        case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
+        case SirKind::THIS: { return this.emitThis(); }
+        case SirKind::ASSIGN: { return this.emitAssign(id); }
+        default: {
+            // Not emitted yet: the next work packages add the kinds of the operators, the calls and the aggregates
+            assert false;
+            return ExprResult();
+        }
+    }
+}
+
+/**
+ * @return The value of the expression, loaded if the expression is a place
+ */
+public f<llvm::Value> ExprEmitter.resolveValue(SirId id) {
+    ExprResult res = this.emit(id);
+    return resolveValue(*this.ctx, res, this.getType(id));
+}
+
+/**
+ * @return The address of the expression, a stack slot for a value
+ */
+public f<llvm::Value> ExprEmitter.resolveAddress(SirId id) {
+    ExprResult res = this.emit(id);
+    return resolveAddress(*this.ctx, res);
+}
+
+f<ExprResult> ExprEmitter.emitConst(SirId id) {
+    const ConstNode& node = this.ctx.body.store.getConst(id);
+    return makeValueResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value)));
+}
+
+f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
+    const StringLitNode& node = this.ctx.body.store.getStringLit(id);
+    return makeValueResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId)));
+}
+
+f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
+    const LocalRefNode& node = this.ctx.body.store.getLocalRef(id);
+    const llvm::Value address = this.ctx.getLocalAddr(node.local);
+    assert !address.isNull();
+    return makePlaceResult(address);
+}
+
+f<ExprResult> ExprEmitter.emitThis() {
+    const llvm::Value address = this.ctx.getLocalAddr(this.ctx.body.thisLocal);
+    assert !address.isNull();
+    return makePlaceResult(address);
+}
+
+/**
+ * Store the right side to the place of the left side: the place is visited first, then the value is resolved and stored. The value of the assignment is the stored value
+ */
+// legacy: ir-generator.spice:919-931, 1000-1170 (doAssignment, for the primitive types)
+f<ExprResult> ExprEmitter.emitAssign(SirId id) {
+    const AssignNode& node = this.ctx.body.store.getAssign(id);
+    // legacy: the copies, moves and destructor calls of the other kinds follow with the calls (6b)
+    assert node.kind == AssignKind::STORE;
+    ExprResult lhs = this.emit(node.lhs);
+    const llvm::Value lhsAddress = resolveAddress(*this.ctx, lhs);
+    ExprResult rhs = this.emit(node.rhs);
+    const llvm::Value rhsValue = resolveValue(*this.ctx, rhs, this.getType(node.rhs));
+    this.ctx.unit.builder.createStore(rhsValue, lhsAddress);
+    ExprResult res;
+    res.value = rhsValue;
+    res.ptr = lhsAddress;
+    return res;
+}

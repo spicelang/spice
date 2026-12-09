@@ -1,0 +1,156 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-pool";
+import "@/sema/sir/sir-body-table";
+import "@/sema/types/type-store";
+
+/**
+ * The state of the code generation of one function: the unit it is emitted into, the checked body, the LLVM function with its entry block and the addresses of the
+ * variables. The emitters (`ExprEmitter`, `StmtEmitter`, `FunctionEmitter`) share one context per function, so nothing of it is global (plan 6.6)
+ */
+// legacy: ir-generator.spice (the members currentScope, allocaInsertBlock, allocaInsertInst, blockAlreadyTerminated and the address map of the IRGenerator)
+public type FnEmitContext struct {
+    public CodegenUnit* unit
+    public const SirBody* body
+    public const ConstPool* consts
+    public const TypeStore* store
+    public const Interner* interner
+    public llvm::Function fct
+    public llvm::BasicBlock allocaInsertBlock // The entry block of the function: the allocas of all variables go there
+    public llvm::Value allocaInsertInst // The last alloca of the entry block, `Value()` if there is none yet
+    public Vector<llvm::Value> localAddrs // The address of each variable, indexed by `LocalId`. `Value()` as long as the variable has none
+    public LocalId resultLocal // The `result` variable of the body, `noLocalId()` for a procedure and for a body that has none
+    public bool blockTerminated // The current block ends in a terminator: the statements after it are unreachable and emit nothing
+    public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
+}
+
+public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstPool* consts, const TypeStore* store, const Interner* interner) {
+    this.unit = unit;
+    this.body = body;
+    this.consts = consts;
+    this.store = store;
+    this.interner = interner;
+    this.resultLocal = noLocalId();
+    this.blockTerminated = false;
+    this.storeDefaults = true;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        this.localAddrs.pushBack(llvm::Value());
+    }
+}
+
+/**
+ * @param local A variable of the body
+ * @return The address of the variable, `Value()` if it has none yet
+ */
+// legacy: ir-generator.spice:1439-1449 (getAddress)
+public f<llvm::Value> FnEmitContext.getLocalAddr(LocalId local) {
+    assert local.index < this.localAddrs.getSize();
+    return this.localAddrs.get(local.index);
+}
+
+/**
+ * Bind a variable to its address. The variable gets its name, like legacy names the allocas of variables
+ */
+// legacy: ir-generator.spice:1451-1465 (updateAddress)
+public p FnEmitContext.setLocalAddr(LocalId local, llvm::Value address) {
+    assert !address.isNull();
+    assert local.index < this.localAddrs.getSize();
+    llvm::Value& slot = this.localAddrs.get(local.index);
+    slot = address;
+}
+
+/**
+ * @return The LLVM type of the type, lowered and cached by the unit
+ */
+public f<llvm::Type> FnEmitContext.lower(const QualType& qualType) {
+    return this.unit.types.lower(qualType.id);
+}
+
+/**
+ * Create an alloca in the entry block, after the last alloca of the function. The prologue of a function therefore holds the allocas in the order of their creation,
+ * whatever the block is that the code is in
+ *
+ * @param allocaType The type of the allocated value
+ * @param name The name of the alloca, empty for none
+ */
+// legacy: ir-generator.spice:324-368 (insertAlloca)
+public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const String& name = String()) {
+    llvm::IRBuilder& builder = this.unit.builder;
+    const llvm::BasicBlock currentBlock = builder.getInsertBlock();
+    if !this.allocaInsertInst.isNull() {
+        // The alloca belongs after the last alloca. The LLVM C API cannot move instructions, so the alloca is created at its final position right away
+        const llvm::Value nextInst = this.allocaInsertInst.getNextInstruction();
+        if nextInst.isNull() {
+            builder.setInsertPoint(this.allocaInsertBlock);
+        } else {
+            builder.setInsertPointBefore(this.allocaInsertBlock, nextInst);
+        }
+    } else {
+        // The first alloca of the function goes to the start of the entry block
+        const llvm::Value firstInst = this.allocaInsertBlock.getFirstInstruction();
+        if firstInst.isNull() {
+            builder.setInsertPoint(this.allocaInsertBlock);
+        } else {
+            builder.setInsertPointBefore(this.allocaInsertBlock, firstInst);
+        }
+    }
+    llvm::Value alloca = builder.createAlloca(allocaType, name.getRaw());
+    alloca.dropLocation(); // Part of the prologue
+    this.allocaInsertInst = alloca;
+    builder.setInsertPoint(currentBlock);
+    return alloca;
+}
+
+/**
+ * Create a block that is not part of a function yet. LLVM numbers the blocks of equal names when they are inserted, so a block is appended by `switchToBlock`
+ */
+// legacy: ir-generator.spice:850-852 (createBlock)
+public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String()) {
+    return llvm::BasicBlock(this.unit.context, name.getRaw());
+}
+
+/**
+ * Append the block to the function and continue to emit into it
+ */
+// legacy: ir-generator.spice:854-866 (switchToBlock)
+public p FnEmitContext.switchToBlock(llvm::BasicBlock block) {
+    assert !block.hasParent();
+    this.fct.pushBack(block);
+    this.unit.builder.setInsertPoint(block);
+    this.blockTerminated = false;
+}
+
+/**
+ * Jump to the block, unless the current block ends already
+ */
+// legacy: ir-generator.spice:873-879 (insertJump)
+public p FnEmitContext.insertJump(llvm::BasicBlock target) {
+    if this.blockTerminated {
+        return;
+    }
+    this.unit.builder.createBr(target);
+    this.blockTerminated = true;
+}
+
+/**
+ * Branch on the condition, unless the current block ends already
+ *
+ * @return The branch, `Value()` if the block ended already
+ */
+// legacy: ir-generator.spice:881-892 (insertCondJump), without the branch weights (6a.3)
+public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::BasicBlock trueBlock, llvm::BasicBlock falseBlock) {
+    if this.blockTerminated {
+        return llvm::Value();
+    }
+    const llvm::Value branch = this.unit.builder.createCondBr(condition, trueBlock, falseBlock);
+    this.blockTerminated = true;
+    return branch;
+}

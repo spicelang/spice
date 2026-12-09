@@ -20,6 +20,7 @@ import "@/base/system";
 import "@/base/test-util";
 import "@/codegen/llvm/codegen-test";
 import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/function-emitter-test";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
