@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:2:7:
+Invalid attribute target: Attribute 'core.compiler.manualLifetime' cannot be used on this target
+
+2  #[core.compiler.manualLifetime]
+     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

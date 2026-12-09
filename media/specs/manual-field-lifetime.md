@@ -1,7 +1,8 @@
 # Design note: fields with a manual lifetime
 
-**Status:** proposed, for review (WP 5j.4 of [compiler-reimplementation.md](compiler-reimplementation.md), decision D8).
-The implementation (WP 5j.5) starts after this note is approved. Issue:
+**Status:** implemented in WP 5j.5 of [compiler-reimplementation.md](compiler-reimplementation.md) (decision D8), with the
+defaults of this note: the five open questions at the end were not answered, so the proposed answers were used. Where the
+implementation differs from the first version of this note, the text below says so ("Changed in 5j.5"). Issue:
 [#1812](https://github.com/spicelang/spice/issues/1812).
 
 ## Problem
@@ -76,12 +77,19 @@ constructor (the cases `error-missing-no-args-ctor-*`) leaves out manual fields.
 
 ### Copy and move constructor, destructor
 
-The struct has to declare its own copy constructor and its own destructor, as it has to for a `heap` field today
-(`COPY_CTOR_REQUIRED`, TC:7500-7530). The compiler does not generate an implicit copy constructor, move constructor or
-destructor for it, because every body it could generate is wrong for at least one state of the struct. A declared copy
-constructor is the fallback of a move, like for any other struct. Whether a struct without a declared move constructor
-gets an implicit one, which skips the manual field, is decided in 5j.5 by what the lookup of legacy does for the other
-fields.
+The struct has to declare its own destructor (`DTOR_REQUIRED`, reported at the struct definition once all definitions of
+the module are collected, because the methods are declared outside of the struct). The compiler does not generate an
+implicit copy constructor, move constructor or destructor for it, because every body it could generate is wrong for at
+least one state of the struct. A declared copy constructor is the fallback of a move, like for any other struct.
+
+**Changed in 5j.5.** The first version of this note said that the copy constructor is mandatory "as for `heap`
+(`COPY_CTOR_REQUIRED`, TC:7500-7530)". That is not how legacy works: a struct with a `heap` field gets a *generated* copy
+constructor (TC:7515), and `COPY_CTOR_REQUIRED` is only raised where a struct that is not trivially copyable is copied
+and has none (`ir-generator.spice:1124`, not ported to `src-next` yet). So no new check is needed: a struct with a manual
+field has no implicit copy constructor, is not trivially copyable, and that existing copy-time error is the diagnostic for
+a copy of it without a declared copy constructor. Likewise the implicit move constructor is not generated
+(`decideMoveCtor` already returns if a copy constructor is declared, and does so for a manual field now), so a move falls
+back to the declared copy constructor.
 
 The cleanup of a destructor that the source declares leaves out manual fields: `CleanupPlanner.collectFields` skips
 them, so the destructor body is the only place that destructs the payload. The other fields are cleaned up as before.
@@ -121,7 +129,7 @@ All are semantic errors, reported at the field (or at the struct definition for 
 | `MANUAL_LIFETIME_FIELD_TYPE`          | A field with a manual lifetime cannot be a reference or a composed field |
 | `MANUAL_LIFETIME_DEFAULT_VALUE`       | A field with a manual lifetime cannot have a default value        |
 | `INVALID_ATTR_TARGET` (exists)        | Invalid attribute target (a union field and every other place)    |
-| `COPY_CTOR_REQUIRED` (exists)         | Missing mandatory copy ctor                                       |
+| `COPY_CTOR_REQUIRED` (exists)         | Missing mandatory copy ctor: raised at the copy, as in legacy (not part of 5j.5, see above) |
 | `DTOR_REQUIRED` (new)                 | Missing mandatory dtor                                            |
 
 ## Where it lives in `src-next`
@@ -130,10 +138,10 @@ All are semantic errors, reported at the field (or at the struct definition for 
 |------------------|--------------------------------------------------------------------------------------------------------------------------------|
 | `syntax/parser`  | `DeclParser.parseField` parses `topLevelDefAttr?`. `FieldNode` gets an `attrs` child (AST definition and generator in `tools/gen`) |
 | `syntax` tools   | The formatter and the linter print and pass the new child                                                                      |
-| `sema/collect`   | Reads the attribute into a flag of the field declaration (`StructDecl.fields`), reports the placement errors above (`attr-check.spice` for the target) |
+| `sema/collect`   | Reads the attribute into a flag of the field declaration (`StructDecl.fields`), reports the placement errors above (`attr-check.spice` for the target) and `DTOR_REQUIRED` after all definitions. `aggregate-prepare.spice` reports the reference field, because the type is resolved there |
 | `sema/model`     | `triviality.spice` and `member-queries.spice` read the flag                                                                    |
-| `sema/members`   | `default-members.spice` does not generate copy, move and destructor for a struct with a manual field and checks the mandatory ones |
-| `sema/check`     | `scope-cleanup.spice` (`collectFields`), `struct-assign.spice` (`decideTargetDtor`) and the no-args constructor check of `call-checker.spice` |
+| `sema/members`   | `default-members.spice` generates no copy and move constructor for a struct with a manual field, and its default constructor and destructor skip the field |
+| `sema/check`     | `scope-cleanup.spice` (`collectFields`), `struct-assign.spice` (`decideTargetDtor`, via `TypedExpr.manualField`) and the field lookups of the preamble in `struct-checker.spice` (`checkFieldCalls`, which is where the no-args constructor check is) |
 | `sema/lower`     | `implicit-members.spice` (`addPreamble`, `addTransfer`, `addFieldDrops`) skips manual fields                                    |
 
 SIR gets no new node: the skipped members are missing statements. The SIR dump of every program without the attribute is
@@ -173,16 +181,17 @@ user-defined `Slot<T>` and `Buffer`.
 
 ## Tests of 5j.5
 
-- Parser: attribute on a field, with a value, on a union field, in a generic struct, formatter round trip.
-- `sema/collect`: the placement errors of the table, one unit test each.
-- `sema/members` and `sema/lower`: a struct with a manual field has no implicit copy, move and destructor, and the
-  preamble of its constructors skips the field (`implicit-members-test.spice`).
-- `sema/check`: the cleanup of a destructor leaves the manual field out, the assignment constructs without a destructor,
-  the no-args constructor check passes, triviality is false.
-- `next-only` cases in `typechecker/structs`: `success-manual-lifetime` (the four reproducers of #1812 with a user-defined
-  `Slot<T>`, output checked by hand against the expected `isErr`/`present` lines, no crash), `error-manual-lifetime-*` for
-  each diagnostic (`exception-next.out`).
-- The SIR dump of the corpus (1,017 programs) stays identical.
+- Parser (`parser-test.spice`): attribute on a field, with and without a default value, on a union field.
+- Collect and prepare: one `next-only` error case per diagnostic in `typechecker/structs` (`error-manual-field-union`,
+  `-reference`, `-compose`, `-default-value`, `-without-dtor`, `-unknown-attribute`, `exception-next.out`). They are in the ratchet.
+- `sema/members` (`members-test.spice`): no implicit members for a manual field, the other fields still decide, the struct is
+  never trivial, `hasManualField` and `isManualField`. `sema/lower` (`implicit-members-test.spice`): the preamble skips the field,
+  also in a debug build.
+- `next-only` case `typechecker/structs/success-manual-field-lifetime`: a `Slot` with a manual `Tracked` payload that has no
+  constructor without arguments, a declared copy constructor and destructor. It runs through the front end; the back end is not
+  implemented yet, so its `cout.out` is written by hand and the case is not in the ratchet.
+- The four reproducers of #1812 with `Result` and `Optional` themselves wait for the adoption in the std (see above).
+- The SIR dump of the corpus is unchanged: the diff harness (`--scope all`) is the check.
 
 ## Alternatives considered
 
@@ -192,13 +201,13 @@ user-defined `Slot<T>` and `Buffer`.
 | Allow non-trivial fields in a `union`                                             | A union has no members that run code and a runtime check of the active field. It would need all of this and more |
 | A wrapper type `ManualLifetime<T>` that the compiler knows                         | Special-cases a std type again, and the field type changes (`this.data.value`), which breaks every use of `Result` |
 | A keyword (`manual T data`)                                                       | Reserves a word, and a qualifier can appear in many type positions the attribute does not                    |
-| Skip the field in the implicit copy and move constructor instead of making them mandatory | The copy would hold an unconstructed payload without any hint in the source. Mandatory is the rule of `heap` too |
+| Skip the field in the implicit copy and move constructor instead of having none         | The copy would hold an unconstructed payload without any hint in the source. A struct with a manual field has to say how it is copied |
 
-## Open questions for the review
+## Open questions of the review (not answered, the proposed defaults were implemented)
 
 1. **Syntax.** The attribute `#[core.compiler.manualLifetime]` on a field (proposed), or a keyword? The name of the attribute?
-2. **Mandatory members.** Copy constructor and destructor have to be declared (proposed), or is skipping the field
-   silently in the implicit members preferred?
+2. **Mandatory members.** The destructor has to be declared and there is no implicit copy and move constructor (implemented), or is
+   skipping the field silently in the implicit members preferred?
 3. **Assignment.** Never destructs the old value (proposed), or should an assignment to a manual field whose struct
    declares a state flag be able to opt in?
 4. **Zero-initialization.** A manual field is not zeroed in debug builds (proposed, so debug and release behave the same),

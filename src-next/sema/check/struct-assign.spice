@@ -276,6 +276,10 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     if !outcome.isStruct || !is(store, lhsStruct, TypeKind::STRUCT) || this.ctx.doesAllowUnsafeOperations() || isTriviallyDestructible(this.queries, lhsStruct) {
         return noFunctionInstanceId();
     }
+    // The old value of a field with a manual lifetime belongs to the source: the assignment never destructs it (issue #1812)
+    if lhs.manualField {
+        return noFunctionInstanceId();
+    }
     const bool takesTemporary = outcome.stealsTemporary;
     if !isFunctionInstanceId(outcome.ctor) && !takesTemporary {
         return noFunctionInstanceId();

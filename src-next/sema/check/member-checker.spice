@@ -215,6 +215,8 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     outExpr.valueType = memberType;
     outExpr.entry = makeFieldEntry(field.ownerType, field.orderIndex);
     outExpr.alwaysConstructed = operand.alwaysConstructed && this.isConstructedField(memberType);
+    MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
+    outExpr.manualField = queries.isManualField(field.ownerType, field.orderIndex);
     // The referent of a reference field is another object: writing it does not modify this one
     outExpr.constAccess = !isRef(store, memberType) && this.ctx.isConstObjectPart(operand);
     return outExpr;

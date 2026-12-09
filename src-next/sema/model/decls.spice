@@ -176,6 +176,7 @@ public type FieldDecl struct {
     public NodeId defaultValue // `noNodeId()` if the field has none
     public bool isPublic
     public bool isComposition // `compose`
+    public bool isManual // `#[core.compiler.manualLifetime]`: the implicit members and the preambles neither construct, copy nor destruct the field (issue #1812)
 }
 
 public p FieldDecl.ctor() {
@@ -184,6 +185,7 @@ public p FieldDecl.ctor() {
     this.defaultValue = noNodeId();
     this.isPublic = false;
     this.isComposition = false;
+    this.isManual = false;
 }
 
 /**

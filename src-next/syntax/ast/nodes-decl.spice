@@ -293,6 +293,7 @@ public p EnumItemLstNode.ctor() {
  */
 public type FieldNode struct {
     public AstHeader header
+    public NodeId attrs // TOP_LEVEL_DEF_ATTR (optional)
     public NodeId dataType // DATA_TYPE
     public NodeId defaultValue // EXPR (optional)
     public Symbol fieldName
@@ -300,6 +301,7 @@ public type FieldNode struct {
 
 public p FieldNode.ctor() {
     this.header = AstHeader(AstNodeKind::FIELD);
+    this.attrs = noNodeId();
     this.dataType = noNodeId();
     this.defaultValue = noNodeId();
     this.fieldName = noSymbol();

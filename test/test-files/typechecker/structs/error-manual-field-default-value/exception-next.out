@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:2:5:
+Manual lifetime field with default value: The field 'payload' has a manual lifetime, so it cannot have a default value
+
+2  #[core.compiler.manualLifetime]
+   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

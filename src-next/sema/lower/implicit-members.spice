@@ -196,6 +196,10 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
     for unsigned long k = 0ul; k < this.instance.fieldTypes.getSize(); k++ {
         const QualType fieldType = this.instance.fieldTypes.get(k);
         const unsigned long member = interfaceCount + k;
+        // A field with a manual lifetime is left as the memory holds it: no constructor call, no default value, no zero-initialization
+        if structDecl.fields.get(k).isManual {
+            continue;
+        }
         StructInstanceId fieldStruct;
         if this.getStructOfField(fieldType, fieldStruct) {
             const FunctionInstanceId ctor = this.resolveCallee(this.queries.findDefaultCtor(this.sema.instances.structs.get(fieldStruct)), fieldStruct);
@@ -283,8 +287,14 @@ p ImplicitMemberLowering.addVtableCopy(Vector<SirId>& out) {
 // The destructor: the fields in the reverse order, a struct by its destructor and a heap pointer by a free
 // legacy: irgenerator/ir-generator.spice:7054-7101 (generateDtorBodyPreamble)
 p ImplicitMemberLowering.addFieldDrops(Vector<SirId>& out) {
+    const StructDecl& structDecl = this.sema.decls.getStruct(this.instance.decl);
+    const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
     for long i = cast<long>(this.getMemberCount()) - 1l; i >= 0l; i-- {
         const unsigned long member = cast<unsigned long>(i);
+        // The destructor leaves a field with a manual lifetime to the source
+        if member >= interfaceCount && structDecl.fields.get(member - interfaceCount).isManual {
+            continue;
+        }
         const QualType memberType = this.getMemberType(member);
         StructInstanceId fieldStruct;
         if this.getStructOfField(memberType, fieldStruct) {

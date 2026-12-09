@@ -62,6 +62,10 @@ f<bool> isTriviallyConstructibleOn(MemberQueries& queries, const QualType& qualT
             return false;
         }
     }
+    // A field with a manual lifetime is left alone by the implicit members: the struct has to run its own members (issue #1812)
+    if queries.hasManualField(instance) {
+        return false;
+    }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         if !isTriviallyConstructibleOn(queries, instance.fieldTypes.get(i), visiting) {
             return false;
@@ -93,7 +97,7 @@ f<bool> isTriviallyCopyableOn(MemberQueries& queries, const QualType& qualType, 
         return true;
     }
     const StructInstance& instance = queries.instances.structs.get(id);
-    if queries.hasCtor(instance, CtorQuery::COPY) {
+    if queries.hasCtor(instance, CtorQuery::COPY) || queries.hasManualField(instance) {
         return false;
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
@@ -136,7 +140,7 @@ f<bool> isTriviallyDestructibleOn(MemberQueries& queries, const QualType& qualTy
         return true;
     }
     const StructInstance& instance = queries.instances.structs.get(id);
-    if queries.hasDtor(instance) {
+    if queries.hasDtor(instance) || queries.hasManualField(instance) {
         return false;
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {

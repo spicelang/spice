@@ -1,0 +1,5 @@
+live after construct: 0
+live after set: 1
+live after clear: 0
+live after copy: 2, id: 2
+live after scope: 0

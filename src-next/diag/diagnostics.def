@@ -152,6 +152,9 @@ RETURN_OF_LOCAL_REFERENCE = Return of reference to local variable
 RETURN_OF_LOCAL_ADDRESS = Return of address of local variable
 PARTIALLY_NAMED_PARAMS = Partially named parameters
 PARAM_NAME_MISMATCH = Parameter name mismatch
+MANUAL_LIFETIME_FIELD_TYPE = Invalid manual lifetime field
+MANUAL_LIFETIME_DEFAULT_VALUE = Manual lifetime field with default value
+DTOR_REQUIRED = Missing mandatory dtor
 
 [Compiler]
 enum = CompilerErrorType

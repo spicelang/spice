@@ -267,6 +267,7 @@ p collectEnumItemLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& o
 
 p collectFieldChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const FieldNode& node = store.getField(id);
+    pushChild(out, node.attrs);
     pushChild(out, node.dataType);
     pushChild(out, node.defaultValue);
 }

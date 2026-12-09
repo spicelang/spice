@@ -38,6 +38,7 @@ public const string ATTR_CORE_COMPILER_ALLOC_FUNCTION = "core.compiler.allocFunc
 public const string ATTR_CORE_COMPILER_REALLOC_FUNCTION = "core.compiler.reallocFunction";
 public const string ATTR_CORE_COMPILER_DEALLOC_FUNCTION = "core.compiler.deallocFunction";
 public const string ATTR_CORE_COMPILER_NO_BUILTINS = "core.compiler.noBuiltins";
+public const string ATTR_CORE_COMPILER_MANUAL_LIFETIME = "core.compiler.manualLifetime"; // New in spice-next: fields with a manual lifetime (media/specs/manual-field-lifetime.md)
 public const string ATTR_TEST = "test";
 public const string ATTR_TEST_NAME = "test.name";
 public const string ATTR_TEST_SKIP = "test.skip";
@@ -56,7 +57,8 @@ public type AttrTarget enum {
     FCT_PROC = 8,
     EXT_DECL = 16,
     LAMBDA = 32,
-    UNION = 64
+    UNION = 64,
+    FIELD = 128 // A field of a struct. New in spice-next
 }
 
 /**
@@ -123,6 +125,8 @@ public f<bool> getAttrConfig(const String& key, AttrConfig& out) {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::BOOL);
     } else if key == ATTR_TEST_NAME {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC), AttrType::STRING);
+    } else if key == ATTR_CORE_COMPILER_MANUAL_LIFETIME {
+        out = AttrConfig(getTargetMask(AttrTarget::FIELD), AttrType::BOOL);
     } else if key == ATTR_IGNORE_UNUSED_RETURN_VALUE {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC) | getTargetMask(AttrTarget::LAMBDA), AttrType::BOOL);
     } else {

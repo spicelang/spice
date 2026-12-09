@@ -1,0 +1,9 @@
+type Value union {
+    #[core.compiler.manualLifetime]
+    int a
+    double b
+}
+
+f<int> main() {
+    return 0;
+}

@@ -38,6 +38,8 @@ public type TypedExpr struct {
     // The place is a part of the object of a `const` method: `this` itself, a field of it that is no pointer or reference, and the fields of those. A write to it, or a
     // call of a non-const method on it, breaks the promise of the method (issue #1827)
     public bool constAccess
+    // The place is a field with a manual lifetime (`#[core.compiler.manualLifetime]`): an assignment to it does not destruct the old value (issue #1812)
+    public bool manualField
 }
 
 public p TypedExpr.ctor() {
@@ -53,6 +55,7 @@ public p TypedExpr.ctor() {
     this.divZeroNode = noNodeId();
     this.temp = noTempId();
     this.constAccess = false;
+    this.manualField = false;
 }
 
 /**

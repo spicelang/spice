@@ -1,0 +1,8 @@
+type Slot struct {
+    #[core.compiler.unknownAttribute]
+    int payload
+}
+
+f<int> main() {
+    return 0;
+}

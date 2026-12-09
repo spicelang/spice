@@ -33,6 +33,11 @@ LEGACY_SOURCES = {
 # Members that only the new compiler has, appended behind the legacy ones so that the codes of the legacy members stay. A member is
 # `(name, prefix)`. It is added by a work package that fixes an issue (deviations log), the legacy compiler never gets it
 NEXT_ONLY = {
+    "Semantic": [  # 5j.5, issue #1812 (media/specs/manual-field-lifetime.md)
+        ("MANUAL_LIFETIME_FIELD_TYPE", "Invalid manual lifetime field"),
+        ("MANUAL_LIFETIME_DEFAULT_VALUE", "Manual lifetime field with default value"),
+        ("DTOR_REQUIRED", "Missing mandatory dtor"),
+    ],
     "Warning": [("CONST_VIOLATION", "Const violation")],  # 5j.1, issue #1827
 }
 
