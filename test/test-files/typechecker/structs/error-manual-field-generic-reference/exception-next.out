@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:15:5:
+Invalid manual lifetime field: The field 'payload' is a reference, so it cannot have a manual lifetime
+
+15  Slot<int&> broken;
+    ^^^^^^^^^^

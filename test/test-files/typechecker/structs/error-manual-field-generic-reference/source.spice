@@ -1,0 +1,17 @@
+type T dyn;
+
+// The field is fine for `Slot<int>`, but the reference that the template type stands for in `Slot<int&>` is not
+type Slot<T> struct {
+    #[core.compiler.manualLifetime]
+    T payload
+}
+
+p Slot.ctor() {}
+
+p Slot.dtor() {}
+
+f<int> main() {
+    Slot<int> fine;
+    Slot<int&> broken;
+    return 0;
+}

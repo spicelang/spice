@@ -149,6 +149,8 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     // The entry of the operand goes on when the cast changes nothing of the type or stays in the same container (legacy: `typesMatch || sameContainerType`)
     if matchesQual(store, dstType, src.valueType, false, true, true) || isSameContainerTypeAs(store, src.valueType.id, dstType.id) {
         outExpr.entry = src.entry;
+        // The place stays the one of the operand, so a field with a manual lifetime stays one: assigning to it still calls no destructor (issue #1812)
+        outExpr.manualField = src.manualField;
         // The expression is a temporary if the entry is none or anonymous (legacy: `ExprResult.isTemporary()`), so a cast that keeps the entry of an operand with a
         // place of its own has that place: `heap byte*& x = cast<heap byte*>(this.contents)` binds the reference to the field
         outExpr.isTemporary = src.isTemporary;

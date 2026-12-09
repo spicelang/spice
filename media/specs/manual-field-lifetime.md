@@ -86,8 +86,9 @@ least one state of the struct. A declared copy constructor is the fallback of a 
 (`COPY_CTOR_REQUIRED`, TC:7500-7530)". That is not how legacy works: a struct with a `heap` field gets a *generated* copy
 constructor (TC:7515), and `COPY_CTOR_REQUIRED` is only raised where a struct that is not trivially copyable is copied
 and has none (`ir-generator.spice:1124`, not ported to `src-next` yet). So no new check is needed: a struct with a manual
-field has no implicit copy constructor, is not trivially copyable, and that existing copy-time error is the diagnostic for
-a copy of it without a declared copy constructor. Likewise the implicit move constructor is not generated
+field has no implicit copy constructor and is not trivially copyable. Legacy then raises `COPY_CTOR_REQUIRED` at a copy of it
+without a declared copy constructor. `src-next` accepts such a copy until that check is ported (for all structs, with the IR
+generation work packages). Likewise the implicit move constructor is not generated
 (`decideMoveCtor` already returns if a copy constructor is declared, and does so for a manual field now), so a move falls
 back to the declared copy constructor.
 
@@ -138,7 +139,7 @@ All are semantic errors, reported at the field (or at the struct definition for 
 |------------------|--------------------------------------------------------------------------------------------------------------------------------|
 | `syntax/parser`  | `DeclParser.parseField` parses `topLevelDefAttr?`. `FieldNode` gets an `attrs` child (AST definition and generator in `tools/gen`) |
 | `syntax` tools   | The formatter and the linter print and pass the new child                                                                      |
-| `sema/collect`   | Reads the attribute into a flag of the field declaration (`StructDecl.fields`), reports the placement errors above (`attr-check.spice` for the target) and `DTOR_REQUIRED` after all definitions. `aggregate-prepare.spice` reports the reference field, because the type is resolved there |
+| `sema/collect`   | Reads the attribute into a flag of the field declaration (`StructDecl.fields`), reports the placement errors above (`attr-check.spice` for the target) and `DTOR_REQUIRED` after all definitions. `aggregate-prepare.spice` reports the reference field, because the type is resolved there, and `aggregate-instantiator.spice` reports it again after the substitution of a template type (`Slot<int&>`) |
 | `sema/model`     | `triviality.spice` and `member-queries.spice` read the flag                                                                    |
 | `sema/members`   | `default-members.spice` generates no copy and move constructor for a struct with a manual field, and its default constructor and destructor skip the field |
 | `sema/check`     | `scope-cleanup.spice` (`collectFields`), `struct-assign.spice` (`decideTargetDtor`, via `TypedExpr.manualField`) and the field lookups of the preamble in `struct-checker.spice` (`checkFieldCalls`, which is where the no-args constructor check is) |
@@ -183,7 +184,7 @@ user-defined `Slot<T>` and `Buffer`.
 
 - Parser (`parser-test.spice`): attribute on a field, with and without a default value, on a union field.
 - Collect and prepare: one `next-only` error case per diagnostic in `typechecker/structs` (`error-manual-field-union`,
-  `-reference`, `-compose`, `-default-value`, `-without-dtor`, `-unknown-attribute`, `exception-next.out`). They are in the ratchet.
+  `-reference`, `-generic-reference`, `-compose`, `-default-value`, `-without-dtor`, `-unknown-attribute`, `exception-next.out`). They are in the ratchet.
 - `sema/members` (`members-test.spice`): no implicit members for a manual field, the other fields still decide, the struct is
   never trivial, `hasManualField` and `isManualField`. `sema/lower` (`implicit-members-test.spice`): the preamble skips the field,
   also in a debug build.
