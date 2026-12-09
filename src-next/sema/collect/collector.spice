@@ -80,6 +80,7 @@ public type DeclCollector struct {
     bool errorReported
     bool fatal // An error that ends the compilation at once, where legacy exits in `abortWithError`: nothing after it is visited
     bool hasMainFunction
+    Vector<DeclId> manualStructs // The structs that have a field with a manual lifetime: each needs a destructor, which is checked after all definitions
     BodyWalker walker // Walks the body of a function behind its declaration
 }
 
@@ -123,10 +124,33 @@ public f<bool> DeclCollector.collect() {
     if this.fatal {
         return false;
     }
+    this.checkManualStructsHaveDtor();
     if this.input.requireMain && !this.hasMainFunction {
         this.report(SemanticErrorType::MISSING_MAIN_FUNCTION, this.getSpan(this.input.entry), String("No main function found"), false);
     }
     return !this.errorReported;
+}
+
+/**
+ * A struct with a field of a manual lifetime has to declare its destructor: nothing else would release the field. The methods are declared outside of the struct,
+ * possibly behind it, so the check runs after all definitions
+ */
+// New in spice-next (issue #1812): legacy has no fields with a manual lifetime
+p DeclCollector.checkManualStructsHaveDtor() {
+    const Symbol dtorName = this.interner.intern("dtor");
+    for unsigned long i = 0ul; i < this.manualStructs.getSize(); i++ {
+        const DeclId structId = this.manualStructs.get(i);
+        const Vector<DeclId>& methods = this.sema.decls.getStruct(structId).methods;
+        bool hasDtor = false;
+        for unsigned long m = 0ul; m < methods.getSize() && !hasDtor; m++ {
+            hasDtor = this.sema.decls.get(methods.get(m)).name == dtorName;
+        }
+        if !hasDtor {
+            const DeclHeader& header = this.sema.decls.get(structId);
+            this.report(SemanticErrorType::DTOR_REQUIRED, this.getSpan(header.node),
+                String("The struct '") + this.text(header.name) + "' has a field with a manual lifetime, so it has to declare a destructor");
+        }
+    }
 }
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
@@ -510,7 +534,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
  * @return Whether every field is new
  */
 // legacy: symboltablebuilder/symbol-table-builder.spice:795-808 (visitField). The default value is not visited
-f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& members, Vector<FieldDecl>& fields) {
+f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& members, Vector<FieldDecl>& fields, bool ofStruct) {
     bool ok = true;
     for unsigned int i = 0u; i < range.count; i++ {
         const NodeId fieldId = this.store.getChild(range, i);
@@ -528,9 +552,41 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
         decl.defaultValue = field.defaultValue;
         decl.isPublic = dataTypeHasQualifier(*this.store, field.dataType, QualifierType::PUBLIC);
         decl.isComposition = dataTypeHasQualifier(*this.store, field.dataType, QualifierType::COMPOSE);
+        this.collectFieldAttrs(fieldId, field, ofStruct, decl);
         fields.pushBack(decl);
     }
     return ok;
+}
+
+/**
+ * The attribute of a field: `core.compiler.manualLifetime` is the only one that a field of a struct accepts. A field of a union accepts none
+ *
+ * @param fieldId The field node
+ * @param field The field node
+ * @param ofStruct Whether the field belongs to a struct
+ * @param decl The declaration of the field, receives the flag
+ */
+// New in spice-next (issue #1812): legacy has no attribute on a field
+p DeclCollector.collectFieldAttrs(NodeId fieldId, const FieldNode& field, bool ofStruct, FieldDecl& decl) {
+    if !isNodeId(field.attrs) {
+        return;
+    }
+    const NodeId attrLst = this.getAttrLstOf(field.attrs);
+    this.checkAttrs(attrLst, ofStruct ? AttrTarget::FIELD : AttrTarget::INVALID);
+    if !ofStruct {
+        return;
+    }
+    AttrReader attrs = this.reader(attrLst);
+    decl.isManual = attrs.getBool(ATTR_CORE_COMPILER_MANUAL_LIFETIME);
+    if !decl.isManual {
+        return;
+    }
+    if decl.isComposition {
+        this.report(SemanticErrorType::MANUAL_LIFETIME_FIELD_TYPE, this.getSpan(fieldId), String("The field '") + this.text(field.fieldName) + "' composes a struct, so it cannot have a manual lifetime");
+    } else if isNodeId(field.defaultValue) {
+        this.report(SemanticErrorType::MANUAL_LIFETIME_DEFAULT_VALUE, this.getSpan(fieldId),
+            String("The field '") + this.text(field.fieldName) + "' has a manual lifetime, so it cannot have a default value");
+    }
 }
 
 // legacy: symboltablebuilder/symbol-table-builder.spice:313-368 (visitStructDef)
@@ -562,13 +618,19 @@ p DeclCollector.collectStructDef(NodeId def) {
             }
         }
     }
-    this.collectFields(node.fields, members, decl.fields);
+    this.collectFields(node.fields, members, decl.fields, true);
     if !this.checkQualifiers(node.qualifierLst, false, "a struct definition") {
         return;
     }
     decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
     const DeclId id = this.sema.decls.addStruct(node.structName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
     this.sema.names.setMemberTable(id, members);
+    for unsigned long i = 0ul; i < decl.fields.getSize(); i++ {
+        if decl.fields.get(i).isManual {
+            this.manualStructs.pushBack(id);
+            break;
+        }
+    }
     this.sema.typeNames.claim(node.structName, decl.customTypeId);
     this.registerName(node.structName, id, DeclKind::STRUCT);
 }
@@ -626,7 +688,7 @@ p DeclCollector.collectUnionDef(NodeId def) {
     UnionDecl decl;
     decl.customTypeId = this.takeTypeId(attrLst);
     MemberTable members;
-    this.collectFields(node.fields, members, decl.fields);
+    this.collectFields(node.fields, members, decl.fields, false);
     if !this.checkQualifiers(node.qualifierLst, false, "a union definition") {
         return;
     }

@@ -662,16 +662,20 @@ f<NodeId> DeclParser.parseEnumItem() {
 }
 
 /**
- * field: dataType IDENTIFIER (ASSIGN ternaryExpr)?
+ * field: topLevelDefAttr? dataType IDENTIFIER (ASSIGN ternaryExpr)?
  * The data type and all its template types are marked as field types.
  *
  * @return FIELD
  */
-// legacy: parser/parser.spice:1510-1525
+// legacy: parser/parser.spice:1510-1525. The attribute is new in spice-next (fields with a manual lifetime, media/specs/manual-field-lifetime.md)
 f<NodeId> DeclParser.parseField() {
     const unsigned int start = this.state.startOffset();
     FieldNode node;
     node.header.id = this.state.store.reserveNode();
+
+    if this.state.currentTokenIs(TokenType::FCT_ATTR_PREAMBLE) {
+        node.attrs = this.attrs.parseTopLevelDefAttr();
+    }
 
     this.state.isParsingFieldType = true;
     node.dataType = this.types.parseDataType();

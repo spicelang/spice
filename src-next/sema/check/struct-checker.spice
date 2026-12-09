@@ -254,6 +254,14 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
     for unsigned long step = 0ul; step < fieldTypes.getSize(); step++ {
         const unsigned long index = isReverse ? fieldTypes.getSize() - 1ul - step : step;
         const QualType fieldType = fieldTypes.get(index);
+        // A field with a manual lifetime is not a part of the preamble: nothing is looked up for it. It counts as initialized, so that reading it is never an error
+        // (issue #1812)
+        if this.sema.decls.getStruct(instance.decl).fields.get(index).isManual {
+            if marksFields {
+                this.sema.analysis.setFieldState(instance.typeId, instance.interfaceTypes.getSize() + index, LifecycleState::INITIALIZED);
+            }
+            continue;
+        }
         // A constructor does not set a reference
         if is(this.sema.types, fieldType, TypeKind::REF) && name == this.queries.ctorName && !isCopy {
             continue;
@@ -281,10 +289,12 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
 // legacy: typechecker/type-checker.spice:7828-7865 (createMoveCtorBodyPreamble)
 p StructChecker.checkMoveCalls(const StructInstance& instance, const StructDefNode& node) {
     const Vector<QualType> fieldTypes = instance.fieldTypes;
+    const StructDecl& structDecl = this.sema.decls.getStruct(instance.decl);
     for unsigned long index = 0ul; index < fieldTypes.getSize(); index++ {
         const QualType fieldType = fieldTypes.get(index);
         StructInstanceId fieldStruct;
-        if !is(this.sema.types, fieldType, TypeKind::STRUCT) || hasAnyGenericParts(this.sema.types, fieldType) || !this.queries.findStructOfType(fieldType, fieldStruct) {
+        if structDecl.fields.get(index).isManual || !is(this.sema.types, fieldType, TypeKind::STRUCT) || hasAnyGenericParts(this.sema.types, fieldType) ||
+            !this.queries.findStructOfType(fieldType, fieldStruct) {
             continue;
         }
         const FunctionInstanceId callee = this.queries.findCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);

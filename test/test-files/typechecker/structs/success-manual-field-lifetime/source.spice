@@ -1,0 +1,70 @@
+int LIVE = 0;
+
+type Tracked struct {
+    int id
+}
+
+p Tracked.ctor(int id) {
+    this.id = id;
+    LIVE++;
+}
+
+p Tracked.ctor(const Tracked& other) {
+    this.id = other.id;
+    LIVE++;
+}
+
+p Tracked.dtor() {
+    LIVE--;
+}
+
+// The payload is only alive while `alive` is set. The struct constructs and destructs it by hand: the constructor does not need a constructor of Tracked without
+// arguments, the assignment does not destruct a payload that is not there, and the destructor of the struct is the only place that destructs the payload
+type Slot struct {
+    #[core.compiler.manualLifetime]
+    Tracked payload
+    bool alive
+}
+
+p Slot.ctor() {
+    this.alive = false;
+}
+
+p Slot.ctor(const Slot& other) {
+    this.alive = other.alive;
+    if other.alive {
+        this.payload = other.payload;
+    }
+}
+
+p Slot.set(const Tracked& value) {
+    this.clear();
+    this.payload = value;
+    this.alive = true;
+}
+
+p Slot.clear() {
+    if this.alive {
+        this.payload.dtor();
+        this.alive = false;
+    }
+}
+
+p Slot.dtor() {
+    this.clear();
+}
+
+f<int> main() {
+    {
+        Slot s;
+        printf("live after construct: %d\n", LIVE);
+        s.set(Tracked(1));
+        printf("live after set: %d\n", LIVE);
+        s.clear();
+        printf("live after clear: %d\n", LIVE);
+        s.set(Tracked(2));
+        Slot c = s;
+        printf("live after copy: %d, id: %d\n", LIVE, c.payload.id);
+    }
+    printf("live after scope: %d\n", LIVE);
+}

@@ -88,6 +88,26 @@ f<bool> testDefaultCtorIsThePreamble() {
     return true;
 }
 
+// The preamble leaves out the fields with a manual lifetime: no constructor call, no default value and no zero-initialization, also in a debug build (issue #1812)
+#[test]
+f<bool> testPreambleSkipsManualFields() {
+    BuiltinRunOptions options;
+    const String mixed = String("type Mixed struct {\n    #[core.compiler.manualLifetime]\n    Inner m\n    Inner o\n    int x = 1\n    #[core.compiler.manualLifetime]\n    int z\n}\n\n") +
+        "p Mixed.dtor() {}\n\np test() {\n    Mixed v;\n}\n";
+    BuiltinRun run = BuiltinRun((String(MEMBER_TYPES) + mixed).getRaw(), options);
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, true);
+    assert run.isClean();
+    const SirBody* body = findImplicitBody(run, MemberKind::DEFAULT_CTOR);
+    assert body != nil<const SirBody*>;
+    const Vector<SirKind> kinds = statementKinds(*body);
+    assert kinds.getSize() == 2ul && kinds.get(0ul) == SirKind::CTOR_CALL && kinds.get(1ul) == SirKind::DEFAULT_VALUE_INIT;
+    // A manual field does not give the struct an implicit copy or move constructor, or a destructor
+    assert findImplicitBody(run, MemberKind::COPY_CTOR) == nil<const SirBody*>;
+    assert findImplicitBody(run, MemberKind::MOVE_CTOR) == nil<const SirBody*>;
+    assert findImplicitBody(run, MemberKind::DTOR) == nil<const SirBody*>;
+    return true;
+}
+
 // A release build stores the fields that have a default value only
 #[test]
 f<bool> testReleaseBuildStoresOnlyDefaultValues() {

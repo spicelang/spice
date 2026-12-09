@@ -315,6 +315,11 @@ p AggregatePreparer.prepareStruct(NodeId def) {
             this.resolver.abortWithError(SemanticErrorType::STRUCT_INFINITE_SIZE, this.getSpan(fieldId), String("Struct with infinite size detected"));
             return;
         }
+        // A reference has to be bound by a constructor, so it cannot have a manual lifetime (issue #1812)
+        if structDecl.fields.get(i).isManual && is(this.sema.types, fieldType, TypeKind::REF) {
+            this.resolver.softError(SemanticErrorType::MANUAL_LIFETIME_FIELD_TYPE, this.getSpan(fieldId),
+                String("The field '") + String(this.interner.get(structDecl.fields.get(i).name)) + "' is a reference, so it cannot have a manual lifetime");
+        }
         fieldTypes.pushBack(fieldType);
         if !this.isCovered(fieldType, generics) {
             this.resolver.abortWithError(SemanticErrorType::GENERIC_TYPE_NOT_IN_TEMPLATE, this.getSpan(this.store.getField(fieldId).dataType),

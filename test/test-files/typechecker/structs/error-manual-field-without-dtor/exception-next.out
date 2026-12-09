@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:1:1:
+Missing mandatory dtor: The struct 'Slot' has a field with a manual lifetime, so it has to declare a destructor
+
+1  type Slot struct {
+   ^^^^^^^^^^^^^^^^^^

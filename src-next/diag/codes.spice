@@ -77,7 +77,7 @@ f<bool> testParserErrorTypeCodes() {
     return true;
 }
 
-// Semantic: 129 code(s)
+// Semantic: 132 code(s)
 public type SemanticErrorType enum {
     REFERENCED_UNDEFINED_FUNCTION,
     REFERENCED_UNDEFINED_VARIABLE,
@@ -207,12 +207,15 @@ public type SemanticErrorType enum {
     RETURN_OF_LOCAL_REFERENCE,
     RETURN_OF_LOCAL_ADDRESS,
     PARTIALLY_NAMED_PARAMS,
-    PARAM_NAME_MISMATCH
+    PARAM_NAME_MISMATCH,
+    MANUAL_LIFETIME_FIELD_TYPE,
+    MANUAL_LIFETIME_DEFAULT_VALUE,
+    DTOR_REQUIRED
 }
 
 // Number of codes of SemanticErrorType
 public f<unsigned int> getSemanticErrorTypeCount() {
-    return 129u;
+    return 132u;
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -347,18 +350,21 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::RETURN_OF_LOCAL_ADDRESS: { return "Return of address of local variable"; }
         case SemanticErrorType::PARTIALLY_NAMED_PARAMS: { return "Partially named parameters"; }
         case SemanticErrorType::PARAM_NAME_MISMATCH: { return "Parameter name mismatch"; }
+        case SemanticErrorType::MANUAL_LIFETIME_FIELD_TYPE: { return "Invalid manual lifetime field"; }
+        case SemanticErrorType::MANUAL_LIFETIME_DEFAULT_VALUE: { return "Manual lifetime field with default value"; }
+        case SemanticErrorType::DTOR_REQUIRED: { return "Missing mandatory dtor"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }
 
 #[test]
 f<bool> testSemanticErrorTypeCodes() {
-    assert getSemanticErrorTypeCount() == 129u;
+    assert getSemanticErrorTypeCount() == 132u;
     for unsigned int i = 0u; i < getSemanticErrorTypeCount(); i++ {
         assert len(getSemanticErrorTypePrefix(cast<SemanticErrorType>(i))) > 0l;
     }
     assert String(getSemanticErrorTypePrefix(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION)) == "Referenced undefined function";
-    assert String(getSemanticErrorTypePrefix(SemanticErrorType::PARAM_NAME_MISMATCH)) == "Parameter name mismatch";
+    assert String(getSemanticErrorTypePrefix(SemanticErrorType::DTOR_REQUIRED)) == "Missing mandatory dtor";
     return true;
 }
 

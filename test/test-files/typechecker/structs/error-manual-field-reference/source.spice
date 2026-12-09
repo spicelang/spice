@@ -1,0 +1,10 @@
+type Slot struct {
+    #[core.compiler.manualLifetime]
+    int& payload
+}
+
+p Slot.dtor() {}
+
+f<int> main() {
+    return 0;
+}

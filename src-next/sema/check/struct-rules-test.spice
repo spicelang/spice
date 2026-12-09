@@ -261,6 +261,26 @@ f<bool> testAssignmentToAFieldThatIsNotInitialized() {
     return true;
 }
 
+// An assignment to a field with a manual lifetime never destructs the old value, also through a cast that keeps the place (issue #1812). The same assignment to a
+// plain field does
+#[test]
+f<bool> testAssignmentToAManualFieldCallsNoDestructor() {
+    BuiltinRunOptions options;
+    const string manual = "type S struct {\n    #[core.compiler.manualLifetime]\n    D d\n    bool alive\n}\n\np S.ctor() {}\n\np S.dtor() {}\n\n";
+    BuiltinRun direct = BuiltinRun((String(DESTRUCTIBLE) + manual + "p S.set(const D& v) {\n    this.d = v;\n}\n").getRaw(), options);
+    assert direct.isClean() && direct.isComplete(direct.getLastBody());
+    assert countAssigns(direct, direct.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
+    BuiltinRun casted = BuiltinRun((String(DESTRUCTIBLE) + manual + "p S.set(const D& v) {\n    cast<D>(this.d) = v;\n}\n").getRaw(), options);
+    // The cast to the own type warns (`Identity cast`), which is what keeps the place of the operand here
+    assert casted.isComplete(casted.getLastBody());
+    assert countAssigns(casted, casted.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
+    const string plain = "type P struct {\n    D d\n    bool alive\n}\n\np P.ctor() {}\n\np P.dtor() {}\n\n";
+    BuiltinRun other = BuiltinRun((String(DESTRUCTIBLE) + plain + "p P.set(const D& v) {\n    this.d = v;\n}\n").getRaw(), options);
+    assert other.isClean() && other.isComplete(other.getLastBody());
+    assert countAssigns(other, other.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    return true;
+}
+
 // Assigning through a reference that is bound to a struct runs the struct rules on the referenced value
 #[test]
 f<bool> testAssignThroughAReference() {

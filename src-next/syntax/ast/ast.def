@@ -247,6 +247,7 @@ node ENUM_ITEM_LST decl
   list items: ENUM_ITEM
 
 node FIELD decl
+  child attrs?: TOP_LEVEL_DEF_ATTR
   child dataType: DATA_TYPE
   child defaultValue?: EXPR
   field fieldName: Symbol

@@ -252,6 +252,41 @@ public f<bool> MemberQueries.findStructOfType(const QualType& structType, Struct
 }
 
 /**
+ * @param instance A struct instance
+ * @return Whether one of its fields has a manual lifetime: the implicit members and the preambles leave it alone, so the struct is never trivial
+ */
+// New in spice-next (issue #1812, media/specs/manual-field-lifetime.md)
+public f<bool> MemberQueries.hasManualField(const StructInstance& instance) {
+    const Vector<FieldDecl>& fields = this.decls.getStruct(instance.decl).fields;
+    for unsigned long i = 0ul; i < fields.getSize(); i++ {
+        if fields.get(i).isManual {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @param owner The type of a struct
+ * @param orderIndex The position of a field among the members of the struct, the implicit fields of the interfaces included
+ * @return Whether the field has a manual lifetime: an assignment to it never destructs the value that it overwrites
+ */
+// New in spice-next (issue #1812, media/specs/manual-field-lifetime.md)
+public f<bool> MemberQueries.isManualField(TypeId owner, unsigned long orderIndex) {
+    StructInstanceId id;
+    if !this.instances.findStruct(owner, id) {
+        return false;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
+    const unsigned long interfaceCount = instance.interfaceTypes.getSize();
+    if orderIndex < interfaceCount {
+        return false;
+    }
+    const Vector<FieldDecl>& fields = this.decls.getStruct(instance.decl).fields;
+    return orderIndex - interfaceCount < fields.getSize() && fields.get(orderIndex - interfaceCount).isManual;
+}
+
+/**
  * @return Whether the struct has a vtable pointer that the constructor has to set: it implements an interface, or the attribute asks for it
  */
 // legacy: typechecker/type-checker.spice:1840-1848 (the `emitVTable` of the definition node after the preparation)

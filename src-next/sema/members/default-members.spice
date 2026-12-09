@@ -346,6 +346,10 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
     bool hasFieldsToConstruct = false;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
         const QualType fieldType = fieldTypes.get(i);
+        // The constructor of the struct does not touch a field with a manual lifetime
+        if structDecl.fields.get(i).isManual {
+            continue;
+        }
         // A reference cannot be set by a constructor that the compiler writes
         if isRef(this.sema.types, fieldType) {
             return;
@@ -385,6 +389,11 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
     if this.hasInheritedMember(instance, this.queries.ctorName, 1ul) {
         this.sema.analysis.structState(instance).inheritedCopyCtor = true;
         this.addCopyCtor(instance);
+        return;
+    }
+    // A struct with a field of a manual lifetime has no implicit copy constructor: the field has no copy semantics that the compiler knows. Copying the struct is
+    // the job of a copy constructor of the source
+    if this.queries.hasManualField(structInstance) {
         return;
     }
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
@@ -459,6 +468,10 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
     if this.queries.hasCtor(structInstance, CtorQuery::MOVE) || this.queries.hasCtor(structInstance, CtorQuery::USER_COPY) {
         return;
     }
+    // The same as for the copy constructor: no implicit move constructor for a field of a manual lifetime
+    if this.queries.hasManualField(structInstance) {
+        return;
+    }
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool moveCtorRequired = false;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
@@ -496,8 +509,13 @@ p DefaultMembers.decideDtor(StructInstanceId instance) {
     const Vector<QualType> fieldTypes = structInstance.fieldTypes;
     bool hasFieldsToDeAllocate = false;
     bool hasFieldsToDestruct = false;
+    const StructDecl& structDecl = this.sema.decls.getStruct(structInstance.decl);
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
         const QualType fieldType = fieldTypes.get(i);
+        // The destructor of the struct never releases a field with a manual lifetime
+        if structDecl.fields.get(i).isManual {
+            continue;
+        }
         hasFieldsToDeAllocate = hasFieldsToDeAllocate || needsDeAllocation(this.sema.types, fieldType);
         StructInstanceId fieldStruct;
         if !this.getFieldStruct(fieldType, fieldStruct) {

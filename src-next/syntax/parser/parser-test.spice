@@ -200,6 +200,28 @@ f<bool> testParserPostfixCallsAndLambdas() {
     return true;
 }
 
+// A field can have an attribute, which fields with a manual lifetime use (media/specs/manual-field-lifetime.md)
+#[test]
+f<bool> testParserFieldAttribute() {
+    ParseRun run = ParseRun("type S<T> struct {\n    #[core.compiler.manualLifetime]\n    T data\n    #[core.compiler.manualLifetime = false, other]\n    int count = 1\n    bool present\n}\n");
+    assert run.ok();
+    const Vector<NodeId> fields = run.nodesOf(AstNodeKind::FIELD);
+    assert fields.getSize() == 3l;
+    const FieldNode& data = run.store.getField(fields.get(0l));
+    assert isNodeId(data.attrs) && run.store.getTopLevelDefAttr(data.attrs).attrLst.index != noNodeId().index;
+    assert String(run.interner.get(data.fieldName)) == "data";
+    const FieldNode& count = run.store.getField(fields.get(1l));
+    assert isNodeId(count.attrs) && isNodeId(count.defaultValue);
+    assert !isNodeId(run.store.getField(fields.get(2l)).attrs);
+    // The attributes of the two fields are in the tree
+    assert run.nodesOf(AstNodeKind::TOP_LEVEL_DEF_ATTR).getSize() == 2l;
+    assert run.nodesOf(AstNodeKind::ATTR).getSize() == 3l;
+    // An attribute on a field of a union parses as well, the semantic check rejects it
+    ParseRun unionRun = ParseRun("type U union {\n    #[core.compiler.manualLifetime]\n    int a\n}\n");
+    assert unionRun.ok();
+    return true;
+}
+
 #[test]
 f<bool> testParserDeclarations() {
     ParseRun run = ParseRun("type S<T> struct : I { public int a = 5\n T b }\ntype I interface { f<int> m(int a, int); p n(); }\ntype U union { int a\n double b }\ntype E enum { A, B = 0x10, C }\ntype P alias int*;\ntype G dyn | int | string;\nconst int N = -5;\next f<int> puts(string, ...);\nf<int> S.get<T>() {}\np operator+(int a) {}\n");

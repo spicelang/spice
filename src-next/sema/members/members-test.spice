@@ -449,3 +449,52 @@ f<bool> testCtorKinds() {
     assert isFunctionInstanceId(queries.findDefaultCtor(instance)) && !queries.hasDtor(instance);
     return true;
 }
+
+// ─── fields with a manual lifetime (issue #1812, media/specs/manual-field-lifetime.md) ───
+
+#[test]
+f<bool> testManualFieldGetsNoImplicitMembers() {
+    const string inner = "type Inner struct {\n    int x\n}\np Inner.ctor() {}\np Inner.dtor() {}\n";
+    // Without the attribute, the field struct gives the outer one a default constructor and a destructor
+    MemberRun plain = MemberRun((String(inner) + "type Outer struct {\n    Inner inner\n    heap int* data\n}\n").getRaw());
+    assert plain.ok;
+    assert plain.hasImplicitDefaultCtor("Outer") && plain.hasImplicit("Outer", CtorQuery::COPY) && plain.hasImplicit("Outer", CtorQuery::MOVE) && plain.hasImplicitDtor("Outer");
+    // With it, the struct and the heap pointer are the business of the source: no implicit member skips them, none handles them
+    MemberRun manual = MemberRun((String(inner) +
+        "type Outer struct {\n    #[core.compiler.manualLifetime]\n    Inner inner\n    #[core.compiler.manualLifetime]\n    heap int* data\n}\np Outer.dtor() {}\n").getRaw());
+    assert manual.ok;
+    assert !manual.hasImplicitDefaultCtor("Outer") && !manual.hasImplicit("Outer", CtorQuery::COPY) && !manual.hasImplicit("Outer", CtorQuery::MOVE) && !manual.hasImplicitDtor("Outer");
+    return true;
+}
+
+#[test]
+f<bool> testManualFieldDoesNotBlockTheMembersForTheOtherFields() {
+    const string inner = "type Inner struct {\n    int x\n}\np Inner.ctor() {}\np Inner.dtor() {}\n";
+    // The manual field is skipped by the default constructor: the other field decides
+    MemberRun run = MemberRun((String(inner) +
+        "type Outer struct {\n    #[core.compiler.manualLifetime]\n    Inner manual\n    Inner other\n}\np Outer.dtor() {}\n").getRaw());
+    assert run.ok;
+    assert run.hasImplicitDefaultCtor("Outer") && !run.hasImplicitDtor("Outer");
+    return true;
+}
+
+#[test]
+f<bool> testManualFieldMakesTheStructNonTrivial() {
+    MemberRun run = MemberRun("type Slot struct {\n    #[core.compiler.manualLifetime]\n    int payload\n    bool alive\n}\np Slot.dtor() {}\n");
+    assert run.ok;
+    MemberQueries& queries = run.members.getQueries();
+    const QualType slot = run.typeOf("Slot");
+    assert !isTriviallyConstructible(queries, slot) && !isTriviallyCopyable(queries, slot) && !isTriviallyDestructible(queries, slot);
+    return true;
+}
+
+#[test]
+f<bool> testManualFieldQueries() {
+    MemberRun run = MemberRun("type Slot struct {\n    int before\n    #[core.compiler.manualLifetime]\n    int payload\n}\np Slot.dtor() {}\ntype Plain struct {\n    int x\n}\n");
+    assert run.ok;
+    const MemberQueries& queries = run.members.getQueries();
+    const StructInstance& slot = run.structOf("Slot");
+    assert queries.hasManualField(slot) && !queries.hasManualField(run.structOf("Plain"));
+    assert !queries.isManualField(slot.typeId, 0ul) && queries.isManualField(slot.typeId, 1ul) && !queries.isManualField(slot.typeId, 2ul);
+    return true;
+}

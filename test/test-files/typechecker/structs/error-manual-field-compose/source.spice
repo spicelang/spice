@@ -1,0 +1,14 @@
+type Base struct {
+    int x
+}
+
+type Derived struct {
+    #[core.compiler.manualLifetime]
+    compose Base base
+}
+
+p Derived.dtor() {}
+
+f<int> main() {
+    return 0;
+}

@@ -1,0 +1,10 @@
+type Slot struct {
+    #[core.compiler.manualLifetime]
+    int payload
+    bool alive
+}
+
+f<int> main() {
+    Slot s;
+    return 0;
+}

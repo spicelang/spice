@@ -346,6 +346,24 @@ public f<bool> AggregateInstantiator.matchStruct(DeclId decl, const Vector<QualT
 }
 
 /**
+ * A field with a manual lifetime cannot be a reference, also not after the substitution of a template type: `Slot<int&>` with a manual `T payload`. The check of the
+ * declaration only sees the generic type
+ */
+// New in spice-next (issue #1812, media/specs/manual-field-lifetime.md)
+p AggregateInstantiator.checkManualFields(DeclId decl, const Vector<QualType>& fieldTypes, const Span& span) {
+    const StructDecl& structDecl = this.sema.decls.getStruct(decl);
+    for unsigned long i = 0ul; i < fieldTypes.getSize() && i < structDecl.fields.getSize(); i++ {
+        if !structDecl.fields.get(i).isManual || !is(this.sema.types, fieldTypes.get(i), TypeKind::REF) {
+            continue;
+        }
+        this.hardErrorReported = true;
+        Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::MANUAL_LIFETIME_FIELD_TYPE), span,
+            String("The field '") + String(this.interner.get(structDecl.fields.get(i).name)) + "' is a reference, so it cannot have a manual lifetime");
+        this.sink.report(this.file, diagnostic); // A hard error, like the one for a nested type that cannot be made
+    }
+}
+
+/**
  * Make the manifestation of a struct: the fields are substituted (which makes the manifestations of the generic structs among them), the instance is added, then
  * the structs of the fields and the interfaces are made
  */
@@ -355,6 +373,7 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     this.inProgress.pushBack(manifestationType);
     const Vector<QualType> fieldTypes = this.substituteList(preset.fieldTypes, mapping, span);
     this.inProgress.popBack();
+    this.checkManualFields(decl, fieldTypes, span);
     const StructInstanceId id = this.sema.instances.addStruct(decl, manifestationType, concrete, false);
     StructInstance& instance = this.sema.instances.structs.get(id);
     instance.fieldTypes = fieldTypes;

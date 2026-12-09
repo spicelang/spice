@@ -106,9 +106,14 @@ p CleanupPlanner.collectFields(Vector<CleanupCandidate>& out) {
     }
     const StructInstance& instance = this.sema.instances.structs.get(id);
     const StructDefNode& def = this.ctx.ast.getStructDef(this.sema.decls.get(instance.decl).node);
+    const StructDecl& structDecl = this.sema.decls.getStruct(instance.decl);
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         const QualType fieldType = instance.fieldTypes.get(i);
         if is(store, fieldType, TypeKind::FUNCTION) || is(store, fieldType, TypeKind::PROCEDURE) {
+            continue;
+        }
+        // The source releases a field with a manual lifetime itself, the end of the destructor leaves it alone (issue #1812)
+        if structDecl.fields.get(i).isManual {
             continue;
         }
         CleanupCandidate candidate;
