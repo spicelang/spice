@@ -59,7 +59,7 @@ public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     const ResolvedOptions* options
     const SourceManager* sourceManager
     IFileSystem* fs
-    OpRuleTable ops // The rules of the operators, built once for the compilation
+    public OpRuleTable ops // The rules of the operators, built once for the compilation
     public SirBodyTable bodies // The checked bodies of the functions
     public ConstPool consts // The constants that the bodies refer to, so it lives as long as they do
     CallServices calls // The candidates and the matcher of the calls, over all modules

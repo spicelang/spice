@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -15,6 +16,16 @@ import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/source/span";
+
+/**
+ * How likely a branch is taken. A branch with a likelihood gets the branch weights of LLVM as `!prof` metadata
+ */
+// legacy: ir-generator.spice (Likelihood)
+public type Likelihood enum {
+    UNSPECIFIED,
+    LIKELY,
+    UNLIKELY
+}
 
 /**
  * The state of the code generation of one function: the unit it is emitted into, the checked body, the LLVM function with its entry block and the addresses of the
@@ -38,6 +49,9 @@ public type FnEmitContext struct {
     public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
     public bool returnsReference // The function returns a reference: `return x` returns the address of `x`
     public bool returnsPointer // The function returns a pointer: a sized array that is returned decays to the address of its first item
+    public UnorderedMap<unsigned int, llvm::BasicBlock> breakBlocks // The block that a `break` of the loop or switch (by its `SirId`) jumps to: its exit block
+    public UnorderedMap<unsigned int, llvm::BasicBlock> continueBlocks // The block that a `continue` of the loop jumps to: the tail of a `for` loop, the head of a `while` loop, the foot of a `do-while` loop
+    public UnorderedMap<unsigned int, llvm::BasicBlock> fallthroughBlocks // The block that a `fallthrough` jumps to, by the `SirId` of the case, of the default body or of the switch that it names
 }
 
 public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstPool* consts, const TypeStore* store, const Interner* interner,
@@ -158,13 +172,25 @@ public p FnEmitContext.insertJump(llvm::BasicBlock target) {
  *
  * @return The branch, `Value()` if the block ended already
  */
-// legacy: ir-generator.spice:881-892 (insertCondJump), without the branch weights (6a.3)
-public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::BasicBlock trueBlock, llvm::BasicBlock falseBlock) {
+// legacy: ir-generator.spice:881-892 (insertCondJump), metadata-generator.spice:32-45 (generateBranchWeightsMetadata)
+public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::BasicBlock trueBlock, llvm::BasicBlock falseBlock,
+    Likelihood likelihood = Likelihood::UNSPECIFIED) {
     if this.blockTerminated {
         return llvm::Value();
     }
-    const llvm::Value branch = this.unit.builder.createCondBr(condition, trueBlock, falseBlock);
+    llvm::Value branch = this.unit.builder.createCondBr(condition, trueBlock, falseBlock);
     this.blockTerminated = true;
+    if likelihood != Likelihood::UNSPECIFIED {
+        // Like `MDBuilder::createLikelyBranchWeights` and `createUnlikelyBranchWeights`
+        const bool likely = likelihood == Likelihood::LIKELY;
+        const unsigned int trueWeight = likely ? llvm::LIKELY_BRANCH_WEIGHT : llvm::UNLIKELY_BRANCH_WEIGHT;
+        const unsigned int falseWeight = likely ? llvm::UNLIKELY_BRANCH_WEIGHT : llvm::LIKELY_BRANCH_WEIGHT;
+        Vector<llvm::Metadata> operands;
+        operands.pushBack(llvm::getMDString(this.unit.context, String("branch_weights")));
+        operands.pushBack(llvm::getConstantAsMetadata(this.unit.builder.getInt32(trueWeight)));
+        operands.pushBack(llvm::getConstantAsMetadata(this.unit.builder.getInt32(falseWeight)));
+        branch.setMetadata("prof", llvm::getMDNode(this.unit.context, operands));
+    }
     return branch;
 }
 

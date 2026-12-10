@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
@@ -10,6 +11,7 @@ import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
+import "@/sema/model/decl-id";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-store";
 
@@ -28,6 +30,8 @@ public type CodegenUnit struct {
     public TypeLowering types
     public const TargetInfo* target
     public const TargetSettings* settings
+    UnorderedMap<unsigned int, llvm::Value> globals // The global variables of the module by the `DeclId` of their declaration
+    UnorderedMap<unsigned int, llvm::Value> globalInitializers // The initial values of the global variables, by the `DeclId`: the compile-time values of the `case` labels
 }
 
 /**
@@ -48,6 +52,47 @@ public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, con
     this.module = llvm::Module(moduleName, this.context);
     this.types = TypeLowering(&this.context, store, interner, shapes, &target.dataLayout);
     emitModuleHeader(this.module, *target, *settings);
+}
+
+/**
+ * Record the global of a global variable
+ */
+// legacy: ir-generator.spice:1451-1465 (updateAddress of a global)
+public p CodegenUnit.setGlobal(DeclId decl, llvm::Value global) {
+    this.globals.upsert(decl.index, global);
+}
+
+/**
+ * Record the initial value of a global variable, which a `case` label that names the variable takes as its compile-time value
+ */
+// legacy: ir-generator.spice:3099-3107 (visitCaseConstant: `getCompileTimeValue` of the declaration)
+public p CodegenUnit.setGlobalInitializer(DeclId decl, llvm::Value initializer) {
+    this.globalInitializers.upsert(decl.index, initializer);
+}
+
+/**
+ * @param decl The declaration of a global variable of the module
+ * @return Its initial value
+ */
+public f<llvm::Value> CodegenUnit.getGlobalInitializer(DeclId decl) {
+    return this.globalInitializers.get(decl.index);
+}
+
+/**
+ * @param decl The declaration of a global variable
+ * @return Whether the module has a global for it
+ */
+public f<bool> CodegenUnit.hasGlobal(DeclId decl) {
+    return this.globals.contains(decl.index);
+}
+
+/**
+ * @param decl The declaration of a global variable of the module
+ * @return Its global
+ */
+// legacy: ir-generator.spice:1439-1449 (getAddress)
+public f<llvm::Value> CodegenUnit.getGlobal(DeclId decl) {
+    return this.globals.get(decl.index);
 }
 
 /**

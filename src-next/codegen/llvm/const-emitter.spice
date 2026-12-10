@@ -23,14 +23,33 @@ import "@/sema/types/type-store";
  */
 // legacy: ir-generator.spice:~800-840 (getConst)
 public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualType, const ConstValue& value) {
-    const TypeKind kind = ctx.store.get(qualType.id).kind;
+    String text;
+    if ctx.store.get(qualType.id).kind == TypeKind::STRING {
+        text = ctx.consts.getString(value.asStringId());
+    }
+    return emitConstValue(*ctx.unit, *ctx.store, qualType, value, text);
+}
+
+/**
+ * The LLVM value of a compile-time constant of the type, without a function around it
+ *
+ * @param unit The unit that the value belongs to
+ * @param store The type store
+ * @param qualType The type of the constant
+ * @param value The constant
+ * @param text The text of a string constant
+ * @return The constant, or the address of the global of a string
+ */
+// legacy: ir-generator.spice:~800-840 (getConst)
+public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType, const ConstValue& value, const String& text) {
+    const TypeKind kind = store.get(qualType.id).kind;
     switch kind {
-        case TypeKind::DOUBLE: { return llvm::getConstDouble(ctx.lower(qualType), value.asDouble()); }
+        case TypeKind::DOUBLE: { return llvm::getConstDouble(unit.types.lower(qualType.id), value.asDouble()); }
         case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
             // The bits are the value, cut to the width of the type
-            return llvm::getConstInt(ctx.lower(qualType), cast<unsigned long>(value.bits));
+            return llvm::getConstInt(unit.types.lower(qualType.id), cast<unsigned long>(value.bits));
         }
-        case TypeKind::STRING: { return emitStringLiteral(ctx, ctx.consts.getString(value.asStringId())); }
+        case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text); }
         default: {
             // legacy: a compiler panic, the checker folds nothing else
             assert false;
@@ -56,38 +75,46 @@ public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text) 
  */
 // legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType). Structs, unions and interfaces follow with the calls (6b)
 public f<llvm::Value> emitDefaultValue(FnEmitContext& ctx, const QualType& qualType) {
-    const TypeNode& node = ctx.store.get(qualType.id);
+    return emitDefaultValue(*ctx.unit, *ctx.store, qualType);
+}
+
+/**
+ * The value that a variable without an initializer starts with, without a function around it. A global variable needs it in every build mode
+ */
+// legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType)
+public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType) {
+    const TypeNode& node = store.get(qualType.id);
     switch node.kind {
-        case TypeKind::DOUBLE: { return llvm::getConstDouble(ctx.lower(qualType), 0.0); }
+        case TypeKind::DOUBLE: { return llvm::getConstDouble(unit.types.lower(qualType.id), 0.0); }
         case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
-            return llvm::getConstInt(ctx.lower(qualType), 0ul);
+            return llvm::getConstInt(unit.types.lower(qualType.id), 0ul);
         }
         case TypeKind::STRING: {
             // An empty string without a name: the unnamed globals of LLVM are numbered `@0`, `@1`, ...
-            llvm::Value emptyString = ctx.unit.module.createGlobalString(String(""), "");
-            if ctx.unit.settings.comparableOutput {
+            llvm::Value emptyString = unit.module.createGlobalString(String(""), "");
+            if unit.settings.comparableOutput {
                 emptyString.setAlignment(4u);
             }
             return emptyString;
         }
-        case TypeKind::PTR, TypeKind::REF: { return llvm::getNullValue(ctx.lower(qualType)); }
+        case TypeKind::PTR, TypeKind::REF: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
         case TypeKind::ARRAY: {
             const QualType itemType = QualType(node.inner, qualType.quals);
-            const llvm::Value defaultItem = emitDefaultValue(ctx, itemType);
+            const llvm::Value defaultItem = emitDefaultValue(unit, store, itemType);
             Vector<llvm::Value> items;
             for unsigned long i = 0ul; i < node.arraySize; i++ {
                 items.pushBack(defaultItem);
             }
-            return llvm::getConstArray(ctx.lower(itemType), items);
+            return llvm::getConstArray(unit.types.lower(node.inner), items);
         }
         case TypeKind::FUNCTION, TypeKind::PROCEDURE: {
             // The fat pointer of a lambda: { ptr, ptr, i64 }
-            const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(ctx.unit.context));
+            const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(unit.context));
             Vector<llvm::Value> fields;
             fields.pushBack(nullPtr);
             fields.pushBack(nullPtr);
-            fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
-            return llvm::getConstNamedStruct(ctx.unit.types.getFatPtrType(), fields);
+            fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(unit.context), 0ul));
+            return llvm::getConstNamedStruct(unit.types.getFatPtrType(), fields);
         }
         default: {
             // legacy: "Cannot determine default value for symbol type" (a compiler panic)

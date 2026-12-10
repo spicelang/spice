@@ -15,6 +15,7 @@ import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -182,6 +183,26 @@ f<bool> testGlobalVariablesGetTheirTypes() {
     // The inferred type is the one of the value, with the declared qualifiers
     const QualType inferred = run.sema.resolved.getDeclType(run.declOf("D"));
     assert getKind(run.sema.types, inferred.id) == TypeKind::INT && inferred.quals.isConst();
+    return true;
+}
+
+#[test]
+f<bool> testGlobalVariablesRecordTheirLiterals() {
+    ResolveRun run = ResolveRun("int A = 5;\nconst long B = -7l;\nshort C = 3s;\nchar D = 'x';\nbool E = true;\ndouble F = -1.5;\nstring G = \"a\\nb\";\nlong H;\ndouble Z = -0.0;\n");
+    assert run.ok;
+    ResolvedTables& resolved = run.sema.resolved;
+    assert resolved.getGlobalInit(run.declOf("A")).value.kind == ConstKind::INT && resolved.getGlobalInit(run.declOf("A")).value.bits == 5l;
+    assert resolved.getGlobalInit(run.declOf("B")).value.kind == ConstKind::LONG && resolved.getGlobalInit(run.declOf("B")).value.bits == -7l;
+    assert resolved.getGlobalInit(run.declOf("C")).value.kind == ConstKind::SHORT && resolved.getGlobalInit(run.declOf("C")).value.bits == 3l;
+    assert resolved.getGlobalInit(run.declOf("D")).value.kind == ConstKind::CHAR && resolved.getGlobalInit(run.declOf("D")).value.bits == 120l;
+    assert resolved.getGlobalInit(run.declOf("E")).value.kind == ConstKind::BOOL && resolved.getGlobalInit(run.declOf("E")).value.asBool();
+    assert resolved.getGlobalInit(run.declOf("F")).value.kind == ConstKind::DOUBLE && resolved.getGlobalInit(run.declOf("F")).value.asDouble() == -1.5;
+    // The escape sequence of a string is resolved
+    assert resolved.getGlobalInit(run.declOf("G")).value.kind == ConstKind::STRING && resolved.getGlobalInit(run.declOf("G")).text == "a\nb";
+    // A global without a value has no literal
+    assert !resolved.hasGlobalInit(run.declOf("H"));
+    // The sign of a negative zero stays: dividing by it gives the negative infinity
+    assert 1.0 / resolved.getGlobalInit(run.declOf("Z")).value.asDouble() < 0.0;
     return true;
 }
 

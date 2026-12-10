@@ -84,8 +84,8 @@ p StmtChecker.loseControlFlow() {
     }
 }
 
-// The condition of a loop for the SIR. A condition that folds is stored as a constant node: the control flow analysis looks for one to find a loop that
-// runs forever (legacy: `hasCompileTimeValue`)
+// The condition of a loop or an assertion for the SIR. A condition that folds is stored as a constant node: the control flow analysis looks for one to find a loop
+// that runs forever, and the code generation emits the failure of a constant assertion only (legacy: `hasCompileTimeValue`)
 f<SirId> StmtChecker.getLoopCondition(const TypedExpr& cond) {
     if !cond.isConstant {
         return cond.node;
@@ -491,7 +491,9 @@ f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
     // The failed assertion prints the stack trace, which a runtime module does. The request comes after the checks, so a condition that is no bool asks for nothing
     this.ctx.exprs.requestAssertRuntime();
     sirn::AssertNode node;
-    node.cond = cond.node;
+    node.cond = this.getLoopCondition(cond);
+    // The failed assertion prints the condition as it is written (legacy: `expressionString` of the node, set by the parser)
+    node.message = this.ctx.consts.addString(this.ctx.exprs.getSourceText(condNode));
     return this.ctx.sir.addAssert(node, QualType(), this.ctx.getSpan(id));
 }
 

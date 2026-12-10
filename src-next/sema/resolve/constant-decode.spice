@@ -1,0 +1,119 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/type/type-conversion";
+
+// Own imports
+import "@/sema/model/const-value";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/nodes-expr";
+import "@/syntax/literal/literal";
+
+/**
+ * The value of a literal and, for a string literal, its text. The pool of the constants holds the text of a string only: the caller that has the pool adds it
+ */
+public type DecodedConstant struct {
+    public ConstValue value
+    public String text // The value of a string literal without the quotes and with the escape sequences resolved, empty for every other literal
+}
+
+public p DecodedConstant.ctor() {}
+
+/**
+ * The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
+ */
+// legacy: lexer/lexer.spice (the lexer skips whitespace and comments), parser/parser.spice:2360-2375 (parseNumeric: the sign and the number are separate tokens)
+public f<String> skipLiteralTrivia(const String& text) {
+    // An offset walks over the trivia, so the text is copied once
+    unsigned long offset = 0ul;
+    const unsigned long length = text.getLength();
+    while offset < length {
+        const char first = text[offset];
+        if first == ' ' || first == '\t' || first == '\n' || first == '\r' {
+            offset++;
+        } else if first == '/' && offset + 1ul < length && text[offset + 1ul] == '*' {
+            const long close = text.find("*/", offset + 2ul);
+            offset = close < 0l ? length : cast<unsigned long>(close) + 2ul;
+        } else if first == '/' && offset + 1ul < length && text[offset + 1ul] == '/' {
+            const long lineEnd = text.find("\n", offset + 2ul);
+            offset = lineEnd < 0l ? length : cast<unsigned long>(lineEnd) + 1ul;
+        } else {
+            break;
+        }
+    }
+    return offset == 0ul ? text : text.getSubstring(offset);
+}
+
+/**
+ * The digits of a number literal: without the sign, the spaces behind it and the suffixes `s` and `l`. The `u` stays, the decoder takes it
+ */
+// legacy: parser/parser.spice:2720-2806 (parseNumeric: the text of the number token)
+public f<String> getNumberLiteralText(const String& text, bool isNegative) {
+    String digits = text;
+    if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
+        digits = digits.getSubstring(1ul);
+        digits = skipLiteralTrivia(digits);
+    }
+    while digits.getLength() > 0ul && (digits[digits.getLength() - 1ul] == 's' || digits[digits.getLength() - 1ul] == 'l') {
+        digits = digits.getSubstring(0ul, cast<long>(digits.getLength() - 1ul));
+    }
+    return digits;
+}
+
+/**
+ * The text of a char or string literal without its quotes
+ */
+// legacy: parser/parser.spice:2720-2806 (parseNumeric), TC:4950-4984 (visitConstant: the value of the token without the quotes)
+public f<String> getQuotedLiteralText(const String& text) {
+    assert text.getLength() >= 2l;
+    // The second argument is the length: the text without both quotes
+    return text.getSubstring(1ul, cast<long>(text.getLength()) - 2l);
+}
+
+/**
+ * Decode a literal: an int, short, long, double, char, string or bool
+ *
+ * @param node The `CONSTANT` node
+ * @param text The source text of the node
+ * @return The value, and the text of a string
+ */
+// legacy: TC:4950-4984 (visitConstant), parser/parser.spice:2720-2806 (parseNumeric)
+public f<DecodedConstant> decodeConstant(const ConstantNode& node, const String& text) {
+    DecodedConstant decoded;
+    switch node.primitiveValueType {
+        case PrimitiveValueType::TYPE_INT: {
+            const IntLiteral literal = decodeInt(getNumberLiteralText(text, node.isNegative), node.isNegative, 32u);
+            decoded.value = makeConstInt(cast<int>(literal.value));
+        }
+        case PrimitiveValueType::TYPE_SHORT: {
+            const IntLiteral literal = decodeInt(getNumberLiteralText(text, node.isNegative), node.isNegative, 16u);
+            decoded.value = makeConstShort(cast<short>(literal.value));
+        }
+        case PrimitiveValueType::TYPE_LONG: {
+            const IntLiteral literal = decodeInt(getNumberLiteralText(text, node.isNegative), node.isNegative, 64u);
+            decoded.value = makeConstLong(literal.value);
+        }
+        case PrimitiveValueType::TYPE_DOUBLE: {
+            double number = toDouble(getNumberLiteralText(text, node.isNegative).getRaw());
+            if node.isNegative {
+                number = -number; // The negation keeps the sign of a zero, like the unary minus of legacy
+            }
+            decoded.value = makeConstDouble(number);
+        }
+        case PrimitiveValueType::TYPE_CHAR: {
+            const CharLiteral literal = decodeChar(getQuotedLiteralText(text));
+            decoded.value = makeConstChar(literal.value);
+        }
+        case PrimitiveValueType::TYPE_STRING: {
+            const StringLiteral literal = decodeString(getQuotedLiteralText(text));
+            decoded.text = literal.value;
+            // The pool turns the text into the id of the value
+            decoded.value = ConstValue(ConstKind::STRING, 0l);
+        }
+        case PrimitiveValueType::TYPE_BOOL: {
+            decoded.value = makeConstBool(text == "true");
+        }
+        default: { panic(Error("Constant fall-through")); }
+    }
+    return decoded;
+}

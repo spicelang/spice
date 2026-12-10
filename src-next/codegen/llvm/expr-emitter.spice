@@ -63,6 +63,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::STRING_LIT: { return this.emitStringLit(id); }
         case SirKind::NIL: { return makeValueResult(llvm::getNullValue(this.ctx.lower(this.getType(id)))); }
         case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
+        case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
         case SirKind::THIS: { return this.emitThis(); }
         case SirKind::DEREF: { return this.emitDeref(id); }
         case SirKind::ADDR_OF: { return this.emitAddrOf(id); }
@@ -137,6 +138,17 @@ f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
 f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
     const LocalRefNode& node = this.ctx.body.store.getLocalRef(id);
     return this.makeVariableResult(this.ctx.getLocalAddr(node.local), node.header.valueType);
+}
+
+/**
+ * A global variable of the module: the place is the global
+ */
+// legacy: ir-generator.spice:1439-1449 (getAddress of a global)
+f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
+    const GlobalRefNode& node = this.ctx.body.store.getGlobalRef(id);
+    // legacy: a global of another module and a function that is used as a value follow with the emission of several modules and of the calls (6b)
+    assert this.ctx.unit.hasGlobal(node.global);
+    return this.makeVariableResult(this.ctx.unit.getGlobal(node.global), node.header.valueType);
 }
 
 f<ExprResult> ExprEmitter.emitThis() {

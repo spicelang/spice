@@ -1,24 +1,30 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/std-functions";
+import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
 /**
- * Emits the statements of a body. This part holds the straight-line statements: blocks, expression statements, declarations and returns. The statements with
- * control flow follow in the next work package
+ * Emits the statements of a body: blocks, expression statements, declarations, returns, the statements with control flow (`if`, the loops, `switch`, `break`,
+ * `continue` and `fallthrough`) and assertions. The jumps know their target from the SIR (drop elaboration names the loop or the switch), so no stack of
+ * enclosing statements is needed, like legacy keeps in `breakTargets` and `continueTargets`
  */
 // legacy: ir-generator.spice (the visit methods of the statements)
 public type StmtEmitter struct {
@@ -43,8 +49,17 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::EXPR_STMT: { this.emitExprStmt(id); }
         case SirKind::DECL: { this.emitDecl(id); }
         case SirKind::RETURN: { this.emitReturn(id); }
+        case SirKind::IF: { this.emitIf(id); }
+        case SirKind::WHILE: { this.emitWhile(id); }
+        case SirKind::DO_WHILE: { this.emitDoWhile(id); }
+        case SirKind::FOR: { this.emitFor(id); }
+        case SirKind::SWITCH: { this.emitSwitch(id); }
+        case SirKind::BREAK: { this.emitBreak(id); }
+        case SirKind::CONTINUE: { this.emitContinue(id); }
+        case SirKind::FALLTHROUGH: { this.emitFallthrough(id); }
+        case SirKind::ASSERT: { this.emitAssert(id); }
         default: {
-            // Not emitted yet: the statements with control flow follow in the next work package
+            // Not emitted yet: foreach needs calls (6e), the statements of the implicit members follow with the structs (6c)
             assert false;
         }
     }
@@ -173,4 +188,303 @@ public p StmtEmitter.emitCleanups(const SirRange& cleanups) {
         // legacy: the destructor calls and the frees follow with the calls (6b). The lifetime markers are only emitted with the option, which is not ported yet
         assert kind == SirKind::LIFETIME_END;
     }
+}
+
+/**
+ * @param id A statement
+ * @return The line of the statement, e.g. `L13`, which ends the names of its blocks
+ */
+f<String> StmtEmitter.getLine(SirId id) {
+    return this.ctx.getLineName(getSirHeader(this.ctx.body.store, id).span);
+}
+
+/**
+ * The value of a condition
+ */
+// legacy: ir-generator.spice:resolveValueInExprScope (the temporaries of the condition follow with the calls)
+f<llvm::Value> StmtEmitter.emitCondition(SirId cond) {
+    ExprResult res = this.exprs.emit(cond);
+    return resolveValue(*this.ctx, res, this.exprs.getType(cond));
+}
+
+/**
+ * The value of a `case` label: a literal, or the compile-time value of a constant that the label names (no load)
+ */
+// legacy: ir-generator.spice:3099-3107 (visitCaseConstant)
+f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
+    const SirStore& sir = this.ctx.body.store;
+    if sir.getKind(constant) == SirKind::GLOBAL_REF {
+        const GlobalRefNode& ref = sir.getGlobalRef(constant);
+        // A constant of another module follows with the emission of several modules (6b)
+        assert this.ctx.unit.hasGlobal(ref.global);
+        return this.ctx.unit.getGlobalInitializer(ref.global);
+    }
+    return this.emitCondition(constant);
+}
+
+/**
+ * An `if` statement. A condition that is known at compile time emits the branch that is taken, without blocks. The statement is the else branch, an `if` of its
+ * own for an `else if`
+ */
+// legacy: ir-generator.spice:2807-2878 (visitIfStmt), 2880-2890 (visitElseStmt)
+p StmtEmitter.emitIf(SirId id) {
+    const IfNode& node = this.ctx.body.store.getIf(id);
+    if node.foldedBranch == FoldedBranch::THEN {
+        this.emit(node.thenBody);
+        return;
+    }
+    if node.foldedBranch == FoldedBranch::ELSE {
+        if isSirId(node.elseBody) {
+            this.emit(node.elseBody);
+        }
+        return;
+    }
+    const String line = this.getLine(id);
+    const bool hasElse = isSirId(node.elseBody);
+    const llvm::BasicBlock bThen = this.ctx.createBlock(String("if.then.") + line);
+    llvm::BasicBlock bElse;
+    if hasElse {
+        bElse = this.ctx.createBlock(String("if.else.") + line);
+    }
+    const llvm::BasicBlock bExit = this.ctx.createBlock(String("if.exit.") + line);
+
+    const llvm::Value condValue = this.emitCondition(node.cond);
+    this.ctx.insertCondJump(condValue, bThen, hasElse ? bElse : bExit);
+
+    this.ctx.switchToBlock(bThen);
+    this.emit(node.thenBody);
+    this.ctx.insertJump(bExit);
+
+    if hasElse {
+        this.ctx.switchToBlock(bElse);
+        this.emit(node.elseBody);
+        this.ctx.insertJump(bExit);
+    }
+    this.ctx.switchToBlock(bExit);
+}
+
+/**
+ * A `while` loop: the head evaluates the condition, the body jumps back to it. `break` leaves to the exit block, `continue` goes to the head
+ */
+// legacy: ir-generator.spice:2725-2764 (visitWhileLoop)
+p StmtEmitter.emitWhile(SirId id) {
+    const WhileNode& node = this.ctx.body.store.getWhile(id);
+    const String line = this.getLine(id);
+    const llvm::BasicBlock bHead = this.ctx.createBlock(String("while.head.") + line);
+    const llvm::BasicBlock bBody = this.ctx.createBlock(String("while.body.") + line);
+    const llvm::BasicBlock bExit = this.ctx.createBlock(String("while.exit.") + line);
+    this.ctx.breakBlocks.upsert(id.index, bExit);
+    this.ctx.continueBlocks.upsert(id.index, bHead);
+
+    this.ctx.insertJump(bHead);
+    this.ctx.switchToBlock(bHead);
+    const llvm::Value condValue = this.emitCondition(node.cond);
+    this.ctx.insertCondJump(condValue, bBody, bExit);
+
+    this.ctx.switchToBlock(bBody);
+    this.emit(node.body);
+    this.ctx.insertJump(bHead);
+
+    this.ctx.switchToBlock(bExit);
+}
+
+/**
+ * A `do-while` loop: the body runs first, the foot evaluates the condition. `continue` goes to the foot
+ */
+// legacy: ir-generator.spice:2766-2805 (visitDoWhileLoop)
+p StmtEmitter.emitDoWhile(SirId id) {
+    const DoWhileNode& node = this.ctx.body.store.getDoWhile(id);
+    const String line = this.getLine(id);
+    const llvm::BasicBlock bBody = this.ctx.createBlock(String("dowhile.body.") + line);
+    const llvm::BasicBlock bFoot = this.ctx.createBlock(String("dowhile.foot.") + line);
+    const llvm::BasicBlock bExit = this.ctx.createBlock(String("dowhile.exit.") + line);
+    this.ctx.breakBlocks.upsert(id.index, bExit);
+    this.ctx.continueBlocks.upsert(id.index, bFoot);
+
+    this.ctx.insertJump(bBody);
+    this.ctx.switchToBlock(bBody);
+    this.emit(node.body);
+    this.ctx.insertJump(bFoot);
+
+    this.ctx.switchToBlock(bFoot);
+    const llvm::Value condValue = this.emitCondition(node.cond);
+    this.ctx.insertCondJump(condValue, bBody, bExit);
+
+    this.ctx.switchToBlock(bExit);
+}
+
+/**
+ * A `for` loop: the initialization, the head with the condition, the body and the tail with the step. The variables of the head are cleaned up in the exit block,
+ * where every way out of the loop meets
+ */
+// legacy: ir-generator.spice:2460-2531 (visitForLoop)
+p StmtEmitter.emitFor(SirId id) {
+    const ForNode& node = this.ctx.body.store.getFor(id);
+    const String line = this.getLine(id);
+    const llvm::BasicBlock bHead = this.ctx.createBlock(String("for.head.") + line);
+    const llvm::BasicBlock bBody = this.ctx.createBlock(String("for.body.") + line);
+    const llvm::BasicBlock bTail = this.ctx.createBlock(String("for.tail.") + line);
+    const llvm::BasicBlock bExit = this.ctx.createBlock(String("for.exit.") + line);
+    this.ctx.breakBlocks.upsert(id.index, bExit);
+    this.ctx.continueBlocks.upsert(id.index, bTail);
+
+    if isSirId(node.init) {
+        this.emit(node.init);
+    }
+    this.ctx.insertJump(bHead);
+
+    this.ctx.switchToBlock(bHead);
+    const llvm::Value condValue = this.emitCondition(node.cond);
+    this.ctx.insertCondJump(condValue, bBody, bExit);
+
+    this.ctx.switchToBlock(bBody);
+    this.emit(node.body);
+    this.ctx.insertJump(bTail);
+
+    this.ctx.switchToBlock(bTail);
+    if isSirId(node.step) {
+        this.exprs.emit(node.step);
+    }
+    this.ctx.insertJump(bHead);
+
+    this.ctx.switchToBlock(bExit);
+    this.emitCleanups(node.headCleanups);
+}
+
+/**
+ * A `switch` statement: the blocks of all cases come first, then the value, the `switch` instruction and the bodies. A case ends with a jump to the exit block,
+ * unless it is left by `break`, `return` or `fallthrough`, which jumps to the next case
+ */
+// legacy: ir-generator.spice:2880-2983 (visitSwitchStmt), 2957-2983 (visitCaseBranch, visitDefaultBranch)
+p StmtEmitter.emitSwitch(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    const SwitchNode& node = sir.getSwitch(id);
+    Vector<llvm::BasicBlock> bCases;
+    for unsigned int i = 0u; i < node.cases.count; i++ {
+        bCases.pushBack(this.ctx.createBlock(String("switch.case.") + this.getLine(sir.getChild(node.cases, i))));
+    }
+    const bool hasDefault = isSirId(node.defaultBody);
+    llvm::BasicBlock bDefault;
+    if hasDefault {
+        bDefault = this.ctx.createBlock(String("switch.default.") + this.getLine(node.defaultBody));
+    }
+    const llvm::BasicBlock bExit = this.ctx.createBlock(String("switch.exit.") + this.getLine(id));
+    // A `break` leaves the switch. A `fallthrough` names the case, the default body or the switch that it falls into
+    this.ctx.breakBlocks.upsert(id.index, bExit);
+    for unsigned int i = 0u; i < node.cases.count; i++ {
+        this.ctx.fallthroughBlocks.upsert(sir.getChild(node.cases, i).index, bCases.get(i));
+    }
+    if hasDefault {
+        this.ctx.fallthroughBlocks.upsert(node.defaultBody.index, bDefault);
+    }
+    this.ctx.fallthroughBlocks.upsert(id.index, bExit);
+
+    const llvm::Value exprValue = this.emitCondition(node.expr);
+    llvm::Value switchInst = this.ctx.unit.builder.createSwitch(exprValue, hasDefault ? bDefault : bExit, node.cases.count);
+    for unsigned int i = 0u; i < node.cases.count; i++ {
+        const SirId caseId = sir.getChild(node.cases, i);
+        const CaseNode& caseNode = sir.getCase(caseId);
+        this.ctx.switchToBlock(bCases.get(i));
+        this.emit(caseNode.body);
+        this.ctx.insertJump(bExit);
+        for unsigned int j = 0u; j < caseNode.values.count; j++ {
+            const SirId constant = sir.getChild(caseNode.values, j);
+            switchInst.addCase(this.emitCaseValue(constant), bCases.get(i));
+        }
+    }
+    if hasDefault {
+        this.ctx.switchToBlock(bDefault);
+        this.emit(node.defaultBody);
+        this.ctx.insertJump(bExit);
+    }
+    this.ctx.switchToBlock(bExit);
+}
+
+/**
+ * `break`: the cleanups of the scopes that the jump leaves, then the jump to the exit block of the loop or switch
+ */
+// legacy: ir-generator.spice:3173-3183 (visitBreakStmt)
+p StmtEmitter.emitBreak(SirId id) {
+    const BreakNode& node = this.ctx.body.store.getBreak(id);
+    this.emitCleanups(node.cleanups);
+    this.ctx.insertJump(this.ctx.breakBlocks.get(node.target.index));
+}
+
+/**
+ * `continue`: the cleanups, then the jump to the head, the tail or the foot of the loop
+ */
+// legacy: ir-generator.spice:3186-3196 (visitContinueStmt)
+p StmtEmitter.emitContinue(SirId id) {
+    const ContinueNode& node = this.ctx.body.store.getContinue(id);
+    this.emitCleanups(node.cleanups);
+    this.ctx.insertJump(this.ctx.continueBlocks.get(node.target.index));
+}
+
+/**
+ * `fallthrough`: the cleanups, then the jump to the next case, the default body or the exit block of the switch
+ */
+// legacy: ir-generator.spice:3199-3212 (visitFallthroughStmt)
+p StmtEmitter.emitFallthrough(SirId id) {
+    const FallthroughNode& node = this.ctx.body.store.getFallthrough(id);
+    this.emitCleanups(node.cleanups);
+    this.ctx.insertJump(this.ctx.fallthroughBlocks.get(node.target.index));
+}
+
+/**
+ * An assertion: the condition is checked, and a failure prints the message and ends the program. A release build emits nothing. A condition that is known at
+ * compile time emits the failure only if it does not hold
+ */
+// legacy: ir-generator.spice:3259-3290 (visitAssertStmt)
+p StmtEmitter.emitAssert(SirId id) {
+    if this.ctx.unit.settings.releaseBuild {
+        return;
+    }
+    const SirStore& sir = this.ctx.body.store;
+    const AssertNode& node = sir.getAssert(id);
+    if sir.getKind(node.cond) == SirKind::CONST {
+        if !this.ctx.consts.get(sir.getConst(node.cond).value).asBool() {
+            this.emitAssertFailure(node);
+        }
+        return;
+    }
+    const String line = this.getLine(id);
+    const llvm::BasicBlock bThen = this.ctx.createBlock(String("assert.then.") + line);
+    const llvm::BasicBlock bExit = this.ctx.createBlock(String("assert.exit.") + line);
+
+    const llvm::Value condValue = this.emitCondition(node.cond);
+    this.ctx.insertCondJump(condValue, bExit, bThen, Likelihood::LIKELY);
+
+    this.ctx.switchToBlock(bThen);
+    this.emitAssertFailure(node);
+    this.ctx.switchToBlock(bExit);
+}
+
+/**
+ * The body of a failed assertion: print the message to `stderr`, exit with the failure code and end the block with `unreachable`
+ */
+// legacy: ir-generator.spice:3217-3257 (generateAssertBody)
+p StmtEmitter.emitAssertFailure(const AssertNode& node) {
+    const TargetSettings& settings = *this.ctx.unit.settings;
+    // legacy: the panic handler of a freestanding target and the stack trace of a native build call runtime functions, which follow with the calls (6b.2)
+    assert !settings.freestanding;
+    assert !(settings.isNativeTarget && !settings.comparableOutput);
+    // The message is the format string of the call, so the `%` of the condition must not be taken for a conversion
+    String expressionString = this.ctx.consts.getString(node.message);
+    expressionString.replaceAll("%", "%%");
+    const String errorMsg = String("Assertion failed: Condition '") + expressionString + "' evaluated to false.\n";
+    const llvm::Value globalString = this.ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), errorMsg);
+
+    StdFunctions stdFunctions = StdFunctions(this.ctx.unit);
+    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    // legacy declares `fprintf` before it loads `stderr`
+    const llvm::Function fprintfFct = stdFunctions.getFPrintf();
+    Vector<llvm::Value> fprintfArgs;
+    fprintfArgs.pushBack(stdFunctions.getStdErr());
+    fprintfArgs.pushBack(globalString);
+    builder.createCall(fprintfFct, fprintfArgs);
+    Vector<llvm::Value> exitArgs;
+    exitArgs.pushBack(builder.getInt32(1));
+    builder.createCall(stdFunctions.getExit(), exitArgs);
+    builder.createUnreachable();
+    this.ctx.blockTerminated = true;
 }

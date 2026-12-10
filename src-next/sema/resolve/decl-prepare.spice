@@ -15,6 +15,7 @@ import "@/sema/model/decls";
 import "@/sema/model/resolved";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/aggregate-prepare";
+import "@/sema/resolve/constant-decode";
 import "@/sema/resolve/constant-type";
 import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/resolve-util";
@@ -321,6 +322,14 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
         globalVarType.quals.set(QUAL_PUBLIC, isDeclaredPublic);
     }
     this.sema.resolved.setDeclType(decl, globalVarType);
+    // The code generation starts the variable with the literal
+    if isNodeId(node.constant) {
+        const DecodedConstant decoded = decodeConstant(this.store.getConstant(node.constant), this.sourceManager.getText(this.getSpan(node.constant)));
+        GlobalInit init;
+        init.value = decoded.value;
+        init.text = decoded.text;
+        this.sema.resolved.setGlobalInit(decl, init);
+    }
 
     // Check if a value is attached
     if !isNodeId(node.constant) && globalVarType.quals.isConst() {
