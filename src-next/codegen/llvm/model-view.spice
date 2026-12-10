@@ -52,6 +52,15 @@ public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& 
 
 /**
  * @param id A function instance
+ * @return The signature of the function, which the error return trace shows
+ */
+// legacy: model/function.spice:90-106 (Function.getSignature)
+public f<String> ModelView.getFunctionSignature(FunctionInstanceId id) {
+    return this.mangler.getFunctionSignature(this.getInstance(id));
+}
+
+/**
+ * @param id A function instance
  * @return The name of the function in the LLVM module
  */
 // legacy: model/function.spice (getMangledName)

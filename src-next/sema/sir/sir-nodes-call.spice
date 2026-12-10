@@ -179,6 +179,10 @@ public type ErrPropagateNode struct {
     public SirRange cleanups // DROP or FREE or LIFETIME_END
     public QualType resultType
     public Span traceOrigin
+    public FunctionInstanceId isErrFn
+    public FunctionInstanceId getErrFn
+    public FunctionInstanceId unwrapFn
+    public FunctionInstanceId errCtorFn
 }
 
 public p ErrPropagateNode.ctor() {
@@ -187,6 +191,10 @@ public p ErrPropagateNode.ctor() {
     this.cleanups = SirRange();
     this.resultType = QualType();
     this.traceOrigin = Span();
+    this.isErrFn = noFunctionInstanceId();
+    this.getErrFn = noFunctionInstanceId();
+    this.unwrapFn = noFunctionInstanceId();
+    this.errCtorFn = noFunctionInstanceId();
 }
 
 /**

@@ -845,6 +845,31 @@ public f<SirId> TestBodyBuilder.foreachStmt(LocalId iteratorLocal, SirId iterato
     return this.body.store.addForeach(node, QualType(), span);
 }
 
+/**
+ * `value!`
+ *
+ * @param expr The operand, a `Result<T>`
+ * @param fns The `isErr`, `getErr` and `unwrap` functions of the operand and the `err<U>` function, in this order
+ * @param payloadType The type of the unwrapped payload
+ */
+public f<SirId> TestBodyBuilder.errPropagate(SirId expr, const Vector<FunctionInstanceId>& fns, const QualType& payloadType, const Span& span) {
+    ErrPropagateNode node;
+    node.expr = expr;
+    node.isErrFn = fns.get(0ul);
+    node.getErrFn = fns.get(1ul);
+    node.unwrapFn = fns.get(2ul);
+    node.errCtorFn = fns.get(3ul);
+    return this.body.store.addErrPropagate(node, payloadType, span);
+}
+
+/**
+ * Mark a call as the origin of an error: it starts a fresh error return trace
+ */
+public p TestBodyBuilder.markTraceOrigin(SirId call, const Span& span) {
+    this.body.store.getCall(call).traceOrigin = true;
+    this.body.store.getCall(call).header.span = span;
+}
+
 public f<SirId> TestBodyBuilder.caseOf(const Vector<SirId>& values, SirId caseBody, const Span& span) {
     CaseNode node;
     node.values = this.body.store.addChildren(values);

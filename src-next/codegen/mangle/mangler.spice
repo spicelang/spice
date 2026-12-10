@@ -9,6 +9,7 @@ import "@/base/interner";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/signatures";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -40,6 +41,15 @@ public p Mangler.ctor(const TypeStore* store, const DeclTable* decls, const Inte
     this.decls = decls;
     this.interner = interner;
     this.names = names;
+}
+
+/**
+ * The signature of a function instance, as the error return trace shows it: `f<Result<int>> Struct.method<T>(int,string)`
+ */
+// legacy: model/function.spice:90-106 (Function.getSignature)
+public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) {
+    TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
+    return getFunctionInstanceSignature(printer, *this.store, *this.interner, this.decls.get(instance.decl).name, instance);
 }
 
 /**

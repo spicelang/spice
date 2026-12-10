@@ -35,8 +35,8 @@ const string ERR_NAME = "err";
 /**
  * The error propagation operator `!` (plan section 5.10, WP 5g.2): `value!` unwraps a `Result<T>` and returns the error of it from the function around, which has
  * to return a `Result<U>` itself. The check finds the four functions that the code generation calls (`isErr`, `unwrap` and `getErr` of the operand, and the free
- * function `err<U>(const Error&)` of the module of `Result`), so that they are marked as used and that a missing one is reported. The `ErrPropagate` node does
- * not hold them: the code generation derives them from the `Result` type again.
+ * function `err<U>(const Error&)` of the module of `Result`), so that they are marked as used and that a missing one is reported. The `ErrPropagate` node holds
+ * the four instances, the code generation does not look them up again.
  */
 // legacy: typechecker/type-checker.spice:4707-4762 (visitPostfixUnaryExpr, OP_ERR_PROPAGATION)
 public type ErrPropagationChecker struct {
@@ -161,5 +161,9 @@ public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& oper
     ErrPropagateNode node;
     node.expr = operand.node;
     node.resultType = resultType;
+    node.isErrFn = isErrMatch.instance;
+    node.getErrFn = getErrMatch.instance;
+    node.unwrapFn = unwrapMatch.instance;
+    node.errCtorFn = errMatch.instance;
     return makeTemporaryExpr(this.ctx.sir.addErrPropagate(node, payloadType, this.ctx.getSpan(id)), payloadType);
 }

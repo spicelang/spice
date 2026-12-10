@@ -93,10 +93,12 @@ public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId 
  * @param args The arguments, not including the sret pointer
  * @param isFunction Whether the callee is a function
  * @param returnType The return type of the callee
+ * @param sretAddr The memory that a value returned via memory is built in, a new slot if it is a null value
  */
 // legacy: ir-generator.spice:1566-1591 (insertCall)
-public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, const Vector<llvm::Value>& args, bool isFunction, const QualType& returnType) {
-    return insertCallOf(ctx, callee.getFunctionType(), callee.asValue(), args, isFunction, returnType);
+public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, const Vector<llvm::Value>& args, bool isFunction, const QualType& returnType,
+    llvm::Value sretAddr = llvm::Value()) {
+    return insertCallOf(ctx, callee.getFunctionType(), callee.asValue(), args, isFunction, returnType, sretAddr);
 }
 
 /**
@@ -107,13 +109,13 @@ public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, cons
  */
 // legacy: ir-generator.spice:1566-1591 (insertCall)
 public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm::Value callee, const Vector<llvm::Value>& args, bool isFunction,
-    const QualType& returnType) {
+    const QualType& returnType, llvm::Value sretAddr = llvm::Value()) {
     const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, returnType);
     llvm::IRBuilder& builder = ctx.unit.builder;
     CallOutcome outcome;
     Vector<llvm::Value> loweredArgs;
     if returnABI.isIndirect() {
-        outcome.resultAddr = ctx.insertAlloca(returnABI.memoryType);
+        outcome.resultAddr = sretAddr.isNull() ? ctx.insertAlloca(returnABI.memoryType) : sretAddr;
         loweredArgs.pushBack(outcome.resultAddr);
     }
     for unsigned long i = 0ul; i < args.getSize(); i++ {
@@ -192,14 +194,16 @@ public p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool is
  * @param id The function instance
  * @param args The arguments in the order of the call, the this pointer of a method first
  * @param withAttrs Whether the call gets the attributes of the arguments and of the return value. The call of an overloaded operator has none, like in legacy
+ * @param sretAddr The memory that a value returned via memory is built in, a new slot if it is a null value
  * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
  */
 // legacy: ir-generator.spice:4698-4750 (visitFctCall, from the declaration of the callee to the attributes)
-public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, const Vector<llvm::Value>& args, bool withAttrs) {
+public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, const Vector<llvm::Value>& args, bool withAttrs,
+    llvm::Value sretAddr = llvm::Value()) {
     const FunctionInstance& instance = ctx.model.getInstance(id);
     const llvm::Function callee = declareFunction(ctx, id);
     const bool isFunction = isFunctionInstance(instance);
-    CallOutcome outcome = insertCall(ctx, callee, args, isFunction, instance.returnType);
+    CallOutcome outcome = insertCall(ctx, callee, args, isFunction, instance.returnType, sretAddr);
     const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, instance.returnType);
     if withAttrs {
         setCallArgAttrs(ctx, outcome.inst, instance, getArgOffset(returnABI));

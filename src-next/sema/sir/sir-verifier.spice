@@ -165,6 +165,12 @@ p SirVerifier.verifyNode(SirId id) {
                 this.report(id, "has no constructor");
             }
         }
+        case SirKind::ERR_PROPAGATE: {
+            const ErrPropagateNode& node = this.store.getErrPropagate(id);
+            if !isFunctionInstanceId(node.isErrFn) || !isFunctionInstanceId(node.getErrFn) || !isFunctionInstanceId(node.unwrapFn) || !isFunctionInstanceId(node.errCtorFn) {
+                this.report(id, "misses one of the functions of the error propagation");
+            }
+        }
         case SirKind::TEMP_REF: {
             if cast<unsigned long>(this.store.getTempRef(id).temp.index) >= this.tempCount {
                 this.report(id, "names a temporary that the body does not have");

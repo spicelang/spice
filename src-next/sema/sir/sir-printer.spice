@@ -452,6 +452,14 @@ p writeErrPropagate(StringStream& out, const SirStore& store, SirId id) {
     writeSirQualType(out, node.resultType);
     out << ", traceOrigin=";
     out << toString(cast<long>(node.traceOrigin.start));
+    out << ", isErrFn=";
+    writeSirIndex(out, node.isErrFn.index);
+    out << ", getErrFn=";
+    writeSirIndex(out, node.getErrFn.index);
+    out << ", unwrapFn=";
+    writeSirIndex(out, node.unwrapFn.index);
+    out << ", errCtorFn=";
+    writeSirIndex(out, node.errCtorFn.index);
     out << ")";
 }
 

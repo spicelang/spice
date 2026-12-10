@@ -1,0 +1,118 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/call-abi";
+import "@/codegen/llvm/call-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/runtime-decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-nodes-call";
+import "@/source/location";
+import "@/source/span";
+
+/**
+ * The part of an error propagation that the code generation has to leave open: the cleanups of the scopes in between are emitted by the expression emitter, between
+ * `beginErrPropagation` and `endErrPropagation`
+ */
+public type ErrPropagation struct {
+    public llvm::BasicBlock exitBlock // The block that continues with the unwrapped value
+    public llvm::Value result // The value that is returned, `Value()` if it is built in the memory of the caller already
+}
+
+public p ErrPropagation.ctor() {}
+
+/**
+ * Call one of the functions of the error return trace with the signature of the function around and the location of the node
+ *
+ * @param ctx The context of the function
+ * @param isPush Whether the call records a hop of the trace (`value!`), or starts a fresh trace (the origin of an error)
+ * @param span The span of the node
+ */
+// legacy: ir-generator.spice:4290-4310 (generateErrTraceCall)
+public p emitErrTraceCall(FnEmitContext& ctx, bool isPush, const Span& span) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    const llvm::Function traceFct = isPush ? decls.getErrTracePush() : decls.getErrTraceReset();
+    const String sigBaseName = isPush ? String("errtrace.hop.sig.") : String("errtrace.origin.sig.");
+    const String fileBaseName = isPush ? String("errtrace.hop.file.") : String("errtrace.origin.file.");
+    const LineAndColumn position = ctx.sources.getLineAndColumn(span);
+    Vector<llvm::Value> args;
+    args.pushBack(ctx.unit.createGlobalStringConst(sigBaseName, ctx.enclosingSignature));
+    args.pushBack(ctx.unit.createGlobalStringConst(fileBaseName, getPrettyFilePath(*ctx.sources, span.file)));
+    args.pushBack(ctx.unit.builder.getInt32(cast<int>(position.line)));
+    args.pushBack(ctx.unit.builder.getInt32(cast<int>(position.col)));
+    ctx.unit.builder.createCall(traceFct, args);
+}
+
+/**
+ * The first half of `value!`: test the `Result<T>` for an error, and in the block of the error build the `Result<U>` of the function around from it and record the
+ * hop. The cleanups and the return follow, then the second half continues in the exit block
+ *
+ * @param ctx The context of the function
+ * @param node The node
+ * @param operandPtr The address of the operand
+ * @return The exit block and the value to return
+ */
+// legacy: ir-generator.spice:4236-4276 (generateErrorPropagation, until the trace call)
+public f<ErrPropagation> beginErrPropagation(FnEmitContext& ctx, const ErrPropagateNode& node, llvm::Value operandPtr) {
+    Vector<llvm::Value> operandArgs;
+    operandArgs.pushBack(operandPtr);
+    const CallOutcome isErr = emitDirectCall(ctx, node.isErrFn, operandArgs, false);
+
+    const String line = ctx.getLineName(node.header.span);
+    const llvm::BasicBlock thenBlock = ctx.createBlock(String("err.prop.then.") + line);
+    ErrPropagation propagation;
+    propagation.exitBlock = ctx.createBlock(String("err.prop.exit.") + line);
+    ctx.insertCondJump(isErr.inst, thenBlock, propagation.exitBlock, Likelihood::UNLIKELY);
+
+    // The block of the error: propagate it as the Result<U> of the function around
+    ctx.switchToBlock(thenBlock);
+    const CallOutcome errorOutcome = emitDirectCall(ctx, node.getErrFn, operandArgs, false);
+    Vector<llvm::Value> errCtorArgs;
+    errCtorArgs.pushBack(errorOutcome.inst);
+    // A function that returns via memory builds the result in the memory of its caller
+    const FunctionInstance& errCtor = ctx.model.getInstance(node.errCtorFn);
+    const llvm::Value sretArg = getSRetArg(ctx.fct);
+    const CallOutcome ctorOutcome = emitDirectCall(ctx, node.errCtorFn, errCtorArgs, false, sretArg);
+    if !sretArg.isNull() && ctorOutcome.resultAddr.isSameAs(sretArg) {
+        propagation.result = llvm::Value();
+    } else if !ctorOutcome.resultAddr.isNull() {
+        propagation.result = ctx.unit.builder.createLoad(ctorOutcome.resultAddr, ctx.lower(errCtor.returnType));
+    } else {
+        propagation.result = ctorOutcome.inst;
+    }
+
+    // Record this hop in the error return trace
+    if ctx.unit.settings.errorReturnTracing {
+        emitErrTraceCall(ctx, true, node.header.span);
+    }
+    return propagation;
+}
+
+/**
+ * The second half of `value!`: return the error, and continue in the exit block with the unwrapped value, which is the address of the payload
+ *
+ * @param ctx The context of the function
+ * @param node The node
+ * @param operandPtr The address of the operand
+ * @param propagation The result of the first half
+ */
+// legacy: ir-generator.spice:4277-4288 (generateErrorPropagation, from the return)
+public f<ExprResult> endErrPropagation(FnEmitContext& ctx, const ErrPropagateNode& node, llvm::Value operandPtr, const ErrPropagation& propagation) {
+    ctx.blockTerminated = true;
+    insertReturn(ctx, propagation.result);
+
+    // The exit block: the payload becomes the value of the expression
+    ctx.switchToBlock(propagation.exitBlock);
+    Vector<llvm::Value> operandArgs;
+    operandArgs.pushBack(operandPtr);
+    const CallOutcome unwrapped = emitDirectCall(ctx, node.unwrapFn, operandArgs, false);
+    ExprResult res;
+    res.ptr = unwrapped.inst;
+    return res;
+}

@@ -202,6 +202,11 @@ node ERR_PROPAGATE call
   list cleanups: DROP|FREE|LIFETIME_END
   field resultType: QualType
   field traceOrigin: Span
+  # The functions that the code generation calls, which the checker matched (`isErr` and `getErr` and `unwrap` of the operand, `err<U>` of the module of `Result`)
+  field isErrFn: FunctionInstanceId
+  field getErrFn: FunctionInstanceId
+  field unwrapFn: FunctionInstanceId
+  field errCtorFn: FunctionInstanceId
 
 # `source` is the place that the capture is initialized from, in the body that creates the lambda: a `LocalRef`, the `CaptureRef` of that body if it is a lambda too,
 # or a `GlobalRef` (legacy captures the global variables of the file as well, 5f.4)

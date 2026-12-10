@@ -167,6 +167,9 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.noBuiltins = function.flags.noBuiltins;
     spec.redZoneDisabled = !function.flags.redZone;
     spec.isImplicit = isImplicit;
+    if this.unit.settings.errorReturnTracing && !isImplicit {
+        spec.signature = this.model.getFunctionSignature(id);
+    }
     this.functions.emit(spec, this.bodies.getConst(instance.body));
 }
 

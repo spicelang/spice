@@ -52,6 +52,7 @@ public type FnEmitContext struct {
     public bool blockTerminated // The current block ends in a terminator: the statements after it are unreachable and emit nothing
     public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
     public llvm::Value preambleThis // The loaded this pointer that the statements of a preamble share, `Value()` outside of one or before the first use
+    public String enclosingSignature // The signature of the function that the body belongs to, for the error return trace. Only set if the trace is on
     public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
     public bool unnamedFieldGeps // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field
     public bool inPreamble // The statement is one of a preamble, which share the this pointer

@@ -46,6 +46,7 @@ public type FunctionSpec struct {
     public bool isCold // `cold`
     public bool noBuiltins // `no-builtins`
     public bool redZoneDisabled // `noredzone`
+    public String signature // The signature of the function for the error return trace, e.g. `f<int> main()`. Only set if the trace is on
     public bool isImplicit // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
 }
 
@@ -118,6 +119,8 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     // legacy: ir-generator.spice:3073-3077. A release build does not store the default values (a union always starts in its unset state)
     ctx.storeDefaults = !this.unit.settings.releaseBuild;
     ctx.elideFieldGeps = spec.isImplicit;
+    // legacy: ast-nodes.spice:3241-3257 (getFunctionSignature). The entry function is `f<int> main()`
+    ctx.enclosingSignature = spec.isMain ? String("f<int> main()") : spec.signature;
     if spec.isFunction && !spec.isMain {
         const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
         ctx.returnType = spec.returnType;
