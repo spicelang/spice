@@ -115,6 +115,10 @@ f<String> AtomicChecker.getQuotedText(const String& text) {
     return text.getSubstring(1ul, cast<long>(text.getLength()) - 2l);
 }
 
+public f<String> AtomicChecker.getSourceText(NodeId id) {
+    return this.sources.getText(this.ctx.getSpan(id));
+}
+
 f<TypedExpr> AtomicChecker.makeConstantExpr(SirId node, const QualType& valueType, const ConstValue& value, bool containsDouble) {
     TypedExpr expr = makeTemporaryExpr(node, valueType);
     expr.isConstant = true;

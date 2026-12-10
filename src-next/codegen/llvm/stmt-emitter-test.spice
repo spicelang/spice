@@ -1,0 +1,282 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/ops-enums";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/types/type-kind";
+import "@/source/span";
+
+// Tests of the statements with control flow with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: the names of the blocks end with the
+// line of the statement, and LLVM numbers the unnamed values and the blocks in the order of their insertion
+
+#[test]
+f<bool> testIfElse() {
+    // bool flag; int x; if flag { x = 1; } else { x = 2; }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> thenStatements;
+    thenStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(1))));
+    Vector<SirId> elseStatements;
+    elseStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(2))));
+    const SirId thenBody = builder.block(thenStatements, builder.spanAt(3u, 12u));
+    const SirId elseBody = builder.block(elseStatements, builder.spanAt(5u, 12u));
+    statements.pushBack(builder.ifStmt(flag, thenBody, elseBody, FoldedBranch::NONE, builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %flag = alloca i1, align 1\n  %x = alloca i32, align 4\n  store i1 false, ptr %flag, align 1\n  store i32 0, ptr %x, align 4\n  %1 = load i1, ptr %flag, align 1\n  br i1 %1, label %if.then.L3, label %if.else.L3\n\nif.then.L3:                                       ; preds = %0\n  store i32 1, ptr %x, align 4\n  br label %if.exit.L3\n\nif.else.L3:                                       ; preds = %0\n  store i32 2, ptr %x, align 4\n  br label %if.exit.L3\n\nif.exit.L3:                                       ; preds = %if.else.L3, %if.then.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testIfWithoutElseAndElseIf() {
+    // bool flag; int x; if flag { x = 1; } else if flag { x = 2; }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> innerStatements;
+    innerStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(2))));
+    const SirId innerThen = builder.block(innerStatements, builder.spanAt(5u, 17u));
+    const SirId innerIf = builder.ifStmt(flag, innerThen, noSirId(), FoldedBranch::NONE, builder.spanAt(5u, 12u));
+    Vector<SirId> thenStatements;
+    thenStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(1))));
+    const SirId thenBody = builder.block(thenStatements, builder.spanAt(3u, 12u));
+    statements.pushBack(builder.ifStmt(flag, thenBody, innerIf, FoldedBranch::NONE, builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %flag = alloca i1, align 1\n  %x = alloca i32, align 4\n  store i1 false, ptr %flag, align 1\n  store i32 0, ptr %x, align 4\n  %1 = load i1, ptr %flag, align 1\n  br i1 %1, label %if.then.L3, label %if.else.L3\n\nif.then.L3:                                       ; preds = %0\n  store i32 1, ptr %x, align 4\n  br label %if.exit.L3\n\nif.else.L3:                                       ; preds = %0\n  %2 = load i1, ptr %flag, align 1\n  br i1 %2, label %if.then.L5, label %if.exit.L5\n\nif.then.L5:                                       ; preds = %if.else.L3\n  store i32 2, ptr %x, align 4\n  br label %if.exit.L5\n\nif.exit.L5:                                       ; preds = %if.then.L5, %if.else.L3\n  br label %if.exit.L3\n\nif.exit.L3:                                       ; preds = %if.exit.L5, %if.then.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testFoldedIfEmitsTheBranchThatIsTaken() {
+    // int x; if true { x = 1; } else { x = 2; }   and   if false { x = 3; } else { x = 4; }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    for unsigned int i = 0u; i < 2u; i++ {
+        const bool value = i == 0u;
+        Vector<SirId> thenStatements;
+        thenStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(value ? 1 : 3))));
+        Vector<SirId> elseStatements;
+        elseStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(value ? 2 : 4))));
+        const SirId thenBody = builder.block(thenStatements, builder.spanAt(3u, 12u));
+        const SirId elseBody = builder.block(elseStatements, builder.spanAt(5u, 12u));
+        statements.pushBack(builder.ifStmt(builder.boolConst(value), thenBody, elseBody, value ? FoldedBranch::THEN : FoldedBranch::ELSE, builder.spanAt(3u, 5u)));
+    }
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %x = alloca i32, align 4\n  store i32 0, ptr %x, align 4\n  store i32 1, ptr %x, align 4\n  store i32 4, ptr %x, align 4\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testWhileWithBreakAndContinue() {
+    // bool flag; int i; while flag { i++; if flag { break; } continue; }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    const SirId i = builder.declared(statements, "i", builder.simple(TypeKind::INT));
+    const SirId breakStmt = builder.breakStmt();
+    Vector<SirId> breakStatements;
+    breakStatements.pushBack(breakStmt);
+    const SirId breakBlock = builder.block(breakStatements, builder.spanAt(5u, 17u));
+    const SirId continueStmt = builder.continueStmt();
+    Vector<SirId> bodyStatements;
+    bodyStatements.pushBack(builder.exprStmt(builder.incDec(OpKind::POSTFIX_PLUS_PLUS, i, false)));
+    bodyStatements.pushBack(builder.ifStmt(flag, breakBlock, noSirId(), FoldedBranch::NONE, builder.spanAt(5u, 9u)));
+    bodyStatements.pushBack(continueStmt);
+    const SirId loopBody = builder.block(bodyStatements, builder.spanAt(3u, 12u));
+    const SirId loop = builder.whileStmt(flag, loopBody, builder.spanAt(3u, 5u));
+    builder.setBreakTarget(breakStmt, loop);
+    builder.setContinueTarget(continueStmt, loop);
+    statements.pushBack(loop);
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %flag = alloca i1, align 1\n  %i = alloca i32, align 4\n  store i1 false, ptr %flag, align 1\n  store i32 0, ptr %i, align 4\n  br label %while.head.L3\n\nwhile.head.L3:                                    ; preds = %if.exit.L5, %0\n  %1 = load i1, ptr %flag, align 1\n  br i1 %1, label %while.body.L3, label %while.exit.L3\n\nwhile.body.L3:                                    ; preds = %while.head.L3\n  %2 = load i32, ptr %i, align 4\n  %3 = add nsw i32 %2, 1\n  store i32 %3, ptr %i, align 4\n  %4 = load i1, ptr %flag, align 1\n  br i1 %4, label %if.then.L5, label %if.exit.L5\n\nif.then.L5:                                       ; preds = %while.body.L3\n  br label %while.exit.L3\n\nif.exit.L5:                                       ; preds = %while.body.L3\n  br label %while.head.L3\n\nwhile.exit.L3:                                    ; preds = %if.then.L5, %while.head.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testDoWhile() {
+    // bool flag; int i; do { i++; if flag { continue; } } while flag;
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    const SirId i = builder.declared(statements, "i", builder.simple(TypeKind::INT));
+    const SirId continueStmt = builder.continueStmt();
+    Vector<SirId> continueStatements;
+    continueStatements.pushBack(continueStmt);
+    const SirId continueBlock = builder.block(continueStatements, builder.spanAt(5u, 17u));
+    Vector<SirId> bodyStatements;
+    bodyStatements.pushBack(builder.exprStmt(builder.incDec(OpKind::POSTFIX_PLUS_PLUS, i, false)));
+    bodyStatements.pushBack(builder.ifStmt(flag, continueBlock, noSirId(), FoldedBranch::NONE, builder.spanAt(5u, 9u)));
+    const SirId loopBody = builder.block(bodyStatements, builder.spanAt(3u, 8u));
+    const SirId loop = builder.doWhileStmt(loopBody, flag, builder.spanAt(3u, 5u));
+    builder.setContinueTarget(continueStmt, loop);
+    statements.pushBack(loop);
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %flag = alloca i1, align 1\n  %i = alloca i32, align 4\n  store i1 false, ptr %flag, align 1\n  store i32 0, ptr %i, align 4\n  br label %dowhile.body.L3\n\ndowhile.body.L3:                                  ; preds = %dowhile.foot.L3, %0\n  %1 = load i32, ptr %i, align 4\n  %2 = add nsw i32 %1, 1\n  store i32 %2, ptr %i, align 4\n  %3 = load i1, ptr %flag, align 1\n  br i1 %3, label %if.then.L5, label %if.exit.L5\n\nif.then.L5:                                       ; preds = %dowhile.body.L3\n  br label %dowhile.foot.L3\n\nif.exit.L5:                                       ; preds = %dowhile.body.L3\n  br label %dowhile.foot.L3\n\ndowhile.foot.L3:                                  ; preds = %if.exit.L5, %if.then.L5\n  %4 = load i1, ptr %flag, align 1\n  br i1 %4, label %dowhile.body.L3, label %dowhile.exit.L3\n\ndowhile.exit.L3:                                  ; preds = %dowhile.foot.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testForLoop() {
+    // bool flag; for int i = 0; i < 3; i++ { if flag { continue; } break; }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    const LocalId iLocal = builder.addLocal("i", builder.simple(TypeKind::INT), false, false);
+    const SirId init = builder.decl(iLocal, InitKind::DIRECT, builder.constInt(0));
+    const SirId cond = builder.binary(OpKind::LESS, builder.localRef(iLocal), builder.constInt(3), builder.simple(TypeKind::BOOL));
+    const SirId step = builder.incDec(OpKind::POSTFIX_PLUS_PLUS, builder.localRef(iLocal), false);
+    const SirId continueStmt = builder.continueStmt();
+    Vector<SirId> continueStatements;
+    continueStatements.pushBack(continueStmt);
+    const SirId continueBlock = builder.block(continueStatements, builder.spanAt(4u, 17u));
+    const SirId breakStmt = builder.breakStmt();
+    Vector<SirId> bodyStatements;
+    bodyStatements.pushBack(builder.ifStmt(flag, continueBlock, noSirId(), FoldedBranch::NONE, builder.spanAt(4u, 9u)));
+    bodyStatements.pushBack(breakStmt);
+    const SirId loopBody = builder.block(bodyStatements, builder.spanAt(3u, 32u));
+    const SirId loop = builder.forStmt(init, cond, step, loopBody, builder.spanAt(3u, 5u));
+    builder.setContinueTarget(continueStmt, loop);
+    builder.setBreakTarget(breakStmt, loop);
+    statements.pushBack(loop);
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %flag = alloca i1, align 1\n  %i = alloca i32, align 4\n  store i1 false, ptr %flag, align 1\n  store i32 0, ptr %i, align 4\n  br label %for.head.L3\n\nfor.head.L3:                                      ; preds = %for.tail.L3, %0\n  %1 = load i32, ptr %i, align 4\n  %2 = icmp slt i32 %1, 3\n  br i1 %2, label %for.body.L3, label %for.exit.L3\n\nfor.body.L3:                                      ; preds = %for.head.L3\n  %3 = load i1, ptr %flag, align 1\n  br i1 %3, label %if.then.L4, label %if.exit.L4\n\nif.then.L4:                                       ; preds = %for.body.L3\n  br label %for.tail.L3\n\nif.exit.L4:                                       ; preds = %for.body.L3\n  br label %for.exit.L3\n\nfor.tail.L3:                                      ; preds = %if.then.L4\n  %4 = load i32, ptr %i, align 4\n  %5 = add nsw i32 %4, 1\n  store i32 %5, ptr %i, align 4\n  br label %for.head.L3\n\nfor.exit.L3:                                      ; preds = %if.exit.L4, %for.head.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testSwitchWithFallthroughAndDefault() {
+    // int x; switch x { case 1: { x = 10; fallthrough; } case 2, 3: { x = 20; break; } default: { x = 30; } }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    const SirId fallthroughStmt = builder.fallthroughStmt();
+    const SirId breakStmt = builder.breakStmt();
+    Vector<SirId> firstStatements;
+    firstStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(10))));
+    firstStatements.pushBack(fallthroughStmt);
+    Vector<SirId> secondStatements;
+    secondStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(20))));
+    secondStatements.pushBack(breakStmt);
+    Vector<SirId> defaultStatements;
+    defaultStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(30))));
+    Vector<SirId> firstValues;
+    firstValues.pushBack(builder.constInt(1));
+    Vector<SirId> secondValues;
+    secondValues.pushBack(builder.constInt(2));
+    secondValues.pushBack(builder.constInt(3));
+    const SirId firstCase = builder.caseOf(firstValues, builder.block(firstStatements, builder.spanAt(4u, 15u)), builder.spanAt(4u, 9u));
+    const SirId secondCase = builder.caseOf(secondValues, builder.block(secondStatements, builder.spanAt(5u, 18u)), builder.spanAt(5u, 9u));
+    const SirId defaultBody = builder.block(defaultStatements, builder.spanAt(6u, 18u));
+    Vector<SirId> cases;
+    cases.pushBack(firstCase);
+    cases.pushBack(secondCase);
+    const SirId switchId = builder.switchStmt(x, cases, defaultBody, builder.spanAt(3u, 5u));
+    builder.setFallthroughTarget(fallthroughStmt, secondCase);
+    builder.setBreakTarget(breakStmt, switchId);
+    statements.pushBack(switchId);
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %x = alloca i32, align 4\n  store i32 0, ptr %x, align 4\n  %1 = load i32, ptr %x, align 4\n  switch i32 %1, label %switch.default.L6 [\n    i32 1, label %switch.case.L4\n    i32 2, label %switch.case.L5\n    i32 3, label %switch.case.L5\n  ]\n\nswitch.case.L4:                                   ; preds = %0\n  store i32 10, ptr %x, align 4\n  br label %switch.case.L5\n\nswitch.case.L5:                                   ; preds = %0, %0, %switch.case.L4\n  store i32 20, ptr %x, align 4\n  br label %switch.exit.L3\n\nswitch.default.L6:                                ; preds = %0\n  store i32 30, ptr %x, align 4\n  br label %switch.exit.L3\n\nswitch.exit.L3:                                   ; preds = %switch.default.L6, %switch.case.L5\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testSwitchWithoutDefaultExitsAtTheEnd() {
+    // int x; switch x { case 1: { x = 10; } }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> caseStatements;
+    caseStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(10))));
+    Vector<SirId> values;
+    values.pushBack(builder.constInt(1));
+    Vector<SirId> cases;
+    cases.pushBack(builder.caseOf(values, builder.block(caseStatements, builder.spanAt(4u, 15u)), builder.spanAt(4u, 9u)));
+    statements.pushBack(builder.switchStmt(x, cases, noSirId(), builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %x = alloca i32, align 4\n  store i32 0, ptr %x, align 4\n  %1 = load i32, ptr %x, align 4\n  switch i32 %1, label %switch.exit.L3 [\n    i32 1, label %switch.case.L4\n  ]\n\nswitch.case.L4:                                   ; preds = %0\n  store i32 10, ptr %x, align 4\n  br label %switch.exit.L3\n\nswitch.exit.L3:                                   ; preds = %switch.case.L4, %0\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testAssert() {
+    // bool flag; assert flag;
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    statements.pushBack(builder.assertStmt(flag, String("flag"), builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("@anon.string.0 = private unnamed_addr constant [56 x i8] c\"Assertion failed: Condition 'flag' evaluated to false.\\0A\\00\", align 4\n");
+    assert ir.contains("@stderr = external local_unnamed_addr global ptr, align 8\n");
+    assert ir.contains("declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #1\n");
+    assert ir.contains("declare void @exit(i32) #2\n");
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %flag = alloca i1, align 1\n  store i1 false, ptr %flag, align 1\n  %1 = load i1, ptr %flag, align 1\n  br i1 %1, label %assert.exit.L3, label %assert.then.L3, !prof !5\n\nassert.then.L3:                                   ; preds = %0\n  %2 = load ptr, ptr @stderr, align 8\n  %3 = call i32 (ptr, ptr, ...) @fprintf(ptr %2, ptr @anon.string.0)\n  call void @exit(i32 1)\n  unreachable\n\nassert.exit.L3:                                   ; preds = %0\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testAssertMessageEscapesPercent() {
+    // assert flag % 2: the condition is the format string of the call, so a `%` is doubled. Legacy does that with String.replaceAll, which stays as it is
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));
+    statements.pushBack(builder.assertStmt(flag, String("flag % 2"), builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    String escaped = String("flag % 2");
+    escaped.replaceAll("%", "%%");
+    assert escaped.getLength() > 8l;
+    const String expected = String("Condition '") + escaped + "' evaluated to false.";
+    assert ir.contains(expected.getRaw());
+    return true;
+}
+
+#[test]
+f<bool> testConstantAssertAndReleaseBuild() {
+    // assert true; assert false;   and in a release build nothing
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    statements.pushBack(builder.assertStmt(builder.boolConst(true), String("true"), builder.spanAt(3u, 5u)));
+    statements.pushBack(builder.assertStmt(builder.boolConst(false), String("false"), builder.spanAt(4u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("@anon.string.0 = private unnamed_addr constant [57 x i8] c\"Assertion failed: Condition 'false' evaluated to false.\\0A\\00\", align 4\n");
+    assert ir.contains("@stderr = external local_unnamed_addr global ptr, align 8\n");
+    assert ir.contains("declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #1\n");
+    assert ir.contains("declare void @exit(i32) #2\n");
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %1 = load ptr, ptr @stderr, align 8\n  %2 = call i32 (ptr, ptr, ...) @fprintf(ptr %1, ptr @anon.string.0)\n  call void @exit(i32 1)\n  unreachable\n}\n");
+    builder.releaseBuild = true;
+    const String releaseIr = emitIR(builder, mainSpec());
+    assert releaseIr.contains(
+        "define noundef i32 @main() #0 {\n  ret i32 0\n}\n");
+    return true;
+}

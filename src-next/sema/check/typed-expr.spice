@@ -266,4 +266,10 @@ public type IExprChecker interface {
      * An assertion that is checked prints the stack trace when it fails: asks for the runtime module that does that, if the options need it (not in a release build)
      */
     public p requestAssertRuntime();
+
+    /**
+     * @param node A node of the syntax
+     * @return The source text of the node: a failed assertion prints its condition as it is written
+     */
+    public f<String> getSourceText(NodeId node);
 }

@@ -140,6 +140,10 @@ public p StmtFake.requestAssertRuntime() {
     this.log.pushBack(String("assert-runtime"));
 }
 
+public f<String> StmtFake.getSourceText(NodeId node) {
+    return this.sources.getText(this.ctx.getSpan(node));
+}
+
 f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     TypeStore& types = *this.ctx.types;
     const String text = this.sources.getText(this.ctx.getSpan(expr));

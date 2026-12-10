@@ -418,3 +418,12 @@ public f<bool> ExprChecker.checkForeachItem(NodeId foreachNode, ForeachParts& pa
 public p ExprChecker.requestAssertRuntime() {
     this.needs.forAssert();
 }
+
+/**
+ * @param node A node of the syntax
+ * @return The source text of the node, like the failed assertion prints the condition
+ */
+// legacy: parser.spice:1855-1865 (parseAssertStmt: `lexer.getSourceCode` of the condition)
+public f<String> ExprChecker.getSourceText(NodeId node) {
+    return this.atomic.getSourceText(node);
+}

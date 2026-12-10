@@ -277,6 +277,103 @@ public f<FunctionSpec> TestBodyBuilder.functionSpec(string name, const QualType&
     return spec;
 }
 
+/**
+ * A block of statements at the span (its line names the blocks of a statement that holds it)
+ */
+public f<SirId> TestBodyBuilder.block(const Vector<SirId>& statements, const Span& span) {
+    BlockNode node;
+    node.statements = this.body.store.addChildren(statements);
+    return this.body.store.addBlock(node, QualType(), span);
+}
+
+public f<SirId> TestBodyBuilder.boolConst(bool value) {
+    return this.constValue(makeConstBool(value), this.simple(TypeKind::BOOL));
+}
+
+/**
+ * An `if` statement. The else body is `noSirId()` for none, a block or another `if`
+ */
+public f<SirId> TestBodyBuilder.ifStmt(SirId cond, SirId thenBody, SirId elseBody, FoldedBranch folded, const Span& span) {
+    IfNode node;
+    node.cond = cond;
+    node.thenBody = thenBody;
+    node.elseBody = elseBody;
+    node.foldedBranch = folded;
+    return this.body.store.addIf(node, QualType(), span);
+}
+
+public f<SirId> TestBodyBuilder.whileStmt(SirId cond, SirId loopBody, const Span& span) {
+    WhileNode node;
+    node.cond = cond;
+    node.body = loopBody;
+    return this.body.store.addWhile(node, QualType(), span);
+}
+
+public f<SirId> TestBodyBuilder.doWhileStmt(SirId loopBody, SirId cond, const Span& span) {
+    DoWhileNode node;
+    node.body = loopBody;
+    node.cond = cond;
+    return this.body.store.addDoWhile(node, QualType(), span);
+}
+
+public f<SirId> TestBodyBuilder.forStmt(SirId init, SirId cond, SirId step, SirId loopBody, const Span& span) {
+    ForNode node;
+    node.init = init;
+    node.cond = cond;
+    node.step = step;
+    node.body = loopBody;
+    return this.body.store.addFor(node, QualType(), span);
+}
+
+public f<SirId> TestBodyBuilder.caseOf(const Vector<SirId>& values, SirId caseBody, const Span& span) {
+    CaseNode node;
+    node.values = this.body.store.addChildren(values);
+    node.body = caseBody;
+    return this.body.store.addCase(node, QualType(), span);
+}
+
+public f<SirId> TestBodyBuilder.switchStmt(SirId expr, const Vector<SirId>& cases, SirId defaultBody, const Span& span) {
+    SwitchNode node;
+    node.expr = expr;
+    node.cases = this.body.store.addChildren(cases);
+    node.defaultBody = defaultBody;
+    return this.body.store.addSwitch(node, QualType(), span);
+}
+
+/**
+ * A jump whose target is set once the statement that it leaves is built: drop elaboration names the target in the checked SIR
+ */
+public f<SirId> TestBodyBuilder.breakStmt() {
+    return this.body.store.addBreak(BreakNode(), QualType(), Span());
+}
+
+public f<SirId> TestBodyBuilder.continueStmt() {
+    return this.body.store.addContinue(ContinueNode(), QualType(), Span());
+}
+
+public f<SirId> TestBodyBuilder.fallthroughStmt() {
+    return this.body.store.addFallthrough(FallthroughNode(), QualType(), Span());
+}
+
+public p TestBodyBuilder.setBreakTarget(SirId jump, SirId target) {
+    this.body.store.getBreak(jump).target = target;
+}
+
+public p TestBodyBuilder.setContinueTarget(SirId jump, SirId target) {
+    this.body.store.getContinue(jump).target = target;
+}
+
+public p TestBodyBuilder.setFallthroughTarget(SirId jump, SirId target) {
+    this.body.store.getFallthrough(jump).target = target;
+}
+
+public f<SirId> TestBodyBuilder.assertStmt(SirId cond, const String& text, const Span& span) {
+    AssertNode node;
+    node.cond = cond;
+    node.message = this.consts.addString(text);
+    return this.body.store.addAssert(node, QualType(), span);
+}
+
 public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
     BlockNode node;
     node.statements = this.body.store.addChildren(statements);

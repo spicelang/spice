@@ -22,6 +22,7 @@ import "@/codegen/llvm/codegen-test";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter-test";
 import "@/codegen/llvm/op-emitter-test";
+import "@/codegen/llvm/stmt-emitter-test";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
