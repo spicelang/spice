@@ -1,0 +1,200 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/runtime-decls";
+import "@/sema/model/instances";
+import "@/source/location";
+import "@/source/snippet";
+import "@/source/span";
+
+// The name of the thread-local buffer of the error return trace
+const string ERR_TRACE_BUFFER_GLOBAL_NAME = "__spice_errTraceBufferTLS";
+
+/**
+ * The global of the template string of a `printf` call. It is made before the arguments are visited
+ *
+ * @param ctx The context of the function
+ * @param templateStr The template string of the call
+ */
+// legacy: ir-generator.spice:5543-5603 (visitBuiltinPrintfCall, the template and the call)
+public f<llvm::Value> emitPrintfTemplate(FnEmitContext& ctx, const String& templateStr) {
+    return ctx.unit.createGlobalStringConst(String("printf.str."), templateStr);
+}
+
+/**
+ * Call `printf` with the template string and the converted arguments. The return value and every argument get `noundef`
+ *
+ * @param ctx The context of the function
+ * @param printfArgs The template and the converted arguments
+ * @return The result of `printf`
+ */
+// legacy: ir-generator.spice:5594-5603 (visitBuiltinPrintfCall, the call)
+public f<llvm::Value> emitPrintfCall(FnEmitContext& ctx, const Vector<llvm::Value>& printfArgs) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    llvm::Value callInst = ctx.unit.builder.createCall(decls.getPrintf(), printfArgs);
+    // Add noundef attribute to return value and all arguments
+    callInst.addCallRetAttr("noundef");
+    for unsigned int i = 0u; i < cast<unsigned int>(printfArgs.getSize()); i++ {
+        callInst.addCallParamAttr(i, "noundef");
+    }
+    return callInst;
+}
+
+/**
+ * `len(string)`: the raw length of the C string
+ *
+ * @param ctx The context of the function
+ * @param stringValue The value of the argument
+ */
+// legacy: ir-generator.spice:5655-5668 (visitBuiltinLenCall)
+public f<llvm::Value> emitLen(FnEmitContext& ctx, llvm::Value stringValue) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    Vector<llvm::Value> args;
+    args.pushBack(stringValue);
+    return ctx.unit.builder.createCall(decls.getStringGetRawLength(), args);
+}
+
+/**
+ * `__frame_address()`: the frame address of the current function, `llvm.frameaddress` at level 0. LLVM does not guarantee levels above 0 on every target
+ */
+// legacy: ir-generator.spice:6037-6050 (visitBuiltinFrameAddressCall)
+public f<llvm::Value> emitFrameAddress(FnEmitContext& ctx) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    Vector<llvm::Value> args;
+    args.pushBack(ctx.unit.builder.getInt32(0));
+    return ctx.unit.builder.createCall(decls.getFrameAddressIntrinsic(), args);
+}
+
+/**
+ * The thread-local buffer of the error return trace. It is only referenced from the wrapper procedures of the error trace runtime, which are compiled into the same
+ * module, so internal linkage is enough
+ *
+ * @param ctx The context of the function
+ * @param bufferType The lowered type of the buffer
+ * @return The address of the buffer
+ */
+// legacy: ir-generator.spice:5996-6017 (visitBuiltinErrTraceBufferCall)
+public f<llvm::Value> emitErrTraceBuffer(FnEmitContext& ctx, llvm::Type bufferType) {
+    llvm::Module& module = ctx.unit.module;
+    llvm::Value tlsBuffer = module.getNamedGlobal(ERR_TRACE_BUFFER_GLOBAL_NAME);
+    if tlsBuffer.isNull() {
+        const llvm::Value zeroInit = llvm::getNullValue(bufferType);
+        tlsBuffer = module.addGlobal(bufferType, ERR_TRACE_BUFFER_GLOBAL_NAME);
+        tlsBuffer.setConstant(false);
+        tlsBuffer.setLinkage(llvm::LLVMLinkage::InternalLinkage);
+        tlsBuffer.setInitializer(zeroInit);
+        tlsBuffer.setThreadLocal(true);
+    }
+    return tlsBuffer;
+}
+
+/**
+ * The abort of a panic in freestanding mode, where there is neither `stderr` nor `exit()`. The panic handler of the program is called, if there is one, otherwise
+ * the program traps. The block ends in `unreachable`
+ *
+ * @param ctx The context of the function
+ * @param message The message of the panic, a C string
+ * @param span The span of the panic, which the handler gets as file and line
+ */
+// legacy: ir-generator.spice:5624-5648 (generateFreestandingPanic)
+public p emitFreestandingPanic(FnEmitContext& ctx, llvm::Value message, const Span& span) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    if isFunctionInstanceId(ctx.model.panicHandler) {
+        const llvm::Function panicHandlerFct = decls.getPanicHandler(ctx.model.getFunctionName(ctx.model.panicHandler));
+        const llvm::Value fileName = ctx.unit.createGlobalStringConst(String("panic.file."), getPrettyFilePath(*ctx.sources, span.file));
+        Vector<llvm::Value> args;
+        args.pushBack(message);
+        args.pushBack(fileName);
+        args.pushBack(builder.getInt32(cast<int>(ctx.sources.getLineAndColumn(span).line)));
+        builder.createCall(panicHandlerFct, args);
+    } else {
+        const Vector<llvm::Value> noArgs;
+        builder.createCall(decls.getTrapIntrinsic(), noArgs);
+    }
+    builder.createUnreachable();
+    ctx.blockTerminated = true;
+}
+
+/**
+ * The global of the format string of a panic: the location, the message of the error and the snippet of the source. It is made before the error is visited
+ *
+ * @param ctx The context of the function
+ * @param span The span of the panic call
+ */
+// legacy: ir-generator.spice:5690-5698 (visitBuiltinPanicCall, the global string)
+public f<llvm::Value> emitPanicTemplate(FnEmitContext& ctx, const Span& span) {
+    // legacy: the snippet is not escaped, so a `%` in the source text is taken for a conversion of the format string
+    const String templateStr = String("Program panicked at ") + formatPrettyLocation(*ctx.sources, span) + ": %s\n" + getSnippet(*ctx.sources, span) + "\n";
+    return ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), templateStr);
+}
+
+/**
+ * The abort of a panic on a hosted target: print the location, the message of the error and the snippet of the source to `stderr`, then the recorded error return
+ * trace and the stack trace, exit with the failure code and end the block with `unreachable`
+ *
+ * @param ctx The context of the function
+ * @param stdErr The value of `stderr`, which is loaded before the error is visited
+ * @param globalString The format string of the panic
+ * @param errorMessage The message of the error, a C string
+ */
+// legacy: ir-generator.spice:5699-5770 (visitBuiltinPanicCall)
+public p emitPanicAbort(FnEmitContext& ctx, llvm::Value stdErr, llvm::Value globalString, llvm::Value errorMessage) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+
+    // Print the error message to stderr
+    Vector<llvm::Value> fprintfArgs;
+    fprintfArgs.pushBack(stdErr);
+    fprintfArgs.pushBack(globalString);
+    fprintfArgs.pushBack(errorMessage);
+    builder.createCall(decls.getFPrintf(), fprintfArgs);
+
+    // Print the recorded error return trace to stderr. Without error return tracing, there is nothing recorded to print
+    if ctx.unit.settings.errorReturnTracing {
+        const Vector<llvm::Value> noArgs;
+        builder.createCall(decls.getErrTraceDump(), noArgs);
+    }
+
+    // Print the stack trace of the panic
+    if ctx.unit.settings.printsStackTraceOnAbort() {
+        Vector<llvm::Value> dumpArgs;
+        dumpArgs.pushBack(builder.getTrue());
+        dumpArgs.pushBack(builder.getFalse());
+        builder.createCall(decls.getDumpStacktrace(), dumpArgs);
+    }
+
+    // legacy cleans up the scope here, before it calls exit(). The cleanup of the open scopes of a panic follows with the lifetimes of the aggregates (6c)
+    Vector<llvm::Value> exitArgs;
+    exitArgs.pushBack(builder.getInt32(1));
+    builder.createCall(decls.getExit(), exitArgs);
+    builder.createUnreachable();
+    ctx.blockTerminated = true;
+}
+
+/**
+ * The shallow copy of a struct that is trivially copyable: the `llvm.memcpy` intrinsic with the allocation size of the type
+ *
+ * @param ctx The context of the function
+ * @param oldAddress The address of the struct to copy
+ * @param varType The lowered type of the struct
+ * @param targetAddress The address of the copy
+ */
+// legacy: ir-generator.spice:1232-1252 (generateShallowCopy)
+public p emitShallowCopy(FnEmitContext& ctx, llvm::Value oldAddress, llvm::Type varType, llvm::Value targetAddress) {
+    assert !targetAddress.isNull();
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    Vector<llvm::Value> args;
+    args.pushBack(targetAddress);
+    args.pushBack(oldAddress);
+    args.pushBack(builder.getInt64(ctx.unit.module.getTypeAllocSize(varType)));
+    args.pushBack(builder.getFalse());
+    builder.createCall(decls.getMemcpyIntrinsic(), args);
+}

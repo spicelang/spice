@@ -56,6 +56,15 @@ public type TargetSettings struct {
     public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
     public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
     public bool releaseBuild = false // The release build mode: a variable without initializer gets no default value (except for unions)
+    public bool errorReturnTracing = false // Not a release build and not freestanding: a panic prints the recorded error return trace
+}
+
+/**
+ * @return Whether a failed assertion or a panic prints the stack trace: a native target with a hosted runtime, and not in test mode
+ */
+// legacy: driver.spice:220-222 (printsStackTraceOnAbort)
+public const f<bool> TargetSettings.printsStackTraceOnAbort() {
+    return this.isNativeTarget && !this.comparableOutput && !this.freestanding;
 }
 
 public p TargetSettings.ctor() {

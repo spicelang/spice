@@ -12,7 +12,8 @@ import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
-import "@/codegen/llvm/std-functions";
+import "@/codegen/llvm/builtin-emitter";
+import "@/codegen/llvm/runtime-decls";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-children";
@@ -113,10 +114,17 @@ p StmtEmitter.emitDecl(SirId id) {
         case InitKind::DIRECT: {
             ExprResult rhs = this.exprs.emit(node.init);
             if this.ctx.store.get(localType.id).kind == TypeKind::STRUCT {
-                // The variable takes the storage of the temporary over. A struct that is copied bit by bit needs the memcpy intrinsic, which RuntimeDecls declare (6b.2)
-                assert this.exprs.isTemporaryNode(node.init);
-                address = resolveAddress(*this.ctx, rhs);
-                this.ctx.setLocalAddr(node.local, address);
+                // The variable takes the storage of a temporary over, unless the address is a phi that merges two independent temporaries (a ternary): its lifetime
+                // markers need a real alloca. Any other struct is trivially copyable and is copied bit by bit
+                const llvm::Value rhsAddress = resolveAddress(*this.ctx, rhs);
+                if this.exprs.isTemporaryNode(node.init) && !rhsAddress.isPHINode() {
+                    address = rhsAddress;
+                    this.ctx.setLocalAddr(node.local, address);
+                } else {
+                    address = this.ctx.insertAlloca(this.ctx.lower(localType));
+                    this.ctx.setLocalAddr(node.local, address);
+                    emitShallowCopy(*this.ctx, rhsAddress, this.ctx.lower(localType), address);
+                }
             } else if this.ctx.store.get(localType.id).kind == TypeKind::REF {
                 // A reference variable holds the address of its referent
                 address = this.ctx.insertAlloca(llvm::getPtrTy(this.ctx.unit.context));
@@ -518,14 +526,14 @@ p StmtEmitter.emitAssertFailure(const AssertNode& node) {
     const TargetSettings& settings = *this.ctx.unit.settings;
     // legacy: the panic handler of a freestanding target and the stack trace of a native build call runtime functions, which follow with the calls (6b.2)
     assert !settings.freestanding;
-    assert !(settings.isNativeTarget && !settings.comparableOutput);
+    assert !settings.printsStackTraceOnAbort();
     // The message is the format string of the call, so the `%` of the condition must not be taken for a conversion
     String expressionString = this.ctx.consts.getString(node.message);
     expressionString.replaceAll("%", "%%");
     const String errorMsg = String("Assertion failed: Condition '") + expressionString + "' evaluated to false.\n";
     const llvm::Value globalString = this.ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), errorMsg);
 
-    StdFunctions stdFunctions = StdFunctions(this.ctx.unit);
+    RuntimeDecls stdFunctions = RuntimeDecls(this.ctx.unit);
     llvm::IRBuilder& builder = this.ctx.unit.builder;
     // legacy declares `fprintf` before it loads `stderr`
     const llvm::Function fprintfFct = stdFunctions.getFPrintf();

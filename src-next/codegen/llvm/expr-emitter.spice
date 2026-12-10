@@ -6,11 +6,13 @@ import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/op-emitter";
+import "@/codegen/llvm/runtime-decls";
 import "@/sema/model/body-ids";
 import "@/sema/model/ops-enums";
 import "@/sema/model/instances";
@@ -87,8 +89,9 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::OP_OVERLOAD_CALL: { return this.emitOpOverloadCall(id); }
         case SirKind::TEMP_REF: { return this.emitTempRef(id); }
         case SirKind::EXPR_SCOPE: { return this.emitExprScope(id); }
+        case SirKind::BUILTIN: { return this.emitBuiltin(id); }
         default: {
-            // Not emitted yet: the next work packages add the calls of function pointers, virtual calls, the aggregates and the builtins
+            // Not emitted yet: the next work packages add the calls of function pointers, virtual calls and the aggregates
             assert false;
             return ExprResult();
         }
@@ -808,4 +811,126 @@ p ExprEmitter.emitDrop(SirId id) {
     }
     const Vector<llvm::Value> noArgs;
     emitCtorOrDtorCall(ctx, address, node.dtorFn, noArgs);
+}
+
+/**
+ * A builtin call that has to run: the compile-time builtins arrive as constants. The arguments are visited left to right
+ */
+// legacy: ir-generator.spice:5515-5535 (visitBuiltinCall)
+f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const BuiltinNode& node = ctx.body.store.getBuiltin(id);
+    switch node.kind {
+        case BuiltinKind::PRINTF: { return this.emitPrintf(node); }
+        case BuiltinKind::LEN: {
+            const llvm::Value stringValue = this.resolveValue(ctx.body.store.getChild(node.args, 0u));
+            return makeValueResult(emitLen(ctx, stringValue));
+        }
+        case BuiltinKind::MOVE: {
+            // The result is a reference to the argument. The move ctor or move assign operator, that receives it, does the moving
+            return makePlaceResult(this.resolveAddress(ctx.body.store.getChild(node.args, 0u)));
+        }
+        case BuiltinKind::PANIC: { return this.emitPanic(node); }
+        case BuiltinKind::ERR_TRACE_BUFFER: {
+            return makePlaceResult(emitErrTraceBuffer(ctx, lowerReferenced(ctx, node.header.valueType)));
+        }
+        case BuiltinKind::STDERR: {
+            RuntimeDecls decls = RuntimeDecls(ctx.unit);
+            return makeValueResult(decls.getStdErr());
+        }
+        case BuiltinKind::FRAME_ADDRESS: { return makeValueResult(emitFrameAddress(ctx)); }
+        case BuiltinKind::VOLATILE_LOAD: {
+            const llvm::Value ptr = this.resolveValue(ctx.body.store.getChild(node.args, 0u));
+            return makeValueResult(ctx.unit.builder.createLoad(ptr, ctx.lower(node.header.valueType), "", true));
+        }
+        case BuiltinKind::VOLATILE_STORE: {
+            const llvm::Value ptr = this.resolveValue(ctx.body.store.getChild(node.args, 0u));
+            const llvm::Value value = this.resolveValue(ctx.body.store.getChild(node.args, 1u));
+            ctx.unit.builder.createStore(value, ptr, true);
+            return ExprResult();
+        }
+        default: {
+            // The heap builtins follow with the heap (6c), `asm` and `syscall` with 6b.2b
+            assert false;
+            return ExprResult();
+        }
+    }
+}
+
+/**
+ * `printf`: the template is a global, an array argument decays to the address of its first item, and the values of the types that are smaller than 32 bit are
+ * extended to 32 bit with the signedness of the type
+ */
+// legacy: ir-generator.spice:5543-5603 (visitBuiltinPrintfCall)
+f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    Vector<llvm::Value> printfArgs;
+    printfArgs.pushBack(emitPrintfTemplate(ctx, this.getStringArg(ctx.body.store.getChild(node.args, 0u))));
+    for unsigned int i = 1u; i < node.args.count; i++ {
+        const SirId arg = ctx.body.store.getChild(node.args, i);
+        const QualType argType = this.getType(arg);
+        llvm::Value argVal;
+        if isArray(*ctx.store, argType) {
+            const llvm::Value argValPtr = this.resolveAddress(arg);
+            Vector<llvm::Value> indices;
+            indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+            indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+            argVal = builder.createInBoundsGEP(ctx.lower(argType), argValPtr, indices);
+        } else {
+            // legacy loads the `ptr` of a `String` object here: the checker leaves the struct arguments of a call to the aggregates (6c)
+            assert ctx.store.get(getBase(*ctx.store, argType).id).kind != TypeKind::STRUCT;
+            argVal = this.resolveValue(arg);
+        }
+        // Extend all integer types lower than 32 bit to 32 bit
+        const TypeNode& argNode = ctx.store.get(argType.id);
+        const TypeId argTypeNoRefId = argNode.kind == TypeKind::REF ? argNode.inner : argType.id;
+        const TypeKind argKind = ctx.store.get(argTypeNoRefId).kind;
+        if argKind == TypeKind::SHORT || argKind == TypeKind::BYTE || argKind == TypeKind::CHAR || argKind == TypeKind::BOOL {
+            argVal = builder.createIntCast(argVal, llvm::getInt32Ty(ctx.unit.context), argType.quals.isSigned());
+        }
+        printfArgs.pushBack(argVal);
+    }
+    return makeValueResult(emitPrintfCall(ctx, printfArgs));
+}
+
+/**
+ * The string of a constant string argument, the template of `printf`
+ */
+f<String> ExprEmitter.getStringArg(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    if sir.getKind(id) == SirKind::STRING_LIT {
+        return this.ctx.consts.getString(sir.getStringLit(id).stringId);
+    }
+    assert sir.getKind(id) == SirKind::CONST;
+    return this.ctx.consts.getString(this.ctx.consts.get(sir.getConst(id).value).asStringId());
+}
+
+/**
+ * `panic(error)`: on a hosted target, `stderr` is loaded before the error is visited. The message of the error is the C string at field 1 of the error object.
+ * Without `stderr` and `exit()` in freestanding mode, the panic handler takes over: it does not return, so the scope is not cleaned up
+ */
+// legacy: ir-generator.spice:5605-5622 (getPanicErrorMessage), 5674-5780 (visitBuiltinPanicCall)
+f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
+    FnEmitContext& ctx = *this.ctx;
+    const bool freestanding = ctx.unit.settings.freestanding;
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    llvm::Value stdErr;
+    llvm::Value globalString;
+    if !freestanding {
+        stdErr = decls.getStdErr();
+        globalString = emitPanicTemplate(ctx, node.header.span);
+    }
+    const SirId errorArg = ctx.body.store.getChild(node.args, 0u);
+    // For an error reference (e.g. the result of Result.getErr()), resolveAddress yields the address of the referenced error
+    const llvm::Value errorObjPtr = this.resolveAddress(errorArg);
+    const llvm::Type errorObjTy = lowerReferenced(ctx, this.getType(errorArg));
+    const llvm::Value errorMessagePtr = ctx.unit.builder.createStructGEP(errorObjTy, errorObjPtr, 1u);
+    const llvm::Value errorMessage = ctx.unit.builder.createLoad(errorMessagePtr, llvm::getPtrTy(ctx.unit.context));
+    if freestanding {
+        emitFreestandingPanic(ctx, errorMessage, node.header.span);
+    } else {
+        emitPanicAbort(ctx, stdErr, globalString, errorMessage);
+    }
+    return ExprResult();
 }
