@@ -330,6 +330,24 @@ p Mangler.mangleElement(String& out, const TypeNode& node, bool signedness) {
 }
 
 /**
+ * @param typeId A struct or interface type
+ * @return The type with the default qualifiers of its kind, the type that the symbols of the type info and of the vtable are named after
+ */
+// legacy: irgenerator/name-mangling.spice:358-370 (mangleTypeInfo, mangleVTable: the entry of the struct base)
+public f<QualType> Mangler.plainType(TypeId typeId) {
+    return QualType(typeId, getDefaultQualifiers(this.store.get(typeId).kind));
+}
+
+/**
+ * @param typeId A struct or interface type
+ * @return The name of the type without the template types and the disambiguation, the value that the name of the type info holds
+ */
+// legacy: ir-generator.spice:7402 (the name of the struct base)
+public f<String> Mangler.getBaseName(TypeId typeId) {
+    return String(this.interner.get(this.store.get(typeId).name));
+}
+
+/**
  * @param typeId A struct type
  * @return The name of the LLVM struct type
  */

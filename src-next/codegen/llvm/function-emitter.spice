@@ -86,6 +86,14 @@ public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const C
 }
 
 /**
+ * @param body The body that the context belongs to. A body without a root is enough for the code that is no function of the source, e.g. a thunk of a vtable
+ * @return A context of the emitters with the state of this emitter
+ */
+public f<FnEmitContext> FunctionEmitter.createContext(const SirBody* body) {
+    return FnEmitContext(this.unit, body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
+}
+
+/**
  * Declare an external function in the unit, at the position of its declaration
  *
  * @param decl The external declaration

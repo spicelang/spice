@@ -31,6 +31,22 @@ public p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked,
     this.vtablePtr.pushBack(hasVTablePtr);
 }
 
+// The struct implements an interface: the interface is an element in front of the fields
+public p TestShapes.insertElement(TypeId id, unsigned long position, const QualType& element) {
+    Vector<QualType>& types = this.elements.get(this.indexOf(id));
+    Vector<QualType> shifted;
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if i == position {
+            shifted.pushBack(element);
+        }
+        shifted.pushBack(types.get(i));
+    }
+    if position >= types.getSize() {
+        shifted.pushBack(element);
+    }
+    types = shifted;
+}
+
 public f<unsigned long> TestShapes.indexOf(TypeId id) {
     for unsigned long i = 0ul; i < this.ids.getSize(); i++ {
         if this.ids.get(i) == id {

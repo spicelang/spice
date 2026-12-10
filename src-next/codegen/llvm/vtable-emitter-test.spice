@@ -1,0 +1,91 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the vtable stores and of the virtual calls with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0
+
+f<String> irOfAddressPointStore() {
+    // The constructor of a struct that implements an interface: the address point of the first segment is stored to the vtable pointer
+    TestBodyBuilder builder;
+    const QualType drivable = builder.addInterface("Drivable", 60ul);
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    const QualType car = builder.addStruct("Car", 61ul, fieldTypes);
+    const FunctionInstanceId drive = builder.addFunction("drive", car, builder.noType(), Vector<QualType>());
+    Vector<FunctionInstanceId> implementations;
+    implementations.pushBack(drive);
+    builder.addStructInterface(car, drivable, implementations);
+    Vector<SirId> statements;
+    const SirId c = builder.declared(statements, "c", car);
+    statements.pushBack(builder.vtableStore(c, noSirId(), car, 0u));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<String> irOfCopiedVTablePointer() {
+    // The copy constructor takes the vtable pointer of the original
+    TestBodyBuilder builder;
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    const QualType car = builder.addStruct("Car", 61ul, fieldTypes);
+    Vector<SirId> statements;
+    const SirId c = builder.declared(statements, "c", car);
+    const SirId other = builder.declared(statements, "other", car);
+    statements.pushBack(builder.vtableStore(c, other, car, 0u));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<String> irOfVirtualCall() {
+    // Drivable* d; d.drive(3);
+    TestBodyBuilder builder;
+    const QualType drivable = builder.addInterface("Drivable", 60ul);
+    Vector<QualType> params;
+    params.pushBack(builder.simple(TypeKind::INT));
+    const FunctionInstanceId drive = builder.addInterfaceMethod(drivable, "drive", 0ul, builder.noType(), params);
+    Vector<SirId> statements;
+    const SirId d = builder.declared(statements, "d", builder.pointerTo(drivable));
+    Vector<SirId> args;
+    args.pushBack(builder.arg(builder.constInt(3)));
+    statements.pushBack(builder.exprStmt(builder.call(drive, d, args)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testConstructorStoresTheAddressPointOfTheVTable() {
+    const String ir = irOfAddressPointStore();
+    assert ir.contains("%struct.Car = type { %interface.Drivable, i32 }\n");
+    assert ir.contains("@_ZTV3Car = external");
+    assert ir.contains("store ptr getelementptr inbounds");
+    return true;
+}
+
+#[test]
+f<bool> testCopyConstructorLoadsTheVTablePointerOfTheOriginal() {
+    const String ir = irOfCopiedVTablePointer();
+    assert ir.contains("  %1 = load ptr, ptr %other, align 8\n  store ptr %1, ptr %c, align 8\n");
+    return true;
+}
+
+#[test]
+f<bool> testVirtualCallLoadsTheMethodFromTheVTable() {
+    const String ir = irOfVirtualCall();
+    assert ir.contains("%vtable.addr = load ptr, ptr");
+    assert ir.contains("%vfct.addr = getelementptr inbounds ptr, ptr %vtable.addr, i64 0");
+    assert ir.contains("%fct = load ptr, ptr %vfct.addr");
+    assert ir.contains("call void %fct(");
+    return true;
+}

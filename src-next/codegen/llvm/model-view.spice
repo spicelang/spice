@@ -56,5 +56,10 @@ public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& 
  */
 // legacy: model/function.spice (getMangledName)
 public f<String> ModelView.getFunctionName(FunctionInstanceId id) {
-    return this.mangler.mangleFunction(this.getInstance(id));
+    // A struct method that is inherited from an interface default method is implemented by the default method
+    const FunctionInstance& instance = this.getInstance(id);
+    if isFunctionInstanceId(instance.defaultMethod) {
+        return this.getFunctionName(instance.defaultMethod);
+    }
+    return this.mangler.mangleFunction(instance);
 }

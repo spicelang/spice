@@ -10,6 +10,7 @@ import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/vtable-emitter";
 import "@/modules/graph/module-graph";
 import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
@@ -40,6 +41,8 @@ public type ModuleEmitter struct {
     const ModelView* model
     const SirBodyTable* bodies
     bool generateTestMain
+    public bool isRttiRuntime // The module is the runtime of the type information, which has no vtable of `TypeInfo` to point to
+    VTableEmitter vtables
 }
 
 public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, const InstanceTable* instances,
@@ -54,6 +57,8 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
     this.model = model;
     this.bodies = bodies;
     this.generateTestMain = generateTestMain;
+    this.isRttiRuntime = false;
+    this.vtables = VTableEmitter(functions, unit, instances, model);
 }
 
 /**
@@ -63,6 +68,7 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
  * @param emitsMain Whether the module emits its main function
  */
 public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
+    this.vtables.isRttiRuntime = this.isRttiRuntime;
     // The declarations are in the order of the definitions in the source. The members that the compiler adds have no syntax node, and no definition to visit
     for unsigned long i = 0ul; i < this.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
@@ -73,10 +79,14 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
         switch header.kind {
             case DeclKind::FUNCTION, DeclKind::PROCEDURE: { this.emitFunctions(module, decl, header, emitsMain); }
             case DeclKind::STRUCT: { this.emitStruct(decl, header); }
+            case DeclKind::INTERFACE: { this.emitInterface(decl, header); }
             case DeclKind::EXT: { this.functions.declareExt(decl); }
             default: {}
         }
     }
+    // The vtables point to the methods of the module, so their initializers come last
+    // legacy: ir-generator.spice:310-312 (visitEntry)
+    this.vtables.emitInitializers();
 }
 
 /**
@@ -173,12 +183,31 @@ p ModuleEmitter.emitStruct(DeclId decl, const DeclHeader& header) {
         if !this.isSubstantiated(instance.templateTypes) || (!header.isPublic && !this.analysis.getStructState(id).used) {
             continue;
         }
+        if this.model.queries.emitsVTable(instance) {
+            this.vtables.emitStructVTable(id, header.isPublic);
+        }
         const Symbol ctorName = this.model.queries.ctorName;
         const Symbol dtorName = this.model.queries.dtorName;
         this.emitImplicitMember(instance, ctorName, 0u);
         this.emitImplicitMember(instance, ctorName, 1u);
         this.emitImplicitMember(instance, ctorName, 2u);
         this.emitImplicitMember(instance, dtorName, 0u);
+    }
+}
+
+/**
+ * The vtable of the instances of an interface that are used, or public
+ */
+// legacy: ir-generator.spice:2300-2340 (visitInterfaceDef)
+p ModuleEmitter.emitInterface(DeclId decl, const DeclHeader& header) {
+    const unsigned long count = this.instances.getInstanceCount(decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const InterfaceInstanceId id = Id<InterfaceInstance>(this.instances.getInstanceIndex(decl, i));
+        const InterfaceInstance& instance = this.instances.interfaces.get(id);
+        if !this.isSubstantiated(instance.templateTypes) || (!header.isPublic && !this.analysis.getInterfaceState(id).used) {
+            continue;
+        }
+        this.vtables.emitInterfaceVTable(id, header.isPublic);
     }
 }
 

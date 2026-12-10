@@ -10,6 +10,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/vtable-layout";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-value";
 import "@/sema/model/decls";
@@ -56,6 +57,8 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
             return llvm::getConstInt(unit.types.lower(qualType.id), cast<unsigned long>(value.bits));
         }
         case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text); }
+        // The only constant of a pointer is nil
+        case TypeKind::PTR: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
         default: {
             // legacy: a compiler panic, the checker folds nothing else
             assert false;
@@ -123,14 +126,7 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
             return llvm::getConstNamedStruct(unit.types.getFatPtrType(), fields);
         }
         case TypeKind::STRUCT: { return emitStructDefaultValue(unit, store, model, qualType); }
-        case TypeKind::UNION: {
-            // With no default field, tag 0 and an all-zero payload is exactly the "unset" state, so the whole constant collapses to a plain zero value. A union
-            // with a default field follows with the field defaults
-            UnionInstanceId id;
-            assert model != nil<const ModelView*> && model.instances.findUnion(qualType.id, id);
-            assert model.instances.unions.get(id).defaultFieldIndex == ULONG_MAX_VALUE;
-            return llvm::getNullValue(unit.types.lower(qualType.id));
-        }
+        case TypeKind::UNION: { return emitUnionDefaultValue(unit, store, model, qualType); }
         case TypeKind::INTERFACE: {
             Vector<llvm::Value> fieldValues;
             fieldValues.pushBack(llvm::getNullValue(llvm::getPtrTy(unit.context)));
@@ -145,8 +141,76 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
 }
 
 /**
- * The default value of a struct: the default values of its elements, the pointers of its interfaces first. A field with a default value and the vtable pointer of
- * the struct follow with the sema record of the field values and the vtables (6c)
+ * The default value of a union. With no default field, tag 0 and an all-zero payload is exactly the "unset" state, so the whole constant collapses to a plain
+ * zero value. Otherwise the tag is the index of the default field shifted up by one, and the payload holds the bytes of the value of the field
+ */
+// legacy: ir-generator.spice:745-790 (getDefaultValueForSymbolType, union)
+f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
+    assert model != nil<const ModelView*>;
+    UnionInstanceId id;
+    const bool found = model.instances.findUnion(qualType.id, id);
+    assert found;
+    const UnionInstance& instance = model.instances.unions.get(id);
+    const llvm::Type unionType = unit.types.lower(qualType.id);
+    if instance.defaultFieldIndex == ULONG_MAX_VALUE {
+        return llvm::getNullValue(unionType);
+    }
+    const FieldDecl& field = model.decls.getUnion(instance.decl).fields.get(instance.defaultFieldIndex);
+    // legacy evaluates the default of a union field at compile time, so a default that is no constant stops the compiler there as well
+    if field.defaultConst == noConstId() {
+        panic(Error("The default value of a union field is no constant"));
+    }
+    const QualType fieldType = instance.fieldTypes.get(instance.defaultFieldIndex);
+    const ConstValue defaultValue = model.consts.get(field.defaultConst);
+    String text;
+    if store.get(fieldType.id).kind == TypeKind::STRING {
+        text = model.consts.getString(defaultValue.asStringId());
+    }
+    Vector<llvm::Value> fieldValues;
+    fieldValues.pushBack(llvm::getConstInt(llvm::getInt32Ty(unit.context), instance.defaultFieldIndex + 1ul));
+    fieldValues.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
+    fieldValues.pushBack(packConstantAsByteArray(unit, emitConstValue(unit, store, fieldType, defaultValue, text), unionType.getStructElementType(2u)));
+    return llvm::getConstNamedStruct(unionType, fieldValues);
+}
+
+/**
+ * The bytes of a numeric constant as the payload of a union. A constant of a pointer is not supported, since its value is only known at link time
+ */
+// legacy: ir-generator.spice:587-625 (packConstantAsByteArray)
+f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llvm::Type byteArrayType) {
+    const unsigned long numBytes = byteArrayType.getArrayNumElements();
+    if value.isNullValue() {
+        return llvm::getNullValue(byteArrayType);
+    }
+    // Spice constants have at most 64 bits, so this works on the plain 64 bit value
+    unsigned long bits = 0ul;
+    if value.isConstantInt() {
+        bits = value.getZExtValue();
+    } else if value.isConstantFP() {
+        const double doubleValue = value.getDoubleValue();
+        unsafe {
+            const unsigned long* bitsPtr = cast<unsigned long*>(&doubleValue);
+            bits = *bitsPtr;
+        }
+    } else {
+        // legacy: the value of a pointer is only known at link time, so it does not fit a byte array
+        panic(Error("Unsupported default value for a union field of this type"));
+    }
+    const bool isLittleEndian = unit.module.isLittleEndian();
+    Vector<char> bytes;
+    for unsigned long i = 0ul; i < numBytes; i++ {
+        bytes.pushBack('\0');
+    }
+    for unsigned long i = 0ul; i < numBytes; i++ {
+        const unsigned long byteIndex = isLittleEndian ? i : numBytes - 1ul - i;
+        char& byteSlot = bytes.get(byteIndex);
+        byteSlot = cast<char>(i < 8ul ? (bits >> (i * 8ul)) & 255ul : 0ul);
+    }
+    return llvm::getConstByteArray(unit.context, bytes);
+}
+
+/**
+ * The default value of a struct: the default values of its elements, the address point of the vtable or the pointers of its interfaces first
  */
 // legacy: ir-generator.spice:722-760 (getDefaultValueForSymbolType, struct)
 f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
@@ -156,8 +220,11 @@ f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store,
     assert found;
     const StructInstance& instance = model.instances.structs.get(id);
     const StructDecl& structDecl = model.decls.structs.get(model.decls.get(instance.decl).slot);
-    assert !structDecl.hasSynthesizedVTablePtr();
     Vector<llvm::Value> fieldConstants;
+    // The address point of the vtable for the synthesized vtable pointer
+    if structDecl.hasSynthesizedVTablePtr() {
+        fieldConstants.pushBack(getVTableAddressPoint(unit, *model, qualType.id, 0u));
+    }
     for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
         fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.interfaceTypes.get(i)));
     }

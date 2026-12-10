@@ -8,8 +8,11 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/interface-emitter";
+import "@/codegen/llvm/vtable-layout";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
@@ -102,8 +105,8 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
 // legacy: ir-generator.spice:4943-5019 (visitStructInstantiation)
 public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& structType, const StructInstance& instance, const StructDecl& structDecl,
     Vector<ExprResult>& fields, const Vector<QualType>& valueTypes, const Vector<FunctionInstanceId>& copyCtors) {
-    // The interfaces and the vtable follow with the vtables (6d)
-    assert instance.interfaceTypes.isEmpty() && !structDecl.hasSynthesizedVTablePtr();
+    const bool hasVTablePtr = structDecl.hasSynthesizedVTablePtr();
+    const unsigned long interfaceCount = instance.interfaceTypes.getSize();
     bool canBeConstant = true;
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         canBeConstant = canBeConstant && !is(*ctx.store, instance.fieldTypes.get(i), TypeKind::REF);
@@ -114,6 +117,13 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
     const llvm::Type llvmStructType = ctx.lower(structType);
     if canBeConstant {
         Vector<llvm::Value> constants;
+        // The address point of the vtable for the synthesized vtable pointer, and a default value for each interface
+        if hasVTablePtr {
+            constants.pushBack(getVTableAddressPoint(*ctx.unit, *ctx.model, instance.typeId, 0u));
+        }
+        for unsigned long i = 0ul; i < interfaceCount; i++ {
+            constants.pushBack(emitDefaultValue(ctx, instance.interfaceTypes.get(i)));
+        }
         for unsigned long i = 0ul; i < fields.getSize(); i++ {
             constants.pushBack(fields.get(i).constant);
         }
@@ -122,11 +132,20 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
 
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Value structAddr = ctx.insertAlloca(llvmStructType);
+    if hasVTablePtr {
+        builder.createStore(getVTableAddressPoint(*ctx.unit, *ctx.model, instance.typeId, 0u), structAddr);
+    }
+    for unsigned long i = 0ul; i < interfaceCount; i++ {
+        const unsigned int elementIndex = cast<unsigned int>(i);
+        const llvm::Value interfaceAddress = elementIndex == 0u ? structAddr : builder.createStructGEP(llvmStructType, structAddr, elementIndex);
+        builder.createStore(emitDefaultValue(ctx, instance.interfaceTypes.get(i)), interfaceAddress);
+    }
     for unsigned long i = 0ul; i < fields.getSize(); i++ {
         const QualType fieldType = instance.fieldTypes.get(i);
         llvm::Value itemValue;
         if is(*ctx.store, fieldType, TypeKind::REF) {
-            itemValue = resolveAddress(ctx, fields.get(i));
+            // A reference to a struct might be bound to a reference to an interface, which the struct implements
+            itemValue = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, fields.get(i)), fieldType, valueTypes.get(i));
         } else if isFunctionInstanceId(copyCtors.get(i)) {
             // The copy constructor builds the field from the value, which stays with its owner
             const llvm::Value originalPtr = resolveAddress(ctx, fields.get(i));
@@ -137,10 +156,12 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
             emitCtorOrDtorCall(ctx, fieldCopyPtr, copyCtors.get(i), ctorArgs);
             itemValue = builder.createLoad(fieldCopyPtr, fieldLLVMType);
         } else {
-            itemValue = resolveValue(ctx, fields.get(i), valueTypes.get(i));
+            // A pointer to a struct might be stored as pointer to an interface, which the struct implements
+            itemValue = convertToInterfacePtrIfRequired(ctx, resolveValue(ctx, fields.get(i), valueTypes.get(i)), fieldType, valueTypes.get(i));
         }
         // legacy: insertStructGEP uses the base pointer for the field at offset 0
-        const llvm::Value fieldAddress = i == 0ul ? structAddr : builder.createStructGEP(llvmStructType, structAddr, cast<unsigned int>(i));
+        const unsigned int elementIndex = cast<unsigned int>(interfaceCount + i) + (hasVTablePtr ? 1u : 0u);
+        const llvm::Value fieldAddress = elementIndex == 0u ? structAddr : builder.createStructGEP(llvmStructType, structAddr, elementIndex);
         builder.createStore(itemValue, fieldAddress);
     }
     return makePlaceResult(structAddr);

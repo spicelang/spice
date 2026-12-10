@@ -1,0 +1,115 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/model-view";
+import "@/sema/model/instances";
+import "@/sema/types/type-store";
+
+// The layout of the vtable of a struct or an interface, which the emitter of the vtable, the constructors (the address point is stored to the vtable pointer) and
+// the virtual calls agree on. The vtable of a struct that implements interfaces has one segment per interface, the vtable of any other struct or interface has one.
+// A segment is an array of a nullptr, the type info and the methods in the order of their vtable index. The address point of a segment is behind the type info
+
+/**
+ * The virtual methods in the order of their vtable index. The sort is stable: the methods of equal index (the arities of a signature) keep their order
+ *
+ * @param instances The instance table
+ * @param methods The methods of a struct or of an interface
+ * @return The virtual methods
+ */
+// legacy: symboltablebuilder/scope.spice:381-414 (getVirtualMethods)
+public f<Vector<FunctionInstanceId>> getVirtualMethods(const InstanceTable& instances, const Vector<FunctionInstanceId>& methods) {
+    Vector<FunctionInstanceId> virtualMethods;
+    for unsigned long i = 0ul; i < methods.getSize(); i++ {
+        const FunctionInstanceId current = methods.get(i);
+        if !instances.functions.get(current).isVirtual {
+            continue;
+        }
+        virtualMethods.pushBack(current);
+        unsigned long j = virtualMethods.getSize() - 1ul;
+        while j > 0ul {
+            const FunctionInstanceId previous = virtualMethods.get(j - 1ul);
+            if instances.functions.get(previous).vtableIndex <= instances.functions.get(current).vtableIndex {
+                break;
+            }
+            FunctionInstanceId& slot = virtualMethods.get(j);
+            slot = previous;
+            j--;
+        }
+        FunctionInstanceId& targetSlot = virtualMethods.get(j);
+        targetSlot = current;
+    }
+    return virtualMethods;
+}
+
+/**
+ * The number of the elements of each segment of the vtable of a struct or an interface, the nullptr and the type info included
+ *
+ * @param instances The instance table
+ * @param typeId A struct or an interface type
+ * @return The sizes of the segments
+ */
+// legacy: ir-generator.spice:7728-7745 (getVTableType)
+public f<Vector<unsigned long>> getVTableSegmentSizes(const InstanceTable& instances, TypeId typeId) {
+    Vector<unsigned long> sizes;
+    StructInstanceId structId;
+    if instances.findStruct(typeId, structId) {
+        const StructInstance& instance = instances.structs.get(structId);
+        if !instance.interfaceTypes.isEmpty() {
+            for unsigned long i = 0ul; i < instance.interfaceMethods.getSize(); i++ {
+                sizes.pushBack(instance.interfaceMethods.get(i).getSize() + 2ul);
+            }
+            return sizes;
+        }
+        sizes.pushBack(getVirtualMethods(instances, instance.methods).getSize() + 2ul);
+        return sizes;
+    }
+    InterfaceInstanceId interfaceId;
+    const bool found = instances.findInterface(typeId, interfaceId);
+    assert found;
+    sizes.pushBack(getVirtualMethods(instances, instances.interfaces.get(interfaceId).methods).getSize() + 2ul);
+    return sizes;
+}
+
+/**
+ * @param unit The unit
+ * @param instances The instance table
+ * @param typeId A struct or an interface type
+ * @return The type of its vtable: a struct of one array per segment
+ */
+// legacy: ir-generator.spice:7728-7745 (getVTableType)
+public f<llvm::Type> getVTableType(CodegenUnit& unit, const InstanceTable& instances, TypeId typeId) {
+    const llvm::Type ptrTy = llvm::getPtrTy(unit.context);
+    const Vector<unsigned long> sizes = getVTableSegmentSizes(instances, typeId);
+    Vector<llvm::Type> segmentTypes;
+    for unsigned long i = 0ul; i < sizes.getSize(); i++ {
+        segmentTypes.pushBack(llvm::getArrayType(ptrTy, sizes.get(i)));
+    }
+    return llvm::getStructType(unit.context, segmentTypes, false);
+}
+
+/**
+ * The address point of a segment: the address that the vtable pointer of an object holds. The vtable is looked up by name in the unit, so the declaration of a
+ * vtable of another module is inserted if the unit has none
+ *
+ * @param unit The unit
+ * @param model The model, which names the symbol
+ * @param typeId The struct or the interface type
+ * @param segment The segment, which is the index of the interface for a struct that implements interfaces
+ * @return The address point
+ */
+// legacy: ir-generator.spice:7747-7766 (getVTableAddressPoint)
+public f<llvm::Value> getVTableAddressPoint(CodegenUnit& unit, const ModelView& model, TypeId typeId, unsigned int segment) {
+    const llvm::Type vtableType = getVTableType(unit, *model.instances, typeId);
+    const String name = model.mangler.mangleVTable(model.mangler.plainType(typeId));
+    const llvm::Value vtable = unit.module.getOrInsertGlobal(name.getRaw(), vtableType);
+    Vector<llvm::Value> indices;
+    indices.pushBack(unit.builder.getInt64(0l));
+    indices.pushBack(unit.builder.getInt32(cast<long>(segment)));
+    indices.pushBack(unit.builder.getInt32(2l));
+    return llvm::getConstInBoundsGEP(vtableType, vtable, indices);
+}

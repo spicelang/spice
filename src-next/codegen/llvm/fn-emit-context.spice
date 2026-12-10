@@ -53,6 +53,7 @@ public type FnEmitContext struct {
     public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
     public llvm::Value preambleThis // The loaded this pointer that the statements of a preamble share, `Value()` outside of one or before the first use
     public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
+    public bool unnamedFieldGeps // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field
     public bool inPreamble // The statement is one of a preamble, which share the this pointer
     public bool privateThis // The place that is emitted loads the this pointer on its own, the preamble does not share it: the calls on the fields in a generated copy constructor or destructor
     public QualType returnType // The return type of a function, `QualType()` for a procedure
@@ -78,6 +79,7 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.model = model;
     this.resultLocal = noLocalId();
     this.blockTerminated = false;
+    this.unnamedFieldGeps = false;
     this.storeDefaults = true;
     this.returnsReference = false;
     this.returnsPointer = false;

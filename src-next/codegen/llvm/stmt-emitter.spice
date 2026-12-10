@@ -12,10 +12,13 @@ import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/heap-emitter";
+import "@/codegen/llvm/interface-emitter";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/codegen/target/target-settings";
 import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/vtable-layout";
+import "@/sema/types/type-ops";
 import "@/sema/model/body-ids";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -51,7 +54,7 @@ public p StmtEmitter.ctor(FnEmitContext* ctx, ExprEmitter* exprs) {
 public p StmtEmitter.emit(SirId id) {
     const SirKind kind = this.ctx.body.store.getKind(id);
     // The statements of a preamble share the this pointer that they load. Any other statement ends the run. The body of a generated member is one preamble
-    if !this.ctx.elideFieldGeps && kind != SirKind::ZERO_INIT && kind != SirKind::DEFAULT_VALUE_INIT && !this.isPreambleCall(id) {
+    if !this.ctx.elideFieldGeps && kind != SirKind::ZERO_INIT && kind != SirKind::DEFAULT_VALUE_INIT && kind != SirKind::VTABLE_STORE && !this.isPreambleCall(id) {
         this.ctx.preambleThis = llvm::Value();
     }
     switch kind {
@@ -71,6 +74,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::ZERO_INIT: { this.emitZeroInit(id); }
         case SirKind::DEFAULT_VALUE_INIT: { this.emitDefaultValueInit(id); }
         case SirKind::HEAP_TRANSFER: { this.emitHeapTransferStmt(id); }
+        case SirKind::VTABLE_STORE: { this.emitVtableStore(id); }
         default: {
             // Not emitted yet: foreach needs calls (6e), the statements of the implicit members follow with the structs (6c)
             panic(Error((String("Statement kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
@@ -144,12 +148,14 @@ p StmtEmitter.emitDecl(SirId id) {
                 // A reference variable holds the address of its referent
                 address = this.ctx.insertAlloca(llvm::getPtrTy(this.ctx.unit.context));
                 this.ctx.setLocalAddr(node.local, address);
-                this.ctx.unit.builder.createStore(resolveAddress(*this.ctx, rhs), address);
+                // A reference to a struct might be bound to a reference to an interface, which the struct implements
+                this.ctx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.ctx, resolveAddress(*this.ctx, rhs), localType, this.exprs.getType(node.init)), address);
             } else {
                 address = this.ctx.insertAlloca(this.ctx.lower(localType));
                 this.ctx.setLocalAddr(node.local, address);
-                const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), this.exprs.isPointerType(localType));
-                this.ctx.unit.builder.createStore(rhsValue, address);
+                const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), isPointerType(*this.ctx.store, localType));
+                // A pointer to a struct might be stored as pointer to an interface, which the struct implements
+                this.ctx.unit.builder.createStore(convertToInterfacePtrIfRequired(*this.ctx, rhsValue, localType, this.exprs.getType(node.init)), address);
             }
         }
         case InitKind::ZERO: {
@@ -227,6 +233,34 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
 }
 
 /**
+ * Store the vtable pointer: the address point of the segment of the vtable, or the pointer of the struct that is copied or moved. The target is the struct itself
+ * if it has no interface, else the implicit field of the interface
+ */
+// legacy: ir-generator.spice:6758-6775 (generateCtorBodyPreamble), 6861-6866, 6975-6980 (generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble)
+p StmtEmitter.emitVtableStore(SirId id) {
+    const VtableStoreNode& node = this.ctx.body.store.getVtableStore(id);
+    const StructInstance& instance = this.ctx.model.instances.structs.get(node.structInstance);
+    TypeId structTypeId;
+    this.ctx.inPreamble = true;
+    llvm::Value address;
+    if is(*this.ctx.store, this.exprs.getType(node.target), TypeKind::PTR) {
+        address = this.exprs.emitStructAddress(node.target, true, structTypeId);
+    } else {
+        address = this.exprs.resolveAddress(node.target);
+    }
+    this.ctx.inPreamble = false;
+    llvm::Value vtablePtr;
+    if isSirId(node.source) {
+        // The vtable pointer of the original is the first element of the struct
+        const llvm::Value sourceAddress = this.exprs.emitStructAddress(node.source, false, structTypeId);
+        vtablePtr = this.ctx.unit.builder.createLoad(sourceAddress, llvm::getPtrTy(this.ctx.unit.context));
+    } else {
+        vtablePtr = getVTableAddressPoint(*this.ctx.unit, *this.ctx.model, instance.typeId, node.segment);
+    }
+    this.ctx.unit.builder.createStore(vtablePtr, address);
+}
+
+/**
  * The heap field of a copy or move constructor: the storage is copied into new memory, or taken over from the original
  */
 // legacy: ir-generator.spice:6899-6934, 7025-7036 (generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble)
@@ -264,9 +298,9 @@ p StmtEmitter.emitReturn(SirId id) {
             }
         } else if this.ctx.returnsReference {
             // A reference is returned as the address of its referent
-            returnValue = resolveAddress(*this.ctx, operand);
+            returnValue = convertToInterfaceRefIfRequired(*this.ctx, resolveAddress(*this.ctx, operand), this.ctx.returnType, operandType);
         } else if this.ctx.returnsPointer {
-            returnValue = this.exprs.resolveValueAs(operand, operandType, true);
+            returnValue = convertToInterfacePtrIfRequired(*this.ctx, this.exprs.resolveValueAs(operand, operandType, true), this.ctx.returnType, operandType);
         } else {
             returnValue = resolveValue(*this.ctx, operand, operandType);
         }
@@ -575,10 +609,12 @@ p StmtEmitter.emitAssert(SirId id) {
  */
 // legacy: ir-generator.spice:3217-3257 (generateAssertBody)
 p StmtEmitter.emitAssertFailure(const AssertNode& node) {
-    const TargetSettings& settings = *this.ctx.unit.settings;
-    // legacy: the panic handler of a freestanding target and the stack trace of a native build call runtime functions, which follow with the calls (6b.2)
-    assert !settings.freestanding;
-    assert !settings.printsStackTraceOnAbort();
+    // Without stderr and exit(), the panic handler takes over in freestanding mode
+    if this.ctx.unit.settings.freestanding {
+        const String message = String("Assertion failed: Condition '") + this.ctx.consts.getString(node.message) + "' evaluated to false";
+        emitFreestandingPanic(*this.ctx, this.ctx.unit.createGlobalStringConst(String("assert.msg."), message), node.header.span);
+        return;
+    }
     // The message is the format string of the call, so the `%` of the condition must not be taken for a conversion
     String expressionString = this.ctx.consts.getString(node.message);
     expressionString.replaceAll("%", "%%");
@@ -593,9 +629,12 @@ p StmtEmitter.emitAssertFailure(const AssertNode& node) {
     fprintfArgs.pushBack(stdFunctions.getStdErr());
     fprintfArgs.pushBack(globalString);
     builder.createCall(fprintfFct, fprintfArgs);
-    Vector<llvm::Value> exitArgs;
-    exitArgs.pushBack(builder.getInt32(1));
-    builder.createCall(stdFunctions.getExit(), exitArgs);
-    builder.createUnreachable();
-    this.ctx.blockTerminated = true;
+    // Print the stack trace of the failed assertion
+    if this.ctx.unit.settings.printsStackTraceOnAbort() {
+        Vector<llvm::Value> dumpArgs;
+        dumpArgs.pushBack(builder.getTrue());
+        dumpArgs.pushBack(builder.getFalse());
+        builder.createCall(stdFunctions.getDumpStacktrace(), dumpArgs);
+    }
+    emitPanicExit(*this.ctx);
 }

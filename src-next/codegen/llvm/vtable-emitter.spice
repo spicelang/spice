@@ -1,0 +1,330 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/abi/abi-info";
+import "@/codegen/llvm/call-abi";
+import "@/codegen/llvm/call-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fct-attrs";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/function-emitter";
+import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/vtable-layout";
+import "@/codegen/mangle/mangler";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/sema/types/type-store";
+
+/**
+ * A vtable whose initializer is set when the module is complete: the methods that the segments point to are emitted after the vtable is declared
+ */
+type PendingVTable struct {
+    public TypeId typeId // The struct or the interface
+    public llvm::Value typeInfo
+}
+
+public p PendingVTable.ctor() {
+    this.typeId = noTypeId();
+}
+
+/**
+ * Emits the vtable of a struct or an interface with its type info and the name of the type info: the globals at the definition of the type, the initializers at
+ * the end of the module, and the thunks that adjust the this pointer of a method, which the segment of an interface that sits behind another one points to
+ */
+// legacy: ir-generator.spice:7396-7640, 7728-7847 (the VTables section), 310-312 (the deferred initializations)
+public type VTableEmitter struct {
+    FunctionEmitter* functions
+    CodegenUnit* unit
+    const InstanceTable* instances
+    const ModelView* model
+    public bool isRttiRuntime // The module is the runtime of the type information itself, which has no vtable of `TypeInfo` to point to
+    Vector<PendingVTable> pending
+}
+
+public p VTableEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const InstanceTable* instances, const ModelView* model) {
+    this.functions = functions;
+    this.unit = unit;
+    this.instances = instances;
+    this.model = model;
+    this.isRttiRuntime = false;
+}
+
+/**
+ * Emit the globals of the vtable of a struct and defer its initializer
+ *
+ * @param id The struct
+ * @param isPublic Whether the struct is public
+ */
+// legacy: ir-generator.spice:2253-2256 (visitStructDef)
+public p VTableEmitter.emitStructVTable(StructInstanceId id, bool isPublic) {
+    const StructInstance& instance = this.instances.structs.get(id);
+    this.emitVTable(instance.typeId, instance.interfaceTypes, isPublic);
+}
+
+/**
+ * Emit the globals of the vtable of an interface and defer its initializer
+ *
+ * @param id The interface
+ * @param isPublic Whether the interface is public
+ */
+// legacy: ir-generator.spice:2332-2334 (visitInterfaceDef)
+public p VTableEmitter.emitInterfaceVTable(InterfaceInstanceId id, bool isPublic) {
+    this.emitVTable(this.instances.interfaces.get(id).typeId, Vector<QualType>(), isPublic);
+}
+
+// The linkage of the vtable, the type info and its name: the duplicates of a public one are merged by the linker, a private one is local
+// legacy: ir-generator.spice:1304-1317 (getVTableLinkageType, attachComdatToSymbol)
+p VTableEmitter.setSymbolAttrs(llvm::Value global, const String& name, bool isPublic) {
+    global.setConstant(true);
+    global.setLinkage(isPublic ? llvm::LLVMLinkage::WeakODRLinkage : llvm::LLVMLinkage::PrivateLinkage);
+    // MachO does not support comdat annotations
+    if isPublic && !this.unit.settings.triple.isMachO() {
+        global.setComdat(this.unit.module.getOrInsertComdat(name.getRaw()));
+    }
+}
+
+// legacy: ir-generator.spice:7396-7560 (generateTypeInfoName, generateTypeInfo, generateVTable)
+p VTableEmitter.emitVTable(TypeId typeId, const Vector<QualType>& interfaceTypes, bool isPublic) {
+    llvm::Module& module = this.unit.module;
+    const llvm::Type ptrTy = llvm::getPtrTy(this.unit.context);
+    Mangler& mangler = *this.model.mangler;
+    const QualType symbolType = mangler.plainType(typeId);
+
+    // The name of the type info
+    const String nameGlobalName = mangler.mangleTypeInfoName(symbolType);
+    const String nameValue = mangleTypeInfoValue(mangler.getBaseName(typeId));
+    llvm::Value typeInfoName = module.createGlobalString(nameValue, nameGlobalName.getRaw());
+    // If the output should be comparable, the alignment is fixed to 4 bytes
+    if this.unit.settings.comparableOutput {
+        typeInfoName.setAlignment(4u);
+    }
+    typeInfoName.setUnnamedAddr(llvm::LLVMUnnamedAddr::NoUnnamedAddr);
+    this.setSymbolAttrs(typeInfoName, nameGlobalName, isPublic);
+
+    // The type info: the vtable of `TypeInfo`, the name and one type info per interface
+    Vector<llvm::Type> typeInfoFieldTypes;
+    typeInfoFieldTypes.pushBack(ptrTy);
+    typeInfoFieldTypes.pushBack(ptrTy);
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        typeInfoFieldTypes.pushBack(ptrTy);
+    }
+    const llvm::Type typeInfoType = llvm::getStructType(this.unit.context, typeInfoFieldTypes);
+    llvm::Value typeInfoVTable = llvm::getNullValue(ptrTy);
+    if !this.isRttiRuntime {
+        // The vtable of `TypeInfo` is defined by the runtime. The type info points behind its nullptr and its type info
+        const String typeInfoVTableName = mangleVTableOfName(String("TypeInfo"));
+        const llvm::Value typeInfoExtPtr = module.getOrInsertGlobal(typeInfoVTableName.getRaw(), ptrTy);
+        Vector<llvm::Value> indices;
+        indices.pushBack(this.unit.builder.getInt64(2l));
+        typeInfoVTable = llvm::getConstInBoundsGEP(ptrTy, typeInfoExtPtr, indices);
+    }
+    Vector<llvm::Value> fieldValues;
+    fieldValues.pushBack(typeInfoVTable);
+    fieldValues.pushBack(typeInfoName);
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        const String interfaceName = mangler.mangleTypeInfo(mangler.plainType(interfaceTypes.get(i).id));
+        fieldValues.pushBack(module.getOrInsertGlobal(interfaceName.getRaw(), ptrTy));
+    }
+    const llvm::Value typeInfoValue = llvm::getConstNamedStruct(typeInfoType, fieldValues);
+    const String typeInfoGlobalName = mangler.mangleTypeInfo(symbolType);
+    llvm::Value typeInfo = module.getOrInsertGlobal(typeInfoGlobalName.getRaw(), typeInfoType);
+    typeInfo.setInitializer(typeInfoValue);
+    typeInfo.setUnnamedAddr(llvm::LLVMUnnamedAddr::NoUnnamedAddr);
+    typeInfo.setAlignment(8u);
+    this.setSymbolAttrs(typeInfo, typeInfoGlobalName, isPublic);
+
+    // The vtable, whose initializer follows at the end of the module
+    const String vtableName = mangler.mangleVTable(symbolType);
+    llvm::Value vtable = module.getOrInsertGlobal(vtableName.getRaw(), getVTableType(*this.unit, *this.instances, typeId));
+    vtable.setUnnamedAddr(llvm::LLVMUnnamedAddr::GlobalUnnamedAddr);
+    vtable.setAlignment(8u);
+    this.setSymbolAttrs(vtable, vtableName, isPublic);
+    PendingVTable entry;
+    entry.typeId = typeId;
+    entry.typeInfo = typeInfo;
+    this.pending.pushBack(entry);
+}
+
+/**
+ * Set the initializers of the vtables, in the order of the definitions of the types. The segments hold the methods that the module emitted
+ */
+// legacy: ir-generator.spice:310-312 (visitEntry), 7562-7640 (generateVTableInitializer)
+public p VTableEmitter.emitInitializers() {
+    for unsigned long i = 0ul; i < this.pending.getSize(); i++ {
+        this.emitInitializer(this.pending.get(i));
+    }
+    this.pending.clear();
+}
+
+// legacy: ir-generator.spice:7562-7640 (generateVTableInitializer)
+p VTableEmitter.emitInitializer(const PendingVTable& entry) {
+    llvm::Module& module = this.unit.module;
+    const llvm::Type ptrTy = llvm::getPtrTy(this.unit.context);
+    const llvm::Type vtableType = getVTableType(*this.unit, *this.instances, entry.typeId);
+    Vector<llvm::Value> fieldValues;
+    StructInstanceId structId;
+    if this.instances.findStruct(entry.typeId, structId) && !this.instances.structs.get(structId).interfaceTypes.isEmpty() {
+        // One segment per interface. A pointer to an interface points to the interface subobject of the struct, so the methods in the segments of interfaces,
+        // whose subobject does not sit at offset 0, are called with a 'this' pointer, that has to be adjusted to the struct first
+        const StructInstance& instance = this.instances.structs.get(structId);
+        const llvm::Type structType = this.unit.types.lower(entry.typeId);
+        for unsigned long i = 0ul; i < instance.interfaceMethods.getSize(); i++ {
+            const unsigned long offset = module.getStructElementOffset(structType, cast<unsigned int>(i));
+            Vector<llvm::Value> segment;
+            segment.pushBack(llvm::getNullValue(ptrTy)); // nullptr as safety guard
+            segment.pushBack(entry.typeInfo); // The type info identifies the type for the vtable
+            const Vector<FunctionInstanceId>& methods = instance.interfaceMethods.get(i);
+            for unsigned long k = 0ul; k < methods.getSize(); k++ {
+                const FunctionInstanceId method = methods.get(k);
+                // A method that is inherited from an interface default method is implemented by the default method. It expects a pointer to the interface
+                // subobject, so it needs no adjustment of the 'this' pointer
+                const FunctionInstance& methodInstance = this.instances.functions.get(method);
+                if isFunctionInstanceId(methodInstance.defaultMethod) {
+                    segment.pushBack(this.getOrDeclareDefaultMethod(methodInstance.defaultMethod).asValue());
+                    continue;
+                }
+                llvm::Function fct = module.getFunction(this.model.getFunctionName(method).getRaw());
+                assert !fct.isNull();
+                if offset != 0ul {
+                    fct = this.getOrGenerateThisAdjustingThunk(method, fct, offset);
+                }
+                segment.pushBack(fct.asValue());
+            }
+            fieldValues.pushBack(llvm::getConstArray(ptrTy, segment));
+        }
+    } else {
+        Vector<FunctionInstanceId> methods;
+        InterfaceInstanceId interfaceId;
+        const bool isInterface = this.instances.findInterface(entry.typeId, interfaceId);
+        if isInterface {
+            methods = this.instances.interfaces.get(interfaceId).methods;
+        } else {
+            methods = this.instances.structs.get(structId).methods;
+        }
+        const Vector<FunctionInstanceId> virtualMethods = getVirtualMethods(*this.instances, methods);
+        Vector<llvm::Value> segment;
+        segment.pushBack(llvm::getNullValue(ptrTy));
+        segment.pushBack(entry.typeInfo);
+        for unsigned long k = 0ul; k < virtualMethods.getSize(); k++ {
+            // legacy: the functions of an interface are never registered with the code generation, so the vtable of an interface holds a nullptr for each of its
+            // methods, the default methods included
+            llvm::Value target = llvm::getNullValue(ptrTy);
+            if !isInterface {
+                const FunctionInstance& method = this.instances.functions.get(virtualMethods.get(k));
+                if isFunctionInstanceId(method.defaultMethod) {
+                    target = this.getOrDeclareDefaultMethod(method.defaultMethod).asValue();
+                } else {
+                    const llvm::Function fct = module.getFunction(this.model.getFunctionName(virtualMethods.get(k)).getRaw());
+                    if !fct.isNull() {
+                        target = fct.asValue();
+                    }
+                }
+            }
+            segment.pushBack(target);
+        }
+        fieldValues.pushBack(llvm::getConstArray(ptrTy, segment));
+    }
+    const llvm::Value initializer = llvm::getConstNamedStruct(vtableType, fieldValues);
+    const String vtableName = this.model.mangler.mangleVTable(this.model.mangler.plainType(entry.typeId));
+    llvm::Value global = module.getNamedGlobal(vtableName.getRaw());
+    assert !global.isNull();
+    global.setInitializer(initializer);
+}
+
+/**
+ * Get the function of an interface default method, and declare it if the module does not hold it yet: it might be defined later in this module or in another one
+ */
+// legacy: ir-generator.spice:7650-7676 (getOrDeclareDefaultMethod)
+f<llvm::Function> VTableEmitter.getOrDeclareDefaultMethod(FunctionInstanceId id) {
+    const SirBody body;
+    FnEmitContext ctx = this.functions.createContext(&body);
+    return declareFunction(ctx, id);
+}
+
+/**
+ * Get the thunk for calling a method through the vtable segment of an interface, whose subobject does not sit at offset 0 of the struct, or generate it if it does
+ * not exist yet. The thunk is called with a pointer to the interface subobject as 'this' pointer. It adjusts it to point to the struct and forwards the call
+ *
+ * @param method The method that implements an interface method
+ * @param fct The function of the method
+ * @param offset The offset of the interface subobject in the struct in bytes
+ * @return The thunk
+ */
+// legacy: ir-generator.spice:7782-7847 (getOrGenerateThisAdjustingThunk)
+f<llvm::Function> VTableEmitter.getOrGenerateThisAdjustingThunk(FunctionInstanceId method, llvm::Function fct, unsigned long offset) {
+    llvm::Module& module = this.unit.module;
+    const String thunkName = mangleThisAdjustingThunk(fct.getName(), offset);
+    const llvm::Function existing = module.getFunction(thunkName.getRaw());
+    if !existing.isNull() {
+        return existing;
+    }
+    const FunctionInstance& instance = this.instances.functions.get(method);
+    const SirBody body;
+    FnEmitContext ctx = this.functions.createContext(&body);
+
+    // The thunk has the same signature as the method
+    const llvm::Type fctType = fct.getFunctionType();
+    module.getOrInsertFunction(thunkName.getRaw(), fctType);
+    llvm::Function thunk = module.getFunction(thunkName.getRaw());
+    thunk.setLinkage(llvm::LLVMLinkage::InternalLinkage);
+    thunk.setUnnamedAddr(llvm::LLVMUnnamedAddr::GlobalUnnamedAddr);
+    addCommonFctAttrs(*this.unit.settings, thunk);
+
+    // The attributes of the parameters and of the return value
+    const bool isFunction = isFunctionInstance(instance);
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, instance.returnType);
+    const unsigned int thisArgNo = getArgOffset(returnABI);
+    thunk.addParamAttr(thisArgNo, "noundef");
+    thunk.addParamAttr(thisArgNo, "nonnull");
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        const unsigned int argNo = thisArgNo + 1u + cast<unsigned int>(i);
+        thunk.addParamAttr(argNo, "noundef");
+        const string extAttrKind = getExtAttrKind(ctx, instance.paramTypes.get(i));
+        if extAttrKind != "" {
+            thunk.addParamAttr(argNo, extAttrKind);
+        }
+    }
+    if returnABI.isIndirect() {
+        addSRetParamAttrs(*this.unit, thunk, returnABI.memoryType);
+    } else if isFunction && returnABI.isDirect() {
+        thunk.addRetAttr("noundef");
+        const string extAttrKind = getExtAttrKind(ctx, instance.returnType);
+        if extAttrKind != "" {
+            thunk.addRetAttr(extAttrKind);
+        }
+    }
+
+    // The body: forward all arguments, but with 'this' pointing to the struct instead of the interface subobject
+    llvm::IRBuilder& builder = this.unit.builder;
+    const llvm::BasicBlock oldInsertBlock = builder.getInsertBlock();
+    ctx.fct = thunk;
+    ctx.switchToBlock(ctx.createBlock());
+    Vector<llvm::Value> args;
+    for unsigned int argNo = 0u; argNo < thunk.argSize(); argNo++ {
+        llvm::Value arg = thunk.getArg(argNo);
+        if argNo == thisArgNo {
+            arg = builder.createInBoundsGEP(builder.getInt8Ty(), arg, builder.getInt64(0l - cast<long>(offset)), "this.adjusted");
+        }
+        args.pushBack(arg);
+    }
+    const llvm::Value callInst = builder.createCall(fctType, fct.asValue(), args);
+    if returnABI.isIndirect() {
+        addSRetCallParamAttrs(*this.unit, callInst, returnABI.memoryType);
+    }
+    setCallArgAttrs(ctx, callInst, instance, thisArgNo);
+    setCallReturnValAttrs(ctx, callInst, isFunction, instance.returnType);
+    if fctType.getReturnType().isVoidTy() {
+        builder.createRetVoid();
+    } else {
+        builder.createRet(callInst);
+    }
+    // Restore the insert point
+    if !oldInsertBlock.isNull() {
+        builder.setInsertPoint(oldInsertBlock);
+    }
+    return thunk;
+}

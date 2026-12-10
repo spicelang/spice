@@ -148,6 +148,115 @@ public f<FunctionInstanceId> TestBodyBuilder.addFunction(string name, const Qual
     return this.addFunction(name, thisType, returnType, paramTypes, FunctionFlags());
 }
 
+/**
+ * An interface of the model: the type, the declaration and the instance. Its methods are added with `addInterfaceMethod`
+ *
+ * @param name The name of the interface
+ * @param typeId The custom type id of the interface
+ * @return The type of the interface
+ */
+public f<QualType> TestBodyBuilder.addInterface(string name, unsigned long typeId) {
+    const Symbol interfaceName = this.interner.intern(name);
+    const TypeId id = this.store.getNominal(TypeKind::INTERFACE, interfaceName, typeId, Vector<QualType>());
+    InterfaceDecl interfaceDecl;
+    interfaceDecl.customTypeId = typeId;
+    const DeclId decl = this.ownDecls.addInterface(interfaceName, makeModuleId(0u), makeNodeId(cast<unsigned int>(typeId)), false, interfaceDecl);
+    this.instances.addInterface(decl, id, Vector<QualType>(), true);
+    return QualType(id, getDefaultQualifiers(TypeKind::INTERFACE));
+}
+
+/**
+ * A virtual method of an interface: the function instance with the interface as receiver and the slot in the vtable
+ *
+ * @param interfaceType The interface
+ * @param name The name of the method
+ * @param vtableIndex The slot of the method in the vtable segment
+ * @param returnType The return type, `noType()` for a procedure
+ * @param paramTypes The types of the parameters, without `this`
+ */
+public f<FunctionInstanceId> TestBodyBuilder.addInterfaceMethod(const QualType& interfaceType, string name, unsigned long vtableIndex, const QualType& returnType,
+    const Vector<QualType>& paramTypes) {
+    const FunctionInstanceId method = this.addFunction(name, this.noType(), returnType, paramTypes);
+    FunctionInstance& instance = this.instances.functions.get(method);
+    instance.thisType = interfaceType;
+    instance.isVirtual = true;
+    instance.vtableIndex = vtableIndex;
+    InterfaceInstanceId interfaceId;
+    assert this.instances.findInterface(interfaceType.id, interfaceId);
+    this.instances.interfaces.get(interfaceId).methods.pushBack(method);
+    return method;
+}
+
+/**
+ * The struct implements an interface: the type, and the methods that implement the interface methods, one list per interface
+ */
+public p TestBodyBuilder.addStructInterface(const QualType& structType, const QualType& interfaceType, const Vector<FunctionInstanceId>& implementations) {
+    StructInstanceId structInstance;
+    assert this.instances.findStruct(structType.id, structInstance);
+    StructInstance& instance = this.instances.structs.get(structInstance);
+    this.shapes.insertElement(structType.id, instance.interfaceTypes.getSize(), interfaceType);
+    instance.interfaceTypes.pushBack(interfaceType);
+    instance.interfaceMethods.pushBack(implementations);
+}
+
+/**
+ * The store of the address point of a vtable segment, or of the vtable pointer of the original (a copy and a move constructor)
+ *
+ * @param target The place of the vtable pointer
+ * @param source The original, `noSirId()` for the address point
+ * @param structType The struct
+ * @param segment The segment of the vtable
+ */
+public f<SirId> TestBodyBuilder.vtableStore(SirId target, SirId source, const QualType& structType, unsigned int segment) {
+    VtableStoreNode node;
+    node.target = target;
+    node.source = source;
+    assert this.instances.findStruct(structType.id, node.structInstance);
+    node.segment = segment;
+    return this.body.store.addVtableStore(node, QualType(), Span());
+}
+
+/**
+ * A union of the model: the type, the declaration, the instance and the field list that the lowering reads
+ *
+ * @param name The name of the union
+ * @param typeId The custom type id of the union
+ * @param fieldTypes The types of the fields, in order
+ * @return The type of the union
+ */
+public f<QualType> TestBodyBuilder.addUnion(string name, unsigned long typeId, const Vector<QualType>& fieldTypes) {
+    const Symbol unionName = this.interner.intern(name);
+    const TypeId id = this.store.getNominal(TypeKind::UNION, unionName, typeId, Vector<QualType>());
+    UnionDecl unionDecl;
+    unionDecl.customTypeId = typeId;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        FieldDecl field;
+        field.name = this.interner.intern(String("f") + toString(cast<int>(i)));
+        unionDecl.fields.pushBack(field);
+    }
+    const DeclId decl = this.ownDecls.addUnion(unionName, makeModuleId(0u), makeNodeId(cast<unsigned int>(typeId)), false, unionDecl);
+    const UnionInstanceId instanceId = this.instances.addUnion(decl, id, Vector<QualType>(), true);
+    this.instances.unions.get(instanceId).fieldTypes = fieldTypes;
+    this.shapes.add(id, fieldTypes, false);
+    return QualType(id, getDefaultQualifiers(TypeKind::UNION));
+}
+
+/**
+ * The access to a field of a union
+ *
+ * @param base The union
+ * @param index The index of the field
+ * @param fieldType The type of the field
+ * @param tagCheck Whether the access checks the tag, instead of setting it
+ */
+public f<SirId> TestBodyBuilder.unionFieldAccess(SirId base, unsigned int index, const QualType& fieldType, bool tagCheck, const Span& span) {
+    UnionFieldAccessNode node;
+    node.base = base;
+    node.fieldIndex = Id<FieldTag>(index);
+    node.tagCheck = tagCheck;
+    return this.body.store.addUnionFieldAccess(node, fieldType, span);
+}
+
 // The type of a function without a return type or without a receiver
 public f<QualType> TestBodyBuilder.noType() {
     return QualType(noTypeId(), Qualifiers(0u));
