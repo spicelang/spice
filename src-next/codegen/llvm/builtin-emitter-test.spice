@@ -1,0 +1,218 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+// Tests of the builtins and of the shallow copy of a struct with hand-built SIR. The expected IR is the one that legacy writes for the same program (x86-64 Linux,
+// -O0, `--test-mode`)
+
+// Whether the IR contains the text (a text of several pieces is a `String`)
+f<bool> has(const String& ir, const String& text) {
+    return ir.contains(text.getRaw());
+}
+
+#[test]
+f<bool> testEmitPrintfWithIntShortAndStringArguments() {
+    // short s = 3; printf("%d %d %s\n", 1, s, "hi");
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType shortType = builder.integer(TypeKind::SHORT, true);
+    Vector<SirId> statements;
+    const SirId s = builder.declared(statements, "s", shortType);
+    Vector<SirId> args;
+    args.pushBack(builder.stringLit(String("%d %d %s\n")));
+    args.pushBack(builder.constInt(1));
+    args.pushBack(s);
+    args.pushBack(builder.stringLit(String("hi")));
+    statements.pushBack(builder.exprStmt(builder.builtin(BuiltinKind::PRINTF, args, intType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    // The template is a global before the string argument
+    assert has(ir, String("@printf.str.0 = private unnamed_addr constant [10 x i8] c\"%d %d %s\\0A\\00\", align 4\n@anon.string.0 = "));
+    // The short is extended to 32 bit with its signedness, every argument and the return value are noundef
+    assert has(ir, String("%1 = load i16, ptr %s, align 2\n  %2 = sext i16 %1 to i32\n  %3 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef 1, i32 noundef %2, ptr noundef @anon.string.0)\n"));
+    assert ir.contains("declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1\n");
+    return true;
+}
+
+#[test]
+f<bool> testEmitPrintfPassesAPointerToAStructAsItIs() {
+    // type P struct { int x }; P* pp; printf("%p\n", pp);
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    const QualType pType = builder.addStruct("P", 1ul, fields);
+    Vector<SirId> statements;
+    const SirId pp = builder.declared(statements, "pp", builder.pointerTo(pType));
+    Vector<SirId> args;
+    args.pushBack(builder.stringLit(String("%p\n")));
+    args.pushBack(pp);
+    statements.pushBack(builder.exprStmt(builder.builtin(BuiltinKind::PRINTF, args, intType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("%2 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, ptr noundef %1)\n"));
+    return true;
+}
+
+#[test]
+f<bool> testEmitLenCallsTheRawLengthOfTheRuntime() {
+    // string str = "abc"; long l = len(str);
+    TestBodyBuilder builder;
+    const QualType stringType = builder.simple(TypeKind::STRING);
+    const QualType longType = builder.simple(TypeKind::LONG);
+    Vector<SirId> statements;
+    const SirId str = builder.declared(statements, "str", stringType);
+    const LocalId l = builder.addLocal("l", longType, false, false);
+    Vector<SirId> args;
+    args.pushBack(str);
+    statements.pushBack(builder.decl(l, InitKind::DIRECT, builder.builtin(BuiltinKind::LEN, args, longType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("%2 = call i64 @_Z12getRawLengthPKc(ptr %1)\n  store i64 %2, ptr %l, align 8\n"));
+    assert ir.contains("declare i64 @_Z12getRawLengthPKc(ptr)\n");
+    return true;
+}
+
+#[test]
+f<bool> testEmitVolatileLoadAndStore() {
+    // int i; int* iPtr = &i; __volatile_store(iPtr, 42); int j = __volatile_load(iPtr);
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType intPtrType = builder.pointerTo(intType);
+    Vector<SirId> statements;
+    const SirId i = builder.declared(statements, "i", intType);
+    const LocalId iPtr = builder.addLocal("iPtr", intPtrType, false, false);
+    statements.pushBack(builder.decl(iPtr, InitKind::DIRECT, builder.addrOf(i, intPtrType)));
+    Vector<SirId> storeArgs;
+    storeArgs.pushBack(builder.localRef(iPtr));
+    storeArgs.pushBack(builder.constInt(42));
+    statements.pushBack(builder.exprStmt(builder.builtin(BuiltinKind::VOLATILE_STORE, storeArgs, builder.noType(), Span())));
+    Vector<SirId> loadArgs;
+    loadArgs.pushBack(builder.localRef(iPtr));
+    const LocalId j = builder.addLocal("j", intType, false, false);
+    statements.pushBack(builder.decl(j, InitKind::DIRECT, builder.builtin(BuiltinKind::VOLATILE_LOAD, loadArgs, intType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("store volatile i32 42, ptr %"));
+    assert has(ir, String("load volatile i32, ptr %"));
+    return true;
+}
+
+#[test]
+f<bool> testEmitMoveYieldsTheAddressOfTheArgument() {
+    // int a; int* b = &move(a) is not valid Spice, so the address is stored through a reference-like use: the result of move is the address of `a`
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType intRefType = builder.referenceTo(intType);
+    Vector<SirId> statements;
+    const SirId a = builder.declared(statements, "a", intType);
+    Vector<SirId> args;
+    args.pushBack(a);
+    const LocalId r = builder.addLocal("r", intRefType, false, false);
+    statements.pushBack(builder.decl(r, InitKind::DIRECT, builder.builtin(BuiltinKind::MOVE, args, intRefType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("%r = alloca ptr, align 8\n"));
+    assert has(ir, String("store ptr %a, ptr %r, align 8\n"));
+    return true;
+}
+
+#[test]
+f<bool> testEmitShallowCopyOfAStructUsesTheMemcpyIntrinsic() {
+    // type P struct { int x; long y }; P a; P b = a;
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType longType = builder.simple(TypeKind::LONG);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    fields.pushBack(longType);
+    const QualType pType = builder.addStruct("P", 1ul, fields);
+    Vector<SirId> statements;
+    const SirId a = builder.declared(statements, "a", pType);
+    const LocalId b = builder.addLocal("b", pType, false, false);
+    statements.pushBack(builder.decl(b, InitKind::DIRECT, a));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("%b = alloca %struct.P, align 8\n"));
+    assert has(ir, String("call void @llvm.memcpy.p0.p0.i64(ptr %b, ptr %a, i64 16, i1 false)\n"));
+    assert ir.contains("declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr noalias readonly captures(none), i64, i1 immarg) #");
+    return true;
+}
+
+#[test]
+f<bool> testEmitPanicPrintsTheMessageAndExits() {
+    // type Error struct { int code; string msg }; p E.ctor(string); panic(Error("boom"))
+    TestBodyBuilder builder;
+    builder.errorReturnTracing = true;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType stringType = builder.simple(TypeKind::STRING);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    fields.pushBack(stringType);
+    const QualType errorType = builder.addStruct("Error", 1ul, fields);
+    Vector<SirId> statements;
+    const SirId err = builder.declared(statements, "err", errorType);
+    Vector<SirId> args;
+    args.pushBack(err);
+    statements.pushBack(builder.exprStmt(builder.builtin(BuiltinKind::PANIC, args, builder.noType(), builder.spanAt(2u, 5u))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("Program panicked at test.spice:2:5: %s\\0A"));
+    // `stderr` is loaded before the message, the error trace is dumped, and the exit follows
+    assert has(ir, String("%1 = load ptr, ptr @stderr, align 8\n  %2 = getelementptr inbounds nuw %struct.Error, ptr %err, i32 0, i32 1\n"));
+    assert has(ir, String("call void @_Z13sErrTraceDumpv()\n  call void @exit(i32 1)\n  unreachable\n"));
+    assert ir.contains("declare void @exit(i32) #");
+    return true;
+}
+
+#[test]
+f<bool> testEmitSyscallBindsTheOperandsToTheRegisters() {
+    // long r = __syscall(1, 1, "hi", 2)
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType longType = builder.simple(TypeKind::LONG);
+    Vector<SirId> args;
+    args.pushBack(builder.constInt(1));
+    args.pushBack(builder.constInt(1));
+    args.pushBack(builder.stringLit(String("hi")));
+    args.pushBack(builder.constInt(2));
+    Vector<SirId> statements;
+    const LocalId r = builder.addLocal("r", longType, false, false);
+    statements.pushBack(builder.decl(r, InitKind::DIRECT, builder.builtin(BuiltinKind::SYSCALL, args, longType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("asm sideeffect \"syscall\\0A\", \"={rax},0,{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}\"(i64 1, i64 1, i64 ptrtoint (ptr @anon.string.0 to i64), i64 2)"));
+    return true;
+}
+
+#[test]
+f<bool> testEmitInlineAsmWithADirectOutputAndAnInput() {
+    // int x = asm("addl $1, $0", "=r,0,r", a, b)
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<SirId> statements;
+    const SirId a = builder.declared(statements, "a", intType);
+    const SirId b = builder.declared(statements, "b", intType);
+    Vector<SirId> operands;
+    operands.pushBack(a);
+    operands.pushBack(b);
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.inlineAsm(String("addl $1, $0"), String("=r,0,r"), operands, intType)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("call i32 asm sideeffect \"addl $1, $0\", \"=r,0,r,~{dirflag},~{fpsr},~{flags}\"(i32 %"));
+    return true;
+}

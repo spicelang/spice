@@ -10,6 +10,7 @@ import "@/sema/check/builtin-env";
 import "@/sema/check/typed-expr";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
+import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -143,5 +144,11 @@ public f<TypedExpr> checkPrintf(BuiltinEnv& env, const BuiltinCall& call) {
     if placeholderCount < argCount - 1ul {
         return env.softError(SemanticErrorType::PRINTF_ARG_COUNT_ERROR, call.node, String("The placeholder string contains less placeholders than arguments"));
     }
-    return env.runtimeResult(call, makeSimpleQualType(store, TypeKind::INT), allArgs(call));
+    // The template reaches the code generation as a literal or a constant, also if it is a constant expression like a ternary of two literals
+    Vector<SirId> argIds;
+    argIds.pushBack(env.constantArgNode(call, first));
+    for unsigned long i = 1ul; i < argCount; i++ {
+        argIds.pushBack(call.args.get(i).node);
+    }
+    return env.runtimeResultOf(call, makeSimpleQualType(store, TypeKind::INT), argIds);
 }

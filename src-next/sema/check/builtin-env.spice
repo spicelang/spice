@@ -155,6 +155,25 @@ public f<TypedExpr> BuiltinEnv.constResult(const BuiltinCall& call, const QualTy
 }
 
 /**
+ * The node of a constant argument for the code generation: the node itself if it is a literal or a constant already, else a `Const` node with the value (a
+ * constant ternary or a constant folded from other constants is such an argument, which the code generation cannot evaluate)
+ *
+ * @param call The call
+ * @param arg The constant argument
+ * @return The node that holds the value of the argument
+ */
+public f<SirId> BuiltinEnv.constantArgNode(const BuiltinCall& call, const TypedExpr& arg) {
+    assert arg.isConstant;
+    const SirKind kind = this.ctx.sir.getKind(arg.node);
+    if kind == SirKind::STRING_LIT || kind == SirKind::CONST {
+        return arg.node;
+    }
+    ConstNode constNode;
+    constNode.value = arg.constant;
+    return this.ctx.sir.addConst(constNode, arg.valueType, this.ctx.getSpan(call.node));
+}
+
+/**
  * The result of a builtin that is evaluated at run time: a `Builtin` node with the arguments that the code generation needs
  *
  * @param call The call
@@ -166,6 +185,17 @@ public f<TypedExpr> BuiltinEnv.runtimeResult(const BuiltinCall& call, const Qual
     for unsigned long i = 0ul; i < argIndexes.getSize(); i++ {
         argIds.pushBack(call.args.get(argIndexes.get(i)).node);
     }
+    return this.runtimeResultOf(call, resultType, argIds);
+}
+
+/**
+ * The result of a builtin that is evaluated at run time, with arguments that are given as nodes (a caller that replaces an argument, e.g. by its constant value)
+ *
+ * @param call The call
+ * @param resultType The type of the call
+ * @param argIds The arguments that the node keeps, in order
+ */
+public f<TypedExpr> BuiltinEnv.runtimeResultOf(const BuiltinCall& call, const QualType& resultType, const Vector<SirId>& argIds) {
     BuiltinNode node;
     node.kind = call.kind;
     node.args = this.ctx.sir.addChildren(argIds);

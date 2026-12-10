@@ -16,6 +16,7 @@ public type ModelView struct {
     public const InstanceTable* instances
     public MemberQueries* queries
     public Mangler* mangler
+    public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
 }
 
 public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, MemberQueries* queries, Mangler* mangler) {
@@ -23,6 +24,7 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.instances = instances;
     this.queries = queries;
     this.mangler = mangler;
+    this.panicHandler = noFunctionInstanceId();
 }
 
 /**

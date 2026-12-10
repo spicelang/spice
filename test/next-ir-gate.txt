@@ -1,0 +1,86 @@
+# The IR gate of the compiler re-implementation (WP 6b): the test cases whose unoptimized IR that spice-next dumps is byte-identical to the reference file of the
+# case (tools/check_ir_gate.py). One path relative to test/test-files per line. A case that stops being identical fails the gate, so add every case that becomes
+# identical (python tools/check_ir_gate.py --compiler build/spice-next --scan irgenerator lists them) and never remove one.
+#
+# Known gaps of the cases of irgenerator/ that are not listed yet, by cause (the later work packages close them):
+#   - the aggregates, heap, lambdas, function pointers, vtables and foreach: 6c, 6d
+#   - sizeof/alignof need the layout of the target in the checker, and the typeid hash differs from legacy (builtins/success-sizeof, -alignof, -typeid,
+#     -implements-interface)
+#   - the declarations of `ext` functions, with their attributes, at the position of the definition (functions/success-noreturn-cold-attrs)
+#   - the evaluation of calls at compile time and `alwaysinline` (functions/success-explicit-inlining, generics/success-noarg-generic-functions)
+#   - the sanitizer, TBAA and debug info options, and the test main (instrumentation/, testing/)
+#   - the copy of a temporary in a ternary (ternary/success-ternary-temp-vs-ref)
+#
+# Left out on purpose: the case imports/*-struct-backwards-dependency is identical, but its directory name has a typo that the spell check of the CI reports
+
+irgenerator/anonymous-blocks/success-anonymous-block
+irgenerator/anonymous-blocks/success-nested-anonymous-blocks
+irgenerator/arrays/success-arrays-multidimensional
+irgenerator/assertions/success-basic-assertion
+irgenerator/builtins/success-asm-aarch64
+irgenerator/builtins/success-asm-x86-64
+irgenerator/builtins/success-build-vars
+irgenerator/builtins/success-is-heap
+irgenerator/builtins/success-is-same
+irgenerator/builtins/success-is-trivially-constructible
+irgenerator/builtins/success-is-trivially-copyable
+irgenerator/builtins/success-is-trivially-destructible
+irgenerator/builtins/success-panic
+irgenerator/builtins/success-printf
+irgenerator/builtins/success-source-column
+irgenerator/builtins/success-source-file
+irgenerator/builtins/success-source-line
+irgenerator/builtins/success-volatile-load-store
+irgenerator/cli-args/success-cli-args
+irgenerator/do-while-loops/success-do-while-loop
+irgenerator/do-while-loops/success-do-while-loop-break
+irgenerator/do-while-loops/success-do-while-loop-continue
+irgenerator/enums/success-enums
+irgenerator/for-loops/success-for-loop
+irgenerator/for-loops/success-for-loop-break
+irgenerator/for-loops/success-for-loop-continue
+irgenerator/functions/success-down-call
+irgenerator/functions/success-external-function
+irgenerator/functions/success-overloading
+irgenerator/functions/success-result-variable
+irgenerator/generics/success-generic-functions3
+irgenerator/generics/success-type-hints
+irgenerator/if-stmts/success-if-else-stmt
+irgenerator/if-stmts/success-if-stmt
+irgenerator/if-stmts/success-if-stmt-const-condition
+irgenerator/imports/success-modules
+irgenerator/imports/success-modules-std
+irgenerator/instrumentation/success-code-model-kernel
+irgenerator/instrumentation/success-code-model-large
+irgenerator/instrumentation/success-code-model-medium
+irgenerator/instrumentation/success-code-model-tiny-aarch64
+irgenerator/instrumentation/success-cpu-features
+irgenerator/instrumentation/success-keep-frame-pointers
+irgenerator/instrumentation/success-red-zone-attr-disable
+irgenerator/instrumentation/success-reloc-model-pic
+irgenerator/instrumentation/success-reloc-model-static
+irgenerator/operators/success-operators-smoke1
+irgenerator/operators/success-operators-smoke2
+irgenerator/operators/success-short-circuiting
+irgenerator/operators/success-unsigned-arithmetic
+irgenerator/pointers/success-pointer
+irgenerator/procedures/success-early-return
+irgenerator/references/success-ref-assign
+irgenerator/references/success-rvalue-ref-params
+irgenerator/structs/success-access-composed-fields
+irgenerator/structs/success-external-nested-struct
+irgenerator/structs/success-packed-struct
+irgenerator/switch-stmts/success-switch-stmt
+irgenerator/switch-stmts/success-switch-stmt-enums
+irgenerator/switch-stmts/success-switch-stmt-with-fallthrough
+irgenerator/ternary/success-nested-ternary
+irgenerator/ternary/success-shortened-ternary
+irgenerator/ternary/success-ternary-cond-short-circuiting
+irgenerator/ternary/success-ternary-ref-non-ref
+irgenerator/ternary/success-ternary-short-circuiting
+irgenerator/ternary/success-ternary-stmt
+irgenerator/variables/success-decl-default-value
+irgenerator/variables/success-global-variables
+irgenerator/while-loops/success-while-loop
+irgenerator/while-loops/success-while-loop-break
+irgenerator/while-loops/success-while-loop-continue

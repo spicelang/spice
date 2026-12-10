@@ -240,3 +240,7 @@ jobs:
       - name: Run the ratchet
         # The -next variants of the refs win, and the next-only cases run. An empty ratchet runs no test case
         run: python test/run-tests.py --compiler build/spice-next --variant next --ratchet --is-github-actions
+
+      - name: Run the IR gate
+        # The unoptimized IR that spice-next dumps for the cases of test/next-ir-gate.txt is byte-identical to their references
+        run: python tools/check_ir_gate.py --compiler build/spice-next

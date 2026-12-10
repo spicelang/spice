@@ -63,6 +63,7 @@ public type TestBodyBuilder struct {
     SirBody body
     FileId file
     public bool releaseBuild
+    public bool errorReturnTracing // A panic dumps the recorded error return trace
     public DeclTable ownDecls // The declarations of the model that a test does not bring itself
     public InstanceTable instances
     public NameDisambiguator names
@@ -74,6 +75,7 @@ public type TestBodyBuilder struct {
 public p TestBodyBuilder.ctor() {
     this.file = noFileId();
     this.releaseBuild = false;
+    this.errorReturnTracing = false;
     this.nextNode = 1000u;
 }
 
@@ -398,6 +400,27 @@ public f<SirId> TestBodyBuilder.compound(OpKind op, SirId place, SirId rhs) {
     return this.assign(place, operation);
 }
 
+/**
+ * A builtin call whose arguments are the given expressions
+ */
+public f<SirId> TestBodyBuilder.builtin(BuiltinKind kind, const Vector<SirId>& args, const QualType& valueType, const Span& span) {
+    BuiltinNode node;
+    node.kind = kind;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addBuiltin(node, valueType, span);
+}
+
+/**
+ * An inline asm node with the operands of the constraints that have an argument
+ */
+public f<SirId> TestBodyBuilder.inlineAsm(const String& asmTemplate, const String& constraints, const Vector<SirId>& operands, const QualType& resultType) {
+    InlineAsmNode node;
+    node.operands = this.body.store.addChildren(operands);
+    node.asmTemplate = this.consts.addString(asmTemplate);
+    node.constraints = this.consts.addString(constraints);
+    return this.body.store.addInlineAsm(node, resultType, Span());
+}
+
 public f<SirId> TestBodyBuilder.addrOf(SirId place, const QualType& pointerType) {
     AddrOfNode node;
     node.place = place;
@@ -608,6 +631,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
         settings.triple = llvm::Triple(builder.triple.getRaw());
     }
     settings.releaseBuild = builder.releaseBuild;
+    settings.errorReturnTracing = builder.errorReturnTracing;
     TargetInfo target;
     String error;
     assert target.init(settings, error);

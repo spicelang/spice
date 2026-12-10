@@ -69,6 +69,7 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.comparableOutput = options.comparableOutput;
     settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
+    settings.errorReturnTracing = options.errorReturnTracing();
     return settings;
 }
 
@@ -109,6 +110,9 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
     Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
     ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler);
+    if sema.special.panicHandler.isSet {
+        model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
+    }
     FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, consts, &interner, ops, &sourceManager, &model);
     ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, bodies,
         options.generateTestMain);
