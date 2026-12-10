@@ -157,3 +157,42 @@ f<bool> testEmitPanicPrintsTheMessageAndExits() {
     assert ir.contains("declare void @exit(i32) #");
     return true;
 }
+
+#[test]
+f<bool> testEmitSyscallBindsTheOperandsToTheRegisters() {
+    // long r = __syscall(1, 1, "hi", 2)
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType longType = builder.simple(TypeKind::LONG);
+    Vector<SirId> args;
+    args.pushBack(builder.constInt(1));
+    args.pushBack(builder.constInt(1));
+    args.pushBack(builder.stringLit(String("hi")));
+    args.pushBack(builder.constInt(2));
+    Vector<SirId> statements;
+    const LocalId r = builder.addLocal("r", longType, false, false);
+    statements.pushBack(builder.decl(r, InitKind::DIRECT, builder.builtin(BuiltinKind::SYSCALL, args, longType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("asm sideeffect \"syscall\\0A\", \"={rax},0,{rdi},{rsi},{rdx},~{rcx},~{r11},~{memory},~{dirflag},~{fpsr},~{flags}\"(i64 1, i64 1, i64 ptrtoint (ptr @anon.string.0 to i64), i64 2)"));
+    return true;
+}
+
+#[test]
+f<bool> testEmitInlineAsmWithADirectOutputAndAnInput() {
+    // int x = asm("addl $1, $0", "=r,0,r", a, b)
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<SirId> statements;
+    const SirId a = builder.declared(statements, "a", intType);
+    const SirId b = builder.declared(statements, "b", intType);
+    Vector<SirId> operands;
+    operands.pushBack(a);
+    operands.pushBack(b);
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.inlineAsm(String("addl $1, $0"), String("=r,0,r"), operands, intType)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("call i32 asm sideeffect \"addl $1, $0\", \"=r,0,r,~{dirflag},~{fpsr},~{flags}\"(i32 %"));
+    return true;
+}

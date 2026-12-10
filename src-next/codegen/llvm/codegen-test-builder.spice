@@ -410,6 +410,17 @@ public f<SirId> TestBodyBuilder.builtin(BuiltinKind kind, const Vector<SirId>& a
     return this.body.store.addBuiltin(node, valueType, span);
 }
 
+/**
+ * An inline asm node with the operands of the constraints that have an argument
+ */
+public f<SirId> TestBodyBuilder.inlineAsm(const String& asmTemplate, const String& constraints, const Vector<SirId>& operands, const QualType& resultType) {
+    InlineAsmNode node;
+    node.operands = this.body.store.addChildren(operands);
+    node.asmTemplate = this.consts.addString(asmTemplate);
+    node.constraints = this.consts.addString(constraints);
+    return this.body.store.addInlineAsm(node, resultType, Span());
+}
+
 public f<SirId> TestBodyBuilder.addrOf(SirId place, const QualType& pointerType) {
     AddrOfNode node;
     node.place = place;

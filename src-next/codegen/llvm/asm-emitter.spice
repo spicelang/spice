@@ -1,0 +1,167 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/sir/asm-constraints";
+
+/**
+ * Emit a call to inline assembly. It is always treated as having side effects, so that the optimizer does not move or remove it. Like GCC and clang, asm on x86 is
+ * assumed to always clobber the flags, since LLVM would keep flags alive across it otherwise
+ *
+ * @param ctx The context of the function
+ * @param resultType The type of the direct output, or void
+ * @param argTypes The types of the operands, pointers for indirect operands
+ * @param argValues The values of the operands
+ * @param elementTypes The pointee type of each indirect operand, null for direct operands
+ * @param asmString The template string
+ * @param constraints The constraint string
+ * @return The result of the call
+ */
+// legacy: ir-generator.spice:5782-5815 (emitInlineAsm)
+public f<llvm::Value> emitInlineAsm(FnEmitContext& ctx, llvm::Type resultType, const Vector<llvm::Type>& argTypes, const Vector<llvm::Value>& argValues,
+    const Vector<llvm::Type>& elementTypes, const String& asmString, const String& constraints) {
+    assert argTypes.getSize() == argValues.getSize() && argTypes.getSize() == elementTypes.getSize();
+
+    String llvmConstraints = constraints;
+    const llvm::Triple& triple = ctx.unit.settings.triple;
+    if triple.isX86() || triple.isX86_64() {
+        const string[3] implicitClobbers = ["~{dirflag}", "~{fpsr}", "~{flags}"];
+        for unsigned long i = 0ul; i < 3ul; i++ {
+            const string clobber = implicitClobbers[i];
+            if llvmConstraints.find(clobber) == -1l {
+                llvmConstraints += llvmConstraints.isEmpty() ? String(clobber) : "," + String(clobber);
+            }
+        }
+    }
+
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type fctType = llvm::getFunctionType(resultType, argTypes, false);
+    const llvm::Value inlineAsm = llvm::getInlineAsm(fctType, asmString, llvmConstraints, true);
+    llvm::Value call = builder.createCall(fctType, inlineAsm, argValues);
+    for unsigned int i = 0u; i < cast<unsigned int>(elementTypes.getSize()); i++ {
+        const llvm::Type& elementType = elementTypes.get(i);
+        if !elementType.isNull() {
+            call.addCallParamTypeAttr(i, "elementtype", elementType);
+        }
+    }
+    return call;
+}
+
+/**
+ * @param ctx The context of the function
+ * @param numRegs The number of operands of the syscall: the number and up to six arguments
+ * @return The template string of the syscall instruction of the target
+ */
+// legacy: ir-generator.spice:7289-7321 (getSysCallAsmString)
+public f<String> getSysCallAsmString(FnEmitContext& ctx, unsigned int numRegs) {
+    const llvm::Triple& triple = ctx.unit.settings.triple;
+    // The operands are bound to the registers of the syscall ABI via constraints (see getSysCallConstraintString), so only the instruction itself is left, except on
+    // i386 with six args and on x86_64 macOS
+    if triple.isOSDarwin() {
+        if triple.isX86_64() {
+            // macOS x86_64 syscall numbers are offset by 0x2000000 (BSD syscall class). "$$" emits a literal '$'
+            return String("addq $$") + toString(33554432) + ", %rax\nsyscall\n";
+        }
+        assert triple.isAArch64();
+        return String("svc #0x80\n");
+    }
+    assert triple.isOSLinux();
+    if triple.isX86_64() {
+        return String("syscall\n");
+    }
+    if triple.isX86() {
+        // The operands are bound to their registers via constraints. The sixth arg belongs into ebp, which may be the frame pointer. Therefore, it is passed in eax,
+        // the syscall number is passed via memory and ebp is restored afterwards
+        if numRegs == 7u {
+            return String("pushl $1\npush %ebp\nmov %eax, %ebp\nmov 4(%esp), %eax\nint $$0x80\npop %ebp\nlea 4(%esp), %esp\n");
+        }
+        return String("int $$0x80\n");
+    }
+    assert triple.isAArch64();
+    return String("svc 0\n");
+}
+
+/**
+ * @param ctx The context of the function
+ * @param numRegs The number of operands of the syscall: the number and up to six arguments
+ * @return The constraint string of the syscall: the result, the operands in the registers of the syscall ABI and the clobbers
+ */
+// legacy: ir-generator.spice:7323-7398 (getSysCallConstraintString)
+public f<String> getSysCallConstraintString(FnEmitContext& ctx, unsigned int numRegs) {
+    const llvm::Triple& triple = ctx.unit.settings.triple;
+    // i386 has too few registers to pass the operands in arbitrary ones, so each operand gets its fixed register. The syscall number is tied to the result in eax
+    if triple.isOSLinux() && triple.isX86() && !triple.isX86_64() {
+        const string[5] argRegs = ["ebx", "ecx", "edx", "esi", "edi"];
+        String constraints = String("={eax},") + (numRegs == 7u ? "*m" : "0");
+        const unsigned int maxReg = numRegs < 6u ? numRegs : 6u;
+        for unsigned int i = 1u; i < maxReg; i++ {
+            constraints += String(",{") + argRegs[i - 1u] + "}";
+        }
+        if numRegs == 7u {
+            constraints += ",0";
+        }
+        // The kernel reads and writes the memory, that the args point to (e.g. the buffer of a write)
+        constraints += ",~{memory},~{dirflag},~{fpsr},~{flags}";
+        return constraints;
+    }
+
+    // The registers of the syscall number and the args, the register holding the result and the register that holds a second result on macOS (e.g. of fork)
+    Vector<String> regs;
+    String resultReg;
+    String secondResultReg;
+    if triple.isX86_64() && (triple.isOSLinux() || triple.isOSDarwin()) {
+        const string[7] x86_64Regs = ["rax", "rdi", "rsi", "rdx", "r10", "r8", "r9"];
+        for unsigned long i = 0ul; i < 7ul; i++ {
+            regs.pushBack(String(x86_64Regs[i]));
+        }
+        resultReg = String("rax");
+        if triple.isOSDarwin() {
+            secondResultReg = String("rdx");
+        }
+    } else if triple.isAArch64() && triple.isOSDarwin() {
+        const string[7] darwinAArch64Regs = ["x16", "x0", "x1", "x2", "x3", "x4", "x5"];
+        for unsigned long i = 0ul; i < 7ul; i++ {
+            regs.pushBack(String(darwinAArch64Regs[i]));
+        }
+        resultReg = String("x0");
+        secondResultReg = String("x1");
+    } else {
+        assert triple.isAArch64() && triple.isOSLinux();
+        const string[7] linuxAArch64Regs = ["x8", "x0", "x1", "x2", "x3", "x4", "x5"];
+        for unsigned long i = 0ul; i < 7ul; i++ {
+            regs.pushBack(String(linuxAArch64Regs[i]));
+        }
+        resultReg = String("x0");
+    }
+
+    // First the result, then the operands in their registers, then the clobbers. An operand in the register of the result is tied to it, since the kernel overwrites
+    // it with the result. The kernel preserves the other arg registers, so they are no clobbers
+    String constraints = "={" + resultReg + "}";
+    bool usesSecondResultReg = false;
+    for unsigned int i = 0u; i < numRegs; i++ {
+        const String& reg = regs.get(i);
+        if reg == resultReg {
+            constraints += ",0";
+        } else {
+            constraints += ",{" + reg + "}";
+        }
+        if reg == secondResultReg {
+            usesSecondResultReg = true;
+        }
+    }
+    if !secondResultReg.isEmpty() && !usesSecondResultReg {
+        constraints += ",~{" + secondResultReg + "}";
+    }
+    // The syscall instruction of x86_64 stores the return address in rcx and the flags in r11
+    if triple.isX86_64() {
+        constraints += ",~{rcx},~{r11}";
+    }
+    // The kernel reads and writes the memory, that the args point to (e.g. the buffer of a write)
+    constraints += ",~{memory},~{dirflag},~{fpsr},~{flags}";
+    return constraints;
+}

@@ -6,6 +6,7 @@ import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/llvm/asm-emitter";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
@@ -18,6 +19,7 @@ import "@/sema/model/ops-enums";
 import "@/sema/model/instances";
 import "@/sema/model/ops-rule";
 import "@/sema/model/triviality";
+import "@/sema/sir/asm-constraints";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -90,6 +92,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::TEMP_REF: { return this.emitTempRef(id); }
         case SirKind::EXPR_SCOPE: { return this.emitExprScope(id); }
         case SirKind::BUILTIN: { return this.emitBuiltin(id); }
+        case SirKind::INLINE_ASM: { return this.emitAsm(id); }
         default: {
             // Not emitted yet: the next work packages add the calls of function pointers, virtual calls and the aggregates
             assert false;
@@ -849,8 +852,9 @@ f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
             ctx.unit.builder.createStore(value, ptr, true);
             return ExprResult();
         }
+        case BuiltinKind::SYSCALL: { return this.emitSyscall(node); }
         default: {
-            // The heap builtins follow with the heap (6c), `asm` and `syscall` with 6b.2b
+            // The heap builtins follow with the heap (6c)
             assert false;
             return ExprResult();
         }
@@ -933,4 +937,127 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
         emitPanicAbort(ctx, stdErr, globalString, errorMessage);
     }
     return ExprResult();
+}
+
+/**
+ * `__syscall(number, args...)`: the inline asm of the syscall ABI of the target with one operand per argument. Each argument is converted to the register type
+ */
+// legacy: ir-generator.spice:5782-5833 (visitBuiltinSyscallCall)
+f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    // Determine the required number of operands. At least one argument is provided: the syscall number
+    const unsigned int requiredRegs = node.args.count;
+    assert requiredRegs >= 1u && requiredRegs <= 7u;
+    const String asmString = getSysCallAsmString(ctx, requiredRegs);
+    const String constraints = getSysCallConstraintString(ctx, requiredRegs);
+
+    // On i386, the registers are only 32 bits wide and with six args the syscall number is passed via memory
+    const bool isX86 = ctx.unit.settings.triple.isX86();
+    const bool passSysCallNumberViaMemory = isX86 && requiredRegs == 7u;
+    const llvm::Type int64Ty = llvm::getInt64Ty(ctx.unit.context);
+    const llvm::Type regTy = isX86 ? llvm::getInt32Ty(ctx.unit.context) : int64Ty;
+    Vector<llvm::Type> argTypes;
+    for unsigned int i = 0u; i < requiredRegs; i++ {
+        argTypes.pushBack(i == 0u && passSysCallNumberViaMemory ? llvm::getPtrTy(ctx.unit.context) : regTy);
+    }
+
+    // Each provided argument is converted to the register type
+    Vector<llvm::Value> argValues;
+    for unsigned int i = 0u; i < requiredRegs; i++ {
+        const SirId arg = ctx.body.store.getChild(node.args, i);
+        const TypeKind argKind = ctx.store.get(this.getType(arg).id).kind;
+        if argKind == TypeKind::PTR || argKind == TypeKind::STRING {
+            argValues.pushBack(builder.createPtrToInt(this.resolveValue(arg), regTy));
+        } else {
+            argValues.pushBack(builder.createZExtOrTrunc(this.resolveValue(arg), regTy));
+        }
+    }
+    Vector<llvm::Type> elementTypes;
+    for unsigned int i = 0u; i < requiredRegs; i++ {
+        elementTypes.pushBack(llvm::Type());
+    }
+    if passSysCallNumberViaMemory {
+        const llvm::Value sysCallNumberPtr = ctx.insertAlloca(regTy, String("syscall.number"));
+        builder.createStore(argValues.front(), sysCallNumberPtr);
+        llvm::Value& firstArg = argValues.front();
+        firstArg = sysCallNumberPtr;
+        llvm::Type& firstElementType = elementTypes.front();
+        firstElementType = regTy;
+    }
+
+    const llvm::Value call = emitInlineAsm(ctx, regTy, argTypes, argValues, elementTypes, asmString, constraints);
+    return makeValueResult(builder.createSExtOrTrunc(call, int64Ty));
+}
+
+/**
+ * The LLVM type of a direct inline asm operand. Bools are passed as i8 like clang does, since the backends cannot allocate registers for i1 values
+ */
+// legacy: ir-generator.spice:5842-5848 (getAsmOperandType)
+f<llvm::Type> ExprEmitter.getAsmOperandType(const QualType& qualType) {
+    if this.ctx.store.get(qualType.id).kind == TypeKind::BOOL {
+        return llvm::getInt8Ty(this.ctx.unit.context);
+    }
+    return this.ctx.lower(qualType);
+}
+
+/**
+ * `asm(template, constraints, operands...)`: the direct output is the result of the call, the indirect outputs and the inputs are its arguments
+ */
+// legacy: ir-generator.spice:5853-5905 (visitBuiltinAsmCall)
+f<ExprResult> ExprEmitter.emitAsm(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const InlineAsmNode& node = ctx.body.store.getInlineAsm(id);
+    const String& asmString = ctx.consts.getString(node.asmTemplate);
+    const String& constraintString = ctx.consts.getString(node.constraints);
+    Vector<AsmConstraint> constraints;
+    String errorMessage;
+    const bool validConstraints = parseAsmConstraints(constraintString, constraints, errorMessage);
+    assert validConstraints;
+
+    // The direct output is the result of the asm call
+    const QualType resultType = node.header.valueType;
+    const TypeKind resultKind = ctx.store.get(resultType.id).kind;
+    const bool hasResult = resultKind != TypeKind::DYN;
+    const llvm::Type resultLLVMType = hasResult ? this.getAsmOperandType(resultType) : llvm::getVoidTy(ctx.unit.context);
+
+    // The indirect outputs and inputs are the arguments of the asm call. Indirect operands are passed as pointers
+    Vector<llvm::Type> argTypes;
+    Vector<llvm::Value> argValues;
+    Vector<llvm::Type> elementTypes; // The pointee type of each indirect operand, null for direct operands
+    unsigned int operandIdx = 0u;
+    for unsigned long i = 0ul; i < constraints.getSize(); i++ {
+        const AsmConstraint& constraint = constraints.get(i);
+        if !constraint.hasArg() {
+            continue;
+        }
+        const SirId operand = ctx.body.store.getChild(node.operands, operandIdx);
+        operandIdx++;
+        const QualType operandType = this.getType(operand);
+        const TypeNode& operandNode = ctx.store.get(operandType.id);
+        const TypeId operandTypeId = operandNode.kind == TypeKind::REF ? operandNode.inner : operandType.id;
+        llvm::Value argValue = this.resolveValue(operand);
+        if constraint.isIndirect {
+            argTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+            elementTypes.pushBack(ctx.unit.types.lower(ctx.store.get(operandTypeId).inner));
+        } else {
+            const llvm::Type llvmOperandType = this.getAsmOperandType(QualType(operandTypeId, operandType.quals));
+            if ctx.store.get(operandTypeId).kind == TypeKind::BOOL {
+                argValue = builder.createZExt(argValue, llvmOperandType);
+            }
+            argTypes.pushBack(llvmOperandType);
+            elementTypes.pushBack(llvm::Type());
+        }
+        argValues.pushBack(argValue);
+    }
+
+    const llvm::Value call = emitInlineAsm(ctx, resultLLVMType, argTypes, argValues, elementTypes, asmString, constraintString);
+    if !hasResult {
+        return ExprResult();
+    }
+    if resultKind == TypeKind::BOOL {
+        return makeValueResult(builder.createTrunc(call, llvm::getInt1Ty(ctx.unit.context)));
+    }
+    return makeValueResult(call);
 }
