@@ -122,6 +122,7 @@ public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
  *
  * @param leading The statements that go first in the block
  */
+// legacy: TC:2848-2868 (visitStmtLst)
 public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe, const Vector<SirId>& leading) {
     const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
     Vector<SirId> items = leading;
@@ -296,19 +297,20 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
  * @param local The local of the parameter
  * @param declNode The parameter in the parameter list
  * @param defaultNode The expression of the default value
- * @param paramType The type of the parameter
+ * @param paramType The type of the local of the parameter in the body
+ * @param declaredType The type that the parameter declares, which the default value is assigned to
  * @return The declaration, or `noSirId()` if the check stopped
  */
 // legacy: TC:2352-2388 (visitParamLst: the visit of each parameter), 2870-2973 (visitDeclStmt)
-public f<SirId> StmtChecker.checkOmittedParamDefault(LocalId local, NodeId declNode, NodeId defaultNode, const QualType& paramType) {
+public f<SirId> StmtChecker.checkOmittedParamDefault(LocalId local, NodeId declNode, NodeId defaultNode, const QualType& paramType, const QualType& declaredType) {
     TypeStore& types = *this.ctx.types;
     const TypedExpr rhs = this.ctx.exprs.checkExpr(defaultNode);
     if isUnresolvedExpr(types, rhs) || this.isUnresolved(paramType) {
         return noSirId();
     }
     StructAssignment outcome;
-    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, declNode, paramType, rhs, outcome);
-    if !isRef(types, paramType) {
+    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, declNode, declaredType, rhs, outcome);
+    if !isRef(types, declaredType) {
         this.ctx.takeOverTemp(rhs.temp);
     }
     if this.isUnresolved(assigned) {

@@ -192,7 +192,9 @@ f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
     }
     const StructInstance& instance = ctx.model.instances.structs.get(node.structInstance);
     const StructDecl& structDecl = ctx.model.decls.structs.get(ctx.model.decls.get(instance.decl).slot);
-    return emitStructLiteral(ctx, structType, instance, structDecl, fields, valueTypes, copyCtors);
+    ExprResult literal = emitStructLiteral(ctx, structType, instance, structDecl, fields, valueTypes, copyCtors);
+    ctx.bindValueTemp(id, literal.ptr); // The storage is the temporary that keeps track of the destruction
+    return literal;
 }
 
 f<ExprResult> ExprEmitter.emitStringLit(SirId id) {

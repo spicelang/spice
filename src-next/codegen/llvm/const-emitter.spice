@@ -37,6 +37,21 @@ public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualTyp
 }
 
 /**
+ * The value of a constant as a double: the bits of a double constant, the converted integer of any other. The default value of a field of a generic struct is folded
+ * once for the template, so a manifestation can ask for another type than the one that the constant was folded as (`T value = 1` in `Box<double>`). Legacy reports
+ * FIELD_TYPE_NOT_MATCHING for each manifestation, which the checker does not do yet
+ */
+f<double> getConstAsDouble(const ConstValue& value) {
+    switch value.kind {
+        case ConstKind::DOUBLE: { return value.asDouble(); }
+        case ConstKind::INT: { return cast<double>(value.asInt()); }
+        case ConstKind::SHORT: { return cast<double>(value.asShort()); }
+        case ConstKind::LONG: { return cast<double>(value.asLong()); }
+        default: { return cast<double>(value.bits); }
+    }
+}
+
+/**
  * The LLVM value of a compile-time constant of the type, without a function around it
  *
  * @param unit The unit that the value belongs to
@@ -50,10 +65,11 @@ public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualTyp
 public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType, const ConstValue& value, const String& text) {
     const TypeKind kind = store.get(qualType.id).kind;
     switch kind {
-        case TypeKind::DOUBLE: { return llvm::getConstDouble(unit.types.lower(qualType.id), value.asDouble()); }
+        case TypeKind::DOUBLE: { return llvm::getConstDouble(unit.types.lower(qualType.id), getConstAsDouble(value)); }
         case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
-            // The bits are the value, cut to the width of the type
-            return llvm::getConstInt(unit.types.lower(qualType.id), cast<unsigned long>(value.bits));
+            // The bits are the value, cut to the width of the type. A double constant of a manifestation that the template did not fit is converted
+            const long bits = value.kind == ConstKind::DOUBLE ? cast<long>(value.asDouble()) : value.bits;
+            return llvm::getConstInt(unit.types.lower(qualType.id), cast<unsigned long>(bits));
         }
         case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text); }
         default: {

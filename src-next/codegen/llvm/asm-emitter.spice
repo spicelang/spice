@@ -191,6 +191,7 @@ public f<llvm::Type> getAsmOperandType(FnEmitContext& ctx, const QualType& qualT
 /**
  * @return The type of the registers of a syscall: 32 bit on i386, 64 bit otherwise
  */
+// legacy: ir-generator.spice:5796-5800 (the register type of the syscall asm)
 public f<llvm::Type> getSyscallRegType(FnEmitContext& ctx) {
     return ctx.unit.settings.triple.isX86() ? llvm::getInt32Ty(ctx.unit.context) : llvm::getInt64Ty(ctx.unit.context);
 }
