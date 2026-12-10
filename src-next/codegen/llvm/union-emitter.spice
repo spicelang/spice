@@ -1,0 +1,90 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/builtin-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/runtime-decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/types/type-store";
+import "@/source/location";
+import "@/source/span";
+
+// The access to a field of a union. A union is `{ i32 tag, alignPad, payload }`: the tag says which field is active, and the payload holds the field
+
+/**
+ * The abort of an access to an inactive field: on a hosted target the message goes to `stderr`, followed by the stack trace if the build asks for one, then the
+ * program exits with the failure code. A freestanding target has no `stderr` and `exit()`, so the panic handler takes over. The block ends in `unreachable`
+ *
+ * @param ctx The context of the function
+ * @param fieldName The name of the field
+ * @param span The span of the access
+ */
+// legacy: ir-generator.spice:4186-4217 (generateUnionFieldAccess, the panic block)
+p emitInactiveFieldPanic(FnEmitContext& ctx, const String& fieldName, const Span& span) {
+    if ctx.unit.settings.freestanding {
+        const String message = String("Active field mismatch on union field access '") + fieldName + "'";
+        emitFreestandingPanic(ctx, ctx.unit.createGlobalStringConst(String("union.tag.msg."), message), span);
+        return;
+    }
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Value stdErr = decls.getStdErr();
+    const String errorMsg = String("Program panicked at ") + formatPrettyLocation(*ctx.sources, span) + ": active field mismatch on union field access '" + fieldName + "'\n";
+    const llvm::Value globalString = ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), errorMsg);
+    Vector<llvm::Value> fprintfArgs;
+    fprintfArgs.pushBack(stdErr);
+    fprintfArgs.pushBack(globalString);
+    builder.createCall(decls.getFPrintf(), fprintfArgs);
+    if ctx.unit.settings.printsStackTraceOnAbort() {
+        Vector<llvm::Value> dumpArgs;
+        dumpArgs.pushBack(builder.getTrue());
+        dumpArgs.pushBack(builder.getFalse());
+        builder.createCall(decls.getDumpStacktrace(), dumpArgs);
+    }
+    emitPanicExit(ctx);
+}
+
+/**
+ * The address of the payload of a union for the access to one of its fields. A direct assignment to the field sets the tag, any other access checks it first
+ *
+ * @param ctx The context of the function
+ * @param unionTypeId The union
+ * @param unionAddress The address of the union
+ * @param node The access
+ * @return The address of the payload
+ */
+// legacy: ir-generator.spice:4147-4235 (generateUnionFieldAccess)
+public f<llvm::Value> emitUnionFieldAddress(FnEmitContext& ctx, TypeId unionTypeId, llvm::Value unionAddress, const UnionFieldAccessNode& node) {
+    UnionInstanceId instanceId;
+    const bool found = ctx.model.instances.findUnion(unionTypeId, instanceId);
+    assert found;
+    const UnionInstance& instance = ctx.model.instances.unions.get(instanceId);
+    const String fieldName = String(ctx.interner.get(ctx.model.decls.getUnion(instance.decl).fields.get(cast<unsigned long>(node.fieldIndex.index)).name));
+    // Tag 0 is reserved for the "unset" state, so the tag of a field is its index shifted up by one
+    const long tag = cast<long>(node.fieldIndex.index) + 1l;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type unionType = ctx.unit.types.lower(unionTypeId);
+    // legacy: the GEP of the first element is left out (insertStructGEP), the tag sits at the address of the union
+    const llvm::Value tagAddress = unionAddress;
+    if !node.tagCheck {
+        builder.createStore(builder.getInt32(tag), tagAddress);
+    } else {
+        // The check is always on, as it protects the invariant of the union type itself
+        const llvm::Value tagValue = builder.createLoad(tagAddress, llvm::getInt32Ty(ctx.unit.context));
+        const llvm::Value tagMatches = builder.createICmp(llvm::LLVMIntPredicate::EQ, tagValue, builder.getInt32(tag));
+        const String line = ctx.getLineName(node.header.span);
+        const llvm::BasicBlock bOk = ctx.createBlock(String("union.tag.ok.") + line);
+        const llvm::BasicBlock bPanic = ctx.createBlock(String("union.tag.panic.") + line);
+        ctx.insertCondJump(tagMatches, bOk, bPanic, Likelihood::LIKELY);
+        ctx.switchToBlock(bPanic);
+        emitInactiveFieldPanic(ctx, fieldName, node.header.span);
+        ctx.switchToBlock(bOk);
+    }
+    return builder.createStructGEP(unionType, unionAddress, 2u, (fieldName + ".addr").getRaw());
+}

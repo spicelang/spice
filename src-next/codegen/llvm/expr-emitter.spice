@@ -17,6 +17,7 @@ import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/interface-emitter";
+import "@/codegen/llvm/union-emitter";
 import "@/codegen/llvm/op-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/sema/model/body-ids";
@@ -83,6 +84,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
         case SirKind::THIS: { return this.emitThis(); }
         case SirKind::FIELD_ACCESS: { return this.emitFieldAccess(id); }
+        case SirKind::UNION_FIELD_ACCESS: { return this.emitUnionFieldAccess(id); }
         case SirKind::DEREF: { return this.emitDeref(id); }
         case SirKind::ADDR_OF: { return this.emitAddrOf(id); }
         case SirKind::INDEX: { return this.emitIndex(id); }
@@ -265,6 +267,13 @@ f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
         address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (getFieldPathName(ctx, structTypeId, node.fieldPath) + ".addr").getRaw());
     }
     return this.makeVariableResult(address, node.header.valueType);
+}
+
+f<ExprResult> ExprEmitter.emitUnionFieldAccess(SirId id) {
+    const UnionFieldAccessNode& node = this.ctx.body.store.getUnionFieldAccess(id);
+    TypeId unionTypeId;
+    const llvm::Value unionAddress = this.emitStructAddress(node.base, false, unionTypeId);
+    return this.makeVariableResult(emitUnionFieldAddress(*this.ctx, unionTypeId, unionAddress, node), node.header.valueType);
 }
 
 // The indices of a field path: the struct, then the field of each step
@@ -756,11 +765,9 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
     }
     this.emitArgs(node.args, instance.paramTypes, args);
     if isVirtualCall {
-        const CallOutcome virtualOutcome = emitVirtualCall(ctx, instance, thisPtr, args);
-        return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, virtualOutcome);
+        return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, emitVirtualCall(ctx, instance, thisPtr, args));
     }
-    const CallOutcome outcome = emitDirectCall(ctx, node.callee, args, true);
-    return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, outcome);
+    return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, emitDirectCall(ctx, node.callee, args, true));
 }
 
 /**
@@ -1138,17 +1145,13 @@ f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
     const unsigned int requiredRegs = node.args.count;
     assert requiredRegs >= 1u && requiredRegs <= 7u;
     const llvm::Type regTy = getSyscallRegType(ctx);
-
     // Each provided argument is converted to the register type
     Vector<llvm::Value> argValues;
     for unsigned int i = 0u; i < requiredRegs; i++ {
         const SirId arg = ctx.body.store.getChild(node.args, i);
         const TypeKind argKind = ctx.store.get(this.getType(arg).id).kind;
-        if argKind == TypeKind::PTR || argKind == TypeKind::STRING {
-            argValues.pushBack(builder.createPtrToInt(this.resolveValue(arg), regTy));
-        } else {
-            argValues.pushBack(builder.createZExtOrTrunc(this.resolveValue(arg), regTy));
-        }
+        const llvm::Value argValue = this.resolveValue(arg);
+        argValues.pushBack(argKind == TypeKind::PTR || argKind == TypeKind::STRING ? builder.createPtrToInt(argValue, regTy) : builder.createZExtOrTrunc(argValue, regTy));
     }
     return makeValueResult(emitSyscallAsm(ctx, argValues));
 }
@@ -1167,13 +1170,11 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
     String errorMessage;
     const bool validConstraints = parseAsmConstraints(constraintString, constraints, errorMessage);
     assert validConstraints;
-
     // The direct output is the result of the asm call
     const QualType resultType = node.header.valueType;
     const TypeKind resultKind = ctx.store.get(resultType.id).kind;
     const bool hasResult = resultKind != TypeKind::DYN;
     const llvm::Type resultLLVMType = hasResult ? getAsmOperandType(ctx, resultType) : llvm::getVoidTy(ctx.unit.context);
-
     // The indirect outputs and inputs are the arguments of the asm call. Indirect operands are passed as pointers
     Vector<llvm::Type> argTypes;
     Vector<llvm::Value> argValues;
@@ -1188,7 +1189,6 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
         operandIdx++;
         addAsmOperand(ctx, constraint, this.getType(operand), this.resolveValue(operand), argTypes, argValues, elementTypes);
     }
-
     const llvm::Value call = emitInlineAsm(ctx, resultLLVMType, argTypes, argValues, elementTypes, asmString, constraintString);
     if !hasResult {
         return ExprResult();

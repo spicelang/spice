@@ -1,0 +1,58 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-value";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the access to the fields of a union with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0
+
+f<String> irOfUnionAccess(bool isAssignTarget) {
+    // union Num { int i; double d }; Num u; u.d (as the target of an assignment, or read)
+    TestBodyBuilder builder;
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    fieldTypes.pushBack(builder.simple(TypeKind::DOUBLE));
+    const QualType num = builder.addUnion("Num", 70ul, fieldTypes);
+    Vector<SirId> statements;
+    const SirId u = builder.declared(statements, "u", num);
+    const SirId access = builder.unionFieldAccess(u, 1u, builder.simple(TypeKind::DOUBLE), !isAssignTarget, builder.spanAt(5u, 3u));
+    if isAssignTarget {
+        const SirId value = builder.constValue(makeConstDouble(1.5), builder.simple(TypeKind::DOUBLE));
+        statements.pushBack(builder.exprStmt(builder.assign(access, value)));
+    } else {
+        statements.pushBack(builder.exprStmt(access));
+    }
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testDirectAssignmentSetsTheTagOfTheField() {
+    const String ir = irOfUnionAccess(true);
+    // The tag of a field is its index shifted up by one. The GEP of the first element is left out
+    assert ir.contains("  store i32 2, ptr %u, align 4\n  %f1.addr = getelementptr inbounds nuw %union.Num, ptr %u, i32 0, i32 2\n");
+    assert !ir.contains("union.tag.panic");
+    return true;
+}
+
+#[test]
+f<bool> testReadChecksTheTagAndPanicsOnAMismatch() {
+    const String ir = irOfUnionAccess(false);
+    assert ir.contains("  %1 = load i32, ptr %u, align 4\n  %2 = icmp eq i32 %1, 2\n  br i1 %2, label %union.tag.ok.L5, label %union.tag.panic.L5, !prof !5\n");
+    assert ir.contains("union.tag.panic.L5:");
+    assert ir.contains("active field mismatch on union field access 'f1'");
+    assert ir.contains("call void @exit(i32 1)\n  unreachable\n");
+    assert ir.contains("  %f1.addr = getelementptr inbounds nuw %union.Num, ptr %u, i32 0, i32 2\n  ret i32 0\n");
+    return true;
+}

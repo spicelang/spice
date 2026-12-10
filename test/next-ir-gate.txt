@@ -50,6 +50,8 @@ irgenerator/ext-decl/success-ext-struct-return
 irgenerator/for-loops/success-for-loop
 irgenerator/for-loops/success-for-loop-break
 irgenerator/for-loops/success-for-loop-continue
+irgenerator/freestanding/success-panic-handler-aarch64-none
+irgenerator/freestanding/success-trap-x86_64-none
 irgenerator/function-pointers/success-basic
 irgenerator/function-pointers/success-indirect
 irgenerator/function-pointers/success-pass-by-non-value

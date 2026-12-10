@@ -176,6 +176,12 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
     for unsigned int i = 0u; i < defs.count; i++ {
         const NodeId def = this.ast.getChild(defs, i);
         const AstNodeKind kind = this.ast.getKind(def);
+        if kind == AstNodeKind::UNION_DEF {
+            if first {
+                this.checkUnionFieldDefaults(def);
+            }
+            continue;
+        }
         if kind == AstNodeKind::STRUCT_DEF {
             // The manifestations of a generic struct that a body created since the last pass are checked in this one
             StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
@@ -247,13 +253,40 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
             continue;
         }
         const QualType fieldType = this.sema.instances.structs.get(instanceId).fieldTypes.get(i);
-        this.checkFieldDefault(structDecl, i, field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType);
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType);
+        this.sema.decls.getStruct(structDecl).fields.get(i).defaultConst = defaultConst;
+    }
+}
+
+/**
+ * The default value of the field of a union that has one: it is checked like the default value of a struct field. The code generation takes the folded constant
+ * for the default value of the union
+ *
+ * @param def The `UNION_DEF` node
+ */
+// legacy: typechecker/type-checker.spice:2389-2403 (visitField)
+p BodyChecker.checkUnionFieldDefaults(NodeId def) {
+    const DeclId unionDecl = this.sema.decls.findByNode(this.module, def);
+    if !isDeclId(unionDecl) || this.sema.instances.getInstanceCount(unionDecl) == 0ul {
+        return;
+    }
+    const unsigned long fieldCount = this.sema.decls.getUnion(unionDecl).fields.getSize();
+    const UnionInstanceId instanceId = Id<UnionInstance>(this.sema.instances.getInstanceIndex(unionDecl, 0ul));
+    for unsigned long i = 0ul; i < fieldCount; i++ {
+        const FieldDecl field = this.sema.decls.getUnion(unionDecl).fields.get(i);
+        if !isNodeId(field.defaultValue) || i >= this.sema.instances.unions.get(instanceId).fieldTypes.getSize() {
+            continue;
+        }
+        const QualType fieldType = this.sema.instances.unions.get(instanceId).fieldTypes.get(i);
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType);
+        this.sema.decls.getUnion(unionDecl).fields.get(i).defaultConst = defaultConst;
     }
 }
 
 // The check of one default value, with the services of a body that has no function around it
 // legacy: TC:2390-2430 (visitField: the check of the default value against the field type)
-p BodyChecker.checkFieldDefault(DeclId structDecl, unsigned long fieldIndex, NodeId valueNode, NodeId fieldNode, const QualType& fieldType) {
+f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType) {
+    ConstId defaultConst = noConstId();
     SirBody checked;
     SemaCallTargets targets = SemaCallTargets(this.sema);
     ICallTargets* targetsPtr = &targets;
@@ -282,16 +315,17 @@ p BodyChecker.checkFieldDefault(DeclId structDecl, unsigned long fieldIndex, Nod
         if !isAtomic && !matchesQual(this.sema.types, fieldType, value.valueType, false, true, true) {
             ctx.softError(SemanticErrorType::FIELD_TYPE_NOT_MATCHING, fieldNode, String("Type of the default values does not match the field type"));
         } else if value.isConstant {
-            this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = value.constant;
+            defaultConst = value.constant;
         } else if checked.store.getKind(value.node) == SirKind::CONST {
-            this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = checked.store.getConst(value.node).value;
+            defaultConst = checked.store.getConst(value.node).value;
         } else if checked.store.getKind(value.node) == SirKind::STRING_LIT {
             const StringId text = checked.store.getStringLit(value.node).stringId;
-            this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = this.consts.add(makeConstString(text));
+            defaultConst = this.consts.add(makeConstString(text));
         }
     }
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     this.calls.matcher.setHooks(nil<IGenericHooks*>);
+    return defaultConst;
 }
 
 // Whether the bodies of the methods of the owner are checked: those of a struct, generic or not, and the default methods of an interface

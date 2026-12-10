@@ -609,10 +609,12 @@ p StmtEmitter.emitAssert(SirId id) {
  */
 // legacy: ir-generator.spice:3217-3257 (generateAssertBody)
 p StmtEmitter.emitAssertFailure(const AssertNode& node) {
-    const TargetSettings& settings = *this.ctx.unit.settings;
-    // legacy: the panic handler of a freestanding target and the stack trace of a native build call runtime functions, which follow with the calls (6b.2)
-    assert !settings.freestanding;
-    assert !settings.printsStackTraceOnAbort();
+    // Without stderr and exit(), the panic handler takes over in freestanding mode
+    if this.ctx.unit.settings.freestanding {
+        const String message = String("Assertion failed: Condition '") + this.ctx.consts.getString(node.message) + "' evaluated to false";
+        emitFreestandingPanic(*this.ctx, this.ctx.unit.createGlobalStringConst(String("assert.msg."), message), node.header.span);
+        return;
+    }
     // The message is the format string of the call, so the `%` of the condition must not be taken for a conversion
     String expressionString = this.ctx.consts.getString(node.message);
     expressionString.replaceAll("%", "%%");
@@ -627,9 +629,12 @@ p StmtEmitter.emitAssertFailure(const AssertNode& node) {
     fprintfArgs.pushBack(stdFunctions.getStdErr());
     fprintfArgs.pushBack(globalString);
     builder.createCall(fprintfFct, fprintfArgs);
-    Vector<llvm::Value> exitArgs;
-    exitArgs.pushBack(builder.getInt32(1));
-    builder.createCall(stdFunctions.getExit(), exitArgs);
-    builder.createUnreachable();
-    this.ctx.blockTerminated = true;
+    // Print the stack trace of the failed assertion
+    if this.ctx.unit.settings.printsStackTraceOnAbort() {
+        Vector<llvm::Value> dumpArgs;
+        dumpArgs.pushBack(builder.getTrue());
+        dumpArgs.pushBack(builder.getFalse());
+        builder.createCall(stdFunctions.getDumpStacktrace(), dumpArgs);
+    }
+    emitPanicExit(*this.ctx);
 }

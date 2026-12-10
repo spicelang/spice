@@ -126,14 +126,7 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
             return llvm::getConstNamedStruct(unit.types.getFatPtrType(), fields);
         }
         case TypeKind::STRUCT: { return emitStructDefaultValue(unit, store, model, qualType); }
-        case TypeKind::UNION: {
-            // With no default field, tag 0 and an all-zero payload is exactly the "unset" state, so the whole constant collapses to a plain zero value. A union
-            // with a default field follows with the field defaults
-            UnionInstanceId id;
-            assert model != nil<const ModelView*> && model.instances.findUnion(qualType.id, id);
-            assert model.instances.unions.get(id).defaultFieldIndex == ULONG_MAX_VALUE;
-            return llvm::getNullValue(unit.types.lower(qualType.id));
-        }
+        case TypeKind::UNION: { return emitUnionDefaultValue(unit, store, model, qualType); }
         case TypeKind::INTERFACE: {
             Vector<llvm::Value> fieldValues;
             fieldValues.pushBack(llvm::getNullValue(llvm::getPtrTy(unit.context)));
@@ -145,6 +138,70 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
             return llvm::Value();
         }
     }
+}
+
+/**
+ * The default value of a union. With no default field, tag 0 and an all-zero payload is exactly the "unset" state, so the whole constant collapses to a plain
+ * zero value. Otherwise the tag is the index of the default field shifted up by one, and the payload holds the bytes of the value of the field
+ */
+// legacy: ir-generator.spice:745-790 (getDefaultValueForSymbolType, union)
+f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
+    assert model != nil<const ModelView*>;
+    UnionInstanceId id;
+    const bool found = model.instances.findUnion(qualType.id, id);
+    assert found;
+    const UnionInstance& instance = model.instances.unions.get(id);
+    const llvm::Type unionType = unit.types.lower(qualType.id);
+    if instance.defaultFieldIndex == ULONG_MAX_VALUE {
+        return llvm::getNullValue(unionType);
+    }
+    const FieldDecl& field = model.decls.getUnion(instance.decl).fields.get(instance.defaultFieldIndex);
+    assert field.defaultConst != noConstId();
+    const QualType fieldType = instance.fieldTypes.get(instance.defaultFieldIndex);
+    const ConstValue defaultValue = model.consts.get(field.defaultConst);
+    String text;
+    if store.get(fieldType.id).kind == TypeKind::STRING {
+        text = model.consts.getString(defaultValue.asStringId());
+    }
+    Vector<llvm::Value> fieldValues;
+    fieldValues.pushBack(llvm::getConstInt(llvm::getInt32Ty(unit.context), instance.defaultFieldIndex + 1ul));
+    fieldValues.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
+    fieldValues.pushBack(packConstantAsByteArray(unit, emitConstValue(unit, store, fieldType, defaultValue, text), unionType.getStructElementType(2u)));
+    return llvm::getConstNamedStruct(unionType, fieldValues);
+}
+
+/**
+ * The bytes of a numeric constant as the payload of a union. A constant of a pointer is not supported, since its value is only known at link time
+ */
+// legacy: ir-generator.spice:587-625 (packConstantAsByteArray)
+f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llvm::Type byteArrayType) {
+    const unsigned long numBytes = byteArrayType.getArrayNumElements();
+    if value.isNullValue() {
+        return llvm::getNullValue(byteArrayType);
+    }
+    // Spice constants have at most 64 bits, so this works on the plain 64 bit value
+    unsigned long bits = 0ul;
+    if value.isConstantInt() {
+        bits = value.getZExtValue();
+    } else {
+        assert value.isConstantFP();
+        const double doubleValue = value.getDoubleValue();
+        unsafe {
+            const unsigned long* bitsPtr = cast<unsigned long*>(&doubleValue);
+            bits = *bitsPtr;
+        }
+    }
+    const bool isLittleEndian = unit.module.isLittleEndian();
+    Vector<char> bytes;
+    for unsigned long i = 0ul; i < numBytes; i++ {
+        bytes.pushBack('\0');
+    }
+    for unsigned long i = 0ul; i < numBytes; i++ {
+        const unsigned long byteIndex = isLittleEndian ? i : numBytes - 1ul - i;
+        char& byteSlot = bytes.get(byteIndex);
+        byteSlot = cast<char>(i < 8ul ? (bits >> (i * 8ul)) & 255ul : 0ul);
+    }
+    return llvm::getConstByteArray(unit.context, bytes);
 }
 
 /**
