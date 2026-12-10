@@ -8,6 +8,7 @@ import "std/data/vector";
 import "@/base/id-map";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
@@ -48,10 +49,23 @@ public type EnumItemValues struct {
 
 public p EnumItemValues.ctor() {}
 
+/**
+ * The value that a global variable starts with: the literal of its declaration. The text is the value of a string literal, which the constant pool does not hold
+ * here, the code generation creates the global of the string from it
+ */
+// legacy: ast/ast-nodes.spice (ASTGlobalVarDefNode.constant), ir-generator.spice:2356-2395 (visitGlobalVarDef)
+public type GlobalInit struct {
+    public ConstValue value
+    public String text
+}
+
+public p GlobalInit.ctor() {}
+
 public type ResolvedTables struct {
     UnorderedMap<unsigned long, QualType> nodeTypes // The type of every resolved `DATA_TYPE`, `BASE_DATA_TYPE`, `CUSTOM_DATA_TYPE` and `FUNCTION_DATA_TYPE` node, keyed by module and node: a node id is an index into the syntax of one module
     IdMap<DeclTag, QualType> declTypes // The aliased type of an alias, the type of a global variable
     IdMap<DeclTag, EnumItemValues> enumValues
+    IdMap<DeclTag, GlobalInit> globalInits // The literal of a global variable that has a value
     Vector<GenericTypeEntry> genericTypes
 }
 
@@ -92,6 +106,18 @@ public f<bool> ResolvedTables.hasDeclType(DeclId decl) {
 
 public f<QualType> ResolvedTables.getDeclType(DeclId decl) {
     return this.declTypes.get(decl);
+}
+
+public p ResolvedTables.setGlobalInit(DeclId decl, const GlobalInit& init) {
+    this.globalInits.upsert(decl, init);
+}
+
+public f<bool> ResolvedTables.hasGlobalInit(DeclId decl) {
+    return this.globalInits.contains(decl);
+}
+
+public f<GlobalInit&> ResolvedTables.getGlobalInit(DeclId decl) {
+    return this.globalInits.get(decl);
 }
 
 public p ResolvedTables.setEnumValues(DeclId decl, const EnumItemValues& values) {

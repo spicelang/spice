@@ -6,16 +6,21 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/base/interner";
+import "@/modules/graph/module-graph";
 import "@/codegen/llvm/codegen-test-util";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
+import "@/codegen/llvm/global-emitter";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rules";
+import "@/sema/model/resolved";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
@@ -80,6 +85,16 @@ public f<SirId> TestBodyBuilder.stringLit(const String& text) {
     StringLitNode node;
     node.stringId = this.consts.addString(text);
     return this.body.store.addStringLit(node, this.simple(TypeKind::STRING), Span());
+}
+
+public f<Symbol> TestBodyBuilder.symbol(string name) {
+    return this.interner.intern(name);
+}
+
+public f<SirId> TestBodyBuilder.globalRef(DeclId decl, const QualType& globalType) {
+    GlobalRefNode node;
+    node.global = decl;
+    return this.body.store.addGlobalRef(node, globalType, Span());
 }
 
 public f<SirId> TestBodyBuilder.localRef(LocalId local) {
@@ -384,6 +399,13 @@ public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
  * Emit the body as a function into a fresh unit and return the printed IR. The module is verified
  */
 public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec) {
+    return emitIR(builder, spec, nil<DeclTable*>, nil<ResolvedTables*>);
+}
+
+/**
+ * Emit the global variables of the module first (the declarations of the table of the module 0), then the body as a function
+ */
+public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, DeclTable* decls, ResolvedTables* resolved) {
     initializeLLVMTargets(false);
     TargetSettings settings = linuxSettings(true);
     settings.releaseBuild = builder.releaseBuild;
@@ -393,6 +415,10 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec) {
     TestShapes shapes;
     IAggregateShapes* shapePtr = &shapes;
     CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &builder.store, &builder.interner, shapePtr);
+    if decls != nil<DeclTable*> {
+        GlobalEmitter globals = GlobalEmitter(&unit, &builder.store, decls, resolved, &builder.interner);
+        globals.emitModule(makeModuleId(0u));
+    }
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources);
     emitter.emit(spec, builder.body);
     String verifyError;

@@ -1,0 +1,83 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/modules/graph/module-graph";
+import "@/sema/model/const-value";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/ops-enums";
+import "@/sema/model/resolved";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/syntax/ast/ast-node";
+import "@/sema/types/type-store";
+
+// Tests of the global variables with hand-built declarations. The expected IR is the one of legacy for x86-64 Linux at -O0
+
+/**
+ * Declare a global of the module 0 with the type and an optional literal
+ */
+f<DeclId> declareGlobalVariable(TestBodyBuilder& builder, DeclTable& decls, ResolvedTables& resolved, string name, const QualType& globalType, bool hasValue,
+    const ConstValue& value, const String& text) {
+    const DeclId decl = decls.addGlobal(builder.symbol(name), makeModuleId(0u), noNodeId(), globalType.quals.isPublic(), GlobalVarDecl());
+    resolved.setDeclType(decl, globalType);
+    if hasValue {
+        GlobalInit init;
+        init.value = value;
+        init.text = text;
+        resolved.setGlobalInit(decl, init);
+    }
+    return decl;
+}
+
+#[test]
+f<bool> testGlobalsWithAndWithoutValue() {
+    // const int answer = 42; public long counter; string greeting = "hi"; bool flag = true;
+    TestBodyBuilder builder;
+    DeclTable decls;
+    ResolvedTables resolved;
+    QualType answerType = builder.simple(TypeKind::INT);
+    answerType.quals.set(QUAL_CONST, true);
+    QualType counterType = builder.simple(TypeKind::LONG);
+    counterType.quals.set(QUAL_PUBLIC, true);
+    const QualType stringType = builder.simple(TypeKind::STRING);
+    const QualType boolType = builder.simple(TypeKind::BOOL);
+    declareGlobalVariable(builder, decls, resolved, "answer", answerType, true, makeConstInt(42), String());
+    declareGlobalVariable(builder, decls, resolved, "counter", counterType, false, ConstValue(), String());
+    declareGlobalVariable(builder, decls, resolved, "greeting", stringType, true, ConstValue(ConstKind::STRING, 0l), String("hi"));
+    declareGlobalVariable(builder, decls, resolved, "flag", boolType, true, makeConstBool(true), String());
+    Vector<SirId> none;
+    builder.setRoot(none);
+    const String ir = emitIR(builder, mainSpec(), &decls, &resolved);
+    assert ir.contains("@answer = internal constant i32 42\n");
+    assert ir.contains("@counter = global i64 0\n");
+    assert ir.contains("@anon.string.0 = private unnamed_addr constant [3 x i8] c\"hi\\00\", align 4\n");
+    assert ir.contains("@greeting = internal global ptr @anon.string.0\n");
+    assert ir.contains("@flag = internal global i1 true\n");
+    return true;
+}
+
+#[test]
+f<bool> testReadAndWriteOfAGlobal() {
+    // int counter = 1; counter = counter + 2;  (a compound assignment as the checker builds it)
+    TestBodyBuilder builder;
+    DeclTable decls;
+    ResolvedTables resolved;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const DeclId counter = declareGlobalVariable(builder, decls, resolved, "counter", intType, true, makeConstInt(1), String());
+    Vector<SirId> statements;
+    const SirId place = builder.globalRef(counter, intType);
+    statements.pushBack(builder.exprStmt(builder.compound(OpKind::PLUS_EQUAL, place, builder.constInt(2))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec(), &decls, &resolved);
+    assert ir.contains("@counter = internal global i32 1\n");
+    assert ir.contains("define noundef i32 @main() #0 {\n  %1 = load i32, ptr @counter, align 4\n  %2 = add nsw i32 %1, 2\n  store i32 %2, ptr @counter, align 4\n  ret i32 0\n}\n");
+    return true;
+}

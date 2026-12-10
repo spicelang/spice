@@ -23,6 +23,7 @@ import "@/sema/model/place-entry";
 import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
+import "@/sema/resolve/constant-decode";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
@@ -75,46 +76,6 @@ public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const Source
     this.fields = FieldLookup(&sema.decls, &sema.instances, &sema.names);
 }
 
-// The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
-f<String> AtomicChecker.skipTrivia(const String& text) {
-    String rest = text;
-    while rest.getLength() > 0ul {
-        const char first = rest[0];
-        if first == ' ' || first == '\t' || first == '\n' || first == '\r' {
-            rest = rest.getSubstring(1ul);
-        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '*' {
-            const long close = rest.find("*/", 2ul);
-            rest = close < 0l ? String() : rest.getSubstring(cast<unsigned long>(close) + 2ul);
-        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '/' {
-            const long lineEnd = rest.find("\n", 2ul);
-            rest = lineEnd < 0l ? String() : rest.getSubstring(cast<unsigned long>(lineEnd) + 1ul);
-        } else {
-            break;
-        }
-    }
-    return rest;
-}
-
-// The digits of a number literal: without the sign, the spaces behind it and the suffixes `s` and `l`. The `u` stays, the decoder takes it
-f<String> AtomicChecker.getNumberText(const String& text, bool isNegative) {
-    String digits = text;
-    if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
-        digits = digits.getSubstring(1ul);
-        digits = this.skipTrivia(digits);
-    }
-    while digits.getLength() > 0ul && (digits[digits.getLength() - 1ul] == 's' || digits[digits.getLength() - 1ul] == 'l') {
-        digits = digits.getSubstring(0ul, cast<long>(digits.getLength() - 1ul));
-    }
-    return digits;
-}
-
-// The text of a char or string literal without its quotes
-f<String> AtomicChecker.getQuotedText(const String& text) {
-    assert text.getLength() >= 2l;
-    // The second argument is the length: the text without both quotes
-    return text.getSubstring(1ul, cast<long>(text.getLength()) - 2l);
-}
-
 public f<String> AtomicChecker.getSourceText(NodeId id) {
     return this.sources.getText(this.ctx.getSpan(id));
 }
@@ -127,18 +88,11 @@ f<TypedExpr> AtomicChecker.makeConstantExpr(SirId node, const QualType& valueTyp
     return expr;
 }
 
-f<TypedExpr> AtomicChecker.makeIntegerConstant(NodeId id, const astn::ConstantNode& node, TypeKind kind, unsigned int bitWidth, const String& text) {
+f<TypedExpr> AtomicChecker.makeIntegerConstant(NodeId id, const astn::ConstantNode& node, TypeKind kind, const ConstValue& value) {
     QualType valueType = makeSimpleQualType(*this.ctx.types, kind);
     if node.isUnsigned {
         valueType.quals.set(QUAL_UNSIGNED, true);
         valueType.quals.set(QUAL_SIGNED, false);
-    }
-    const IntLiteral literal = decodeInt(this.getNumberText(text, node.isNegative), node.isNegative, bitWidth);
-    ConstValue value = makeConstInt(cast<int>(literal.value));
-    if kind == TypeKind::SHORT {
-        value = makeConstShort(cast<short>(literal.value));
-    } else if kind == TypeKind::LONG {
-        value = makeConstLong(literal.value);
     }
     ConstNode constNode;
     constNode.value = this.ctx.consts.add(value);
@@ -157,29 +111,25 @@ public f<TypedExpr> AtomicChecker.checkConstant(NodeId id) {
     const astn::ConstantNode& node = this.ctx.ast.getConstant(id);
     const String text = this.sources.getText(this.ctx.getSpan(id));
     const Span span = this.ctx.getSpan(id);
+    const DecodedConstant decoded = decodeConstant(node, text);
     switch node.primitiveValueType {
-        case PrimitiveValueType::TYPE_INT: { return this.makeIntegerConstant(id, node, TypeKind::INT, 32u, text); }
-        case PrimitiveValueType::TYPE_SHORT: { return this.makeIntegerConstant(id, node, TypeKind::SHORT, 16u, text); }
-        case PrimitiveValueType::TYPE_LONG: { return this.makeIntegerConstant(id, node, TypeKind::LONG, 64u, text); }
+        case PrimitiveValueType::TYPE_INT: { return this.makeIntegerConstant(id, node, TypeKind::INT, decoded.value); }
+        case PrimitiveValueType::TYPE_SHORT: { return this.makeIntegerConstant(id, node, TypeKind::SHORT, decoded.value); }
+        case PrimitiveValueType::TYPE_LONG: { return this.makeIntegerConstant(id, node, TypeKind::LONG, decoded.value); }
         case PrimitiveValueType::TYPE_DOUBLE: {
-            double number = toDouble(this.getNumberText(text, node.isNegative).getRaw());
-            if node.isNegative {
-                number = 0.0 - number;
-            }
             const QualType valueType = makeSimpleQualType(store, TypeKind::DOUBLE);
             ConstNode constNode;
-            constNode.value = this.ctx.consts.add(makeConstDouble(number));
+            constNode.value = this.ctx.consts.add(decoded.value);
             TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
             expr.isConstant = true;
             expr.constant = constNode.value;
             expr.containsDouble = true;
             return expr;
         }
-        case PrimitiveValueType::TYPE_CHAR: {
-            const QualType valueType = makeSimpleQualType(store, TypeKind::CHAR);
-            const CharLiteral literal = decodeChar(this.getQuotedText(text));
+        case PrimitiveValueType::TYPE_CHAR, PrimitiveValueType::TYPE_BOOL: {
+            const QualType valueType = makeSimpleQualType(store, node.primitiveValueType == PrimitiveValueType::TYPE_CHAR ? TypeKind::CHAR : TypeKind::BOOL);
             ConstNode constNode;
-            constNode.value = this.ctx.consts.add(makeConstChar(literal.value));
+            constNode.value = this.ctx.consts.add(decoded.value);
             TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
             expr.isConstant = true;
             expr.constant = constNode.value;
@@ -187,21 +137,11 @@ public f<TypedExpr> AtomicChecker.checkConstant(NodeId id) {
         }
         case PrimitiveValueType::TYPE_STRING: {
             const QualType valueType = makeSimpleQualType(store, TypeKind::STRING);
-            const StringLiteral literal = decodeString(this.getQuotedText(text));
             StringLitNode lit;
-            lit.stringId = this.ctx.consts.addString(literal.value);
+            lit.stringId = this.ctx.consts.addString(decoded.text);
             TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addStringLit(lit, valueType, span), valueType);
             expr.isConstant = true;
             expr.constant = this.ctx.consts.add(makeConstString(lit.stringId));
-            return expr;
-        }
-        case PrimitiveValueType::TYPE_BOOL: {
-            const QualType valueType = makeSimpleQualType(store, TypeKind::BOOL);
-            ConstNode constNode;
-            constNode.value = this.ctx.consts.add(makeConstBool(text == "true"));
-            TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
-            expr.isConstant = true;
-            expr.constant = constNode.value;
             return expr;
         }
         default: { panic(Error("Constant fall-through")); }
