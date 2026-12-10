@@ -94,7 +94,7 @@ p StmtEmitter.emitDecl(SirId id) {
             } else {
                 address = this.ctx.insertAlloca(this.ctx.lower(localType));
                 this.ctx.setLocalAddr(node.local, address);
-                const llvm::Value rhsValue = resolveValue(*this.ctx, rhs, this.exprs.getType(node.init));
+                const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), this.exprs.isPointerType(localType));
                 this.ctx.unit.builder.createStore(rhsValue, address);
             }
         }
@@ -102,7 +102,8 @@ p StmtEmitter.emitDecl(SirId id) {
             // A variable without initializer. Legacy stores the default value in the debug and test builds
             address = this.ctx.insertAlloca(this.ctx.lower(localType));
             this.ctx.setLocalAddr(node.local, address);
-            if this.ctx.storeDefaults {
+            // legacy: ir-generator.spice:3073-3077. A union stores its default in every build mode
+            if this.ctx.storeDefaults || this.ctx.store.get(localType.id).kind == TypeKind::UNION {
                 this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, localType), address);
             }
         }
@@ -125,7 +126,16 @@ p StmtEmitter.emitReturn(SirId id) {
     assert node.mode == ReturnMode::DIRECT;
     llvm::Value returnValue;
     if isSirId(node.value) {
-        returnValue = this.exprs.resolveValue(node.value);
+        ExprResult operand = this.exprs.emit(node.value);
+        const QualType operandType = this.exprs.getType(node.value);
+        if this.ctx.returnsReference {
+            // A reference is returned as the address of its referent
+            returnValue = resolveAddress(*this.ctx, operand);
+        } else if this.ctx.returnsPointer {
+            returnValue = this.exprs.resolveValueAs(operand, operandType, true);
+        } else {
+            returnValue = resolveValue(*this.ctx, operand, operandType);
+        }
     } else if this.ctx.resultLocal != noLocalId() {
         const llvm::Value resultAddress = this.ctx.getLocalAddr(this.ctx.resultLocal);
         if !resultAddress.isNull() {

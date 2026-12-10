@@ -36,6 +36,8 @@ public type FnEmitContext struct {
     public LocalId resultLocal // The `result` variable of the body, `noLocalId()` for a procedure and for a body that has none
     public bool blockTerminated // The current block ends in a terminator: the statements after it are unreachable and emit nothing
     public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
+    public bool returnsReference // The function returns a reference: `return x` returns the address of `x`
+    public bool returnsPointer // The function returns a pointer: a sized array that is returned decays to the address of its first item
 }
 
 public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstPool* consts, const TypeStore* store, const Interner* interner,
@@ -50,6 +52,8 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.resultLocal = noLocalId();
     this.blockTerminated = false;
     this.storeDefaults = true;
+    this.returnsReference = false;
+    this.returnsPointer = false;
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         this.localAddrs.pushBack(llvm::Value());
     }

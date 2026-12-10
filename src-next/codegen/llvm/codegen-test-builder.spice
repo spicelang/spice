@@ -47,10 +47,12 @@ public type TestBodyBuilder struct {
     OpRuleTable ops
     SirBody body
     FileId file
+    public bool releaseBuild
 }
 
 public p TestBodyBuilder.ctor() {
     this.file = noFileId();
+    this.releaseBuild = false;
 }
 
 public f<QualType> TestBodyBuilder.simple(TypeKind kind) {
@@ -142,11 +144,19 @@ public f<SirId> TestBodyBuilder.declared(Vector<SirId>& statements, string name,
     return this.localRef(local);
 }
 
+/**
+ * @return The kind of the type of the expression, looked through a reference like the checker does for the lookup of a rule
+ */
+public f<TypeKind> TestBodyBuilder.kindOf(SirId id) {
+    const TypeNode& node = this.store.get(this.typeOf(id).id);
+    return node.kind == TypeKind::REF ? this.store.get(node.inner).kind : node.kind;
+}
+
 public f<SirId> TestBodyBuilder.binary(OpKind op, SirId lhs, SirId rhs, const QualType& resultType) {
     PrimBinaryNode node;
     node.lhs = lhs;
     node.rhs = rhs;
-    node.opRule = this.ops.find(op, getKind(this.store, this.typeOf(lhs).id), getKind(this.store, this.typeOf(rhs).id));
+    node.opRule = this.ops.find(op, this.kindOf(lhs), this.kindOf(rhs));
     assert node.opRule != noOpRuleId();
     return this.body.store.addPrimBinary(node, resultType, Span());
 }
@@ -228,12 +238,43 @@ public f<SirId> TestBodyBuilder.logical(bool isOr, SirId lhs, SirId rhs, const S
 }
 
 public f<SirId> TestBodyBuilder.ternary(SirId cond, SirId thenExpr, SirId elseExpr, TernaryMode mode, const Span& span) {
+    return this.ternaryOf(cond, thenExpr, elseExpr, mode, span, this.typeOf(thenExpr));
+}
+
+public f<SirId> TestBodyBuilder.ternaryOf(SirId cond, SirId thenExpr, SirId elseExpr, TernaryMode mode, const Span& span, const QualType& resultType) {
     TernaryNode node;
     node.cond = cond;
     node.thenExpr = thenExpr;
     node.elseExpr = elseExpr;
     node.mode = mode;
-    return this.body.store.addTernary(node, this.typeOf(thenExpr), span);
+    return this.body.store.addTernary(node, resultType, span);
+}
+
+public f<QualType> TestBodyBuilder.pointerTo(const QualType& inner) {
+    return QualType(this.store.getPtr(inner.id), getDefaultQualifiers(TypeKind::PTR));
+}
+
+public f<QualType> TestBodyBuilder.referenceTo(const QualType& inner) {
+    return QualType(this.store.getRef(inner.id, false), inner.quals);
+}
+
+public f<QualType> TestBodyBuilder.arrayOf(const QualType& inner, unsigned long size) {
+    return QualType(this.store.getArray(inner.id, size), getDefaultQualifiers(TypeKind::ARRAY));
+}
+
+public f<SirId> TestBodyBuilder.nilOf(const QualType& nilType) {
+    return this.body.store.addNil(NilNode(), nilType, Span());
+}
+
+/**
+ * The spec of a function with a return value
+ */
+public f<FunctionSpec> TestBodyBuilder.functionSpec(string name, const QualType& returnType) {
+    FunctionSpec spec;
+    spec.name = String(name);
+    spec.isFunction = true;
+    spec.returnType = returnType;
+    return spec;
 }
 
 public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
@@ -247,7 +288,8 @@ public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
  */
 public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec) {
     initializeLLVMTargets(false);
-    const TargetSettings settings = linuxSettings(true);
+    TargetSettings settings = linuxSettings(true);
+    settings.releaseBuild = builder.releaseBuild;
     TargetInfo target;
     String error;
     assert target.init(settings, error);

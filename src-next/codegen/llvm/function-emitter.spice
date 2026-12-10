@@ -85,14 +85,21 @@ public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const C
 public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
     assert isSirId(body.root);
     FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources);
-    ctx.storeDefaults = true;
+    // legacy: ir-generator.spice:3073-3077. A release build does not store the default values (a union always starts in its unset state)
+    ctx.storeDefaults = !this.unit.settings.releaseBuild;
+    if spec.isFunction && !spec.isMain {
+        const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
+        ctx.returnsReference = returnKind == TypeKind::REF;
+        ctx.returnsPointer = returnKind == TypeKind::PTR;
+    }
     // The locals of a body: `this`, `result` and the parameters, then the variables. `result` exists for a function only
     Vector<unsigned long> paramLocals;
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         const LocalRecord& local = body.locals.get(i);
         if local.isResult {
             ctx.resultLocal = Id<LocalTag>(cast<unsigned int>(i));
-        } else if local.isParam {
+        } else if local.isParam && Id<LocalTag>(cast<unsigned int>(i)) != body.thisLocal {
+            // The receiver of a synthesized method is marked as a parameter too, but it is bound as the receiver
             paramLocals.pushBack(i);
         }
     }

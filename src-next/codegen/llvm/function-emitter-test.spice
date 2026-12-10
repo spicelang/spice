@@ -175,3 +175,73 @@ f<bool> testProcedureReturnsVoid() {
     assert ir.contains("define internal void @proc() #0 {\n  ret void\n}\n");
     return true;
 }
+
+// An array that goes to a pointer decays to the address of its first item, in a return, a declaration and an assignment (legacy: array-return-decay)
+#[test]
+f<bool> testSizedArrayDecaysToAPointer() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId items = builder.addLocal("items", builder.arrayOf(intType, 3ul), true, false);
+    const LocalId first = builder.addLocal("first", builder.pointerTo(intType), false, false);
+    statements.pushBack(builder.decl(first, InitKind::DIRECT, builder.localRef(items)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(first), builder.localRef(items))));
+    statements.pushBack(builder.ret(builder.localRef(items)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, builder.functionSpec("firstItem", builder.pointerTo(intType)));
+    assert ir.contains("define internal noundef ptr @firstItem(ptr noundef %items) #0 {\n  %first = alloca ptr, align 8\n");
+    assert ir.contains("  %1 = getelementptr inbounds [3 x i32], ptr %items, i64 0, i32 0\n  store ptr %1, ptr %first, align 8\n");
+    assert ir.contains("  %2 = getelementptr inbounds [3 x i32], ptr %items, i64 0, i32 0\n  store ptr %2, ptr %first, align 8\n");
+    assert ir.contains("  %3 = getelementptr inbounds [3 x i32], ptr %items, i64 0, i32 0\n  ret ptr %3\n");
+    return true;
+}
+
+// A function that returns a reference returns the address of its referent, and `result = x` binds the reference
+#[test]
+f<bool> testReferenceReturnAndReferenceResult() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId x = builder.addLocal("x", builder.referenceTo(intType), true, false);
+    const LocalId resultLocal = builder.addLocal("result", builder.referenceTo(intType), false, true);
+    builder.body.resultInitialized = true;
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(resultLocal), builder.localRef(x))));
+    statements.pushBack(builder.ret(builder.localRef(x)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, builder.functionSpec("pass", builder.referenceTo(intType)));
+    assert ir.contains("  %result = alloca ptr, align 8\n  %x = alloca ptr, align 8\n  store ptr %0, ptr %x, align 8\n");
+    assert ir.contains("  %2 = load ptr, ptr %x, align 8\n  store ptr %2, ptr %result, align 8\n");
+    assert ir.contains("  %3 = load ptr, ptr %x, align 8\n  ret ptr %3\n");
+    return true;
+}
+
+// The receiver of a synthesized method is a parameter of its body too, but it is bound once
+#[test]
+f<bool> testReceiverMarkedAsParameterIsBoundOnce() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId thisLocal = builder.addLocal("this", builder.pointerTo(intType), true, false);
+    builder.body.thisLocal = thisLocal;
+    builder.addLocal("n", intType, true, false);
+    builder.setRoot(statements);
+    FunctionSpec spec;
+    spec.name = String("method");
+    const String ir = emitIR(builder, spec);
+    assert ir.contains("@method(ptr noundef nonnull align 4 dereferenceable(4) %0, i32 noundef %1)");
+    assert ir.contains("  %this = alloca ptr, align 8\n  %n = alloca i32, align 4\n  store ptr %0, ptr %this, align 8\n  store i32 %1, ptr %n, align 4\n");
+    return true;
+}
+
+// A release build does not store the default value of a variable without initializer
+#[test]
+f<bool> testReleaseBuildStoresNoDefaults() {
+    TestBodyBuilder builder;
+    builder.releaseBuild = true;
+    Vector<SirId> statements;
+    builder.declared(statements, "a", builder.simple(TypeKind::INT));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("  %a = alloca i32, align 4\n  ret i32 0\n");
+    return true;
+}

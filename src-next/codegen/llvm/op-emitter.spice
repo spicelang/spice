@@ -32,11 +32,20 @@ public p OpEmitter.ctor(FnEmitContext* ctx) {
 }
 
 /**
+ * @return The type that a reference refers to, any other type as it is. The qualifiers stay, like in legacy
+ */
+// legacy: qual-type.spice:1071-1073 (removeReferenceWrapper)
+f<QualType> OpEmitter.removeReference(const QualType& qualType) {
+    const TypeNode& node = this.ctx.store.get(qualType.id);
+    return node.kind == TypeKind::REF ? QualType(node.inner, qualType.quals) : qualType;
+}
+
+/**
  * @return The width of an integer type, which decides the common type of two operands
  */
 // legacy: op-rule-conversion-manager.spice:155-162 (getIntegerWidth)
 f<unsigned int> OpEmitter.getIntegerWidth(const QualType& intType) {
-    switch this.ctx.store.get(intType.id).kind {
+    switch this.ctx.store.get(this.removeReference(intType).id).kind {
         case TypeKind::LONG: { return 64u; }
         case TypeKind::INT: { return 32u; }
         case TypeKind::SHORT: { return 16u; }
@@ -62,7 +71,7 @@ f<bool> OpEmitter.isSignedOperation(const QualType& lhsType, const QualType& rhs
  * @return The LLVM type of the element that a pointer type points to
  */
 f<llvm::Type> OpEmitter.getPointeeType(const QualType& pointerType) {
-    return this.ctx.unit.types.lower(this.ctx.store.get(pointerType.id).inner);
+    return this.ctx.unit.types.lower(this.ctx.store.get(this.removeReference(pointerType).id).inner);
 }
 
 // legacy: op-rule-conversion-manager.spice:1237-1243 (generateIToFp)
@@ -271,9 +280,12 @@ public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value
  * @return The result. A cast that changes nothing returns the operand as it is, a place stays a place
  */
 // legacy: op-rule-conversion-manager.spice:1031-1107 (getCastInst)
-public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& dstType, const QualType& srcType) {
+public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& origDstType, const QualType& origSrcType) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
+    // The conversion is chosen by the referents. The loads of the operand know about the reference themselves
+    const QualType dstType = this.removeReference(origDstType);
+    const QualType srcType = this.removeReference(origSrcType);
     const TypeKind dstKind = ctx.store.get(dstType.id).kind;
     const TypeKind srcKind = ctx.store.get(srcType.id).kind;
     const llvm::Type dstLlvm = ctx.unit.types.lower(dstType.id);
@@ -300,6 +312,10 @@ public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& dst
     }
     if dstInt && srcKind == TypeKind::BOOL {
         return makeValueResult(builder.createZExt(resolveValue(ctx, operand, srcType), dstLlvm));
+    }
+    // A pointer to char or a string is used as an unsized array of char
+    if dstKind == TypeKind::ARRAY && (srcKind == TypeKind::PTR || srcKind == TypeKind::STRING) {
+        return makeValueResult(resolveValue(ctx, operand, srcType));
     }
     // An array decays to the address of its first element
     if (dstKind == TypeKind::PTR || dstKind == TypeKind::STRING) && srcKind == TypeKind::ARRAY {

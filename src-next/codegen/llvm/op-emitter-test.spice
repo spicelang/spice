@@ -10,6 +10,7 @@ import "@/sema/model/body-ids";
 import "@/sema/model/ops-enums";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-value";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/source/span";
@@ -171,5 +172,60 @@ f<bool> testPointerOperations() {
     // The pointer arithmetic is a plain GEP in elements; a subtraction negates the offset
     assert ir.contains("  %3 = getelementptr i32, ptr %2, i64 2\n");
     assert ir.contains("  %5 = getelementptr i32, ptr %4, i64 -2\n");
+    return true;
+}
+
+#[test]
+f<bool> testOperandsThroughAReferenceUseTheReferent() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType ulongType = builder.integer(TypeKind::LONG, false);
+    const SirId i = builder.declared(statements, "i", intType);
+    const SirId r = builder.declared(statements, "r", builder.referenceTo(ulongType));
+    // `r / i` is a division of 64 bits, which is unsigned because `r` is
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::DIV, r, i, ulongType)));
+    // `cast<long>(i_ref)` converts the referent
+    const SirId ir = builder.declared(statements, "ir", builder.referenceTo(intType));
+    statements.pushBack(builder.exprStmt(builder.castTo(ir, builder.simple(TypeKind::LONG), ConvKind::INT_RESIZE)));
+    // `ptr_ref + 1` steps in elements of the pointee
+    const SirId pr = builder.declared(statements, "pr", builder.referenceTo(builder.pointerTo(intType)));
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::PLUS, pr, builder.constInt(1), builder.pointerTo(intType))));
+    const String ir2 = emitStatements(builder, statements);
+    assert ir2.contains("  %5 = udiv i64 %4, %2\n");
+    assert ir2.contains("  %8 = sext i32 %7 to i64\n");
+    assert ir2.contains("  %11 = getelementptr i32, ptr %10, i64 1\n");
+    return true;
+}
+
+#[test]
+f<bool> testTernaryOfReferencesSelectsAddresses() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const SirId c = builder.declared(statements, "c", builder.simple(TypeKind::BOOL));
+    const SirId i = builder.declared(statements, "i", intType);
+    const SirId j = builder.declared(statements, "j", intType);
+    statements.pushBack(builder.exprStmt(builder.ternaryOf(c, i, j, TernaryMode::BRANCH, builder.spanAt(3u, 3u), builder.referenceTo(intType))));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("cond.true.L3C3:");
+    assert ir.contains("  %cond.result = phi ptr [ %i, %cond.true.L3C3 ], [ %j, %cond.false.L3C3 ]\n");
+    assert !ir.contains("load i32");
+    return true;
+}
+
+#[test]
+f<bool> testNilHasTheCheckedType() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId n = builder.addLocal("n", intType, false, false);
+    statements.pushBack(builder.decl(n, InitKind::DIRECT, builder.nilOf(intType)));
+    const QualType ptrType = builder.pointerTo(intType);
+    const LocalId ptrLocal = builder.addLocal("p", ptrType, false, false);
+    statements.pushBack(builder.decl(ptrLocal, InitKind::DIRECT, builder.nilOf(ptrType)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  store i32 0, ptr %n, align 4\n");
+    assert ir.contains("  store ptr null, ptr %p, align 8\n");
     return true;
 }
