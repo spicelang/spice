@@ -24,3 +24,29 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.queries = queries;
     this.mangler = mangler;
 }
+
+/**
+ * @param id A function instance
+ * @return The instance
+ */
+public f<const FunctionInstance&> ModelView.getInstance(FunctionInstanceId id) {
+    assert isFunctionInstanceId(id);
+    return this.instances.functions.get(id);
+}
+
+/**
+ * @param instance A function instance
+ * @return The declaration of the function that the instance is made of
+ */
+public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& instance) {
+    return this.decls.functions.get(this.decls.get(instance.decl).slot);
+}
+
+/**
+ * @param id A function instance
+ * @return The name of the function in the LLVM module
+ */
+// legacy: model/function.spice (getMangledName)
+public f<String> ModelView.getFunctionName(FunctionInstanceId id) {
+    return this.mangler.mangleFunction(this.getInstance(id));
+}

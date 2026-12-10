@@ -94,6 +94,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     ctx.storeDefaults = !this.unit.settings.releaseBuild;
     if spec.isFunction && !spec.isMain {
         const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
+        ctx.returnType = spec.returnType;
         ctx.returnsReference = returnKind == TypeKind::REF;
         ctx.returnsPointer = returnKind == TypeKind::PTR;
     }
@@ -115,7 +116,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
     }
     for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
-        paramTypes.pushBack(this.getParamType(ctx, body.locals.get(paramLocals.get(i)).valueType));
+        paramTypes.pushBack(getParamLLVMType(ctx, body.locals.get(paramLocals.get(i)).valueType));
     }
     // The value is returned directly, coerced to the registers of the target or through the first parameter, which the ABI decides. The entry function returns an int
     llvm::Type returnType = llvm::getVoidTy(this.unit.context);
@@ -174,17 +175,6 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
 }
 
 /**
- * @return The type of a parameter in the signature. A sized array is passed as the address of its first element
- */
-// legacy: qual-type.spice:930-933 (getParamLLVMType)
-f<llvm::Type> FunctionEmitter.getParamType(FnEmitContext& ctx, const QualType& paramType) {
-    if isDecayedArray(*this.store, paramType) {
-        return llvm::getPtrTy(this.unit.context);
-    }
-    return ctx.lower(paramType);
-}
-
-/**
  * The attributes of every function that Spice emits
  */
 // legacy: ir-generator.spice:1350-1385 (addCommonFctAttrs)
@@ -220,19 +210,6 @@ p FunctionEmitter.addCommonFctAttrs(llvm::Function fct, bool isAlwaysInline, boo
 }
 
 /**
- * @return `zeroext` or `signext` for an integer that is narrower than the register of the target, otherwise the empty string
- */
-// legacy: ir-generator.spice:2198-2208 (getExtAttrKindForType)
-f<string> FunctionEmitter.getExtAttrKind(FnEmitContext& ctx, const QualType& qualType) {
-    const llvm::Type llvmType = ctx.lower(qualType);
-    const unsigned int maxExtWidth = this.unit.settings.triple.isPPC() ? 64u : 32u;
-    if llvmType.isIntegerTy() && llvmType.getIntegerBitWidth() < maxExtWidth {
-        return qualType.quals.isSigned() ? "signext" : "zeroext";
-    }
-    return "";
-}
-
-/**
  * `noundef` on every parameter, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
  */
 // legacy: ir-generator.spice:2142-2171 (setParamAttrs)
@@ -253,7 +230,7 @@ p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const Si
             }
             fct.addParamAttr(argIndex, "align", cast<unsigned long>(this.unit.module.getABITypeAlign(pointeeType)));
         }
-        const string extAttrKind = this.getExtAttrKind(ctx, paramType);
+        const string extAttrKind = getExtAttrKind(ctx, paramType);
         if extAttrKind != "" {
             fct.addParamAttr(argIndex, extAttrKind);
         }
@@ -275,7 +252,7 @@ p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const Q
         return;
     }
     fct.addRetAttr("noundef");
-    const string extAttrKind = this.getExtAttrKind(ctx, returnType);
+    const string extAttrKind = getExtAttrKind(ctx, returnType);
     if extAttrKind != "" {
         fct.addRetAttr(extAttrKind);
     }

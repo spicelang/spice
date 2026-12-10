@@ -5,10 +5,11 @@ import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/llvm/call-abi";
+import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/expr-result";
-import "@/codegen/llvm/call-abi";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/std-functions";
@@ -102,7 +103,12 @@ p StmtEmitter.emitDecl(SirId id) {
     switch node.kind {
         case InitKind::DIRECT: {
             ExprResult rhs = this.exprs.emit(node.init);
-            if this.ctx.store.get(localType.id).kind == TypeKind::REF {
+            if this.ctx.store.get(localType.id).kind == TypeKind::STRUCT {
+                // The variable takes the storage of the temporary over. A struct that is copied bit by bit follows with the aggregates (6c)
+                assert this.exprs.isTemporaryNode(node.init);
+                address = resolveAddress(*this.ctx, rhs);
+                this.ctx.setLocalAddr(node.local, address);
+            } else if this.ctx.store.get(localType.id).kind == TypeKind::REF {
                 // A reference variable holds the address of its referent
                 address = this.ctx.insertAlloca(llvm::getPtrTy(this.ctx.unit.context));
                 this.ctx.setLocalAddr(node.local, address);
@@ -123,8 +129,23 @@ p StmtEmitter.emitDecl(SirId id) {
                 this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, localType), address);
             }
         }
+        case InitKind::COPY, InitKind::MOVE: {
+            // The copy or move constructor builds the variable from the address of the right side
+            address = this.ctx.insertAlloca(this.ctx.lower(localType));
+            this.ctx.setLocalAddr(node.local, address);
+            const llvm::Value rhsAddress = this.exprs.resolveAddress(node.init);
+            Vector<llvm::Value> ctorArgs;
+            ctorArgs.pushBack(rhsAddress);
+            emitCtorOrDtorCall(*this.ctx, address, node.ctorFn, ctorArgs);
+        }
+        case InitKind::DEFAULT: {
+            // The constructor without arguments
+            address = this.ctx.insertAlloca(this.ctx.lower(localType));
+            this.ctx.setLocalAddr(node.local, address);
+            const Vector<llvm::Value> noArgs;
+            emitCtorOrDtorCall(*this.ctx, address, node.ctorFn, noArgs);
+        }
         default: {
-            // The copies, moves and constructor calls of the structs follow with the calls (6b)
             assert false;
         }
     }
@@ -138,13 +159,25 @@ p StmtEmitter.emitDecl(SirId id) {
 // legacy: ir-generator.spice:3110-3170 (visitReturnStmt), 1603-1640 (insertReturn)
 p StmtEmitter.emitReturn(SirId id) {
     const ReturnNode& node = this.ctx.body.store.getReturn(id);
-    // legacy: the copy of the value into the memory of the caller follows with the constructor calls (6b.1c)
-    assert node.mode == ReturnMode::DIRECT;
+    // The checker decides between DIRECT and COPY_TO_SRET, a plain SRET is not made
+    assert node.mode == ReturnMode::DIRECT || node.mode == ReturnMode::COPY_TO_SRET;
     llvm::Value returnValue;
     if isSirId(node.value) {
         ExprResult operand = this.exprs.emit(node.value);
         const QualType operandType = this.exprs.getType(node.value);
-        if this.ctx.returnsReference {
+        if node.mode == ReturnMode::COPY_TO_SRET {
+            // The copy constructor builds the value in the memory of the caller, or in a new slot that is loaded if the value is not returned via memory
+            const llvm::Value originalAddress = resolveAddress(*this.ctx, operand);
+            const llvm::Value sretArg = getSRetArg(this.ctx.fct);
+            const llvm::Type returnTy = this.ctx.lower(this.ctx.returnType);
+            const llvm::Value newAddress = sretArg.isNull() ? this.ctx.insertAlloca(returnTy) : sretArg;
+            Vector<llvm::Value> ctorArgs;
+            ctorArgs.pushBack(originalAddress);
+            emitCtorOrDtorCall(*this.ctx, newAddress, node.ctorFn, ctorArgs);
+            if sretArg.isNull() {
+                returnValue = this.ctx.unit.builder.createLoad(newAddress, returnTy);
+            }
+        } else if this.ctx.returnsReference {
             // A reference is returned as the address of its referent
             returnValue = resolveAddress(*this.ctx, operand);
         } else if this.ctx.returnsPointer {
@@ -176,16 +209,11 @@ public p StmtEmitter.insertReturn(llvm::Value returnValue) {
 }
 
 /**
- * The cleanups at the end of a scope or before an exit. The lifetime markers are off, so a scope of plain variables has nothing to clean up
+ * The cleanups at the end of a scope or before an exit: the destructor calls of the variables and temporaries. The lifetime markers are off
  */
 // legacy: ir-generator.spice:6271-6400 (generateScopeCleanup)
 public p StmtEmitter.emitCleanups(const SirRange& cleanups) {
-    const SirStore& sir = this.ctx.body.store;
-    for unsigned int i = 0u; i < cleanups.count; i++ {
-        const SirKind kind = sir.getKind(sir.getChild(cleanups, i));
-        // legacy: the destructor calls and the frees follow with the calls (6b). The lifetime markers are only emitted with the option, which is not ported yet
-        assert kind == SirKind::LIFETIME_END;
-    }
+    this.exprs.emitCleanups(cleanups);
 }
 
 /**

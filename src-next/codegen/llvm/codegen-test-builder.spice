@@ -21,6 +21,7 @@ import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/temps";
 import "@/sema/model/member-queries";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rules";
@@ -30,9 +31,11 @@ import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
@@ -64,11 +67,13 @@ public type TestBodyBuilder struct {
     public NameDisambiguator names
     public TestShapes shapes // The element lists of the structs of the test
     public String triple // The target triple of the test, empty for x86-64 Linux
+    unsigned int nextNode // The node id of the next declaration of the test
 }
 
 public p TestBodyBuilder.ctor() {
     this.file = noFileId();
     this.releaseBuild = false;
+    this.nextNode = 1000u;
 }
 
 public f<QualType> TestBodyBuilder.simple(TypeKind kind) {
@@ -96,6 +101,105 @@ public f<QualType> TestBodyBuilder.addStruct(string name, unsigned long typeId, 
     this.instances.structs.get(instanceId).fieldTypes = fieldTypes;
     this.shapes.add(id, fieldTypes, false);
     return QualType(id, getDefaultQualifiers(TypeKind::STRUCT));
+}
+
+/**
+ * A function, a procedure or a method of the model: the declaration and one instance. A method has the struct of `thisType` as its owner
+ *
+ * @param name The name of the function
+ * @param thisType The struct of a method, `noType()` for a function
+ * @param returnType The return type, `noType()` for a procedure
+ * @param paramTypes The types of the parameters, without `this`
+ * @param flags The flags of the declaration
+ */
+public f<FunctionInstanceId> TestBodyBuilder.addFunction(string name, const QualType& thisType, const QualType& returnType, const Vector<QualType>& paramTypes,
+    const FunctionFlags& flags) {
+    FunctionDecl decl;
+    decl.flags = flags;
+    if isTypeId(thisType.id) {
+        const TypeNode& thisNode = this.store.get(thisType.id);
+        decl.owner = this.ownDecls.findByCustomTypeId(thisNode.typeId, thisNode.name, DeclKind::STRUCT);
+        assert isDeclId(decl.owner);
+    }
+    if isTypeId(returnType.id) {
+        decl.returnTypeExpr = makeNodeId(this.nextNode++);
+    }
+    const DeclId declId = this.ownDecls.addFunction(this.interner.intern(name), makeModuleId(0u), makeNodeId(this.nextNode++), true, decl);
+    const FunctionInstanceId instanceId = this.instances.addFunction(declId, Vector<QualType>(), paramTypes.getSize());
+    FunctionInstance& instance = this.instances.functions.get(instanceId);
+    instance.thisType = thisType;
+    instance.returnType = returnType;
+    instance.paramTypes = paramTypes;
+    // The struct knows its methods, which the questions about its constructors and its destructor scan
+    if isDeclId(decl.owner) {
+        StructInstanceId structInstance;
+        assert this.instances.findStruct(thisType.id, structInstance);
+        this.instances.structs.get(structInstance).methods.pushBack(instanceId);
+    }
+    return instanceId;
+}
+
+public f<FunctionInstanceId> TestBodyBuilder.addFunction(string name, const QualType& thisType, const QualType& returnType, const Vector<QualType>& paramTypes) {
+    return this.addFunction(name, thisType, returnType, paramTypes, FunctionFlags());
+}
+
+// The type of a function without a return type or without a receiver
+public f<QualType> TestBodyBuilder.noType() {
+    return QualType(noTypeId(), Qualifiers(0u));
+}
+
+/**
+ * An argument of a call
+ */
+public f<SirId> TestBodyBuilder.arg(SirId expr, ArgPassing passing, FunctionInstanceId ctorFn) {
+    ArgNode node;
+    node.expr = expr;
+    node.passing = passing;
+    node.ctorFn = ctorFn;
+    return this.body.store.addArg(node, this.typeOf(expr), Span());
+}
+
+public f<SirId> TestBodyBuilder.arg(SirId expr) {
+    return this.arg(expr, ArgPassing::BY_VALUE, noFunctionInstanceId());
+}
+
+/**
+ * A call of a function, a procedure or a method
+ *
+ * @param receiver The struct that a method is called on, `noSirId()` otherwise
+ */
+public f<SirId> TestBodyBuilder.call(FunctionInstanceId callee, SirId receiver, const Vector<SirId>& args) {
+    const FunctionInstance& instance = this.instances.functions.get(callee);
+    CallNode node;
+    node.callee = callee;
+    node.receiver = receiver;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addCall(node, isTypeId(instance.returnType.id) ? instance.returnType : this.simple(TypeKind::DYN), Span());
+}
+
+/**
+ * A temporary of the body that the node `producer` makes
+ */
+public f<TempId> TestBodyBuilder.addTemp(SirId producer, const QualType& tempType) {
+    TempInfo info;
+    info.valueType = tempType;
+    info.producer = producer.index;
+    const TempId id = Id<TempTag>(cast<unsigned int>(this.body.temps.getSize()));
+    this.body.temps.pushBack(info);
+    return id;
+}
+
+public f<SirId> TestBodyBuilder.tempRef(TempId temp) {
+    TempRefNode node;
+    node.temp = temp;
+    return this.body.store.addTempRef(node, this.body.temps.get(temp.index).valueType, Span());
+}
+
+public f<SirId> TestBodyBuilder.drop(SirId place, FunctionInstanceId dtor) {
+    DropNode node;
+    node.place = place;
+    node.dtorFn = dtor;
+    return this.body.store.addDrop(node, QualType(), Span());
 }
 
 public f<LocalId> TestBodyBuilder.addLocal(string name, const QualType& localType, bool isParam, bool isResult) {
@@ -138,10 +242,16 @@ public f<SirId> TestBodyBuilder.localRef(LocalId local) {
 }
 
 public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init) {
+    return this.decl(local, kind, init, noFunctionInstanceId());
+}
+
+// A declaration that is built by a constructor: the default constructor, the copy constructor or the move constructor
+public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init, FunctionInstanceId ctorFn) {
     DeclNode node;
     node.local = local;
     node.kind = kind;
     node.init = init;
+    node.ctorFn = ctorFn;
     return this.body.store.addDecl(node, this.body.locals.get(local.index).valueType, Span());
 }
 
@@ -156,6 +266,34 @@ public f<SirId> TestBodyBuilder.exprStmt(SirId expr) {
     ExprStmtNode node;
     node.expr = expr;
     return this.body.store.addExprStmt(node, QualType(), Span());
+}
+
+// A return that copies the value into the memory of the caller with the copy constructor
+public f<SirId> TestBodyBuilder.retCopy(SirId value, FunctionInstanceId copyCtor) {
+    ReturnNode node;
+    node.value = value;
+    node.mode = ReturnMode::COPY_TO_SRET;
+    node.ctorFn = copyCtor;
+    return this.body.store.addReturn(node, QualType(), Span());
+}
+
+/**
+ * A call of a constructor on the place, or on a temporary that the call constructs if the place is none
+ */
+public f<SirId> TestBodyBuilder.ctorCall(FunctionInstanceId ctor, SirId targetPlace, const Vector<SirId>& args) {
+    CtorCallNode node;
+    node.ctorFn = ctor;
+    node.targetPlace = targetPlace;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addCtorCall(node, this.instances.functions.get(ctor).thisType, Span());
+}
+
+// A call of the function of an overloaded operator
+public f<SirId> TestBodyBuilder.opCall(FunctionInstanceId fn, const Vector<SirId>& operands, const QualType& resultType) {
+    OpOverloadCallNode node;
+    node.fnInstance = fn;
+    node.operands = this.body.store.addChildren(operands);
+    return this.body.store.addOpOverloadCall(node, resultType, Span());
 }
 
 public f<SirId> TestBodyBuilder.ret(SirId value) {
@@ -424,8 +562,14 @@ public f<SirId> TestBodyBuilder.assertStmt(SirId cond, const String& text, const
 }
 
 public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
+    this.setRoot(statements, Vector<SirId>());
+}
+
+// The statements of the body and the cleanups at its end
+public p TestBodyBuilder.setRoot(const Vector<SirId>& statements, const Vector<SirId>& exitCleanups) {
     BlockNode node;
     node.statements = this.body.store.addChildren(statements);
+    node.exitCleanups = this.body.store.addChildren(exitCleanups);
     this.body.root = this.body.store.addBlock(node, QualType(), Span());
 }
 

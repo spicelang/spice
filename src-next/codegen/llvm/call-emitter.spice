@@ -1,0 +1,249 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/abi/abi-info";
+import "@/codegen/llvm/call-abi";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/model-view";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The calls of functions that the module itself defines or declares: the declaration on first use, the lowering of the return value to the calling convention of
+// the target, the attributes of the call and the calls of constructors and destructors. The callers (`ExprEmitter`, `StmtEmitter`) evaluate the operands and
+// pass the values, so this file does not know the SIR.
+
+/**
+ * The result of a call instruction
+ */
+public type CallOutcome struct {
+    public llvm::Value inst // The call instruction
+    public llvm::Value resultAddr // The address of the value if it is returned via memory or coerced, `Value()` otherwise
+}
+
+public p CallOutcome.ctor() {}
+
+/**
+ * @return Whether the callee is a function, which returns a value. A procedure returns nothing
+ */
+public f<bool> isFunctionInstance(const FunctionInstance& instance) {
+    return isTypeId(instance.returnType.id);
+}
+
+/**
+ * @return Whether the callee is a method, which takes the struct as its first parameter
+ */
+public f<bool> isMethodInstance(const FunctionInstance& instance) {
+    return isTypeId(instance.thisType.id);
+}
+
+/**
+ * Get the function of an instance from the module. A function that the module does not hold yet is declared with the attributes of its definition: the lowered
+ * type with the sret parameter, `noreturn` and `cold`. An existing function keeps its type
+ *
+ * @param ctx The context of the function that is emitted
+ * @param id The function instance
+ * @return The function
+ */
+// legacy: ir-generator.spice:4698-4732 (visitFctCall, the declaration of the callee), 1392-1400 (addUserFctAttrs)
+public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId id) {
+    const FunctionInstance& instance = ctx.model.getInstance(id);
+    const String name = ctx.model.getFunctionName(id);
+    llvm::Module& module = ctx.unit.module;
+    const llvm::Function existing = module.getFunction(name.getRaw());
+    if !existing.isNull() {
+        return existing;
+    }
+    Vector<llvm::Type> paramTypes;
+    if isMethodInstance(instance) {
+        paramTypes.pushBack(llvm::getPtrTy(ctx.unit.context)); // The this pointer
+    }
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(getParamLLVMType(ctx, instance.paramTypes.get(i)));
+    }
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunctionInstance(instance), instance.returnType);
+    const llvm::Type fctType = getLoweredFunctionType(ctx, returnABI, paramTypes);
+    module.getOrInsertFunction(name.getRaw(), fctType);
+    llvm::Function fct = module.getFunction(name.getRaw());
+    const FunctionFlags& flags = ctx.model.getFunctionDecl(instance).flags;
+    if flags.isNoReturn {
+        fct.addFnAttr("noreturn");
+    }
+    if flags.isCold {
+        fct.addFnAttr("cold");
+    }
+    if returnABI.isIndirect() {
+        addSRetParamAttrs(*ctx.unit, fct, returnABI.memoryType);
+    }
+    return fct;
+}
+
+/**
+ * Insert the call. If the value is returned via memory or coerced, the call result lives in memory
+ *
+ * @param args The arguments, not including the sret pointer
+ * @param isFunction Whether the callee is a function
+ * @param returnType The return type of the callee
+ */
+// legacy: ir-generator.spice:1566-1591 (insertCall)
+public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, const Vector<llvm::Value>& args, bool isFunction, const QualType& returnType) {
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, returnType);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    CallOutcome outcome;
+    Vector<llvm::Value> loweredArgs;
+    if returnABI.isIndirect() {
+        outcome.resultAddr = ctx.insertAlloca(returnABI.memoryType);
+        loweredArgs.pushBack(outcome.resultAddr);
+    }
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        loweredArgs.pushBack(args.get(i));
+    }
+    outcome.inst = builder.createCall(callee.getFunctionType(), callee.asValue(), loweredArgs);
+    if returnABI.isIndirect() {
+        addSRetCallParamAttrs(*ctx.unit, outcome.inst, returnABI.memoryType);
+    } else if returnABI.isCoerced() {
+        // Store the coerced value to memory, which can be accessed as the actual return type
+        outcome.resultAddr = insertCoercionAlloca(ctx, returnABI.memoryType, returnABI.coercedType);
+        builder.createStore(outcome.inst, outcome.resultAddr);
+    }
+    return outcome;
+}
+
+/**
+ * `noundef` on every argument, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
+ */
+// legacy: ir-generator.spice:4752-4793 (setCallArgAttrs)
+p setCallArgAttrs(FnEmitContext& ctx, llvm::Value callInst, const FunctionInstance& instance, unsigned int argOffset) {
+    const bool isMethod = isMethodInstance(instance);
+    const unsigned long thisCount = isMethod ? 1ul : 0ul;
+    llvm::Module& module = ctx.unit.module;
+    for unsigned long i = 0ul; i < thisCount + instance.paramTypes.getSize(); i++ {
+        const bool isThis = i < thisCount;
+        const unsigned int argNo = argOffset + cast<unsigned int>(i);
+        callInst.addCallParamAttr(argNo, "noundef");
+        if isThis {
+            // Only `this` is guaranteed to point to a valid object, other pointers may be nil
+            const llvm::Type pointeeType = ctx.lower(instance.thisType);
+            callInst.addCallParamAttr(argNo, "nonnull");
+            callInst.addCallDereferenceableParamAttr(argNo, module.getTypeStoreSize(pointeeType));
+            callInst.addCallParamAttr(argNo, "align", cast<unsigned long>(module.getABITypeAlign(pointeeType)));
+            continue;
+        }
+        const QualType& paramType = instance.paramTypes.get(i - thisCount);
+        if is(*ctx.store, paramType, TypeKind::PTR) {
+            const llvm::Type pointeeType = ctx.unit.types.lower(ctx.store.get(paramType.id).inner);
+            callInst.addCallParamAttr(argNo, "align", cast<unsigned long>(module.getABITypeAlign(pointeeType)));
+        }
+        const string extAttrKind = getExtAttrKind(ctx, paramType);
+        if extAttrKind != "" {
+            callInst.addCallParamAttr(argNo, extAttrKind);
+        }
+    }
+}
+
+/**
+ * `noundef` and the extension on the returned value. The attributes of a value that is returned via memory are on the sret argument, a coerced value might contain
+ * padding
+ */
+// legacy: ir-generator.spice:4795-4811 (setCallReturnValAttrs)
+p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isFunction, const QualType& returnType) {
+    if !isFunction {
+        return;
+    }
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, true, returnType);
+    if !returnABI.isDirect() {
+        return;
+    }
+    callInst.addCallRetAttr("noundef");
+    const string extAttrKind = getExtAttrKind(ctx, returnType);
+    if extAttrKind != "" {
+        callInst.addCallRetAttr(extAttrKind);
+    }
+}
+
+/**
+ * Call a function, a procedure or a method of the module
+ *
+ * @param ctx The context of the function that is emitted
+ * @param id The function instance
+ * @param args The arguments in the order of the call, the this pointer of a method first
+ * @param withAttrs Whether the call gets the attributes of the arguments and of the return value. The call of an overloaded operator has none, like in legacy
+ * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
+ */
+// legacy: ir-generator.spice:4698-4750 (visitFctCall, from the declaration of the callee to the attributes)
+public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, const Vector<llvm::Value>& args, bool withAttrs) {
+    const FunctionInstance& instance = ctx.model.getInstance(id);
+    const llvm::Function callee = declareFunction(ctx, id);
+    const bool isFunction = isFunctionInstance(instance);
+    CallOutcome outcome = insertCall(ctx, callee, args, isFunction, instance.returnType);
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, instance.returnType);
+    if withAttrs {
+        setCallArgAttrs(ctx, outcome.inst, instance, getArgOffset(returnABI));
+        setCallReturnValAttrs(ctx, outcome.inst, isFunction, instance.returnType);
+    }
+    return outcome;
+}
+
+/**
+ * Call a constructor or a destructor on the struct at the address. The function is declared if the module does not hold it, with the parameter types of the
+ * arguments and the attributes of `this`
+ *
+ * @param structAddr The address of the struct
+ * @param id The constructor or destructor
+ * @param args The arguments after the this pointer
+ */
+// legacy: ir-generator.spice:6440-6575 (generateFctDecl, generateFctCall, generateCtorOrDtorCall)
+public p emitCtorOrDtorCall(FnEmitContext& ctx, llvm::Value structAddr, FunctionInstanceId id, const Vector<llvm::Value>& args) {
+    const FunctionInstance& instance = ctx.model.getInstance(id);
+    assert isMethodInstance(instance) && !isFunctionInstance(instance);
+    Vector<llvm::Value> argValues;
+    argValues.pushBack(structAddr);
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        argValues.pushBack(args.get(i));
+    }
+    const String name = ctx.model.getFunctionName(id);
+    llvm::Module& module = ctx.unit.module;
+    const llvm::Type structType = ctx.lower(instance.thisType);
+    if module.getFunction(name.getRaw()).isNull() {
+        Vector<llvm::Type> paramTypes;
+        for unsigned long i = 0ul; i < argValues.getSize(); i++ {
+            paramTypes.pushBack(argValues.get(i).getType());
+        }
+        module.getOrInsertFunction(name.getRaw(), llvm::getFunctionType(llvm::getVoidTy(ctx.unit.context), paramTypes, false));
+        llvm::Function declared = module.getFunction(name.getRaw());
+        declared.addParamAttr(0u, "noundef");
+        declared.addParamAttr(0u, "nonnull");
+        declared.addDereferenceableParamAttr(0u, module.getTypeStoreSize(structType));
+        declared.addParamAttr(0u, "align", cast<unsigned long>(module.getABITypeAlign(structType)));
+    }
+    const llvm::Function callee = module.getFunction(name.getRaw());
+    llvm::Value callInst = ctx.unit.builder.createCall(callee, argValues);
+    callInst.addCallParamAttr(0u, "noundef");
+    callInst.addCallParamAttr(0u, "nonnull");
+    callInst.addCallDereferenceableParamAttr(0u, module.getTypeStoreSize(structType));
+    callInst.addCallParamAttr(0u, "align", cast<unsigned long>(module.getABITypeAlign(structType)));
+}
+
+/**
+ * Copy an argument for a by-value parameter that owns its argument. The called function destructs the copy
+ *
+ * @param originalPtr The address of the argument
+ * @param valueType The LLVM type of the argument without reference
+ * @param copyCtor The copy constructor of the type
+ * @return The address of the copy
+ */
+// legacy: ir-generator.spice:6577-6592 (generateArgCopy)
+public f<llvm::Value> emitArgCopy(FnEmitContext& ctx, llvm::Value originalPtr, llvm::Type valueType, FunctionInstanceId copyCtor) {
+    const llvm::Value copyPtr = ctx.insertAlloca(valueType, String("arg.copy"));
+    Vector<llvm::Value> ctorArgs;
+    ctorArgs.pushBack(originalPtr);
+    emitCtorOrDtorCall(ctx, copyPtr, copyCtor, ctorArgs);
+    return copyPtr;
+}

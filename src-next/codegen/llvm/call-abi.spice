@@ -10,6 +10,7 @@ import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/sema/model/member-queries";
 import "@/sema/model/triviality";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 // The calling convention of the return values for the definitions and the calls of functions: a value is returned directly, coerced to the registers of the
@@ -163,4 +164,28 @@ public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
         returnValue = builder.createLoad(coercionAddr, returnType);
     }
     builder.createRet(returnValue);
+}
+
+/**
+ * @return The type of a parameter in the signature of a function. A sized array is passed as the address of its first element
+ */
+// legacy: qual-type.spice:930-933 (getParamLLVMType)
+public f<llvm::Type> getParamLLVMType(FnEmitContext& ctx, const QualType& paramType) {
+    if isDecayedArray(*ctx.store, paramType) {
+        return llvm::getPtrTy(ctx.unit.context);
+    }
+    return ctx.lower(paramType);
+}
+
+/**
+ * @return `zeroext` or `signext` for an integer that is narrower than the register of the target, otherwise the empty string
+ */
+// legacy: ir-generator.spice:2198-2208 (getExtAttrKindForType)
+public f<string> getExtAttrKind(FnEmitContext& ctx, const QualType& qualType) {
+    const llvm::Type llvmType = ctx.lower(qualType);
+    const unsigned int maxExtWidth = ctx.unit.settings.triple.isPPC() ? 64u : 32u;
+    if llvmType.isIntegerTy() && llvmType.getIntegerBitWidth() < maxExtWidth {
+        return qualType.quals.isSigned() ? "signext" : "zeroext";
+    }
+    return "";
 }
