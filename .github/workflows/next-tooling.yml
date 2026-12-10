@@ -11,6 +11,8 @@ on:
       - src/util/compiler-warning.spice
       - tools/check_layering.py
       - tools/test_check_layering.py
+      - tools/check_ir_gate.py
+      - tools/test_check_ir_gate.py
       - .github/workflows/next-tooling.yml
   pull_request:
     paths:
@@ -20,6 +22,8 @@ on:
       - src/util/compiler-warning.spice
       - tools/check_layering.py
       - tools/test_check_layering.py
+      - tools/check_ir_gate.py
+      - tools/test_check_ir_gate.py
       - .github/workflows/next-tooling.yml
   workflow_dispatch:
 
