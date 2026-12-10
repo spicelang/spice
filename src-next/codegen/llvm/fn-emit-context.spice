@@ -9,6 +9,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/model-view";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
 import "@/sema/model/ops-rules";
@@ -40,6 +41,7 @@ public type FnEmitContext struct {
     public const Interner* interner
     public const OpRuleTable* ops // The rows of the operators, which the SIR refers to by id
     public const SourceManager* sources // Line and column of the spans, for the names of the blocks
+    public const ModelView* model // The declarations, the instances and the names of the functions
     public llvm::Function fct
     public llvm::BasicBlock allocaInsertBlock // The entry block of the function: the allocas of all variables go there
     public llvm::Value allocaInsertInst // The last alloca of the entry block, `Value()` if there is none yet
@@ -55,7 +57,7 @@ public type FnEmitContext struct {
 }
 
 public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstPool* consts, const TypeStore* store, const Interner* interner,
-    const OpRuleTable* ops, const SourceManager* sources) {
+    const OpRuleTable* ops, const SourceManager* sources, const ModelView* model) {
     this.unit = unit;
     this.body = body;
     this.consts = consts;
@@ -63,6 +65,7 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.interner = interner;
     this.ops = ops;
     this.sources = sources;
+    this.model = model;
     this.resultLocal = noLocalId();
     this.blockTerminated = false;
     this.storeDefaults = true;

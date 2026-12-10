@@ -8,6 +8,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/call-abi";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/std-functions";
@@ -137,7 +138,7 @@ p StmtEmitter.emitDecl(SirId id) {
 // legacy: ir-generator.spice:3110-3170 (visitReturnStmt), 1603-1640 (insertReturn)
 p StmtEmitter.emitReturn(SirId id) {
     const ReturnNode& node = this.ctx.body.store.getReturn(id);
-    // legacy: the other modes return through memory (6b)
+    // legacy: the copy of the value into the memory of the caller follows with the constructor calls (6b.1c)
     assert node.mode == ReturnMode::DIRECT;
     llvm::Value returnValue;
     if isSirId(node.value) {
@@ -153,7 +154,8 @@ p StmtEmitter.emitReturn(SirId id) {
         }
     } else if this.ctx.resultLocal != noLocalId() {
         const llvm::Value resultAddress = this.ctx.getLocalAddr(this.ctx.resultLocal);
-        if !resultAddress.isNull() {
+        // The result variable of a function that returns via memory already lives in the memory of the caller
+        if !resultAddress.isNull() && !resultAddress.isSameAs(getSRetArg(this.ctx.fct)) {
             const QualType resultType = this.ctx.body.locals.get(this.ctx.resultLocal.index).valueType;
             returnValue = this.ctx.unit.builder.createLoad(resultAddress, this.ctx.lower(resultType));
         }
@@ -168,13 +170,9 @@ p StmtEmitter.emitReturn(SirId id) {
  *
  * @param returnValue The value, `Value()` for a procedure
  */
-// legacy: ir-generator.spice:1603-1640 (insertReturn), without the ABI coercion (6b)
+// legacy: ir-generator.spice:1603-1640 (insertReturn)
 public p StmtEmitter.insertReturn(llvm::Value returnValue) {
-    if returnValue.isNull() {
-        this.ctx.unit.builder.createRetVoid();
-    } else {
-        this.ctx.unit.builder.createRet(returnValue);
-    }
+    insertReturn(*this.ctx, returnValue);
 }
 
 /**

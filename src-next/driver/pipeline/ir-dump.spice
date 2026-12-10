@@ -10,6 +10,8 @@ import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/global-emitter";
+import "@/codegen/llvm/model-view";
+import "@/codegen/mangle/mangler";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/diag/diagnostic";
@@ -21,6 +23,7 @@ import "@/modules/loader/module-loader";
 import "@/sema/collect/sema-context";
 import "@/sema/model/const-pool";
 import "@/sema/model/instances";
+import "@/sema/model/member-queries";
 import "@/sema/model/model-env";
 import "@/sema/model/ops-rules";
 import "@/sema/sir/sir-body-table";
@@ -108,7 +111,10 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
         FunctionSpec spec;
         spec.isMain = true;
         spec.name = String("main");
-        FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, consts, &interner, ops, &sourceManager);
+        MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
+        Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
+        ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler);
+        FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, consts, &interner, ops, &sourceManager, &model);
         emitter.emit(spec, bodies.getConst(mainBody));
     }
     String verifyError;

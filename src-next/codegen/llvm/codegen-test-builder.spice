@@ -11,6 +11,8 @@ import "@/codegen/llvm/codegen-test-util";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/global-emitter";
+import "@/codegen/llvm/model-view";
+import "@/codegen/mangle/mangler";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
@@ -18,6 +20,8 @@ import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rules";
 import "@/sema/model/resolved";
@@ -32,12 +36,14 @@ import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
+import "@/sema/types/type-printer";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
+import "@/syntax/ast/ast-node";
 
 // A builder of SIR bodies for the tests of the emitters, and the emission of a body as a function into a fresh unit
 
@@ -53,6 +59,11 @@ public type TestBodyBuilder struct {
     SirBody body
     FileId file
     public bool releaseBuild
+    public DeclTable ownDecls // The declarations of the model that a test does not bring itself
+    public InstanceTable instances
+    public NameDisambiguator names
+    public TestShapes shapes // The element lists of the structs of the test
+    public String triple // The target triple of the test, empty for x86-64 Linux
 }
 
 public p TestBodyBuilder.ctor() {
@@ -62,6 +73,29 @@ public p TestBodyBuilder.ctor() {
 
 public f<QualType> TestBodyBuilder.simple(TypeKind kind) {
     return makeSimpleQualType(this.store, kind);
+}
+
+/**
+ * A struct of the model: the type, the declaration, the instance and the element list that the lowering reads. The fields have no default values
+ *
+ * @param name The name of the struct
+ * @param typeId The custom type id of the struct
+ * @param fieldTypes The types of the fields, in order
+ * @return The type of the struct
+ */
+public f<QualType> TestBodyBuilder.addStruct(string name, unsigned long typeId, const Vector<QualType>& fieldTypes) {
+    const Symbol structName = this.interner.intern(name);
+    const TypeId id = this.store.getNominal(TypeKind::STRUCT, structName, typeId, Vector<QualType>());
+    StructDecl structDecl;
+    structDecl.customTypeId = typeId;
+    for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
+        structDecl.fields.pushBack(FieldDecl());
+    }
+    const DeclId decl = this.ownDecls.addStruct(structName, makeModuleId(0u), makeNodeId(cast<unsigned int>(typeId)), false, structDecl);
+    const StructInstanceId instanceId = this.instances.addStruct(decl, id, Vector<QualType>(), true);
+    this.instances.structs.get(instanceId).fieldTypes = fieldTypes;
+    this.shapes.add(id, fieldTypes, false);
+    return QualType(id, getDefaultQualifiers(TypeKind::STRUCT));
 }
 
 public f<LocalId> TestBodyBuilder.addLocal(string name, const QualType& localType, bool isParam, bool isResult) {
@@ -408,18 +442,24 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec) {
 public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, DeclTable* decls, ResolvedTables* resolved) {
     initializeLLVMTargets(false);
     TargetSettings settings = linuxSettings(true);
+    if !builder.triple.isEmpty() {
+        settings.triple = llvm::Triple(builder.triple.getRaw());
+    }
     settings.releaseBuild = builder.releaseBuild;
     TargetInfo target;
     String error;
     assert target.init(settings, error);
-    TestShapes shapes;
-    IAggregateShapes* shapePtr = &shapes;
+    IAggregateShapes* shapePtr = &builder.shapes;
     CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &builder.store, &builder.interner, shapePtr);
     if decls != nil<DeclTable*> {
         GlobalEmitter globals = GlobalEmitter(&unit, &builder.store, decls, resolved, &builder.interner);
         globals.emitModule(makeModuleId(0u));
     }
-    FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources);
+    DeclTable* modelDecls = decls != nil<DeclTable*> ? decls : &builder.ownDecls;
+    MemberQueries queries = MemberQueries(&builder.store, modelDecls, &builder.instances, &builder.interner);
+    Mangler mangler = Mangler(&builder.store, modelDecls, &builder.interner, &builder.names);
+    ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler);
+    FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
     emitter.emit(spec, builder.body);
     String verifyError;
     assert !unit.module.verify(verifyError);

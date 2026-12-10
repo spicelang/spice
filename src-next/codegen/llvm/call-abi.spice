@@ -1,0 +1,166 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/abi/abi-info";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/member-queries";
+import "@/sema/model/triviality";
+import "@/sema/types/type-store";
+
+// The calling convention of the return values for the definitions and the calls of functions: a value is returned directly, coerced to the registers of the
+// target, or through memory (`sret`). The definition and every call of a function agree on the lowered type, so both take it from here.
+
+/**
+ * Get the information, how a value of the given type is returned from a function on the current target
+ *
+ * @param ctx The context of the function that is emitted
+ * @param isFunction Whether the callee is a function. A procedure returns nothing
+ * @param returnType Return type of the function
+ * @return Return ABI info
+ */
+// legacy: ir-generator.spice:1503-1516 (getReturnABIInfo)
+public f<ReturnABIInfo> getReturnABIInfo(FnEmitContext& ctx, bool isFunction, const QualType& returnType) {
+    if !isFunction {
+        return ReturnABIInfo{ReturnABIKind::DIRECT, llvm::getVoidTy(ctx.unit.context), llvm::Type()};
+    }
+    const llvm::Type llvmType = ctx.lower(returnType);
+    // Types with a copy ctor or dtor are non-trivial for the purpose of calls and therefore returned via memory
+    bool isNonTrivial = false;
+    if llvmType.isAggregateType() {
+        MemberQueries& queries = *ctx.model.queries;
+        isNonTrivial = !isTriviallyCopyable(queries, returnType) || !isTriviallyDestructible(queries, returnType);
+    }
+    return ctx.unit.abi.classifyReturnType(llvmType, isNonTrivial);
+}
+
+/**
+ * Get the LLVM function type for a function with the given return ABI and param types, with the return value lowered to the calling convention of the target. If
+ * the value is returned via memory, the sret pointer is the first parameter
+ *
+ * @param ctx The context of the function that is emitted
+ * @param returnABI How the value is returned
+ * @param paramTypes LLVM types of the parameters, including the 'this' pointer for methods
+ * @param isVarArg Variadic function or not
+ * @return Lowered LLVM function type
+ */
+// legacy: ir-generator.spice:1518-1540 (getFunctionType)
+public f<llvm::Type> getLoweredFunctionType(FnEmitContext& ctx, const ReturnABIInfo& returnABI, const Vector<llvm::Type>& paramTypes, bool isVarArg = false) {
+    if returnABI.isCoerced() {
+        return llvm::getFunctionType(returnABI.coercedType, paramTypes, isVarArg);
+    }
+    if returnABI.isIndirect() {
+        Vector<llvm::Type> loweredParamTypes;
+        loweredParamTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+        for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+            loweredParamTypes.pushBack(paramTypes.get(i));
+        }
+        return llvm::getFunctionType(llvm::getVoidTy(ctx.unit.context), loweredParamTypes, isVarArg);
+    }
+    return llvm::getFunctionType(returnABI.memoryType, paramTypes, isVarArg);
+}
+
+/**
+ * @param returnABI How the value is returned
+ * @return The index of the first actual parameter. It is shifted by one, if the function has an sret parameter
+ */
+// legacy: ir-generator.spice:1542-1553 (getArgOffset)
+public f<unsigned int> getArgOffset(const ReturnABIInfo& returnABI) {
+    return returnABI.isIndirect() ? 1u : 0u;
+}
+
+/**
+ * Allocate memory, that can hold a value of both given types
+ *
+ * @param llvmType Actual type of the value
+ * @param coercedType Type, the value is coerced to
+ * @return Memory address
+ */
+// legacy: ir-generator.spice:1642-1651 (insertCoercionAlloca)
+public f<llvm::Value> insertCoercionAlloca(FnEmitContext& ctx, llvm::Type llvmType, llvm::Type coercedType) {
+    llvm::Module& module = ctx.unit.module;
+    const bool isCoercedTypeLarger = module.getTypeAllocSize(coercedType) > module.getTypeAllocSize(llvmType);
+    llvm::Value alloca = ctx.insertAlloca(isCoercedTypeLarger ? coercedType : llvmType);
+    const unsigned int typeAlign = module.getPrefTypeAlign(llvmType);
+    const unsigned int coercedTypeAlign = module.getPrefTypeAlign(coercedType);
+    alloca.setAlignment(typeAlign > coercedTypeAlign ? typeAlign : coercedTypeAlign);
+    return alloca;
+}
+
+/**
+ * Get the sret parameter of the given function
+ *
+ * @param function LLVM function
+ * @return sret parameter or a null value, if the function does not return via memory
+ */
+// legacy: ir-generator.spice:1653-1659 (getSRetArg)
+public f<llvm::Value> getSRetArg(llvm::Function function) {
+    if !function.hasParamAttr(0u, "sret") {
+        return llvm::Value();
+    }
+    return function.getArg(0u);
+}
+
+/**
+ * The attributes of the sret parameter of a definition or a declaration
+ */
+// legacy: ir-generator.spice:1661-1667 (addSRetParamAttrs)
+public p addSRetParamAttrs(CodegenUnit& unit, llvm::Function function, llvm::Type llvmType) {
+    function.addParamAttr(0u, "dead_on_unwind");
+    function.addParamAttr(0u, "noalias");
+    function.addParamAttr(0u, "writable");
+    function.addParamTypeAttr(0u, "sret", llvmType);
+    function.addParamAttr(0u, "align", cast<unsigned long>(unit.module.getABITypeAlign(llvmType)));
+}
+
+/**
+ * The attributes of the sret argument of a call
+ */
+// legacy: ir-generator.spice:1669-1674 (addSRetCallParamAttrs)
+public p addSRetCallParamAttrs(CodegenUnit& unit, llvm::Value callInst, llvm::Type llvmType) {
+    callInst.addCallParamAttr(0u, "dead_on_unwind");
+    callInst.addCallParamAttr(0u, "writable");
+    callInst.addCallParamTypeAttr(0u, "sret", llvmType);
+    callInst.addCallParamAttr(0u, "align", cast<unsigned long>(unit.module.getABITypeAlign(llvmType)));
+}
+
+/**
+ * Create the return instruction of the current function, lowered to the calling convention of the target
+ *
+ * @param ctx The context of the function that is emitted
+ * @param returnValue Value to return or a null value. For functions with an sret parameter, a null value means, that the value was already stored to the sret
+ *                    memory
+ */
+// legacy: ir-generator.spice:1603-1640 (insertReturn)
+public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+
+    // Store the value to the memory of the caller
+    const llvm::Value sretArg = getSRetArg(ctx.fct);
+    if !sretArg.isNull() {
+        if !returnValue.isNull() {
+            builder.createStore(returnValue, sretArg);
+        }
+        builder.createRetVoid();
+        return;
+    }
+
+    if returnValue.isNull() {
+        builder.createRetVoid();
+        return;
+    }
+
+    // Coerce the value to the return type via memory
+    const llvm::Type returnType = ctx.fct.getReturnType();
+    const llvm::Type valueType = returnValue.getType();
+    if !valueType.isSameAs(returnType) {
+        const llvm::Value coercionAddr = insertCoercionAlloca(ctx, valueType, returnType);
+        builder.createStore(returnValue, coercionAddr);
+        returnValue = builder.createLoad(coercionAddr, returnType);
+    }
+    builder.createRet(returnValue);
+}
