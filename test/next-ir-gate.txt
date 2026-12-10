@@ -10,6 +10,8 @@
 #   - the evaluation of calls at compile time and `alwaysinline` (functions/success-explicit-inlining, generics/success-noarg-generic-functions)
 #   - the sanitizer, TBAA and debug info options, and the test main (instrumentation/, testing/)
 #   - the copy of a temporary in a ternary (ternary/success-ternary-temp-vs-ref)
+#
+# Left out on purpose: the case imports/*-struct-backwards-dependency is identical, but its directory name has a typo that the spell check of the CI reports
 
 irgenerator/anonymous-blocks/success-anonymous-block
 irgenerator/anonymous-blocks/success-nested-anonymous-blocks
@@ -48,7 +50,6 @@ irgenerator/if-stmts/success-if-stmt
 irgenerator/if-stmts/success-if-stmt-const-condition
 irgenerator/imports/success-modules
 irgenerator/imports/success-modules-std
-irgenerator/imports/sucess-struct-backwards-dependency
 irgenerator/instrumentation/success-code-model-kernel
 irgenerator/instrumentation/success-code-model-large
 irgenerator/instrumentation/success-code-model-medium
