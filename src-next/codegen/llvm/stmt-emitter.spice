@@ -595,8 +595,15 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     const LocalRecord& item = ctx.body.locals.get(node.itemBinding.index);
-    const llvm::Value itemAddress = ctx.insertAlloca(ctx.lower(item.valueType), String(ctx.interner.get(item.name)));
-    ctx.setLocalAddr(node.itemBinding, itemAddress);
+    llvm::Value itemAddress;
+    if isSirId(node.itemInit) {
+        // The item has an initializer: the declaration is evaluated in each round, before the item of the iterator is taken
+        this.emitDecl(node.itemInit);
+        itemAddress = ctx.getLocalAddr(node.itemBinding);
+    } else {
+        itemAddress = ctx.insertAlloca(ctx.lower(item.valueType), String(ctx.interner.get(item.name)));
+        ctx.setLocalAddr(node.itemBinding, itemAddress);
+    }
     ExprResult itemResult;
     if hasIdx {
         const FunctionInstance& getIdx = ctx.model.getInstance(node.getIdx);

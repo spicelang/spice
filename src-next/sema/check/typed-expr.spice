@@ -127,6 +127,7 @@ public p StructAssignment.ctor() {
 public type ForeachParts struct {
     public SirId iteratorInit // The DECL of the anonymous iterator local, in the enclosing scope
     public SirId idxDecl // The DECL of the index local, none without an index
+    public SirId itemInit // The DECL of the item local if the item has an initializer, which the loop evaluates in each round before it takes the item. None otherwise
     public QualType idxType // The type of the index
     public QualType iteratorType // The type of the iterator: the one of the expression, or the one that `getIterator` or `iterate` returns for an iterable
     public QualType itemType // The type of the item, after the inference of a `dyn` item
@@ -143,6 +144,7 @@ public type ForeachParts struct {
 public p ForeachParts.ctor() {
     this.iteratorInit = noSirId();
     this.idxDecl = noSirId();
+    this.itemInit = noSirId();
     this.isValid = noFunctionInstanceId();
     this.get = noFunctionInstanceId();
     this.getIdx = noFunctionInstanceId();

@@ -121,8 +121,9 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
         if hasVTablePtr {
             constants.pushBack(getVTableAddressPoint(*ctx.unit, *ctx.model, instance.typeId, 0u));
         }
+        const Vector<QualType>& interfaceTypes = ctx.model.instances.getDeclaredInterfaceTypes(instance); // The ones of the declaration, like the LLVM type of the struct
         for unsigned long i = 0ul; i < interfaceCount; i++ {
-            constants.pushBack(emitDefaultValue(ctx, instance.interfaceTypes.get(i)));
+            constants.pushBack(emitDefaultValue(ctx, interfaceTypes.get(i)));
         }
         for unsigned long i = 0ul; i < fields.getSize(); i++ {
             constants.pushBack(fields.get(i).constant);
@@ -138,7 +139,7 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
     for unsigned long i = 0ul; i < interfaceCount; i++ {
         const unsigned int elementIndex = cast<unsigned int>(i);
         const llvm::Value interfaceAddress = elementIndex == 0u ? structAddr : builder.createStructGEP(llvmStructType, structAddr, elementIndex);
-        builder.createStore(emitDefaultValue(ctx, instance.interfaceTypes.get(i)), interfaceAddress);
+        builder.createStore(emitDefaultValue(ctx, ctx.model.instances.getDeclaredInterfaceTypes(instance).get(i)), interfaceAddress);
     }
     for unsigned long i = 0ul; i < fields.getSize(); i++ {
         const QualType fieldType = instance.fieldTypes.get(i);

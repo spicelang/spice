@@ -739,6 +739,7 @@ f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
     loop.iteratorInit = parts.iteratorInit;
     loop.iterableCall = parts.iterableCall;
     loop.idxDecl = parts.idxDecl;
+    loop.itemInit = parts.itemInit;
     loop.isValid = parts.isValid;
     loop.get = parts.get;
     loop.getIdx = parts.getIdx;

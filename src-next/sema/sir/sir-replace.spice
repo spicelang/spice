@@ -413,6 +413,9 @@ p replaceForeachChild(SirStore& store, SirId id, SirId oldChild, SirId newChild)
     if node.idxDecl == oldChild {
         node.idxDecl = newChild;
     }
+    if node.itemInit == oldChild {
+        node.itemInit = newChild;
+    }
     if node.body == oldChild {
         node.body = newChild;
     }

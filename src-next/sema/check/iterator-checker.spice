@@ -389,10 +389,11 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
  * declaration. The initializer only matters for its diagnostics and for the type of the item, the loop assigns the item of the iterator in each round
  *
  * @param initializer Receives the SIR of the initializer, `noSirId()` if it is unresolved
+ * @param outcome Receives the copy or move constructor of a struct item that the declaration chose
  * @return The type of the item, unresolved if the initializer or the data type is
  */
 // legacy: typechecker/type-checker.spice:2870-2938 (visitDeclStmt, the branch with an assignment, reached through visitType(node.itemVarDecl) in 3269)
-f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::DeclStmtNode& itemDecl, SirId& initializer) {
+f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::DeclStmtNode& itemDecl, SirId& initializer, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const TypedExpr rhs = this.ctx.exprs.checkExpr(itemDecl.assignExpr);
     initializer = rhs.node;
@@ -401,7 +402,6 @@ f<QualType> IteratorChecker.checkItemInitializer(NodeId declId, const astn::Decl
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
     const bool isDeclaredConst = localType.quals.isConst();
-    StructAssignment outcome;
     localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, declId, localType, rhs, outcome);
     if !isUnresolvedType(store, localType) {
         // The declared constness holds, a copy is not const, a pointer or reference keeps the qualifiers of its source
@@ -429,7 +429,8 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     const QualType iteratorItemType = parts.itemType;
     // Legacy visits the declaration of the item as a declaration statement, so an initializer is checked first
     SirId initializer = noSirId();
-    QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl, initializer) : this.ctx.exprs.resolveDataType(itemDecl.dataType);
+    StructAssignment declOutcome;
+    QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl, initializer, declOutcome) : this.ctx.exprs.resolveDataType(itemDecl.dataType);
     if isUnresolvedType(store, itemType) {
         return false;
     }
@@ -445,6 +446,19 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     parts.itemType = itemType;
     parts.itemBinding = this.ctx.declareLocal(itemDecl.varName, itemType, node.itemVarDecl, false);
     this.ctx.lifetime.initialize(parts.itemBinding);
+    // The initializer is evaluated in each round, like a declaration statement does it, before the loop takes the item of the iterator
+    // legacy: ir-generator.spice:2648-2649 (visitForeachLoop visits the declaration of the item)
+    if isSirId(initializer) {
+        DeclNode declaration;
+        declaration.local = parts.itemBinding;
+        declaration.init = initializer;
+        declaration.kind = InitKind::DIRECT;
+        if declOutcome.isStruct && isFunctionInstanceId(declOutcome.ctor) {
+            declaration.kind = declOutcome.isMove ? InitKind::MOVE : InitKind::COPY;
+            declaration.ctorFn = declOutcome.ctor;
+        }
+        parts.itemInit = this.ctx.sir.addDecl(declaration, itemType, this.ctx.getSpan(node.itemVarDecl));
+    }
     // A reference item is bound to its initializer, and one without it of an array refers to the items of the array, which the check of the escapes follows
     // legacy: TC:3765-3782 (getReferencedLocalOfRefVar)
     if isRef(store, itemType) {

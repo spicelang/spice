@@ -279,6 +279,7 @@ node FOR stmt
 node FOREACH stmt
   child iteratorInit: DECL
   child idxDecl?: DECL
+  child itemInit?: DECL
   child body: BLOCK
   list headCleanups: DROP|FREE|LIFETIME_END
   field iterableCall: bool
