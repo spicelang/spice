@@ -363,6 +363,24 @@ p DropElaborator.lowerErrPropagate(SirId id) {
     this.body.store.getErrPropagate(id).cleanups = range;
 }
 
+// A panic cleans up the innermost statement list only, before it exits the program: what is constructed at the panic, in the order of the scope
+// legacy: irgenerator/ir-generator.spice:5733-5735 (visitBuiltinPanicCall, terminateBlock of the next outer statement list)
+p DropElaborator.lowerPanic(SirId id) {
+    Vector<SirId> exits;
+    for long i = cast<long>(this.frames.getSize()) - 1l; i >= 0l; i-- {
+        const LowerFrame frame = this.frames.get(i);
+        if frame.kind == FrameKind::BLOCK || frame.kind == FrameKind::CASE_BODY {
+            this.inJump = true;
+            this.jumpIndex = id.index;
+            this.addBlockCleanups(frame.node, noLocalId(), exits);
+            this.inJump = false;
+            this.jumpIndex = UINT_MAX_VALUE;
+            break;
+        }
+    }
+    this.body.store.getBuiltin(id).cleanups = this.body.store.addChildren(exits);
+}
+
 // A node that has a plan and is no statement list or loop is the root of an expression scope
 f<bool> DropElaborator.isExprScopeRoot(SirId id) {
     if !this.cleanupOfNode.contains(id.index) || this.wrapped.contains(id.index) {
@@ -506,6 +524,12 @@ p DropElaborator.visit(SirId id) {
         case SirKind::ERR_PROPAGATE: {
             this.visitChildren(id);
             this.lowerErrPropagate(id);
+        }
+        case SirKind::BUILTIN: {
+            this.visitChildren(id);
+            if this.body.store.getBuiltin(id).kind == BuiltinKind::PANIC {
+                this.lowerPanic(id);
+            }
         }
         default: { this.visitChildren(id); }
     }

@@ -30,7 +30,9 @@ irgenerator/builtins/success-is-trivially-constructible
 irgenerator/builtins/success-is-trivially-copyable
 irgenerator/builtins/success-is-trivially-destructible
 irgenerator/builtins/success-len
+irgenerator/builtins/success-new
 irgenerator/builtins/success-panic
+irgenerator/builtins/success-placement-new
 irgenerator/builtins/success-printf
 irgenerator/builtins/success-source-column
 irgenerator/builtins/success-source-file
@@ -58,6 +60,7 @@ irgenerator/generics/success-generic-functions2
 irgenerator/generics/success-generic-functions3
 irgenerator/generics/success-generic-structs
 irgenerator/generics/success-generic-type-ctor-call1
+irgenerator/generics/success-heap-qualified-generic-mangling
 irgenerator/generics/success-nested-generic-structs
 irgenerator/generics/success-type-hints
 irgenerator/if-stmts/success-if-else-stmt
@@ -100,6 +103,7 @@ irgenerator/structs/success-access-composed-fields
 irgenerator/structs/success-default-copy-ctor-nested
 irgenerator/structs/success-default-ctor
 irgenerator/structs/success-default-ctor-nested
+irgenerator/structs/success-default-dtor
 irgenerator/structs/success-default-field-values1
 irgenerator/structs/success-default-field-values2
 irgenerator/structs/success-default-field-values3
@@ -125,6 +129,7 @@ irgenerator/ternary/success-ternary-stmt
 irgenerator/unsafe/success-unsafe-operations
 irgenerator/variables/success-decl-default-value
 irgenerator/variables/success-global-variables
+irgenerator/variables/success-local-heap-variable
 irgenerator/variables/success-self-assign
 irgenerator/while-loops/success-while-loop
 irgenerator/while-loops/success-while-loop-break

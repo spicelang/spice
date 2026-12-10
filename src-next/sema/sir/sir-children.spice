@@ -183,6 +183,7 @@ p collectOpOverloadCallChildren(const SirStore& store, SirId id, Vector<SirId>& 
 p collectBuiltinChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const BuiltinNode& node = store.getBuiltin(id);
     pushChildRange(store, out, node.args);
+    pushChildRange(store, out, node.cleanups);
 }
 
 p collectInlineAsmChildren(const SirStore& store, SirId id, Vector<SirId>& out) {

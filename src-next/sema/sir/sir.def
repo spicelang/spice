@@ -189,6 +189,7 @@ node OP_OVERLOAD_CALL call
 
 node BUILTIN call
   list args: EXPR
+  list cleanups: DROP|FREE|LIFETIME_END
   field kind: BuiltinKind
 
 node INLINE_ASM call

@@ -550,6 +550,38 @@ public f<SirId> TestBodyBuilder.structLit(const QualType& structType, const Vect
 }
 
 /**
+ * `__new<T>(args)` or, with a placement, `__placement_new<T>(ptr, args)`
+ *
+ * @param placement The pointer of a placement new, `noSirId()` for `__new`
+ * @param args The `Arg` nodes of the arguments of the constructor, or the value that is stored
+ * @param ctor The constructor, `noFunctionInstanceId()` for a type that needs none
+ * @param pointerType The type of the result
+ */
+public f<SirId> TestBodyBuilder.newCall(SirId placement, const Vector<SirId>& args, FunctionInstanceId ctor, const QualType& pointerType) {
+    NewCallNode node;
+    node.placement = placement;
+    node.args = this.body.store.addChildren(args);
+    node.ctorFn = ctor;
+    return this.body.store.addNewCall(node, pointerType, Span());
+}
+
+// The free of the heap pointer that the place holds
+public f<SirId> TestBodyBuilder.free(SirId heapPlace) {
+    FreeNode node;
+    node.heapPlace = heapPlace;
+    return this.body.store.addFree(node, QualType(), Span());
+}
+
+// The transfer of the heap storage of a field: a copy into new memory, or a move
+public f<SirId> TestBodyBuilder.heapTransfer(SirId dst, SirId src, bool isMove) {
+    HeapTransferNode node;
+    node.dst = dst;
+    node.src = src;
+    node.move = isMove;
+    return this.body.store.addHeapTransfer(node, QualType(), Span());
+}
+
+/**
  * The initialization of a field with its default value, in the preamble of a constructor
  *
  * @param place The field of `this`

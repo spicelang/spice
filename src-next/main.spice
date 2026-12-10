@@ -25,6 +25,7 @@ import "@/codegen/llvm/builtin-emitter-test";
 import "@/codegen/llvm/call-emitter-test";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter-test";
+import "@/codegen/llvm/heap-emitter-test";
 import "@/codegen/llvm/global-emitter-test";
 import "@/codegen/llvm/op-emitter-test";
 import "@/codegen/llvm/stmt-emitter-test";

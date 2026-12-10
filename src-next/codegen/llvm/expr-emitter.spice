@@ -13,6 +13,7 @@ import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/op-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/sema/model/body-ids";
@@ -30,6 +31,7 @@ import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -96,6 +98,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::INLINE_ASM: { return this.emitAsm(id); }
         case SirKind::STRUCT_LIT: { return this.emitStructLit(id); }
         case SirKind::ARRAY_LIT: { return this.emitArrayLit(id); }
+        case SirKind::NEW_CALL: { return this.emitNewCall(id); }
         default: {
             // Not emitted yet: the next work packages add the calls of function pointers, virtual calls, lambdas and the rest of the heap
             panic(Error((String("Expression kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
@@ -295,7 +298,7 @@ f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId&
     llvm::Value address;
     TypeId current = baseType.id;
     if baseNode.kind == TypeKind::PTR {
-        if shareThis && ctx.inPreamble {
+        if shareThis && !ctx.privateThis && (ctx.inPreamble || ctx.elideFieldGeps) {
             // The preamble loads the this pointer once
             if ctx.preambleThis.isNull() {
                 ExprResult res = this.emit(base);
@@ -568,6 +571,12 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if ctx.body.store.getKind(node.rhs) == SirKind::PRIM_BINARY && ctx.body.store.getPrimBinary(node.rhs).lhs == node.lhs {
         return this.emitCompoundAssign(node);
     }
+    if ctx.elideFieldGeps && node.kind == AssignKind::MEMCPY {
+        // legacy: a generated copy or move constructor takes the address of the field of the original before the one of the new object
+        ExprResult original = this.emit(node.rhs);
+        const llvm::Value targetAddress = this.resolveAddress(node.lhs);
+        return emitStructAssign(ctx, node, original, this.getType(node.rhs), targetAddress);
+    }
     ExprResult lhs = this.emit(node.lhs);
     // The address of a reference variable is loaded after the right side was visited
     const bool lhsIsReference = this.isReferenceVariable(node.lhs);
@@ -775,13 +784,28 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
     Vector<llvm::Value> args;
     llvm::Value thisPtr;
+    // legacy: ir-generator.spice:6859-6890. A generated copy or move constructor takes the address of the original field first, and the call on a field loads the
+    // this pointer on its own
+    const bool isFieldCopy = ctx.elideFieldGeps && node.args.count > 0u;
+    Vector<llvm::Value> argValues;
+    if isFieldCopy {
+        this.emitArgs(node.args, instance.paramTypes, argValues);
+    }
     if isSirId(node.targetPlace) {
+        ctx.privateThis = isFieldCopy;
         thisPtr = this.emitReceiverAddress(node.targetPlace);
+        ctx.privateThis = false;
     } else {
         thisPtr = ctx.insertAlloca(ctx.lower(instance.thisType));
     }
     args.pushBack(thisPtr);
-    this.emitArgs(node.args, instance.paramTypes, args);
+    if isFieldCopy {
+        for unsigned long i = 0ul; i < argValues.getSize(); i++ {
+            args.pushBack(argValues.get(i));
+        }
+    } else {
+        this.emitArgs(node.args, instance.paramTypes, args);
+    }
     if ctx.elideFieldGeps {
         // legacy: the preamble of a generated member calls the constructors of the fields with the attributes of `this` only (generateCtorOrDtorCall)
         args.removeAt(0ul);
@@ -853,6 +877,38 @@ f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
 }
 
 /**
+ * `__new<T>(args)` allocates a `T` on the heap, `__placement_new<T>(ptr, args)` uses the memory behind the pointer. The value is constructed by the constructor
+ * that the checker chose, or it is stored: the argument, or the default value of the type
+ */
+// legacy: ir-generator.spice:5906-5956 (visitBuiltinNewCall), 5958-5997 (visitBuiltinPlacementNewCall)
+f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const NewCallNode& node = ctx.body.store.getNewCall(id);
+    const TypeId pointeeId = ctx.store.get(node.header.valueType.id).inner;
+    llvm::Value targetPtr;
+    if isSirId(node.placement) {
+        targetPtr = this.resolveValue(node.placement);
+    } else {
+        targetPtr = emitHeapAlloc(ctx, ctx.unit.module.getTypeAllocSize(ctx.unit.types.lower(pointeeId)));
+    }
+    if isFunctionInstanceId(node.ctorFn) {
+        const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
+        Vector<llvm::Value> args;
+        this.emitArgs(node.args, instance.paramTypes, args);
+        emitCtorOrDtorCall(ctx, targetPtr, node.ctorFn, args);
+    } else {
+        llvm::Value initValue;
+        if node.args.count > 0u {
+            initValue = this.resolveValue(ctx.body.store.getArg(ctx.body.store.getChild(node.args, 0u)).expr);
+        } else {
+            initValue = emitDefaultValue(ctx, QualType(pointeeId, getDefaultQualifiers(ctx.store.get(pointeeId).kind)));
+        }
+        ctx.unit.builder.createStore(initValue, targetPtr);
+    }
+    return makeValueResult(targetPtr);
+}
+
+/**
  * The cleanups of a scope: the destructor calls of the locals and temporaries
  */
 // legacy: ir-generator.spice:6271-6400 (generateScopeCleanup)
@@ -860,12 +916,35 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
     const SirStore& sir = this.ctx.body.store;
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = sir.getChild(cleanups, i);
-        // legacy: the frees follow with the heap (6c). The lifetime markers are only emitted with the option, which is not ported yet
-        assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::LIFETIME_END;
+        // legacy: the lifetime markers are only emitted with the option, which is not ported yet
+        assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::FREE || sir.getKind(cleanup) == SirKind::LIFETIME_END;
         if sir.getKind(cleanup) == SirKind::DROP {
             this.emitDrop(cleanup);
+        } else if sir.getKind(cleanup) == SirKind::FREE {
+            const SirId heapPlace = sir.getFree(cleanup).heapPlace;
+            // legacy: ir-generator.spice:6301-6303. The scope end of a destructor of the source looks the address of a field up in the address map, which has none, so
+            // the memory of its heap fields is not freed there. The frees of a generated destructor are emitted by its own body
+            if sir.getKind(heapPlace) == SirKind::FIELD_ACCESS && !this.ctx.elideFieldGeps {
+                continue;
+            }
+            // An entry that has no address yet owns no memory
+            emitHeapDealloc(*this.ctx, this.getPlaceAddressOrNull(heapPlace));
         }
     }
+}
+
+/**
+ * The address of a variable or temporary that a cleanup works on. A variable that has no address yet is not constructed, so there is nothing to clean up
+ */
+f<llvm::Value> ExprEmitter.getPlaceAddressOrNull(SirId place) {
+    FnEmitContext& ctx = *this.ctx;
+    const SirKind placeKind = ctx.body.store.getKind(place);
+    if placeKind == SirKind::TEMP_REF {
+        return ctx.getTempAddr(ctx.body.store.getTempRef(place).temp);
+    } else if placeKind == SirKind::LOCAL_REF {
+        return ctx.getLocalAddr(ctx.body.store.getLocalRef(place).local);
+    }
+    return this.resolveAddress(place);
 }
 
 /**
@@ -875,15 +954,10 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
 p ExprEmitter.emitDrop(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const DropNode& node = ctx.body.store.getDrop(id);
-    llvm::Value address;
-    const SirKind placeKind = ctx.body.store.getKind(node.place);
-    if placeKind == SirKind::TEMP_REF {
-        address = ctx.getTempAddr(ctx.body.store.getTempRef(node.place).temp);
-    } else if placeKind == SirKind::LOCAL_REF {
-        address = ctx.getLocalAddr(ctx.body.store.getLocalRef(node.place).local);
-    } else {
-        address = this.resolveAddress(node.place);
-    }
+    // legacy: ir-generator.spice:7077-7085 (generateDtorBodyPreamble): the destructor of a field loads the this pointer on its own
+    ctx.privateThis = ctx.elideFieldGeps;
+    const llvm::Value address = this.getPlaceAddressOrNull(node.place);
+    ctx.privateThis = false;
     if address.isNull() {
         return;
     }
@@ -987,7 +1061,7 @@ f<String> ExprEmitter.getStringArg(SirId id) {
 
 /**
  * `panic(error)`: on a hosted target, `stderr` is loaded before the error is visited. The message of the error is the C string at field 1 of the error object.
- * Without `stderr` and `exit()` in freestanding mode, the panic handler takes over: it does not return, so the scope is not cleaned up
+ * On a hosted target, the statement list of the panic is cleaned up before the exit. Without `stderr` and `exit()` in freestanding mode, the panic handler takes over: it does not return, so the scope is not cleaned up
  */
 // legacy: ir-generator.spice:5605-5622 (getPanicErrorMessage), 5674-5780 (visitBuiltinPanicCall)
 f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
@@ -1009,7 +1083,10 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
     if freestanding {
         emitFreestandingPanic(ctx, errorMessage, node.header.span);
     } else {
-        emitPanicAbort(ctx, stdErr, globalString, errorMessage);
+        emitPanicReport(ctx, stdErr, globalString, errorMessage);
+        // legacy: the statement list of the panic is cleaned up before the exit
+        this.emitCleanups(node.cleanups);
+        emitPanicExit(ctx);
     }
     return ExprResult();
 }
@@ -1048,32 +1125,7 @@ f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
             argValues.pushBack(builder.createZExtOrTrunc(this.resolveValue(arg), regTy));
         }
     }
-    Vector<llvm::Type> elementTypes;
-    for unsigned int i = 0u; i < requiredRegs; i++ {
-        elementTypes.pushBack(llvm::Type());
-    }
-    if passSysCallNumberViaMemory {
-        const llvm::Value sysCallNumberPtr = ctx.insertAlloca(regTy, String("syscall.number"));
-        builder.createStore(argValues.front(), sysCallNumberPtr);
-        llvm::Value& firstArg = argValues.front();
-        firstArg = sysCallNumberPtr;
-        llvm::Type& firstElementType = elementTypes.front();
-        firstElementType = regTy;
-    }
-
-    const llvm::Value call = emitInlineAsm(ctx, regTy, argTypes, argValues, elementTypes, asmString, constraints);
-    return makeValueResult(builder.createSExtOrTrunc(call, int64Ty));
-}
-
-/**
- * The LLVM type of a direct inline asm operand. Bools are passed as i8 like clang does, since the backends cannot allocate registers for i1 values
- */
-// legacy: ir-generator.spice:5842-5848 (getAsmOperandType)
-f<llvm::Type> ExprEmitter.getAsmOperandType(const QualType& qualType) {
-    if this.ctx.store.get(qualType.id).kind == TypeKind::BOOL {
-        return llvm::getInt8Ty(this.ctx.unit.context);
-    }
-    return this.ctx.lower(qualType);
+    return makeValueResult(emitSyscallAsm(ctx, regTy, argTypes, argValues, asmString, constraints, passSysCallNumberViaMemory));
 }
 
 /**
@@ -1095,7 +1147,7 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
     const QualType resultType = node.header.valueType;
     const TypeKind resultKind = ctx.store.get(resultType.id).kind;
     const bool hasResult = resultKind != TypeKind::DYN;
-    const llvm::Type resultLLVMType = hasResult ? this.getAsmOperandType(resultType) : llvm::getVoidTy(ctx.unit.context);
+    const llvm::Type resultLLVMType = hasResult ? getAsmOperandType(ctx, resultType) : llvm::getVoidTy(ctx.unit.context);
 
     // The indirect outputs and inputs are the arguments of the asm call. Indirect operands are passed as pointers
     Vector<llvm::Type> argTypes;
@@ -1117,7 +1169,7 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
             argTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
             elementTypes.pushBack(ctx.unit.types.lower(ctx.store.get(operandTypeId).inner));
         } else {
-            const llvm::Type llvmOperandType = this.getAsmOperandType(QualType(operandTypeId, operandType.quals));
+            const llvm::Type llvmOperandType = getAsmOperandType(ctx, QualType(operandTypeId, operandType.quals));
             if ctx.store.get(operandTypeId).kind == TypeKind::BOOL {
                 argValue = builder.createZExt(argValue, llvmOperandType);
             }

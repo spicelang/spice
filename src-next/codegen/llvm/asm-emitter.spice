@@ -8,6 +8,9 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/codegen/llvm/fn-emit-context";
 import "@/sema/sir/asm-constraints";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
 
 /**
  * Emit a call to inline assembly. It is always treated as having side effects, so that the optimizer does not move or remove it. Like GCC and clang, asm on x86 is
@@ -172,4 +175,44 @@ public f<String> getSysCallConstraintString(FnEmitContext& ctx, unsigned int num
     // The kernel reads and writes the memory, that the args point to (e.g. the buffer of a write)
     constraints += ",~{memory},~{dirflag},~{fpsr},~{flags}";
     return constraints;
+}
+
+/**
+ * The LLVM type of a direct inline asm operand. Bools are passed as i8 like clang does, since the backends cannot allocate registers for i1 values
+ */
+// legacy: ir-generator.spice:5842-5848 (getAsmOperandType)
+public f<llvm::Type> getAsmOperandType(FnEmitContext& ctx, const QualType& qualType) {
+    if ctx.store.get(qualType.id).kind == TypeKind::BOOL {
+        return llvm::getInt8Ty(ctx.unit.context);
+    }
+    return ctx.lower(qualType);
+}
+
+/**
+ * The inline asm of a syscall. On i386, the syscall number goes through memory if the call has six arguments
+ *
+ * @param regTy The type of the registers
+ * @param argTypes The types of the operands
+ * @param argValues The operands, converted to the register type. The number is replaced by its address if it goes through memory
+ * @param passNumberViaMemory Whether the number goes through memory
+ * @return The result of the syscall as an `i64`
+ */
+// legacy: ir-generator.spice:5782-5833 (visitBuiltinSyscallCall)
+public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, llvm::Type regTy, const Vector<llvm::Type>& argTypes, Vector<llvm::Value>& argValues, const String& asmString,
+    const String& constraints, bool passNumberViaMemory) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    Vector<llvm::Type> elementTypes;
+    for unsigned long i = 0ul; i < argValues.getSize(); i++ {
+        elementTypes.pushBack(llvm::Type());
+    }
+    if passNumberViaMemory {
+        const llvm::Value sysCallNumberPtr = ctx.insertAlloca(regTy, String("syscall.number"));
+        builder.createStore(argValues.front(), sysCallNumberPtr);
+        llvm::Value& firstArg = argValues.front();
+        firstArg = sysCallNumberPtr;
+        llvm::Type& firstElementType = elementTypes.front();
+        firstElementType = regTy;
+    }
+    const llvm::Value call = emitInlineAsm(ctx, regTy, argTypes, argValues, elementTypes, asmString, constraints);
+    return builder.createSExtOrTrunc(call, llvm::getInt64Ty(ctx.unit.context));
 }

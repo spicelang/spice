@@ -142,12 +142,14 @@ public p OpOverloadCallNode.ctor() {
 public type BuiltinNode struct {
     public SirHeader header
     public SirRange args // EXPR
+    public SirRange cleanups // DROP or FREE or LIFETIME_END
     public BuiltinKind kind
 }
 
 public p BuiltinNode.ctor() {
     this.header = SirHeader(SirKind::BUILTIN);
     this.args = SirRange();
+    this.cleanups = SirRange();
     this.kind = BuiltinKind::PRINTF;
 }
 

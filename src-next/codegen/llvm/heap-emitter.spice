@@ -1,0 +1,77 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/builtin-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/runtime-decls";
+
+/**
+ * Allocate memory on the heap with the memory runtime
+ *
+ * @param ctx The context of the function
+ * @param byteSize The number of bytes
+ * @return The address of the memory
+ */
+// legacy: ir-generator.spice:5906-5918 (visitBuiltinNewCall), 6908-6916 (generateCopyCtorBodyPreamble)
+public f<llvm::Value> emitHeapAlloc(FnEmitContext& ctx, unsigned long byteSize) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    Vector<llvm::Value> args;
+    args.pushBack(ctx.unit.builder.getInt64(byteSize));
+    return ctx.unit.builder.createCall(decls.getAllocUnsafe(), args);
+}
+
+/**
+ * Free the memory that a heap pointer owns. The address is the one of the variable that holds the pointer, which the memory runtime clears
+ *
+ * @param ctx The context of the function
+ * @param variableAddress The address of the heap pointer. Nothing is freed if there is none: the destructor that left its scope has freed the memory already
+ */
+// legacy: ir-generator.spice:6591-6606 (generateDeallocCall)
+public p emitHeapDealloc(FnEmitContext& ctx, llvm::Value variableAddress) {
+    if variableAddress.isNull() {
+        return;
+    }
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    Vector<llvm::Value> args;
+    args.pushBack(variableAddress);
+    ctx.unit.builder.createCall(decls.getDeallocBytePtrRef(), args);
+}
+
+/**
+ * Transfer the heap storage of a field of a copy or move constructor. A copy allocates new storage and copies the contents, if the original owns some. A move takes
+ * the pointer over and clears the original
+ *
+ * @param ctx The context of the function
+ * @param srcAddress The address of the heap pointer to take the storage from
+ * @param dstAddress The address of the heap pointer of the new object
+ * @param pointeeType The lowered type of the storage
+ * @param isMove Whether the storage is taken over instead of copied
+ */
+// legacy: ir-generator.spice:6899-6934 (generateCopyCtorBodyPreamble), 7025-7036 (generateMoveCtorBodyPreamble)
+public p emitHeapTransfer(FnEmitContext& ctx, llvm::Value srcAddress, llvm::Value dstAddress, llvm::Type pointeeType, bool isMove) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type ptrType = llvm::getPtrTy(ctx.unit.context);
+    const llvm::Value originalHeapAddress = builder.createLoad(srcAddress, ptrType);
+    if isMove {
+        builder.createStore(originalHeapAddress, dstAddress);
+        builder.createStore(llvm::getNullValue(ptrType), srcAddress);
+        return;
+    }
+    // The new pointer stays valid if the original one is nil
+    builder.createStore(llvm::getNullValue(ptrType), dstAddress);
+    const llvm::BasicBlock thenBlock = ctx.createBlock(String("nullptrcheck.then"));
+    const llvm::BasicBlock exitBlock = ctx.createBlock(String("nullptrcheck.exit"));
+    const llvm::Value hasStorage = builder.createICmp(llvm::LLVMIntPredicate::NE, originalHeapAddress, llvm::getNullValue(ptrType));
+    ctx.insertCondJump(hasStorage, thenBlock, exitBlock);
+    ctx.switchToBlock(thenBlock);
+    const llvm::Value newHeapAddress = emitHeapAlloc(ctx, ctx.unit.module.getTypeSizeInBits(pointeeType) / 8ul);
+    builder.createStore(newHeapAddress, dstAddress);
+    emitShallowCopy(ctx, originalHeapAddress, pointeeType, newHeapAddress);
+    ctx.insertJump(exitBlock);
+    ctx.switchToBlock(exitBlock);
+}

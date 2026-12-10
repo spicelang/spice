@@ -253,6 +253,11 @@ p replaceBuiltinChild(SirStore& store, SirId id, SirId oldChild, SirId newChild)
             store.setChild(node.args, i, newChild);
         }
     }
+    for unsigned int i = 0u; i < node.cleanups.count; i++ {
+        if store.getChild(node.cleanups, i) == oldChild {
+            store.setChild(node.cleanups, i, newChild);
+        }
+    }
 }
 
 p replaceInlineAsmChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {

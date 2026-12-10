@@ -11,6 +11,7 @@ import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/codegen/target/target-settings";
@@ -49,8 +50,8 @@ public p StmtEmitter.ctor(FnEmitContext* ctx, ExprEmitter* exprs) {
  */
 public p StmtEmitter.emit(SirId id) {
     const SirKind kind = this.ctx.body.store.getKind(id);
-    // The statements of a preamble share the this pointer that they load. Any other statement ends the run
-    if kind != SirKind::ZERO_INIT && kind != SirKind::DEFAULT_VALUE_INIT {
+    // The statements of a preamble share the this pointer that they load. Any other statement ends the run. The body of a generated member is one preamble
+    if !this.ctx.elideFieldGeps && kind != SirKind::ZERO_INIT && kind != SirKind::DEFAULT_VALUE_INIT && !this.isPreambleCall(id) {
         this.ctx.preambleThis = llvm::Value();
     }
     switch kind {
@@ -69,6 +70,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::ASSERT: { this.emitAssert(id); }
         case SirKind::ZERO_INIT: { this.emitZeroInit(id); }
         case SirKind::DEFAULT_VALUE_INIT: { this.emitDefaultValueInit(id); }
+        case SirKind::HEAP_TRANSFER: { this.emitHeapTransferStmt(id); }
         default: {
             // Not emitted yet: foreach needs calls (6e), the statements of the implicit members follow with the structs (6c)
             panic(Error((String("Statement kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
@@ -100,7 +102,17 @@ public p StmtEmitter.emitBlock(SirId id) {
 // legacy: ir-generator.spice:visitExprStmt (the expression is visited, its value is dropped)
 p StmtEmitter.emitExprStmt(SirId id) {
     const ExprStmtNode& node = this.ctx.body.store.getExprStmt(id);
+    // The constructor call of a field in the preamble of a constructor shares the this pointer of the preamble. The checker adds it, so it has no span
+    this.ctx.inPreamble = this.isPreambleCall(id);
     this.exprs.emit(node.expr);
+    this.ctx.inPreamble = false;
+}
+
+// Whether the statement is the default constructor call of a field that the checker adds to the preamble of a constructor
+// legacy: ir-generator.spice:6786-6797 (generateCtorBodyPreamble)
+f<bool> StmtEmitter.isPreambleCall(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    return sir.getKind(id) == SirKind::EXPR_STMT && !sir.getExprStmt(id).header.span.isValid() && sir.getKind(sir.getExprStmt(id).expr) == SirKind::CTOR_CALL;
 }
 
 /**
@@ -212,6 +224,18 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     const llvm::Value address = this.exprs.resolveAddress(node.place);
     this.ctx.inPreamble = false;
     this.ctx.unit.builder.createStore(emitConstValue(*this.ctx, placeType, this.ctx.consts.get(defaultConst)), address);
+}
+
+/**
+ * The heap field of a copy or move constructor: the storage is copied into new memory, or taken over from the original
+ */
+// legacy: ir-generator.spice:6899-6934, 7025-7036 (generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble)
+p StmtEmitter.emitHeapTransferStmt(SirId id) {
+    const HeapTransferNode& node = this.ctx.body.store.getHeapTransfer(id);
+    const QualType dstType = this.exprs.getType(node.dst);
+    const llvm::Value srcAddress = this.exprs.resolveAddress(node.src);
+    const llvm::Value dstAddress = this.exprs.resolveAddress(node.dst);
+    emitHeapTransfer(*this.ctx, srcAddress, dstAddress, this.ctx.unit.types.lower(this.ctx.store.get(dstType.id).inner), node.move);
 }
 
 /**
