@@ -9,15 +9,18 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/base/interner";
 import "@/codegen/abi/abi-info";
 import "@/codegen/llvm/call-abi";
+import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-emitter";
+import "@/codegen/llvm/fct-attrs";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/stmt-emitter";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
+import "@/sema/model/decl-id";
 import "@/sema/model/ops-rules";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
@@ -83,6 +86,18 @@ public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const C
 }
 
 /**
+ * Declare an external function in the unit, at the position of its declaration
+ *
+ * @param decl The external declaration
+ */
+// legacy: ir-generator.spice:2393-2450 (visitExtDecl)
+public p FunctionEmitter.declareExt(DeclId decl) {
+    const SirBody body;
+    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
+    declareExtFunction(ctx, decl);
+}
+
+/**
  * Emit a function into the unit
  *
  * @param spec The function
@@ -140,14 +155,14 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         fct.addFnAttr("mustprogress");
         fct.addFnAttr("noinline");
         fct.addFnAttr("norecurse");
-        this.addCommonFctAttrs(fct, false, false, false);
+        addCommonFctAttrs(*this.unit.settings, fct, false, false, false);
         fct.addRetAttr("noundef");
     } else {
         this.unit.module.getOrInsertFunction(spec.name.getRaw(), fctType);
         fct = this.unit.module.getFunction(spec.name.getRaw());
         assert fct.isEmpty();
         fct.setLinkage(spec.linkage);
-        this.addCommonFctAttrs(fct, spec.isInline, spec.noBuiltins, spec.redZoneDisabled);
+        addCommonFctAttrs(*this.unit.settings, fct, spec.isInline, spec.noBuiltins, spec.redZoneDisabled);
         if spec.isImplicit {
             fct.addFnAttr("mustprogress");
         }
@@ -178,41 +193,6 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
 
     this.emitEpilogue(ctx, spec, stmts, returnType);
     return fct;
-}
-
-/**
- * The attributes of every function that Spice emits
- */
-// legacy: ir-generator.spice:1350-1385 (addCommonFctAttrs)
-p FunctionEmitter.addCommonFctAttrs(llvm::Function fct, bool isAlwaysInline, bool noBuiltins, bool redZoneDisabled) {
-    const TargetSettings& settings = *this.unit.settings;
-    fct.addFnAttr("nounwind");
-    if !settings.freestanding {
-        fct.addFnAttr("uwtable", 2ul); // llvm::UWTableKind::Default
-    }
-    if settings.keepFramePointers {
-        fct.addFnStringAttr("frame-pointer", "all");
-    }
-    if redZoneDisabled {
-        fct.addFnAttr("noredzone");
-    }
-    // Keep LLVM from turning the body into calls to the C functions, e.g. a copy loop into a memcpy call
-    if noBuiltins {
-        fct.addFnStringAttr("no-builtins", "");
-    }
-    // An inline function must not be `optnone`, which is incompatible with `alwaysinline`
-    if isAlwaysInline {
-        fct.addFnAttr("alwaysinline");
-    } else if settings.optLevel == TargetOptLevel::O0 {
-        fct.addFnAttr("optnone");
-        fct.addFnAttr("noinline"); // `optnone` requires `noinline`
-    }
-    if settings.optLevel == TargetOptLevel::Os || settings.optLevel == TargetOptLevel::Oz {
-        fct.addFnAttr("optsize");
-        if settings.optLevel == TargetOptLevel::Oz {
-            fct.addFnAttr("minsize");
-        }
-    }
 }
 
 /**

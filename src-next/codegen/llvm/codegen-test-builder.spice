@@ -183,6 +183,58 @@ public f<SirId> TestBodyBuilder.call(FunctionInstanceId callee, SirId receiver, 
 }
 
 /**
+ * The type of a function or a procedure that is used as a value
+ *
+ * @param returnType The return type, `noType()` for a procedure
+ */
+public f<QualType> TestBodyBuilder.functionTypeOf(const QualType& returnType, const Vector<QualType>& paramTypes) {
+    const bool isFunction = isTypeId(returnType.id);
+    Vector<QualType> signature;
+    signature.pushBack(isFunction ? returnType : this.simple(TypeKind::DYN));
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        signature.pushBack(paramTypes.get(i));
+    }
+    const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    return QualType(this.store.getFunction(kind, signature, false), getDefaultQualifiers(kind));
+}
+
+/**
+ * An external function: the declaration, which has no name mangling, and its type
+ *
+ * @param returnType The return type, `noType()` for a procedure
+ */
+public f<DeclId> TestBodyBuilder.addExt(ResolvedTables& resolved, string name, const QualType& returnType, const Vector<QualType>& paramTypes, bool isVararg) {
+    ExtDecl extDecl;
+    extDecl.isVararg = isVararg;
+    extDecl.flags.mangleFunctionName = false;
+    const DeclId decl = this.ownDecls.addExt(this.interner.intern(name), makeModuleId(0u), makeNodeId(this.nextNode++), false, extDecl);
+    resolved.setDeclType(decl, this.functionTypeOf(returnType, paramTypes));
+    return decl;
+}
+
+/**
+ * A call of an external function
+ */
+public f<SirId> TestBodyBuilder.extCall(DeclId decl, const Vector<SirId>& args, const QualType& returnType) {
+    CallNode node;
+    node.calleeDecl = decl;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addCall(node, isTypeId(returnType.id) ? returnType : this.simple(TypeKind::DYN), Span());
+}
+
+/**
+ * A call through a function pointer
+ *
+ * @param callee The expression that evaluates to the fat pointer
+ */
+public f<SirId> TestBodyBuilder.fnPtrCall(SirId callee, const Vector<SirId>& args, const QualType& returnType) {
+    FnPtrCallNode node;
+    node.callee = callee;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addFnPtrCall(node, isTypeId(returnType.id) ? returnType : this.simple(TypeKind::DYN), Span());
+}
+
+/**
  * A temporary of the body that the node `producer` makes
  */
 public f<TempId> TestBodyBuilder.addTemp(SirId producer, const QualType& tempType) {
@@ -749,6 +801,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     MemberQueries queries = MemberQueries(&builder.store, modelDecls, &builder.instances, &builder.interner);
     Mangler mangler = Mangler(&builder.store, modelDecls, &builder.interner, &builder.names);
     ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler, &builder.consts);
+    model.resolved = resolved;
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
     emitter.emit(spec, builder.body);
     String verifyError;

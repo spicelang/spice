@@ -1,0 +1,41 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-settings";
+
+/**
+ * The attributes of every function that Spice emits
+ */
+// legacy: ir-generator.spice:1350-1385 (addCommonFctAttrs)
+public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, bool isAlwaysInline = false, bool noBuiltins = false, bool redZoneDisabled = false) {
+    fct.addFnAttr("nounwind");
+    if !settings.freestanding {
+        fct.addFnAttr("uwtable", 2ul); // llvm::UWTableKind::Default
+    }
+    if settings.keepFramePointers {
+        fct.addFnStringAttr("frame-pointer", "all");
+    }
+    if redZoneDisabled {
+        fct.addFnAttr("noredzone");
+    }
+    // Keep LLVM from turning the body into calls to the C functions, e.g. a copy loop into a memcpy call
+    if noBuiltins {
+        fct.addFnStringAttr("no-builtins", "");
+    }
+    // An inline function must not be `optnone`, which is incompatible with `alwaysinline`
+    if isAlwaysInline {
+        fct.addFnAttr("alwaysinline");
+    } else if settings.optLevel == TargetOptLevel::O0 {
+        fct.addFnAttr("optnone");
+        fct.addFnAttr("noinline"); // `optnone` requires `noinline`
+    }
+    if settings.optLevel == TargetOptLevel::Os || settings.optLevel == TargetOptLevel::Oz {
+        fct.addFnAttr("optsize");
+        if settings.optLevel == TargetOptLevel::Oz {
+            fct.addFnAttr("minsize");
+        }
+    }
+}

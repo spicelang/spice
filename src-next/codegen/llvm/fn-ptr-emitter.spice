@@ -1,0 +1,134 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/abi/abi-info";
+import "@/codegen/llvm/call-abi";
+import "@/codegen/llvm/call-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fct-attrs";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// The function pointers: a function or a procedure is a fat pointer, the function, the pointer to its captures and the size of the captures. Every callable that
+// is behind a fat pointer takes the pointer to the captures as its last argument, also a plain function that does not need it. Such a function is referenced
+// through a thunk, which has the extra parameter and forwards to the function. Passing the captures last keeps the function directly callable with the calling
+// convention of C.
+
+/**
+ * The thunk of a function: a private function with the parameters of the function and the ignored pointer to the captures behind them, which forwards the call. It
+ * is emitted in the middle of the function that references the function
+ *
+ * @param target The function
+ * @return The thunk, an existing one if the function has been referenced before
+ */
+// legacy: ir-generator.spice:5313-5372 (getOrCreateFatFctPtrThunk)
+public f<llvm::Function> getOrCreateFatFctPtrThunk(FnEmitContext& ctx, llvm::Function target) {
+    llvm::Module& module = ctx.unit.module;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const String thunkName = target.getName() + ".fatthunk";
+    const llvm::Function existing = module.getFunction(thunkName.getRaw());
+    if !existing.isNull() {
+        return existing;
+    }
+
+    // The signature of the target with a trailing pointer to the captures
+    const llvm::Type targetType = target.getFunctionType();
+    const Vector<llvm::Type> targetParamTypes = targetType.getParamTypes();
+    Vector<llvm::Type> paramTypes;
+    for unsigned long i = 0ul; i < targetParamTypes.getSize(); i++ {
+        paramTypes.pushBack(targetParamTypes.get(i));
+    }
+    paramTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+    const llvm::Type thunkType = llvm::getFunctionType(targetType.getReturnType(), paramTypes, targetType.isFunctionVarArg());
+    llvm::Function thunk = module.createFunction(thunkType, llvm::LLVMLinkage::PrivateLinkage, thunkName.getRaw());
+    addCommonFctAttrs(*ctx.unit.settings, thunk);
+
+    // The body is emitted in the middle of another function
+    const llvm::BasicBlock origBlock = builder.getInsertBlock();
+    const llvm::BasicBlock entry = ctx.createBlock(String("entry"));
+    thunk.pushBack(entry);
+    builder.setInsertPoint(entry);
+
+    // Forward all arguments except the ignored pointer to the captures
+    Vector<llvm::Value> forwardedArgs;
+    for unsigned long i = 0ul; i < targetParamTypes.getSize(); i++ {
+        forwardedArgs.pushBack(thunk.getArg(cast<unsigned int>(i)));
+    }
+    const llvm::Value call = builder.createCall(target, forwardedArgs);
+    const llvm::Value targetSRetArg = getSRetArg(target);
+    if !targetSRetArg.isNull() {
+        const llvm::Type sretType = target.getParamTypeAttr(0u, "sret");
+        addSRetParamAttrs(*ctx.unit, thunk, sretType);
+        addSRetCallParamAttrs(*ctx.unit, call, sretType);
+    }
+    if targetType.getReturnType().isVoidTy() {
+        builder.createRetVoid();
+    } else {
+        builder.createRet(call);
+    }
+
+    // Continue in the function that references the function
+    builder.setInsertPoint(origBlock);
+    ctx.blockTerminated = false;
+    return thunk;
+}
+
+/**
+ * The fat pointer to a function or a procedure that is used as a value. It lives in a stack slot
+ *
+ * @param decl The declaration of the function, which has exactly one instance
+ * @return The address of the fat pointer
+ */
+// legacy: ir-generator.spice:4339-4356 (visitAtomicExpr, a function reference), 7597-7619 (getOrDeclareFunction), 5375-5430 (buildFatFctPtr)
+public f<llvm::Value> emitFunctionPointer(FnEmitContext& ctx, DeclId decl) {
+    assert ctx.model.instances.getInstanceCount(decl) == 1ul;
+    const FunctionInstanceId id = Id<FunctionInstance>(ctx.model.instances.getInstanceIndex(decl, 0ul));
+    const llvm::Function target = declareFunction(ctx, id);
+    const llvm::Function thunk = getOrCreateFatFctPtrThunk(ctx, target);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type fatPtrType = ctx.unit.types.getFatPtrType();
+    const llvm::Value fatPtr = ctx.insertAlloca(fatPtrType, String("fat.ptr"));
+    builder.createStore(thunk.asValue(), fatPtr);
+    const llvm::Value capturesSlot = builder.createStructGEP(fatPtrType, fatPtr, 1u);
+    // The slot is always loaded and passed, so it holds a defined value, also if there are no captures
+    builder.createStore(llvm::getNullValue(llvm::getPtrTy(ctx.unit.context)), capturesSlot);
+    const llvm::Value sizeSlot = builder.createStructGEP(fatPtrType, fatPtr, 2u);
+    builder.createStore(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul), sizeSlot);
+    return fatPtr;
+}
+
+/**
+ * Call through a fat pointer: the pointer to the captures goes behind the arguments, the function is loaded from the first slot
+ *
+ * @param fatPtr The address of the fat pointer, reached through all pointers and references
+ * @param args The values of the arguments
+ * @param isFunction Whether the callee returns a value
+ * @param returnType The return type of the callee
+ * @param paramTypes The parameter types of the callee
+ */
+// legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
+public f<CallOutcome> emitFnPtrCallInst(FnEmitContext& ctx, llvm::Value fatPtr, Vector<llvm::Value>& args, bool isFunction, const QualType& returnType,
+    const Vector<QualType>& paramTypes) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type ptrType = llvm::getPtrTy(ctx.unit.context);
+    const llvm::Type fatPtrType = ctx.unit.types.getFatPtrType();
+    const llvm::Value capturesSlot = builder.createStructGEP(fatPtrType, fatPtr, 1u);
+    args.pushBack(builder.createLoad(capturesSlot, ptrType, "captures"));
+    Vector<llvm::Type> loweredParamTypes;
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        loweredParamTypes.pushBack(getParamLLVMType(ctx, paramTypes.get(i)));
+    }
+    loweredParamTypes.pushBack(ptrType);
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, returnType);
+    const llvm::Type fctType = getLoweredFunctionType(ctx, returnABI, loweredParamTypes);
+    const llvm::Value callee = builder.createLoad(fatPtr, ptrType, "fct");
+    return insertCallOf(ctx, fctType, callee, args, isFunction, returnType);
+}

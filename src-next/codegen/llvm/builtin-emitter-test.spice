@@ -68,6 +68,26 @@ f<bool> testEmitPrintfPassesAPointerToAStructAsItIs() {
 }
 
 #[test]
+f<bool> testEmitPrintfPassesTheCharactersOfAStringObject() {
+    // String str; printf("%s\n", str);  The first field of the object is the pointer to the characters
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<QualType> fields;
+    fields.pushBack(builder.pointerTo(builder.simple(TypeKind::CHAR)));
+    const QualType stringObjectType = builder.addStruct("String", 1ul, fields);
+    Vector<SirId> statements;
+    const SirId str = builder.declared(statements, "str", stringObjectType);
+    Vector<SirId> args;
+    args.pushBack(builder.stringLit(String("%s\n")));
+    args.pushBack(str);
+    statements.pushBack(builder.exprStmt(builder.builtin(BuiltinKind::PRINTF, args, intType, Span())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("%1 = load ptr, ptr %str, align 8\n  %2 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, ptr noundef %1)\n"));
+    return true;
+}
+
+#[test]
 f<bool> testEmitLenCallsTheRawLengthOfTheRuntime() {
     // string str = "abc"; long l = len(str);
     TestBodyBuilder builder;

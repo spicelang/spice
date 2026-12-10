@@ -6,6 +6,7 @@ import "@/sema/model/const-pool";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
+import "@/sema/model/resolved";
 
 /**
  * What the code generation asks of the model besides the checked body: the declarations and the instances (the callee of a call is a function instance), the
@@ -18,6 +19,7 @@ public type ModelView struct {
     public MemberQueries* queries
     public Mangler* mangler
     public const ConstPool* consts // The folded constants of the module, which a default value of a field refers to
+    public const ResolvedTables* resolved // The types of the declarations, which an external function is described by, `nil` if there is none
     public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
 }
 
@@ -27,6 +29,7 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.queries = queries;
     this.mangler = mangler;
     this.consts = consts;
+    this.resolved = nil<const ResolvedTables*>;
     this.panicHandler = noFunctionInstanceId();
 }
 

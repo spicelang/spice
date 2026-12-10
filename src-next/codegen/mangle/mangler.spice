@@ -121,6 +121,40 @@ public f<String> Mangler.mangleFunction(const FunctionInstance& instance) {
 }
 
 /**
+ * The name of an external function: the name that the attribute gives, the plain name if mangling is switched off (the default for an external function), or
+ * the mangled name of a function without template types
+ *
+ * @param decl The declaration of the external function
+ * @param paramTypes The types of the parameters
+ * @return The name in the LLVM module
+ */
+// legacy: irgenerator/name-mangling.spice:60-126 (mangleFunction), model/function.spice:192-209 (getMangledName)
+public f<String> Mangler.mangleExtFunction(DeclId decl, const Vector<QualType>& paramTypes) {
+    const ExtDecl& extDecl = this.decls.getExt(decl);
+    const Symbol nameSymbol = this.decls.get(decl).name;
+    if extDecl.flags.predefinedMangledName != noSymbol() {
+        const String predefined = String(this.interner.get(extDecl.flags.predefinedMangledName));
+        if !predefined.isEmpty() {
+            return predefined;
+        }
+    }
+    if !extDecl.flags.mangleFunctionName {
+        return String(this.interner.get(nameSymbol));
+    }
+    String out = String("_Z");
+    const String name = String(this.interner.get(nameSymbol));
+    out += toString(name.getLength());
+    out += name;
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        this.mangleType(out, paramTypes.get(i));
+    }
+    if paramTypes.isEmpty() {
+        out += "v";
+    }
+    return out;
+}
+
+/**
  * Mangle a fully qualified name like e.g. test::s1::calledMethod
  *
  * @param out Output string

@@ -189,20 +189,29 @@ public f<llvm::Type> getAsmOperandType(FnEmitContext& ctx, const QualType& qualT
 }
 
 /**
+ * @return The type of the registers of a syscall: 32 bit on i386, 64 bit otherwise
+ */
+public f<llvm::Type> getSyscallRegType(FnEmitContext& ctx) {
+    return ctx.unit.settings.triple.isX86() ? llvm::getInt32Ty(ctx.unit.context) : llvm::getInt64Ty(ctx.unit.context);
+}
+
+/**
  * The inline asm of a syscall. On i386, the syscall number goes through memory if the call has six arguments
  *
- * @param regTy The type of the registers
- * @param argTypes The types of the operands
- * @param argValues The operands, converted to the register type. The number is replaced by its address if it goes through memory
- * @param passNumberViaMemory Whether the number goes through memory
+ * @param argValues The syscall number and the arguments, converted to the register type. The number is replaced by its address if it goes through memory
  * @return The result of the syscall as an `i64`
  */
 // legacy: ir-generator.spice:5782-5833 (visitBuiltinSyscallCall)
-public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, llvm::Type regTy, const Vector<llvm::Type>& argTypes, Vector<llvm::Value>& argValues, const String& asmString,
-    const String& constraints, bool passNumberViaMemory) {
+public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, Vector<llvm::Value>& argValues) {
     llvm::IRBuilder& builder = ctx.unit.builder;
+    const unsigned int requiredRegs = cast<unsigned int>(argValues.getSize());
+    const llvm::Type regTy = getSyscallRegType(ctx);
+    // On i386, the registers are only 32 bits wide and with six args the syscall number is passed via memory
+    const bool passNumberViaMemory = ctx.unit.settings.triple.isX86() && requiredRegs == 7u;
+    Vector<llvm::Type> argTypes;
     Vector<llvm::Type> elementTypes;
-    for unsigned long i = 0ul; i < argValues.getSize(); i++ {
+    for unsigned int i = 0u; i < requiredRegs; i++ {
+        argTypes.pushBack(i == 0u && passNumberViaMemory ? llvm::getPtrTy(ctx.unit.context) : regTy);
         elementTypes.pushBack(llvm::Type());
     }
     if passNumberViaMemory {
@@ -213,6 +222,35 @@ public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, llvm::Type regTy, const
         llvm::Type& firstElementType = elementTypes.front();
         firstElementType = regTy;
     }
+    const String asmString = getSysCallAsmString(ctx, requiredRegs);
+    const String constraints = getSysCallConstraintString(ctx, requiredRegs);
     const llvm::Value call = emitInlineAsm(ctx, regTy, argTypes, argValues, elementTypes, asmString, constraints);
     return builder.createSExtOrTrunc(call, llvm::getInt64Ty(ctx.unit.context));
+}
+
+/**
+ * Add an operand of an `asm` builtin to the arguments of the call. An indirect operand is passed as a pointer, a direct one by value, where a `bool` is extended
+ * to a byte
+ *
+ * @param constraint The constraint of the operand
+ * @param operandType The type of the operand, which may be a reference
+ * @param argValue The value of the operand
+ */
+// legacy: ir-generator.spice:5853-5905 (visitBuiltinAsmCall, the operands)
+public p addAsmOperand(FnEmitContext& ctx, const AsmConstraint& constraint, const QualType& operandType, llvm::Value argValue, Vector<llvm::Type>& argTypes,
+    Vector<llvm::Value>& argValues, Vector<llvm::Type>& elementTypes) {
+    const TypeNode& operandNode = ctx.store.get(operandType.id);
+    const TypeId operandTypeId = operandNode.kind == TypeKind::REF ? operandNode.inner : operandType.id;
+    if constraint.isIndirect {
+        argTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+        elementTypes.pushBack(ctx.unit.types.lower(ctx.store.get(operandTypeId).inner));
+    } else {
+        const llvm::Type llvmOperandType = getAsmOperandType(ctx, QualType(operandTypeId, operandType.quals));
+        if ctx.store.get(operandTypeId).kind == TypeKind::BOOL {
+            argValue = ctx.unit.builder.createZExt(argValue, llvmOperandType);
+        }
+        argTypes.pushBack(llvmOperandType);
+        elementTypes.pushBack(llvm::Type());
+    }
+    argValues.pushBack(argValue);
 }

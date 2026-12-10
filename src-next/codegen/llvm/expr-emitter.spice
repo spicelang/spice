@@ -12,11 +12,15 @@ import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/expr-util";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/op-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/ops-enums";
 import "@/sema/model/instances";
 import "@/sema/model/ops-rule";
@@ -90,6 +94,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::TERNARY: { return this.emitTernary(id); }
         case SirKind::ASSIGN: { return this.emitAssign(id); }
         case SirKind::CALL: { return this.emitCall(id); }
+        case SirKind::FN_PTR_CALL: { return this.emitFnPtrCall(id); }
         case SirKind::CTOR_CALL: { return this.emitCtorCall(id); }
         case SirKind::OP_OVERLOAD_CALL: { return this.emitOpOverloadCall(id); }
         case SirKind::TEMP_REF: { return this.emitTempRef(id); }
@@ -217,8 +222,18 @@ f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
 // legacy: ir-generator.spice:1439-1449 (getAddress of a global)
 f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
     const GlobalRefNode& node = this.ctx.body.store.getGlobalRef(id);
-    // legacy: a global of another module and a function that is used as a value follow with the emission of several modules and of the calls (6b)
-    assert this.ctx.unit.hasGlobal(node.global);
+    // legacy: ir-generator.spice:4339-4356. A function that is used as a value is a fat pointer
+    const DeclKind kind = this.ctx.model.decls.get(node.global).kind;
+    if kind == DeclKind::FUNCTION || kind == DeclKind::PROCEDURE {
+        ExprResult res;
+        res.ptr = emitFunctionPointer(*this.ctx, node.global);
+        return res;
+    }
+    // legacy: ir-generator.spice:4358-4363. A global of another module is declared in this module on its first use
+    if !this.ctx.unit.hasGlobal(node.global) {
+        const string name = this.ctx.interner.get(this.ctx.model.decls.get(node.global).name);
+        this.ctx.unit.setGlobal(node.global, this.ctx.unit.module.getOrInsertGlobal(name, this.ctx.lower(node.header.valueType)));
+    }
     return this.makeVariableResult(this.ctx.unit.getGlobal(node.global), node.header.valueType);
 }
 
@@ -244,7 +259,7 @@ f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
         }
     } else {
         // A field that the source names: the GEP is named after the field
-        address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (this.getFieldName(structTypeId, node.fieldPath) + ".addr").getRaw());
+        address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (getFieldPathName(ctx, structTypeId, node.fieldPath) + ".addr").getRaw());
     }
     return this.makeVariableResult(address, node.header.valueType);
 }
@@ -258,29 +273,6 @@ f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
         indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index)));
     }
     return indices;
-}
-
-/**
- * The name of the field that a path ends at. The elements of a struct are the interfaces or the synthesized vtable pointer, then the fields. A step of a path into
- * a composed field continues in the type of that field
- */
-// legacy: ir-generator.spice:4050-4076 (visitPostfixUnaryExpr, the name of the GEP is the identifier of the source)
-f<String> ExprEmitter.getFieldName(TypeId structTypeId, const IdRange& path) {
-    FnEmitContext& ctx = *this.ctx;
-    TypeId current = structTypeId;
-    String name;
-    for unsigned int i = 0u; i < path.count; i++ {
-        StructInstanceId instanceId;
-        const bool found = ctx.model.instances.findStruct(current, instanceId);
-        assert found;
-        const StructInstance& instance = ctx.model.instances.structs.get(instanceId);
-        const StructDecl& structDecl = ctx.model.decls.structs[ctx.model.decls.get(instance.decl).slot];
-        const unsigned long shift = structDecl.hasSynthesizedVTablePtr() ? 1ul : instance.interfaceTypes.getSize();
-        const unsigned long field = cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index) - shift;
-        name = String(ctx.interner.get(structDecl.fields.get(field).name));
-        current = instance.fieldTypes.get(field).id;
-    }
-    return name;
 }
 
 /**
@@ -469,7 +461,7 @@ f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
     // The operands, in the order of the source
     Vector<SirId> reversed;
     SirId current = id;
-    while sir.getKind(current) == kind && this.hasSpan(current, span) {
+    while sir.getKind(current) == kind && hasSpan(ctx, current, span) {
         reversed.pushBack(isOr ? sir.getLogicalOr(current).rhs : sir.getLogicalAnd(current).rhs);
         current = isOr ? sir.getLogicalOr(current).lhs : sir.getLogicalAnd(current).lhs;
     }
@@ -511,11 +503,6 @@ f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
         phi.addIncoming(values.get(i), blocks.get(i));
     }
     return makeValueResult(phi);
-}
-
-f<bool> ExprEmitter.hasSpan(SirId id, const Span& span) {
-    const Span other = getSirHeader(this.ctx.body.store, id).span;
-    return other.file == span.file && other.start == span.start && other.stop == span.stop;
 }
 
 /**
@@ -654,7 +641,7 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
 // legacy: llvm-expr-result.spice (isTemporary), the place category of the SIR (5a.5 decision)
 public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
     const SirKind kind = this.ctx.body.store.getKind(id);
-    return kind == SirKind::CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::STRUCT_LIT;
+    return kind == SirKind::CALL || kind == SirKind::FN_PTR_CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::STRUCT_LIT;
 }
 
 /**
@@ -716,17 +703,17 @@ p ExprEmitter.emitArgs(const SirRange& args, const Vector<QualType>& paramTypes,
  * Bind the result of a call: the address of a struct to its temporary, and the value or the address of the result for the user of the call
  *
  * @param id The call node
- * @param instance The function that was called
+ * @param isFunction Whether the callee returns a value
+ * @param returnType The return type of the callee
  * @param outcome The call instruction and the address of a result in memory
  */
 // legacy: ir-generator.spice:4821-4870 (visitFctCall, the result)
-f<ExprResult> ExprEmitter.makeCallResult(SirId id, const FunctionInstance& instance, const CallOutcome& outcome) {
+f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualType& returnType, const CallOutcome& outcome) {
     FnEmitContext& ctx = *this.ctx;
     ExprResult res;
     llvm::Value resultPtr;
     // Attach the address to the temporary to keep track of de-allocation
-    const bool isFunction = isFunctionInstance(instance);
-    if isFunction && is(*ctx.store, instance.returnType, TypeKind::STRUCT) && ctx.valueTemps.contains(id.index) {
+    if isFunction && is(*ctx.store, returnType, TypeKind::STRUCT) && ctx.valueTemps.contains(id.index) {
         resultPtr = outcome.resultAddr;
         if resultPtr.isNull() {
             resultPtr = ctx.insertAlloca(outcome.inst.getType());
@@ -735,7 +722,7 @@ f<ExprResult> ExprEmitter.makeCallResult(SirId id, const FunctionInstance& insta
         ctx.bindValueTemp(id, resultPtr);
     }
     // A callee that returns a reference: the address
-    if isFunction && is(*ctx.store, instance.returnType, TypeKind::REF) {
+    if isFunction && is(*ctx.store, returnType, TypeKind::REF) {
         res.ptr = outcome.inst;
         res.refPtr = resultPtr;
         return res;
@@ -759,7 +746,9 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
     const CallNode& node = ctx.body.store.getCall(id);
     // legacy: the start of an error trace at the origin needs the error trace runtime (6b.2), and the callee of an external function is no instance
     assert !node.traceOrigin;
-    assert isFunctionInstanceId(node.callee);
+    if !isFunctionInstanceId(node.callee) {
+        return this.emitExtCallNode(id, node);
+    }
     const FunctionInstance& instance = ctx.model.getInstance(node.callee);
     // legacy: a method that is inherited from an interface needs the cast of the receiver (6c)
     assert !isFunctionInstanceId(instance.defaultMethod) && !instance.isVirtual;
@@ -770,7 +759,66 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
     }
     this.emitArgs(node.args, instance.paramTypes, args);
     const CallOutcome outcome = emitDirectCall(ctx, node.callee, args, true);
-    return this.makeCallResult(id, instance, outcome);
+    return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, outcome);
+}
+
+/**
+ * A call of an external function. It has no receiver, and no instance: the declaration says what the parameters are
+ */
+// legacy: ir-generator.spice:4463-4870 (visitFctCall, an external function)
+f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
+    FnEmitContext& ctx = *this.ctx;
+    const ExtSignature sig = getExtSignature(ctx, node.calleeDecl);
+    Vector<llvm::Value> args;
+    Vector<QualType> callParamTypes;
+    // The arguments beyond the declared parameters belong to the variadic part. Legacy substantiates the function with their types
+    for unsigned int i = 0u; i < node.args.count; i++ {
+        const SirId arg = ctx.body.store.getChild(node.args, i);
+        QualType paramType;
+        if cast<unsigned long>(i) < sig.paramTypes.getSize() {
+            paramType = sig.paramTypes.get(i);
+        } else {
+            paramType = this.getType(ctx.body.store.getArg(arg).expr);
+            const TypeNode& paramNode = ctx.store.get(paramType.id);
+            if paramNode.kind == TypeKind::REF {
+                paramType = QualType(paramNode.inner, paramType.quals);
+            }
+        }
+        callParamTypes.pushBack(paramType);
+        args.pushBack(this.emitArg(arg, paramType));
+    }
+    const CallOutcome outcome = emitExtCall(ctx, node.calleeDecl, args, callParamTypes);
+    return this.makeCallResult(id, sig.isFunction, sig.returnType, outcome);
+}
+
+/**
+ * A call through a function pointer. The callee is evaluated to the address of the fat pointer before the arguments
+ */
+// legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
+f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
+    QualType calleeType = this.getType(node.callee);
+    llvm::Value fatPtr = this.resolveAddress(node.callee);
+    // The fat pointer might be reached via pointers or references
+    TypeNode calleeNode = ctx.store.get(calleeType.id);
+    while calleeNode.kind == TypeKind::PTR || calleeNode.kind == TypeKind::REF {
+        if calleeNode.kind == TypeKind::PTR {
+            fatPtr = ctx.unit.builder.createLoad(fatPtr, llvm::getPtrTy(ctx.unit.context));
+        }
+        calleeType = QualType(calleeNode.inner, calleeType.quals);
+        calleeNode = ctx.store.get(calleeType.id);
+    }
+    Vector<QualType> paramTypes;
+    for unsigned long i = 1ul; i < calleeNode.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(calleeNode.paramTypes.get(i));
+    }
+    Vector<llvm::Value> args;
+    this.emitArgs(node.args, paramTypes, args);
+    const bool isFunction = calleeNode.kind == TypeKind::FUNCTION;
+    const QualType returnType = calleeNode.paramTypes.get(0ul);
+    const CallOutcome outcome = emitFnPtrCallInst(ctx, fatPtr, args, isFunction, returnType, paramTypes);
+    return this.makeCallResult(id, isFunction, returnType, outcome);
 }
 
 /**
@@ -842,7 +890,7 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     if !isFunctionInstance(instance) {
         return makeValueResult(ctx.unit.builder.getTrue());
     }
-    return this.makeCallResult(id, instance, outcome);
+    return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, outcome);
 }
 
 /**
@@ -1018,7 +1066,7 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     Vector<llvm::Value> printfArgs;
-    printfArgs.pushBack(emitPrintfTemplate(ctx, this.getStringArg(ctx.body.store.getChild(node.args, 0u))));
+    printfArgs.pushBack(emitPrintfTemplate(ctx, getConstStringArg(ctx, ctx.body.store.getChild(node.args, 0u))));
     for unsigned int i = 1u; i < node.args.count; i++ {
         const SirId arg = ctx.body.store.getChild(node.args, i);
         const QualType argType = this.getType(arg);
@@ -1033,10 +1081,8 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
             indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
             argVal = builder.createInBoundsGEP(ctx.lower(argType), argValPtr, indices);
         } else {
-            // legacy loads the `ptr` of a `String` object here: the checker leaves the struct arguments of a call to the aggregates (6c). A pointer to a struct is
-            // passed as it is
-            assert argKind != TypeKind::STRUCT;
-            argVal = this.resolveValue(arg);
+            // legacy: ir-generator.spice:5574-5578. The `String` object is the only struct that the checker lets pass: its first field is the pointer to the characters
+            argVal = argKind == TypeKind::STRUCT ? builder.createLoad(this.resolveAddress(arg), llvm::getPtrTy(ctx.unit.context)) : this.resolveValue(arg);
         }
         // Extend all integer types lower than 32 bit to 32 bit
         if argKind == TypeKind::SHORT || argKind == TypeKind::BYTE || argKind == TypeKind::CHAR || argKind == TypeKind::BOOL {
@@ -1045,18 +1091,6 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
         printfArgs.pushBack(argVal);
     }
     return makeValueResult(emitPrintfCall(ctx, printfArgs));
-}
-
-/**
- * The string of a constant string argument, the template of `printf`
- */
-f<String> ExprEmitter.getStringArg(SirId id) {
-    const SirStore& sir = this.ctx.body.store;
-    if sir.getKind(id) == SirKind::STRING_LIT {
-        return this.ctx.consts.getString(sir.getStringLit(id).stringId);
-    }
-    assert sir.getKind(id) == SirKind::CONST;
-    return this.ctx.consts.getString(this.ctx.consts.get(sir.getConst(id).value).asStringId());
 }
 
 /**
@@ -1098,21 +1132,10 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
 f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
-    // Determine the required number of operands. At least one argument is provided: the syscall number
+    // At least one argument is provided: the syscall number
     const unsigned int requiredRegs = node.args.count;
     assert requiredRegs >= 1u && requiredRegs <= 7u;
-    const String asmString = getSysCallAsmString(ctx, requiredRegs);
-    const String constraints = getSysCallConstraintString(ctx, requiredRegs);
-
-    // On i386, the registers are only 32 bits wide and with six args the syscall number is passed via memory
-    const bool isX86 = ctx.unit.settings.triple.isX86();
-    const bool passSysCallNumberViaMemory = isX86 && requiredRegs == 7u;
-    const llvm::Type int64Ty = llvm::getInt64Ty(ctx.unit.context);
-    const llvm::Type regTy = isX86 ? llvm::getInt32Ty(ctx.unit.context) : int64Ty;
-    Vector<llvm::Type> argTypes;
-    for unsigned int i = 0u; i < requiredRegs; i++ {
-        argTypes.pushBack(i == 0u && passSysCallNumberViaMemory ? llvm::getPtrTy(ctx.unit.context) : regTy);
-    }
+    const llvm::Type regTy = getSyscallRegType(ctx);
 
     // Each provided argument is converted to the register type
     Vector<llvm::Value> argValues;
@@ -1125,7 +1148,7 @@ f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
             argValues.pushBack(builder.createZExtOrTrunc(this.resolveValue(arg), regTy));
         }
     }
-    return makeValueResult(emitSyscallAsm(ctx, regTy, argTypes, argValues, asmString, constraints, passSysCallNumberViaMemory));
+    return makeValueResult(emitSyscallAsm(ctx, argValues));
 }
 
 /**
@@ -1161,22 +1184,7 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
         }
         const SirId operand = ctx.body.store.getChild(node.operands, operandIdx);
         operandIdx++;
-        const QualType operandType = this.getType(operand);
-        const TypeNode& operandNode = ctx.store.get(operandType.id);
-        const TypeId operandTypeId = operandNode.kind == TypeKind::REF ? operandNode.inner : operandType.id;
-        llvm::Value argValue = this.resolveValue(operand);
-        if constraint.isIndirect {
-            argTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
-            elementTypes.pushBack(ctx.unit.types.lower(ctx.store.get(operandTypeId).inner));
-        } else {
-            const llvm::Type llvmOperandType = getAsmOperandType(ctx, QualType(operandTypeId, operandType.quals));
-            if ctx.store.get(operandTypeId).kind == TypeKind::BOOL {
-                argValue = builder.createZExt(argValue, llvmOperandType);
-            }
-            argTypes.pushBack(llvmOperandType);
-            elementTypes.pushBack(llvm::Type());
-        }
-        argValues.pushBack(argValue);
+        addAsmOperand(ctx, constraint, this.getType(operand), this.resolveValue(operand), argTypes, argValues, elementTypes);
     }
 
     const llvm::Value call = emitInlineAsm(ctx, resultLLVMType, argTypes, argValues, elementTypes, asmString, constraintString);

@@ -11,7 +11,9 @@ import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/model-view";
 import "@/sema/model/decls";
+import "@/sema/model/decl-id";
 import "@/sema/model/instances";
+import "@/sema/model/resolved";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -94,6 +96,18 @@ public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId 
  */
 // legacy: ir-generator.spice:1566-1591 (insertCall)
 public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, const Vector<llvm::Value>& args, bool isFunction, const QualType& returnType) {
+    return insertCallOf(ctx, callee.getFunctionType(), callee.asValue(), args, isFunction, returnType);
+}
+
+/**
+ * Insert the call of a callee that is a function or a pointer to a function of the given type
+ *
+ * @param fctType The type of the function
+ * @param callee The function, or the loaded pointer
+ */
+// legacy: ir-generator.spice:1566-1591 (insertCall)
+public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm::Value callee, const Vector<llvm::Value>& args, bool isFunction,
+    const QualType& returnType) {
     const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, returnType);
     llvm::IRBuilder& builder = ctx.unit.builder;
     CallOutcome outcome;
@@ -105,7 +119,7 @@ public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, cons
     for unsigned long i = 0ul; i < args.getSize(); i++ {
         loweredArgs.pushBack(args.get(i));
     }
-    outcome.inst = builder.createCall(callee.getFunctionType(), callee.asValue(), loweredArgs);
+    outcome.inst = builder.createCall(fctType, callee, loweredArgs);
     if returnABI.isIndirect() {
         addSRetCallParamAttrs(*ctx.unit, outcome.inst, returnABI.memoryType);
     } else if returnABI.isCoerced() {
@@ -121,22 +135,25 @@ public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, cons
  */
 // legacy: ir-generator.spice:4752-4793 (setCallArgAttrs)
 p setCallArgAttrs(FnEmitContext& ctx, llvm::Value callInst, const FunctionInstance& instance, unsigned int argOffset) {
-    const bool isMethod = isMethodInstance(instance);
+    setCallParamAttrs(ctx, callInst, isMethodInstance(instance), instance.thisType, instance.paramTypes, argOffset);
+}
+
+p setCallParamAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isMethod, const QualType& thisType, const Vector<QualType>& paramTypes, unsigned int argOffset) {
     const unsigned long thisCount = isMethod ? 1ul : 0ul;
     llvm::Module& module = ctx.unit.module;
-    for unsigned long i = 0ul; i < thisCount + instance.paramTypes.getSize(); i++ {
+    for unsigned long i = 0ul; i < thisCount + paramTypes.getSize(); i++ {
         const bool isThis = i < thisCount;
         const unsigned int argNo = argOffset + cast<unsigned int>(i);
         callInst.addCallParamAttr(argNo, "noundef");
         if isThis {
             // Only `this` is guaranteed to point to a valid object, other pointers may be nil
-            const llvm::Type pointeeType = ctx.lower(instance.thisType);
+            const llvm::Type pointeeType = ctx.lower(thisType);
             callInst.addCallParamAttr(argNo, "nonnull");
             callInst.addCallDereferenceableParamAttr(argNo, module.getTypeStoreSize(pointeeType));
             callInst.addCallParamAttr(argNo, "align", cast<unsigned long>(module.getABITypeAlign(pointeeType)));
             continue;
         }
-        const QualType& paramType = instance.paramTypes.get(i - thisCount);
+        const QualType& paramType = paramTypes.get(i - thisCount);
         if is(*ctx.store, paramType, TypeKind::PTR) {
             const llvm::Type pointeeType = ctx.unit.types.lower(ctx.store.get(paramType.id).inner);
             callInst.addCallParamAttr(argNo, "align", cast<unsigned long>(module.getABITypeAlign(pointeeType)));
@@ -188,6 +205,114 @@ public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, 
         setCallArgAttrs(ctx, outcome.inst, instance, getArgOffset(returnABI));
         setCallReturnValAttrs(ctx, outcome.inst, isFunction, instance.returnType);
     }
+    return outcome;
+}
+
+/**
+ * An external function, as its declaration describes it
+ */
+public type ExtSignature struct {
+    public String name
+    public bool isFunction
+    public QualType returnType
+    public Vector<QualType> paramTypes
+    public bool isVararg
+    public FunctionFlags flags
+}
+
+public p ExtSignature.ctor() {
+    this.isFunction = false;
+    this.isVararg = false;
+}
+
+/**
+ * @param decl An external declaration
+ * @return Its name in the module, its return type, its parameter types and its flags
+ */
+// legacy: ir-generator.spice:2393-2411 (visitExtDecl, the types), model/function.spice:192-209 (getMangledName)
+public f<ExtSignature> getExtSignature(FnEmitContext& ctx, DeclId decl) {
+    assert ctx.model.resolved != nil<const ResolvedTables*> && ctx.model.resolved.hasDeclType(decl);
+    const QualType declType = ctx.model.resolved.getDeclType(decl);
+    const TypeNode& node = ctx.store.get(declType.id);
+    ExtSignature sig;
+    sig.isFunction = node.kind == TypeKind::FUNCTION;
+    sig.returnType = node.paramTypes.get(0ul);
+    for unsigned long i = 1ul; i < node.paramTypes.getSize(); i++ {
+        sig.paramTypes.pushBack(node.paramTypes.get(i));
+    }
+    const ExtDecl& extDecl = ctx.model.decls.getExt(decl);
+    sig.isVararg = extDecl.isVararg;
+    sig.flags = extDecl.flags;
+    sig.name = ctx.model.mangler.mangleExtFunction(decl, sig.paramTypes);
+    return sig;
+}
+
+/**
+ * Declare an external function. The function is assumed not to unwind into Spice code, its parameters and its return value are `noundef`, and a small integer is
+ * extended like the target needs it
+ *
+ * @param decl The external declaration
+ */
+// legacy: ir-generator.spice:2393-2450 (visitExtDecl)
+public p declareExtFunction(FnEmitContext& ctx, DeclId decl) {
+    const ExtSignature sig = getExtSignature(ctx, decl);
+    Vector<llvm::Type> paramTypes;
+    for unsigned long i = 0ul; i < sig.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(getParamLLVMType(ctx, sig.paramTypes.get(i)));
+    }
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, sig.isFunction, sig.returnType);
+    const llvm::Type fctType = getLoweredFunctionType(ctx, returnABI, paramTypes, sig.isVararg);
+    llvm::Module& module = ctx.unit.module;
+    module.getOrInsertFunction(sig.name.getRaw(), fctType);
+    llvm::Function fct = module.getFunction(sig.name.getRaw());
+    fct.addFnAttr("nounwind");
+    if sig.flags.isNoReturn {
+        fct.addFnAttr("noreturn");
+    }
+    if sig.flags.isCold {
+        fct.addFnAttr("cold");
+    }
+    const unsigned int argOffset = getArgOffset(returnABI);
+    for unsigned long i = 0ul; i < sig.paramTypes.getSize(); i++ {
+        const unsigned int argNo = argOffset + cast<unsigned int>(i);
+        fct.addParamAttr(argNo, "noundef");
+        const string extAttrKind = getExtAttrKind(ctx, sig.paramTypes.get(i));
+        if extAttrKind != "" {
+            fct.addParamAttr(argNo, extAttrKind);
+        }
+    }
+    if returnABI.isIndirect() {
+        addSRetParamAttrs(*ctx.unit, fct, returnABI.memoryType);
+    } else if sig.isFunction && returnABI.isDirect() {
+        fct.addRetAttr("noundef");
+        const string extAttrKind = getExtAttrKind(ctx, sig.returnType);
+        if extAttrKind != "" {
+            fct.addRetAttr(extAttrKind);
+        }
+    }
+    if sig.flags.isDll {
+        fct.setDLLStorageClass(llvm::LLVMDLLStorageClass::DLLImport);
+    }
+}
+
+/**
+ * Call an external function. The function is declared if the module does not hold it yet
+ *
+ * @param args The arguments in the order of the call
+ * @param callParamTypes The parameter types of the call: the declared ones, and the types of the arguments of the variadic part
+ * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
+ */
+// legacy: ir-generator.spice:4698-4750 (visitFctCall)
+public f<CallOutcome> emitExtCall(FnEmitContext& ctx, DeclId decl, const Vector<llvm::Value>& args, const Vector<QualType>& callParamTypes) {
+    const ExtSignature sig = getExtSignature(ctx, decl);
+    if ctx.unit.module.getFunction(sig.name.getRaw()).isNull() {
+        declareExtFunction(ctx, decl);
+    }
+    const llvm::Function callee = ctx.unit.module.getFunction(sig.name.getRaw());
+    CallOutcome outcome = insertCall(ctx, callee, args, sig.isFunction, sig.returnType);
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, sig.isFunction, sig.returnType);
+    setCallParamAttrs(ctx, outcome.inst, false, QualType(), callParamTypes, getArgOffset(returnABI));
+    setCallReturnValAttrs(ctx, outcome.inst, sig.isFunction, sig.returnType);
     return outcome;
 }
 
