@@ -83,6 +83,9 @@ The helper scripts are Python-based and cross-platform.
 - Compare the legacy compiler and the re-implementation on a corpus (IR of every module, diagnostics, program output),
   with a classification of the differences (`tools/ir_normalize.py`). Unit tests: `python -m unittest tools/test_diff_tools.py`:
     - `python tools/diff_compilers.py --legacy build/spice --next build/spice-next --scope ParserTests`
+- Gate the IR of the re-implementation: the cases of `test/next-ir-gate.txt` must dump the byte-identical `-O0` IR of their
+  `ir-code.ll` reference (no legacy build needed; `--scan <dir>` finds new cases for the list):
+    - `python tools/check_ir_gate.py --compiler build/spice-next`
 - Build the compiler under test with AddressSanitizer, failing every test case that produces a sanitizer report:
     - `python test/run-tests.py --instrument asan`
 - See `python test/run-tests.py --help` for all options.

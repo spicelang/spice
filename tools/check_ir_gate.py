@@ -78,8 +78,9 @@ def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
         args = [str(compiler), "build", "--test-mode", *parse_test_args(source), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
                 "--dump-ir", "--dump-to-files", "--abort-after-dump", str(source)]
+        env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
         try:
-            result = subprocess.run(args, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+            result = subprocess.run(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
             return Outcome(case, False, f"Timed out after {timeout}s: {shlex.join(args)}")
         output = result.stdout.decode("utf-8", errors="replace")
