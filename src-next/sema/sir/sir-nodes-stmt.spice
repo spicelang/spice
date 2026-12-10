@@ -119,6 +119,7 @@ public type ForeachNode struct {
     public SirId idxDecl // DECL (optional)
     public SirId body // BLOCK
     public SirRange headCleanups // DROP or FREE or LIFETIME_END
+    public bool iterableCall
     public FunctionInstanceId isValid
     public FunctionInstanceId get
     public FunctionInstanceId getIdx
@@ -133,6 +134,7 @@ public p ForeachNode.ctor() {
     this.idxDecl = noSirId();
     this.body = noSirId();
     this.headCleanups = SirRange();
+    this.iterableCall = false;
     this.isValid = noFunctionInstanceId();
     this.get = noFunctionInstanceId();
     this.getIdx = noFunctionInstanceId();

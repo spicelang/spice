@@ -286,6 +286,7 @@ public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
     decl.local = this.ctx.declareLocal(noSymbol(), iteratorType, node.iteratorAssign, false);
     decl.init = callId;
     decl.kind = InitKind::DIRECT;
+    parts.iterableCall = true;
     this.ctx.lifetime.initialize(decl.local);
     parts.iteratorInit = this.ctx.sir.addDecl(decl, iteratorType, this.ctx.getSpan(node.iteratorAssign));
     return true;

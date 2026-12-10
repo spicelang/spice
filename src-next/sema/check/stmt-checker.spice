@@ -737,6 +737,7 @@ f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
     }
     sirn::ForeachNode loop;
     loop.iteratorInit = parts.iteratorInit;
+    loop.iterableCall = parts.iterableCall;
     loop.idxDecl = parts.idxDecl;
     loop.isValid = parts.isValid;
     loop.get = parts.get;

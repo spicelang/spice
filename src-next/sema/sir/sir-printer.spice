@@ -612,6 +612,8 @@ p writeForeach(StringStream& out, const SirStore& store, SirId id) {
     writeSirIndex(out, node.body.index);
     out << ", headCleanups=";
     writeSirChildren(out, store, node.headCleanups);
+    out << ", iterableCall=";
+    writeSirBool(out, node.iterableCall);
     out << ", isValid=";
     writeSirIndex(out, node.isValid.index);
     out << ", get=";

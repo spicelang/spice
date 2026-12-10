@@ -50,6 +50,12 @@ irgenerator/ext-decl/success-ext-struct-return
 irgenerator/for-loops/success-for-loop
 irgenerator/for-loops/success-for-loop-break
 irgenerator/for-loops/success-for-loop-continue
+irgenerator/foreach-loops/success-foreach-item-copy-ctor
+irgenerator/foreach-loops/success-foreach-loop-break
+irgenerator/foreach-loops/success-foreach-loop-continue
+irgenerator/foreach-loops/success-foreach-loop-indexed
+irgenerator/foreach-loops/success-foreach-loop-normal
+irgenerator/foreach-loops/success-foreach-loop-normal-array
 irgenerator/freestanding/success-panic-handler-aarch64-none
 irgenerator/freestanding/success-trap-x86_64-none
 irgenerator/function-pointers/success-basic
@@ -64,6 +70,7 @@ irgenerator/functions/success-overloading
 irgenerator/functions/success-result-variable
 irgenerator/functions/success-result-variable-ref
 irgenerator/functions/success-return-value-optimization
+irgenerator/generics/success-const-template-args
 irgenerator/generics/success-external-generic-functions
 irgenerator/generics/success-generic-functions1
 irgenerator/generics/success-generic-functions2

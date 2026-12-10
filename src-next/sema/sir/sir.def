@@ -269,12 +269,14 @@ node FOR stmt
 # `iteratorInit` declares the anonymous iterator local of the enclosing scope: an iterable is turned into its iterator by an explicit CALL as the init
 # (`getIterator()` on the iterable, or the free `iterate(array, size)` of an array), an iterator is bound as it is by a reference local. `idxDecl` declares the
 # index local of the head scope (zero initialized), `itemBinding` is the item local of the body scope: each round it is copied from the item that `get` (or
-# the second template type of the pair of `getIdx`) refers to, with `itemCtor` as copy constructor, or by assignment if there is none
+# the second template type of the pair of `getIdx`) refers to, with `itemCtor` as copy constructor, or by assignment if there is none. `iterableCall` tells the two
+# forms of `iteratorInit` apart (the code generation calls the one that the checker made without attributes, and uses the iterator expression as it is)
 node FOREACH stmt
   child iteratorInit: DECL
   child idxDecl?: DECL
   child body: BLOCK
   list headCleanups: DROP|FREE|LIFETIME_END
+  field iterableCall: bool
   field isValid: FunctionInstanceId
   field get: FunctionInstanceId
   field getIdx: FunctionInstanceId

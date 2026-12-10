@@ -5,6 +5,7 @@ import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/base/interner";
 import "@/codegen/llvm/call-abi";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/expr-emitter";
@@ -66,6 +67,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::WHILE: { this.emitWhile(id); }
         case SirKind::DO_WHILE: { this.emitDoWhile(id); }
         case SirKind::FOR: { this.emitFor(id); }
+        case SirKind::FOREACH: { this.emitForeach(id); }
         case SirKind::SWITCH: { this.emitSwitch(id); }
         case SirKind::BREAK: { this.emitBreak(id); }
         case SirKind::CONTINUE: { this.emitContinue(id); }
@@ -76,7 +78,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::HEAP_TRANSFER: { this.emitHeapTransferStmt(id); }
         case SirKind::VTABLE_STORE: { this.emitVtableStore(id); }
         default: {
-            // Not emitted yet: foreach needs calls (6e), the statements of the implicit members follow with the structs (6c)
+            // Not emitted yet
             panic(Error((String("Statement kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
         }
     }
@@ -188,7 +190,10 @@ p StmtEmitter.emitDecl(SirId id) {
         }
     }
     // The variable name goes to the stack slot at the end, like legacy does, so LLVM numbers equal names in the order of the declarations
-    address.setName(this.ctx.interner.get(local.name));
+    // The iterator of a `foreach` is an anonymous variable
+    if local.name != noSymbol() {
+        address.setName(this.ctx.interner.get(local.name));
+    }
 }
 
 /**
@@ -494,6 +499,141 @@ p StmtEmitter.emitFor(SirId id) {
 
     this.ctx.switchToBlock(bExit);
     this.emitCleanups(node.headCleanups);
+}
+
+/**
+ * A `foreach` loop over the iterator protocol: the iterator is made first, the head asks `isValid`, the body binds the item (a copy of what `get` or `getIdx` refers
+ * to) and the tail calls `next`. The variables of the head (the index) are cleaned up in the exit block, where every way out of the loop meets
+ */
+// legacy: ir-generator.spice:2533-2735 (visitForeachLoop)
+p StmtEmitter.emitForeach(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const ForeachNode& node = ctx.body.store.getForeach(id);
+    const String line = this.getLine(id);
+    const llvm::BasicBlock bHead = ctx.createBlock(String("foreach.head.") + line);
+    const llvm::BasicBlock bBody = ctx.createBlock(String("foreach.body.") + line);
+    const llvm::BasicBlock bTail = ctx.createBlock(String("foreach.tail.") + line);
+    const llvm::BasicBlock bExit = ctx.createBlock(String("foreach.exit.") + line);
+    ctx.breakBlocks.upsert(id.index, bExit);
+    ctx.continueBlocks.upsert(id.index, bTail);
+
+    // The iterator, then the index variable
+    const llvm::Value iteratorPtr = this.emitForeachIterator(node);
+    const bool hasIdx = isSirId(node.idxDecl);
+    llvm::Value idxAddress;
+    if hasIdx {
+        this.emit(node.idxDecl);
+        idxAddress = ctx.getLocalAddr(ctx.body.store.getDecl(node.idxDecl).local);
+    }
+    ctx.insertJump(bHead);
+
+    ctx.switchToBlock(bHead);
+    Vector<llvm::Value> iteratorArgs;
+    iteratorArgs.pushBack(iteratorPtr);
+    const CallOutcome isValid = emitDirectCall(ctx, node.isValid, iteratorArgs, false);
+    ctx.insertCondJump(isValid.inst, bBody, bExit);
+
+    ctx.switchToBlock(bBody);
+    this.emitForeachItem(node, hasIdx, iteratorArgs, idxAddress);
+    this.emit(node.body);
+    ctx.insertJump(bTail);
+
+    ctx.switchToBlock(bTail);
+    emitDirectCall(ctx, node.next, iteratorArgs, false);
+    ctx.insertJump(bHead);
+
+    ctx.switchToBlock(bExit);
+    this.emitCleanups(node.headCleanups);
+}
+
+/**
+ * The address of the iterator. An iterator that the loop is given is used as it is. An iterable is turned into its iterator by `getIterator()`, or by `iterate(array,
+ * size)` for an array: these are plain calls of the std, without attributes on the arguments, and the iterable is passed by its address
+ *
+ * @param node The loop
+ */
+// legacy: ir-generator.spice:2553-2600 (visitForeachLoop, resolving the iterator)
+f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
+    FnEmitContext& ctx = *this.ctx;
+    const SirStore& sir = ctx.body.store;
+    const DeclNode& decl = sir.getDecl(node.iteratorInit);
+    if !node.iterableCall {
+        const llvm::Value iteratorPtr = this.exprs.resolveAddress(decl.init);
+        ctx.setLocalAddr(decl.local, iteratorPtr);
+        return iteratorPtr;
+    }
+    const CallNode& call = sir.getCall(decl.init);
+    const FunctionInstance& callee = ctx.model.getInstance(call.callee);
+    Vector<llvm::Value> args;
+    if isSirId(call.receiver) {
+        args.pushBack(this.exprs.resolveAddress(call.receiver));
+    } else {
+        // `iterate(array, size)`: the address of the array and its size
+        args.pushBack(this.exprs.resolveAddress(sir.getArg(sir.getChild(call.args, 0u)).expr));
+        ExprResult size = this.exprs.emit(sir.getArg(sir.getChild(call.args, 1u)).expr);
+        args.pushBack(resolveValue(ctx, size, callee.paramTypes.get(1ul)));
+    }
+    const CallOutcome iterator = insertCall(ctx, declareFunction(ctx, call.callee), args, true, callee.returnType);
+    // A small iterator that is returned in registers gets a stack slot
+    ExprResult iteratorResult;
+    if iterator.resultAddr.isNull() {
+        iteratorResult.value = iterator.inst;
+    } else {
+        iteratorResult.ptr = iterator.resultAddr;
+    }
+    const llvm::Value iteratorPtr = resolveAddress(ctx, iteratorResult);
+    ctx.setLocalAddr(decl.local, iteratorPtr);
+    return iteratorPtr;
+}
+
+/**
+ * Bind the item of the current round: the index and the item variable come from `getIdx`, the item alone from `get`. The item is built by the copy constructor
+ * if the checker found one, else it is copied like any variable. A reference variable holds the address of the item
+ */
+// legacy: ir-generator.spice:2652-2711 (visitForeachLoop, the body block)
+p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector<llvm::Value>& iteratorArgs, llvm::Value idxAddress) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const LocalRecord& item = ctx.body.locals.get(node.itemBinding.index);
+    const llvm::Value itemAddress = ctx.insertAlloca(ctx.lower(item.valueType), String(ctx.interner.get(item.name)));
+    ctx.setLocalAddr(node.itemBinding, itemAddress);
+    ExprResult itemResult;
+    if hasIdx {
+        const FunctionInstance& getIdx = ctx.model.getInstance(node.getIdx);
+        CallOutcome pair = emitDirectCall(ctx, node.getIdx, iteratorArgs, false);
+        const llvm::Type pairType = ctx.lower(getIdx.returnType);
+        llvm::Value pairAddress = pair.resultAddr;
+        if pairAddress.isNull() {
+            pairAddress = ctx.insertAlloca(pairType, String("pair.addr"));
+            pair.inst.setName("pair");
+            builder.createStore(pair.inst, pairAddress);
+        }
+        // The index is the first element of the pair, so its address is the one of the pair
+        builder.createStore(builder.createLoad(pairAddress, llvm::getInt64Ty(ctx.unit.context)), idxAddress);
+        itemResult.refPtr = builder.createStructGEP(pairType, pairAddress, 1u, "item.addr");
+    } else {
+        itemResult.ptr = emitDirectCall(ctx, node.get, iteratorArgs, false).inst;
+    }
+    if node.itemCtor != noFunctionInstanceId() {
+        Vector<llvm::Value> ctorArgs;
+        ctorArgs.pushBack(resolveAddress(ctx, itemResult));
+        emitCtorOrDtorCall(ctx, itemAddress, node.itemCtor, ctorArgs);
+        return;
+    }
+    const TypeKind kind = ctx.store.get(item.valueType.id).kind;
+    if kind == TypeKind::REF {
+        // legacy: doAssignment of a declaration binds a reference in a new stack slot, which replaces the one of the declaration
+        // A reference to a struct might be bound to a reference to an interface, which the struct implements
+        const QualType itemRefType = hasIdx ? ctx.store.get(ctx.model.getInstance(node.getIdx).returnType.id).templateTypes.get(1ul) :
+            ctx.model.getInstance(node.get).returnType;
+        const llvm::Value refSlot = ctx.insertAlloca(llvm::getPtrTy(ctx.unit.context));
+        ctx.setLocalAddr(node.itemBinding, refSlot);
+        builder.createStore(convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, itemResult), item.valueType, itemRefType), refSlot);
+    } else if kind == TypeKind::STRUCT {
+        emitShallowCopy(ctx, resolveAddress(ctx, itemResult), ctx.lower(item.valueType), itemAddress);
+    } else {
+        builder.createStore(resolveValue(ctx, itemResult, item.valueType), itemAddress);
+    }
 }
 
 /**

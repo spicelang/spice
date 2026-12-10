@@ -818,6 +818,33 @@ public f<SirId> TestBodyBuilder.forStmt(SirId init, SirId cond, SirId step, SirI
     return this.body.store.addFor(node, QualType(), span);
 }
 
+/**
+ * A `foreach` loop over an iterator that a local of the body holds
+ *
+ * @param iteratorLocal The anonymous local of the iterator, declared with the iterator expression as its init
+ * @param iterator The iterator expression
+ * @param idxLocal The index local, `noLocalId()` for a loop without an index
+ * @param itemLocal The local of the item
+ * @param protocol The `isValid`, `get`, `getIdx` and `next` functions of the iterator, in this order
+ * @param loopBody The body of the loop
+ */
+public f<SirId> TestBodyBuilder.foreachStmt(LocalId iteratorLocal, SirId iterator, LocalId idxLocal, LocalId itemLocal, const Vector<FunctionInstanceId>& protocol,
+    FunctionInstanceId itemCtor, SirId loopBody, const Span& span) {
+    ForeachNode node;
+    node.iteratorInit = this.decl(iteratorLocal, InitKind::DIRECT, iterator);
+    if idxLocal != noLocalId() {
+        node.idxDecl = this.decl(idxLocal, InitKind::ZERO, noSirId());
+    }
+    node.isValid = protocol.get(0ul);
+    node.get = protocol.get(1ul);
+    node.getIdx = protocol.get(2ul);
+    node.next = protocol.get(3ul);
+    node.itemBinding = itemLocal;
+    node.itemCtor = itemCtor;
+    node.body = loopBody;
+    return this.body.store.addForeach(node, QualType(), span);
+}
+
 public f<SirId> TestBodyBuilder.caseOf(const Vector<SirId>& values, SirId caseBody, const Span& span) {
     CaseNode node;
     node.values = this.body.store.addChildren(values);
