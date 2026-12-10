@@ -855,7 +855,7 @@ f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
         case BuiltinKind::SYSCALL: { return this.emitSyscall(node); }
         default: {
             // The heap builtins follow with the heap (6c)
-            panic(Error("Builtin kind is not emitted yet"));
+            panic(Error((String("Builtin kind is not emitted yet: ") + getBuiltinKindName(node.kind)).getRaw()));
         }
     }
 }

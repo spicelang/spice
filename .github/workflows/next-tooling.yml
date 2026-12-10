@@ -53,3 +53,4 @@ jobs:
           python -m unittest tools/gen/test_gen_sir.py
           python -m unittest tools/gen/test_gen_builtins.py
           python -m unittest tools/test_check_layering.py
+          python -m unittest tools/test_check_ir_gate.py
