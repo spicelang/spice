@@ -194,6 +194,7 @@ public p TestBodyBuilder.addStructInterface(const QualType& structType, const Qu
     StructInstanceId structInstance;
     assert this.instances.findStruct(structType.id, structInstance);
     StructInstance& instance = this.instances.structs.get(structInstance);
+    this.shapes.insertElement(structType.id, instance.interfaceTypes.getSize(), interfaceType);
     instance.interfaceTypes.pushBack(interfaceType);
     instance.interfaceMethods.pushBack(implementations);
 }

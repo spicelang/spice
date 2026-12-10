@@ -67,6 +67,7 @@ f<String> irOfVirtualCall() {
 #[test]
 f<bool> testConstructorStoresTheAddressPointOfTheVTable() {
     const String ir = irOfAddressPointStore();
+    assert ir.contains("%struct.Car = type { %interface.Drivable, i32 }\n");
     assert ir.contains("@_ZTV3Car = external");
     assert ir.contains("store ptr getelementptr inbounds");
     return true;
