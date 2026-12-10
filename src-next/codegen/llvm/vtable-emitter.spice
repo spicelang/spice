@@ -23,8 +23,8 @@ import "@/sema/types/type-store";
  * A vtable whose initializer is set when the module is complete: the methods that the segments point to are emitted after the vtable is declared
  */
 type PendingVTable struct {
-    TypeId typeId // The struct or the interface
-    llvm::Value typeInfo
+    public TypeId typeId // The struct or the interface
+    public llvm::Value typeInfo
 }
 
 public p PendingVTable.ctor() {

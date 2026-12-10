@@ -79,6 +79,7 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.model = model;
     this.resultLocal = noLocalId();
     this.blockTerminated = false;
+    this.unnamedFieldGeps = false;
     this.storeDefaults = true;
     this.returnsReference = false;
     this.returnsPointer = false;

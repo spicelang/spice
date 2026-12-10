@@ -156,7 +156,10 @@ f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, 
         return llvm::getNullValue(unionType);
     }
     const FieldDecl& field = model.decls.getUnion(instance.decl).fields.get(instance.defaultFieldIndex);
-    assert field.defaultConst != noConstId();
+    // legacy evaluates the default of a union field at compile time, so a default that is no constant stops the compiler there as well
+    if field.defaultConst == noConstId() {
+        panic(Error("The default value of a union field is no constant"));
+    }
     const QualType fieldType = instance.fieldTypes.get(instance.defaultFieldIndex);
     const ConstValue defaultValue = model.consts.get(field.defaultConst);
     String text;
@@ -183,13 +186,15 @@ f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llv
     unsigned long bits = 0ul;
     if value.isConstantInt() {
         bits = value.getZExtValue();
-    } else {
-        assert value.isConstantFP();
+    } else if value.isConstantFP() {
         const double doubleValue = value.getDoubleValue();
         unsafe {
             const unsigned long* bitsPtr = cast<unsigned long*>(&doubleValue);
             bits = *bitsPtr;
         }
+    } else {
+        // legacy: the value of a pointer is only known at link time, so it does not fit a byte array
+        panic(Error("Unsupported default value for a union field of this type"));
     }
     const bool isLittleEndian = unit.module.isLittleEndian();
     Vector<char> bytes;
