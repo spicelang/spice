@@ -247,13 +247,13 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
             continue;
         }
         const QualType fieldType = this.sema.instances.structs.get(instanceId).fieldTypes.get(i);
-        this.checkFieldDefault(structDecl, i, field.defaultValue, fieldType);
+        this.checkFieldDefault(structDecl, i, field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType);
     }
 }
 
 // The check of one default value, with the services of a body that has no function around it
 // legacy: TC:2390-2430 (visitField: the check of the default value against the field type)
-p BodyChecker.checkFieldDefault(DeclId structDecl, unsigned long fieldIndex, NodeId valueNode, const QualType& fieldType) {
+p BodyChecker.checkFieldDefault(DeclId structDecl, unsigned long fieldIndex, NodeId valueNode, NodeId fieldNode, const QualType& fieldType) {
     SirBody checked;
     SemaCallTargets targets = SemaCallTargets(this.sema);
     ICallTargets* targetsPtr = &targets;
@@ -279,8 +279,8 @@ p BodyChecker.checkFieldDefault(DeclId structDecl, unsigned long fieldIndex, Nod
     if !isUnresolvedExpr(this.sema.types, value) {
         // An atomic constant was compared with the field type by the preparation of the struct
         const bool isAtomic = isNodeId(getConstantOfExpr(*this.ast, valueNode));
-        if !isAtomic && !hasAnyGenericParts(this.sema.types, fieldType) && !matchesQual(this.sema.types, fieldType, value.valueType, false, true, true) {
-            ctx.softError(SemanticErrorType::FIELD_TYPE_NOT_MATCHING, valueNode, String("Type of the default values does not match the field type"));
+        if !isAtomic && !matchesQual(this.sema.types, fieldType, value.valueType, false, true, true) {
+            ctx.softError(SemanticErrorType::FIELD_TYPE_NOT_MATCHING, fieldNode, String("Type of the default values does not match the field type"));
         } else if value.isConstant {
             this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = value.constant;
         } else if checked.store.getKind(value.node) == SirKind::CONST {

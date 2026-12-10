@@ -52,3 +52,11 @@ f<bool> testFieldDefaultValueThatFoldsIsRecordedAtTheField() {
     assert structDecl.fields.get(3ul).defaultConst == noConstId();
     return true;
 }
+
+// legacy: typechecker/type-checker.spice:2389-2403 (visitField): the default value of a generic field never matches the generic type, whatever the manifestation is
+#[test]
+f<bool> testNonConstantDefaultValueOfAGenericFieldDoesNotMatch() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value = 1 + 0\n}\n\np test() {\n    Box<string> b;\n}\n");
+    assert run.reported("Type of the default values does not match the field type");
+    return true;
+}
