@@ -408,3 +408,19 @@ public p unwrapBothWithReferenceWrappers(TypeStore& store, QualType& lhs, QualTy
 public f<bool> hasSameTypeChainDepth(const TypeStore& store, TypeId lhs, TypeId rhs) {
     return getTypeChainDepth(store, lhs) == getTypeChainDepth(store, rhs);
 }
+
+/**
+ * @return Whether the type is a pointer or an array of an unknown size, which is a pointer to the items
+ */
+public f<bool> isPointerLikeType(const TypeStore& store, const QualType& qualType) {
+    const TypeNode& node = store.get(qualType.id);
+    return node.kind == TypeKind::PTR || (node.kind == TypeKind::ARRAY && node.arraySize == ARRAY_SIZE_UNKNOWN);
+}
+
+/**
+ * @return Whether the type is a pointer, or a reference to a pointer
+ */
+public f<bool> isPointerType(const TypeStore& store, const QualType& qualType) {
+    const TypeNode& node = store.get(qualType.id);
+    return (node.kind == TypeKind::REF ? store.get(node.inner).kind : node.kind) == TypeKind::PTR;
+}

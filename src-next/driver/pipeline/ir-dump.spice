@@ -117,6 +117,9 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, consts, &interner, ops, &sourceManager, &model);
     ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, bodies,
         options.generateTestMain);
+    // The runtime of the type information has no vtable of `TypeInfo` to point to
+    // legacy: source-file.spice (isRttiRT)
+    functions.isRttiRuntime = graph.get(rootId).isStd && FilePath(rootPath).getFileName() == String("rtti_rt.spice");
     functions.emitModule(rootId, !options.noEntryFct);
     String verifyError;
     if !options.disableVerifier && unit.module.verify(verifyError) {

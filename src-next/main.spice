@@ -30,6 +30,7 @@ import "@/codegen/llvm/heap-emitter-test";
 import "@/codegen/llvm/global-emitter-test";
 import "@/codegen/llvm/op-emitter-test";
 import "@/codegen/llvm/stmt-emitter-test";
+import "@/codegen/llvm/vtable-emitter-test";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
 import "@/codegen/mangle/mangler-test";

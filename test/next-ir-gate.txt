@@ -68,6 +68,7 @@ irgenerator/generics/success-generic-functions2
 irgenerator/generics/success-generic-functions3
 irgenerator/generics/success-generic-structs
 irgenerator/generics/success-generic-type-ctor-call1
+irgenerator/generics/success-generic-type-ctor-call2
 irgenerator/generics/success-heap-qualified-generic-mangling
 irgenerator/generics/success-nested-generic-structs
 irgenerator/generics/success-type-hints
@@ -85,6 +86,14 @@ irgenerator/instrumentation/success-keep-frame-pointers
 irgenerator/instrumentation/success-red-zone-attr-disable
 irgenerator/instrumentation/success-reloc-model-pic
 irgenerator/instrumentation/success-reloc-model-static
+irgenerator/interfaces/success-basic-interface
+irgenerator/interfaces/success-cross-sourcefile-interfaces
+irgenerator/interfaces/success-generic-interfaces
+irgenerator/interfaces/success-interface-param-struct-match1
+irgenerator/interfaces/success-interface-param-struct-match2
+irgenerator/interfaces/success-multiple-interfaces
+irgenerator/interfaces/success-nested-call
+irgenerator/methods/success-chained-method-calls
 irgenerator/methods/success-method-call-on-return-value
 irgenerator/methods/success-method-down-up-call
 irgenerator/methods/success-methods
@@ -119,12 +128,14 @@ irgenerator/structs/success-default-field-values3
 irgenerator/structs/success-default-field-values4
 irgenerator/structs/success-destructors1
 irgenerator/structs/success-destructors2
+irgenerator/structs/success-explicit-composed-base-cast
 irgenerator/structs/success-external-nested-struct
 irgenerator/structs/success-external-structs
 irgenerator/structs/success-packed-struct
 irgenerator/structs/success-struct
 irgenerator/structs/success-struct-field-access
 irgenerator/structs/success-struct-in-place
+irgenerator/structs/success-struct-literal-vtable-ptr
 irgenerator/structs/success-struct-self-ref
 irgenerator/switch-stmts/success-switch-stmt
 irgenerator/switch-stmts/success-switch-stmt-enums

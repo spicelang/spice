@@ -9,6 +9,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/runtime-decls";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/interface-emitter";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rule";
 import "@/sema/sir/sir-enums";
@@ -323,6 +324,10 @@ public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& ori
     const TypeKind dstKind = ctx.store.get(dstType.id).kind;
     const TypeKind srcKind = ctx.store.get(srcType.id).kind;
     const llvm::Type dstLlvm = ctx.unit.types.lower(dstType.id);
+    // A pointer to a struct that is cast to a pointer to an interface or to a base, is advanced to the subobject
+    if isStructPtrUpcast(ctx, dstType, srcType) {
+        return makeValueResult(upcastStructPtr(ctx, resolveValue(ctx, operand, srcType), dstType, srcType));
+    }
     // The same kind of type, e.g. a change of the signedness or of the const qualifier
     if dstKind == srcKind {
         return operand;

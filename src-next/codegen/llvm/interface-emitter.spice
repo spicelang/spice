@@ -1,0 +1,204 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// The conversion of a struct to an interface that it implements, and to the struct that it embeds as its first field. A pointer or a reference to the struct
+// becomes a pointer or a reference to the interface subobject, which sits behind the other interface subobjects, or behind the fields that are embedded before.
+// Sema leaves the types as they are, so the emitters apply the conversion where the types of a source and of a destination differ, like legacy does
+
+// The type without a reference wrapper
+f<TypeId> unwrapReference(FnEmitContext& ctx, TypeId typeId) {
+    const TypeNode& node = ctx.store.get(typeId);
+    return node.kind == TypeKind::REF ? node.inner : typeId;
+}
+
+// Whether the interface is one of the interfaces that the struct implements
+// legacy: symboltablebuilder/qual-type.spice:693-702 (matchesInterfaceImplementedByStruct)
+f<bool> implementsInterface(FnEmitContext& ctx, TypeId interfaceType, TypeId structType) {
+    if ctx.store.get(interfaceType).kind != TypeKind::INTERFACE || ctx.store.get(structType).kind != TypeKind::STRUCT {
+        return false;
+    }
+    StructInstanceId id;
+    if !ctx.model.instances.findStruct(structType, id) {
+        return false;
+    }
+    const Vector<QualType>& interfaceTypes = ctx.model.instances.structs.get(id).interfaceTypes;
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        if interfaceTypes.get(i).id == interfaceType {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether the type is embedded as the first field of the struct, or of the struct that it embeds
+// legacy: symboltablebuilder/qual-type.spice:733-746 (matchesComposedBaseOfStruct)
+f<bool> isComposedBaseOf(FnEmitContext& ctx, TypeId baseType, TypeId structType) {
+    if ctx.store.get(baseType).kind != TypeKind::STRUCT || ctx.store.get(structType).kind != TypeKind::STRUCT {
+        return false;
+    }
+    StructInstanceId id;
+    if !ctx.model.instances.findStruct(structType, id) {
+        return false;
+    }
+    const StructInstance& instance = ctx.model.instances.structs.get(id);
+    if instance.fieldTypes.isEmpty() || !instance.fieldTypes.front().quals.isComposition() {
+        return false;
+    }
+    const TypeId firstField = instance.fieldTypes.front().id;
+    return firstField == baseType || isComposedBaseOf(ctx, baseType, firstField);
+}
+
+/**
+ * Advance a pointer to a struct to the embedded subobject of the destination type: the implicit field of an interface, or the first field of a composition. An
+ * index of 0 needs no GEP
+ *
+ * @param structPtr The pointer to the struct
+ * @param dstPointee The interface or the composed base
+ * @param srcPointee The struct
+ * @return The pointer to the subobject
+ */
+// legacy: ir-generator.spice:6217-6260 (walkToStructSubobject)
+f<llvm::Value> walkToStructSubobject(FnEmitContext& ctx, llvm::Value structPtr, TypeId dstPointee, TypeId srcPointee) {
+    llvm::Value address = structPtr;
+    TypeId walkType = srcPointee;
+    while walkType != dstPointee {
+        StructInstanceId id;
+        const bool found = ctx.model.instances.findStruct(walkType, id);
+        assert found;
+        const StructInstance& instance = ctx.model.instances.structs.get(id);
+        const llvm::Type llvmStructType = ctx.unit.types.lower(walkType);
+        // The destination is an interface that the struct implements: the implicit field of the interface
+        if ctx.store.get(dstPointee).kind == TypeKind::INTERFACE {
+            for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
+                if instance.interfaceTypes.get(i).id == dstPointee {
+                    return i == 0ul ? address : ctx.unit.builder.createStructGEP(llvmStructType, address, cast<unsigned int>(i));
+                }
+            }
+            assert false;
+        }
+        // The destination is a composed base: the first explicit field, behind the implicit fields of the interfaces or the synthesized vtable pointer
+        const bool hasVTablePtr = ctx.model.decls.getStruct(instance.decl).hasSynthesizedVTablePtr();
+        const unsigned int elementIndex = cast<unsigned int>(instance.interfaceTypes.getSize()) + (hasVTablePtr ? 1u : 0u);
+        if elementIndex != 0u {
+            address = ctx.unit.builder.createStructGEP(llvmStructType, address, elementIndex);
+        }
+        walkType = instance.fieldTypes.front().id;
+    }
+    return address;
+}
+
+/**
+ * Adjust a pointer to a struct instance so it points at the embedded subobject that the destination type refers to. A nil pointer stays nil, also if the subobject
+ * does not sit at offset 0. A pair of types that is no upcast leaves the pointer as it is
+ *
+ * @param structPtr The pointer to the struct, or the address of the struct that a reference is bound to
+ * @param dstType The destination type
+ * @param srcType The source type
+ * @return The adjusted pointer
+ */
+// legacy: ir-generator.spice:6135-6177 (getUpcastedStructPtr)
+public f<llvm::Value> upcastStructPtr(FnEmitContext& ctx, llvm::Value structPtr, const QualType& dstType, const QualType& srcType) {
+    TypeId dstPointee = unwrapReference(ctx, dstType.id);
+    TypeId srcPointee = unwrapReference(ctx, srcType.id);
+    // Both sides are pointers ('structPtr' is the pointer value itself), so look one level deeper
+    const bool isPtrConversion = ctx.store.get(dstPointee).kind == TypeKind::PTR && ctx.store.get(srcPointee).kind == TypeKind::PTR;
+    if isPtrConversion {
+        dstPointee = ctx.store.get(dstPointee).inner;
+        srcPointee = ctx.store.get(srcPointee).inner;
+    }
+    if ctx.store.get(srcPointee).kind != TypeKind::STRUCT {
+        return structPtr;
+    }
+    if !implementsInterface(ctx, dstPointee, srcPointee) && !isComposedBaseOf(ctx, dstPointee, srcPointee) {
+        return structPtr;
+    }
+    const llvm::Value upcastedPtr = walkToStructSubobject(ctx, structPtr, dstPointee, srcPointee);
+    if !isPtrConversion || upcastedPtr.isSameAs(structPtr) {
+        return upcastedPtr;
+    }
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(ctx.unit.context));
+    const llvm::Value isNull = builder.createICmp(llvm::LLVMIntPredicate::EQ, structPtr, nullPtr);
+    return builder.createSelect(isNull, nullPtr, upcastedPtr);
+}
+
+/**
+ * Convert a pointer to a struct, that is implicitly converted to a pointer to an interface, that the struct implements. The pointer is advanced to the interface
+ * subobject of the struct, which carries the vtable pointer to the vtable segment of this interface. Other values are returned unchanged
+ *
+ * @param value The pointer value
+ * @param dstType The destination type, e.g. a pointer to an interface or a reference to such a pointer
+ * @param srcType The source type, e.g. a pointer to a struct
+ */
+// legacy: ir-generator.spice:6179-6192 (convertToInterfacePtrIfRequired)
+public f<llvm::Value> convertToInterfacePtrIfRequired(FnEmitContext& ctx, llvm::Value value, const QualType& dstType, const QualType& srcType) {
+    const TypeId dstPtrType = unwrapReference(ctx, dstType.id);
+    const TypeId srcPtrType = unwrapReference(ctx, srcType.id);
+    if ctx.store.get(dstPtrType).kind != TypeKind::PTR || ctx.store.get(srcPtrType).kind != TypeKind::PTR {
+        return value;
+    }
+    if !implementsInterface(ctx, ctx.store.get(dstPtrType).inner, ctx.store.get(srcPtrType).inner) {
+        return value;
+    }
+    return upcastStructPtr(ctx, value, dstType, srcType);
+}
+
+/**
+ * Convert the address of a struct, that is bound to a reference to an interface, that the struct implements. The address is advanced to the interface subobject
+ * of the struct. Other addresses are returned unchanged. That includes a reference to a pointer to an interface, that is bound to a pointer to a struct: the
+ * address of the pointer itself is bound there, which must not be adjusted
+ *
+ * @param address The address of the value that the reference is bound to
+ * @param dstType The destination type, e.g. a reference to an interface
+ * @param srcType The source type, e.g. a struct
+ */
+// legacy: ir-generator.spice:6205-6214 (convertToInterfaceRefIfRequired)
+public f<llvm::Value> convertToInterfaceRefIfRequired(FnEmitContext& ctx, llvm::Value address, const QualType& dstType, const QualType& srcType) {
+    if ctx.store.get(dstType.id).kind != TypeKind::REF {
+        return address;
+    }
+    if !implementsInterface(ctx, unwrapReference(ctx, dstType.id), unwrapReference(ctx, srcType.id)) {
+        return address;
+    }
+    return upcastStructPtr(ctx, address, dstType, srcType);
+}
+
+/**
+ * @return Whether a pointer to the source type becomes a pointer to the destination type by advancing it to a subobject: a pointer to a struct that is cast to a
+ *         pointer to an interface that it implements, or to a pointer to the struct that it embeds as its first field
+ */
+// legacy: op-rule-conversion-manager.spice:1047-1057 (getCastInst)
+public f<bool> isStructPtrUpcast(FnEmitContext& ctx, const QualType& dstType, const QualType& srcType) {
+    if ctx.store.get(dstType.id).kind != TypeKind::PTR || ctx.store.get(srcType.id).kind != TypeKind::PTR {
+        return false;
+    }
+    const TypeId dstContained = ctx.store.get(dstType.id).inner;
+    const TypeId srcContained = ctx.store.get(srcType.id).inner;
+    return implementsInterface(ctx, dstContained, srcContained) || isComposedBaseOf(ctx, dstContained, srcContained);
+}
+
+/**
+ * @param sir The store of the body
+ * @param id An expression
+ * @return Whether the expression is a variable, or a chain of fields of a variable. The fields of such a receiver are reached by an unnamed GEP
+ */
+// legacy: ir-generator.spice:4527-4546 (visitFctCall, the receiver that is a name fragment)
+public f<bool> isNamePath(const SirStore& sir, SirId id) {
+    const SirKind kind = sir.getKind(id);
+    if kind == SirKind::FIELD_ACCESS {
+        return isNamePath(sir, sir.getFieldAccess(id).base);
+    }
+    return kind == SirKind::LOCAL_REF || kind == SirKind::THIS || kind == SirKind::GLOBAL_REF;
+}

@@ -134,7 +134,7 @@ public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm:
  * `noundef` on every argument, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
  */
 // legacy: ir-generator.spice:4752-4793 (setCallArgAttrs)
-p setCallArgAttrs(FnEmitContext& ctx, llvm::Value callInst, const FunctionInstance& instance, unsigned int argOffset) {
+public p setCallArgAttrs(FnEmitContext& ctx, llvm::Value callInst, const FunctionInstance& instance, unsigned int argOffset) {
     setCallParamAttrs(ctx, callInst, isMethodInstance(instance), instance.thisType, instance.paramTypes, argOffset);
 }
 
@@ -170,7 +170,7 @@ p setCallParamAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isMethod, con
  * padding
  */
 // legacy: ir-generator.spice:4795-4811 (setCallReturnValAttrs)
-p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isFunction, const QualType& returnType) {
+public p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isFunction, const QualType& returnType) {
     if !isFunction {
         return;
     }
@@ -205,6 +205,36 @@ public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, 
         setCallArgAttrs(ctx, outcome.inst, instance, getArgOffset(returnABI));
         setCallReturnValAttrs(ctx, outcome.inst, isFunction, instance.returnType);
     }
+    return outcome;
+}
+
+/**
+ * Call a method of an interface through the vtable of the object: the vtable pointer is the first element of the interface subobject, and the method sits at the
+ * vtable index of its signature. No function is declared for the signature
+ *
+ * @param instance The signature of the interface
+ * @param thisPtr The pointer to the interface subobject
+ * @param args The arguments in the order of the call, the this pointer first
+ * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
+ */
+// legacy: ir-generator.spice:4730-4745 (visitFctCall, the virtual method call)
+public f<CallOutcome> emitVirtualCall(FnEmitContext& ctx, const FunctionInstance& instance, llvm::Value thisPtr, const Vector<llvm::Value>& args) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Type ptrTy = llvm::getPtrTy(ctx.unit.context);
+    const bool isFunction = isFunctionInstance(instance);
+    Vector<llvm::Type> paramTypes;
+    paramTypes.pushBack(ptrTy); // The this pointer
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(getParamLLVMType(ctx, instance.paramTypes.get(i)));
+    }
+    const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, instance.returnType);
+    const llvm::Type fctType = getLoweredFunctionType(ctx, returnABI, paramTypes);
+    const llvm::Value vtablePtr = builder.createLoad(thisPtr, ptrTy, "vtable.addr");
+    const llvm::Value fctPtr = builder.createInBoundsGEP(ptrTy, vtablePtr, builder.getInt64(instance.vtableIndex), "vfct.addr");
+    const llvm::Value callee = builder.createLoad(fctPtr, ptrTy, "fct");
+    CallOutcome outcome = insertCallOf(ctx, fctType, callee, args, isFunction, instance.returnType);
+    setCallArgAttrs(ctx, outcome.inst, instance, getArgOffset(returnABI));
+    setCallReturnValAttrs(ctx, outcome.inst, isFunction, instance.returnType);
     return outcome;
 }
 

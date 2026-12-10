@@ -16,6 +16,7 @@ import "@/codegen/llvm/expr-util";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
+import "@/codegen/llvm/interface-emitter";
 import "@/codegen/llvm/op-emitter";
 import "@/codegen/llvm/runtime-decls";
 import "@/sema/model/body-ids";
@@ -251,7 +252,7 @@ f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
     const llvm::Value structAddress = this.emitStructAddress(node.base, true, structTypeId);
     const llvm::Type structType = ctx.unit.types.lower(structTypeId);
     llvm::Value address;
-    if ctx.elideFieldGeps || ctx.inPreamble {
+    if ctx.elideFieldGeps || ctx.inPreamble || ctx.unnamedFieldGeps {
         // The code of the compiler: the first field is the struct itself, the GEP has no name
         if node.fieldPath.count == 1u {
             const unsigned int index = ctx.body.store.getFieldIndex(node.fieldPath, 0u).index;
@@ -285,7 +286,7 @@ f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
  * @param structTypeId The type of the struct that the address points to
  */
 // legacy: ir-generator.spice:1234-1239 (autoDeReferencePtr)
-f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId& structTypeId) {
+public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId& structTypeId) {
     FnEmitContext& ctx = *this.ctx;
     const QualType baseType = this.getType(base);
     const TypeNode& baseNode = ctx.store.get(baseType.id);
@@ -300,8 +301,9 @@ f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId&
             }
             address = ctx.preambleThis;
         } else {
+            // legacy: the pointer is taken from its address, a pointer that a call returned gets a stack slot first
             ExprResult res = this.emit(base);
-            address = resolveValue(ctx, res, baseType);
+            address = ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(ctx.unit.context));
         }
         current = baseNode.inner;
     } else {
@@ -577,7 +579,7 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if lhsIsReference && this.isResultVariable(node.lhs) {
         // The reference `result` is bound to the referent of the right side, not assigned through
         // legacy: ir-generator.spice:990-1004
-        const llvm::Value referencedAddress = resolveAddress(ctx, rhs);
+        const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
         ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
         ExprResult bound;
         bound.value = referencedAddress;
@@ -590,24 +592,14 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if node.kind != AssignKind::STORE {
         return emitStructAssign(ctx, node, rhs, this.getType(node.rhs), lhsAddress);
     }
-    const llvm::Value rhsValue = this.resolveValueAs(rhs, this.getType(node.rhs), this.isPointerType(this.getType(node.lhs)));
+    // A pointer to a struct might be stored as pointer to an interface, which the struct implements
+    const llvm::Value rhsValue = convertToInterfacePtrIfRequired(ctx, this.resolveValueAs(rhs, this.getType(node.rhs), isPointerType(*ctx.store, this.getType(node.lhs))),
+        this.getType(node.lhs), this.getType(node.rhs));
     ctx.unit.builder.createStore(rhsValue, lhsAddress);
     ExprResult res;
     res.value = rhsValue;
     res.ptr = lhsAddress;
     return res;
-}
-
-// Whether the type is a pointer or an array of an unknown size, which is a pointer to the items
-public f<bool> ExprEmitter.isPointerLikeType(const QualType& qualType) {
-    const TypeNode& node = this.ctx.store.get(qualType.id);
-    return node.kind == TypeKind::PTR || (node.kind == TypeKind::ARRAY && node.arraySize == ARRAY_SIZE_UNKNOWN);
-}
-
-// Whether the type is a pointer, or a reference to a pointer
-public f<bool> ExprEmitter.isPointerType(const QualType& qualType) {
-    const TypeNode& node = this.ctx.store.get(qualType.id);
-    return (node.kind == TypeKind::REF ? this.ctx.store.get(node.inner).kind : node.kind) == TypeKind::PTR;
 }
 
 // Whether the node is the implicit `result` variable
@@ -647,15 +639,6 @@ public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
 }
 
 /**
- * The address of the struct that a method or a constructor is called on. The receiver may be the struct itself, a reference to it or a pointer or reference chain to it
- */
-// legacy: ir-generator.spice:4500-4552 (visitFctCall, the receiver), autoDeReferencePtr
-f<llvm::Value> ExprEmitter.emitReceiverAddress(SirId receiver) {
-    TypeId structTypeId;
-    return this.emitStructAddress(receiver, false, structTypeId);
-}
-
-/**
  * An argument of a call. A by-value parameter that owns its argument gets a copy that the copy or move constructor makes, a reference gets the address, any other
  * parameter the value
  *
@@ -676,7 +659,7 @@ f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
             ctx.bindArgCopyTemp(arg.expr, copyPtr);
             return ctx.unit.builder.createLoad(copyPtr, valueType);
         }
-        case ArgPassing::BY_REF: { return this.resolveAddress(arg.expr); }
+        case ArgPassing::BY_REF: { return convertToInterfaceRefIfRequired(ctx, this.resolveAddress(arg.expr), paramType, this.getType(arg.expr)); }
         default: {
             const TypeNode& argTypeNode = ctx.store.get(this.getType(arg.expr).id);
             const QualType argType = argTypeNode.kind == TypeKind::REF ? QualType(argTypeNode.inner, this.getType(arg.expr).quals) : this.getType(arg.expr);
@@ -686,10 +669,12 @@ f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
             }
             // A sized array that goes to a pointer parameter decays to the address of its first item
             // legacy: ir-generator.spice:4648-4650, 6116-6121 (the implicit cast of the argument)
-            if isDecayedArray(*ctx.store, argType) && this.isPointerLikeType(paramType) {
+            if isDecayedArray(*ctx.store, argType) && isPointerLikeType(*ctx.store, paramType) {
                 return emitArrayToPointer(ctx, this.resolveAddress(arg.expr), ctx.lower(argType));
             }
-            return this.resolveValue(arg.expr);
+            // A pointer to a struct goes to a pointer to an interface that the struct implements
+            // legacy: ir-generator.spice:4641-4652 (visitFctCall, convertToInterfacePtrIfRequired)
+            return convertToInterfacePtrIfRequired(ctx, this.resolveValue(arg.expr), paramType, this.getType(arg.expr));
         }
     }
 }
@@ -752,14 +737,28 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
         return this.emitExtCallNode(id, node);
     }
     const FunctionInstance& instance = ctx.model.getInstance(node.callee);
-    // legacy: a method that is inherited from an interface needs the cast of the receiver (6c)
-    assert !isFunctionInstanceId(instance.defaultMethod) && !instance.isVirtual;
+    // A method that the receiver has through an interface is called through the vtable
+    const bool isVirtualCall = isMethodInstance(instance) && is(*ctx.store, instance.thisType, TypeKind::INTERFACE);
     Vector<llvm::Value> args;
+    llvm::Value thisPtr;
     if isMethodInstance(instance) {
         assert isSirId(node.receiver);
-        args.pushBack(this.emitReceiverAddress(node.receiver));
+        TypeId structTypeId;
+        // legacy: ir-generator.spice:4527-4546. The fields of a receiver that is a chain of names are reached by an unnamed GEP, which is left out for the first field
+        ctx.unnamedFieldGeps = isNamePath(ctx.body.store, node.receiver);
+        thisPtr = this.emitStructAddress(node.receiver, false, structTypeId);
+        ctx.unnamedFieldGeps = false;
+        // A method that is inherited from an interface default method expects a pointer to the interface part of the struct
+        if isFunctionInstanceId(instance.defaultMethod) { // legacy: ir-generator.spice:4564-4567
+            thisPtr = upcastStructPtr(ctx, thisPtr, ctx.model.getInstance(instance.defaultMethod).thisType, QualType(structTypeId, QualType().quals));
+        }
+        args.pushBack(thisPtr);
     }
     this.emitArgs(node.args, instance.paramTypes, args);
+    if isVirtualCall {
+        const CallOutcome virtualOutcome = emitVirtualCall(ctx, instance, thisPtr, args);
+        return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, virtualOutcome);
+    }
     const CallOutcome outcome = emitDirectCall(ctx, node.callee, args, true);
     return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, outcome);
 }
@@ -841,9 +840,10 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     if isFieldCopy {
         this.emitArgs(node.args, instance.paramTypes, argValues);
     }
+    TypeId receiverTypeId;
     if isSirId(node.targetPlace) {
         ctx.privateThis = isFieldCopy;
-        thisPtr = this.emitReceiverAddress(node.targetPlace);
+        thisPtr = this.emitStructAddress(node.targetPlace, false, receiverTypeId);
         ctx.privateThis = false;
     } else {
         thisPtr = ctx.insertAlloca(ctx.lower(instance.thisType));
