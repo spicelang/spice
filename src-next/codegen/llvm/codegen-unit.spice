@@ -31,6 +31,7 @@ public type CodegenUnit struct {
     public const TargetInfo* target
     public const TargetSettings* settings
     UnorderedMap<unsigned int, llvm::Value> globals // The global variables of the module by the `DeclId` of their declaration
+    UnorderedMap<unsigned int, llvm::Value> globalInitializers // The initial values of the global variables, by the `DeclId`: the compile-time values of the `case` labels
 }
 
 /**
@@ -59,6 +60,22 @@ public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, con
 // legacy: ir-generator.spice:1451-1465 (updateAddress of a global)
 public p CodegenUnit.setGlobal(DeclId decl, llvm::Value global) {
     this.globals.upsert(decl.index, global);
+}
+
+/**
+ * Record the initial value of a global variable, which a `case` label that names the variable takes as its compile-time value
+ */
+// legacy: ir-generator.spice:3099-3107 (visitCaseConstant: `getCompileTimeValue` of the declaration)
+public p CodegenUnit.setGlobalInitializer(DeclId decl, llvm::Value initializer) {
+    this.globalInitializers.upsert(decl.index, initializer);
+}
+
+/**
+ * @param decl The declaration of a global variable of the module
+ * @return Its initial value
+ */
+public f<llvm::Value> CodegenUnit.getGlobalInitializer(DeclId decl) {
+    return this.globalInitializers.get(decl.index);
 }
 
 /**

@@ -208,6 +208,21 @@ f<llvm::Value> StmtEmitter.emitCondition(SirId cond) {
 }
 
 /**
+ * The value of a `case` label: a literal, or the compile-time value of a constant that the label names (no load)
+ */
+// legacy: ir-generator.spice:3099-3107 (visitCaseConstant)
+f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
+    const SirStore& sir = this.ctx.body.store;
+    if sir.getKind(constant) == SirKind::GLOBAL_REF {
+        const GlobalRefNode& ref = sir.getGlobalRef(constant);
+        // A constant of another module follows with the emission of several modules (6b)
+        assert this.ctx.unit.hasGlobal(ref.global);
+        return this.ctx.unit.getGlobalInitializer(ref.global);
+    }
+    return this.emitCondition(constant);
+}
+
+/**
  * An `if` statement. A condition that is known at compile time emits the branch that is taken, without blocks. The statement is the else branch, an `if` of its
  * own for an `else if`
  */
@@ -374,7 +389,7 @@ p StmtEmitter.emitSwitch(SirId id) {
         this.ctx.insertJump(bExit);
         for unsigned int j = 0u; j < caseNode.values.count; j++ {
             const SirId constant = sir.getChild(caseNode.values, j);
-            switchInst.addCase(this.emitCondition(constant), bCases.get(i));
+            switchInst.addCase(this.emitCaseValue(constant), bCases.get(i));
         }
     }
     if hasDefault {

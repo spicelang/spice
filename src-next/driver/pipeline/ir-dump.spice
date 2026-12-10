@@ -48,7 +48,7 @@ public f<String> getIrDumpFileName(const String& modulePath, const String& suffi
  * @param options Resolved options
  * @return The settings. The names of values and blocks are always kept in a dump of the IR
  */
-// legacy: global-resource-manager.spice:131-158 (the CPU), source-file.spice:154-182 (the reloc and code model)
+// legacy: global-resource-manager.spice:131-158 (the CPU), source-file.spice:140-182 (the opt level, the reloc and code model). The attributes of the functions depend on the level
 public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     TargetSettings settings;
     settings.triple = options.targetTriple;
@@ -57,7 +57,7 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
         settings.cpuFeatures = String(llvm::getHostCPUFeatures());
     }
     settings.addCpuFeatures(options.cpuFeatures);
-    settings.optLevel = TargetOptLevel::O0;
+    settings.optLevel = cast<TargetOptLevel>(cast<int>(options.optLevel));
     settings.relocModel = cast<TargetReloc>(cast<int>(options.relocModel));
     settings.codeModel = cast<TargetCodeModel>(cast<int>(options.codeModel));
     settings.isNativeTarget = options.isNativeTarget;

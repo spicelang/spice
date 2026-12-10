@@ -65,11 +65,14 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     var.setConstant(globalType.quals.isConst());
     var.setLinkage(globalType.quals.isPublic() ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage);
     // legacy: dso_local follows as soon as the LLVM C API allows it
+    llvm::Value initializer;
     if this.resolved.hasGlobalInit(decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);
-        var.setInitializer(emitConstValue(*this.unit, *this.store, globalType, init.value, init.text));
+        initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text);
     } else {
-        var.setInitializer(emitDefaultValue(*this.unit, *this.store, globalType));
+        initializer = emitDefaultValue(*this.unit, *this.store, globalType);
     }
+    var.setInitializer(initializer);
+    this.unit.setGlobalInitializer(decl, initializer);
     this.unit.setGlobal(decl, varAddress);
 }

@@ -81,3 +81,30 @@ f<bool> testReadAndWriteOfAGlobal() {
     assert ir.contains("define noundef i32 @main() #0 {\n  %1 = load i32, ptr @counter, align 4\n  %2 = add nsw i32 %1, 2\n  store i32 %2, ptr @counter, align 4\n  ret i32 0\n}\n");
     return true;
 }
+
+#[test]
+f<bool> testCaseLabelNamesAConstant() {
+    // const int LIMIT = 7; int x; switch x { case LIMIT: { x = 10; } }. The label is the value of the constant, not a load of the global
+    TestBodyBuilder builder;
+    DeclTable decls;
+    ResolvedTables resolved;
+    QualType limitType = builder.simple(TypeKind::INT);
+    limitType.quals.set(QUAL_CONST, true);
+    const DeclId limit = declareGlobalVariable(builder, decls, resolved, "LIMIT", limitType, true, makeConstInt(7), String());
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> caseStatements;
+    caseStatements.pushBack(builder.exprStmt(builder.assign(x, builder.constInt(10))));
+    Vector<SirId> values;
+    values.pushBack(builder.globalRef(limit, limitType));
+    Vector<SirId> cases;
+    cases.pushBack(builder.caseOf(values, builder.block(caseStatements, builder.spanAt(4u, 15u)), builder.spanAt(4u, 9u)));
+    statements.pushBack(builder.switchStmt(x, cases, noSirId(), builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec(), &decls, &resolved);
+    assert ir.contains("@LIMIT = internal constant i32 7\n");
+    assert ir.contains("    i32 7, label %switch.case.L4\n");
+    // The label is no load: the only load of the function is the one of the switch value
+    assert !ir.contains("load i32, ptr @LIMIT");
+    return true;
+}

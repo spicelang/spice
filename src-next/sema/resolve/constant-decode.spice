@@ -22,28 +22,32 @@ public p DecodedConstant.ctor() {}
 /**
  * The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
  */
+// legacy: lexer/lexer.spice (the lexer skips whitespace and comments), parser/parser.spice:2360-2375 (parseNumeric: the sign and the number are separate tokens)
 public f<String> skipLiteralTrivia(const String& text) {
-    String rest = text;
-    while rest.getLength() > 0ul {
-        const char first = rest[0];
+    // An offset walks over the trivia, so the text is copied once
+    unsigned long offset = 0ul;
+    const unsigned long length = text.getLength();
+    while offset < length {
+        const char first = text[offset];
         if first == ' ' || first == '\t' || first == '\n' || first == '\r' {
-            rest = rest.getSubstring(1ul);
-        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '*' {
-            const long close = rest.find("*/", 2ul);
-            rest = close < 0l ? String() : rest.getSubstring(cast<unsigned long>(close) + 2ul);
-        } else if first == '/' && rest.getLength() > 1ul && rest[1] == '/' {
-            const long lineEnd = rest.find("\n", 2ul);
-            rest = lineEnd < 0l ? String() : rest.getSubstring(cast<unsigned long>(lineEnd) + 1ul);
+            offset++;
+        } else if first == '/' && offset + 1ul < length && text[offset + 1ul] == '*' {
+            const long close = text.find("*/", offset + 2ul);
+            offset = close < 0l ? length : cast<unsigned long>(close) + 2ul;
+        } else if first == '/' && offset + 1ul < length && text[offset + 1ul] == '/' {
+            const long lineEnd = text.find("\n", offset + 2ul);
+            offset = lineEnd < 0l ? length : cast<unsigned long>(lineEnd) + 1ul;
         } else {
             break;
         }
     }
-    return rest;
+    return offset == 0ul ? text : text.getSubstring(offset);
 }
 
 /**
  * The digits of a number literal: without the sign, the spaces behind it and the suffixes `s` and `l`. The `u` stays, the decoder takes it
  */
+// legacy: parser/parser.spice:2720-2806 (parseNumeric: the text of the number token)
 public f<String> getNumberLiteralText(const String& text, bool isNegative) {
     String digits = text;
     if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
@@ -59,6 +63,7 @@ public f<String> getNumberLiteralText(const String& text, bool isNegative) {
 /**
  * The text of a char or string literal without its quotes
  */
+// legacy: parser/parser.spice:2720-2806 (parseNumeric), TC:4950-4984 (visitConstant: the value of the token without the quotes)
 public f<String> getQuotedLiteralText(const String& text) {
     assert text.getLength() >= 2l;
     // The second argument is the length: the text without both quotes
@@ -91,7 +96,7 @@ public f<DecodedConstant> decodeConstant(const ConstantNode& node, const String&
         case PrimitiveValueType::TYPE_DOUBLE: {
             double number = toDouble(getNumberLiteralText(text, node.isNegative).getRaw());
             if node.isNegative {
-                number = 0.0 - number;
+                number = -number; // The negation keeps the sign of a zero, like the unary minus of legacy
             }
             decoded.value = makeConstDouble(number);
         }

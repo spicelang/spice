@@ -188,7 +188,7 @@ f<bool> testGlobalVariablesGetTheirTypes() {
 
 #[test]
 f<bool> testGlobalVariablesRecordTheirLiterals() {
-    ResolveRun run = ResolveRun("int A = 5;\nconst long B = -7l;\nshort C = 3s;\nchar D = 'x';\nbool E = true;\ndouble F = -1.5;\nstring G = \"a\\nb\";\nlong H;\n");
+    ResolveRun run = ResolveRun("int A = 5;\nconst long B = -7l;\nshort C = 3s;\nchar D = 'x';\nbool E = true;\ndouble F = -1.5;\nstring G = \"a\\nb\";\nlong H;\ndouble Z = -0.0;\n");
     assert run.ok;
     ResolvedTables& resolved = run.sema.resolved;
     assert resolved.getGlobalInit(run.declOf("A")).value.kind == ConstKind::INT && resolved.getGlobalInit(run.declOf("A")).value.bits == 5l;
@@ -201,6 +201,8 @@ f<bool> testGlobalVariablesRecordTheirLiterals() {
     assert resolved.getGlobalInit(run.declOf("G")).value.kind == ConstKind::STRING && resolved.getGlobalInit(run.declOf("G")).text == "a\nb";
     // A global without a value has no literal
     assert !resolved.hasGlobalInit(run.declOf("H"));
+    // The sign of a negative zero stays: dividing by it gives the negative infinity
+    assert 1.0 / resolved.getGlobalInit(run.declOf("Z")).value.asDouble() < 0.0;
     return true;
 }
 
