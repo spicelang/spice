@@ -1,0 +1,44 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/codegen/target/target-settings";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/ir-dump";
+
+// Tests of what the IR dump takes from the resolved options. The IR itself is tested in codegen/llvm, the dump of a whole program is compared with legacy by the
+// differential harness (`--stages ir-O0`).
+
+#[test]
+f<bool> testIrDumpFileName() {
+    assert getIrDumpFileName(String("/proj/sub/source.spice"), String("ir-code.ll")) == "source-ir-code.ll";
+    assert getIrDumpFileName(String("main.spice"), String("ir-code-O0.ll")) == "main-ir-code-O0.ll";
+    return true;
+}
+
+#[test]
+f<bool> testSettingsKeepTheNamesOfValuesForADump() {
+    ResolvedOptions options;
+    options.dump.dumpIR = true;
+    const TargetSettings settings = createTargetSettings(options);
+    assert settings.namesForIRValues;
+    assert !settings.releaseBuild;
+    assert settings.optLevel == TargetOptLevel::O0;
+    return true;
+}
+
+#[test]
+f<bool> testSettingsFollowTheBuildMode() {
+    ResolvedOptions options;
+    options.buildMode = BuildMode::RELEASE;
+    options.comparableOutput = true;
+    options.cpuFeatures = String("+avx2");
+    options.freestanding = true;
+    const TargetSettings settings = createTargetSettings(options);
+    assert settings.releaseBuild;
+    assert settings.comparableOutput;
+    assert settings.freestanding;
+    assert !settings.namesForIRValues;
+    assert settings.cpuFeatures == "+avx2";
+    assert settings.cpuName == "generic";
+    return true;
+}

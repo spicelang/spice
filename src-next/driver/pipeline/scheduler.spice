@@ -17,6 +17,7 @@ import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
+import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/pipeline-hooks";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/compile-stats";
@@ -189,6 +190,19 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return this.failWithStop();
         }
         if options.dump.abortAfterDump {
+            aborted = true;
+            return EXIT_CODE_SUCCESS;
+        }
+    }
+    if options.dump.dumpIR {
+        // Legacy dumps the IR in the code generation. The global variables and the main function of the main file are emitted so far, so it runs behind the front end
+        IDiagnosticSink* irSink = &this.context.engine;
+        bool irAborted = false;
+        if !runIrDump(options, irSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
+            &pipelineHooks.ops, irAborted) {
+            return this.failWithStop();
+        }
+        if irAborted {
             aborted = true;
             return EXIT_CODE_SUCCESS;
         }

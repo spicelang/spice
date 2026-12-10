@@ -1,0 +1,135 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+import "std/text/print";
+
+// Own imports
+import "@/spice_packages/llvm/llvm" as llvm;
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/function-emitter";
+import "@/codegen/llvm/global-emitter";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/diag/diagnostic";
+import "@/driver/observers/dot-dump";
+import "@/driver/observers/sema-dump";
+import "@/driver/options/options-types";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/sema/collect/sema-context";
+import "@/sema/model/const-pool";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/sir-body-table";
+import "@/sema/types/target-layout";
+import "@/source/source-manager";
+
+// The observer that dumps the unoptimized IR (`--dump-ir`): to the console, or to files with `--dump-to-files`. The code generation of 6a emits the global variables
+// and the main function of the main file, so this is what the dump shows for now. The other functions follow with the function order (6b.1), the other modules with the
+// calls into them. Legacy dumps after the code generation of each file, the new pipeline dumps behind the front end like the other dumps.
+
+/**
+ * @param modulePath The path of the module that was dumped
+ * @param suffix The suffix of the dump file, e.g. `ir-code.ll`
+ * @return The name of the file of the dump in the output dir
+ */
+// legacy: source-file.spice:1775-1777 (dumpOutput)
+public f<String> getIrDumpFileName(const String& modulePath, const String& suffix) {
+    return FilePath(modulePath).getBaseName() + "-" + suffix;
+}
+
+/**
+ * Fill the settings of the code generation from the resolved options. Everything codegen needs to know about the target is plain data there, so that codegen does
+ * not import the driver
+ *
+ * @param options Resolved options
+ * @return The settings. The names of values and blocks are always kept in a dump of the IR
+ */
+// legacy: global-resource-manager.spice:131-158 (the CPU), source-file.spice:154-182 (the reloc and code model)
+public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
+    TargetSettings settings;
+    settings.triple = options.targetTriple;
+    if options.isNativeTarget && options.useNativeFeatures {
+        settings.cpuName = String(llvm::getHostCPUName());
+        settings.cpuFeatures = String(llvm::getHostCPUFeatures());
+    }
+    settings.addCpuFeatures(options.cpuFeatures);
+    settings.optLevel = TargetOptLevel::O0;
+    settings.relocModel = cast<TargetReloc>(cast<int>(options.relocModel));
+    settings.codeModel = cast<TargetCodeModel>(cast<int>(options.codeModel));
+    settings.isNativeTarget = options.isNativeTarget;
+    settings.freestanding = options.freestanding;
+    settings.keepFramePointers = options.keepFramePointers;
+    settings.comparableOutput = options.comparableOutput;
+    settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
+    settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
+    return settings;
+}
+
+/**
+ * Emit the global variables and the main function of the main module, and dump the IR: the unoptimized one, and at -O0 the optimized one, which is the same text.
+ * The optimizer is not there, so the dump of a higher level has the unoptimized IR only. A module without a main function has the global variables only
+ *
+ * @param options Resolved options
+ * @param sink Sink for the error
+ * @param sema The semantic state of the compilation
+ * @param interner Interner of the compilation
+ * @param sourceManager Source manager that knows the files
+ * @param graph The module graph
+ * @param bodies The checked bodies
+ * @param consts The constants of the bodies
+ * @param ops The rules of the operators
+ * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
+ * @return Whether the dump went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:526-558 (runIRGenerator), 1775-1810 (dumpOutput)
+public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
+    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, bool& aborted) {
+    const ModuleId rootId = makeModuleId(0u);
+    const String rootPath = graph.get(rootId).path;
+    initializeLLVMTargets(options.isNativeTarget);
+    TargetSettings settings = createTargetSettings(options);
+    TargetInfo target;
+    String error;
+    if !target.init(settings, error) {
+        reportIoError(sink, error);
+        return false;
+    }
+    ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit(FilePath(rootPath).getFileName().getRaw(), &target, &settings, &sema.types, &interner, shapePtr);
+    GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
+    globals.emitModule(rootId);
+    const SirBodyId mainBody = bodies.getMainOf(rootId.index);
+    if mainBody != noSirBodyId() && !options.noEntryFct {
+        FunctionSpec spec;
+        spec.isMain = true;
+        spec.name = String("main");
+        FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, consts, &interner, ops, &sourceManager);
+        emitter.emit(spec, bodies.getConst(mainBody));
+    }
+    String verifyError;
+    if !options.disableVerifier && unit.module.verify(verifyError) {
+        reportIoError(sink, "The IR of the module is invalid: " + verifyError);
+        return false;
+    }
+    const String ir = unit.printIR();
+    if !outputDump(options, sink, String("Unoptimized IR Code"), getIrDumpFileName(rootPath, String("ir-code.ll")), ir) {
+        return false;
+    }
+    // The flag ends the compilation after the unoptimized IR at -O0, where the optimized IR is dumped otherwise as well
+    if options.dump.abortAfterDump && options.optLevel == OptLevel::O0 {
+        aborted = true;
+        return true;
+    }
+    if options.optLevel == OptLevel::O0 {
+        if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(rootPath, String("ir-code-O0.ll")), ir) {
+            return false;
+        }
+        aborted = options.dump.abortAfterDump;
+    }
+    return true;
+}
