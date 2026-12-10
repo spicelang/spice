@@ -1,0 +1,52 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/codegen/mangle/mangler";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+
+/**
+ * What the code generation asks of the model besides the checked body: the declarations and the instances (the callee of a call is a function instance), the
+ * questions about the members of a struct (triviality of a return type) and the names of the functions. The pointers belong to the compilation, which has to
+ * outlive the view
+ */
+public type ModelView struct {
+    public const DeclTable* decls
+    public const InstanceTable* instances
+    public MemberQueries* queries
+    public Mangler* mangler
+}
+
+public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, MemberQueries* queries, Mangler* mangler) {
+    this.decls = decls;
+    this.instances = instances;
+    this.queries = queries;
+    this.mangler = mangler;
+}
+
+/**
+ * @param id A function instance
+ * @return The instance
+ */
+public f<const FunctionInstance&> ModelView.getInstance(FunctionInstanceId id) {
+    assert isFunctionInstanceId(id);
+    return this.instances.functions.get(id);
+}
+
+/**
+ * @param instance A function instance
+ * @return The declaration of the function that the instance is made of
+ */
+public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& instance) {
+    return this.decls.functions.get(this.decls.get(instance.decl).slot);
+}
+
+/**
+ * @param id A function instance
+ * @return The name of the function in the LLVM module
+ */
+// legacy: model/function.spice (getMangledName)
+public f<String> ModelView.getFunctionName(FunctionInstanceId id) {
+    return this.mangler.mangleFunction(this.getInstance(id));
+}

@@ -1,0 +1,165 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// Tests of the return ABI in the definitions: a struct is returned directly, coerced to the registers of the target or through the first parameter. The expected
+// IR is the one that legacy writes for `f<A> fa() { A r; return r; }` and the like (x86-64 Linux, -O0, `--test-mode`).
+
+/**
+ * Emit `f<T> name() { T r; return r; }` for the struct type with the fields
+ */
+f<String> emitStructReturn(TestBodyBuilder& builder, const QualType& structType, string name) {
+    Vector<SirId> statements;
+    const SirId ref = builder.declared(statements, "r", structType);
+    statements.pushBack(builder.ret(ref));
+    builder.setRoot(statements);
+    FunctionSpec spec = builder.functionSpec(name, structType);
+    spec.linkage = llvm::LLVMLinkage::ExternalLinkage;
+    return emitIR(builder, spec);
+}
+
+// Whether the IR contains the text (a text of several pieces is a `String`)
+f<bool> has(const String& ir, const String& text) {
+    return ir.contains(text.getRaw());
+}
+
+f<Vector<QualType>> fields2(const QualType& first, const QualType& second) {
+    Vector<QualType> fields;
+    fields.pushBack(first);
+    fields.pushBack(second);
+    return fields;
+}
+
+#[test]
+f<bool> testReturnOfAStructInTwoRegistersIsCoerced() {
+    // struct A { int a; long b } is `{ i32, i64 }` in the registers
+    TestBodyBuilder builder;
+    const QualType a = builder.addStruct("A", 1ul, fields2(builder.simple(TypeKind::INT), builder.simple(TypeKind::LONG)));
+    const String ir = emitStructReturn(builder, a, "_Z2fav");
+    assert has(ir, String("; Function Attrs: noinline nounwind optnone uwtable\ndefine { i32, i64 } @_Z2fav() #0 {\n  %r = alloca %struct.A, align 8\n  %1 = alloca %struct.A, align 8\n  ")
+        + "store %struct.A zeroinitializer, ptr %r, align 8\n  %2 = load %struct.A, ptr %r, align 8\n  store %struct.A %2, ptr %1, align 8\n  "
+        + "%3 = load { i32, i64 }, ptr %1, align 8\n  ret { i32, i64 } %3\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testReturnOfASmallStructIsCoercedToAnInteger() {
+    // struct B { int a; int b } is returned as an `i64`
+    TestBodyBuilder builder;
+    const QualType b = builder.addStruct("B", 1ul, fields2(builder.simple(TypeKind::INT), builder.simple(TypeKind::INT)));
+    const String ir = emitStructReturn(builder, b, "_Z2fbv");
+    assert has(ir, String("define i64 @_Z2fbv() #0 {\n  %r = alloca %struct.B, align 8\n  %1 = alloca %struct.B, align 8\n  store %struct.B zeroinitializer, ptr %r, align 4\n  ")
+        + "%2 = load %struct.B, ptr %r, align 4\n  store %struct.B %2, ptr %1, align 4\n  %3 = load i64, ptr %1, align 8\n  ret i64 %3\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testReturnOfASingleDoubleStructIsADouble() {
+    // struct H { double a } is returned as a `double` in an SSE register
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::DOUBLE));
+    const QualType h = builder.addStruct("H", 1ul, fields);
+    const String ir = emitStructReturn(builder, h, "_Z2fhv");
+    assert has(ir, String("define double @_Z2fhv() #0 {\n"));
+    assert has(ir, String("  %3 = load double, ptr %1, align 8\n  ret double %3\n}\n"));
+    return true;
+}
+
+#[test]
+f<bool> testReturnOfALargeStructGoesThroughMemory() {
+    // struct C { double x; double y; double z } is 24 bytes: the caller passes the memory as the first parameter
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::DOUBLE));
+    fields.pushBack(builder.simple(TypeKind::DOUBLE));
+    fields.pushBack(builder.simple(TypeKind::DOUBLE));
+    const QualType c = builder.addStruct("C", 1ul, fields);
+    const String ir = emitStructReturn(builder, c, "_Z2fcv");
+    assert has(ir, String("; Function Attrs: noinline nounwind optnone uwtable\ndefine void @_Z2fcv(ptr dead_on_unwind noalias writable sret(%struct.C) align 8 %0) #0 {\n")
+        + "  %r = alloca %struct.C, align 8\n  store %struct.C zeroinitializer, ptr %r, align 8\n  %2 = load %struct.C, ptr %r, align 8\n  "
+        + "store %struct.C %2, ptr %0, align 8\n  ret void\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testReturnOfAStructWithADestructorGoesThroughMemory() {
+    // A struct with a destructor is non-trivial for the purpose of calls: it is returned through memory, however small it is
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::INT));
+    const QualType d = builder.addStruct("D", 1ul, fields);
+    StructInstanceId instanceId;
+    assert builder.instances.findStruct(d.id, instanceId);
+    FunctionDecl dtorDecl;
+    dtorDecl.owner = builder.instances.structs.get(instanceId).decl;
+    const DeclId dtor = builder.ownDecls.addFunction(builder.symbol("dtor"), makeModuleId(0u), makeNodeId(100u), false, dtorDecl);
+    const FunctionInstanceId dtorInstance = builder.instances.addFunction(dtor, Vector<QualType>(), 0ul);
+    builder.instances.structs.get(instanceId).methods.pushBack(dtorInstance);
+    const String ir = emitStructReturn(builder, d, "_Z2fdv");
+    assert has(ir, String("define void @_Z2fdv(ptr dead_on_unwind noalias writable sret(%struct.D) align 4 %0) #0 {\n"));
+    assert has(ir, String("  store %struct.D %2, ptr %0, align 4\n  ret void\n}\n"));
+    return true;
+}
+
+#[test]
+f<bool> testWin64ReturnsEightBytesInARegisterAndTheRestThroughMemory() {
+    // Windows x64: an aggregate of 1, 2, 4 or 8 bytes is returned in RAX, any other one through memory
+    TestBodyBuilder small;
+    small.triple = String("x86_64-pc-windows-msvc");
+    const QualType b = small.addStruct("B", 1ul, fields2(small.simple(TypeKind::INT), small.simple(TypeKind::INT)));
+    assert emitStructReturn(small, b, "_Z2fbv").contains("define i64 @_Z2fbv() #0 {\n");
+    TestBodyBuilder large;
+    large.triple = String("x86_64-pc-windows-msvc");
+    const QualType a = large.addStruct("A", 1ul, fields2(large.simple(TypeKind::INT), large.simple(TypeKind::LONG)));
+    assert emitStructReturn(large, a, "_Z2fav").contains("define void @_Z2fav(ptr dead_on_unwind noalias writable sret(%struct.A) align 8 %0) #0 {\n");
+    return true;
+}
+
+#[test]
+f<bool> testAArch64ReturnsSixteenBytesInIntegerRegisters() {
+    // AArch64: an aggregate of up to 16 bytes is returned in general purpose registers, as `[2 x i64]`
+    TestBodyBuilder builder;
+    builder.triple = String("aarch64-unknown-linux-gnu");
+    const QualType a = builder.addStruct("A", 1ul, fields2(builder.simple(TypeKind::INT), builder.simple(TypeKind::LONG)));
+    assert emitStructReturn(builder, a, "_Z2fav").contains("define [2 x i64] @_Z2fav() #0 {\n");
+    return true;
+}
+
+#[test]
+f<bool> testReturnOfMixedAndOddSizedStructs() {
+    // struct E { double a; int b } is `{ double, i32 }`, struct F { byte a; byte b; byte c } is an `i24`, struct G { string s } is a `ptr`
+    TestBodyBuilder builder;
+    const QualType e = builder.addStruct("E", 1ul, fields2(builder.simple(TypeKind::DOUBLE), builder.simple(TypeKind::INT)));
+    assert emitStructReturn(builder, e, "_Z2fev").contains("define { double, i32 } @_Z2fev() #0 {\n");
+    TestBodyBuilder odd;
+    Vector<QualType> bytes;
+    bytes.pushBack(odd.simple(TypeKind::BYTE));
+    bytes.pushBack(odd.simple(TypeKind::BYTE));
+    bytes.pushBack(odd.simple(TypeKind::BYTE));
+    const QualType fq = odd.addStruct("F", 1ul, bytes);
+    const String ir = emitStructReturn(odd, fq, "_Z2ffv");
+    assert ir.contains("define i24 @_Z2ffv() #0 {\n  %r = alloca %struct.F, align 8\n  %1 = alloca i24, align 8\n");
+    assert ir.contains("  %3 = load i24, ptr %1, align 4\n  ret i24 %3\n}\n");
+    TestBodyBuilder text;
+    Vector<QualType> strings;
+    strings.pushBack(text.simple(TypeKind::STRING));
+    const QualType g = text.addStruct("G", 1ul, strings);
+    assert emitStructReturn(text, g, "_Z2fgv").contains("define ptr @_Z2fgv() #0 {\n");
+    return true;
+}

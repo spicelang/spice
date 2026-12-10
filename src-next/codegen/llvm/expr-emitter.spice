@@ -6,18 +6,23 @@ import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/op-emitter";
 import "@/sema/model/body-ids";
 import "@/sema/model/ops-enums";
+import "@/sema/model/instances";
 import "@/sema/model/ops-rule";
+import "@/sema/model/triviality";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-kind";
@@ -65,6 +70,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
         case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
         case SirKind::THIS: { return this.emitThis(); }
+        case SirKind::FIELD_ACCESS: { return this.emitFieldAccess(id); }
         case SirKind::DEREF: { return this.emitDeref(id); }
         case SirKind::ADDR_OF: { return this.emitAddrOf(id); }
         case SirKind::INDEX: { return this.emitIndex(id); }
@@ -76,8 +82,13 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::LOGICAL_OR: { return this.emitLogical(id, true); }
         case SirKind::TERNARY: { return this.emitTernary(id); }
         case SirKind::ASSIGN: { return this.emitAssign(id); }
+        case SirKind::CALL: { return this.emitCall(id); }
+        case SirKind::CTOR_CALL: { return this.emitCtorCall(id); }
+        case SirKind::OP_OVERLOAD_CALL: { return this.emitOpOverloadCall(id); }
+        case SirKind::TEMP_REF: { return this.emitTempRef(id); }
+        case SirKind::EXPR_SCOPE: { return this.emitExprScope(id); }
         default: {
-            // Not emitted yet: the next work packages add the calls, the aggregates and the builtins
+            // Not emitted yet: the next work packages add the calls of function pointers, virtual calls, the aggregates and the builtins
             assert false;
             return ExprResult();
         }
@@ -149,6 +160,109 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
     // legacy: a global of another module and a function that is used as a value follow with the emission of several modules and of the calls (6b)
     assert this.ctx.unit.hasGlobal(node.global);
     return this.makeVariableResult(this.ctx.unit.getGlobal(node.global), node.header.valueType);
+}
+
+/**
+ * A field of a struct: the address of the element. The base is the struct, a reference to it or a pointer to it. The first element is the struct itself. The
+ * statements of a preamble share the loaded this pointer
+ */
+// legacy: ir-generator.spice:436-474 (insertStructGEP, insertFieldPathGEP), 6797-6826 (generateCtorBodyPreamble)
+f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const FieldAccessNode& node = ctx.body.store.getFieldAccess(id);
+    TypeId structTypeId;
+    const llvm::Value structAddress = this.emitStructAddress(node.base, true, structTypeId);
+    const llvm::Type structType = ctx.unit.types.lower(structTypeId);
+    llvm::Value address;
+    if ctx.elideFieldGeps || ctx.inPreamble {
+        // The code of the compiler: the first field is the struct itself, the GEP has no name
+        if node.fieldPath.count == 1u {
+            const unsigned int index = ctx.body.store.getFieldIndex(node.fieldPath, 0u).index;
+            address = index == 0u ? structAddress : ctx.unit.builder.createStructGEP(structType, structAddress, index);
+        } else {
+            address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath));
+        }
+    } else {
+        // A field that the source names: the GEP is named after the field
+        address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (this.getFieldName(structTypeId, node.fieldPath) + ".addr").getRaw());
+    }
+    return this.makeVariableResult(address, node.header.valueType);
+}
+
+// The indices of a field path: the struct, then the field of each step
+f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
+    FnEmitContext& ctx = *this.ctx;
+    Vector<llvm::Value> indices;
+    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    for unsigned int i = 0u; i < path.count; i++ {
+        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index)));
+    }
+    return indices;
+}
+
+/**
+ * The name of the field that a path ends at. The elements of a struct are the interfaces or the synthesized vtable pointer, then the fields. A step of a path into
+ * a composed field continues in the type of that field
+ */
+// legacy: ir-generator.spice:4050-4076 (visitPostfixUnaryExpr, the name of the GEP is the identifier of the source)
+f<String> ExprEmitter.getFieldName(TypeId structTypeId, const IdRange& path) {
+    FnEmitContext& ctx = *this.ctx;
+    TypeId current = structTypeId;
+    String name;
+    for unsigned int i = 0u; i < path.count; i++ {
+        StructInstanceId instanceId;
+        const bool found = ctx.model.instances.findStruct(current, instanceId);
+        assert found;
+        const StructInstance& instance = ctx.model.instances.structs.get(instanceId);
+        const StructDecl& structDecl = ctx.model.decls.structs[ctx.model.decls.get(instance.decl).slot];
+        const unsigned long shift = structDecl.hasSynthesizedVTablePtr() ? 1ul : instance.interfaceTypes.getSize();
+        const unsigned long field = cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index) - shift;
+        name = String(ctx.interner.get(structDecl.fields.get(field).name));
+        current = instance.fieldTypes.get(field).id;
+    }
+    return name;
+}
+
+/**
+ * The address of the struct behind an expression that is the struct itself or a chain of pointers and references to it: one load per level
+ *
+ * @param base The expression
+ * @param shareThis Whether the statements of a preamble share the loaded this pointer
+ * @param structTypeId The type of the struct that the address points to
+ */
+// legacy: ir-generator.spice:1234-1239 (autoDeReferencePtr)
+f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId& structTypeId) {
+    FnEmitContext& ctx = *this.ctx;
+    const QualType baseType = this.getType(base);
+    const TypeNode& baseNode = ctx.store.get(baseType.id);
+    llvm::Value address;
+    TypeId current = baseType.id;
+    if baseNode.kind == TypeKind::PTR {
+        if shareThis && ctx.inPreamble {
+            // The preamble loads the this pointer once
+            if ctx.preambleThis.isNull() {
+                ExprResult res = this.emit(base);
+                ctx.preambleThis = resolveValue(ctx, res, baseType);
+            }
+            address = ctx.preambleThis;
+        } else {
+            ExprResult res = this.emit(base);
+            address = resolveValue(ctx, res, baseType);
+        }
+        current = baseNode.inner;
+    } else {
+        ExprResult res = this.emit(base);
+        address = resolveAddress(ctx, res);
+        if baseNode.kind == TypeKind::REF {
+            current = baseNode.inner;
+        }
+    }
+    while ctx.store.get(current).kind == TypeKind::PTR || ctx.store.get(current).kind == TypeKind::REF {
+        address = ctx.unit.builder.createLoad(address, llvm::getPtrTy(ctx.unit.context));
+        current = ctx.store.get(current).inner;
+    }
+    structTypeId = current;
+    return address;
 }
 
 f<ExprResult> ExprEmitter.emitThis() {
@@ -454,4 +568,244 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
     lhs.value = res.value;
     ctx.unit.builder.createStore(lhs.value, resolveAddress(ctx, lhs));
     return lhs;
+}
+
+// ------------------------------------------------------------- Calls --------------------------------------------------------------
+
+/**
+ * @param kind The kind of an expression
+ * @return Whether the expression makes a value that has no place of its own, which a variable takes over
+ */
+// legacy: llvm-expr-result.spice (isTemporary), the place category of the SIR (5a.5 decision)
+public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
+    const SirKind kind = this.ctx.body.store.getKind(id);
+    return kind == SirKind::CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL;
+}
+
+/**
+ * The address of the struct that a method or a constructor is called on. The receiver may be the struct itself, a reference to it or a pointer or reference chain to it
+ */
+// legacy: ir-generator.spice:4500-4552 (visitFctCall, the receiver), autoDeReferencePtr
+f<llvm::Value> ExprEmitter.emitReceiverAddress(SirId receiver) {
+    TypeId structTypeId;
+    return this.emitStructAddress(receiver, false, structTypeId);
+}
+
+/**
+ * An argument of a call. A by-value parameter that owns its argument gets a copy that the copy or move constructor makes, a reference gets the address, any other
+ * parameter the value
+ *
+ * @param argId The `Arg` node
+ * @param paramType The type of the parameter
+ */
+// legacy: ir-generator.spice:4607-4680 (visitFctCall, the loop over the arguments)
+f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
+    FnEmitContext& ctx = *this.ctx;
+    const ArgNode& arg = ctx.body.store.getArg(argId);
+    switch arg.passing {
+        case ArgPassing::BY_COPY, ArgPassing::BY_MOVE: {
+            // By-value params of non-trivially copyable types get a copy of the argument, also if it is a reference
+            const llvm::Type valueType = lowerReferenced(ctx, this.getType(arg.expr));
+            const llvm::Value originalPtr = this.resolveAddress(arg.expr);
+            const llvm::Value copyPtr = emitArgCopy(ctx, originalPtr, valueType, arg.ctorFn);
+            // Only external functions leave the copy to the caller. Attach the address of the copy to its temporary
+            ctx.bindArgCopyTemp(arg.expr, copyPtr);
+            return ctx.unit.builder.createLoad(copyPtr, valueType);
+        }
+        case ArgPassing::BY_REF: { return this.resolveAddress(arg.expr); }
+        default: {
+            // legacy: a sized array that decays to the address of a writable array (materializeDecayedArrayArg) follows with the aggregates (6c)
+            assert !isDecayedArray(*ctx.store, paramType);
+            return this.resolveValue(arg.expr);
+        }
+    }
+}
+
+p ExprEmitter.emitArgs(const SirRange& args, const Vector<QualType>& paramTypes, Vector<llvm::Value>& out) {
+    assert args.count == paramTypes.getSize();
+    for unsigned int i = 0u; i < args.count; i++ {
+        out.pushBack(this.emitArg(this.ctx.body.store.getChild(args, i), paramTypes.get(i)));
+    }
+}
+
+/**
+ * Bind the result of a call: the address of a struct to its temporary, and the value or the address of the result for the user of the call
+ *
+ * @param id The call node
+ * @param instance The function that was called
+ * @param outcome The call instruction and the address of a result in memory
+ */
+// legacy: ir-generator.spice:4821-4870 (visitFctCall, the result)
+f<ExprResult> ExprEmitter.makeCallResult(SirId id, const FunctionInstance& instance, const CallOutcome& outcome) {
+    FnEmitContext& ctx = *this.ctx;
+    ExprResult res;
+    llvm::Value resultPtr;
+    // Attach the address to the temporary to keep track of de-allocation
+    const bool isFunction = isFunctionInstance(instance);
+    if isFunction && is(*ctx.store, instance.returnType, TypeKind::STRUCT) && ctx.valueTemps.contains(id.index) {
+        resultPtr = outcome.resultAddr;
+        if resultPtr.isNull() {
+            resultPtr = ctx.insertAlloca(outcome.inst.getType());
+            ctx.unit.builder.createStore(outcome.inst, resultPtr);
+        }
+        ctx.bindValueTemp(id, resultPtr);
+    }
+    // A callee that returns a reference: the address
+    if isFunction && is(*ctx.store, instance.returnType, TypeKind::REF) {
+        res.ptr = outcome.inst;
+        res.refPtr = resultPtr;
+        return res;
+    }
+    // The value is returned via memory or coerced: its address
+    if !outcome.resultAddr.isNull() {
+        res.ptr = outcome.resultAddr;
+        return res;
+    }
+    res.value = outcome.inst;
+    res.ptr = resultPtr;
+    return res;
+}
+
+/**
+ * A call of a function, a procedure or a method. The receiver comes first, then the arguments
+ */
+// legacy: ir-generator.spice:4463-4870 (visitFctCall)
+f<ExprResult> ExprEmitter.emitCall(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const CallNode& node = ctx.body.store.getCall(id);
+    // legacy: the start of an error trace at the origin needs the error trace runtime (6b.2), and the callee of an external function is no instance
+    assert !node.traceOrigin;
+    assert isFunctionInstanceId(node.callee);
+    const FunctionInstance& instance = ctx.model.getInstance(node.callee);
+    // legacy: a method that is inherited from an interface needs the cast of the receiver (6c)
+    assert !isFunctionInstanceId(instance.defaultMethod) && !instance.isVirtual;
+    Vector<llvm::Value> args;
+    if isMethodInstance(instance) {
+        assert isSirId(node.receiver);
+        args.pushBack(this.emitReceiverAddress(node.receiver));
+    }
+    this.emitArgs(node.args, instance.paramTypes, args);
+    const CallOutcome outcome = emitDirectCall(ctx, node.callee, args, true);
+    return this.makeCallResult(id, instance, outcome);
+}
+
+/**
+ * A call of a constructor, on the target place or on the temporary that it constructs. The result is the address of the struct
+ */
+// legacy: ir-generator.spice:4463-4870 (visitFctCall, a constructor call)
+f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const CtorCallNode& node = ctx.body.store.getCtorCall(id);
+    assert !node.traceOrigin;
+    const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
+    Vector<llvm::Value> args;
+    llvm::Value thisPtr;
+    if isSirId(node.targetPlace) {
+        thisPtr = this.emitReceiverAddress(node.targetPlace);
+    } else {
+        thisPtr = ctx.insertAlloca(ctx.lower(instance.thisType));
+    }
+    args.pushBack(thisPtr);
+    this.emitArgs(node.args, instance.paramTypes, args);
+    emitDirectCall(ctx, node.ctorFn, args, true);
+    ctx.bindValueTemp(id, thisPtr);
+    ExprResult res;
+    res.ptr = thisPtr;
+    return res;
+}
+
+/**
+ * A call of the function of an overloaded operator. A reference parameter takes the address of the operand, any other parameter its value. The call carries no
+ * attributes of its arguments, like in legacy
+ */
+// legacy: op-rule-conversion-manager.spice:1126-1226 (callOperatorOverloadFct)
+f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const OpOverloadCallNode& node = ctx.body.store.getOpOverloadCall(id);
+    const FunctionInstance& instance = ctx.model.getInstance(node.fnInstance);
+    assert !isMethodInstance(instance) && node.operands.count == instance.paramTypes.getSize();
+    Vector<llvm::Value> args;
+    for unsigned int i = 0u; i < node.operands.count; i++ {
+        const SirId operand = ctx.body.store.getChild(node.operands, i);
+        const QualType& paramType = instance.paramTypes.get(i);
+        // legacy: a by-value parameter that owns its argument gets a copy of it, and a sized array decays to the address of a writable array (6c)
+        assert !isOwnedByValueParam(*ctx.model.queries, paramType) && !isDecayedArray(*ctx.store, paramType);
+        args.pushBack(is(*ctx.store, paramType, TypeKind::REF) ? this.resolveAddress(operand) : this.resolveValue(operand));
+    }
+    const CallOutcome outcome = emitDirectCall(ctx, node.fnInstance, args, false);
+    // A procedure yields true
+    if !isFunctionInstance(instance) {
+        return makeValueResult(ctx.unit.builder.getTrue());
+    }
+    return this.makeCallResult(id, instance, outcome);
+}
+
+/**
+ * The value of a temporary that an earlier node made, found by its address
+ */
+f<ExprResult> ExprEmitter.emitTempRef(SirId id) {
+    const TempRefNode& node = this.ctx.body.store.getTempRef(id);
+    const llvm::Value address = this.ctx.getTempAddr(node.temp);
+    assert !address.isNull();
+    return makePlaceResult(address);
+}
+
+/**
+ * An expression with temporaries: the value is evaluated, then the temporaries are destructed. A value is resolved before, because the destructors may change what
+ * it is loaded from
+ */
+// legacy: ir-generator.spice:6271-6400 (generateScopeCleanup), the expression scopes of the checker
+f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const ExprScopeNode& node = ctx.body.store.getExprScope(id);
+    ExprResult res = this.emit(node.expr);
+    const TypeKind kind = ctx.store.get(this.getType(node.expr).id).kind;
+    if kind != TypeKind::STRUCT && kind != TypeKind::DYN {
+        if kind == TypeKind::REF {
+            resolveAddress(ctx, res);
+        } else {
+            resolveValue(ctx, res, this.getType(node.expr));
+        }
+    }
+    this.emitCleanups(node.cleanups);
+    return res;
+}
+
+/**
+ * The cleanups of a scope: the destructor calls of the locals and temporaries
+ */
+// legacy: ir-generator.spice:6271-6400 (generateScopeCleanup)
+public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
+    const SirStore& sir = this.ctx.body.store;
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        const SirId cleanup = sir.getChild(cleanups, i);
+        // legacy: the frees follow with the heap (6c). The lifetime markers are only emitted with the option, which is not ported yet
+        assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::LIFETIME_END;
+        if sir.getKind(cleanup) == SirKind::DROP {
+            this.emitDrop(cleanup);
+        }
+    }
+}
+
+/**
+ * Call the destructor on the place of the drop. A variable that has no address yet is not constructed, so there is nothing to destruct
+ */
+// legacy: ir-generator.spice:6471-6500 (generateCtorOrDtorCall for an entry)
+p ExprEmitter.emitDrop(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const DropNode& node = ctx.body.store.getDrop(id);
+    llvm::Value address;
+    const SirKind placeKind = ctx.body.store.getKind(node.place);
+    if placeKind == SirKind::TEMP_REF {
+        address = ctx.getTempAddr(ctx.body.store.getTempRef(node.place).temp);
+    } else if placeKind == SirKind::LOCAL_REF {
+        address = ctx.getLocalAddr(ctx.body.store.getLocalRef(node.place).local);
+    } else {
+        address = this.resolveAddress(node.place);
+    }
+    if address.isNull() {
+        return;
+    }
+    const Vector<llvm::Value> noArgs;
+    emitCtorOrDtorCall(ctx, address, node.dtorFn, noArgs);
 }

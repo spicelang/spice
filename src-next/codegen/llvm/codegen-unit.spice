@@ -7,6 +7,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/base/interner";
+import "@/codegen/abi/abi-info";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
@@ -28,6 +29,7 @@ public type CodegenUnit struct {
     public llvm::Module module
     public llvm::IRBuilder builder
     public TypeLowering types
+    public ABIInfo abi // How the return values are passed on the target
     public const TargetInfo* target
     public const TargetSettings* settings
     UnorderedMap<unsigned int, llvm::Value> globals // The global variables of the module by the `DeclId` of their declaration
@@ -51,6 +53,7 @@ public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, con
     this.builder = llvm::IRBuilder(this.context);
     this.module = llvm::Module(moduleName, this.context);
     this.types = TypeLowering(&this.context, store, interner, shapes, &target.dataLayout);
+    this.abi = ABIInfo(settings.triple, &this.module, &this.context);
     emitModuleHeader(this.module, *target, *settings);
 }
 

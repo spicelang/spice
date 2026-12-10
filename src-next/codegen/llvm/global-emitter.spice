@@ -7,6 +7,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/model-view";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -70,7 +71,7 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);
         initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text);
     } else {
-        initializer = emitDefaultValue(*this.unit, *this.store, globalType);
+        initializer = emitDefaultValue(*this.unit, *this.store, nil<const ModelView*>, globalType);
     }
     var.setInitializer(initializer);
     this.unit.setGlobalInitializer(decl, initializer);

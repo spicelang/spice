@@ -1,0 +1,286 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-value";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the direct calls with hand-built SIR. The expected IR is the one that legacy writes for the same program (x86-64 Linux, -O0, `--test-mode`). The callees
+// are not defined in the module of a test, so the module holds their declarations, which legacy writes for a function that is used before its definition
+
+// Whether the IR contains the text (a text of several pieces is a `String`)
+f<bool> has(const String& ir, const String& text) {
+    return ir.contains(text.getRaw());
+}
+
+f<Vector<QualType>> params1(const QualType& first) {
+    Vector<QualType> params;
+    params.pushBack(first);
+    return params;
+}
+
+f<Vector<QualType>> params2(const QualType& first, const QualType& second) {
+    Vector<QualType> params;
+    params.pushBack(first);
+    params.pushBack(second);
+    return params;
+}
+
+#[test]
+f<bool> testCallOfAFunctionAndAProcedure() {
+    // f<int> add(int a, int b); p noop(); f<int> main() { int x = add(1, 2); noop(); }
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const FunctionInstanceId add = builder.addFunction("add", builder.noType(), intType, params2(intType, intType));
+    const FunctionInstanceId noop = builder.addFunction("noop", builder.noType(), builder.noType(), Vector<QualType>());
+    Vector<SirId> statements;
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    Vector<SirId> addArgs;
+    addArgs.pushBack(builder.arg(builder.constInt(1)));
+    addArgs.pushBack(builder.arg(builder.constInt(2)));
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.call(add, noSirId(), addArgs)));
+    statements.pushBack(builder.exprStmt(builder.call(noop, noSirId(), Vector<SirId>())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("define noundef i32 @main() #0 {\n  %x = alloca i32, align 4\n  %1 = call noundef i32 @_Z3addii(i32 noundef 1, i32 noundef 2)\n  store i32 %1, ptr %x, align 4\n  call void @_Z4noopv()\n  ret i32 0\n}\n"));
+    // The declarations are in the order of the first use
+    assert ir.contains("declare i32 @_Z3addii(i32, i32)\n");
+    assert ir.contains("declare void @_Z4noopv()\n");
+    return true;
+}
+
+#[test]
+f<bool> testCallOfAMethod() {
+    // type P struct { int x }; p P.bump(int d); f<int> P.get(); f<int> main() { P pt; pt.bump(3); int y = pt.get(); }
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    const QualType pType = builder.addStruct("P", 1ul, fields);
+    const FunctionInstanceId bump = builder.addFunction("bump", pType, builder.noType(), params1(intType));
+    const FunctionInstanceId get = builder.addFunction("get", pType, intType, Vector<QualType>());
+    Vector<SirId> statements;
+    const SirId pt = builder.declared(statements, "pt", pType);
+    Vector<SirId> bumpArgs;
+    bumpArgs.pushBack(builder.arg(builder.constInt(3)));
+    statements.pushBack(builder.exprStmt(builder.call(bump, pt, bumpArgs)));
+    const LocalId y = builder.addLocal("y", intType, false, false);
+    statements.pushBack(builder.decl(y, InitKind::DIRECT, builder.call(get, pt, Vector<SirId>())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("  %pt = alloca %struct.P, align 8\n  %y = alloca i32, align 4\n  store %struct.P zeroinitializer, ptr %pt, align 4\n");
+    assert ir.contains("  call void @_ZN1P4bumpEi(ptr noundef nonnull align 4 dereferenceable(4) %pt, i32 noundef 3)\n");
+    assert ir.contains("  %1 = call noundef i32 @_ZN1P3getEv(ptr noundef nonnull align 4 dereferenceable(4) %pt)\n  store i32 %1, ptr %y, align 4\n");
+    return true;
+}
+
+f<Vector<QualType>> fields2(const QualType& first, const QualType& second) {
+    Vector<QualType> fields;
+    fields.pushBack(first);
+    fields.pushBack(second);
+    return fields;
+}
+
+#[test]
+f<bool> testCallsOfFunctionsThatReturnStructs() {
+    // A is returned coerced to `{ i32, i64 }`, D (24 bytes) through memory: A a = mkA(); D d = mkD();
+    TestBodyBuilder builder;
+    const QualType a = builder.addStruct("A", 1ul, fields2(builder.simple(TypeKind::INT), builder.simple(TypeKind::LONG)));
+    const QualType doubleType = builder.simple(TypeKind::DOUBLE);
+    Vector<QualType> dFields = fields2(doubleType, doubleType);
+    dFields.pushBack(doubleType);
+    const QualType d = builder.addStruct("D", 2ul, dFields);
+    const FunctionInstanceId mkA = builder.addFunction("mkA", builder.noType(), a, Vector<QualType>());
+    const FunctionInstanceId mkD = builder.addFunction("mkD", builder.noType(), d, Vector<QualType>());
+    Vector<SirId> statements;
+    statements.pushBack(builder.decl(builder.addLocal("a", a, false, false), InitKind::DIRECT, builder.call(mkA, noSirId(), Vector<SirId>())));
+    statements.pushBack(builder.decl(builder.addLocal("d", d, false, false), InitKind::DIRECT, builder.call(mkD, noSirId(), Vector<SirId>())));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    // The variables take over the memory of the results: the coercion slot and the sret slot
+    assert ir.contains("define noundef i32 @main() #0 {\n  %a = alloca %struct.A, align 8\n  %d = alloca %struct.D, align 8\n  %1 = call { i32, i64 } @_Z3mkAv()\n  store { i32, i64 } %1, ptr %a, align 8\n");
+    assert ir.contains("  call void @_Z3mkDv(ptr dead_on_unwind writable sret(%struct.D) align 8 %d)\n  ret i32 0\n}\n");
+    assert ir.contains("declare { i32, i64 } @_Z3mkAv()\n");
+    assert ir.contains("declare void @_Z3mkDv(ptr dead_on_unwind noalias writable sret(%struct.D) align 8)\n");
+    return true;
+}
+
+#[test]
+f<bool> testDestructorsOfATemporaryAndAVariable() {
+    // type R struct { int v }; p R.dtor(); f<R> mkR(); p take(R r); main: R r = mkR(); mkR(); take(r); with the drops of the temporary and of r at the end
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::INT));
+    const QualType r = builder.addStruct("R", 1ul, fields);
+    const FunctionInstanceId dtor = builder.addFunction("dtor", r, builder.noType(), Vector<QualType>());
+    const FunctionInstanceId mkR = builder.addFunction("mkR", builder.noType(), r, Vector<QualType>());
+    const FunctionInstanceId take = builder.addFunction("take", builder.noType(), builder.noType(), params1(r));
+    // A struct with a destructor is returned through memory
+    Vector<SirId> statements;
+    const LocalId local = builder.addLocal("r", r, false, false);
+    statements.pushBack(builder.decl(local, InitKind::DIRECT, builder.call(mkR, noSirId(), Vector<SirId>())));
+    const SirId discarded = builder.call(mkR, noSirId(), Vector<SirId>());
+    const TempId temp = builder.addTemp(discarded, r);
+    statements.pushBack(builder.exprStmt(discarded));
+    Vector<SirId> takeArgs;
+    takeArgs.pushBack(builder.arg(builder.localRef(local)));
+    statements.pushBack(builder.exprStmt(builder.call(take, noSirId(), takeArgs)));
+    Vector<SirId> cleanups;
+    cleanups.pushBack(builder.drop(builder.tempRef(temp), dtor));
+    cleanups.pushBack(builder.drop(builder.localRef(local), dtor));
+    builder.setRoot(statements, cleanups);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("define noundef i32 @main() #0 {\n  %r = alloca %struct.R, align 8\n  %1 = alloca %struct.R, align 8\n  call void @_Z3mkRv(ptr dead_on_unwind writable sret(%struct.R) align 4 %r)\n  call void @_Z3mkRv(ptr dead_on_unwind writable sret(%struct.R) align 4 %1)\n")
+        + "  %2 = load %struct.R, ptr %r, align 4\n  call void @_Z4take1R(%struct.R noundef %2)\n"
+        + "  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %1)\n  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %r)\n  ret i32 0\n}\n");
+    // The destructor is declared with the attributes of `this`
+    assert has(ir, String("declare void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4))\n"));
+    return true;
+}
+
+#[test]
+f<bool> testByCopyArgumentAndCopyConstructor() {
+    // type R struct { int v }; p R.ctor(); p R.ctor(const R& o); p R.dtor(); p take(R r); main: R r; take(r); R q = r;
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::INT));
+    const QualType r = builder.addStruct("R", 1ul, fields);
+    QualType constR = r;
+    constR.quals.set(QUAL_CONST, true);
+    const FunctionInstanceId ctor = builder.addFunction("ctor", r, builder.noType(), Vector<QualType>());
+    const FunctionInstanceId copyCtor = builder.addFunction("ctor", r, builder.noType(), params1(builder.referenceTo(constR)));
+    const FunctionInstanceId dtor = builder.addFunction("dtor", r, builder.noType(), Vector<QualType>());
+    const FunctionInstanceId take = builder.addFunction("take", builder.noType(), builder.noType(), params1(r));
+    Vector<SirId> statements;
+    const LocalId rLocal = builder.addLocal("r", r, false, false);
+    statements.pushBack(builder.decl(rLocal, InitKind::DEFAULT, noSirId(), ctor));
+    Vector<SirId> takeArgs;
+    takeArgs.pushBack(builder.arg(builder.localRef(rLocal), ArgPassing::BY_COPY, copyCtor));
+    statements.pushBack(builder.exprStmt(builder.call(take, noSirId(), takeArgs)));
+    const LocalId qLocal = builder.addLocal("q", r, false, false);
+    statements.pushBack(builder.decl(qLocal, InitKind::COPY, builder.localRef(rLocal), copyCtor));
+    Vector<SirId> cleanups;
+    cleanups.pushBack(builder.drop(builder.localRef(qLocal), dtor));
+    cleanups.pushBack(builder.drop(builder.localRef(rLocal), dtor));
+    builder.setRoot(statements, cleanups);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("define noundef i32 @main() #0 {\n  %r = alloca %struct.R, align 8\n  %arg.copy = alloca %struct.R, align 8\n  %q = alloca %struct.R, align 8\n")
+        + "  call void @_ZN1R4ctorEv(ptr noundef nonnull align 4 dereferenceable(4) %r)\n"
+        + "  call void @_ZN1R4ctorERK1R(ptr noundef nonnull align 4 dereferenceable(4) %arg.copy, ptr %r)\n"
+        + "  %1 = load %struct.R, ptr %arg.copy, align 4\n  call void @_Z4take1R(%struct.R noundef %1)\n"
+        + "  call void @_ZN1R4ctorERK1R(ptr noundef nonnull align 4 dereferenceable(4) %q, ptr %r)\n"
+        + "  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %q)\n  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %r)\n  ret i32 0\n}\n");
+    return true;
+}
+
+f<QualType> constRefTo(TestBodyBuilder& builder, const QualType& inner) {
+    QualType constInner = inner;
+    constInner.quals.set(QUAL_CONST, true);
+    return builder.referenceTo(constInner);
+}
+
+#[test]
+f<bool> testConstructorCallsAndOperatorOverloadCalls() {
+    // R a = R(5); R b = keep(a); int c = a + b; with `p R.ctor(int)`, `f<R> keep(const R&)` and `f<int> op.plus(const R&, const R&)`
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<QualType> fields;
+    fields.pushBack(intType);
+    const QualType r = builder.addStruct("R", 1ul, fields);
+    const QualType constRef = constRefTo(builder, r);
+    const FunctionInstanceId ctor = builder.addFunction("ctor", r, builder.noType(), params1(intType));
+    const FunctionInstanceId dtor = builder.addFunction("dtor", r, builder.noType(), Vector<QualType>());
+    const FunctionInstanceId keep = builder.addFunction("keep", builder.noType(), r, params1(constRef));
+    const FunctionInstanceId plus = builder.addFunction("op.plus", builder.noType(), intType, params2(constRef, constRef));
+    Vector<SirId> statements;
+    const LocalId a = builder.addLocal("a", r, false, false);
+    const LocalId b = builder.addLocal("b", r, false, false);
+    const LocalId c = builder.addLocal("c", intType, false, false);
+    Vector<SirId> ctorArgs;
+    ctorArgs.pushBack(builder.arg(builder.constInt(5)));
+    statements.pushBack(builder.decl(a, InitKind::DIRECT, builder.ctorCall(ctor, noSirId(), ctorArgs)));
+    Vector<SirId> keepArgs;
+    keepArgs.pushBack(builder.arg(builder.localRef(a), ArgPassing::BY_REF, noFunctionInstanceId()));
+    statements.pushBack(builder.decl(b, InitKind::DIRECT, builder.call(keep, noSirId(), keepArgs)));
+    Vector<SirId> operands;
+    operands.pushBack(builder.localRef(a));
+    operands.pushBack(builder.localRef(b));
+    statements.pushBack(builder.decl(c, InitKind::DIRECT, builder.opCall(plus, operands, intType)));
+    Vector<SirId> cleanups;
+    cleanups.pushBack(builder.drop(builder.localRef(b), dtor));
+    cleanups.pushBack(builder.drop(builder.localRef(a), dtor));
+    builder.setRoot(statements, cleanups);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("define noundef i32 @main() #0 {\n  %a = alloca %struct.R, align 8\n  %b = alloca %struct.R, align 8\n  %c = alloca i32, align 4\n")
+        + "  call void @_ZN1R4ctorEi(ptr noundef nonnull align 4 dereferenceable(4) %a, i32 noundef 5)\n"
+        + "  call void @_Z4keepRK1R(ptr dead_on_unwind writable sret(%struct.R) align 4 %b, ptr noundef %a)\n"
+        + "  %1 = call i32 @_Z7op.plusRK1RRK1R(ptr %a, ptr %b)\n  store i32 %1, ptr %c, align 4\n"
+        + "  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %b)\n  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %a)\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testReturnCopiesIntoTheMemoryOfTheCaller() {
+    // f<R> keep(const R& in) { return in; } with the copy constructor of R
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::INT));
+    const QualType r = builder.addStruct("R", 1ul, fields);
+    const QualType constRef = constRefTo(builder, r);
+    const FunctionInstanceId copyCtor = builder.addFunction("ctor", r, builder.noType(), params1(constRef));
+    builder.addFunction("dtor", r, builder.noType(), Vector<QualType>());
+    const LocalId in = builder.addLocal("in", constRef, true, false);
+    Vector<SirId> statements;
+    statements.pushBack(builder.retCopy(builder.localRef(in), copyCtor));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, builder.functionSpec("_Z4keepRK1R", r));
+    assert has(ir, String("define internal void @_Z4keepRK1R(ptr dead_on_unwind noalias writable sret(%struct.R) align 4 %0, ptr noundef %1) #0 {\n")
+        + "  %in = alloca ptr, align 8\n  store ptr %1, ptr %in, align 8\n  %3 = load ptr, ptr %in, align 8\n"
+        + "  call void @_ZN1R4ctorERK1R(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr %3)\n  ret void\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testFieldAccessOfTheSourceIsNamed() {
+    // type S struct { int a; long b } f<int> main() { S s; s.b = 7l; }. The GEP is named after the field and has the index of the first field, too
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType longType = builder.simple(TypeKind::LONG);
+    const QualType sType = builder.addStruct("S", 1ul, fields2(intType, longType));
+    Vector<SirId> statements;
+    const SirId sv = builder.declared(statements, "sv", sType);
+    statements.pushBack(builder.exprStmt(builder.assign(builder.fieldAccess(sv, 1u, longType), builder.constValue(makeConstLong(7l), longType))));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.fieldAccess(sv, 0u, intType), builder.constInt(3))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("  %f1.addr = getelementptr inbounds %struct.S, ptr %sv, i64 0, i32 1\n  store i64 7, ptr %f1.addr, align 8\n");
+    assert ir.contains("  %f0.addr = getelementptr inbounds %struct.S, ptr %sv, i64 0, i32 0\n  store i32 3, ptr %f0.addr, align 4\n");
+    return true;
+}
+
+#[test]
+f<bool> testFieldAccessThroughSeveralPointerLevels() {
+    // type S struct { int a; long b } f<int> main() { S** pp; (*pp).a = 3 }: one load per level, then the GEP into the struct
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType sType = builder.addStruct("S", 1ul, fields2(intType, builder.simple(TypeKind::LONG)));
+    Vector<SirId> statements;
+    const SirId pp = builder.declared(statements, "pp", builder.pointerTo(builder.pointerTo(sType)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.fieldAccess(pp, 0u, intType), builder.constInt(3))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("= load ptr, ptr %pp, align 8\n  %2 = load ptr, ptr %1, align 8\n  %f0.addr = getelementptr inbounds %struct.S, ptr %2, i64 0, i32 0\n");
+    return true;
+}

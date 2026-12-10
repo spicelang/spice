@@ -1,0 +1,325 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/mangle/mangler";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// Tests of the name mangling. The expected strings are the ones that the legacy compiler writes (checked with `build/spice build --dump-ir` on the same
+// declarations): `_ZN3BoxIiE3setERKi`, `_ZN2Pt3sumEi`, `_Z2idIiEii`, `_Z3cidIKiEii`, `_Z1wPiA4_iRKiOiPPKc`, `_Z1cPFiiEPFviE`, `_Z1ujtmh`, `_Z1hPVhPh`,
+// `_Z2pt2Pt3BoxI3BoxIiEE`, `_ZN3BoxIiE3putIiiEEvi`. The nested names and the enum element follow the algorithm of legacy (the legacy front end gives an enum
+// parameter the type `int`, so no program shows the enum element).
+
+/**
+ * The parts that a mangler needs. It is built in place and never moved: the mangler points into it
+ */
+type MangleRun struct {
+    TypeStore store
+    Interner interner
+    NameDisambiguator names
+    DeclTable decls
+    Mangler mangler
+}
+
+p MangleRun.ctor() {
+    this.mangler = Mangler(&this.store, &this.decls, &this.interner, &this.names);
+}
+
+f<QualType> MangleRun.simple(TypeKind kind) {
+    return makeSimpleQualType(this.store, kind);
+}
+
+f<QualType> MangleRun.withSign(TypeKind kind, bool isSigned) {
+    QualType qt = this.simple(kind);
+    qt.quals.set(QUAL_SIGNED, isSigned);
+    qt.quals.set(QUAL_UNSIGNED, !isSigned);
+    return qt;
+}
+
+f<QualType> MangleRun.nominal(TypeKind kind, const string name, unsigned long typeId, const Vector<QualType>& args) {
+    return QualType(this.store.getNominal(kind, this.interner.intern(name), typeId, args), getDefaultQualifiers(kind));
+}
+
+// A struct declaration, for the owner of a method
+f<DeclId> MangleRun.addOwner(const string name) {
+    return this.decls.addStruct(this.interner.intern(name), makeModuleId(0u), makeNodeId(1u), false, StructDecl());
+}
+
+// A function declaration. A function has a return type expression, a procedure has none
+f<DeclId> MangleRun.addFunction(const string name, bool isProcedure, DeclId owner) {
+    FunctionDecl decl;
+    decl.owner = owner;
+    if !isProcedure {
+        decl.returnTypeExpr = makeNodeId(2u);
+    }
+    return this.decls.addFunction(this.interner.intern(name), makeModuleId(0u), makeNodeId(3u), false, decl);
+}
+
+f<FunctionInstance> MangleRun.instance(DeclId decl, const QualType& returnType, const Vector<QualType>& params) {
+    FunctionInstance instance;
+    instance.decl = decl;
+    instance.returnType = returnType;
+    instance.paramTypes = params;
+    instance.thisType = QualType(noTypeId(), Qualifiers(0u));
+    return instance;
+}
+
+f<QualType> constOf(const QualType& qt) {
+    QualType copy = qt;
+    copy.quals.set(QUAL_CONST, true);
+    return copy;
+}
+
+#[test]
+f<bool> testManglePlainFunctionsAndProcedures() {
+    MangleRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    Vector<QualType> params;
+    params.pushBack(intType);
+    // `f<int> make(int)`
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("make", false, noDeclId()), intType, params)) == "_Z4makei";
+    // No parameters: `v`
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("run", true, noDeclId()), QualType(), Vector<QualType>())) == "_Z3runv";
+    // Several parameters of all the scalar types
+    Vector<QualType> scalars;
+    scalars.pushBack(run.simple(TypeKind::DOUBLE));
+    scalars.pushBack(intType);
+    scalars.pushBack(run.simple(TypeKind::SHORT));
+    scalars.pushBack(run.simple(TypeKind::LONG));
+    scalars.pushBack(run.simple(TypeKind::BYTE));
+    scalars.pushBack(run.simple(TypeKind::CHAR));
+    scalars.pushBack(run.simple(TypeKind::STRING));
+    scalars.pushBack(run.simple(TypeKind::BOOL));
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("all", true, noDeclId()), QualType(), scalars)) == "_Z3alldislhcPKcb";
+    return true;
+}
+
+#[test]
+f<bool> testMangleUnsignedScalars() {
+    MangleRun run;
+    Vector<QualType> params;
+    params.pushBack(run.withSign(TypeKind::INT, false));
+    params.pushBack(run.withSign(TypeKind::SHORT, false));
+    params.pushBack(run.withSign(TypeKind::LONG, false));
+    params.pushBack(run.withSign(TypeKind::BYTE, true));
+    // unsigned int, unsigned short, unsigned long, signed byte
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("u", true, noDeclId()), QualType(), params)) == "_Z1ujtma";
+    return true;
+}
+
+#[test]
+f<bool> testMangleWrapperTypes() {
+    MangleRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    DerivationError error = DerivationError::NONE;
+    Vector<QualType> params;
+    params.pushBack(toPtr(run.store, intType, error));
+    params.pushBack(toArr(run.store, intType, 4ul, false, error));
+    params.pushBack(toArr(run.store, intType, ARRAY_SIZE_UNKNOWN, true, error));
+    params.pushBack(toRef(run.store, constOf(intType), false, error));
+    params.pushBack(toRef(run.store, intType, true, error));
+    params.pushBack(toPtr(run.store, toPtr(run.store, constOf(run.simple(TypeKind::CHAR)), error), error));
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("w", true, noDeclId()), QualType(), params)) == "_Z1wPiA4_iPiRKiOiPPKc";
+    return true;
+}
+
+#[test]
+f<bool> testMangleHeapQualifierGetsItsOwnName() {
+    MangleRun run;
+    DerivationError error = DerivationError::NONE;
+    QualType heapPtr = toPtr(run.store, run.simple(TypeKind::BYTE), error);
+    QualType heapBytePtr = heapPtr;
+    heapBytePtr.quals.set(QUAL_HEAP, true);
+    Vector<QualType> params;
+    params.pushBack(heapPtr);
+    params.pushBack(heapBytePtr);
+    // `byte*` and `heap byte*` must not collide
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("h", true, noDeclId()), QualType(), params)) == "_Z1hPhPVh";
+    return true;
+}
+
+#[test]
+f<bool> testMangleMethodOfAGenericStruct() {
+    MangleRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    Vector<QualType> intArg;
+    intArg.pushBack(intType);
+    const QualType box = run.nominal(TypeKind::STRUCT, "Box", 1ul, intArg);
+    const DeclId owner = run.addOwner("Box");
+    // `p Box<int>.set(const int&)`
+    DerivationError error = DerivationError::NONE;
+    Vector<QualType> setParams;
+    setParams.pushBack(toRef(run.store, constOf(intType), false, error));
+    FunctionInstance set = run.instance(run.addFunction("set", true, owner), QualType(), setParams);
+    set.thisType = box;
+    set.templateTypes = intArg;
+    assert run.mangler.mangleFunction(set) == "_ZN3BoxIiE3setERKi";
+    // `f<int> Box<int>.get()`
+    FunctionInstance get = run.instance(run.addFunction("get", false, owner), intType, Vector<QualType>());
+    get.thisType = box;
+    get.templateTypes = intArg;
+    assert run.mangler.mangleFunction(get) == "_ZN3BoxIiE3getEv";
+    return true;
+}
+
+#[test]
+f<bool> testMangleMethodOfAPlainStruct() {
+    MangleRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    const QualType pt = run.nominal(TypeKind::STRUCT, "Pt", 1ul, Vector<QualType>());
+    Vector<QualType> params;
+    params.pushBack(intType);
+    FunctionInstance sum = run.instance(run.addFunction("sum", false, run.addOwner("Pt")), intType, params);
+    sum.thisType = pt;
+    assert run.mangler.mangleFunction(sum) == "_ZN2Pt3sumEi";
+    return true;
+}
+
+#[test]
+f<bool> testMangleGenericFunctionAndGenericMethod() {
+    MangleRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    Vector<QualType> intArg;
+    intArg.pushBack(intType);
+    Vector<QualType> params;
+    params.pushBack(intType);
+    // `f<int> id<int>(int)`: the template types, then the return type
+    FunctionInstance id = run.instance(run.addFunction("id", false, noDeclId()), intType, params);
+    id.templateTypes = intArg;
+    assert run.mangler.mangleFunction(id) == "_Z2idIiEii";
+    // A procedure has `v` as return type
+    FunctionInstance sink = run.instance(run.addFunction("sink", true, noDeclId()), QualType(), params);
+    sink.templateTypes = intArg;
+    assert run.mangler.mangleFunction(sink) == "_Z4sinkIiEvi";
+    // A generic method of a struct without template types: the nested name ends after the template list
+    const QualType pt = run.nominal(TypeKind::STRUCT, "Pt", 1ul, Vector<QualType>());
+    FunctionInstance put = run.instance(run.addFunction("put", true, run.addOwner("Pt")), QualType(), params);
+    put.thisType = pt;
+    put.templateTypes = intArg;
+    assert run.mangler.mangleFunction(put) == "_ZN2Pt3putIiEEvi";
+    // A const template argument keeps its `K`
+    FunctionInstance constId = run.instance(run.addFunction("cid", false, noDeclId()), intType, params);
+    constId.templateTypes.pushBack(constOf(intType));
+    assert run.mangler.mangleFunction(constId) == "_Z3cidIKiEii";
+    return true;
+}
+
+#[test]
+f<bool> testManglePredefinedNameAndUnmangledName() {
+    MangleRun run;
+    Vector<QualType> params;
+    params.pushBack(run.simple(TypeKind::INT));
+    // `core.compiler.mangle = false`: the plain name
+    FunctionDecl plain;
+    plain.flags.mangleFunctionName = false;
+    const DeclId plainId = run.decls.addFunction(run.interner.intern("puts"), makeModuleId(0u), makeNodeId(4u), false, plain);
+    assert run.mangler.mangleFunction(run.instance(plainId, QualType(), params)) == "puts";
+    // `core.compiler.mangledName`: wins over everything
+    FunctionDecl named;
+    named.flags.predefinedMangledName = run.interner.intern("my_name");
+    const DeclId namedId = run.decls.addFunction(run.interner.intern("other"), makeModuleId(0u), makeNodeId(5u), false, named);
+    assert run.mangler.mangleFunction(run.instance(namedId, QualType(), params)) == "my_name";
+    // An empty `core.compiler.mangledName` is no override
+    FunctionDecl emptyName;
+    emptyName.flags.predefinedMangledName = run.interner.intern("");
+    const DeclId emptyId = run.decls.addFunction(run.interner.intern("ping"), makeModuleId(0u), makeNodeId(6u), false, emptyName);
+    assert run.mangler.mangleFunction(run.instance(emptyId, QualType(), params)) == "_Z4pingi";
+    return true;
+}
+
+#[test]
+f<bool> testMangleNestedNamesAndTemplateTypes() {
+    MangleRun run;
+    // A name with a path: `test/inner/S` becomes a nested name
+    const QualType nested = run.nominal(TypeKind::STRUCT, "test/inner/S", 1ul, Vector<QualType>());
+    Vector<QualType> params;
+    params.pushBack(nested);
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("n", true, noDeclId()), QualType(), params)) == "_Z1nN4test5inner1SE";
+    // An enum is mangled by its name
+    Vector<QualType> enumParams;
+    enumParams.pushBack(run.nominal(TypeKind::ENUM, "Color", 2ul, Vector<QualType>()));
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("e", true, noDeclId()), QualType(), enumParams)) == "_Z1e5Color";
+    // A struct with a struct as template type: `Pair<Box<int>>`
+    Vector<QualType> intArg;
+    intArg.pushBack(run.simple(TypeKind::INT));
+    Vector<QualType> boxArg;
+    boxArg.pushBack(run.nominal(TypeKind::STRUCT, "Box", 1ul, intArg));
+    Vector<QualType> pairParams;
+    pairParams.pushBack(run.nominal(TypeKind::STRUCT, "Pair", 3ul, boxArg));
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("p", true, noDeclId()), QualType(), pairParams)) == "_Z1p4PairI3BoxIiEE";
+    return true;
+}
+
+#[test]
+f<bool> testMangleSameNamedStructsAreDisambiguated() {
+    MangleRun run;
+    const QualType first = run.nominal(TypeKind::STRUCT, "Dup", 1ul, Vector<QualType>());
+    const QualType second = run.nominal(TypeKind::STRUCT, "Dup", 2ul, Vector<QualType>());
+    run.names.claim(run.interner.intern("Dup"), 1ul);
+    run.names.claim(run.interner.intern("Dup"), 2ul);
+    run.names.finalize();
+    Vector<QualType> params;
+    params.pushBack(first);
+    params.pushBack(second);
+    // The second struct of the name gets `.1`, and the dot is a fragment of its own length
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("d", true, noDeclId()), QualType(), params)) == "_Z1d3Dup5Dup.1";
+    return true;
+}
+
+#[test]
+f<bool> testMangleFunctionTypes() {
+    MangleRun run;
+    const QualType intType = run.simple(TypeKind::INT);
+    // `f<int>(int)` as parameter: the return type comes first
+    Vector<QualType> fnTypes;
+    fnTypes.pushBack(intType);
+    fnTypes.pushBack(intType);
+    // `p(int)`: the slot of the return type is not mangled
+    Vector<QualType> procTypes;
+    procTypes.pushBack(run.simple(TypeKind::DYN));
+    procTypes.pushBack(intType);
+    Vector<QualType> params;
+    params.pushBack(QualType(run.store.getFunction(TypeKind::FUNCTION, fnTypes, false), getDefaultQualifiers(TypeKind::FUNCTION)));
+    params.pushBack(QualType(run.store.getFunction(TypeKind::PROCEDURE, procTypes, false), getDefaultQualifiers(TypeKind::PROCEDURE)));
+    params.pushBack(QualType(run.store.getFunction(TypeKind::PROCEDURE, procTypes, true), getDefaultQualifiers(TypeKind::PROCEDURE)));
+    assert run.mangler.mangleFunction(run.instance(run.addFunction("c", true, noDeclId()), QualType(), params)) == "_Z1cPFiiEPFviEPFCviE";
+    return true;
+}
+
+#[test]
+f<bool> testMangleSymbolNames() {
+    MangleRun run;
+    const QualType pt = run.nominal(TypeKind::STRUCT, "Pt", 1ul, Vector<QualType>());
+    assert run.mangler.mangleStruct(pt.id) == "struct.Pt";
+    assert run.mangler.mangleTypeInfoName(pt) == "_ZTS2Pt";
+    assert run.mangler.mangleTypeInfo(pt) == "_ZTI2Pt";
+    assert run.mangler.mangleVTable(pt) == "_ZTV2Pt";
+    assert mangleVTableOfName(String("Pt")) == "_ZTV2Pt";
+    assert mangleTypeInfoValue(String("Pt")) == "2Pt";
+    assert mangleThisAdjustingThunk(String("_ZN4Impl3twoEv"), 8ul) == "_ZThn8_N4Impl3twoEv";
+    return true;
+}
+
+#[test]
+f<bool> testMangleSplitLikeGetline() {
+    // Empty tokens between two delimiters stay, a trailing one does not
+    const Vector<String> tokens = splitLikeGetline(String("a::b:"), ':');
+    assert tokens.getSize() == 3ul;
+    assert tokens.get(0ul) == "a";
+    assert tokens.get(1ul) == "";
+    assert tokens.get(2ul) == "b";
+    assert splitLikeGetline(String(), ':').isEmpty();
+    return true;
+}

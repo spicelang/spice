@@ -3,14 +3,19 @@
 // Std imports
 import "std/data/vector";
 import "std/type/type-conversion";
+import "std/type/types";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/model-view";
 import "@/sema/model/const-value";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
 
 /**
  * The LLVM value of a compile-time constant of the type. The kind of the type decides, not the kind of the constant, like in legacy: an enum item is an `i32`. A
@@ -73,16 +78,16 @@ public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text) 
  * @param qualType The type of the variable
  * @return The default constant
  */
-// legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType). Structs, unions and interfaces follow with the calls (6b)
+// legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType)
 public f<llvm::Value> emitDefaultValue(FnEmitContext& ctx, const QualType& qualType) {
-    return emitDefaultValue(*ctx.unit, *ctx.store, qualType);
+    return emitDefaultValue(*ctx.unit, *ctx.store, ctx.model, qualType);
 }
 
 /**
  * The value that a variable without an initializer starts with, without a function around it. A global variable needs it in every build mode
  */
 // legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType)
-public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType) {
+public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
     const TypeNode& node = store.get(qualType.id);
     switch node.kind {
         case TypeKind::DOUBLE: { return llvm::getConstDouble(unit.types.lower(qualType.id), 0.0); }
@@ -100,7 +105,7 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
         case TypeKind::PTR, TypeKind::REF: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
         case TypeKind::ARRAY: {
             const QualType itemType = QualType(node.inner, qualType.quals);
-            const llvm::Value defaultItem = emitDefaultValue(unit, store, itemType);
+            const llvm::Value defaultItem = emitDefaultValue(unit, store, model, itemType);
             Vector<llvm::Value> items;
             for unsigned long i = 0ul; i < node.arraySize; i++ {
                 items.pushBack(defaultItem);
@@ -116,10 +121,48 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
             fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(unit.context), 0ul));
             return llvm::getConstNamedStruct(unit.types.getFatPtrType(), fields);
         }
+        case TypeKind::STRUCT: { return emitStructDefaultValue(unit, store, model, qualType); }
+        case TypeKind::UNION: {
+            // With no default field, tag 0 and an all-zero payload is exactly the "unset" state, so the whole constant collapses to a plain zero value. A union
+            // with a default field follows with the field defaults
+            UnionInstanceId id;
+            assert model != nil<const ModelView*> && model.instances.findUnion(qualType.id, id);
+            assert model.instances.unions.get(id).defaultFieldIndex == ULONG_MAX_VALUE;
+            return llvm::getNullValue(unit.types.lower(qualType.id));
+        }
+        case TypeKind::INTERFACE: {
+            Vector<llvm::Value> fieldValues;
+            fieldValues.pushBack(llvm::getNullValue(llvm::getPtrTy(unit.context)));
+            return llvm::getConstNamedStruct(unit.types.lower(qualType.id), fieldValues);
+        }
         default: {
             // legacy: "Cannot determine default value for symbol type" (a compiler panic)
             assert false;
             return llvm::Value();
         }
     }
+}
+
+/**
+ * The default value of a struct: the default values of its elements, the pointers of its interfaces first. A field with a default value and the vtable pointer of
+ * the struct follow with the sema record of the field values and the vtables (6c)
+ */
+// legacy: ir-generator.spice:722-760 (getDefaultValueForSymbolType, struct)
+f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
+    assert model != nil<const ModelView*>;
+    StructInstanceId id;
+    const bool found = model.instances.findStruct(qualType.id, id);
+    assert found;
+    const StructInstance& instance = model.instances.structs.get(id);
+    const StructDecl& structDecl = model.decls.structs.get(model.decls.get(instance.decl).slot);
+    assert !structDecl.hasSynthesizedVTablePtr();
+    Vector<llvm::Value> fieldConstants;
+    for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
+        fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.interfaceTypes.get(i)));
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        assert !isNodeId(structDecl.fields.get(i).defaultValue);
+        fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.fieldTypes.get(i)));
+    }
+    return llvm::getConstNamedStruct(unit.types.lower(qualType.id), fieldConstants);
 }
