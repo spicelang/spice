@@ -69,6 +69,7 @@ public type TestBodyBuilder struct {
     public NameDisambiguator names
     public TestShapes shapes // The element lists of the structs of the test
     public String triple // The target triple of the test, empty for x86-64 Linux
+    public SirBodyTable lambdaBodies // The bodies of the lambdas of the test
     unsigned int nextNode // The node id of the next declaration of the test
 }
 
@@ -919,6 +920,61 @@ public f<SirId> TestBodyBuilder.assertStmt(SirId cond, const String& text, const
     return this.body.store.addAssert(node, QualType(), span);
 }
 
+/**
+ * Start the body of a lambda: the nodes and locals that the builder makes from here on belong to it
+ *
+ * @return The body that was under construction, for `endLambdaBody`
+ */
+public f<SirBody> TestBodyBuilder.beginLambdaBody() {
+    const SirBody outer = this.body;
+    this.body = SirBody();
+    return outer;
+}
+
+/**
+ * Finish the body of a lambda: it goes to the table of the lambda bodies, the builder goes back to the body that it was building
+ *
+ * @param outer The body that `beginLambdaBody` returned
+ */
+public f<SirBodyId> TestBodyBuilder.endLambdaBody(const SirBody& outer) {
+    const SirBodyId id = this.lambdaBodies.add(this.body);
+    this.body = outer;
+    return id;
+}
+
+/**
+ * The capture of a variable: the place that it is taken from and how it is passed
+ */
+public f<SirId> TestBodyBuilder.capture(SirId source, CaptureMode mode) {
+    CaptureInitNode node;
+    node.source = source;
+    node.mode = mode;
+    return this.body.store.addCaptureInit(node, this.typeOf(source), Span());
+}
+
+/**
+ * A lambda expression
+ *
+ * @param captures The `capture` nodes, in the order of first use
+ * @param lambdaBody The body of the lambda, from `endLambdaBody`
+ * @param lambdaType The function or procedure type of the lambda
+ */
+public f<SirId> TestBodyBuilder.lambda(const Vector<SirId>& captures, SirBodyId lambdaBody, const QualType& lambdaType, const Span& span) {
+    LambdaNode node;
+    node.captures = this.body.store.addChildren(captures);
+    node.body = lambdaBody;
+    return this.body.store.addLambda(node, lambdaType, span);
+}
+
+/**
+ * The place of a capture inside the body of a lambda
+ */
+public f<SirId> TestBodyBuilder.captureRef(unsigned int index, const QualType& captureType) {
+    CaptureRefNode node;
+    node.index = index;
+    return this.body.store.addCaptureRef(node, captureType, Span());
+}
+
 public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
     this.setRoot(statements, Vector<SirId>());
 }
@@ -964,6 +1020,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler, &builder.consts);
     model.resolved = resolved;
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
+    emitter.bodies = &builder.lambdaBodies;
     emitter.emit(spec, builder.body);
     String verifyError;
     assert !unit.module.verify(verifyError);

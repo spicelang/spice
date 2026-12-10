@@ -45,6 +45,7 @@ irgenerator/do-while-loops/success-do-while-loop-break
 irgenerator/do-while-loops/success-do-while-loop-continue
 irgenerator/enums/success-enums
 irgenerator/ext-decl/success-ext-decl
+irgenerator/ext-decl/success-ext-decl-force-substantiate
 irgenerator/ext-decl/success-ext-decl-named-params
 irgenerator/ext-decl/success-ext-struct-return
 irgenerator/for-loops/success-for-loop
@@ -102,6 +103,13 @@ irgenerator/interfaces/success-interface-param-struct-match1
 irgenerator/interfaces/success-interface-param-struct-match2
 irgenerator/interfaces/success-multiple-interfaces
 irgenerator/interfaces/success-nested-call
+irgenerator/lambdas/success-captures
+irgenerator/lambdas/success-different-capture-modes
+irgenerator/lambdas/success-expression-lambda
+irgenerator/lambdas/success-foreign-captures
+irgenerator/lambdas/success-function-lambda
+irgenerator/lambdas/success-multiple-visits
+irgenerator/lambdas/success-procedure-lambda
 irgenerator/methods/success-chained-method-calls
 irgenerator/methods/success-method-call-on-return-value
 irgenerator/methods/success-method-down-up-call
@@ -137,6 +145,7 @@ irgenerator/structs/success-default-field-values3
 irgenerator/structs/success-default-field-values4
 irgenerator/structs/success-destructors1
 irgenerator/structs/success-destructors2
+irgenerator/structs/success-destructors3
 irgenerator/structs/success-explicit-composed-base-cast
 irgenerator/structs/success-external-nested-struct
 irgenerator/structs/success-external-structs

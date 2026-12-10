@@ -93,7 +93,12 @@ public p DropElaborator.ctor(SemaContext* sema, SirBody* body) {
     for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
         const SirId id = makeSirId(i);
         if body.store.getKind(id) == SirKind::DECL {
-            this.pendingLocals.upsert(body.store.getDecl(id).local.index, true);
+            const LocalId declared = body.store.getDecl(id).local;
+            // The declaration of a parameter of a lambda is not part of the tree: the parameter is constructed when the body starts
+            if cast<unsigned long>(declared.index) < body.locals.getSize() && body.locals.get(declared.index).isParam {
+                continue;
+            }
+            this.pendingLocals.upsert(declared.index, true);
         }
     }
     for unsigned long i = 0ul; i < body.cleanups.getSize(); i++ {

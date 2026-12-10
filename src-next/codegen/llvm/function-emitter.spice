@@ -15,6 +15,7 @@ import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/fct-attrs";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/lambda-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/stmt-emitter";
 import "@/codegen/target/target-settings";
@@ -25,6 +26,7 @@ import "@/sema/model/ops-rules";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -47,6 +49,9 @@ public type FunctionSpec struct {
     public bool noBuiltins // `no-builtins`
     public bool redZoneDisabled // `noredzone`
     public String signature // The signature of the function for the error return trace, e.g. `f<int> main()`. Only set if the trace is on
+    public bool isLambda // The function of a lambda: it takes the pointer to its captures as the last parameter and has the attributes of a lambda
+    public CaptureLayout captureLayout // The captures of a lambda
+    public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
     public bool isImplicit // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
 }
 
@@ -59,13 +64,16 @@ public p FunctionSpec.ctor() {
     this.noBuiltins = false;
     this.redZoneDisabled = false;
     this.isImplicit = false;
+    this.isLambda = false;
+    this.manifestationIndex = 0ul;
 }
 
 /**
  * Emits a function: the declaration with its attributes, the prologue (the entry block, `result` and the parameters), the body and the epilogue
  */
 // legacy: ir-generator.spice:1722-1850, 1862-2060
-public type FunctionEmitter struct {
+public type FunctionEmitter struct : ILambdaEmitter {
+    public const SirBodyTable* bodies // The bodies of the lambdas, `nil` if there is no lambda
     CodegenUnit* unit
     const TypeStore* store
     const ConstPool* consts
@@ -121,6 +129,8 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     ctx.elideFieldGeps = spec.isImplicit;
     // legacy: ast-nodes.spice:3241-3257 (getFunctionSignature). The entry function is `f<int> main()`
     ctx.enclosingSignature = spec.isMain ? String("f<int> main()") : spec.signature;
+    ctx.manifestationIndex = spec.manifestationIndex;
+    ctx.captureLayout = spec.captureLayout;
     if spec.isFunction && !spec.isMain {
         const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
         ctx.returnType = spec.returnType;
@@ -146,6 +156,10 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     }
     for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
         paramTypes.pushBack(getParamLLVMType(ctx, body.locals.get(paramLocals.get(i)).valueType));
+    }
+    // A lambda takes the pointer to its captures behind the parameters. A function that is referenced as a value gets it through a thunk
+    if spec.isLambda {
+        paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
     }
     // The value is returned directly, coerced to the registers of the target or through the first parameter, which the ABI decides. The entry function returns an int
     llvm::Type returnType = llvm::getVoidTy(this.unit.context);
@@ -183,9 +197,13 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         if spec.isCold {
             fct.addFnAttr("cold");
         }
-        this.addParamAttrs(ctx, fct, body, paramLocals, argOffset, spec.isImplicit);
-        if spec.isFunction {
-            this.addReturnAttrs(ctx, fct, spec.returnType, returnABI);
+        if spec.isLambda {
+            this.addLambdaAttrs(fct, spec, returnABI, argOffset + cast<unsigned int>(paramTypes.getSize()) - 1u);
+        } else {
+            this.addParamAttrs(ctx, fct, body, paramLocals, argOffset, spec.isImplicit);
+            if spec.isFunction {
+                this.addReturnAttrs(ctx, fct, spec.returnType, returnABI);
+            }
         }
     }
     ctx.fct = fct;
@@ -197,12 +215,73 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     ctx.allocaInsertInst = llvm::Value();
 
     this.emitPrologue(ctx, body, paramLocals, fct, argOffset);
+    if spec.isLambda {
+        // legacy: ir-generator.spice:5189-5233. The pointer to the captures gets a slot of its own behind the parameters, the captures are bound to it
+        const unsigned int capturesArgIdx = argOffset + cast<unsigned int>(paramLocals.getSize());
+        const llvm::Value capturesSlot = ctx.insertAlloca(llvm::getPtrTy(this.unit.context), String("captures"));
+        ctx.unit.builder.createStore(fct.getArg(capturesArgIdx), capturesSlot);
+        if spec.captureLayout.hasCaptures() {
+            unpackCaptures(ctx, capturesSlot);
+        }
+    }
 
     ExprEmitter exprs = ExprEmitter(&ctx);
+    ILambdaEmitter* lambdaEmitter = this;
+    exprs.lambdas = lambdaEmitter;
     StmtEmitter stmts = StmtEmitter(&ctx, &exprs);
     stmts.emitBlock(body.root);
 
     this.emitEpilogue(ctx, spec, stmts, returnType);
+    return fct;
+}
+
+/**
+ * The function of a lambda is internal and has the common attributes. Only the sret parameter and the pointer to the captures have attributes of their own: the
+ * pointer is `noundef nonnull dereferenceable` if the lambda has captures
+ */
+// legacy: ir-generator.spice:5120-5152 (visitLambda, the attributes)
+p FunctionEmitter.addLambdaAttrs(llvm::Function fct, const FunctionSpec& spec, const ReturnABIInfo& returnABI, unsigned int capturesArgIdx) {
+    if returnABI.isIndirect() {
+        addSRetParamAttrs(*this.unit, fct, returnABI.memoryType);
+    }
+    if spec.captureLayout.hasCaptures() {
+        fct.addParamAttr(capturesArgIdx, "noundef");
+        fct.addParamAttr(capturesArgIdx, "nonnull");
+        fct.addDereferenceableParamAttr(capturesArgIdx, cast<unsigned long>(this.unit.module.getPointerSize()));
+    }
+}
+
+/**
+ * Emit the function of a lambda in the middle of the function that holds it. The insert point of the function is where it was
+ *
+ * @param parent The context of the function that holds the lambda
+ * @param lambda The `Lambda` node
+ * @param layout The captures of the lambda
+ * @return The function of the lambda
+ */
+// legacy: ir-generator.spice:5062-5290 (visitLambda)
+public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId lambda, const CaptureLayout& layout) {
+    assert this.bodies != nil<const SirBodyTable*>;
+    const LambdaNode& node = parent.body.store.getLambda(lambda);
+    const TypeNode& lambdaType = this.store.get(node.header.valueType.id);
+    FunctionSpec spec;
+    spec.isLambda = true;
+    spec.captureLayout = layout;
+    spec.isFunction = lambdaType.kind == TypeKind::FUNCTION;
+    if spec.isFunction {
+        spec.returnType = lambdaType.paramTypes.get(0ul);
+    }
+    Vector<QualType> paramTypes;
+    for unsigned long i = 1ul; i < lambdaType.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(lambdaType.paramTypes.get(i));
+    }
+    const LineAndColumn position = parent.sources.getLineAndColumn(node.header.span);
+    spec.name = this.model.mangler.mangleLambda(position.line, position.col, parent.manifestationIndex, paramTypes);
+    spec.signature = parent.enclosingSignature;
+    spec.manifestationIndex = parent.manifestationIndex;
+    const llvm::BasicBlock origBlock = this.unit.builder.getInsertBlock();
+    const llvm::Function fct = this.emit(spec, this.bodies.getConst(node.body));
+    this.unit.builder.setInsertPoint(origBlock);
     return fct;
 }
 

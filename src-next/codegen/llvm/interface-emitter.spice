@@ -200,5 +200,5 @@ public f<bool> isNamePath(const SirStore& sir, SirId id) {
     if kind == SirKind::FIELD_ACCESS {
         return isNamePath(sir, sir.getFieldAccess(id).base);
     }
-    return kind == SirKind::LOCAL_REF || kind == SirKind::THIS || kind == SirKind::GLOBAL_REF;
+    return kind == SirKind::LOCAL_REF || kind == SirKind::CAPTURE_REF || kind == SirKind::THIS || kind == SirKind::GLOBAL_REF;
 }

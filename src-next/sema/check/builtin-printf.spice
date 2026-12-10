@@ -53,9 +53,10 @@ f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char speci
             return is(store, argType, TypeKind::DOUBLE);
         }
         case 's': {
-            // A `String` object is a struct: a call with a struct as argument is left to 5c by the call checker
+            // A `String` object is a struct, which the call checker lets pass as the argument of `printf`
             expected = "string, String, char* or char[]";
-            return is(store, argType, TypeKind::STRING) || isPtrTo(*env.ctx.types, argType, TypeKind::CHAR) || isArrayOf(*env.ctx.types, argType, TypeKind::CHAR);
+            return is(store, argType, TypeKind::STRING) || env.strings.isStdStruct(*env.ctx, argType) || isPtrTo(*env.ctx.types, argType, TypeKind::CHAR) ||
+                isArrayOf(*env.ctx.types, argType, TypeKind::CHAR);
         }
         case 'p': {
             expected = "pointer, array or string";

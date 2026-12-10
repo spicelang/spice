@@ -115,6 +115,7 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
         model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
     }
     FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, consts, &interner, ops, &sourceManager, &model);
+    emitter.bodies = bodies;
     ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, bodies,
         options.generateTestMain);
     // The runtime of the type information has no vtable of `TypeInfo` to point to

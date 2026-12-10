@@ -18,6 +18,7 @@ import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/interface-emitter";
+import "@/codegen/llvm/lambda-emitter";
 import "@/codegen/llvm/union-emitter";
 import "@/codegen/llvm/op-emitter";
 import "@/codegen/llvm/runtime-decls";
@@ -52,11 +53,13 @@ import "@/source/span";
 // legacy: ir-generator.spice (visitExpr and the visit methods of the expressions)
 public type ExprEmitter struct {
     public FnEmitContext* ctx
+    public ILambdaEmitter* lambdas // Emits the function of a lambda, `nil` where no lambda occurs
     OpEmitter opEmitter
 }
 
 public p ExprEmitter.ctor(FnEmitContext* ctx) {
     this.ctx = ctx;
+    this.lambdas = nil<ILambdaEmitter*>;
     this.opEmitter = OpEmitter(ctx);
 }
 
@@ -109,6 +112,8 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::ARRAY_LIT: { return this.emitArrayLit(id); }
         case SirKind::NEW_CALL: { return this.emitNewCall(id); }
         case SirKind::ERR_PROPAGATE: { return this.emitErrPropagate(id); }
+        case SirKind::LAMBDA: { return this.emitLambda(id); }
+        case SirKind::CAPTURE_REF: { return this.emitCaptureRef(id); }
         default: {
             // Not emitted yet: the next work packages add the calls of function pointers, virtual calls, lambdas and the rest of the heap
             panic(Error((String("Expression kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
@@ -878,6 +883,43 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     ctx.bindValueTemp(id, thisPtr);
     ExprResult res;
     res.ptr = thisPtr;
+    return res;
+}
+
+/**
+ * A lambda: the function of the lambda is emitted first, then the fat pointer is built from the addresses of the captured variables
+ */
+// legacy: ir-generator.spice:5062-5290 (visitLambda)
+f<ExprResult> ExprEmitter.emitLambda(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const LambdaNode& node = ctx.body.store.getLambda(id);
+    assert this.lambdas != nil<ILambdaEmitter*>;
+    const CaptureLayout layout = buildCaptureLayout(ctx, node);
+    const llvm::Function lambda = this.lambdas.emitLambda(ctx, id, layout);
+    // The address of the slot of each captured variable, also for a reference variable
+    Vector<llvm::Value> addresses;
+    for unsigned int i = 0u; i < node.captures.count; i++ {
+        const ExprResult source = this.emit(ctx.body.store.getCaptureInit(ctx.body.store.getChild(node.captures, i)).source);
+        addresses.pushBack(source.refPtr.isNull() ? source.ptr : source.refPtr);
+    }
+    ExprResult res;
+    res.ptr = emitFatPointer(ctx, layout, addresses, lambda);
+    return res;
+}
+
+/**
+ * A captured variable in the body of a lambda. A variable that is captured by reference is behind a pointer, like a reference variable
+ */
+// legacy: ir-generator.spice:4377-4385 (visitAtomicExpr, a capture), 5464-5497 (unpackCapturesToLocalVariables)
+f<ExprResult> ExprEmitter.emitCaptureRef(SirId id) {
+    const CaptureRefNode& node = this.ctx.body.store.getCaptureRef(id);
+    const llvm::Value address = this.ctx.captureAddrs.get(node.index);
+    ExprResult res;
+    if this.ctx.captureLayout.modes.get(node.index) == CaptureMode::BY_REFERENCE || this.ctx.store.get(node.header.valueType.id).kind == TypeKind::REF {
+        res.refPtr = address;
+    } else {
+        res.ptr = address;
+    }
     return res;
 }
 

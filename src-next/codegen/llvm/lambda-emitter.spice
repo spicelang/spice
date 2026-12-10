@@ -1,0 +1,199 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/decls";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The captures of a lambda: the lambda is a function that takes the pointer to its captures as the last parameter, and a fat pointer holds the function and that
+// pointer. The captures live in a struct on the stack of the function that holds the lambda, or, for a single capture that is a pointer, in the slot of the fat
+// pointer itself. The order of the captures in the struct is the order of the names of the captured variables, like the ordered map of legacy
+
+/**
+ * The seam to emit the function of a lambda in the middle of the function that holds it. The function emitter implements it: the expression emitter cannot call it,
+ * because the function emitter imports the expression emitter
+ */
+// legacy: ir-generator.spice:5062-5290 (visitLambda)
+public type ILambdaEmitter interface {
+    /**
+     * @param parent The context of the function that holds the lambda
+     * @param lambda The `Lambda` node
+     * @param layout The captures of the lambda
+     * @return The function of the lambda, which takes the pointer to the captures as its last parameter
+     */
+    public f<llvm::Function> emitLambda(FnEmitContext& parent, SirId lambda, const CaptureLayout& layout);
+}
+
+/**
+ * The address of an element of a struct. The first element has the address of the struct
+ */
+// legacy: ir-generator.spice:440-451 (insertStructGEP)
+f<llvm::Value> insertStructGEP(FnEmitContext& ctx, llvm::Type structType, llvm::Value base, unsigned int index, const String& name = String()) {
+    if index == 0u {
+        return base;
+    }
+    return ctx.unit.builder.createStructGEP(structType, base, index, name.getRaw());
+}
+
+/**
+ * The name of the variable that a capture takes its value from
+ */
+// legacy: symboltablebuilder/capture.spice (the key of the capture map)
+f<Symbol> getCaptureName(FnEmitContext& ctx, SirId source) {
+    const SirStore& sir = ctx.body.store;
+    switch sir.getKind(source) {
+        case SirKind::LOCAL_REF: { return ctx.body.locals.get(sir.getLocalRef(source).local.index).name; }
+        case SirKind::CAPTURE_REF: { return ctx.captureLayout.names.get(sir.getCaptureRef(source).index); }
+        case SirKind::GLOBAL_REF: { return ctx.model.decls.get(sir.getGlobalRef(source).global).name; }
+        default: {}
+    }
+    panic(Error("The source of a capture is no variable"));
+}
+
+/**
+ * Whether the first name sorts lexicographically before the second one, like the keys of the map of legacy
+ */
+// legacy: std/data/red-black-tree.spice:35-46 (isKeyLess)
+f<bool> isNameLess(const String& lhs, const String& rhs) {
+    const unsigned long commonLength = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
+    for unsigned long i = 0ul; i < commonLength; i++ {
+        const int lhsChar = cast<int>(lhs.getRaw()[i]);
+        const int rhsChar = cast<int>(rhs.getRaw()[i]);
+        if lhsChar != rhsChar {
+            return lhsChar < rhsChar;
+        }
+    }
+    return lhs.getLength() < rhs.getLength();
+}
+
+/**
+ * The layout of the captures of a lambda
+ *
+ * @param ctx The context of the function that holds the lambda
+ * @param node The `Lambda` node
+ * @return The names, the modes and the types of the captures, by the index of the capture, and the position in the struct
+ */
+// legacy: ir-generator.spice:5436-5461 (buildCapturesContainerType)
+public f<CaptureLayout> buildCaptureLayout(FnEmitContext& ctx, const LambdaNode& node) {
+    const SirStore& sir = ctx.body.store;
+    CaptureLayout layout;
+    Vector<String> names;
+    for unsigned int i = 0u; i < node.captures.count; i++ {
+        const SirId captureId = sir.getChild(node.captures, i);
+        const CaptureInitNode& capture = sir.getCaptureInit(captureId);
+        const Symbol name = getCaptureName(ctx, capture.source);
+        layout.names.pushBack(name);
+        names.pushBack(String(ctx.interner.get(name)));
+        layout.modes.pushBack(capture.mode);
+        layout.types.pushBack(capture.header.valueType);
+    }
+    // The position of a capture is its rank by the name
+    for unsigned long i = 0ul; i < names.getSize(); i++ {
+        unsigned int position = 0u;
+        for unsigned long j = 0ul; j < names.getSize(); j++ {
+            if isNameLess(names.get(j), names.get(i)) || (j < i && !isNameLess(names.get(i), names.get(j))) {
+                position++;
+            }
+        }
+        layout.positions.pushBack(position);
+    }
+    if names.isEmpty() {
+        return layout;
+    }
+    // A single capture that is a pointer, or is captured by reference, is the pointer itself
+    if names.getSize() == 1ul && (layout.modes.get(0ul) == CaptureMode::BY_REFERENCE || is(*ctx.store, layout.types.get(0ul), TypeKind::PTR)) {
+        layout.structType = llvm::getPtrTy(ctx.unit.context);
+        return layout;
+    }
+    Vector<llvm::Type> elementTypes;
+    for unsigned long position = 0ul; position < names.getSize(); position++ {
+        for unsigned long i = 0ul; i < names.getSize(); i++ {
+            if layout.positions.get(i) == cast<unsigned int>(position) {
+                elementTypes.pushBack(layout.modes.get(i) == CaptureMode::BY_VALUE ? ctx.lower(layout.types.get(i)) : llvm::getPtrTy(ctx.unit.context));
+            }
+        }
+    }
+    layout.structType = llvm::getStructType(ctx.unit.context, elementTypes, false);
+    return layout;
+}
+
+/**
+ * The fat pointer of a lambda: the function, the pointer to the captures and the size of the captures struct
+ *
+ * @param ctx The context of the function that holds the lambda
+ * @param layout The captures of the lambda
+ * @param addresses The address of the variable that each capture is taken from, by the index of the capture
+ * @param lambda The function of the lambda
+ * @return The address of the fat pointer
+ */
+// legacy: ir-generator.spice:5375-5430 (buildFatFctPtr)
+public f<llvm::Value> emitFatPointer(FnEmitContext& ctx, const CaptureLayout& layout, const Vector<llvm::Value>& addresses, llvm::Function lambda) {
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    llvm::Value capturesPtr;
+    unsigned long captureStructSize = 0ul;
+    if layout.hasCaptures() {
+        if layout.isSinglePointer() {
+            // The pointer goes into the fat pointer directly
+            capturesPtr = layout.modes.get(0ul) == CaptureMode::BY_VALUE ? builder.createLoad(addresses.get(0ul), ctx.lower(layout.types.get(0ul))) : addresses.get(0ul);
+        } else {
+            capturesPtr = ctx.insertAlloca(layout.structType, String("captures"));
+            captureStructSize = ctx.unit.module.getTypeAllocSize(layout.structType);
+            // The captures are stored in the order of the struct
+            for unsigned long position = 0ul; position < layout.names.getSize(); position++ {
+                for unsigned long i = 0ul; i < layout.names.getSize(); i++ {
+                    if layout.positions.get(i) != cast<unsigned int>(position) {
+                        continue;
+                    }
+                    llvm::Value captured = addresses.get(i);
+                    if layout.modes.get(i) == CaptureMode::BY_VALUE {
+                        captured = builder.createLoad(captured, ctx.lower(layout.types.get(i)));
+                    }
+                    builder.createStore(captured, insertStructGEP(ctx, layout.structType, capturesPtr, cast<unsigned int>(position)));
+                }
+            }
+        }
+    }
+    const llvm::Type fatPtrType = ctx.unit.types.getFatPtrType();
+    const llvm::Value fatPtr = ctx.insertAlloca(fatPtrType, String("fat.ptr"));
+    builder.createStore(lambda.asValue(), fatPtr);
+    // The slot is always loaded and passed, so it holds a defined value also without captures
+    builder.createStore(layout.hasCaptures() ? capturesPtr : llvm::getNullValue(llvm::getPtrTy(ctx.unit.context)), insertStructGEP(ctx, fatPtrType, fatPtr, 1u));
+    builder.createStore(builder.getInt64(cast<long>(captureStructSize)), insertStructGEP(ctx, fatPtrType, fatPtr, 2u));
+    return fatPtr;
+}
+
+/**
+ * Bind the captures of the body of a lambda to their addresses: the variable of a capture is behind the pointer to the captures that the lambda gets as the last
+ * argument
+ *
+ * @param ctx The context of the function of the lambda, whose `captureLayout` is set
+ * @param capturesSlot The stack slot that holds the pointer to the captures
+ */
+// legacy: ir-generator.spice:5464-5497 (unpackCapturesToLocalVariables)
+public p unpackCaptures(FnEmitContext& ctx, llvm::Value capturesSlot) {
+    const CaptureLayout& layout = ctx.captureLayout;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    if layout.isSinglePointer() {
+        // The slot is the one capture
+        ctx.captureAddrs.pushBack(capturesSlot);
+        return;
+    }
+    const llvm::Value capturesPtr = builder.createLoad(capturesSlot, llvm::getPtrTy(ctx.unit.context));
+    for unsigned long i = 0ul; i < layout.names.getSize(); i++ {
+        const String name = String(ctx.interner.get(layout.names.get(i)));
+        const String valueName = layout.modes.get(i) == CaptureMode::BY_REFERENCE ? name + ".addr" : name;
+        ctx.captureAddrs.pushBack(insertStructGEP(ctx, layout.structType, capturesPtr, layout.positions.get(i), valueName));
+    }
+}

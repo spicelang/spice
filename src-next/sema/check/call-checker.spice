@@ -62,6 +62,7 @@ import "@/syntax/ast/nodes-expr" as astn;
 const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
 const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
 const string ERROR_NAME = "Error"; // legacy: symboltablebuilder/qual-type.spice:30 (ERROBJ_NAME)
+const string STRING_NAME = "String"; // legacy: symboltablebuilder/qual-type.spice (STROBJ_NAME)
 const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spice:29 (RESULTOBJ_NAME)
 
 /**
@@ -135,7 +136,8 @@ public p CallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph, &this.needs);
     this.builtinChecker = BuiltinChecker(BuiltinEnv(ctx, resolver, printer, sources, options, interner,
         MemberQueries(&sema.types, &sema.decls, &sema.instances, interner), FieldLookup(&sema.decls, &sema.instances, &sema.names),
-        ModelEnv(&sema.types, &sema.decls, &sema.instances), StdStructQuery(sema, graph, module, interner.intern(ERROR_NAME))));
+        ModelEnv(&sema.types, &sema.decls, &sema.instances), StdStructQuery(sema, graph, module, interner.intern(ERROR_NAME)),
+        StdStructQuery(sema, graph, module, interner.intern(STRING_NAME))));
 }
 
 f<String> CallChecker.text(Symbol symbol) {
@@ -218,7 +220,7 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     BuiltinKind builtin;
     const bool isBuiltin = !hasReceiver && !hasCalleeExpr && this.builtins.find(node.fqFunctionName, builtin);
     const bool allowStructs = !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE || builtin == BuiltinKind::NEW ||
-        builtin == BuiltinKind::PLACEMENT_NEW || builtin == BuiltinKind::PANIC;
+        builtin == BuiltinKind::PLACEMENT_NEW || builtin == BuiltinKind::PANIC || builtin == BuiltinKind::PRINTF;
     // The flags are sticky for the whole body: only what the arguments of this call did counts, so they are cleared for the check and put back behind it
     const bool wasErrored = this.ctx.errored;
     const bool wasUnsupported = this.ctx.unsupported;
