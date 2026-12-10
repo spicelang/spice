@@ -1,0 +1,98 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/const-value";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+/**
+ * The LLVM value of a compile-time constant of the type. The kind of the type decides, not the kind of the constant, like in legacy: an enum item is an `i32`. A
+ * string is a global
+ *
+ * @param ctx The context of the function
+ * @param qualType The type of the constant
+ * @param value The constant
+ * @return The constant, or the address of the global of a string
+ */
+// legacy: ir-generator.spice:~800-840 (getConst)
+public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualType, const ConstValue& value) {
+    const TypeKind kind = ctx.store.get(qualType.id).kind;
+    switch kind {
+        case TypeKind::DOUBLE: { return llvm::getConstDouble(ctx.lower(qualType), value.asDouble()); }
+        case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
+            // The bits are the value, cut to the width of the type
+            return llvm::getConstInt(ctx.lower(qualType), cast<unsigned long>(value.bits));
+        }
+        case TypeKind::STRING: { return emitStringLiteral(ctx, ctx.consts.getString(value.asStringId())); }
+        default: {
+            // legacy: a compiler panic, the checker folds nothing else
+            assert false;
+            return llvm::Value();
+        }
+    }
+}
+
+/**
+ * The global of a string literal: `@anon.string.N`, private and constant, with the alignment 4 for comparable output
+ */
+// legacy: ir-generator.spice:830-832 (getConst of a string)
+public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text) {
+    return ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text);
+}
+
+/**
+ * The value that a variable without an initializer starts with
+ *
+ * @param ctx The context of the function
+ * @param qualType The type of the variable
+ * @return The default constant
+ */
+// legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType). Structs, unions and interfaces follow with the calls (6b)
+public f<llvm::Value> emitDefaultValue(FnEmitContext& ctx, const QualType& qualType) {
+    const TypeNode& node = ctx.store.get(qualType.id);
+    switch node.kind {
+        case TypeKind::DOUBLE: { return llvm::getConstDouble(ctx.lower(qualType), 0.0); }
+        case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
+            return llvm::getConstInt(ctx.lower(qualType), 0ul);
+        }
+        case TypeKind::STRING: {
+            // An empty string without a name: the unnamed globals of LLVM are numbered `@0`, `@1`, ...
+            llvm::Value emptyString = ctx.unit.module.createGlobalString(String(""), "");
+            if ctx.unit.settings.comparableOutput {
+                emptyString.setAlignment(4u);
+            }
+            return emptyString;
+        }
+        case TypeKind::PTR, TypeKind::REF: { return llvm::getNullValue(ctx.lower(qualType)); }
+        case TypeKind::ARRAY: {
+            const QualType itemType = QualType(node.inner, qualType.quals);
+            const llvm::Value defaultItem = emitDefaultValue(ctx, itemType);
+            Vector<llvm::Value> items;
+            for unsigned long i = 0ul; i < node.arraySize; i++ {
+                items.pushBack(defaultItem);
+            }
+            return llvm::getConstArray(ctx.lower(itemType), items);
+        }
+        case TypeKind::FUNCTION, TypeKind::PROCEDURE: {
+            // The fat pointer of a lambda: { ptr, ptr, i64 }
+            const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(ctx.unit.context));
+            Vector<llvm::Value> fields;
+            fields.pushBack(nullPtr);
+            fields.pushBack(nullPtr);
+            fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+            return llvm::getConstNamedStruct(ctx.unit.types.getFatPtrType(), fields);
+        }
+        default: {
+            // legacy: "Cannot determine default value for symbol type" (a compiler panic)
+            assert false;
+            return llvm::Value();
+        }
+    }
+}

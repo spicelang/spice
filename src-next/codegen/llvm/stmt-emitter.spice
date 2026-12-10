@@ -1,0 +1,176 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/expr-emitter";
+import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+/**
+ * Emits the statements of a body. This part holds the straight-line statements: blocks, expression statements, declarations and returns. The statements with
+ * control flow follow in the next work package
+ */
+// legacy: ir-generator.spice (the visit methods of the statements)
+public type StmtEmitter struct {
+    public FnEmitContext* ctx
+    public ExprEmitter* exprs
+}
+
+public p StmtEmitter.ctor(FnEmitContext* ctx, ExprEmitter* exprs) {
+    this.ctx = ctx;
+    this.exprs = exprs;
+}
+
+/**
+ * Emit a statement
+ *
+ * @param id A statement of the body
+ */
+public p StmtEmitter.emit(SirId id) {
+    const SirKind kind = this.ctx.body.store.getKind(id);
+    switch kind {
+        case SirKind::BLOCK: { this.emitBlock(id); }
+        case SirKind::EXPR_STMT: { this.emitExprStmt(id); }
+        case SirKind::DECL: { this.emitDecl(id); }
+        case SirKind::RETURN: { this.emitReturn(id); }
+        default: {
+            // Not emitted yet: the statements with control flow follow in the next work package
+            assert false;
+        }
+    }
+}
+
+/**
+ * The statements of a block in order, until one of them ends the block, then the cleanups of the scope
+ */
+// legacy: ir-generator.spice:2999-3019 (visitStmtLst)
+public p StmtEmitter.emitBlock(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    const BlockNode& node = sir.getBlock(id);
+    for unsigned int i = 0u; i < node.statements.count; i++ {
+        // The code behind a terminator is unreachable
+        if this.ctx.blockTerminated {
+            break;
+        }
+        this.emit(sir.getChild(node.statements, i));
+    }
+    this.emitCleanups(node.exitCleanups);
+}
+
+// legacy: ir-generator.spice:visitExprStmt (the expression is visited, its value is dropped)
+p StmtEmitter.emitExprStmt(SirId id) {
+    const ExprStmtNode& node = this.ctx.body.store.getExprStmt(id);
+    this.exprs.emit(node.expr);
+}
+
+/**
+ * Declare a variable: the initializer is evaluated first, then the variable gets its stack slot, which is named like the variable at the end. A variable without
+ * initializer is set to the default value of its type
+ */
+// legacy: ir-generator.spice:3025-3098 (visitDeclStmt), 1000-1170 (doAssignment for a declaration)
+p StmtEmitter.emitDecl(SirId id) {
+    const DeclNode& node = this.ctx.body.store.getDecl(id);
+    const LocalRecord& local = this.ctx.body.locals.get(node.local.index);
+    const QualType localType = local.valueType;
+    llvm::Value address;
+    switch node.kind {
+        case InitKind::DIRECT: {
+            ExprResult rhs = this.exprs.emit(node.init);
+            if this.ctx.store.get(localType.id).kind == TypeKind::REF {
+                // A reference variable holds the address of its referent
+                address = this.ctx.insertAlloca(llvm::getPtrTy(this.ctx.unit.context));
+                this.ctx.setLocalAddr(node.local, address);
+                this.ctx.unit.builder.createStore(resolveAddress(*this.ctx, rhs), address);
+            } else {
+                address = this.ctx.insertAlloca(this.ctx.lower(localType));
+                this.ctx.setLocalAddr(node.local, address);
+                const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), this.exprs.isPointerType(localType));
+                this.ctx.unit.builder.createStore(rhsValue, address);
+            }
+        }
+        case InitKind::ZERO: {
+            // A variable without initializer. Legacy stores the default value in the debug and test builds
+            address = this.ctx.insertAlloca(this.ctx.lower(localType));
+            this.ctx.setLocalAddr(node.local, address);
+            // legacy: ir-generator.spice:3073-3077. A union stores its default in every build mode
+            if this.ctx.storeDefaults || this.ctx.store.get(localType.id).kind == TypeKind::UNION {
+                this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, localType), address);
+            }
+        }
+        default: {
+            // The copies, moves and constructor calls of the structs follow with the calls (6b)
+            assert false;
+        }
+    }
+    // The variable name goes to the stack slot at the end, like legacy does, so LLVM numbers equal names in the order of the declarations
+    address.setName(this.ctx.interner.get(local.name));
+}
+
+/**
+ * Return from the function: the value of the expression, or the value of `result`, or nothing. The cleanups of the scopes up to the function come first
+ */
+// legacy: ir-generator.spice:3110-3170 (visitReturnStmt), 1603-1640 (insertReturn)
+p StmtEmitter.emitReturn(SirId id) {
+    const ReturnNode& node = this.ctx.body.store.getReturn(id);
+    // legacy: the other modes return through memory (6b)
+    assert node.mode == ReturnMode::DIRECT;
+    llvm::Value returnValue;
+    if isSirId(node.value) {
+        ExprResult operand = this.exprs.emit(node.value);
+        const QualType operandType = this.exprs.getType(node.value);
+        if this.ctx.returnsReference {
+            // A reference is returned as the address of its referent
+            returnValue = resolveAddress(*this.ctx, operand);
+        } else if this.ctx.returnsPointer {
+            returnValue = this.exprs.resolveValueAs(operand, operandType, true);
+        } else {
+            returnValue = resolveValue(*this.ctx, operand, operandType);
+        }
+    } else if this.ctx.resultLocal != noLocalId() {
+        const llvm::Value resultAddress = this.ctx.getLocalAddr(this.ctx.resultLocal);
+        if !resultAddress.isNull() {
+            const QualType resultType = this.ctx.body.locals.get(this.ctx.resultLocal.index).valueType;
+            returnValue = this.ctx.unit.builder.createLoad(resultAddress, this.ctx.lower(resultType));
+        }
+    }
+    this.emitCleanups(node.cleanups);
+    this.ctx.blockTerminated = true;
+    this.insertReturn(returnValue);
+}
+
+/**
+ * Create the return instruction
+ *
+ * @param returnValue The value, `Value()` for a procedure
+ */
+// legacy: ir-generator.spice:1603-1640 (insertReturn), without the ABI coercion (6b)
+public p StmtEmitter.insertReturn(llvm::Value returnValue) {
+    if returnValue.isNull() {
+        this.ctx.unit.builder.createRetVoid();
+    } else {
+        this.ctx.unit.builder.createRet(returnValue);
+    }
+}
+
+/**
+ * The cleanups at the end of a scope or before an exit. The lifetime markers are off, so a scope of plain variables has nothing to clean up
+ */
+// legacy: ir-generator.spice:6271-6400 (generateScopeCleanup)
+public p StmtEmitter.emitCleanups(const SirRange& cleanups) {
+    const SirStore& sir = this.ctx.body.store;
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        const SirKind kind = sir.getKind(sir.getChild(cleanups, i));
+        // legacy: the destructor calls and the frees follow with the calls (6b). The lifetime markers are only emitted with the option, which is not ported yet
+        assert kind == SirKind::LIFETIME_END;
+    }
+}

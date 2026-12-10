@@ -1,0 +1,330 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/base/id";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/expr-emitter";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/stmt-emitter";
+import "@/codegen/target/target-settings";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-pool";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/scope-records";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-manager";
+
+/**
+ * What the code generation needs to know about a function, beside its checked body: the name and the linkage the driver chose, and the attributes. The driver
+ * fills it from the function instance, so the emitter asks sema nothing. The parameters and `result` are found in the locals of the body
+ */
+// legacy: ir-generator.spice:1862-2000 (visitFctOrProcDef), 1722-1840 (visitMainFctDef)
+public type FunctionSpec struct {
+    public String name // The name in the LLVM module, e.g. the mangled name. `main` for the entry function
+    public bool isMain // The entry function: it returns an `i32` and has no attributes of a function of Spice
+    public bool isFunction // A function returns a value, a procedure does not
+    public QualType returnType // The return type of a function
+    public llvm::LLVMLinkage linkage = llvm::LLVMLinkage::InternalLinkage
+    public bool isInline // `alwaysinline`
+    public bool isNoReturn // `noreturn`
+    public bool isCold // `cold`
+    public bool noBuiltins // `no-builtins`
+    public bool redZoneDisabled // `noredzone`
+}
+
+public p FunctionSpec.ctor() {
+    this.isMain = false;
+    this.isFunction = false;
+    this.isInline = false;
+    this.isNoReturn = false;
+    this.isCold = false;
+    this.noBuiltins = false;
+    this.redZoneDisabled = false;
+}
+
+/**
+ * Emits a function: the declaration with its attributes, the prologue (the entry block, `result` and the parameters), the body and the epilogue
+ */
+// legacy: ir-generator.spice:1722-1850, 1862-2060
+public type FunctionEmitter struct {
+    CodegenUnit* unit
+    const TypeStore* store
+    const ConstPool* consts
+    const Interner* interner
+    const OpRuleTable* ops
+    const SourceManager* sources
+}
+
+public p FunctionEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const ConstPool* consts, const Interner* interner, const OpRuleTable* ops,
+    const SourceManager* sources) {
+    this.unit = unit;
+    this.store = store;
+    this.consts = consts;
+    this.interner = interner;
+    this.ops = ops;
+    this.sources = sources;
+}
+
+/**
+ * Emit a function into the unit
+ *
+ * @param spec The function
+ * @param body The checked body of the function
+ * @return The LLVM function
+ */
+public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
+    assert isSirId(body.root);
+    FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources);
+    // legacy: ir-generator.spice:3073-3077. A release build does not store the default values (a union always starts in its unset state)
+    ctx.storeDefaults = !this.unit.settings.releaseBuild;
+    if spec.isFunction && !spec.isMain {
+        const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
+        ctx.returnsReference = returnKind == TypeKind::REF;
+        ctx.returnsPointer = returnKind == TypeKind::PTR;
+    }
+    // The locals of a body: `this`, `result` and the parameters, then the variables. `result` exists for a function only
+    Vector<unsigned long> paramLocals;
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        const LocalRecord& local = body.locals.get(i);
+        if local.isResult {
+            ctx.resultLocal = Id<LocalTag>(cast<unsigned int>(i));
+        } else if local.isParam && Id<LocalTag>(cast<unsigned int>(i)) != body.thisLocal {
+            // The receiver of a synthesized method is marked as a parameter too, but it is bound as the receiver
+            paramLocals.pushBack(i);
+        }
+    }
+
+    // The signature
+    Vector<llvm::Type> paramTypes;
+    if body.thisLocal != noLocalId() {
+        paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    }
+    for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
+        paramTypes.pushBack(this.getParamType(ctx, body.locals.get(paramLocals.get(i)).valueType));
+    }
+    llvm::Type returnType = llvm::getVoidTy(this.unit.context);
+    if spec.isMain {
+        returnType = llvm::getInt32Ty(this.unit.context);
+    } else if spec.isFunction {
+        returnType = ctx.lower(spec.returnType);
+    }
+    const llvm::Type fctType = llvm::getFunctionType(returnType, paramTypes, false);
+    llvm::Function fct;
+    if spec.isMain {
+        fct = this.unit.module.createFunction(fctType, llvm::LLVMLinkage::ExternalLinkage, "main");
+        // The entry point: nobody can call or inline it
+        fct.addFnAttr("mustprogress");
+        fct.addFnAttr("noinline");
+        fct.addFnAttr("norecurse");
+        this.addCommonFctAttrs(fct, false, false, false);
+        fct.addRetAttr("noundef");
+    } else {
+        this.unit.module.getOrInsertFunction(spec.name.getRaw(), fctType);
+        fct = this.unit.module.getFunction(spec.name.getRaw());
+        assert fct.isEmpty();
+        fct.setLinkage(spec.linkage);
+        this.addCommonFctAttrs(fct, spec.isInline, spec.noBuiltins, spec.redZoneDisabled);
+        if spec.isNoReturn {
+            fct.addFnAttr("noreturn");
+        }
+        if spec.isCold {
+            fct.addFnAttr("cold");
+        }
+        this.addParamAttrs(ctx, fct, body, paramLocals);
+        if spec.isFunction {
+            this.addReturnAttrs(ctx, fct, spec.returnType);
+        }
+    }
+    ctx.fct = fct;
+
+    // The entry block. The allocas of the function are hoisted into it
+    const llvm::BasicBlock entry = ctx.createBlock();
+    ctx.switchToBlock(entry);
+    ctx.allocaInsertBlock = entry;
+    ctx.allocaInsertInst = llvm::Value();
+
+    this.emitPrologue(ctx, body, paramLocals, fct);
+
+    ExprEmitter exprs = ExprEmitter(&ctx);
+    StmtEmitter stmts = StmtEmitter(&ctx, &exprs);
+    stmts.emitBlock(body.root);
+
+    this.emitEpilogue(ctx, spec, stmts);
+    return fct;
+}
+
+/**
+ * @return The type of a parameter in the signature. A sized array is passed as the address of its first element
+ */
+// legacy: qual-type.spice:930-933 (getParamLLVMType)
+f<llvm::Type> FunctionEmitter.getParamType(FnEmitContext& ctx, const QualType& paramType) {
+    if isDecayedArray(*this.store, paramType) {
+        return llvm::getPtrTy(this.unit.context);
+    }
+    return ctx.lower(paramType);
+}
+
+/**
+ * The attributes of every function that Spice emits
+ */
+// legacy: ir-generator.spice:1350-1385 (addCommonFctAttrs)
+p FunctionEmitter.addCommonFctAttrs(llvm::Function fct, bool isAlwaysInline, bool noBuiltins, bool redZoneDisabled) {
+    const TargetSettings& settings = *this.unit.settings;
+    fct.addFnAttr("nounwind");
+    if !settings.freestanding {
+        fct.addFnAttr("uwtable", 2ul); // llvm::UWTableKind::Default
+    }
+    if settings.keepFramePointers {
+        fct.addFnStringAttr("frame-pointer", "all");
+    }
+    if redZoneDisabled {
+        fct.addFnAttr("noredzone");
+    }
+    // Keep LLVM from turning the body into calls to the C functions, e.g. a copy loop into a memcpy call
+    if noBuiltins {
+        fct.addFnStringAttr("no-builtins", "");
+    }
+    // An inline function must not be `optnone`, which is incompatible with `alwaysinline`
+    if isAlwaysInline {
+        fct.addFnAttr("alwaysinline");
+    } else if settings.optLevel == TargetOptLevel::O0 {
+        fct.addFnAttr("optnone");
+        fct.addFnAttr("noinline"); // `optnone` requires `noinline`
+    }
+    if settings.optLevel == TargetOptLevel::Os || settings.optLevel == TargetOptLevel::Oz {
+        fct.addFnAttr("optsize");
+        if settings.optLevel == TargetOptLevel::Oz {
+            fct.addFnAttr("minsize");
+        }
+    }
+}
+
+/**
+ * @return `zeroext` or `signext` for an integer that is narrower than the register of the target, otherwise the empty string
+ */
+// legacy: ir-generator.spice:2198-2208 (getExtAttrKindForType)
+f<string> FunctionEmitter.getExtAttrKind(FnEmitContext& ctx, const QualType& qualType) {
+    const llvm::Type llvmType = ctx.lower(qualType);
+    const unsigned int maxExtWidth = this.unit.settings.triple.isPPC() ? 64u : 32u;
+    if llvmType.isIntegerTy() && llvmType.getIntegerBitWidth() < maxExtWidth {
+        return qualType.quals.isSigned() ? "signext" : "zeroext";
+    }
+    return "";
+}
+
+/**
+ * `noundef` on every parameter, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
+ */
+// legacy: ir-generator.spice:2142-2171 (setParamAttrs)
+p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const SirBody& body, const Vector<unsigned long>& paramLocals) {
+    unsigned int argIndex = 0u;
+    const unsigned long thisCount = body.thisLocal != noLocalId() ? 1ul : 0ul;
+    assert cast<unsigned long>(fct.argSize()) == thisCount + paramLocals.getSize();
+    for unsigned long i = 0ul; i < thisCount + paramLocals.getSize(); i++ {
+        const bool isThis = i < thisCount;
+        const QualType paramType = isThis ? body.locals.get(body.thisLocal.index).valueType : body.locals.get(paramLocals.get(i - thisCount)).valueType;
+        fct.addParamAttr(argIndex, "noundef");
+        if is(*this.store, paramType, TypeKind::PTR) {
+            const llvm::Type pointeeType = ctx.unit.types.lower(this.store.get(paramType.id).inner);
+            // Only `this` is guaranteed to point to a valid object, other pointers may be nil
+            if isThis {
+                fct.addParamAttr(argIndex, "nonnull");
+                fct.addDereferenceableParamAttr(argIndex, this.unit.module.getTypeStoreSize(pointeeType));
+            }
+            fct.addParamAttr(argIndex, "align", cast<unsigned long>(this.unit.module.getABITypeAlign(pointeeType)));
+        }
+        const string extAttrKind = this.getExtAttrKind(ctx, paramType);
+        if extAttrKind != "" {
+            fct.addParamAttr(argIndex, extAttrKind);
+        }
+        argIndex++;
+    }
+}
+
+/**
+ * `noundef` and the extension on the return value. The values that are returned through memory follow with the ABI (6b)
+ */
+// legacy: ir-generator.spice:2173-2196 (setFunctionReturnValAttrs)
+p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const QualType& returnType) {
+    fct.addRetAttr("noundef");
+    const string extAttrKind = this.getExtAttrKind(ctx, returnType);
+    if extAttrKind != "" {
+        fct.addRetAttr(extAttrKind);
+    }
+}
+
+/**
+ * Give `result` and the parameters their stack slots: `result` first, then the parameters, which the arguments are stored to. A sized array is passed by address and
+ * is used as it is
+ */
+// legacy: ir-generator.spice:1757-1815, 1960-2000
+p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const Vector<unsigned long>& paramLocals, llvm::Function fct) {
+    // `result`
+    if ctx.resultLocal != noLocalId() && body.resultInitialized {
+        const LocalRecord& result = body.locals.get(ctx.resultLocal.index);
+        const llvm::Value resultAddress = ctx.insertAlloca(ctx.lower(result.valueType), String("result"));
+        ctx.setLocalAddr(ctx.resultLocal, resultAddress);
+    }
+    unsigned int argNumber = 0u;
+    // `this`
+    if body.thisLocal != noLocalId() {
+        this.bindParam(ctx, fct, argNumber, body.thisLocal, body.locals.get(body.thisLocal.index));
+        argNumber++;
+    }
+    for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
+        const LocalId local = Id<LocalTag>(cast<unsigned int>(paramLocals.get(i)));
+        this.bindParam(ctx, fct, argNumber, local, body.locals.get(local.index));
+        argNumber++;
+    }
+}
+
+p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int argNumber, LocalId local, const LocalRecord& record) {
+    llvm::Value arg = fct.getArg(argNumber);
+    const string name = this.interner.get(record.name);
+    // A sized array already carries its address, so it needs no copy
+    if isDecayedArray(*this.store, record.valueType) {
+        arg.setName(name);
+        ctx.setLocalAddr(local, arg);
+        return;
+    }
+    const llvm::Value address = ctx.insertAlloca(ctx.lower(record.valueType), String(name));
+    ctx.setLocalAddr(local, address);
+    ctx.unit.builder.createStore(arg, address);
+}
+
+/**
+ * Return if the block of the body is not terminated: the value of `result`, or the default value of the return type. The entry function returns 0
+ */
+// legacy: ir-generator.spice:1828-1835, 2040-2056
+p FunctionEmitter.emitEpilogue(FnEmitContext& ctx, const FunctionSpec& spec, StmtEmitter& stmts) {
+    if ctx.blockTerminated {
+        return;
+    }
+    const bool hasResultAddress = ctx.resultLocal != noLocalId() && !ctx.getLocalAddr(ctx.resultLocal).isNull();
+    if spec.isMain {
+        llvm::Value res = llvm::getConstInt(llvm::getInt32Ty(this.unit.context), 0ul);
+        if hasResultAddress {
+            res = ctx.unit.builder.createLoad(ctx.getLocalAddr(ctx.resultLocal), ctx.fct.getReturnType());
+        }
+        ctx.unit.builder.createRet(res);
+    } else if spec.isFunction {
+        llvm::Value res = emitDefaultValue(ctx, spec.returnType);
+        if hasResultAddress {
+            res = ctx.unit.builder.createLoad(ctx.getLocalAddr(ctx.resultLocal), ctx.fct.getReturnType());
+        }
+        stmts.insertReturn(res);
+    } else {
+        ctx.unit.builder.createRetVoid();
+    }
+    ctx.blockTerminated = true;
+}

@@ -1,0 +1,247 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/codegen-test-util";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/function-emitter";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/scope-records";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/types/qualifiers";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/source-manager";
+import "@/source/span";
+
+// Tests of the function emitter with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0 (the references in test/test-files/irgenerator,
+// without the `dso_local` markers that the test runner erases): the unnamed instructions, the allocas of the variables in the entry block and `ret i32 0` at the
+// end of `main`
+
+#[test]
+f<bool> testEmptyMain() {
+    TestBodyBuilder builder;
+    Vector<SirId> none;
+    builder.setRoot(none);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable\n");
+    assert ir.contains("define noundef i32 @main() #0 {\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testDeclarationsAndDefaultValues() {
+    // double doubleVar; int intVar; string stringVar; bool boolVar; int* intPtrVar;
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const LocalId doubleVar = builder.addLocal("doubleVar", builder.simple(TypeKind::DOUBLE), false, false);
+    const LocalId intVar = builder.addLocal("intVar", builder.simple(TypeKind::INT), false, false);
+    const LocalId stringVar = builder.addLocal("stringVar", builder.simple(TypeKind::STRING), false, false);
+    const LocalId boolVar = builder.addLocal("boolVar", builder.simple(TypeKind::BOOL), false, false);
+    const QualType intPtr = QualType(builder.store.getPtr(builder.store.getSimple(TypeKind::INT)), getDefaultQualifiers(TypeKind::PTR));
+    const LocalId ptrVar = builder.addLocal("intPtrVar", intPtr, false, false);
+    statements.pushBack(builder.decl(doubleVar, InitKind::ZERO, noSirId()));
+    statements.pushBack(builder.decl(intVar, InitKind::ZERO, noSirId()));
+    statements.pushBack(builder.decl(stringVar, InitKind::ZERO, noSirId()));
+    statements.pushBack(builder.decl(boolVar, InitKind::ZERO, noSirId()));
+    statements.pushBack(builder.decl(ptrVar, InitKind::ZERO, noSirId()));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("@0 = private unnamed_addr constant [1 x i8] zeroinitializer, align 4\n");
+    assert ir.contains(
+        "  %doubleVar = alloca double, align 8\n  %intVar = alloca i32, align 4\n  %stringVar = alloca ptr, align 8\n  %boolVar = alloca i1, align 1\n  %intPtrVar = alloca ptr, align 8\n");
+    assert ir.contains(
+        "  store double 0.000000e+00, ptr %doubleVar, align 8\n  store i32 0, ptr %intVar, align 4\n  store ptr @0, ptr %stringVar, align 8\n  store i1 false, ptr %boolVar, align 1\n  store ptr null, ptr %intPtrVar, align 8\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testInitializedDeclarationAssignmentAndReturn() {
+    // int x = 10; x = 20; return x;
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const LocalId x = builder.addLocal("x", builder.simple(TypeKind::INT), false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.constInt(10)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(x), builder.constInt(20))));
+    statements.pushBack(builder.ret(builder.localRef(x)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("define noundef i32 @main() #0 {\n  %x = alloca i32, align 4\n  store i32 10, ptr %x, align 4\n  store i32 20, ptr %x, align 4\n  %1 = load i32, ptr %x, align 4\n  ret i32 %1\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testCodeAfterReturnIsNotEmitted() {
+    // return 1; int dead = 2;
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const LocalId dead = builder.addLocal("dead", builder.simple(TypeKind::INT), false, false);
+    statements.pushBack(builder.ret(builder.constInt(1)));
+    statements.pushBack(builder.decl(dead, InitKind::DIRECT, builder.constInt(2)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("define noundef i32 @main() #0 {\n  ret i32 1\n}\n");
+    assert !ir.contains("dead");
+    return true;
+}
+
+#[test]
+f<bool> testStringLiteralAndResult() {
+    // main with `result`: string s = "hi"; the result is stored by an assignment and loaded at the end
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const LocalId resultVar = builder.addLocal("result", builder.simple(TypeKind::INT), false, true);
+    const LocalId s = builder.addLocal("s", builder.simple(TypeKind::STRING), false, false);
+    builder.body.resultInitialized = true;
+    statements.pushBack(builder.decl(s, InitKind::DIRECT, builder.stringLit(String("hi"))));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(resultVar), builder.constInt(3))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("@anon.string.0 = private unnamed_addr constant [3 x i8] c\"hi\\00\", align 4\n");
+    assert ir.contains("define noundef i32 @main() #0 {\n  %result = alloca i32, align 4\n  %s = alloca ptr, align 8\n  store ptr @anon.string.0, ptr %s, align 8\n  store i32 3, ptr %result, align 4\n  %1 = load i32, ptr %result, align 4\n  ret i32 %1\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testFunctionWithParameter() {
+    // f<int> id(int a) { return a; }: the argument is unnamed (%0, the entry block is %1), the parameter is the alloca `a`
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const LocalId resultVar = builder.addLocal("result", builder.simple(TypeKind::INT), false, true);
+    const LocalId a = builder.addLocal("a", builder.simple(TypeKind::INT), true, false);
+    statements.pushBack(builder.ret(builder.localRef(a)));
+    builder.setRoot(statements);
+    FunctionSpec spec;
+    spec.name = String("_Z2idi");
+    spec.isFunction = true;
+    spec.returnType = builder.simple(TypeKind::INT);
+    spec.linkage = llvm::LLVMLinkage::InternalLinkage;
+    const String ir = emitIR(builder, spec);
+    assert ir.contains("; Function Attrs: noinline nounwind optnone uwtable\n");
+    assert ir.contains("define internal noundef i32 @_Z2idi(i32 noundef %0) #0 {\n  %a = alloca i32, align 4\n  store i32 %0, ptr %a, align 4\n  %2 = load i32, ptr %a, align 4\n  ret i32 %2\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testSmallIntegersAreExtended() {
+    // f<short> f(short s, char c, bool b): signext on the signed short, zeroext on the unsigned char and on the bool
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const LocalId resultVar = builder.addLocal("result", builder.simple(TypeKind::SHORT), false, true);
+    const LocalId s = builder.addLocal("s", builder.simple(TypeKind::SHORT), true, false);
+    const LocalId c = builder.addLocal("c", builder.simple(TypeKind::CHAR), true, false);
+    const LocalId b = builder.addLocal("b", builder.simple(TypeKind::BOOL), true, false);
+    statements.pushBack(builder.ret(builder.localRef(s)));
+    builder.setRoot(statements);
+    FunctionSpec spec;
+    spec.name = String("f");
+    spec.isFunction = true;
+    spec.returnType = builder.simple(TypeKind::SHORT);
+    spec.linkage = llvm::LLVMLinkage::ExternalLinkage;
+    const String ir = emitIR(builder, spec);
+    assert ir.contains("define noundef signext i16 @f(i16 noundef signext %0, i8 noundef zeroext %1, i1 noundef zeroext %2) #0 {\n");
+    return true;
+}
+
+#[test]
+f<bool> testProcedureReturnsVoid() {
+    // p proc() {}: the procedure returns void at the end
+    TestBodyBuilder builder;
+    Vector<SirId> none;
+    builder.setRoot(none);
+    FunctionSpec spec;
+    spec.name = String("proc");
+    spec.linkage = llvm::LLVMLinkage::InternalLinkage;
+    const String ir = emitIR(builder, spec);
+    assert ir.contains("define internal void @proc() #0 {\n  ret void\n}\n");
+    return true;
+}
+
+// An array that goes to a pointer decays to the address of its first item, in a return, a declaration and an assignment (legacy: array-return-decay)
+#[test]
+f<bool> testSizedArrayDecaysToAPointer() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId items = builder.addLocal("items", builder.arrayOf(intType, 3ul), true, false);
+    const LocalId first = builder.addLocal("first", builder.pointerTo(intType), false, false);
+    statements.pushBack(builder.decl(first, InitKind::DIRECT, builder.localRef(items)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(first), builder.localRef(items))));
+    statements.pushBack(builder.ret(builder.localRef(items)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, builder.functionSpec("firstItem", builder.pointerTo(intType)));
+    assert ir.contains("define internal noundef ptr @firstItem(ptr noundef %items) #0 {\n  %first = alloca ptr, align 8\n");
+    assert ir.contains("  %1 = getelementptr inbounds [3 x i32], ptr %items, i64 0, i32 0\n  store ptr %1, ptr %first, align 8\n");
+    assert ir.contains("  %2 = getelementptr inbounds [3 x i32], ptr %items, i64 0, i32 0\n  store ptr %2, ptr %first, align 8\n");
+    assert ir.contains("  %3 = getelementptr inbounds [3 x i32], ptr %items, i64 0, i32 0\n  ret ptr %3\n");
+    return true;
+}
+
+// A function that returns a reference returns the address of its referent, and `result = x` binds the reference
+#[test]
+f<bool> testReferenceReturnAndReferenceResult() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId x = builder.addLocal("x", builder.referenceTo(intType), true, false);
+    const LocalId resultLocal = builder.addLocal("result", builder.referenceTo(intType), false, true);
+    builder.body.resultInitialized = true;
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(resultLocal), builder.localRef(x))));
+    statements.pushBack(builder.ret(builder.localRef(x)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, builder.functionSpec("pass", builder.referenceTo(intType)));
+    assert ir.contains("  %result = alloca ptr, align 8\n  %x = alloca ptr, align 8\n  store ptr %0, ptr %x, align 8\n");
+    assert ir.contains("  %2 = load ptr, ptr %x, align 8\n  store ptr %2, ptr %result, align 8\n");
+    assert ir.contains("  %3 = load ptr, ptr %x, align 8\n  ret ptr %3\n");
+    return true;
+}
+
+// The receiver of a synthesized method is a parameter of its body too, but it is bound once
+#[test]
+f<bool> testReceiverMarkedAsParameterIsBoundOnce() {
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId thisLocal = builder.addLocal("this", builder.pointerTo(intType), true, false);
+    builder.body.thisLocal = thisLocal;
+    builder.addLocal("n", intType, true, false);
+    builder.setRoot(statements);
+    FunctionSpec spec;
+    spec.name = String("method");
+    const String ir = emitIR(builder, spec);
+    assert ir.contains("@method(ptr noundef nonnull align 4 dereferenceable(4) %0, i32 noundef %1)");
+    assert ir.contains("  %this = alloca ptr, align 8\n  %n = alloca i32, align 4\n  store ptr %0, ptr %this, align 8\n  store i32 %1, ptr %n, align 4\n");
+    return true;
+}
+
+// A release build does not store the default value of a variable without initializer
+#[test]
+f<bool> testReleaseBuildStoresNoDefaults() {
+    TestBodyBuilder builder;
+    builder.releaseBuild = true;
+    Vector<SirId> statements;
+    builder.declared(statements, "a", builder.simple(TypeKind::INT));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("  %a = alloca i32, align 4\n  ret i32 0\n");
+    return true;
+}

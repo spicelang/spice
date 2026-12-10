@@ -1,0 +1,93 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+/**
+ * What the emission of an expression yields: the value, the address of the value, the address of the address of the value (a reference or a dereferenced
+ * pointer), or a combination. A place (a variable, a field, an element, a dereference) yields its address, and the value is loaded when an operand needs it. The
+ * loads therefore happen in the order in which the operands are resolved, which is the order of legacy (`LLVMExprResult` of the IRGenerator: `value`, `ptr` and
+ * `refPtr`)
+ */
+// legacy: irgenerator/llvm-expr-result.spice (LLVMExprResult)
+public type ExprResult struct {
+    public llvm::Value value
+    public llvm::Value ptr
+    public llvm::Value refPtr // The address of the pointer to the value. The pointer is loaded when the value or the address is needed
+}
+
+public p ExprResult.ctor() {}
+
+/**
+ * @param value A value that has no address yet
+ */
+public f<ExprResult> makeValueResult(llvm::Value value) {
+    ExprResult res;
+    res.value = value;
+    return res;
+}
+
+/**
+ * @param ptr The address of a place
+ */
+public f<ExprResult> makePlaceResult(llvm::Value ptr) {
+    ExprResult res;
+    res.ptr = ptr;
+    return res;
+}
+
+/**
+ * @return The LLVM type of the value that a type refers to: the referenced type for a reference, the type itself for any other
+ */
+// legacy: qual-type.spice (removeReferenceWrapper), used by resolveValue
+public f<llvm::Type> lowerReferenced(FnEmitContext& ctx, const QualType& qualType) {
+    const TypeNode& node = ctx.store.get(qualType.id);
+    return ctx.unit.types.lower(node.kind == TypeKind::REF ? node.inner : qualType.id);
+}
+
+/**
+ * The value of the result. A place is loaded, once: the load is kept in the result
+ *
+ * @param ctx The context of the function
+ * @param res The result of an expression
+ * @param qualType The type of the expression
+ */
+// legacy: ir-generator.spice:506-530 (resolveValue)
+public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const QualType& qualType) {
+    if !res.value.isNull() {
+        return res.value;
+    }
+    assert !res.ptr.isNull() || !res.refPtr.isNull();
+    // Load the pointer if only its address is known
+    if !res.refPtr.isNull() && res.ptr.isNull() {
+        res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(ctx.unit.context));
+    }
+    res.value = ctx.unit.builder.createLoad(res.ptr, lowerReferenced(ctx, qualType));
+    return res.value;
+}
+
+/**
+ * The address of the result. A value gets a stack slot, once: the slot is kept in the result
+ *
+ * @param ctx The context of the function
+ * @param res The result of an expression
+ */
+// legacy: ir-generator.spice:540-560 (resolveAddress)
+public f<llvm::Value> resolveAddress(FnEmitContext& ctx, ExprResult& res) {
+    if !res.ptr.isNull() {
+        return res.ptr;
+    }
+    if !res.refPtr.isNull() {
+        res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(ctx.unit.context));
+        return res.ptr;
+    }
+    assert !res.value.isNull();
+    res.ptr = ctx.insertAlloca(res.value.getType());
+    ctx.unit.builder.createStore(res.value, res.ptr);
+    return res.ptr;
+}

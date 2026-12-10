@@ -55,6 +55,7 @@ public type TargetSettings struct {
     public bool keepFramePointers = false
     public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
     public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
+    public bool releaseBuild = false // The release build mode: a variable without initializer gets no default value (except for unions)
 }
 
 public p TargetSettings.ctor() {

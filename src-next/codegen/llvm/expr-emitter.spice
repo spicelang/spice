@@ -1,0 +1,445 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/op-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/ops-enums";
+import "@/sema/model/ops-rule";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-place";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+import "@/source/span";
+
+/**
+ * Emits the expressions of a body. `emit` visits a node and yields an `ExprResult`, `resolveValue` and `resolveAddress` yield the value or the address of a node.
+ * The order of the visits and the loads is the one of legacy: the operands are visited left to right, a place is loaded when its value is used, and a binary
+ * operator loads its right operand first
+ */
+// legacy: ir-generator.spice (visitExpr and the visit methods of the expressions)
+public type ExprEmitter struct {
+    public FnEmitContext* ctx
+    OpEmitter opEmitter
+}
+
+public p ExprEmitter.ctor(FnEmitContext* ctx) {
+    this.ctx = ctx;
+    this.opEmitter = OpEmitter(ctx);
+}
+
+/**
+ * @param id An expression of the body
+ * @return The type of its value
+ */
+public f<QualType> ExprEmitter.getType(SirId id) {
+    return getSirHeader(this.ctx.body.store, id).valueType;
+}
+
+/**
+ * Emit an expression
+ *
+ * @param id The expression
+ * @return Its value or its address
+ */
+public f<ExprResult> ExprEmitter.emit(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    const SirKind kind = sir.getKind(id);
+    switch kind {
+        case SirKind::CONST: { return this.emitConst(id); }
+        case SirKind::STRING_LIT: { return this.emitStringLit(id); }
+        case SirKind::NIL: { return makeValueResult(llvm::getNullValue(this.ctx.lower(this.getType(id)))); }
+        case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
+        case SirKind::THIS: { return this.emitThis(); }
+        case SirKind::DEREF: { return this.emitDeref(id); }
+        case SirKind::ADDR_OF: { return this.emitAddrOf(id); }
+        case SirKind::INDEX: { return this.emitIndex(id); }
+        case SirKind::PRIM_BINARY: { return this.emitPrimBinary(id); }
+        case SirKind::PRIM_UNARY: { return this.emitPrimUnary(id); }
+        case SirKind::INC_DEC: { return this.emitIncDec(id); }
+        case SirKind::CAST: { return this.emitCast(id); }
+        case SirKind::LOGICAL_AND: { return this.emitLogical(id, false); }
+        case SirKind::LOGICAL_OR: { return this.emitLogical(id, true); }
+        case SirKind::TERNARY: { return this.emitTernary(id); }
+        case SirKind::ASSIGN: { return this.emitAssign(id); }
+        default: {
+            // Not emitted yet: the next work packages add the calls, the aggregates and the builtins
+            assert false;
+            return ExprResult();
+        }
+    }
+}
+
+/**
+ * @return The value of the expression, loaded if the expression is a place
+ */
+public f<llvm::Value> ExprEmitter.resolveValue(SirId id) {
+    ExprResult res = this.emit(id);
+    return resolveValue(*this.ctx, res, this.getType(id));
+}
+
+/**
+ * @return The address of the expression, a stack slot for a value
+ */
+public f<llvm::Value> ExprEmitter.resolveAddress(SirId id) {
+    ExprResult res = this.emit(id);
+    return resolveAddress(*this.ctx, res);
+}
+
+/**
+ * The value of an expression for a destination of the given type. A sized array that goes to a pointer decays to the address of its first item, any other
+ * expression is resolved to its value
+ *
+ * @param res The result of the expression
+ * @param srcType The type of the expression
+ * @param destIsPointer Whether the value is stored to or returned as a pointer
+ */
+// legacy: ir-generator.spice:3130-3139 (the decay of a returned array, the recipe of every decay)
+public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType& srcType, bool destIsPointer) {
+    FnEmitContext& ctx = *this.ctx;
+    if destIsPointer && isDecayedArray(*ctx.store, srcType) {
+        const llvm::Value arrayAddress = resolveAddress(ctx, res);
+        Vector<llvm::Value> indices;
+        indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+        return ctx.unit.builder.createInBoundsGEP(ctx.lower(srcType), arrayAddress, indices);
+    }
+    return resolveValue(ctx, res, srcType);
+}
+
+f<ExprResult> ExprEmitter.emitConst(SirId id) {
+    const ConstNode& node = this.ctx.body.store.getConst(id);
+    return makeValueResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value)));
+}
+
+f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
+    const StringLitNode& node = this.ctx.body.store.getStringLit(id);
+    return makeValueResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId)));
+}
+
+/**
+ * The address of a variable. A reference variable holds the address of its referent, so its address is the address of an address
+ */
+// legacy: ir-generator.spice:4310-4388 (visitAtomicExpr, the access of a variable)
+f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
+    const LocalRefNode& node = this.ctx.body.store.getLocalRef(id);
+    return this.makeVariableResult(this.ctx.getLocalAddr(node.local), node.header.valueType);
+}
+
+f<ExprResult> ExprEmitter.emitThis() {
+    const LocalRecord& thisRecord = this.ctx.body.locals.get(this.ctx.body.thisLocal.index);
+    return this.makeVariableResult(this.ctx.getLocalAddr(this.ctx.body.thisLocal), thisRecord.valueType);
+}
+
+f<ExprResult> ExprEmitter.makeVariableResult(llvm::Value address, const QualType& variableType) {
+    assert !address.isNull();
+    ExprResult res;
+    if this.ctx.store.get(variableType.id).kind == TypeKind::REF {
+        res.refPtr = address;
+    } else {
+        res.ptr = address;
+    }
+    return res;
+}
+
+/**
+ * `*p`: the place that the pointer points to. The pointer is not loaded here, only its address is kept, so the load happens when the place is used
+ */
+// legacy: ir-generator.spice:3953-3964 (visitPrefixUnaryExpr, OP_DEREFERENCE)
+f<ExprResult> ExprEmitter.emitDeref(SirId id) {
+    const DerefNode& node = this.ctx.body.store.getDeref(id);
+    ExprResult operand = this.emit(node.ptr);
+    // If only the address of the address is known, the pointer has to be loaded
+    const bool onlyRefPtrIsFilled = operand.value.isNull() && operand.ptr.isNull();
+    ExprResult res;
+    res.refPtr = onlyRefPtrIsFilled ? resolveValue(*this.ctx, operand, this.getType(node.ptr)) : operand.ptr;
+    res.ptr = operand.value;
+    return res;
+}
+
+/**
+ * `&place`: the address of the place as a value
+ */
+// legacy: ir-generator.spice:3965-3976 (visitPrefixUnaryExpr, OP_ADDRESS_OF)
+f<ExprResult> ExprEmitter.emitAddrOf(SirId id) {
+    const AddrOfNode& node = this.ctx.body.store.getAddrOf(id);
+    ExprResult operand = this.emit(node.place);
+    // A value that has no address gets a stack slot
+    const bool onlyValueIsFilled = operand.ptr.isNull() && operand.refPtr.isNull();
+    ExprResult res;
+    res.value = onlyValueIsFilled ? resolveAddress(*this.ctx, operand) : operand.ptr;
+    res.ptr = operand.refPtr;
+    return res;
+}
+
+/**
+ * `base[index]`: the index is loaded first. The element of a sized array is at `[0, index]` of the array, the element of a pointer or of an unsized array is at
+ * `[index]` of the loaded pointer. The result is a place
+ */
+// legacy: ir-generator.spice:4000-4090 (visitPostfixUnaryExpr, OP_SUBSCRIPT)
+f<ExprResult> ExprEmitter.emitIndex(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const IndexNode& node = ctx.body.store.getIndex(id);
+    ExprResult base = this.emit(node.base);
+    const llvm::Value indexValue = this.resolveValue(node.index);
+    const QualType baseType = this.getType(node.base);
+    // A reference to an array indexes the array
+    const TypeNode& baseNode = ctx.store.get(baseType.id);
+    const TypeId containerId = baseNode.kind == TypeKind::REF ? baseNode.inner : baseType.id;
+    const TypeNode& container = ctx.store.get(containerId);
+    ExprResult res;
+    if container.kind == TypeKind::ARRAY && container.arraySize != ARRAY_SIZE_UNKNOWN {
+        const llvm::Value arrayAddress = resolveAddress(ctx, base);
+        Vector<llvm::Value> indices;
+        indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+        indices.pushBack(indexValue);
+        res.ptr = ctx.unit.builder.createInBoundsGEP(ctx.unit.types.lower(containerId), arrayAddress, indices);
+    } else {
+        const llvm::Value pointer = resolveValue(ctx, base, baseType);
+        res.ptr = ctx.unit.builder.createInBoundsGEP(ctx.unit.types.lower(container.inner), pointer, indexValue);
+    }
+    return res;
+}
+
+f<ExprResult> ExprEmitter.emitPrimBinary(SirId id) {
+    const PrimBinaryNode& node = this.ctx.body.store.getPrimBinary(id);
+    // legacy: the lhs is visited before the rhs, the loads follow the order of the rule
+    ExprResult lhs = this.emit(node.lhs);
+    ExprResult rhs = this.emit(node.rhs);
+    return this.opEmitter.emitBinary(this.ctx.ops.get(node.opRule), lhs, this.getType(node.lhs), rhs, this.getType(node.rhs));
+}
+
+/**
+ * `-`, `!` and `~`. The minus cannot work in place, so its result gets a stack slot
+ */
+// legacy: ir-generator.spice:3909-3918 (visitPrefixUnaryExpr, OP_MINUS)
+f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
+    const PrimUnaryNode& node = this.ctx.body.store.getPrimUnary(id);
+    ExprResult operand = this.emit(node.operand);
+    const OpRule& rule = this.ctx.ops.get(node.opRule);
+    ExprResult res = this.opEmitter.emitUnary(rule, operand, this.getType(node.operand));
+    if rule.op == OpKind::PREFIX_MINUS {
+        res.ptr = this.ctx.insertAlloca(res.value.getType());
+        this.ctx.unit.builder.createStore(res.value, res.ptr);
+    }
+    return res;
+}
+
+/**
+ * `++` and `--`. A prefix operator yields the new value and the place, a postfix operator yields the old value
+ */
+// legacy: ir-generator.spice:3919-3944, 4092-4135 (visitPrefixUnaryExpr, visitPostfixUnaryExpr)
+f<ExprResult> ExprEmitter.emitIncDec(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const IncDecNode& node = ctx.body.store.getIncDec(id);
+    const OpRule& rule = ctx.ops.get(node.opRule);
+    ExprResult place = this.emit(node.place);
+    const QualType placeType = this.getType(node.place);
+    // Make sure a value is present
+    const llvm::Value oldValue = resolveValue(ctx, place, placeType);
+    // A literal has no address: allocate new space
+    if place.ptr.isNull() {
+        place.ptr = ctx.insertAlloca(oldValue.getType());
+    }
+    const llvm::Value newValue = this.opEmitter.emitIncDec(rule, oldValue, placeType);
+    ctx.unit.builder.createStore(newValue, place.ptr);
+    if node.prefix {
+        place.value = newValue;
+    } else {
+        place.ptr = llvm::Value();
+    }
+    return place;
+}
+
+f<ExprResult> ExprEmitter.emitCast(SirId id) {
+    const CastNode& node = this.ctx.body.store.getCast(id);
+    ExprResult operand = this.emit(node.expr);
+    return this.opEmitter.emitCast(operand, node.header.valueType, this.getType(node.expr));
+}
+
+/**
+ * A chain of `&&` or `||`. The operands are in blocks, which jump to the exit as soon as the result is known, and a phi collects the values. The steps of a chain
+ * are nested nodes with the span of the chain, and they make one chain, like in legacy. An operand in parentheses has a span of its own and starts a new one
+ */
+// legacy: ir-generator.spice:3525-3609 (visitLogicalExpr)
+f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
+    FnEmitContext& ctx = *this.ctx;
+    const SirStore& sir = ctx.body.store;
+    const SirKind kind = sir.getKind(id);
+    const Span span = getSirHeader(sir, id).span;
+    // The operands, in the order of the source
+    Vector<SirId> reversed;
+    SirId current = id;
+    while sir.getKind(current) == kind && this.hasSpan(current, span) {
+        reversed.pushBack(isOr ? sir.getLogicalOr(current).rhs : sir.getLogicalAnd(current).rhs);
+        current = isOr ? sir.getLogicalOr(current).lhs : sir.getLogicalAnd(current).lhs;
+    }
+    Vector<SirId> operands;
+    operands.pushBack(current);
+    for unsigned long i = reversed.getSize(); i > 0ul; i-- {
+        operands.pushBack(reversed.get(i - 1ul));
+    }
+
+    const String prefix = isOr ? String("lor") : String("land");
+    const String location = ctx.getLineAndColumnName(span);
+    const llvm::BasicBlock exitBlock = ctx.createBlock(prefix + ".exit." + location);
+    const llvm::Value firstValue = this.resolveValue(operands.get(0ul));
+    Vector<llvm::Value> values;
+    Vector<llvm::BasicBlock> blocks;
+    values.pushBack(firstValue);
+    blocks.pushBack(ctx.unit.builder.getInsertBlock());
+    Vector<llvm::BasicBlock> operandBlocks;
+    for unsigned long i = 1ul; i < operands.getSize(); i++ {
+        operandBlocks.pushBack(ctx.createBlock(prefix + "." + toString(i) + "." + location));
+    }
+    // An `||` is decided by a true operand, an `&&` by a false one
+    ctx.insertCondJump(firstValue, isOr ? exitBlock : operandBlocks.get(0ul), isOr ? operandBlocks.get(0ul) : exitBlock);
+    for unsigned long i = 1ul; i < operands.getSize(); i++ {
+        ctx.switchToBlock(operandBlocks.get(i - 1ul));
+        const llvm::Value value = this.resolveValue(operands.get(i));
+        values.pushBack(value);
+        // The operand may have changed the block
+        blocks.pushBack(ctx.unit.builder.getInsertBlock());
+        if i == operands.getSize() - 1ul {
+            ctx.insertJump(exitBlock);
+        } else {
+            ctx.insertCondJump(value, isOr ? exitBlock : operandBlocks.get(i), isOr ? operandBlocks.get(i) : exitBlock);
+        }
+    }
+    ctx.switchToBlock(exitBlock);
+    llvm::Value phi = ctx.unit.builder.createPhi(firstValue.getType(), isOr ? "lor_phi" : "land_phi");
+    for unsigned long i = 0ul; i < values.getSize(); i++ {
+        phi.addIncoming(values.get(i), blocks.get(i));
+    }
+    return makeValueResult(phi);
+}
+
+f<bool> ExprEmitter.hasSpan(SirId id, const Span& span) {
+    const Span other = getSirHeader(this.ctx.body.store, id).span;
+    return other.file == span.file && other.start == span.start && other.stop == span.stop;
+}
+
+/**
+ * `cond ? a : b`. If both sides are constants, a `select` picks one. Otherwise each side has a block and a phi in the exit block collects the value
+ */
+// legacy: ir-generator.spice:3373-3522 (visitTernaryExpr)
+f<ExprResult> ExprEmitter.emitTernary(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const TernaryNode& node = ctx.body.store.getTernary(id);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Value condValue = this.resolveValue(node.cond);
+    if node.mode == TernaryMode::SELECT {
+        const llvm::Value trueValue = this.resolveValue(node.thenExpr);
+        const llvm::Value falseValue = this.resolveValue(node.elseExpr);
+        return makeValueResult(builder.createSelect(condValue, trueValue, falseValue));
+    }
+    const String location = ctx.getLineAndColumnName(node.header.span);
+    llvm::BasicBlock trueBlock = ctx.createBlock(String("cond.true.") + location);
+    llvm::BasicBlock falseBlock = ctx.createBlock(String("cond.false.") + location);
+    const llvm::BasicBlock exitBlock = ctx.createBlock(String("cond.exit.") + location);
+    ctx.insertCondJump(condValue, trueBlock, falseBlock);
+
+    // A reference result selects between the addresses of the sides, which keeps the identity of the selected variable
+    const bool isReference = ctx.store.get(node.header.valueType.id).kind == TypeKind::REF;
+    ctx.switchToBlock(trueBlock);
+    const llvm::Value trueValue = isReference ? this.resolveAddress(node.thenExpr) : this.resolveValue(node.thenExpr);
+    // The block may have changed while the side was emitted
+    trueBlock = builder.getInsertBlock();
+    ctx.insertJump(exitBlock);
+
+    ctx.switchToBlock(falseBlock);
+    const llvm::Value falseValue = isReference ? this.resolveAddress(node.elseExpr) : this.resolveValue(node.elseExpr);
+    falseBlock = builder.getInsertBlock();
+    ctx.insertJump(exitBlock);
+
+    ctx.switchToBlock(exitBlock);
+    llvm::Value phi = builder.createPhi(isReference ? llvm::getPtrTy(ctx.unit.context) : ctx.lower(node.header.valueType), "cond.result");
+    phi.addIncoming(trueValue, trueBlock);
+    phi.addIncoming(falseValue, falseBlock);
+    return isReference ? makePlaceResult(phi) : makeValueResult(phi);
+}
+
+/**
+ * Store the right side to the place of the left side. The value of the assignment is the stored value
+ */
+// legacy: ir-generator.spice:919-931, 1000-1170 (doAssignment, for the primitive types)
+f<ExprResult> ExprEmitter.emitAssign(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const AssignNode& node = ctx.body.store.getAssign(id);
+    // legacy: the copies, moves and destructor calls of the other kinds follow with the calls (6b)
+    assert node.kind == AssignKind::STORE;
+    // A compound assignment is the store of an operator on its own place. The rhs is visited first, then the place, like in legacy
+    if ctx.body.store.getKind(node.rhs) == SirKind::PRIM_BINARY && ctx.body.store.getPrimBinary(node.rhs).lhs == node.lhs {
+        return this.emitCompoundAssign(node);
+    }
+    ExprResult lhs = this.emit(node.lhs);
+    // The address of a reference variable is loaded after the right side was visited
+    const bool lhsIsReference = this.isReferenceVariable(node.lhs);
+    llvm::Value lhsAddress;
+    if !lhsIsReference {
+        lhsAddress = resolveAddress(ctx, lhs);
+    }
+    ExprResult rhs = this.emit(node.rhs);
+    if lhsIsReference && this.isResultVariable(node.lhs) {
+        // The reference `result` is bound to the referent of the right side, not assigned through
+        // legacy: ir-generator.spice:990-1004
+        const llvm::Value referencedAddress = resolveAddress(ctx, rhs);
+        ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
+        ExprResult bound;
+        bound.value = referencedAddress;
+        bound.ptr = lhs.refPtr;
+        return bound;
+    }
+    if lhsIsReference {
+        lhsAddress = ctx.unit.builder.createLoad(lhs.refPtr, llvm::getPtrTy(ctx.unit.context));
+    }
+    const llvm::Value rhsValue = this.resolveValueAs(rhs, this.getType(node.rhs), this.isPointerType(this.getType(node.lhs)));
+    ctx.unit.builder.createStore(rhsValue, lhsAddress);
+    ExprResult res;
+    res.value = rhsValue;
+    res.ptr = lhsAddress;
+    return res;
+}
+
+// Whether the type is a pointer, or a reference to a pointer
+public f<bool> ExprEmitter.isPointerType(const QualType& qualType) {
+    const TypeNode& node = this.ctx.store.get(qualType.id);
+    return (node.kind == TypeKind::REF ? this.ctx.store.get(node.inner).kind : node.kind) == TypeKind::PTR;
+}
+
+// Whether the node is the implicit `result` variable
+f<bool> ExprEmitter.isResultVariable(SirId id) {
+    const SirStore& sir = this.ctx.body.store;
+    return sir.getKind(id) == SirKind::LOCAL_REF && this.ctx.body.locals.get(sir.getLocalRef(id).local.index).isResult;
+}
+
+// Whether the node is a variable of a reference type, which holds the address of its referent
+f<bool> ExprEmitter.isReferenceVariable(SirId id) {
+    const SirKind kind = this.ctx.body.store.getKind(id);
+    return (kind == SirKind::LOCAL_REF || kind == SirKind::THIS) && this.ctx.store.get(this.getType(id).id).kind == TypeKind::REF;
+}
+
+// legacy: ir-generator.spice:3317-3355 (visitAssignExpr, compound assignment)
+f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
+    FnEmitContext& ctx = *this.ctx;
+    const PrimBinaryNode& operation = ctx.body.store.getPrimBinary(node.rhs);
+    ExprResult rhs = this.emit(operation.rhs);
+    ExprResult lhs = this.emit(node.lhs);
+    ExprResult res = this.opEmitter.emitBinary(ctx.ops.get(operation.opRule), lhs, this.getType(operation.lhs), rhs, this.getType(operation.rhs));
+    lhs.value = res.value;
+    ctx.unit.builder.createStore(lhs.value, resolveAddress(ctx, lhs));
+    return lhs;
+}

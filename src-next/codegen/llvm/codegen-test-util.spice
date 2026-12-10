@@ -1,0 +1,80 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/target/target-settings";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Helpers of the tests of the code generation: the shapes of the aggregates, the settings of x86-64 Linux and the printing of types
+
+/**
+ * The element lists of the structs and unions of a test, found by type id
+ */
+public type TestShapes struct : IAggregateShapes {
+    Vector<TypeId> ids
+    Vector<Vector<QualType>> elements
+    Vector<bool> packed
+    Vector<bool> vtablePtr
+}
+
+public p TestShapes.add(TypeId id, const Vector<QualType>& types, bool isPacked, bool hasVTablePtr = false) {
+    this.ids.pushBack(id);
+    this.elements.pushBack(types);
+    this.packed.pushBack(isPacked);
+    this.vtablePtr.pushBack(hasVTablePtr);
+}
+
+public f<unsigned long> TestShapes.indexOf(TypeId id) {
+    for unsigned long i = 0ul; i < this.ids.getSize(); i++ {
+        if this.ids.get(i) == id {
+            return i;
+        }
+    }
+    return this.ids.getSize();
+}
+
+public f<Vector<QualType>> TestShapes.getStructElements(TypeId structType) {
+    return this.elements.get(this.indexOf(structType));
+}
+
+public f<bool> TestShapes.hasVTablePtr(TypeId structType) {
+    return this.vtablePtr.get(this.indexOf(structType));
+}
+
+public f<bool> TestShapes.isPacked(TypeId structType) {
+    return this.packed.get(this.indexOf(structType));
+}
+
+public f<Vector<QualType>> TestShapes.getUnionFields(TypeId unionType) {
+    return this.elements.get(this.indexOf(unionType));
+}
+
+/**
+ * The settings of x86-64 Linux, like the test mode of legacy has them: PIE, comparable output, names for IR values
+ */
+public f<TargetSettings> linuxSettings(bool comparable) {
+    TargetSettings settings;
+    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    settings.comparableOutput = comparable;
+    settings.namesForIRValues = true;
+    return settings;
+}
+
+public f<TypeId> nominal(TypeStore& store, Interner& interner, TypeKind kind, string name, unsigned long typeId) {
+    Vector<QualType> none;
+    return store.getNominal(kind, interner.intern(name), typeId, none);
+}
+
+/**
+ * Declare an external global of the type in the module, so that the printed IR shows the type: a scalar inline, a struct as its own `%name = type` line
+ */
+public p declareGlobal(CodegenUnit& unit, TypeId id, string name) {
+    unit.module.addGlobal(unit.types.lower(id), name);
+}
