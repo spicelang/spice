@@ -61,10 +61,11 @@ def erase_dso_local_markers(ir_code: str) -> str:
 
 
 class Outcome:
-    def __init__(self, case: str, ok: bool, message: str = ""):
+    def __init__(self, case: str, ok: bool, message: str = "", skipped: bool = False):
         self.case = case
         self.ok = ok
         self.message = message
+        self.skipped = skipped
 
 
 def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
@@ -74,6 +75,10 @@ def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
         return Outcome(case, False, f"No source.spice in {case_dir}")
     ref = find_ref(case_dir)
     if ref is None:
+        # A case that has only references of other targets does not apply to this host (e.g. an x86-64 inline assembly case on aarch64). A case without any
+        # reference stays a failure
+        if any(not path.name.startswith("ir-code-O") for path in case_dir.glob("ir-code-*.ll")):
+            return Outcome(case, True, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
         return Outcome(case, False, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
         args = [str(compiler), "build", "--test-mode", *parse_test_args(source), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
@@ -135,14 +140,17 @@ def main() -> int:
         outcomes = list(pool.map(lambda case: check_case(args.compiler, case, args.timeout), cases))
     failures = [outcome for outcome in outcomes if not outcome.ok]
     for outcome in outcomes:
-        if outcome.ok:
+        if outcome.skipped:
+            print(f"SKIPPED   {outcome.case}: {outcome.message}")
+        elif outcome.ok:
             print(f"IDENTICAL {outcome.case}")
         else:
             first_line = outcome.message.splitlines()[0] if outcome.message else ""
             print(f"DIFFERENT {outcome.case}: {first_line}")
             if args.verbose and not args.scan:
                 print(outcome.message)
-    print(f"{len(outcomes) - len(failures)} of {len(outcomes)} cases identical")
+    skipped = sum(1 for outcome in outcomes if outcome.skipped)
+    print(f"{len(outcomes) - len(failures) - skipped} of {len(outcomes)} cases identical" + (f", {skipped} skipped on this host" if skipped else ""))
     return 0 if args.scan or not failures else 1
 
 

@@ -271,6 +271,18 @@ f<bool> BuiltinRun.hasBuiltin(unsigned int body, BuiltinKind kind) {
     return false;
 }
 
+// Whether a body has a `Builtin` node of a kind whose first argument is a node of a kind
+f<bool> BuiltinRun.hasBuiltinWithFirstArg(unsigned int body, BuiltinKind kind, SirKind firstArgKind) {
+    const SirStore& sir = this.bodies.get(Id<SirBodyTag>(body)).store;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::BUILTIN && sir.getBuiltin(id).kind == kind && sir.getKind(sir.getChild(sir.getBuiltin(id).args, 0u)) == firstArgKind {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Whether the registry of the module has a name
 public f<bool> BuiltinRun.hasName(const string name) {
     NameEntry entry;
@@ -341,6 +353,17 @@ f<bool> testPrintfChecksThePlaceholders() {
     assert invalid.reported("The placeholder string contains an invalid placeholder");
     BuiltinRun incomplete = BuiltinRun("p test() {\n    printf(\"%5\", 1);\n}\n", options);
     assert incomplete.reported("The placeholder string contains an invalid placeholder");
+    return true;
+}
+
+#[test]
+f<bool> testPrintfTemplateIsALiteralOrAConstant() {
+    BuiltinRunOptions options;
+    BuiltinRun literal = BuiltinRun("p test() {\n    printf(\"%d\", 1);\n}\n", options);
+    assert literal.isClean() && literal.hasBuiltinWithFirstArg(0u, BuiltinKind::PRINTF, SirKind::STRING_LIT);
+    // A constant ternary is no node that the code generation can evaluate: the value of the template reaches it as a constant
+    BuiltinRun ternary = BuiltinRun("p test() {\n    printf(true ? \"%d\" : \"%i\", 1);\n}\n", options);
+    assert ternary.isClean() && ternary.hasBuiltinWithFirstArg(0u, BuiltinKind::PRINTF, SirKind::CONST);
     return true;
 }
 

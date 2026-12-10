@@ -67,10 +67,14 @@ public f<String> getSysCallAsmString(FnEmitContext& ctx, unsigned int numRegs) {
             // macOS x86_64 syscall numbers are offset by 0x2000000 (BSD syscall class). "$$" emits a literal '$'
             return String("addq $$") + toString(33554432) + ", %rax\nsyscall\n";
         }
-        assert triple.isAArch64();
+        if !triple.isAArch64() {
+            panic(Error("Unsupported macOS target for inline assembly"));
+        }
         return String("svc #0x80\n");
     }
-    assert triple.isOSLinux();
+    if !triple.isOSLinux() {
+        panic(Error("Unsupported target for inline assembly"));
+    }
     if triple.isX86_64() {
         return String("syscall\n");
     }
@@ -82,7 +86,9 @@ public f<String> getSysCallAsmString(FnEmitContext& ctx, unsigned int numRegs) {
         }
         return String("int $$0x80\n");
     }
-    assert triple.isAArch64();
+    if !triple.isAArch64() {
+        panic(Error("Unsupported Linux target for inline assembly"));
+    }
     return String("svc 0\n");
 }
 
@@ -131,7 +137,9 @@ public f<String> getSysCallConstraintString(FnEmitContext& ctx, unsigned int num
         resultReg = String("x0");
         secondResultReg = String("x1");
     } else {
-        assert triple.isAArch64() && triple.isOSLinux();
+        if !(triple.isAArch64() && triple.isOSLinux()) {
+            panic(Error("Unsupported target for inline assembly"));
+        }
         const string[7] linuxAArch64Regs = ["x8", "x0", "x1", "x2", "x3", "x4", "x5"];
         for unsigned long i = 0ul; i < 7ul; i++ {
             regs.pushBack(String(linuxAArch64Regs[i]));

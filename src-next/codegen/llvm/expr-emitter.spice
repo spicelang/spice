@@ -855,8 +855,7 @@ f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
         case BuiltinKind::SYSCALL: { return this.emitSyscall(node); }
         default: {
             // The heap builtins follow with the heap (6c)
-            assert false;
-            return ExprResult();
+            panic(Error("Builtin kind is not emitted yet"));
         }
     }
 }
@@ -874,6 +873,9 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
     for unsigned int i = 1u; i < node.args.count; i++ {
         const SirId arg = ctx.body.store.getChild(node.args, i);
         const QualType argType = this.getType(arg);
+        const TypeNode& argNode = ctx.store.get(argType.id);
+        const TypeId argTypeNoRefId = argNode.kind == TypeKind::REF ? argNode.inner : argType.id;
+        const TypeKind argKind = ctx.store.get(argTypeNoRefId).kind;
         llvm::Value argVal;
         if isArray(*ctx.store, argType) {
             const llvm::Value argValPtr = this.resolveAddress(arg);
@@ -882,14 +884,12 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
             indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
             argVal = builder.createInBoundsGEP(ctx.lower(argType), argValPtr, indices);
         } else {
-            // legacy loads the `ptr` of a `String` object here: the checker leaves the struct arguments of a call to the aggregates (6c)
-            assert ctx.store.get(getBase(*ctx.store, argType).id).kind != TypeKind::STRUCT;
+            // legacy loads the `ptr` of a `String` object here: the checker leaves the struct arguments of a call to the aggregates (6c). A pointer to a struct is
+            // passed as it is
+            assert argKind != TypeKind::STRUCT;
             argVal = this.resolveValue(arg);
         }
         // Extend all integer types lower than 32 bit to 32 bit
-        const TypeNode& argNode = ctx.store.get(argType.id);
-        const TypeId argTypeNoRefId = argNode.kind == TypeKind::REF ? argNode.inner : argType.id;
-        const TypeKind argKind = ctx.store.get(argTypeNoRefId).kind;
         if argKind == TypeKind::SHORT || argKind == TypeKind::BYTE || argKind == TypeKind::CHAR || argKind == TypeKind::BOOL {
             argVal = builder.createIntCast(argVal, llvm::getInt32Ty(ctx.unit.context), argType.quals.isSigned());
         }
