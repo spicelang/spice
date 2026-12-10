@@ -78,4 +78,3 @@ public f<TypeId> nominal(TypeStore& store, Interner& interner, TypeKind kind, st
 public p declareGlobal(CodegenUnit& unit, TypeId id, string name) {
     unit.module.addGlobal(unit.types.lower(id), name);
 }
-

@@ -267,4 +267,3 @@ public f<FunctionSpec> mainSpec() {
     spec.name = String("main");
     return spec;
 }
-
