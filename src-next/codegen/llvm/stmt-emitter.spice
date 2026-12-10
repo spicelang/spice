@@ -68,7 +68,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::ZERO_INIT: { this.emitZeroInit(id); }
         default: {
             // Not emitted yet: foreach needs calls (6e), the statements of the implicit members follow with the structs (6c)
-            assert false;
+            panic(Error((String("Statement kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
         }
     }
 }

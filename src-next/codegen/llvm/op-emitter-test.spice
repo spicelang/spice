@@ -229,3 +229,23 @@ f<bool> testNilHasTheCheckedType() {
     assert ir.contains("  store ptr null, ptr %p, align 8\n");
     return true;
 }
+
+#[test]
+f<bool> testStringEqualityCallsTheStringRuntime() {
+    // string a = "x"; string b = "y"; bool e = a == b; bool n = a != b;
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType stringType = builder.simple(TypeKind::STRING);
+    const QualType boolType = builder.simple(TypeKind::BOOL);
+    const SirId a = builder.declared(statements, "a", stringType);
+    const SirId b = builder.declared(statements, "b", stringType);
+    const LocalId e = builder.addLocal("e", boolType, false, false);
+    statements.pushBack(builder.decl(e, InitKind::DIRECT, builder.binary(OpKind::EQUAL, a, b, boolType)));
+    const LocalId n = builder.addLocal("n", boolType, false, false);
+    statements.pushBack(builder.decl(n, InitKind::DIRECT, builder.binary(OpKind::NOT_EQUAL, a, b, boolType)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %1 = load ptr, ptr %a, align 8\n  %2 = load ptr, ptr %b, align 8\n  %3 = call i1 @_Z10isRawEqualPKcPKc(ptr %1, ptr %2)\n  store i1 %3, ptr %e, align 1\n");
+    assert ir.contains("  %6 = call i1 @_Z10isRawEqualPKcPKc(ptr %4, ptr %5)\n  %7 = xor i1 %6, true\n  store i1 %7, ptr %n, align 1\n");
+    assert ir.contains("declare i1 @_Z10isRawEqualPKcPKc(ptr, ptr)\n");
+    return true;
+}

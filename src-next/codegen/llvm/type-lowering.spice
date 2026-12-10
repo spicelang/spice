@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -105,8 +106,7 @@ f<llvm::Type> TypeLowering.lowerUncached(TypeId id) {
         case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return this.getFatPtrType(); }
         default: {
             // legacy: "Cannot determine LLVM type of ..." (a compiler panic)
-            assert false;
-            return llvm::getPtrTy(*this.context);
+            panic(Error((String("Cannot determine the LLVM type of the type kind ") + toString(cast<int>(node.kind))).getRaw()));
         }
     }
 }

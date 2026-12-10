@@ -97,9 +97,8 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::STRUCT_LIT: { return this.emitStructLit(id); }
         case SirKind::ARRAY_LIT: { return this.emitArrayLit(id); }
         default: {
-            // Not emitted yet: the next work packages add the calls of function pointers, virtual calls and the aggregates
-            assert false;
-            return ExprResult();
+            // Not emitted yet: the next work packages add the calls of function pointers, virtual calls, lambdas and the rest of the heap
+            panic(Error((String("Expression kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
         }
     }
 }
@@ -556,8 +555,8 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
 f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const AssignNode& node = ctx.body.store.getAssign(id);
-    // legacy: the copies, moves and destructor calls of the other kinds follow with the calls (6b)
-    assert node.kind == AssignKind::STORE;
+    // The kinds that the lowering of the checker leaves unused are not produced
+    assert node.kind != AssignKind::DTOR_THEN_COPY && node.kind != AssignKind::SELF_ASSIGN_GUARDED;
     // A compound assignment is the store of an operator on its own place. The rhs is visited first, then the place, like in legacy
     if ctx.body.store.getKind(node.rhs) == SirKind::PRIM_BINARY && ctx.body.store.getPrimBinary(node.rhs).lhs == node.lhs {
         return this.emitCompoundAssign(node);
@@ -582,6 +581,9 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     }
     if lhsIsReference {
         lhsAddress = ctx.unit.builder.createLoad(lhs.refPtr, llvm::getPtrTy(ctx.unit.context));
+    }
+    if node.kind != AssignKind::STORE {
+        return emitStructAssign(ctx, node, rhs, this.getType(node.rhs), lhsAddress);
     }
     const llvm::Value rhsValue = this.resolveValueAs(rhs, this.getType(node.rhs), this.isPointerType(this.getType(node.lhs)));
     ctx.unit.builder.createStore(rhsValue, lhsAddress);

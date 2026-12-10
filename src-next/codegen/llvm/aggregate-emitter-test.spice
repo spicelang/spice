@@ -8,6 +8,7 @@ import "@/codegen/llvm/codegen-test-builder";
 import "@/codegen/llvm/function-emitter";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/qualifiers";
@@ -93,5 +94,54 @@ f<bool> testStructLiteralWithAVariableStoresTheFieldsOneByOne() {
     statements.pushBack(builder.decl(t, InitKind::DIRECT, builder.structLit(structType, fieldInits)));
     const String ir = emitStatements(builder, statements);
     assert ir.contains("  %x = alloca i32, align 4\n  %t = alloca %struct.Test, align 8\n  store i32 0, ptr %x, align 4\n  %1 = load i32, ptr %x, align 4\n  store i32 %1, ptr %t, align 4\n  %2 = getelementptr inbounds nuw %struct.Test, ptr %t, i32 0, i32 1\n  store i32 2, ptr %2, align 4\n  ret i32 0\n");
+    return true;
+}
+
+f<QualType> constRefOf(TestBodyBuilder& builder, const QualType& inner) {
+    QualType constInner = inner;
+    constInner.quals.set(QUAL_CONST, true);
+    return builder.referenceTo(constInner);
+}
+
+#[test]
+f<bool> testStructAssignmentsOfEveryKind() {
+    // type Heavy struct { int v } with a copy constructor and a destructor, type Plain struct { int a; string s }
+    // Heavy a = Heavy{1}; Heavy b = Heavy{2}; a = b; a = Heavy{3}; Plain p1 = Plain{1, "a"}; Plain p2 = Plain{2, "b"}; p1 = p2;
+    TestBodyBuilder builder;
+    Vector<QualType> heavyFields;
+    heavyFields.pushBack(builder.simple(TypeKind::INT));
+    const QualType heavy = builder.addStruct("Heavy", 42ul, heavyFields);
+    Vector<QualType> copyParams;
+    copyParams.pushBack(constRefOf(builder, heavy));
+    const FunctionInstanceId copyCtor = builder.addFunction("ctor", heavy, builder.noType(), copyParams);
+    const FunctionInstanceId dtor = builder.addFunction("dtor", heavy, builder.noType(), Vector<QualType>());
+    Vector<QualType> plainFields;
+    plainFields.pushBack(builder.simple(TypeKind::INT));
+    plainFields.pushBack(builder.simple(TypeKind::STRING));
+    const QualType plain = builder.addStruct("Plain", 43ul, plainFields);
+    Vector<SirId> statements;
+    const LocalId a = builder.addLocal("a", heavy, false, false);
+    const LocalId b = builder.addLocal("b", heavy, false, false);
+    for unsigned int i = 0u; i < 2u; i++ {
+        Vector<SirId> inits;
+        inits.pushBack(builder.fieldInit(builder.constInt(cast<int>(i) + 1), 0u, noFunctionInstanceId()));
+        statements.pushBack(builder.decl(i == 0u ? a : b, InitKind::DIRECT, builder.structLit(heavy, inits)));
+    }
+    statements.pushBack(builder.exprStmt(builder.structAssign(builder.localRef(a), builder.localRef(b), AssignKind::COPY_ASSIGN, copyCtor, dtor)));
+    Vector<SirId> inits3;
+    inits3.pushBack(builder.fieldInit(builder.constInt(3), 0u, noFunctionInstanceId()));
+    statements.pushBack(builder.exprStmt(builder.structAssign(builder.localRef(a), builder.structLit(heavy, inits3), AssignKind::STEAL_TEMPORARY, noFunctionInstanceId(), dtor)));
+    const LocalId p1 = builder.addLocal("p1", plain, false, false);
+    const LocalId p2 = builder.addLocal("p2", plain, false, false);
+    for unsigned int i = 0u; i < 2u; i++ {
+        Vector<SirId> inits;
+        inits.pushBack(builder.fieldInit(builder.constInt(cast<int>(i) + 1), 0u, noFunctionInstanceId()));
+        inits.pushBack(builder.fieldInit(builder.stringLit(String(i == 0u ? "a" : "b")), 1u, noFunctionInstanceId()));
+        statements.pushBack(builder.decl(i == 0u ? p1 : p2, InitKind::DIRECT, builder.structLit(plain, inits)));
+    }
+    statements.pushBack(builder.exprStmt(builder.structAssign(builder.localRef(p1), builder.localRef(p2), AssignKind::MEMCPY, noFunctionInstanceId(), noFunctionInstanceId())));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  store %struct.Heavy { i32 1 }, ptr %a, align 4\n  store %struct.Heavy { i32 2 }, ptr %b, align 4\n  %1 = icmp eq ptr %a, %b\n  br i1 %1, label %assign.copy.end, label %assign.copy\n\nassign.copy:                                      ; preds = %0\n  call void @_ZN5Heavy4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %a)\n  call void @_ZN5Heavy4ctorERK5Heavy(ptr noundef nonnull align 4 dereferenceable(4) %a, ptr %b)\n  br label %assign.copy.end\n\nassign.copy.end:                                  ; preds = %assign.copy, %0\n  call void @_ZN5Heavy4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %a)\n  store %struct.Heavy { i32 3 }, ptr %a, align 4\n");
+    assert ir.contains("  call void @llvm.memcpy.p0.p0.i64(ptr %p1, ptr %p2, i64 16, i1 false)\n  ret i32 0\n");
     return true;
 }

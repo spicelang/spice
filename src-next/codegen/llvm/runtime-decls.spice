@@ -79,6 +79,40 @@ public f<llvm::Function> RuntimeDecls.getMemcpyIntrinsic() {
 }
 
 /**
+ * `declare noundef i32 @memcmp(ptr noundef readonly captures(none), ptr noundef readonly captures(none), i64 noundef)`: the comparison of two function pointers
+ */
+// legacy: irgenerator/std-function-manager.spice:92-109 (getMemcmpFct)
+public f<llvm::Function> RuntimeDecls.getMemcmp() {
+    Vector<llvm::Type> paramTypes;
+    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    paramTypes.pushBack(llvm::getInt64Ty(this.unit.context));
+    llvm::Function memcmpFct = this.getFunction("memcmp", llvm::getInt32Ty(this.unit.context), paramTypes, false);
+    memcmpFct.addFnAttr("nounwind");
+    memcmpFct.addParamAttr(0u, "captures", 0ul); // captures(none)
+    memcmpFct.addParamAttr(0u, "noundef");
+    memcmpFct.addParamAttr(0u, "readonly");
+    memcmpFct.addParamAttr(1u, "captures", 0ul); // captures(none)
+    memcmpFct.addParamAttr(1u, "noundef");
+    memcmpFct.addParamAttr(1u, "readonly");
+    memcmpFct.addParamAttr(2u, "noundef");
+    memcmpFct.addRetAttr("noundef");
+    return memcmpFct;
+}
+
+/**
+ * `declare i1 @_Z10isRawEqualPKcPKc(ptr, ptr)`: the comparison of two C strings, the function of the string runtime. The mangled name is the one that legacy builds
+ * with `mangleStdFunction("isRawEqual", bool, [string, string])`
+ */
+// legacy: irgenerator/std-function-manager.spice:135-144 (getStringIsRawEqualStringStringFct)
+public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
+    Vector<llvm::Type> paramTypes;
+    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    return this.getFunction("_Z10isRawEqualPKcPKc", llvm::getInt1Ty(this.unit.context), paramTypes, false);
+}
+
+/**
  * The intrinsic that aborts a freestanding program that has no panic handler
  */
 // legacy: irgenerator/std-function-manager.spice:270-273 (getTrapIntrinsic)

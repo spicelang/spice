@@ -267,6 +267,23 @@ public f<SirId> TestBodyBuilder.assign(SirId lhs, SirId rhs) {
     return this.body.store.addAssign(node, getSirHeader(this.body.store, rhs).valueType, Span());
 }
 
+/**
+ * The assignment of a struct that the checker decided
+ *
+ * @param kind The kind of the assignment
+ * @param fnInstance The copy or the move constructor of the kinds that call one
+ * @param dtor The destructor of the value that the assignment overwrites, if it has one
+ */
+public f<SirId> TestBodyBuilder.structAssign(SirId lhs, SirId rhs, AssignKind kind, FunctionInstanceId fnInstance, FunctionInstanceId dtor) {
+    AssignNode node;
+    node.lhs = lhs;
+    node.rhs = rhs;
+    node.kind = kind;
+    node.fnInstance = fnInstance;
+    node.dtorFn = dtor;
+    return this.body.store.addAssign(node, getSirHeader(this.body.store, rhs).valueType, Span());
+}
+
 public f<SirId> TestBodyBuilder.exprStmt(SirId expr) {
     ExprStmtNode node;
     node.expr = expr;

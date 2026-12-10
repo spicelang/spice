@@ -184,8 +184,7 @@ f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& 
 
 /**
  * The array initialization `[1, 2, 3]`: the values have to be of one type, which the first one decides. The result is a temporary of the array type with the
- * number of values as its size. An array of structs needs the struct rules for its values (the copy of a value, the ownership of a temporary), which a later
- * work package ports: the check leaves the body incomplete then
+ * number of values as its size. Legacy applies no struct rules to the values: the code generation loads the value of every item
  *
  * @param id An `ARRAY_INITIALIZATION` node
  * @return The array, or the unresolved result after an error that was reported
@@ -201,7 +200,6 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
     const ChildRange range = this.ctx.ast.getArgLst(node.itemLst).args;
     QualType actualItemType = makeSimpleQualType(store, TypeKind::DYN);
     Vector<SirId> elements;
-    bool hasStructItem = false;
     for unsigned int i = 0u; i < range.count; i++ {
         const NodeId itemNode = this.ctx.ast.getChild(range, i);
         const TypedExpr item = this.ctx.exprs.checkExpr(itemNode);
@@ -218,12 +216,7 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
             this.ctx.softError(SemanticErrorType::ARRAY_ITEM_TYPE_NOT_MATCHING, itemNode, message);
             return makeUnresolvedExpr(store);
         }
-        hasStructItem = hasStructItem || is(store, removeReferenceWrapper(store, item.valueType), TypeKind::STRUCT);
         elements.pushBack(item.node);
-    }
-    if hasStructItem {
-        this.ctx.markUnsupported();
-        return makeUnresolvedExpr(store);
     }
     DerivationError error = DerivationError::NONE;
     const QualType arrayType = toArr(store, actualItemType, cast<unsigned long>(range.count), true, error);

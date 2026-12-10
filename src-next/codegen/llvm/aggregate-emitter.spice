@@ -5,13 +5,16 @@ import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/fn-emit-context";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -141,4 +144,59 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
         builder.createStore(itemValue, fieldAddress);
     }
     return makePlaceResult(structAddr);
+}
+
+/**
+ * The assignment of a struct value. A non-temporary value is copied or moved into the target: the copy or move constructor builds it, a trivially copyable struct is
+ * copied bitwise. If the target holds a value with a destructor, the destructor runs first, guarded against the assignment of a variable to itself. A temporary is
+ * taken over: the old value of the target is destructed, then the bits are copied or the constant is stored
+ *
+ * @param node The assignment, its kind and the constructor and destructor that the checker decided
+ * @param rhs The result of the right side
+ * @param rhsType The type of the right side
+ * @param lhsAddress The address of the target
+ */
+// legacy: ir-generator.spice:1079-1170 (doAssignment, the copy of a struct and the take-over of a temporary)
+public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node, ExprResult& rhs, const QualType& rhsType, llvm::Value lhsAddress) {
+    const TypeNode& rhsNode = ctx.store.get(rhsType.id);
+    const QualType structType = rhsNode.kind == TypeKind::REF ? QualType(rhsNode.inner, rhsType.quals) : rhsType;
+    const llvm::Type llvmType = ctx.lower(structType);
+    ExprResult res;
+    res.ptr = lhsAddress;
+    if node.kind == AssignKind::STEAL_TEMPORARY {
+        // The rhs is evaluated and a temporary never aliases the target
+        if isFunctionInstanceId(node.dtorFn) {
+            emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+        }
+        if rhs.value.isNull() && rhs.constant.isNull() {
+            emitShallowCopy(ctx, resolveAddress(ctx, rhs), llvmType, lhsAddress);
+        } else {
+            res.value = resolveValue(ctx, rhs, rhsType);
+            ctx.unit.builder.createStore(res.value, lhsAddress);
+        }
+        return res;
+    }
+    const llvm::Value rhsAddress = resolveAddress(ctx, rhs);
+    assert !rhsAddress.isNull();
+    llvm::BasicBlock copyEnd;
+    if isFunctionInstanceId(node.dtorFn) {
+        const llvm::BasicBlock copyBlock = ctx.createBlock(String("assign.copy"));
+        copyEnd = ctx.createBlock(String("assign.copy.end"));
+        const llvm::Value selfAssign = ctx.unit.builder.createICmp(llvm::LLVMIntPredicate::EQ, lhsAddress, rhsAddress);
+        ctx.insertCondJump(selfAssign, copyEnd, copyBlock);
+        ctx.switchToBlock(copyBlock);
+        emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+    }
+    if node.kind == AssignKind::MEMCPY {
+        emitShallowCopy(ctx, rhsAddress, llvmType, lhsAddress);
+    } else {
+        Vector<llvm::Value> ctorArgs;
+        ctorArgs.pushBack(rhsAddress);
+        emitCtorOrDtorCall(ctx, lhsAddress, node.fnInstance, ctorArgs);
+    }
+    if !copyEnd.isNull() {
+        ctx.insertJump(copyEnd);
+        ctx.switchToBlock(copyEnd);
+    }
+    return res;
 }
