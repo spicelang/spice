@@ -1,0 +1,97 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the array and struct literals with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: constant literals are stored as one
+// constant, other ones are built element by element in a stack slot
+
+f<String> emitStatements(TestBodyBuilder& builder, const Vector<SirId>& statements) {
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<Vector<QualType>> twoInts(TestBodyBuilder& builder) {
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    return fieldTypes;
+}
+
+#[test]
+f<bool> testConstantArrayLiteralIsOneConstant() {
+    // int[3] arr = [1, 2, 3];
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType arrayType = builder.arrayOf(builder.simple(TypeKind::INT), 3ul);
+    Vector<SirId> items;
+    items.pushBack(builder.constInt(1));
+    items.pushBack(builder.constInt(2));
+    items.pushBack(builder.constInt(3));
+    const LocalId arr = builder.addLocal("arr", arrayType, false, false);
+    statements.pushBack(builder.decl(arr, InitKind::DIRECT, builder.arrayLit(items, arrayType, 3ul)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %arr = alloca [3 x i32], align 4\n  store [3 x i32] [i32 1, i32 2, i32 3], ptr %arr, align 4\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testArrayLiteralWithAVariableIsBuiltElementByElement() {
+    // int x; int[2] arr = [x, 7];
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    const QualType arrayType = builder.arrayOf(builder.simple(TypeKind::INT), 2ul);
+    Vector<SirId> items;
+    items.pushBack(x);
+    items.pushBack(builder.constInt(7));
+    const LocalId arr = builder.addLocal("arr", arrayType, false, false);
+    statements.pushBack(builder.decl(arr, InitKind::DIRECT, builder.arrayLit(items, arrayType, 2ul)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %x = alloca i32, align 4\n  %1 = alloca [2 x i32], align 4\n  %arr = alloca [2 x i32], align 4\n  store i32 0, ptr %x, align 4\n  %2 = getelementptr inbounds [2 x i32], ptr %1, i64 0\n  %3 = load i32, ptr %x, align 4\n  store i32 %3, ptr %2, align 4\n  %4 = getelementptr inbounds i32, ptr %2, i64 1\n  store i32 7, ptr %4, align 4\n  %5 = load [2 x i32], ptr %1, align 4\n  store [2 x i32] %5, ptr %arr, align 4\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testConstantStructLiteralIsOneConstant() {
+    // Test t = Test{1, 2};
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType structType = builder.addStruct("Test", 42ul, twoInts(builder));
+    Vector<SirId> fieldInits;
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(1), 0u, noFunctionInstanceId()));
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(2), 1u, noFunctionInstanceId()));
+    const LocalId t = builder.addLocal("t", structType, false, false);
+    statements.pushBack(builder.decl(t, InitKind::DIRECT, builder.structLit(structType, fieldInits)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %t = alloca %struct.Test, align 8\n  store %struct.Test { i32 1, i32 2 }, ptr %t, align 4\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testStructLiteralWithAVariableStoresTheFieldsOneByOne() {
+    // int x; Test t = Test{x, 2};  the first field is stored to the address of the struct without a GEP
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType structType = builder.addStruct("Test", 42ul, twoInts(builder));
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> fieldInits;
+    fieldInits.pushBack(builder.fieldInit(x, 0u, noFunctionInstanceId()));
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(2), 1u, noFunctionInstanceId()));
+    const LocalId t = builder.addLocal("t", structType, false, false);
+    statements.pushBack(builder.decl(t, InitKind::DIRECT, builder.structLit(structType, fieldInits)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %x = alloca i32, align 4\n  %t = alloca %struct.Test, align 8\n  store i32 0, ptr %x, align 4\n  %1 = load i32, ptr %x, align 4\n  store i32 %1, ptr %t, align 4\n  %2 = getelementptr inbounds nuw %struct.Test, ptr %t, i32 0, i32 1\n  store i32 2, ptr %2, align 4\n  ret i32 0\n");
+    return true;
+}

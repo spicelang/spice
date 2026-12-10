@@ -19,6 +19,7 @@ import "@/base/strings";
 import "@/base/system";
 import "@/base/test-util";
 import "@/codegen/llvm/codegen-test";
+import "@/codegen/llvm/aggregate-emitter-test";
 import "@/codegen/llvm/call-abi-test";
 import "@/codegen/llvm/builtin-emitter-test";
 import "@/codegen/llvm/call-emitter-test";

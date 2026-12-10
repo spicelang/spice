@@ -490,6 +490,48 @@ public f<QualType> TestBodyBuilder.arrayOf(const QualType& inner, unsigned long 
     return QualType(this.store.getArray(inner.id, size), getDefaultQualifiers(TypeKind::ARRAY));
 }
 
+/**
+ * An array literal
+ *
+ * @param items The values of the items
+ * @param arrayType The type of the array
+ * @param actualSize The number of items, that the array has
+ */
+public f<SirId> TestBodyBuilder.arrayLit(const Vector<SirId>& items, const QualType& arrayType, unsigned long actualSize) {
+    ArrayLitNode node;
+    node.elements = this.body.store.addChildren(items);
+    node.actualSize = actualSize;
+    return this.body.store.addArrayLit(node, arrayType, Span());
+}
+
+/**
+ * The initialization of a field of a struct literal
+ *
+ * @param expr The value of the field
+ * @param index The index of the field
+ * @param copyCtor The copy constructor for a value of a struct with one, else none
+ */
+public f<SirId> TestBodyBuilder.fieldInit(SirId expr, unsigned int index, FunctionInstanceId copyCtor) {
+    FieldInitNode node;
+    node.expr = expr;
+    node.fieldIndex = Id<FieldTag>(index);
+    node.ctorFn = copyCtor;
+    return this.body.store.addFieldInit(node, this.typeOf(expr), Span());
+}
+
+/**
+ * A struct literal of a struct that `addStruct` registered
+ *
+ * @param structType The type of the struct
+ * @param fieldInits The `fieldInit` nodes, in the order of evaluation
+ */
+public f<SirId> TestBodyBuilder.structLit(const QualType& structType, const Vector<SirId>& fieldInits) {
+    StructLitNode node;
+    node.fieldInits = this.body.store.addChildren(fieldInits);
+    assert this.instances.findStruct(structType.id, node.structInstance);
+    return this.body.store.addStructLit(node, structType, Span());
+}
+
 public f<SirId> TestBodyBuilder.nilOf(const QualType& nilType) {
     return this.body.store.addNil(NilNode(), nilType, Span());
 }

@@ -6,6 +6,7 @@ import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/codegen/llvm/aggregate-emitter";
 import "@/codegen/llvm/asm-emitter";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
@@ -70,7 +71,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
     switch kind {
         case SirKind::CONST: { return this.emitConst(id); }
         case SirKind::STRING_LIT: { return this.emitStringLit(id); }
-        case SirKind::NIL: { return makeValueResult(llvm::getNullValue(this.ctx.lower(this.getType(id)))); }
+        case SirKind::NIL: { return makeConstantResult(llvm::getNullValue(this.ctx.lower(this.getType(id)))); }
         case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
         case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
         case SirKind::THIS: { return this.emitThis(); }
@@ -93,6 +94,8 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::EXPR_SCOPE: { return this.emitExprScope(id); }
         case SirKind::BUILTIN: { return this.emitBuiltin(id); }
         case SirKind::INLINE_ASM: { return this.emitAsm(id); }
+        case SirKind::STRUCT_LIT: { return this.emitStructLit(id); }
+        case SirKind::ARRAY_LIT: { return this.emitArrayLit(id); }
         default: {
             // Not emitted yet: the next work packages add the calls of function pointers, virtual calls and the aggregates
             assert false;
@@ -140,12 +143,54 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
 
 f<ExprResult> ExprEmitter.emitConst(SirId id) {
     const ConstNode& node = this.ctx.body.store.getConst(id);
-    return makeValueResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value)));
+    return makeConstantResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value)));
+}
+
+/**
+ * `[a, b, c]`: the items are visited in order, then the array is built
+ */
+// legacy: ir-generator.spice:4872-4941 (visitArrayInitialization)
+f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const ArrayLitNode& node = ctx.body.store.getArrayLit(id);
+    Vector<ExprResult> items;
+    Vector<QualType> itemTypes;
+    for unsigned int i = 0u; i < node.elements.count; i++ {
+        const SirId item = ctx.body.store.getChild(node.elements, i);
+        items.pushBack(this.emit(item));
+        itemTypes.pushBack(this.getType(item));
+    }
+    return emitArrayLiteral(ctx, items, itemTypes, node.actualSize);
+}
+
+/**
+ * `Struct{a, b}`: without values it is the default value of the struct. The field values are visited in order, then the struct is built
+ */
+// legacy: ir-generator.spice:4943-5019 (visitStructInstantiation)
+f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const StructLitNode& node = ctx.body.store.getStructLit(id);
+    const QualType structType = node.header.valueType;
+    if node.fieldInits.count == 0u {
+        return makeConstantResult(emitDefaultValue(ctx, structType));
+    }
+    Vector<ExprResult> fields;
+    Vector<QualType> valueTypes;
+    Vector<FunctionInstanceId> copyCtors;
+    for unsigned int i = 0u; i < node.fieldInits.count; i++ {
+        const FieldInitNode& fieldInit = ctx.body.store.getFieldInit(ctx.body.store.getChild(node.fieldInits, i));
+        fields.pushBack(this.emit(fieldInit.expr));
+        valueTypes.pushBack(this.getType(fieldInit.expr));
+        copyCtors.pushBack(fieldInit.ctorFn);
+    }
+    const StructInstance& instance = ctx.model.instances.structs.get(node.structInstance);
+    const StructDecl& structDecl = ctx.model.decls.structs.get(ctx.model.decls.get(instance.decl).slot);
+    return emitStructLiteral(ctx, structType, instance, structDecl, fields, valueTypes, copyCtors);
 }
 
 f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
     const StringLitNode& node = this.ctx.body.store.getStringLit(id);
-    return makeValueResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId)));
+    return makeConstantResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId)));
 }
 
 /**
@@ -585,7 +630,7 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
 // legacy: llvm-expr-result.spice (isTemporary), the place category of the SIR (5a.5 decision)
 public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
     const SirKind kind = this.ctx.body.store.getKind(id);
-    return kind == SirKind::CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL;
+    return kind == SirKind::CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::STRUCT_LIT;
 }
 
 /**
