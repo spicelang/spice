@@ -114,8 +114,18 @@ f<SirId> StmtChecker.makeBlock(const Vector<SirId>& items, NodeId node, bool isU
  */
 // legacy: TC:2848-2868 (visitStmtLst)
 public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
+    return this.checkStmtLst(list, isUnsafe, Vector<SirId>());
+}
+
+/**
+ * Check the statements of a list like `checkStmtLst`, behind statements that the checker made before: the declarations of the omitted optional parameters
+ *
+ * @param leading The statements that go first in the block
+ */
+// legacy: TC:2848-2868 (visitStmtLst)
+public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe, const Vector<SirId>& leading) {
     const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
-    Vector<SirId> items;
+    Vector<SirId> items = leading;
     bool unreachable = false;
     for unsigned int i = 0u; i < node.statements.count; i++ {
         const NodeId stmt = this.ctx.ast.getChild(node.statements, i);
@@ -278,6 +288,46 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
         decl.kind = InitKind::ZERO;
     }
     return this.ctx.sir.addDecl(decl, entryType, this.ctx.getSpan(id));
+}
+
+/**
+ * The declaration of an optional parameter that the manifestation omits: the local is initialized with the default value, which is checked in the body of the
+ * manifestation like the initializer of a declaration
+ *
+ * @param local The local of the parameter
+ * @param declNode The parameter in the parameter list
+ * @param defaultNode The expression of the default value
+ * @param paramType The type of the local of the parameter in the body
+ * @param declaredType The type that the parameter declares, which the default value is assigned to
+ * @return The declaration, or `noSirId()` if the check stopped
+ */
+// legacy: TC:2352-2388 (visitParamLst: the visit of each parameter), 2870-2973 (visitDeclStmt)
+public f<SirId> StmtChecker.checkOmittedParamDefault(LocalId local, NodeId declNode, NodeId defaultNode, const QualType& paramType, const QualType& declaredType) {
+    TypeStore& types = *this.ctx.types;
+    const TypedExpr rhs = this.ctx.exprs.checkExpr(defaultNode);
+    if isUnresolvedExpr(types, rhs) || this.isUnresolved(paramType) {
+        return noSirId();
+    }
+    StructAssignment outcome;
+    const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, declNode, declaredType, rhs, outcome);
+    if !isRef(types, declaredType) {
+        this.ctx.takeOverTemp(rhs.temp);
+    }
+    if this.isUnresolved(assigned) {
+        return noSirId();
+    }
+    DeclNode decl;
+    decl.local = local;
+    decl.init = rhs.node;
+    decl.kind = InitKind::DIRECT;
+    if is(types, paramType, TypeKind::REF) {
+        this.ctx.setReferent(local, rhs.node);
+    }
+    if outcome.isStruct && isFunctionInstanceId(outcome.ctor) {
+        decl.kind = outcome.isMove ? InitKind::MOVE : InitKind::COPY;
+        decl.ctorFn = outcome.ctor;
+    }
+    return this.ctx.sir.addDecl(decl, paramType, this.ctx.getSpan(declNode));
 }
 
 // A return that failed stays in the block as a return without value: legacy decides on the AST that a return ends the path, whatever its expression is.

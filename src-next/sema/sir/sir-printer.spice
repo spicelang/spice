@@ -422,6 +422,8 @@ p writeBuiltin(StringStream& out, const SirStore& store, SirId id) {
     out << "Builtin(";
     out << "args=";
     writeSirChildren(out, store, node.args);
+    out << ", cleanups=";
+    writeSirChildren(out, store, node.cleanups);
     out << ", kind=";
     out << getBuiltinKindName(node.kind);
     out << ")";

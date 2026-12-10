@@ -1,0 +1,153 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the heap with hand-built SIR: `__new` and `__placement_new`, the free of a heap variable at the end of its scope and the transfer of a heap field in a
+// copy and a move constructor. The expected IR is the one of legacy for x86-64 Linux at -O0
+
+f<QualType> heapIntPointer(TestBodyBuilder& builder) {
+    QualType pointerType = builder.pointerTo(builder.simple(TypeKind::INT));
+    pointerType.quals.set(QUAL_HEAP, true);
+    return pointerType;
+}
+
+f<String> irOfNewInt() {
+    // heap int* h = __new<int>(5);
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType pointerType = heapIntPointer(builder);
+    Vector<SirId> args;
+    args.pushBack(builder.arg(builder.constInt(5)));
+    const LocalId h = builder.addLocal("h", pointerType, false, false);
+    statements.pushBack(builder.decl(h, InitKind::DIRECT, builder.newCall(noSirId(), args, noFunctionInstanceId(), pointerType)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<String> irOfNewStruct() {
+    // type Pair struct { int a; int b } with the constructor Pair(int), heap Pair* h = __new<Pair>(1);
+    TestBodyBuilder builder;
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    const QualType pair = builder.addStruct("Pair", 50ul, fieldTypes);
+    Vector<QualType> params;
+    params.pushBack(builder.simple(TypeKind::INT));
+    const FunctionInstanceId ctor = builder.addFunction("ctor", pair, builder.noType(), params);
+    QualType pointerType = builder.pointerTo(pair);
+    pointerType.quals.set(QUAL_HEAP, true);
+    Vector<SirId> statements;
+    Vector<SirId> args;
+    args.pushBack(builder.arg(builder.constInt(1)));
+    const LocalId h = builder.addLocal("h", pointerType, false, false);
+    statements.pushBack(builder.decl(h, InitKind::DIRECT, builder.newCall(noSirId(), args, ctor, pointerType)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<String> irOfPlacementNew() {
+    // int* slot; int* placed = __placement_new<int>(slot, 7);
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType pointerType = builder.pointerTo(builder.simple(TypeKind::INT));
+    const SirId slotRef = builder.declared(statements, "slot", pointerType);
+    Vector<SirId> args;
+    args.pushBack(builder.arg(builder.constInt(7)));
+    const LocalId placed = builder.addLocal("placed", pointerType, false, false);
+    statements.pushBack(builder.decl(placed, InitKind::DIRECT, builder.newCall(slotRef, args, noFunctionInstanceId(), pointerType)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<String> irOfFreeAtScopeEnd() {
+    // { heap int* h = __new<int>(); } the scope end frees h
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType pointerType = heapIntPointer(builder);
+    const LocalId h = builder.addLocal("h", pointerType, false, false);
+    statements.pushBack(builder.decl(h, InitKind::DIRECT, builder.newCall(noSirId(), Vector<SirId>(), noFunctionInstanceId(), pointerType)));
+    Vector<SirId> exits;
+    exits.pushBack(builder.free(builder.localRef(h)));
+    builder.setRoot(statements, exits);
+    return emitIR(builder, mainSpec());
+}
+
+f<String> irOfHeapTransfer(bool isMove) {
+    // The heap field of a generated copy or move constructor
+    TestBodyBuilder builder;
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(heapIntPointer(builder));
+    const QualType buf = builder.addStruct("Buf", 51ul, fieldTypes);
+    const LocalId thisLocal = builder.addLocal("this", builder.pointerTo(buf), true, false);
+    builder.body.thisLocal = thisLocal;
+    const LocalId other = builder.addLocal("other", builder.referenceTo(buf), true, false);
+    Vector<SirId> statements;
+    const SirId dst = builder.fieldAccess(builder.localRef(thisLocal), 0u, heapIntPointer(builder));
+    const SirId src = builder.fieldAccess(builder.localRef(other), 0u, heapIntPointer(builder));
+    statements.pushBack(builder.heapTransfer(dst, src, isMove));
+    builder.setRoot(statements);
+    FunctionSpec spec;
+    spec.name = String("ctor");
+    spec.isImplicit = true;
+    return emitIR(builder, spec);
+}
+
+#[test]
+f<bool> testNewOfAPrimitiveAllocatesAndStoresTheValue() {
+    const String ir = irOfNewInt();
+    assert ir.contains("  %h = alloca ptr, align 8\n  %1 = call ptr @_Z12sAllocUnsafem(i64 4)\n  store i32 5, ptr %1, align 4\n  store ptr %1, ptr %h, align 8\n");
+    assert ir.contains("declare ptr @_Z12sAllocUnsafem(i64)\n");
+    return true;
+}
+
+#[test]
+f<bool> testNewOfAStructCallsTheConstructorOnTheNewMemory() {
+    const String ir = irOfNewStruct();
+    assert ir.contains("  %1 = call ptr @_Z12sAllocUnsafem(i64 8)\n  call void @_ZN4Pair4ctorEi(ptr noundef nonnull align 4 dereferenceable(8) %1, i32 1)\n  store ptr %1, ptr %h, align 8\n");
+    return true;
+}
+
+#[test]
+f<bool> testPlacementNewUsesTheGivenMemory() {
+    const String ir = irOfPlacementNew();
+    assert ir.contains("  %1 = load ptr, ptr %slot, align 8\n  store i32 7, ptr %1, align 4\n  store ptr %1, ptr %placed, align 8\n");
+    assert !ir.contains("sAllocUnsafe");
+    return true;
+}
+
+#[test]
+f<bool> testHeapVariableIsFreedByTheAddressOfItsSlot() {
+    const String ir = irOfFreeAtScopeEnd();
+    assert ir.contains("  store ptr %1, ptr %h, align 8\n  call void @_Z8sDeallocRPVh(ptr %h)\n  ret i32 0\n");
+    assert ir.contains("declare void @_Z8sDeallocRPVh(ptr)\n");
+    return true;
+}
+
+#[test]
+f<bool> testCopyOfAHeapFieldAllocatesAndCopiesIfTheOriginalOwnsMemory() {
+    const String ir = irOfHeapTransfer(false);
+    assert ir.contains("  %3 = load ptr, ptr %this, align 8\n  %4 = load ptr, ptr %1, align 8\n  store ptr null, ptr %3, align 8\n  %5 = icmp ne ptr %4, null\n  br i1 %5, label %nullptrcheck.then, label %nullptrcheck.exit\n");
+    assert ir.contains("nullptrcheck.then:");
+    assert ir.contains("  %6 = call ptr @_Z12sAllocUnsafem(i64 4)\n  store ptr %6, ptr %3, align 8\n  call void @llvm.memcpy.p0.p0.i64(ptr %6, ptr %4, i64 4, i1 false)\n  br label %nullptrcheck.exit\n");
+    return true;
+}
+
+#[test]
+f<bool> testMoveOfAHeapFieldTakesTheStorageOver() {
+    const String ir = irOfHeapTransfer(true);
+    assert ir.contains("  %4 = load ptr, ptr %1, align 8\n  store ptr %4, ptr %3, align 8\n  store ptr null, ptr %1, align 8\n  ret void\n");
+    assert !ir.contains("sAllocUnsafe");
+    return true;
+}

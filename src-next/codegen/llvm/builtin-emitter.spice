@@ -136,16 +136,16 @@ public f<llvm::Value> emitPanicTemplate(FnEmitContext& ctx, const Span& span) {
 }
 
 /**
- * The abort of a panic on a hosted target: print the location, the message of the error and the snippet of the source to `stderr`, then the recorded error return
- * trace and the stack trace, exit with the failure code and end the block with `unreachable`
+ * The report of a panic on a hosted target: print the location, the message of the error and the snippet of the source to `stderr`, then the recorded error return
+ * trace and the stack trace. The cleanup of the scope and the exit follow
  *
  * @param ctx The context of the function
  * @param stdErr The value of `stderr`, which is loaded before the error is visited
  * @param globalString The format string of the panic
  * @param errorMessage The message of the error, a C string
  */
-// legacy: ir-generator.spice:5699-5770 (visitBuiltinPanicCall)
-public p emitPanicAbort(FnEmitContext& ctx, llvm::Value stdErr, llvm::Value globalString, llvm::Value errorMessage) {
+// legacy: ir-generator.spice:5699-5730 (visitBuiltinPanicCall)
+public p emitPanicReport(FnEmitContext& ctx, llvm::Value stdErr, llvm::Value globalString, llvm::Value errorMessage) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     llvm::IRBuilder& builder = ctx.unit.builder;
 
@@ -162,15 +162,22 @@ public p emitPanicAbort(FnEmitContext& ctx, llvm::Value stdErr, llvm::Value glob
         builder.createCall(decls.getErrTraceDump(), noArgs);
     }
 
-    // Print the stack trace of the panic
+    // Print the stack trace of the panic. It comes ahead of the cleanup of the scope, which is not part of what led to the panic
     if ctx.unit.settings.printsStackTraceOnAbort() {
         Vector<llvm::Value> dumpArgs;
         dumpArgs.pushBack(builder.getTrue());
         dumpArgs.pushBack(builder.getFalse());
         builder.createCall(decls.getDumpStacktrace(), dumpArgs);
     }
+}
 
-    // legacy cleans up the scope here, before it calls exit(). The cleanup of the open scopes of a panic follows with the lifetimes of the aggregates (6c)
+/**
+ * The end of a panic on a hosted target: exit with the failure code and end the block with `unreachable`
+ */
+// legacy: ir-generator.spice:5736-5745 (visitBuiltinPanicCall)
+public p emitPanicExit(FnEmitContext& ctx) {
+    RuntimeDecls decls = RuntimeDecls(ctx.unit);
+    llvm::IRBuilder& builder = ctx.unit.builder;
     Vector<llvm::Value> exitArgs;
     exitArgs.pushBack(builder.getInt32(1));
     builder.createCall(decls.getExit(), exitArgs);

@@ -17,6 +17,7 @@ import "@/sema/types/type-store";
 // legacy: irgenerator/llvm-expr-result.spice (LLVMExprResult)
 public type ExprResult struct {
     public llvm::Value value
+    public llvm::Value constant // The value is a compile-time constant (a literal, an enum item, a constant array or struct): an aggregate of constants is a constant as well
     public llvm::Value ptr
     public llvm::Value refPtr // The address of the pointer to the value. The pointer is loaded when the value or the address is needed
 }
@@ -29,6 +30,17 @@ public p ExprResult.ctor() {}
 public f<ExprResult> makeValueResult(llvm::Value value) {
     ExprResult res;
     res.value = value;
+    return res;
+}
+
+/**
+ * @param value A compile-time constant. It is the value too, since the code generation has no instructions to materialize it
+ */
+// legacy: llvm-expr-result.spice (exprResultWithConstant), ir-generator.spice:1285-1298 (materializeConstant)
+public f<ExprResult> makeConstantResult(llvm::Value value) {
+    ExprResult res;
+    res.value = value;
+    res.constant = value;
     return res;
 }
 

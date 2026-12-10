@@ -7,6 +7,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/runtime-decls";
 import "@/codegen/llvm/fn-emit-context";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rule";
@@ -155,6 +156,9 @@ p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType&
  */
 // legacy: op-rule-conversion-manager.spice:225-913 (the get*Inst methods)
 public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, const QualType& lhsType, ExprResult& rhs, const QualType& rhsType) {
+    if rule.lowering == LoweringKind::FN_EQ || rule.lowering == LoweringKind::FN_NE {
+        return this.emitFunctionCompare(rule.lowering == LoweringKind::FN_EQ, lhs, rhs, lhsType);
+    }
     llvm::Value lhsV;
     llvm::Value rhsV;
     this.resolveOperands(rule, lhs, lhsType, rhs, rhsType, lhsV, rhsV);
@@ -205,12 +209,42 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
             // legacy: `int - ptr` does not exist, so the offset is positive
             res = builder.createGEP(this.getPointeeType(rhsType), rhsV, lhsV);
         }
+        case LoweringKind::STRING_EQ, LoweringKind::STRING_NE: {
+            // The call of `isRawEqual(string, string)` of the string runtime, negated for `!=`
+            // legacy: op-rule-conversion-manager.spice:592-603 (generateStringEquality)
+            Vector<llvm::Value> args;
+            args.pushBack(lhsV);
+            args.pushBack(rhsV);
+            res = builder.createCall(RuntimeDecls(this.ctx.unit).getStringIsRawEqual(), args);
+            if rule.lowering == LoweringKind::STRING_NE {
+                res = builder.createNot(res);
+            }
+        }
         default: {
-            // The strings and the functions are compared with calls (6b)
-            assert false;
+            panic(Error((String("Operator lowering is not emitted yet: ") + getLoweringKindName(rule.lowering)).getRaw()));
         }
     }
     return makeValueResult(res);
+}
+
+/**
+ * The comparison of two function values: the bytes of the two fat pointers are compared with `memcmp`
+ *
+ * @param isEqual Whether the operator is `==`, else `!=`
+ * @param functionType The type of the left operand, whose size is the size of a fat pointer
+ */
+// legacy: op-rule-conversion-manager.spice:572-584 (getEqualityInst, the comparison of functions)
+f<ExprResult> OpEmitter.emitFunctionCompare(bool isEqual, ExprResult& lhs, ExprResult& rhs, const QualType& functionType) {
+    FnEmitContext& ctx = *this.ctx;
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const unsigned long typeSize = ctx.unit.module.getTypeSizeInBits(ctx.lower(functionType)) / 8ul;
+    Vector<llvm::Value> args;
+    args.pushBack(resolveAddress(ctx, lhs));
+    args.pushBack(resolveAddress(ctx, rhs));
+    args.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), typeSize));
+    const llvm::Value memcmpResult = builder.createCall(RuntimeDecls(ctx.unit).getMemcmp(), args);
+    const llvm::Value zero = llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul);
+    return makeValueResult(builder.createICmp(isEqual ? llvm::LLVMIntPredicate::EQ : llvm::LLVMIntPredicate::NE, memcmpResult, zero));
 }
 
 f<llvm::Value> OpEmitter.createRelational(llvm::LLVMIntPredicate signedPredicate, llvm::LLVMIntPredicate unsignedPredicate, const QualType& lhsType,

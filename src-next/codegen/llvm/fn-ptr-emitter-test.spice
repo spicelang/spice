@@ -1,0 +1,124 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/modules/graph/module-graph";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/ops-enums";
+import "@/sema/model/resolved";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/syntax/ast/ast-node";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the external functions, the function pointers and the globals of other modules with hand-built SIR. The expected IR is the one that legacy writes for the
+// same program (x86-64 Linux, -O0, `--test-mode`)
+
+f<Vector<QualType>> params1(const QualType& first) {
+    Vector<QualType> params;
+    params.pushBack(first);
+    return params;
+}
+
+#[test]
+f<bool> testExternalFunctionIsDeclaredWhereItIsCalled() {
+    // ext f<int> abs(int value); ext f<short> narrow(short s); f<int> main() { int x = abs(-3); }
+    TestBodyBuilder builder;
+    ResolvedTables resolved;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType shortType = builder.simple(TypeKind::SHORT);
+    const DeclId absDecl = builder.addExt(resolved, "abs", intType, params1(intType), false);
+    const DeclId narrowDecl = builder.addExt(resolved, "narrow", shortType, params1(shortType), false);
+    Vector<SirId> statements;
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    Vector<SirId> absArgs;
+    absArgs.pushBack(builder.arg(builder.constInt(3)));
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.extCall(absDecl, absArgs, intType)));
+    Vector<SirId> narrowArgs;
+    narrowArgs.pushBack(builder.arg(builder.castTo(builder.constInt(1), shortType, ConvKind::INT_RESIZE)));
+    statements.pushBack(builder.exprStmt(builder.extCall(narrowDecl, narrowArgs, shortType)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec(), &builder.ownDecls, &resolved);
+    // The call carries the attributes of the arguments and of the return value, a small integer is extended
+    assert ir.contains("%1 = call noundef i32 @abs(i32 noundef 3)\n");
+    assert ir.contains("call noundef signext i16 @narrow(i16 noundef signext 1)\n");
+    // The declaration promises that the function does not unwind into Spice code
+    assert ir.contains("declare noundef i32 @abs(i32 noundef) #");
+    assert ir.contains("declare noundef signext i16 @narrow(i16 noundef signext) #");
+    assert ir.contains(" = { nounwind }\n");
+    return true;
+}
+
+#[test]
+f<bool> testFunctionReferenceIsAFatPointerOfAThunk() {
+    // f<int> test() { return 12; } f<int> main() { f<int>() fct = test; }
+    TestBodyBuilder builder;
+    ResolvedTables resolved;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const FunctionInstanceId test = builder.addFunction("test", builder.noType(), intType, Vector<QualType>());
+    const DeclId testDecl = builder.instances.functions.get(test).decl;
+    const QualType fctType = builder.functionTypeOf(intType, Vector<QualType>());
+    Vector<SirId> statements;
+    const LocalId fct = builder.addLocal("fct", fctType, false, false);
+    statements.pushBack(builder.decl(fct, InitKind::DIRECT, builder.globalRef(testDecl, fctType)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec(), &builder.ownDecls, &resolved);
+    // The fat pointer holds the thunk, a null pointer for the captures and a capture size of zero
+    assert ir.contains("  %fat.ptr = alloca { ptr, ptr, i64 }, align 8\n");
+    assert ir.contains("  store ptr @_Z4testv.fatthunk, ptr %fat.ptr, align 8\n");
+    assert ir.contains("  %1 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 1\n  store ptr null, ptr %1, align 8\n");
+    assert ir.contains("  %2 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2\n  store i64 0, ptr %2, align 8\n");
+    // The thunk has the pointer to the captures behind the parameters of the function and forwards the call
+    assert ir.contains("define private i32 @_Z4testv.fatthunk(ptr %0) #");
+    assert ir.contains("entry:\n  %1 = call i32 @_Z4testv()\n  ret i32 %1\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testCallThroughAFunctionPointerPassesTheCapturesLast() {
+    // f<int> main() { f<int>(int) fct; int x = fct(5); }
+    TestBodyBuilder builder;
+    ResolvedTables resolved;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType fctType = builder.functionTypeOf(intType, params1(intType));
+    Vector<SirId> statements;
+    const SirId fct = builder.declared(statements, "fct", fctType);
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    Vector<SirId> callArgs;
+    callArgs.pushBack(builder.arg(builder.constInt(5)));
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.fnPtrCall(fct, callArgs, intType)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec(), &builder.ownDecls, &resolved);
+    // The pointer to the captures is loaded from the second slot and passed as the last argument. The call has no attributes
+    assert ir.contains("  %1 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fct, i32 0, i32 1\n  %captures = load ptr, ptr %1, align 8\n");
+    assert ir.contains("  %fct1 = load ptr, ptr %fct, align 8\n  %2 = call i32 %fct1(i32 5, ptr %captures)\n");
+    return true;
+}
+
+#[test]
+f<bool> testGlobalOfAnotherModuleIsDeclaredOnTheFirstUse() {
+    // A constant of a file that is imported: `@LIMIT = external global i32`, loaded where it is read
+    TestBodyBuilder builder;
+    DeclTable decls;
+    ResolvedTables resolved;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const DeclId limit = decls.addGlobal(builder.symbol("LIMIT"), makeModuleId(1u), noNodeId(), true, GlobalVarDecl());
+    resolved.setDeclType(limit, intType);
+    Vector<SirId> statements;
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.globalRef(limit, intType)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec(), &decls, &resolved);
+    assert ir.contains("@LIMIT = external global i32\n");
+    assert ir.contains("  %1 = load i32, ptr @LIMIT, align 4\n  store i32 %1, ptr %x, align 4\n");
+    return true;
+}

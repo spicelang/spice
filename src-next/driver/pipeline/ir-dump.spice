@@ -109,7 +109,8 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     globals.emitModule(rootId);
     MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
     Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
-    ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler);
+    ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler, consts);
+    model.resolved = &sema.resolved;
     if sema.special.panicHandler.isSet {
         model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
     }

@@ -1,0 +1,61 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/const-pool";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/type-store";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
+import "@/source/span";
+
+// Questions about the nodes of a body that the expression emitter asks and that need none of its state
+
+/**
+ * The name of the field that a path ends at. The elements of a struct are the interfaces or the synthesized vtable pointer, then the fields. A step of a path into
+ * a composed field continues in the type of that field
+ */
+// legacy: ir-generator.spice:4050-4076 (visitPostfixUnaryExpr, the name of the GEP is the identifier of the source)
+public f<String> getFieldPathName(FnEmitContext& ctx, TypeId structTypeId, const IdRange& path) {
+    TypeId current = structTypeId;
+    String name;
+    for unsigned int i = 0u; i < path.count; i++ {
+        StructInstanceId instanceId;
+        const bool found = ctx.model.instances.findStruct(current, instanceId);
+        assert found;
+        const StructInstance& instance = ctx.model.instances.structs.get(instanceId);
+        const StructDecl& structDecl = ctx.model.decls.structs[ctx.model.decls.get(instance.decl).slot];
+        const unsigned long shift = structDecl.hasSynthesizedVTablePtr() ? 1ul : instance.interfaceTypes.getSize();
+        const unsigned long field = cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index) - shift;
+        name = String(ctx.interner.get(structDecl.fields.get(field).name));
+        current = instance.fieldTypes.get(field).id;
+    }
+    return name;
+}
+
+/**
+ * @return Whether the node has the span
+ */
+public f<bool> hasSpan(FnEmitContext& ctx, SirId id, const Span& span) {
+    const Span other = getSirHeader(ctx.body.store, id).span;
+    return other.file == span.file && other.start == span.start && other.stop == span.stop;
+}
+
+/**
+ * The string of a constant string argument, the template of `printf`
+ */
+public f<String> getConstStringArg(FnEmitContext& ctx, SirId id) {
+    const SirStore& sir = ctx.body.store;
+    if sir.getKind(id) == SirKind::STRING_LIT {
+        return ctx.consts.getString(sir.getStringLit(id).stringId);
+    }
+    assert sir.getKind(id) == SirKind::CONST;
+    return ctx.consts.getString(ctx.consts.get(sir.getConst(id).value).asStringId());
+}

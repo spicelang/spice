@@ -1,0 +1,196 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-value";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of the array and struct literals with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: constant literals are stored as one
+// constant, other ones are built element by element in a stack slot
+
+f<String> emitStatements(TestBodyBuilder& builder, const Vector<SirId>& statements) {
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+f<Vector<QualType>> twoInts(TestBodyBuilder& builder) {
+    Vector<QualType> fieldTypes;
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    fieldTypes.pushBack(builder.simple(TypeKind::INT));
+    return fieldTypes;
+}
+
+#[test]
+f<bool> testConstantArrayLiteralIsOneConstant() {
+    // int[3] arr = [1, 2, 3];
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType arrayType = builder.arrayOf(builder.simple(TypeKind::INT), 3ul);
+    Vector<SirId> items;
+    items.pushBack(builder.constInt(1));
+    items.pushBack(builder.constInt(2));
+    items.pushBack(builder.constInt(3));
+    const LocalId arr = builder.addLocal("arr", arrayType, false, false);
+    statements.pushBack(builder.decl(arr, InitKind::DIRECT, builder.arrayLit(items, arrayType, 3ul)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %arr = alloca [3 x i32], align 4\n  store [3 x i32] [i32 1, i32 2, i32 3], ptr %arr, align 4\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testArrayLiteralWithAVariableIsBuiltElementByElement() {
+    // int x; int[2] arr = [x, 7];
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    const QualType arrayType = builder.arrayOf(builder.simple(TypeKind::INT), 2ul);
+    Vector<SirId> items;
+    items.pushBack(x);
+    items.pushBack(builder.constInt(7));
+    const LocalId arr = builder.addLocal("arr", arrayType, false, false);
+    statements.pushBack(builder.decl(arr, InitKind::DIRECT, builder.arrayLit(items, arrayType, 2ul)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %x = alloca i32, align 4\n  %1 = alloca [2 x i32], align 4\n  %arr = alloca [2 x i32], align 4\n  store i32 0, ptr %x, align 4\n  %2 = getelementptr inbounds [2 x i32], ptr %1, i64 0\n  %3 = load i32, ptr %x, align 4\n  store i32 %3, ptr %2, align 4\n  %4 = getelementptr inbounds i32, ptr %2, i64 1\n  store i32 7, ptr %4, align 4\n  %5 = load [2 x i32], ptr %1, align 4\n  store [2 x i32] %5, ptr %arr, align 4\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testConstantStructLiteralIsOneConstant() {
+    // Test t = Test{1, 2};
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType structType = builder.addStruct("Test", 42ul, twoInts(builder));
+    Vector<SirId> fieldInits;
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(1), 0u, noFunctionInstanceId()));
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(2), 1u, noFunctionInstanceId()));
+    const LocalId t = builder.addLocal("t", structType, false, false);
+    statements.pushBack(builder.decl(t, InitKind::DIRECT, builder.structLit(structType, fieldInits)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %t = alloca %struct.Test, align 8\n  store %struct.Test { i32 1, i32 2 }, ptr %t, align 4\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testStructLiteralWithAVariableStoresTheFieldsOneByOne() {
+    // int x; Test t = Test{x, 2};  the first field is stored to the address of the struct without a GEP
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType structType = builder.addStruct("Test", 42ul, twoInts(builder));
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> fieldInits;
+    fieldInits.pushBack(builder.fieldInit(x, 0u, noFunctionInstanceId()));
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(2), 1u, noFunctionInstanceId()));
+    const LocalId t = builder.addLocal("t", structType, false, false);
+    statements.pushBack(builder.decl(t, InitKind::DIRECT, builder.structLit(structType, fieldInits)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %x = alloca i32, align 4\n  %t = alloca %struct.Test, align 8\n  store i32 0, ptr %x, align 4\n  %1 = load i32, ptr %x, align 4\n  store i32 %1, ptr %t, align 4\n  %2 = getelementptr inbounds nuw %struct.Test, ptr %t, i32 0, i32 1\n  store i32 2, ptr %2, align 4\n  ret i32 0\n");
+    return true;
+}
+
+f<QualType> constRefOf(TestBodyBuilder& builder, const QualType& inner) {
+    QualType constInner = inner;
+    constInner.quals.set(QUAL_CONST, true);
+    return builder.referenceTo(constInner);
+}
+
+#[test]
+f<bool> testStructAssignmentsOfEveryKind() {
+    // type Heavy struct { int v } with a copy constructor and a destructor, type Plain struct { int a; string s }
+    // Heavy a = Heavy{1}; Heavy b = Heavy{2}; a = b; a = Heavy{3}; Plain p1 = Plain{1, "a"}; Plain p2 = Plain{2, "b"}; p1 = p2;
+    TestBodyBuilder builder;
+    Vector<QualType> heavyFields;
+    heavyFields.pushBack(builder.simple(TypeKind::INT));
+    const QualType heavy = builder.addStruct("Heavy", 42ul, heavyFields);
+    Vector<QualType> copyParams;
+    copyParams.pushBack(constRefOf(builder, heavy));
+    const FunctionInstanceId copyCtor = builder.addFunction("ctor", heavy, builder.noType(), copyParams);
+    const FunctionInstanceId dtor = builder.addFunction("dtor", heavy, builder.noType(), Vector<QualType>());
+    Vector<QualType> plainFields;
+    plainFields.pushBack(builder.simple(TypeKind::INT));
+    plainFields.pushBack(builder.simple(TypeKind::STRING));
+    const QualType plain = builder.addStruct("Plain", 43ul, plainFields);
+    Vector<SirId> statements;
+    const LocalId a = builder.addLocal("a", heavy, false, false);
+    const LocalId b = builder.addLocal("b", heavy, false, false);
+    for unsigned int i = 0u; i < 2u; i++ {
+        Vector<SirId> inits;
+        inits.pushBack(builder.fieldInit(builder.constInt(cast<int>(i) + 1), 0u, noFunctionInstanceId()));
+        statements.pushBack(builder.decl(i == 0u ? a : b, InitKind::DIRECT, builder.structLit(heavy, inits)));
+    }
+    statements.pushBack(builder.exprStmt(builder.structAssign(builder.localRef(a), builder.localRef(b), AssignKind::COPY_ASSIGN, copyCtor, dtor)));
+    Vector<SirId> inits3;
+    inits3.pushBack(builder.fieldInit(builder.constInt(3), 0u, noFunctionInstanceId()));
+    statements.pushBack(builder.exprStmt(builder.structAssign(builder.localRef(a), builder.structLit(heavy, inits3), AssignKind::STEAL_TEMPORARY, noFunctionInstanceId(), dtor)));
+    const LocalId p1 = builder.addLocal("p1", plain, false, false);
+    const LocalId p2 = builder.addLocal("p2", plain, false, false);
+    for unsigned int i = 0u; i < 2u; i++ {
+        Vector<SirId> inits;
+        inits.pushBack(builder.fieldInit(builder.constInt(cast<int>(i) + 1), 0u, noFunctionInstanceId()));
+        inits.pushBack(builder.fieldInit(builder.stringLit(String(i == 0u ? "a" : "b")), 1u, noFunctionInstanceId()));
+        statements.pushBack(builder.decl(i == 0u ? p1 : p2, InitKind::DIRECT, builder.structLit(plain, inits)));
+    }
+    statements.pushBack(builder.exprStmt(builder.structAssign(builder.localRef(p1), builder.localRef(p2), AssignKind::MEMCPY, noFunctionInstanceId(), noFunctionInstanceId())));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  store %struct.Heavy { i32 1 }, ptr %a, align 4\n  store %struct.Heavy { i32 2 }, ptr %b, align 4\n  %1 = icmp eq ptr %a, %b\n  br i1 %1, label %assign.copy.end, label %assign.copy\n\nassign.copy:                                      ; preds = %0\n  call void @_ZN5Heavy4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %a)\n  call void @_ZN5Heavy4ctorERK5Heavy(ptr noundef nonnull align 4 dereferenceable(4) %a, ptr %b)\n  br label %assign.copy.end\n\nassign.copy.end:                                  ; preds = %assign.copy, %0\n  call void @_ZN5Heavy4dtorEv(ptr noundef nonnull align 4 dereferenceable(4) %a)\n  store %struct.Heavy { i32 3 }, ptr %a, align 4\n");
+    assert ir.contains("  call void @llvm.memcpy.p0.p0.i64(ptr %p1, ptr %p2, i64 16, i1 false)\n  ret i32 0\n");
+    return true;
+}
+
+#[test]
+f<bool> testDefaultValueOfAFieldIsStoredInThePreamble() {
+    // type Point struct { int f0; int f1 = 7 }, the preamble of a constructor stores the default value into the field
+    TestBodyBuilder builder;
+    const QualType point = builder.addStruct("Point", 44ul, twoInts(builder));
+    const TypeNode& pointNode = builder.store.get(point.id);
+    const DeclId decl = builder.ownDecls.findByCustomTypeId(pointNode.typeId, pointNode.name, DeclKind::STRUCT);
+    builder.ownDecls.getStruct(decl).fields.get(1ul).defaultConst = builder.consts.add(makeConstInt(7));
+    const LocalId thisLocal = builder.addLocal("this", builder.pointerTo(point), true, false);
+    builder.body.thisLocal = thisLocal;
+    Vector<SirId> statements;
+    const SirId place = builder.fieldAccess(builder.localRef(thisLocal), 1u, builder.simple(TypeKind::INT));
+    statements.pushBack(builder.defaultValueInit(place, 1u));
+    builder.setRoot(statements);
+    FunctionSpec spec;
+    spec.name = String("ctor");
+    spec.isImplicit = true;
+    const String ir = emitIR(builder, spec);
+    assert ir.contains("  %2 = load ptr, ptr %this, align 8\n  %3 = getelementptr inbounds nuw %struct.Point, ptr %2, i32 0, i32 1\n  store i32 7, ptr %3, align 4\n  ret void\n");
+    return true;
+}
+
+#[test]
+f<bool> testSizedArrayArgumentDecaysToAPointer() {
+    // void take(int* p); int[3] arr = [1, 2, 3]; take(arr);
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<QualType> params;
+    params.pushBack(builder.pointerTo(intType));
+    const FunctionInstanceId take = builder.addFunction("take", builder.noType(), builder.noType(), params);
+    const QualType arrayType = builder.arrayOf(intType, 3ul);
+    Vector<SirId> statements;
+    Vector<SirId> items;
+    items.pushBack(builder.constInt(1));
+    items.pushBack(builder.constInt(2));
+    items.pushBack(builder.constInt(3));
+    const LocalId arr = builder.addLocal("arr", arrayType, false, false);
+    statements.pushBack(builder.decl(arr, InitKind::DIRECT, builder.arrayLit(items, arrayType, 3ul)));
+    Vector<SirId> args;
+    args.pushBack(builder.arg(builder.localRef(arr)));
+    statements.pushBack(builder.exprStmt(builder.call(take, noSirId(), args)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("  %1 = getelementptr inbounds [3 x i32], ptr %arr, i64 0, i32 0\n  call void @_Z4takePj(ptr noundef align 4 %1)\n");
+    return true;
+}

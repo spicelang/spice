@@ -384,3 +384,31 @@ f<bool> testForeachIteratorEndsItsLifetimeInTheOuterBlockOnly() {
     assert ends == 1u;
     return true;
 }
+
+// legacy: ir-generator.spice:5733-5735 (visitBuiltinPanicCall): the panic cleans up the statement list that it is in, not the ones around it
+#[test]
+f<bool> testPanicCleansUpTheInnermostBlockOnly() {
+    CallRun run = CallRun(String(DROP_TYPES) + "type Error struct {\n    string message\n}\n\np test(int v) {\n    D a = D{1};\n    if v > 1 {\n        D b = D{2};\n        D c = D{3};\n        panic(Error{\"x\"});\n    }\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    SirId panicNode = noSirId();
+    unsigned int bodyIndex = 0u;
+    for unsigned long i = 0ul; i < run.bodies.getCount(); i++ {
+        const SirBody& candidate = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        for unsigned int n = 0u; n < candidate.store.getNodeCount(); n++ {
+            const SirId id = makeSirId(n);
+            if candidate.store.getKind(id) == SirKind::BUILTIN && candidate.store.getBuiltin(id).kind == BuiltinKind::PANIC {
+                panicNode = id;
+                bodyIndex = cast<unsigned int>(i);
+            }
+        }
+    }
+    assert isSirId(panicNode);
+    const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(bodyIndex));
+    // c and b are destructed in this order, a belongs to the block around
+    const SirRange cleanups = body.store.getBuiltin(panicNode).cleanups;
+    assert countKind(body, cleanups, SirKind::DROP) == 2u;
+    assert body.store.getLocalRef(body.store.getDrop(body.store.getChild(cleanups, 0u)).place).local.index == 3u;
+    assert body.store.getLocalRef(body.store.getDrop(body.store.getChild(cleanups, 1u)).place).local.index == 2u;
+    return true;
+}

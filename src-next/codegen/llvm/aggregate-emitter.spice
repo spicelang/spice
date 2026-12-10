@@ -1,0 +1,244 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/builtin-emitter";
+import "@/codegen/llvm/call-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/expr-result";
+import "@/codegen/llvm/fn-emit-context";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// The base name of the globals of constant arrays, e.g. `anon.array.0`
+const string ANON_GLOBAL_ARRAY_NAME = "anon.array.";
+
+/**
+ * The value of an array literal. Constant items make a constant array in a global, others are stored to a stack slot item by item. The items are evaluated
+ * already, in order
+ *
+ * @param ctx The context of the function
+ * @param items The results of the items, in order
+ * @param itemTypes The types of the items
+ * @param actualSize The number of items
+ * @return The result: the global array and its constant, or the stack slot
+ */
+// legacy: ir-generator.spice:4872-4941 (visitArrayInitialization)
+public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& items, const Vector<QualType>& itemTypes, unsigned long actualSize) {
+    // An empty array has nothing to emit
+    if actualSize == 0ul {
+        return ExprResult();
+    }
+    bool canBeConstant = true;
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        canBeConstant = canBeConstant && !items.get(i).constant.isNull();
+    }
+    assert !items.isEmpty();
+    const llvm::Type itemType = ctx.lower(itemTypes.get(0ul));
+    const llvm::Type arrayType = llvm::getArrayType(itemType, actualSize);
+    llvm::IRBuilder& builder = ctx.unit.builder;
+
+    if canBeConstant {
+        // All items are constants, so the array is a global constant
+        Vector<llvm::Value> constants;
+        for unsigned long i = 0ul; i < items.getSize(); i++ {
+            const ExprResult& item = items.get(i);
+            // Delete the constant global of a nested array that was created a layer below
+            if item.constant.getType().isArrayTy() {
+                const String nestedGlobalName = item.ptr.getName();
+                llvm::Value nestedGlobal = ctx.unit.module.getNamedGlobal(nestedGlobalName.getRaw());
+                nestedGlobal.eraseGlobalFromParent();
+            }
+            constants.pushBack(item.constant);
+        }
+        const llvm::Value constantArray = llvm::getConstArray(itemType, constants);
+        const llvm::Value arrayAddr = ctx.unit.createGlobalConst(String(ANON_GLOBAL_ARRAY_NAME), constantArray);
+        ExprResult res;
+        res.value = constantArray;
+        res.constant = constantArray;
+        res.ptr = arrayAddr;
+        return res;
+    }
+
+    // Non-immediate values take a stack slot
+    const llvm::Value arrayAddr = ctx.insertAlloca(arrayType);
+    Vector<llvm::Value> firstIndex;
+    firstIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    llvm::Value currentItemAddress = builder.createInBoundsGEP(arrayType, arrayAddr, firstIndex);
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        const llvm::Value itemValue = resolveValue(ctx, items.get(i), itemTypes.get(i));
+        if i >= 1ul {
+            Vector<llvm::Value> nextIndex;
+            nextIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 1ul));
+            currentItemAddress = builder.createInBoundsGEP(itemType, currentItemAddress, nextIndex);
+        }
+        builder.createStore(itemValue, currentItemAddress);
+    }
+    return makePlaceResult(arrayAddr);
+}
+
+/**
+ * The value of a struct literal with field values: a constant if every field value is one and no field is a reference, else a stack slot to which the fields
+ * are stored. A field with a copy constructor is built by it from the value
+ *
+ * @param ctx The context of the function
+ * @param structType The type of the literal
+ * @param instance The instance of the struct
+ * @param structDecl The declaration of the struct
+ * @param fields The results of the field values, in the order of the fields
+ * @param fieldTypes The types of the field values
+ * @param copyCtors The copy constructor of each field, if it needs one
+ */
+// legacy: ir-generator.spice:4943-5019 (visitStructInstantiation)
+public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& structType, const StructInstance& instance, const StructDecl& structDecl,
+    Vector<ExprResult>& fields, const Vector<QualType>& valueTypes, const Vector<FunctionInstanceId>& copyCtors) {
+    // The interfaces and the vtable follow with the vtables (6d)
+    assert instance.interfaceTypes.isEmpty() && !structDecl.hasSynthesizedVTablePtr();
+    bool canBeConstant = true;
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        canBeConstant = canBeConstant && !is(*ctx.store, instance.fieldTypes.get(i), TypeKind::REF);
+    }
+    for unsigned long i = 0ul; i < fields.getSize(); i++ {
+        canBeConstant = canBeConstant && !fields.get(i).constant.isNull();
+    }
+    const llvm::Type llvmStructType = ctx.lower(structType);
+    if canBeConstant {
+        Vector<llvm::Value> constants;
+        for unsigned long i = 0ul; i < fields.getSize(); i++ {
+            constants.pushBack(fields.get(i).constant);
+        }
+        return makeConstantResult(llvm::getConstNamedStruct(llvmStructType, constants));
+    }
+
+    llvm::IRBuilder& builder = ctx.unit.builder;
+    const llvm::Value structAddr = ctx.insertAlloca(llvmStructType);
+    for unsigned long i = 0ul; i < fields.getSize(); i++ {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        llvm::Value itemValue;
+        if is(*ctx.store, fieldType, TypeKind::REF) {
+            itemValue = resolveAddress(ctx, fields.get(i));
+        } else if isFunctionInstanceId(copyCtors.get(i)) {
+            // The copy constructor builds the field from the value, which stays with its owner
+            const llvm::Value originalPtr = resolveAddress(ctx, fields.get(i));
+            const llvm::Type fieldLLVMType = ctx.lower(fieldType);
+            const llvm::Value fieldCopyPtr = ctx.insertAlloca(fieldLLVMType, String("field.copy"));
+            Vector<llvm::Value> ctorArgs;
+            ctorArgs.pushBack(originalPtr);
+            emitCtorOrDtorCall(ctx, fieldCopyPtr, copyCtors.get(i), ctorArgs);
+            itemValue = builder.createLoad(fieldCopyPtr, fieldLLVMType);
+        } else {
+            itemValue = resolveValue(ctx, fields.get(i), valueTypes.get(i));
+        }
+        // legacy: insertStructGEP uses the base pointer for the field at offset 0
+        const llvm::Value fieldAddress = i == 0ul ? structAddr : builder.createStructGEP(llvmStructType, structAddr, cast<unsigned int>(i));
+        builder.createStore(itemValue, fieldAddress);
+    }
+    return makePlaceResult(structAddr);
+}
+
+/**
+ * The assignment of a struct value. A non-temporary value is copied or moved into the target: the copy or move constructor builds it, a trivially copyable struct is
+ * copied bitwise. If the target holds a value with a destructor, the destructor runs first, guarded against the assignment of a variable to itself. A temporary is
+ * taken over: the old value of the target is destructed, then the bits are copied or the constant is stored
+ *
+ * @param node The assignment, its kind and the constructor and destructor that the checker decided
+ * @param rhs The result of the right side
+ * @param rhsType The type of the right side
+ * @param lhsAddress The address of the target
+ */
+// legacy: ir-generator.spice:1079-1170 (doAssignment, the copy of a struct and the take-over of a temporary)
+public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node, ExprResult& rhs, const QualType& rhsType, llvm::Value lhsAddress) {
+    const TypeNode& rhsNode = ctx.store.get(rhsType.id);
+    const QualType structType = rhsNode.kind == TypeKind::REF ? QualType(rhsNode.inner, rhsType.quals) : rhsType;
+    const llvm::Type llvmType = ctx.lower(structType);
+    ExprResult res;
+    res.ptr = lhsAddress;
+    if node.kind == AssignKind::STEAL_TEMPORARY {
+        // The rhs is evaluated and a temporary never aliases the target
+        if isFunctionInstanceId(node.dtorFn) {
+            emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+        }
+        if rhs.value.isNull() && rhs.constant.isNull() {
+            emitShallowCopy(ctx, resolveAddress(ctx, rhs), llvmType, lhsAddress);
+        } else {
+            res.value = resolveValue(ctx, rhs, rhsType);
+            ctx.unit.builder.createStore(res.value, lhsAddress);
+        }
+        return res;
+    }
+    const llvm::Value rhsAddress = resolveAddress(ctx, rhs);
+    assert !rhsAddress.isNull();
+    llvm::BasicBlock copyEnd;
+    if isFunctionInstanceId(node.dtorFn) {
+        const llvm::BasicBlock copyBlock = ctx.createBlock(String("assign.copy"));
+        copyEnd = ctx.createBlock(String("assign.copy.end"));
+        const llvm::Value selfAssign = ctx.unit.builder.createICmp(llvm::LLVMIntPredicate::EQ, lhsAddress, rhsAddress);
+        ctx.insertCondJump(selfAssign, copyEnd, copyBlock);
+        ctx.switchToBlock(copyBlock);
+        emitCtorOrDtorCall(ctx, lhsAddress, node.dtorFn, Vector<llvm::Value>());
+    }
+    if node.kind == AssignKind::MEMCPY {
+        emitShallowCopy(ctx, rhsAddress, llvmType, lhsAddress);
+    } else {
+        Vector<llvm::Value> ctorArgs;
+        ctorArgs.pushBack(rhsAddress);
+        emitCtorOrDtorCall(ctx, lhsAddress, node.fnInstance, ctorArgs);
+    }
+    if !copyEnd.isNull() {
+        ctx.insertJump(copyEnd);
+        ctx.switchToBlock(copyEnd);
+    }
+    return res;
+}
+
+/**
+ * The address of a writable array for a parameter that is a sized array. A produced array value goes to the stack, a constant global is copied into a mutable
+ * stack slot, as much of it as both sides hold, because function matching does not enforce equal sizes
+ *
+ * @param argValue The address of the argument, or the array value
+ * @param paramType The type of the parameter, a sized array
+ */
+// legacy: ir-generator.spice:2115-2140 (materializeDecayedArrayArg)
+public f<llvm::Value> materializeDecayedArrayArg(FnEmitContext& ctx, llvm::Value argValue, const QualType& paramType) {
+    const llvm::Type paramArrayType = ctx.lower(paramType);
+    // The array itself was produced: put it into memory
+    if !argValue.getType().isPointerTy() {
+        const llvm::Value argAddress = ctx.insertAlloca(paramArrayType, String("arg.decay"));
+        ctx.unit.builder.createStore(argValue, argAddress);
+        return argAddress;
+    }
+    // Look through constant offsets, because the implicit array-to-array cast GEPs into the global constant
+    const llvm::Value global = argValue.stripInBoundsConstantOffsets();
+    if !global.isGlobalVariable() || !global.isConstant() {
+        return argValue;
+    }
+    const llvm::Type globalType = global.getValueType();
+    const bool globalIsSmaller = ctx.unit.module.getTypeAllocSize(globalType) < ctx.unit.module.getTypeAllocSize(paramArrayType);
+    const llvm::Value argAddress = ctx.insertAlloca(paramArrayType, String("arg.decay"));
+    emitShallowCopy(ctx, argValue, globalIsSmaller ? globalType : paramArrayType, argAddress);
+    return argAddress;
+}
+
+/**
+ * The address of the first item of a sized array, which a pointer parameter takes
+ *
+ * @param arrayAddress The address of the array
+ * @param arrayType The lowered type of the array
+ */
+// legacy: ir-generator.spice:6116-6121 (doImplicitCast, the special case that is used for passing arrays as pointer to functions)
+public f<llvm::Value> emitArrayToPointer(FnEmitContext& ctx, llvm::Value arrayAddress, llvm::Type arrayType) {
+    Vector<llvm::Value> indices;
+    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+    return ctx.unit.builder.createInBoundsGEP(arrayType, arrayAddress, indices);
+}

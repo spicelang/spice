@@ -151,6 +151,31 @@ f<bool> testDestructorsOfATemporaryAndAVariable() {
 }
 
 #[test]
+f<bool> testDestructorOfADiscardedStructLiteralRunsOnItsStorage() {
+    // type R struct { int v, int w }; p R.dtor(); main: int x; R{x, 2};  the literal is built in a slot, which its temporary names for the drop
+    TestBodyBuilder builder;
+    Vector<QualType> fields;
+    fields.pushBack(builder.simple(TypeKind::INT));
+    fields.pushBack(builder.simple(TypeKind::INT));
+    const QualType r = builder.addStruct("R", 1ul, fields);
+    const FunctionInstanceId dtor = builder.addFunction("dtor", r, builder.noType(), Vector<QualType>());
+    Vector<SirId> statements;
+    const SirId x = builder.declared(statements, "x", builder.simple(TypeKind::INT));
+    Vector<SirId> fieldInits;
+    fieldInits.pushBack(builder.fieldInit(x, 0u, noFunctionInstanceId()));
+    fieldInits.pushBack(builder.fieldInit(builder.constInt(2), 1u, noFunctionInstanceId()));
+    const SirId literal = builder.structLit(r, fieldInits);
+    const TempId temp = builder.addTemp(literal, r);
+    statements.pushBack(builder.exprStmt(literal));
+    Vector<SirId> cleanups;
+    cleanups.pushBack(builder.drop(builder.tempRef(temp), dtor));
+    builder.setRoot(statements, cleanups);
+    const String ir = emitIR(builder, mainSpec());
+    assert has(ir, String("  store i32 2, ptr %3, align 4\n  call void @_ZN1R4dtorEv(ptr noundef nonnull align 4 dereferenceable(8) %1)\n  ret i32 0\n}\n"));
+    return true;
+}
+
+#[test]
 f<bool> testByCopyArgumentAndCopyConstructor() {
     // type R struct { int v }; p R.ctor(); p R.ctor(const R& o); p R.dtor(); p take(R r); main: R r; take(r); R q = r;
     TestBodyBuilder builder;

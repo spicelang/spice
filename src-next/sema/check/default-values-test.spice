@@ -1,0 +1,62 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/sema/check/call-checker-test";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-value";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/sir/scope-records";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+
+// Tests of the default values: the omitted optional parameters of a manifestation are initialized by their default, and the default value of a field that folds
+// to a constant is recorded at the field for the code generation
+
+// legacy: the manifestation of a function with optional parameters declares the omitted ones, initialized by their default value
+#[test]
+f<bool> testOmittedOptionalParameterIsInitializedByItsDefault() {
+    CallRun run = CallRun("p optional(int a, int b = 2) {}\n\np test() {\n    optional(1);\n}\n");
+    assert run.isClean();
+    // Only the manifestation with the arity 1 holds the initialization of `b`, as a variable of its own and not as a parameter
+    unsigned long decls = 0ul;
+    for unsigned long body = 0ul; body < run.bodyCount(); body++ {
+        const SirBody& checked = run.bodies.get(Id<SirBodyTag>(cast<unsigned int>(body)));
+        for unsigned int i = 0u; i < checked.store.getNodeCount(); i++ {
+            const SirId id = makeSirId(i);
+            if checked.store.getKind(id) == SirKind::DECL {
+                const LocalRecord& local = checked.locals.get(checked.store.getDecl(id).local.index);
+                assert run.interner.get(local.name) == "b" && !local.isParam;
+                decls++;
+            }
+        }
+    }
+    assert decls == 1ul;
+    return true;
+}
+
+// legacy: typechecker/type-checker.spice:2389-2403 (visitField): a default value that folds to a constant is recorded at the field
+#[test]
+f<bool> testFieldDefaultValueThatFoldsIsRecordedAtTheField() {
+    CallRun run = CallRun("type Test struct {\n    int a = 2 + 3\n    bool b = 2 == 2\n    string c = \"x\"\n    int d\n}\n\np test() {\n    Test t;\n}\n");
+    assert run.isClean();
+    const StructDecl& structDecl = run.sema.decls.structs.get(0ul);
+    assert structDecl.fields.get(0ul).defaultConst != noConstId() && run.consts.get(structDecl.fields.get(0ul).defaultConst).bits == 5l;
+    assert structDecl.fields.get(1ul).defaultConst != noConstId() && run.consts.get(structDecl.fields.get(1ul).defaultConst).bits == 1l;
+    assert structDecl.fields.get(2ul).defaultConst != noConstId() && run.consts.get(structDecl.fields.get(2ul).defaultConst).kind == ConstKind::STRING;
+    assert structDecl.fields.get(3ul).defaultConst == noConstId();
+    return true;
+}
+
+// legacy: typechecker/type-checker.spice:2389-2403 (visitField): the default value of a generic field never matches the generic type, whatever the manifestation is
+#[test]
+f<bool> testNonConstantDefaultValueOfAGenericFieldDoesNotMatch() {
+    CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value = 1 + 0\n}\n\np test() {\n    Box<string> b;\n}\n");
+    assert run.reported("Type of the default values does not match the field type");
+    return true;
+}

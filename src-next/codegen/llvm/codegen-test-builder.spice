@@ -183,6 +183,58 @@ public f<SirId> TestBodyBuilder.call(FunctionInstanceId callee, SirId receiver, 
 }
 
 /**
+ * The type of a function or a procedure that is used as a value
+ *
+ * @param returnType The return type, `noType()` for a procedure
+ */
+public f<QualType> TestBodyBuilder.functionTypeOf(const QualType& returnType, const Vector<QualType>& paramTypes) {
+    const bool isFunction = isTypeId(returnType.id);
+    Vector<QualType> signature;
+    signature.pushBack(isFunction ? returnType : this.simple(TypeKind::DYN));
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        signature.pushBack(paramTypes.get(i));
+    }
+    const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
+    return QualType(this.store.getFunction(kind, signature, false), getDefaultQualifiers(kind));
+}
+
+/**
+ * An external function: the declaration, which has no name mangling, and its type
+ *
+ * @param returnType The return type, `noType()` for a procedure
+ */
+public f<DeclId> TestBodyBuilder.addExt(ResolvedTables& resolved, string name, const QualType& returnType, const Vector<QualType>& paramTypes, bool isVararg) {
+    ExtDecl extDecl;
+    extDecl.isVararg = isVararg;
+    extDecl.flags.mangleFunctionName = false;
+    const DeclId decl = this.ownDecls.addExt(this.interner.intern(name), makeModuleId(0u), makeNodeId(this.nextNode++), false, extDecl);
+    resolved.setDeclType(decl, this.functionTypeOf(returnType, paramTypes));
+    return decl;
+}
+
+/**
+ * A call of an external function
+ */
+public f<SirId> TestBodyBuilder.extCall(DeclId decl, const Vector<SirId>& args, const QualType& returnType) {
+    CallNode node;
+    node.calleeDecl = decl;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addCall(node, isTypeId(returnType.id) ? returnType : this.simple(TypeKind::DYN), Span());
+}
+
+/**
+ * A call through a function pointer
+ *
+ * @param callee The expression that evaluates to the fat pointer
+ */
+public f<SirId> TestBodyBuilder.fnPtrCall(SirId callee, const Vector<SirId>& args, const QualType& returnType) {
+    FnPtrCallNode node;
+    node.callee = callee;
+    node.args = this.body.store.addChildren(args);
+    return this.body.store.addFnPtrCall(node, isTypeId(returnType.id) ? returnType : this.simple(TypeKind::DYN), Span());
+}
+
+/**
  * A temporary of the body that the node `producer` makes
  */
 public f<TempId> TestBodyBuilder.addTemp(SirId producer, const QualType& tempType) {
@@ -264,6 +316,23 @@ public f<SirId> TestBodyBuilder.assign(SirId lhs, SirId rhs) {
     AssignNode node;
     node.lhs = lhs;
     node.rhs = rhs;
+    return this.body.store.addAssign(node, getSirHeader(this.body.store, rhs).valueType, Span());
+}
+
+/**
+ * The assignment of a struct that the checker decided
+ *
+ * @param kind The kind of the assignment
+ * @param fnInstance The copy or the move constructor of the kinds that call one
+ * @param dtor The destructor of the value that the assignment overwrites, if it has one
+ */
+public f<SirId> TestBodyBuilder.structAssign(SirId lhs, SirId rhs, AssignKind kind, FunctionInstanceId fnInstance, FunctionInstanceId dtor) {
+    AssignNode node;
+    node.lhs = lhs;
+    node.rhs = rhs;
+    node.kind = kind;
+    node.fnInstance = fnInstance;
+    node.dtorFn = dtor;
     return this.body.store.addAssign(node, getSirHeader(this.body.store, rhs).valueType, Span());
 }
 
@@ -490,6 +559,93 @@ public f<QualType> TestBodyBuilder.arrayOf(const QualType& inner, unsigned long 
     return QualType(this.store.getArray(inner.id, size), getDefaultQualifiers(TypeKind::ARRAY));
 }
 
+/**
+ * An array literal
+ *
+ * @param items The values of the items
+ * @param arrayType The type of the array
+ * @param actualSize The number of items, that the array has
+ */
+public f<SirId> TestBodyBuilder.arrayLit(const Vector<SirId>& items, const QualType& arrayType, unsigned long actualSize) {
+    ArrayLitNode node;
+    node.elements = this.body.store.addChildren(items);
+    node.actualSize = actualSize;
+    return this.body.store.addArrayLit(node, arrayType, Span());
+}
+
+/**
+ * The initialization of a field of a struct literal
+ *
+ * @param expr The value of the field
+ * @param index The index of the field
+ * @param copyCtor The copy constructor for a value of a struct with one, else none
+ */
+public f<SirId> TestBodyBuilder.fieldInit(SirId expr, unsigned int index, FunctionInstanceId copyCtor) {
+    FieldInitNode node;
+    node.expr = expr;
+    node.fieldIndex = Id<FieldTag>(index);
+    node.ctorFn = copyCtor;
+    return this.body.store.addFieldInit(node, this.typeOf(expr), Span());
+}
+
+/**
+ * A struct literal of a struct that `addStruct` registered
+ *
+ * @param structType The type of the struct
+ * @param fieldInits The `fieldInit` nodes, in the order of evaluation
+ */
+public f<SirId> TestBodyBuilder.structLit(const QualType& structType, const Vector<SirId>& fieldInits) {
+    StructLitNode node;
+    node.fieldInits = this.body.store.addChildren(fieldInits);
+    assert this.instances.findStruct(structType.id, node.structInstance);
+    return this.body.store.addStructLit(node, structType, Span());
+}
+
+/**
+ * `__new<T>(args)` or, with a placement, `__placement_new<T>(ptr, args)`
+ *
+ * @param placement The pointer of a placement new, `noSirId()` for `__new`
+ * @param args The `Arg` nodes of the arguments of the constructor, or the value that is stored
+ * @param ctor The constructor, `noFunctionInstanceId()` for a type that needs none
+ * @param pointerType The type of the result
+ */
+public f<SirId> TestBodyBuilder.newCall(SirId placement, const Vector<SirId>& args, FunctionInstanceId ctor, const QualType& pointerType) {
+    NewCallNode node;
+    node.placement = placement;
+    node.args = this.body.store.addChildren(args);
+    node.ctorFn = ctor;
+    return this.body.store.addNewCall(node, pointerType, Span());
+}
+
+// The free of the heap pointer that the place holds
+public f<SirId> TestBodyBuilder.free(SirId heapPlace) {
+    FreeNode node;
+    node.heapPlace = heapPlace;
+    return this.body.store.addFree(node, QualType(), Span());
+}
+
+// The transfer of the heap storage of a field: a copy into new memory, or a move
+public f<SirId> TestBodyBuilder.heapTransfer(SirId dst, SirId src, bool isMove) {
+    HeapTransferNode node;
+    node.dst = dst;
+    node.src = src;
+    node.move = isMove;
+    return this.body.store.addHeapTransfer(node, QualType(), Span());
+}
+
+/**
+ * The initialization of a field with its default value, in the preamble of a constructor
+ *
+ * @param place The field of `this`
+ * @param fieldIndex The index of the field in the struct
+ */
+public f<SirId> TestBodyBuilder.defaultValueInit(SirId place, unsigned int fieldIndex) {
+    DefaultValueInitNode node;
+    node.place = place;
+    node.fieldIndex = fieldIndex;
+    return this.body.store.addDefaultValueInit(node, QualType(), Span());
+}
+
 public f<SirId> TestBodyBuilder.nilOf(const QualType& nilType) {
     return this.body.store.addNil(NilNode(), nilType, Span());
 }
@@ -644,7 +800,8 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     DeclTable* modelDecls = decls != nil<DeclTable*> ? decls : &builder.ownDecls;
     MemberQueries queries = MemberQueries(&builder.store, modelDecls, &builder.instances, &builder.interner);
     Mangler mangler = Mangler(&builder.store, modelDecls, &builder.interner, &builder.names);
-    ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler);
+    ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler, &builder.consts);
+    model.resolved = resolved;
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
     emitter.emit(spec, builder.body);
     String verifyError;

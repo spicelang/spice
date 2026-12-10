@@ -54,6 +54,7 @@ public type FnEmitContext struct {
     public llvm::Value preambleThis // The loaded this pointer that the statements of a preamble share, `Value()` outside of one or before the first use
     public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
     public bool inPreamble // The statement is one of a preamble, which share the this pointer
+    public bool privateThis // The place that is emitted loads the this pointer on its own, the preamble does not share it: the calls on the fields in a generated copy constructor or destructor
     public QualType returnType // The return type of a function, `QualType()` for a procedure
     public bool returnsReference // The function returns a reference: `return x` returns the address of `x`
     public bool returnsPointer // The function returns a pointer: a sized array that is returned decays to the address of its first item

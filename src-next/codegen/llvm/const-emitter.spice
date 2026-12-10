@@ -10,6 +10,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/model-view";
+import "@/sema/model/body-ids";
 import "@/sema/model/const-value";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -161,6 +162,17 @@ f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store,
         fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.interfaceTypes.get(i)));
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        // A field with a default value takes its folded constant
+        const ConstId defaultConst = structDecl.fields.get(i).defaultConst;
+        if defaultConst != noConstId() {
+            const ConstValue defaultValue = model.consts.get(defaultConst);
+            String text;
+            if store.get(instance.fieldTypes.get(i).id).kind == TypeKind::STRING {
+                text = model.consts.getString(defaultValue.asStringId());
+            }
+            fieldConstants.pushBack(emitConstValue(unit, store, instance.fieldTypes.get(i), defaultValue, text));
+            continue;
+        }
         assert !isNodeId(structDecl.fields.get(i).defaultValue);
         fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.fieldTypes.get(i)));
     }

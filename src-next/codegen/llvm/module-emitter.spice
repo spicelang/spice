@@ -73,6 +73,7 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
         switch header.kind {
             case DeclKind::FUNCTION, DeclKind::PROCEDURE: { this.emitFunctions(module, decl, header, emitsMain); }
             case DeclKind::STRUCT: { this.emitStruct(decl, header); }
+            case DeclKind::EXT: { this.functions.declareExt(decl); }
             default: {}
         }
     }
