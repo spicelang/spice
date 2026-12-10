@@ -26,6 +26,7 @@ import "@/codegen/llvm/op-emitter-test";
 import "@/codegen/llvm/stmt-emitter-test";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
+import "@/codegen/mangle/mangler-test";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/diag/codes";

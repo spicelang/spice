@@ -1,0 +1,368 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+
+// Name mangling (legacy: irgenerator/name-mangling.spice). The scheme is mostly compatible with the C++ Itanium ABI. The mangler reads the instances of the
+// model: it needs no LLVM, so the names can be tested, and the back end asks for them by instance.
+//
+// Names:
+// - P: pointer, R: reference, O: rvalue reference, A<n>_: array
+// - d: double, i: int, j: unsigned int, s: short, t: unsigned short, l: long, m: unsigned long, a: byte, h: unsigned byte, c: char
+// - PKc: string (const char*), b: bool, v: void, K: const, V: heap, C: capturing
+// - Reserved: I and E
+
+/**
+ * Mangles the names of functions, types and the symbols that the types make (type info, vtable, thunk). It holds no state of its own: the tables and the
+ * disambiguator belong to the compilation
+ */
+public type Mangler struct {
+    const TypeStore* store
+    const DeclTable* decls
+    const Interner* interner
+    NameDisambiguator* names
+}
+
+public p Mangler.ctor(const TypeStore* store, const DeclTable* decls, const Interner* interner, NameDisambiguator* names) {
+    this.store = store;
+    this.decls = decls;
+    this.interner = interner;
+    this.names = names;
+}
+
+/**
+ * Mangle a function, a procedure or a method
+ *
+ * @param instance Input function instance
+ * @return Mangled name
+ */
+// legacy: irgenerator/name-mangling.spice:60-126 (mangleFunction)
+public f<String> Mangler.mangleFunction(const FunctionInstance& instance) {
+    const FunctionDecl& decl = this.decls.functions.get(this.decls.get(instance.decl).slot);
+    const Symbol nameSymbol = this.decls.get(instance.decl).name;
+
+    // Check if we have a predefined mangled name, specified by e.g. a function attribute
+    if decl.flags.predefinedMangledName != noSymbol() {
+        return String(this.interner.get(decl.flags.predefinedMangledName));
+    }
+
+    // Check if mangling is required
+    if !decl.flags.mangleFunctionName {
+        return String(this.interner.get(nameSymbol));
+    }
+
+    String out = String("_Z");
+
+    // This type
+    const bool isMethod = decl.isMethod();
+    if isMethod {
+        out += "N";
+        this.mangleType(out, instance.thisType);
+    }
+
+    // Function name
+    const String name = String(this.interner.get(nameSymbol));
+    out += toString(name.getLength());
+    out += name;
+
+    // Template types
+    bool isSelfGeneric = !instance.templateTypes.isEmpty();
+    if isMethod {
+        const TypeNode& thisBase = this.store.get(getBaseType(*this.store, instance.thisType.id));
+        isSelfGeneric = instance.templateTypes.getSize() > thisBase.templateTypes.getSize();
+    }
+    if isSelfGeneric {
+        out += "I";
+        for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+            this.mangleType(out, instance.templateTypes.get(i), true);
+        }
+        out += "E";
+
+        // Insert second end marker to end the nested type
+        if isMethod {
+            out += "E";
+        }
+
+        // Return type
+        if !decl.isProcedure() {
+            this.mangleType(out, instance.returnType);
+        } else {
+            out += "v";
+        }
+    } else if isMethod {
+        out += "E";
+    }
+
+    // Parameter types
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        this.mangleType(out, instance.paramTypes.get(i));
+    }
+    if instance.paramTypes.isEmpty() {
+        out += "v";
+    }
+
+    return out;
+}
+
+/**
+ * Mangle a fully qualified name like e.g. test::s1::calledMethod
+ *
+ * @param out Output string
+ * @param name Input name
+ * @return Whether the name is a nested name. The caller has to emit the end marker `E` then
+ */
+// legacy: irgenerator/name-mangling.spice:167-187 (mangleName)
+public f<bool> mangleName(String& out, const String& name) {
+    Vector<String> fragments;
+    const Vector<String> tokens = splitLikeGetline(name, ':');
+    for unsigned long i = 0ul; i < tokens.getSize(); i++ {
+        const Vector<String> subTokens = splitLikeGetline(tokens.get(i), '/');
+        for unsigned long j = 0ul; j < subTokens.getSize(); j++ {
+            fragments.pushBack(subTokens.get(j));
+        }
+    }
+
+    // Start a nested type if needed. The caller needs to emit the end marker.
+    bool nestedType = false;
+    if fragments.getSize() > 1ul {
+        out += "N";
+        nestedType = true;
+    }
+
+    // Process each fragment and append it to the result
+    for unsigned long i = 0ul; i < fragments.getSize(); i++ {
+        out += toString(fragments.get(i).getLength());
+        out += fragments.get(i);
+    }
+    return nestedType;
+}
+
+/**
+ * Split a string at the given delimiter with the semantics of repeated std::getline calls: empty tokens between two delimiters are kept, but there is no
+ * trailing empty token (and none at all for an empty input)
+ *
+ * @param input Input string
+ * @param delimiter Delimiter char
+ * @return Tokens
+ */
+// legacy: irgenerator/name-mangling.spice:197-214 (splitLikeGetline)
+public f<Vector<String>> splitLikeGetline(const String& input, char delimiter) {
+    Vector<String> tokens;
+    String token;
+    const unsigned long length = input.getLength();
+    for unsigned long i = 0ul; i < length; i++ {
+        const char c = input[i];
+        if c == delimiter {
+            tokens.pushBack(token);
+            token.clear();
+        } else {
+            token += c;
+        }
+    }
+    if !token.isEmpty() {
+        tokens.pushBack(token);
+    }
+    return tokens;
+}
+
+/**
+ * Mangle a qualified type
+ *
+ * @param out Output string
+ * @param qt Input type
+ * @param isTemplateArg Keep the const qualifier of non-pointer types, since it distinguishes template arguments
+ */
+// legacy: irgenerator/name-mangling.spice:224-251 (mangleType)
+public p Mangler.mangleType(String& out, const QualType& qt, bool isTemplateArg = false) {
+    assert !this.store.get(qt.id).hasGenericParts;
+
+    // Unwrap the type: the wrappers come from the outermost, the base type is mangled last
+    unsigned long chainSize = 1ul;
+    TypeId current = qt.id;
+    while isContainerKind(this.store.get(current).kind) {
+        this.mangleElement(out, this.store.get(current), false);
+        current = this.store.get(current).inner;
+        chainSize++;
+    }
+
+    // Qualifiers
+    const Qualifiers& qualifiers = qt.quals;
+    assert qualifiers.isSigned() != qualifiers.isUnsigned();
+    const bool signedness = qualifiers.isSigned();
+    // The 'heap' qualifier has no equivalent in the C++ Itanium ABI, but it changes the semantics of the type (ownership), so it must be reflected in the
+    // mangled name. Otherwise e.g. 'byte*' and 'heap byte*' manifestations of the same generic function would collide on the same mangled name. Piggyback
+    // on the 'volatile' cv-qualifier slot ('V', ordered before 'K' per the Itanium <CV-qualifiers> grammar) so demangling still succeeds.
+    if qualifiers.isHeap() {
+        out += "V";
+    }
+    if qualifiers.isConst() && (chainSize > 1ul || isTemplateArg) {
+        out += "K";
+    }
+
+    // Base type
+    this.mangleElement(out, this.store.get(current), signedness);
+}
+
+/**
+ * Mangle one element of the type chain: a wrapper, or the base type
+ *
+ * @param out Output string
+ * @param node Input type node
+ * @param signedness Signedness of the type
+ */
+// legacy: irgenerator/name-mangling.spice:260-345 (mangleTypeChainElement)
+p Mangler.mangleElement(String& out, const TypeNode& node, bool signedness) {
+    switch node.kind {
+        case TypeKind::PTR: { out += "P"; }
+        case TypeKind::ARRAY: {
+            if node.arraySize == ARRAY_SIZE_UNKNOWN {
+                out += "P";
+            } else {
+                out += "A" + toString(node.arraySize) + "_";
+            }
+        }
+        case TypeKind::REF: { out += node.flag ? "O" : "R"; }
+        case TypeKind::DOUBLE: {
+            assert signedness; // Unsigned double types are forbidden
+            out += "d";
+        }
+        case TypeKind::INT: { out += signedness ? "i" : "j"; }
+        case TypeKind::SHORT: { out += signedness ? "s" : "t"; }
+        case TypeKind::LONG: { out += signedness ? "l" : "m"; }
+        case TypeKind::BYTE: { out += signedness ? "a" : "h"; }
+        case TypeKind::CHAR: { out += "c"; }
+        case TypeKind::STRING: { out += "PKc"; }
+        case TypeKind::BOOL: {
+            assert !signedness; // Signed bool types are forbidden
+            out += "b";
+        }
+        case TypeKind::STRUCT, TypeKind::INTERFACE, TypeKind::UNION: {
+            // Append a disambiguation suffix for same-named but distinct structs/interfaces/unions (see issue #1253), so that two independent types sharing a
+            // name do not end up with the same mangled name (and thus clash at link time).
+            const String name = String(this.interner.get(node.name)) + this.names.getSuffix(node.name, node.typeId);
+            const bool nestedType = mangleName(out, name);
+            if !node.templateTypes.isEmpty() {
+                out += "I";
+                for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
+                    this.mangleType(out, node.templateTypes.get(i), true);
+                }
+                out += "E";
+            }
+            if nestedType {
+                out += "E";
+            }
+        }
+        case TypeKind::ENUM: {
+            const bool nestedType = mangleName(out, String(this.interner.get(node.name)));
+            if nestedType {
+                out += "E";
+            }
+        }
+        case TypeKind::FUNCTION: {
+            out += node.flag ? "PFC" : "PF";
+            for unsigned long i = 0ul; i < node.paramTypes.getSize(); i++ {
+                this.mangleType(out, node.paramTypes.get(i));
+            }
+            out += "E";
+        }
+        case TypeKind::PROCEDURE: {
+            out += node.flag ? "PFCv" : "PFv";
+            for unsigned long i = 1ul; i < node.paramTypes.getSize(); i++ {
+                this.mangleType(out, node.paramTypes.get(i));
+            }
+            out += "E";
+        }
+        default: {
+            const String message = "Type of kind " + toString(getKindOrdinal(node.kind)) + " cannot be mangled";
+            panic(Error(message.getRaw())); // Internal error
+        }
+    }
+}
+
+/**
+ * @param typeId A struct type
+ * @return The name of the LLVM struct type
+ */
+// legacy: irgenerator/name-mangling.spice:135-137 (mangleStruct)
+public f<String> Mangler.mangleStruct(TypeId typeId) {
+    return String("struct.") + this.interner.get(this.store.get(typeId).name);
+}
+
+/**
+ * @param typeId An interface type
+ * @return The name of the LLVM struct type
+ */
+// legacy: irgenerator/name-mangling.spice:145-147 (mangleInterface)
+public f<String> Mangler.mangleInterface(TypeId typeId) {
+    return String("interface.") + this.interner.get(this.store.get(typeId).name);
+}
+
+/**
+ * @param typeId A union type
+ * @return The name of the LLVM struct type
+ */
+// legacy: irgenerator/name-mangling.spice:155-157 (mangleUnion)
+public f<String> Mangler.mangleUnion(TypeId typeId) {
+    return String("union.") + this.interner.get(this.store.get(typeId).name);
+}
+
+/**
+ * @param typeId A struct or interface type
+ * @return The name of the type name symbol of the type info
+ */
+// legacy: irgenerator/name-mangling.spice:347-352 (mangleTypeInfoName)
+public f<String> Mangler.mangleTypeInfoName(const QualType& qt) {
+    String out = String("_ZTS");
+    this.mangleType(out, qt);
+    return out;
+}
+
+// legacy: irgenerator/name-mangling.spice:354-356 (mangleTypeInfoValue)
+public f<String> mangleTypeInfoValue(const String& value) {
+    return toString(value.getLength()) + value;
+}
+
+// legacy: irgenerator/name-mangling.spice:358-363 (mangleTypeInfo)
+public f<String> Mangler.mangleTypeInfo(const QualType& qt) {
+    String out = String("_ZTI");
+    this.mangleType(out, qt);
+    return out;
+}
+
+// legacy: irgenerator/name-mangling.spice:365-370 (mangleVTable)
+public f<String> Mangler.mangleVTable(const QualType& qt) {
+    String out = String("_ZTV");
+    this.mangleType(out, qt);
+    return out;
+}
+
+// legacy: irgenerator/name-mangling.spice:372-374 (mangleVTable)
+public f<String> mangleVTableOfName(const String& typeName) {
+    return "_ZTV" + toString(typeName.getLength()) + typeName;
+}
+
+/**
+ * Mangle the name of a thunk, that adjusts the 'this' pointer by a fixed offset before calling a method (non-virtual thunk in the Itanium ABI, e.g.
+ * _ZThn8_N4Impl3twoEv)
+ *
+ * @param methodMangledName Mangled name of the method, that is called by the thunk
+ * @param offset Offset in bytes, that is subtracted from the 'this' pointer
+ * @return Mangled name of the thunk
+ */
+// legacy: irgenerator/name-mangling.spice:384-387 (mangleThisAdjustingThunk)
+public f<String> mangleThisAdjustingThunk(const String& methodMangledName, unsigned long offset) {
+    const String encoding = methodMangledName.startsWith("_Z") ? methodMangledName.getSubstring(2ul) : methodMangledName;
+    return "_ZThn" + toString(cast<long>(offset)) + "_" + encoding;
+}
