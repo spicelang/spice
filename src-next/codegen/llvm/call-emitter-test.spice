@@ -269,3 +269,18 @@ f<bool> testFieldAccessOfTheSourceIsNamed() {
     assert ir.contains("  %f0.addr = getelementptr inbounds %struct.S, ptr %sv, i64 0, i32 0\n  store i32 3, ptr %f0.addr, align 4\n");
     return true;
 }
+
+#[test]
+f<bool> testFieldAccessThroughSeveralPointerLevels() {
+    // type S struct { int a; long b } f<int> main() { S** pp; (*pp).a = 3 }: one load per level, then the GEP into the struct
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType sType = builder.addStruct("S", 1ul, fields2(intType, builder.simple(TypeKind::LONG)));
+    Vector<SirId> statements;
+    const SirId pp = builder.declared(statements, "pp", builder.pointerTo(builder.pointerTo(sType)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.fieldAccess(pp, 0u, intType), builder.constInt(3))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("= load ptr, ptr %pp, align 8\n  %2 = load ptr, ptr %1, align 8\n  %f0.addr = getelementptr inbounds %struct.S, ptr %2, i64 0, i32 0\n");
+    return true;
+}

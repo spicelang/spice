@@ -94,6 +94,7 @@ f<bool> ModuleEmitter.isExported(const DeclHeader& header, const FunctionDecl& f
 }
 
 // Whether none of the template types is a generic type
+// legacy: model/function.spice:293-295 (isFullySubstantiated), ir-generator.spice:1875
 f<bool> ModuleEmitter.isSubstantiatedFunction(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if is(*this.store, types.get(i), TypeKind::GENERIC) {
@@ -139,6 +140,7 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
  * @param isExported Whether the function has external linkage
  * @param isImplicit Whether the compiler added the function
  */
+// legacy: ir-generator.spice:1862-2060 (visitFctOrProcDef), 6640-6680 (beginImplicitFunction)
 p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImplicit) {
     const FunctionInstance& instance = this.instances.functions.get(id);
     const FunctionDecl& function = this.model.getFunctionDecl(instance);
@@ -180,6 +182,7 @@ p ModuleEmitter.emitStruct(DeclId decl, const DeclHeader& header) {
 }
 
 // Whether none of the template types has generic parts
+// legacy: ir-generator.spice:2235 (isFullySubstantiated of the struct)
 f<bool> ModuleEmitter.isSubstantiated(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if hasAnyGenericParts(*this.store, types.get(i)) {

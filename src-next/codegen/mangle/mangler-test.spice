@@ -231,6 +231,11 @@ f<bool> testManglePredefinedNameAndUnmangledName() {
     named.flags.predefinedMangledName = run.interner.intern("my_name");
     const DeclId namedId = run.decls.addFunction(run.interner.intern("other"), makeModuleId(0u), makeNodeId(5u), false, named);
     assert run.mangler.mangleFunction(run.instance(namedId, QualType(), params)) == "my_name";
+    // An empty `core.compiler.mangledName` is no override
+    FunctionDecl emptyName;
+    emptyName.flags.predefinedMangledName = run.interner.intern("");
+    const DeclId emptyId = run.decls.addFunction(run.interner.intern("ping"), makeModuleId(0u), makeNodeId(6u), false, emptyName);
+    assert run.mangler.mangleFunction(run.instance(emptyId, QualType(), params)) == "_Z4pingi";
     return true;
 }
 

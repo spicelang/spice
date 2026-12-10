@@ -55,7 +55,11 @@ public f<String> Mangler.mangleFunction(const FunctionInstance& instance) {
 
     // Check if we have a predefined mangled name, specified by e.g. a function attribute
     if decl.flags.predefinedMangledName != noSymbol() {
-        return String(this.interner.get(decl.flags.predefinedMangledName));
+        const String predefined = String(this.interner.get(decl.flags.predefinedMangledName));
+        // An empty name is no override
+        if !predefined.isEmpty() {
+            return predefined;
+        }
     }
 
     // Check if mangling is required

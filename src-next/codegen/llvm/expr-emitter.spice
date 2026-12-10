@@ -170,28 +170,9 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
 f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const FieldAccessNode& node = ctx.body.store.getFieldAccess(id);
-    const QualType baseType = this.getType(node.base);
-    const TypeNode& baseNode = ctx.store.get(baseType.id);
-    llvm::Value structAddress;
-    llvm::Type structType;
-    if baseNode.kind == TypeKind::PTR {
-        structType = ctx.unit.types.lower(baseNode.inner);
-        if ctx.inPreamble {
-            // The preamble loads the this pointer once
-            if ctx.preambleThis.isNull() {
-                ctx.preambleThis = this.resolveValue(node.base);
-            }
-            structAddress = ctx.preambleThis;
-        } else {
-            structAddress = this.resolveValue(node.base);
-        }
-    } else if baseNode.kind == TypeKind::REF {
-        structType = ctx.unit.types.lower(baseNode.inner);
-        structAddress = this.resolveAddress(node.base);
-    } else {
-        structType = ctx.lower(baseType);
-        structAddress = this.resolveAddress(node.base);
-    }
+    TypeId structTypeId;
+    const llvm::Value structAddress = this.emitStructAddress(node.base, true, structTypeId);
+    const llvm::Type structType = ctx.unit.types.lower(structTypeId);
     llvm::Value address;
     if ctx.elideFieldGeps || ctx.inPreamble {
         // The code of the compiler: the first field is the struct itself, the GEP has no name
@@ -203,8 +184,7 @@ f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
         }
     } else {
         // A field that the source names: the GEP is named after the field
-        const QualType structBase = baseNode.kind == TypeKind::PTR || baseNode.kind == TypeKind::REF ? QualType(baseNode.inner, baseType.quals) : baseType;
-        address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (this.getFieldName(structBase, node.fieldPath) + ".addr").getRaw());
+        address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (this.getFieldName(structTypeId, node.fieldPath) + ".addr").getRaw());
     }
     return this.makeVariableResult(address, node.header.valueType);
 }
@@ -221,22 +201,68 @@ f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
 }
 
 /**
- * The name of the field that a path ends at. The elements of a struct are its interfaces, then its fields. A step of a path into a composed field continues in
- * the type of that field
+ * The name of the field that a path ends at. The elements of a struct are the interfaces or the synthesized vtable pointer, then the fields. A step of a path into
+ * a composed field continues in the type of that field
  */
-f<String> ExprEmitter.getFieldName(const QualType& structType, const IdRange& path) {
+// legacy: ir-generator.spice:4050-4076 (visitPostfixUnaryExpr, the name of the GEP is the identifier of the source)
+f<String> ExprEmitter.getFieldName(TypeId structTypeId, const IdRange& path) {
     FnEmitContext& ctx = *this.ctx;
-    QualType current = structType;
+    TypeId current = structTypeId;
     String name;
     for unsigned int i = 0u; i < path.count; i++ {
         StructInstanceId instanceId;
-        assert ctx.model.queries.findStructOfType(current, instanceId);
+        const bool found = ctx.model.instances.findStruct(current, instanceId);
+        assert found;
         const StructInstance& instance = ctx.model.instances.structs.get(instanceId);
-        const unsigned long field = cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index) - instance.interfaceTypes.getSize();
-        name = String(ctx.interner.get(ctx.model.decls.structs[ctx.model.decls.get(instance.decl).slot].fields.get(field).name));
-        current = instance.fieldTypes.get(field);
+        const StructDecl& structDecl = ctx.model.decls.structs[ctx.model.decls.get(instance.decl).slot];
+        const unsigned long shift = structDecl.hasSynthesizedVTablePtr() ? 1ul : instance.interfaceTypes.getSize();
+        const unsigned long field = cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index) - shift;
+        name = String(ctx.interner.get(structDecl.fields.get(field).name));
+        current = instance.fieldTypes.get(field).id;
     }
     return name;
+}
+
+/**
+ * The address of the struct behind an expression that is the struct itself or a chain of pointers and references to it: one load per level
+ *
+ * @param base The expression
+ * @param shareThis Whether the statements of a preamble share the loaded this pointer
+ * @param structTypeId The type of the struct that the address points to
+ */
+// legacy: ir-generator.spice:1234-1239 (autoDeReferencePtr)
+f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId& structTypeId) {
+    FnEmitContext& ctx = *this.ctx;
+    const QualType baseType = this.getType(base);
+    const TypeNode& baseNode = ctx.store.get(baseType.id);
+    llvm::Value address;
+    TypeId current = baseType.id;
+    if baseNode.kind == TypeKind::PTR {
+        if shareThis && ctx.inPreamble {
+            // The preamble loads the this pointer once
+            if ctx.preambleThis.isNull() {
+                ExprResult res = this.emit(base);
+                ctx.preambleThis = resolveValue(ctx, res, baseType);
+            }
+            address = ctx.preambleThis;
+        } else {
+            ExprResult res = this.emit(base);
+            address = resolveValue(ctx, res, baseType);
+        }
+        current = baseNode.inner;
+    } else {
+        ExprResult res = this.emit(base);
+        address = resolveAddress(ctx, res);
+        if baseNode.kind == TypeKind::REF {
+            current = baseNode.inner;
+        }
+    }
+    while ctx.store.get(current).kind == TypeKind::PTR || ctx.store.get(current).kind == TypeKind::REF {
+        address = ctx.unit.builder.createLoad(address, llvm::getPtrTy(ctx.unit.context));
+        current = ctx.store.get(current).inner;
+    }
+    structTypeId = current;
+    return address;
 }
 
 f<ExprResult> ExprEmitter.emitThis() {
@@ -557,17 +583,12 @@ public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
 }
 
 /**
- * The address of the struct that a method or a constructor is called on. The receiver may be the struct itself, a reference to it or a pointer to it
+ * The address of the struct that a method or a constructor is called on. The receiver may be the struct itself, a reference to it or a pointer or reference chain to it
  */
 // legacy: ir-generator.spice:4500-4552 (visitFctCall, the receiver), autoDeReferencePtr
 f<llvm::Value> ExprEmitter.emitReceiverAddress(SirId receiver) {
-    FnEmitContext& ctx = *this.ctx;
-    ExprResult res = this.emit(receiver);
-    const QualType receiverType = this.getType(receiver);
-    if ctx.store.get(receiverType.id).kind == TypeKind::PTR {
-        return resolveValue(ctx, res, receiverType);
-    }
-    return resolveAddress(ctx, res);
+    TypeId structTypeId;
+    return this.emitStructAddress(receiver, false, structTypeId);
 }
 
 /**
