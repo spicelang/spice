@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -94,7 +95,9 @@ public f<QualType> TestBodyBuilder.addStruct(string name, unsigned long typeId, 
     StructDecl structDecl;
     structDecl.customTypeId = typeId;
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
-        structDecl.fields.pushBack(FieldDecl());
+        FieldDecl field;
+        field.name = this.interner.intern(String("f") + toString(cast<int>(i)));
+        structDecl.fields.pushBack(field);
     }
     const DeclId decl = this.ownDecls.addStruct(structName, makeModuleId(0u), makeNodeId(cast<unsigned int>(typeId)), false, structDecl);
     const StructInstanceId instanceId = this.instances.addStruct(decl, id, Vector<QualType>(), true);
@@ -294,6 +297,21 @@ public f<SirId> TestBodyBuilder.opCall(FunctionInstanceId fn, const Vector<SirId
     node.fnInstance = fn;
     node.operands = this.body.store.addChildren(operands);
     return this.body.store.addOpOverloadCall(node, resultType, Span());
+}
+
+/**
+ * @param base The struct, or a pointer or reference to it
+ * @param index The index of the field in the struct. The fields of the structs of the builder are named `f0`, `f1`, ...
+ * @param fieldType The type of the field
+ * @return The access to the field
+ */
+public f<SirId> TestBodyBuilder.fieldAccess(SirId base, unsigned int index, const QualType& fieldType) {
+    Vector<unsigned int> path;
+    path.pushBack(index);
+    FieldAccessNode node;
+    node.base = base;
+    node.fieldPath = this.body.store.addIds(path);
+    return this.body.store.addFieldAccess(node, fieldType, Span());
 }
 
 public f<SirId> TestBodyBuilder.ret(SirId value) {

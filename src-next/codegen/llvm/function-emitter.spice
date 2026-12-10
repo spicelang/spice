@@ -43,6 +43,7 @@ public type FunctionSpec struct {
     public bool isCold // `cold`
     public bool noBuiltins // `no-builtins`
     public bool redZoneDisabled // `noredzone`
+    public bool isImplicit // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
 }
 
 public p FunctionSpec.ctor() {
@@ -53,6 +54,7 @@ public p FunctionSpec.ctor() {
     this.isCold = false;
     this.noBuiltins = false;
     this.redZoneDisabled = false;
+    this.isImplicit = false;
 }
 
 /**
@@ -92,6 +94,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
     // legacy: ir-generator.spice:3073-3077. A release build does not store the default values (a union always starts in its unset state)
     ctx.storeDefaults = !this.unit.settings.releaseBuild;
+    ctx.elideFieldGeps = spec.isImplicit;
     if spec.isFunction && !spec.isMain {
         const TypeKind returnKind = this.store.get(spec.returnType.id).kind;
         ctx.returnType = spec.returnType;
@@ -145,13 +148,16 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         assert fct.isEmpty();
         fct.setLinkage(spec.linkage);
         this.addCommonFctAttrs(fct, spec.isInline, spec.noBuiltins, spec.redZoneDisabled);
+        if spec.isImplicit {
+            fct.addFnAttr("mustprogress");
+        }
         if spec.isNoReturn {
             fct.addFnAttr("noreturn");
         }
         if spec.isCold {
             fct.addFnAttr("cold");
         }
-        this.addParamAttrs(ctx, fct, body, paramLocals, argOffset);
+        this.addParamAttrs(ctx, fct, body, paramLocals, argOffset, spec.isImplicit);
         if spec.isFunction {
             this.addReturnAttrs(ctx, fct, spec.returnType, returnABI);
         }
@@ -213,11 +219,13 @@ p FunctionEmitter.addCommonFctAttrs(llvm::Function fct, bool isAlwaysInline, boo
  * `noundef` on every parameter, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
  */
 // legacy: ir-generator.spice:2142-2171 (setParamAttrs)
-p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const SirBody& body, const Vector<unsigned long>& paramLocals, unsigned int argOffset) {
+p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const SirBody& body, const Vector<unsigned long>& paramLocals, unsigned int argOffset,
+    bool onlyThis) {
     unsigned int argIndex = argOffset;
     const unsigned long thisCount = body.thisLocal != noLocalId() ? 1ul : 0ul;
     assert cast<unsigned long>(fct.argSize()) == cast<unsigned long>(argOffset) + thisCount + paramLocals.getSize();
-    for unsigned long i = 0ul; i < thisCount + paramLocals.getSize(); i++ {
+    // legacy: the attributes of an implicit function are on `this` only
+    for unsigned long i = 0ul; i < (onlyThis ? thisCount : thisCount + paramLocals.getSize()); i++ {
         const bool isThis = i < thisCount;
         const QualType paramType = isThis ? body.locals.get(body.thisLocal.index).valueType : body.locals.get(paramLocals.get(i - thisCount)).valueType;
         fct.addParamAttr(argIndex, "noundef");

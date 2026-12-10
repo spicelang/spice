@@ -46,6 +46,10 @@ public p StmtEmitter.ctor(FnEmitContext* ctx, ExprEmitter* exprs) {
  */
 public p StmtEmitter.emit(SirId id) {
     const SirKind kind = this.ctx.body.store.getKind(id);
+    // The statements of a preamble share the this pointer that they load. Any other statement ends the run
+    if kind != SirKind::ZERO_INIT {
+        this.ctx.preambleThis = llvm::Value();
+    }
     switch kind {
         case SirKind::BLOCK: { this.emitBlock(id); }
         case SirKind::EXPR_STMT: { this.emitExprStmt(id); }
@@ -60,6 +64,7 @@ public p StmtEmitter.emit(SirId id) {
         case SirKind::CONTINUE: { this.emitContinue(id); }
         case SirKind::FALLTHROUGH: { this.emitFallthrough(id); }
         case SirKind::ASSERT: { this.emitAssert(id); }
+        case SirKind::ZERO_INIT: { this.emitZeroInit(id); }
         default: {
             // Not emitted yet: foreach needs calls (6e), the statements of the implicit members follow with the structs (6c)
             assert false;
@@ -81,7 +86,11 @@ public p StmtEmitter.emitBlock(SirId id) {
         }
         this.emit(sir.getChild(node.statements, i));
     }
-    this.emitCleanups(node.exitCleanups);
+    // A scope that ends in a terminator has cleaned up before: the jump did it
+    // legacy: ir-generator.spice:3010-3018 (visitStmtLst)
+    if !this.ctx.blockTerminated {
+        this.emitCleanups(node.exitCleanups);
+    }
 }
 
 // legacy: ir-generator.spice:visitExprStmt (the expression is visited, its value is dropped)
@@ -104,7 +113,7 @@ p StmtEmitter.emitDecl(SirId id) {
         case InitKind::DIRECT: {
             ExprResult rhs = this.exprs.emit(node.init);
             if this.ctx.store.get(localType.id).kind == TypeKind::STRUCT {
-                // The variable takes the storage of the temporary over. A struct that is copied bit by bit follows with the aggregates (6c)
+                // The variable takes the storage of the temporary over. A struct that is copied bit by bit needs the memcpy intrinsic, which RuntimeDecls declare (6b.2)
                 assert this.exprs.isTemporaryNode(node.init);
                 address = resolveAddress(*this.ctx, rhs);
                 this.ctx.setLocalAddr(node.local, address);
@@ -151,6 +160,22 @@ p StmtEmitter.emitDecl(SirId id) {
     }
     // The variable name goes to the stack slot at the end, like legacy does, so LLVM numbers equal names in the order of the declarations
     address.setName(this.ctx.interner.get(local.name));
+}
+
+/**
+ * Store the default value of the type to the place. A release build does not store the defaults
+ */
+// legacy: ir-generator.spice:6797-6826 (generateCtorBodyPreamble, the default values of the fields)
+p StmtEmitter.emitZeroInit(SirId id) {
+    const ZeroInitNode& node = this.ctx.body.store.getZeroInit(id);
+    if !this.ctx.storeDefaults {
+        return;
+    }
+    const QualType placeType = this.exprs.getType(node.place);
+    this.ctx.inPreamble = true;
+    const llvm::Value address = this.exprs.resolveAddress(node.place);
+    this.ctx.inPreamble = false;
+    this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, placeType), address);
 }
 
 /**

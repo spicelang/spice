@@ -70,6 +70,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
         case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
         case SirKind::THIS: { return this.emitThis(); }
+        case SirKind::FIELD_ACCESS: { return this.emitFieldAccess(id); }
         case SirKind::DEREF: { return this.emitDeref(id); }
         case SirKind::ADDR_OF: { return this.emitAddrOf(id); }
         case SirKind::INDEX: { return this.emitIndex(id); }
@@ -159,6 +160,83 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
     // legacy: a global of another module and a function that is used as a value follow with the emission of several modules and of the calls (6b)
     assert this.ctx.unit.hasGlobal(node.global);
     return this.makeVariableResult(this.ctx.unit.getGlobal(node.global), node.header.valueType);
+}
+
+/**
+ * A field of a struct: the address of the element. The base is the struct, a reference to it or a pointer to it. The first element is the struct itself. The
+ * statements of a preamble share the loaded this pointer
+ */
+// legacy: ir-generator.spice:436-474 (insertStructGEP, insertFieldPathGEP), 6797-6826 (generateCtorBodyPreamble)
+f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const FieldAccessNode& node = ctx.body.store.getFieldAccess(id);
+    const QualType baseType = this.getType(node.base);
+    const TypeNode& baseNode = ctx.store.get(baseType.id);
+    llvm::Value structAddress;
+    llvm::Type structType;
+    if baseNode.kind == TypeKind::PTR {
+        structType = ctx.unit.types.lower(baseNode.inner);
+        if ctx.inPreamble {
+            // The preamble loads the this pointer once
+            if ctx.preambleThis.isNull() {
+                ctx.preambleThis = this.resolveValue(node.base);
+            }
+            structAddress = ctx.preambleThis;
+        } else {
+            structAddress = this.resolveValue(node.base);
+        }
+    } else if baseNode.kind == TypeKind::REF {
+        structType = ctx.unit.types.lower(baseNode.inner);
+        structAddress = this.resolveAddress(node.base);
+    } else {
+        structType = ctx.lower(baseType);
+        structAddress = this.resolveAddress(node.base);
+    }
+    llvm::Value address;
+    if ctx.elideFieldGeps || ctx.inPreamble {
+        // The code of the compiler: the first field is the struct itself, the GEP has no name
+        if node.fieldPath.count == 1u {
+            const unsigned int index = ctx.body.store.getFieldIndex(node.fieldPath, 0u).index;
+            address = index == 0u ? structAddress : ctx.unit.builder.createStructGEP(structType, structAddress, index);
+        } else {
+            address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath));
+        }
+    } else {
+        // A field that the source names: the GEP is named after the field
+        const QualType structBase = baseNode.kind == TypeKind::PTR || baseNode.kind == TypeKind::REF ? QualType(baseNode.inner, baseType.quals) : baseType;
+        address = ctx.unit.builder.createInBoundsGEP(structType, structAddress, this.getFieldIndices(node.fieldPath), (this.getFieldName(structBase, node.fieldPath) + ".addr").getRaw());
+    }
+    return this.makeVariableResult(address, node.header.valueType);
+}
+
+// The indices of a field path: the struct, then the field of each step
+f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
+    FnEmitContext& ctx = *this.ctx;
+    Vector<llvm::Value> indices;
+    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    for unsigned int i = 0u; i < path.count; i++ {
+        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index)));
+    }
+    return indices;
+}
+
+/**
+ * The name of the field that a path ends at. The elements of a struct are its interfaces, then its fields. A step of a path into a composed field continues in
+ * the type of that field
+ */
+f<String> ExprEmitter.getFieldName(const QualType& structType, const IdRange& path) {
+    FnEmitContext& ctx = *this.ctx;
+    QualType current = structType;
+    String name;
+    for unsigned int i = 0u; i < path.count; i++ {
+        StructInstanceId instanceId;
+        assert ctx.model.queries.findStructOfType(current, instanceId);
+        const StructInstance& instance = ctx.model.instances.structs.get(instanceId);
+        const unsigned long field = cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index) - instance.interfaceTypes.getSize();
+        name = String(ctx.interner.get(ctx.model.decls.structs[ctx.model.decls.get(instance.decl).slot].fields.get(field).name));
+        current = instance.fieldTypes.get(field);
+    }
+    return name;
 }
 
 f<ExprResult> ExprEmitter.emitThis() {
