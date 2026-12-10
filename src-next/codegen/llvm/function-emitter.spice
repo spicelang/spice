@@ -304,6 +304,11 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
         ctx.setLocalAddr(local, arg);
         return;
     }
+    // legacy: the `other` of a generated copy or move constructor has no variable, its pointer is used as it is
+    if ctx.elideFieldGeps && local != ctx.body.thisLocal && this.store.get(record.valueType.id).kind == TypeKind::REF {
+        ctx.setLocalAddr(local, arg);
+        return;
+    }
     const llvm::Value address = ctx.insertAlloca(ctx.lower(record.valueType), String(name));
     ctx.setLocalAddr(local, address);
     ctx.unit.builder.createStore(arg, address);

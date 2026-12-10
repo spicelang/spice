@@ -89,6 +89,7 @@ import "@/sema/check/builtin-new-test";
 import "@/sema/check/builtin-offsetof-test";
 import "@/sema/check/call-checker-test";
 import "@/sema/check/const-method-test";
+import "@/sema/check/default-values-test";
 import "@/sema/check/const-receiver";
 import "@/sema/check/control-flow";
 import "@/sema/check/control-flow-test";

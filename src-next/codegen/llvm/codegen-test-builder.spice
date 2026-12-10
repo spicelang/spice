@@ -549,6 +549,19 @@ public f<SirId> TestBodyBuilder.structLit(const QualType& structType, const Vect
     return this.body.store.addStructLit(node, structType, Span());
 }
 
+/**
+ * The initialization of a field with its default value, in the preamble of a constructor
+ *
+ * @param place The field of `this`
+ * @param fieldIndex The index of the field in the struct
+ */
+public f<SirId> TestBodyBuilder.defaultValueInit(SirId place, unsigned int fieldIndex) {
+    DefaultValueInitNode node;
+    node.place = place;
+    node.fieldIndex = fieldIndex;
+    return this.body.store.addDefaultValueInit(node, QualType(), Span());
+}
+
 public f<SirId> TestBodyBuilder.nilOf(const QualType& nilType) {
     return this.body.store.addNil(NilNode(), nilType, Span());
 }
@@ -703,7 +716,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     DeclTable* modelDecls = decls != nil<DeclTable*> ? decls : &builder.ownDecls;
     MemberQueries queries = MemberQueries(&builder.store, modelDecls, &builder.instances, &builder.interner);
     Mangler mangler = Mangler(&builder.store, modelDecls, &builder.interner, &builder.names);
-    ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler);
+    ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler, &builder.consts);
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
     emitter.emit(spec, builder.body);
     String verifyError;

@@ -198,6 +198,13 @@ f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
 // legacy: ir-generator.spice:4310-4388 (visitAtomicExpr, the access of a variable)
 f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
     const LocalRefNode& node = this.ctx.body.store.getLocalRef(id);
+    // The reference parameter of a generated member is bound to the referenced object itself (see `FunctionEmitter.bindParam`)
+    if this.ctx.elideFieldGeps && node.local != this.ctx.body.thisLocal && this.ctx.body.locals.get(node.local.index).isParam &&
+        this.ctx.store.get(node.header.valueType.id).kind == TypeKind::REF {
+        ExprResult res;
+        res.ptr = this.ctx.getLocalAddr(node.local);
+        return res;
+    }
     return this.makeVariableResult(this.ctx.getLocalAddr(node.local), node.header.valueType);
 }
 
@@ -593,6 +600,12 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     return res;
 }
 
+// Whether the type is a pointer or an array of an unknown size, which is a pointer to the items
+public f<bool> ExprEmitter.isPointerLikeType(const QualType& qualType) {
+    const TypeNode& node = this.ctx.store.get(qualType.id);
+    return node.kind == TypeKind::PTR || (node.kind == TypeKind::ARRAY && node.arraySize == ARRAY_SIZE_UNKNOWN);
+}
+
 // Whether the type is a pointer, or a reference to a pointer
 public f<bool> ExprEmitter.isPointerType(const QualType& qualType) {
     const TypeNode& node = this.ctx.store.get(qualType.id);
@@ -667,8 +680,17 @@ f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
         }
         case ArgPassing::BY_REF: { return this.resolveAddress(arg.expr); }
         default: {
-            // legacy: a sized array that decays to the address of a writable array (materializeDecayedArrayArg) follows with the aggregates (6c)
-            assert !isDecayedArray(*ctx.store, paramType);
+            const TypeNode& argTypeNode = ctx.store.get(this.getType(arg.expr).id);
+            const QualType argType = argTypeNode.kind == TypeKind::REF ? QualType(argTypeNode.inner, this.getType(arg.expr).quals) : this.getType(arg.expr);
+            // A sized array parameter takes the address of a writable array
+            if isDecayedArray(*ctx.store, paramType) {
+                return materializeDecayedArrayArg(ctx, this.resolveAddress(arg.expr), paramType);
+            }
+            // A sized array that goes to a pointer parameter decays to the address of its first item
+            // legacy: ir-generator.spice:4648-4650, 6116-6121 (the implicit cast of the argument)
+            if isDecayedArray(*ctx.store, argType) && this.isPointerLikeType(paramType) {
+                return emitArrayToPointer(ctx, this.resolveAddress(arg.expr), ctx.lower(argType));
+            }
             return this.resolveValue(arg.expr);
         }
     }
@@ -760,7 +782,13 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     }
     args.pushBack(thisPtr);
     this.emitArgs(node.args, instance.paramTypes, args);
-    emitDirectCall(ctx, node.ctorFn, args, true);
+    if ctx.elideFieldGeps {
+        // legacy: the preamble of a generated member calls the constructors of the fields with the attributes of `this` only (generateCtorOrDtorCall)
+        args.removeAt(0ul);
+        emitCtorOrDtorCall(ctx, thisPtr, node.ctorFn, args);
+    } else {
+        emitDirectCall(ctx, node.ctorFn, args, true);
+    }
     ctx.bindValueTemp(id, thisPtr);
     ExprResult res;
     res.ptr = thisPtr;

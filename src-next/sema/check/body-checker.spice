@@ -21,6 +21,7 @@ import "@/sema/check/struct-checker";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
@@ -34,10 +35,12 @@ import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
 import "@/sema/overload/generic-hooks";
 import "@/sema/resolve/aggregate-hooks";
+import "@/sema/resolve/constant-type";
 import "@/sema/resolve/template-binding";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
@@ -75,6 +78,14 @@ public f<bool> SemaCallTargets.isNoReturn(DeclId calleeDecl) {
         return this.sema.decls.getExt(calleeDecl).flags.isNoReturn;
     }
     return this.sema.decls.getFunction(calleeDecl).flags.isNoReturn;
+}
+
+// An optional parameter that a manifestation omits: the body initializes its local with the default value
+type OmittedParam struct {
+    LocalId local
+    NodeId declNode
+    NodeId defaultNode
+    QualType paramType
 }
 
 /**
@@ -170,6 +181,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             structs.setRuntimeHooks(this.runtimeHooks);
             if first {
                 progress = structs.checkStructDef(def) || progress; // A preamble may create instances of the declarations that the pass has visited
+                this.checkFieldDefaults(def);
             } else {
                 const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
                 if isDeclId(structDecl) && !this.sema.decls.getStruct(structDecl).templateParams.isEmpty() {
@@ -213,6 +225,73 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
     return progress;
 }
 
+/**
+ * The default values of the fields of a struct: each expression is checked in a context of its own, outside of a function. A value that folds to a constant is
+ * recorded at the field, the code generation stores it in the constructors and in the default value of the struct. A default value of another kind is no
+ * constant: the code generation does not support it yet
+ *
+ * @param def The `STRUCT_DEF` node
+ */
+// legacy: typechecker/type-checker.spice:2389-2403 (visitField)
+p BodyChecker.checkFieldDefaults(NodeId def) {
+    const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
+    if !isDeclId(structDecl) || this.sema.instances.getInstanceCount(structDecl) == 0ul {
+        return;
+    }
+    const unsigned long fieldCount = this.sema.decls.getStruct(structDecl).fields.getSize();
+    const StructInstanceId instanceId = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, 0ul));
+    for unsigned long i = 0ul; i < fieldCount; i++ {
+        const FieldDecl field = this.sema.decls.getStruct(structDecl).fields.get(i);
+        if !isNodeId(field.defaultValue) || i >= this.sema.instances.structs.get(instanceId).fieldTypes.getSize() {
+            continue;
+        }
+        const QualType fieldType = this.sema.instances.structs.get(instanceId).fieldTypes.get(i);
+        this.checkFieldDefault(structDecl, i, field.defaultValue, fieldType);
+    }
+}
+
+// The check of one default value, with the services of a body that has no function around it
+p BodyChecker.checkFieldDefault(DeclId structDecl, unsigned long fieldIndex, NodeId valueNode, const QualType& fieldType) {
+    SirBody checked;
+    SemaCallTargets targets = SemaCallTargets(this.sema);
+    ICallTargets* targetsPtr = &targets;
+    TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, this.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    resolver.setInstantiator(instantiatorPtr);
+    resolver.setRuntimeHooks(this.runtimeHooks);
+    FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
+    IGenericHooks* functionsPtr = &functions;
+    this.calls.matcher.setHooks(functionsPtr);
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
+    IRelationsEnv* envPtr = &env;
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
+    ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
+        &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
+    IExprChecker* exprsPtr = &exprs;
+    ctx.exprs = exprsPtr;
+    ctx.isStdFile = this.isStdFile;
+    ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    const TypedExpr value = exprs.checkExpr(valueNode);
+    if !isUnresolvedExpr(this.sema.types, value) {
+        // An atomic constant was compared with the field type by the preparation of the struct
+        const bool isAtomic = isNodeId(getConstantOfExpr(*this.ast, valueNode));
+        if !isAtomic && !hasAnyGenericParts(this.sema.types, fieldType) && !matchesQual(this.sema.types, fieldType, value.valueType, false, true, true) {
+            ctx.softError(SemanticErrorType::FIELD_TYPE_NOT_MATCHING, valueNode, String("Type of the default values does not match the field type"));
+        } else if value.isConstant {
+            this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = value.constant;
+        } else if checked.store.getKind(value.node) == SirKind::CONST {
+            this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = checked.store.getConst(value.node).value;
+        } else if checked.store.getKind(value.node) == SirKind::STRING_LIT {
+            const StringId text = checked.store.getStringLit(value.node).stringId;
+            this.sema.decls.getStruct(structDecl).fields.get(fieldIndex).defaultConst = this.consts.add(makeConstString(text));
+        }
+    }
+    this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
+    this.calls.matcher.setHooks(nil<IGenericHooks*>);
+}
+
 // Whether the bodies of the methods of the owner are checked: those of a struct, generic or not, and the default methods of an interface
 f<bool> BodyChecker.isCheckedOwner(DeclId owner) {
     const DeclKind kind = this.sema.decls.get(owner).kind;
@@ -249,7 +328,7 @@ f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
 // manifestation. The types of the first `arity` come from the instance, the others from the function type of the declaration. An rvalue reference is an lvalue
 // reference in the body
 p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, const Vector<QualType>& paramTypes, unsigned long arity,
-    const TemplateBinding* binding, AggregateInstantiator& instantiator) {
+    const TemplateBinding* binding, AggregateInstantiator& instantiator, Vector<OmittedParam>& omitted) {
     const FunctionDecl function = this.sema.decls.getFunction(decl); // A copy: the check makes manifestations, which add declarations (their implicit members)
     Vector<QualType> declared;
     if this.sema.resolved.hasDeclType(decl) {
@@ -286,8 +365,13 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
                 paramType = QualType(this.sema.types.getSimple(TypeKind::UNRESOLVED), Qualifiers(0u));
             }
         }
-        const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, true);
+        // The optional parameter that the manifestation omits is no parameter of its signature: it is a local that the body initializes with the default value
+        const bool isOmitted = i >= arity && function.params.get(i).isOptional && isNodeId(declNode) && isNodeId(function.params.get(i).defaultValue);
+        const LocalId local = ctx.declareLocal(function.params.get(i).name, paramType, declNode, !isOmitted);
         ctx.lifetime.initialize(local);
+        if isOmitted {
+            omitted.pushBack(OmittedParam{local, declNode, function.params.get(i).defaultValue, paramType});
+        }
     }
 }
 
@@ -483,14 +567,24 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     if isFunction {
         const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
     }
-    this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator);
+    Vector<OmittedParam> omittedParams;
+    this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator, omittedParams);
     if ctx.isCtorBody {
         StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
         structs.setRuntimeHooks(this.runtimeHooks);
         structs.checkCtorPreamble(function.owner, thisType);
         this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
     }
-    checked.root = stmts.checkStmtLst(body);
+    // The omitted optional parameters are initialized before the first statement of the body
+    Vector<SirId> defaultDecls;
+    for unsigned long i = 0ul; i < omittedParams.getSize(); i++ {
+        const OmittedParam& param = omittedParams.get(i);
+        const SirId declStmt = stmts.checkOmittedParamDefault(param.local, param.declNode, param.defaultNode, param.paramType);
+        if isSirId(declStmt) {
+            defaultDecls.pushBack(declStmt);
+        }
+    }
+    checked.root = stmts.checkStmtLst(body, false, defaultDecls);
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
         stmts.checkMissingReturn(checked.root, def);
     }

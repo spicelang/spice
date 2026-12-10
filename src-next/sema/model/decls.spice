@@ -10,6 +10,7 @@ import "@/base/id";
 import "@/base/id-map";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
+import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/syntax/ast/ast-node";
 
@@ -174,6 +175,7 @@ public type FieldDecl struct {
     public Symbol name
     public NodeId typeExpr
     public NodeId defaultValue // `noNodeId()` if the field has none
+    public ConstId defaultConst // The folded value of the default value that the check of the struct recorded, `noConstId()` if the field has none or the value is no constant
     public bool isPublic
     public bool isComposition // `compose`
     public bool isManual // `#[core.compiler.manualLifetime]`: the implicit members and the preambles neither construct, copy nor destruct the field (issue #1812)
@@ -183,6 +185,7 @@ public p FieldDecl.ctor() {
     this.name = noSymbol();
     this.typeExpr = noNodeId();
     this.defaultValue = noNodeId();
+    this.defaultConst = noConstId();
     this.isPublic = false;
     this.isComposition = false;
     this.isManual = false;

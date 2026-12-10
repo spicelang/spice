@@ -15,6 +15,7 @@
 
 irgenerator/anonymous-blocks/success-anonymous-block
 irgenerator/anonymous-blocks/success-nested-anonymous-blocks
+irgenerator/arrays/success-array-return-decay
 irgenerator/arrays/success-arrays
 irgenerator/arrays/success-arrays-multidimensional
 irgenerator/arrays/success-arrays2
@@ -43,13 +44,20 @@ irgenerator/enums/success-enums
 irgenerator/for-loops/success-for-loop
 irgenerator/for-loops/success-for-loop-break
 irgenerator/for-loops/success-for-loop-continue
+irgenerator/functions/success-default-arg-value-expressions
+irgenerator/functions/success-default-arg-values
 irgenerator/functions/success-down-call
 irgenerator/functions/success-external-function
 irgenerator/functions/success-overloading
 irgenerator/functions/success-result-variable
 irgenerator/functions/success-result-variable-ref
+irgenerator/functions/success-return-value-optimization
+irgenerator/generics/success-external-generic-functions
+irgenerator/generics/success-generic-functions1
+irgenerator/generics/success-generic-functions2
 irgenerator/generics/success-generic-functions3
 irgenerator/generics/success-generic-structs
+irgenerator/generics/success-generic-type-ctor-call1
 irgenerator/generics/success-nested-generic-structs
 irgenerator/generics/success-type-hints
 irgenerator/if-stmts/success-if-else-stmt
@@ -89,6 +97,13 @@ irgenerator/return-abi/success-return-abi-native
 irgenerator/return-abi/success-return-abi-wasm
 irgenerator/return-abi/success-return-abi-windows
 irgenerator/structs/success-access-composed-fields
+irgenerator/structs/success-default-copy-ctor-nested
+irgenerator/structs/success-default-ctor
+irgenerator/structs/success-default-ctor-nested
+irgenerator/structs/success-default-field-values1
+irgenerator/structs/success-default-field-values2
+irgenerator/structs/success-default-field-values3
+irgenerator/structs/success-default-field-values4
 irgenerator/structs/success-destructors1
 irgenerator/structs/success-destructors2
 irgenerator/structs/success-external-nested-struct

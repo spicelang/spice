@@ -2,6 +2,7 @@
 
 // Own imports
 import "@/codegen/mangle/mangler";
+import "@/sema/model/const-pool";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
@@ -16,14 +17,16 @@ public type ModelView struct {
     public const InstanceTable* instances
     public MemberQueries* queries
     public Mangler* mangler
+    public const ConstPool* consts // The folded constants of the module, which a default value of a field refers to
     public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
 }
 
-public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, MemberQueries* queries, Mangler* mangler) {
+public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, MemberQueries* queries, Mangler* mangler, const ConstPool* consts) {
     this.decls = decls;
     this.instances = instances;
     this.queries = queries;
     this.mangler = mangler;
+    this.consts = consts;
     this.panicHandler = noFunctionInstanceId();
 }
 

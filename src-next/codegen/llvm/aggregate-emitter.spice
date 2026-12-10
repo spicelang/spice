@@ -200,3 +200,45 @@ public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node
     }
     return res;
 }
+
+/**
+ * The address of a writable array for a parameter that is a sized array. A produced array value goes to the stack, a constant global is copied into a mutable
+ * stack slot, as much of it as both sides hold, because function matching does not enforce equal sizes
+ *
+ * @param argValue The address of the argument, or the array value
+ * @param paramType The type of the parameter, a sized array
+ */
+// legacy: ir-generator.spice:2115-2140 (materializeDecayedArrayArg)
+public f<llvm::Value> materializeDecayedArrayArg(FnEmitContext& ctx, llvm::Value argValue, const QualType& paramType) {
+    const llvm::Type paramArrayType = ctx.lower(paramType);
+    // The array itself was produced: put it into memory
+    if !argValue.getType().isPointerTy() {
+        const llvm::Value argAddress = ctx.insertAlloca(paramArrayType, String("arg.decay"));
+        ctx.unit.builder.createStore(argValue, argAddress);
+        return argAddress;
+    }
+    // Look through constant offsets, because the implicit array-to-array cast GEPs into the global constant
+    const llvm::Value global = argValue.stripInBoundsConstantOffsets();
+    if !global.isGlobalVariable() || !global.isConstant() {
+        return argValue;
+    }
+    const llvm::Type globalType = global.getValueType();
+    const bool globalIsSmaller = ctx.unit.module.getTypeAllocSize(globalType) < ctx.unit.module.getTypeAllocSize(paramArrayType);
+    const llvm::Value argAddress = ctx.insertAlloca(paramArrayType, String("arg.decay"));
+    emitShallowCopy(ctx, argValue, globalIsSmaller ? globalType : paramArrayType, argAddress);
+    return argAddress;
+}
+
+/**
+ * The address of the first item of a sized array, which a pointer parameter takes
+ *
+ * @param arrayAddress The address of the array
+ * @param arrayType The lowered type of the array
+ */
+// legacy: ir-generator.spice:6116-6121 (doImplicitCast, the special case that is used for passing arrays as pointer to functions)
+public f<llvm::Value> emitArrayToPointer(FnEmitContext& ctx, llvm::Value arrayAddress, llvm::Type arrayType) {
+    Vector<llvm::Value> indices;
+    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+    return ctx.unit.builder.createInBoundsGEP(arrayType, arrayAddress, indices);
+}
