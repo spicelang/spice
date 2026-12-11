@@ -320,6 +320,7 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
     }
     flags.isAllocatorFunction = flags.allocatorKind != AllocatorKind::NONE;
     flags.redZone = attrs.getBool(ATTR_CORE_COMPILER_RED_ZONE, true);
+    flags.redZoneSet = attrs.has(ATTR_CORE_COMPILER_RED_ZONE);
     flags.noBuiltins = attrs.getBool(ATTR_CORE_COMPILER_NO_BUILTINS);
     // Legacy asks whether the attribute is there, not for its value (type-checker.spice:5348)
     flags.ignoreUnusedReturnValue = attrs.has(ATTR_IGNORE_UNUSED_RETURN_VALUE);

@@ -66,6 +66,8 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.isNativeTarget = options.isNativeTarget;
     settings.freestanding = options.freestanding;
     settings.keepFramePointers = options.keepFramePointers;
+    settings.noRedZone = options.noRedZone;
+    settings.useTBAAMetadata = options.useTBAAMetadata;
     settings.comparableOutput = options.comparableOutput;
     settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;

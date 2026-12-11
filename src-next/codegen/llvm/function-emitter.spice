@@ -47,7 +47,8 @@ public type FunctionSpec struct {
     public bool isNoReturn // `noreturn`
     public bool isCold // `cold`
     public bool noBuiltins // `no-builtins`
-    public bool redZoneDisabled // `noredzone`
+    public bool redZoneAttrSet // The function has the `core.compiler.redZone` attribute
+    public bool redZoneAttrValue // Its value
     public String signature // The signature of the function for the error return trace, e.g. `f<int> main()`. Only set if the trace is on
     public bool isLambda // The function of a lambda: it takes the pointer to its captures as the last parameter and has the attributes of a lambda
     public CaptureLayout captureLayout // The captures of a lambda
@@ -62,7 +63,8 @@ public p FunctionSpec.ctor() {
     this.isNoReturn = false;
     this.isCold = false;
     this.noBuiltins = false;
-    this.redZoneDisabled = false;
+    this.redZoneAttrSet = false;
+    this.redZoneAttrValue = true;
     this.isImplicit = false;
     this.isLambda = false;
     this.manifestationIndex = 0ul;
@@ -180,14 +182,14 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         fct.addFnAttr("mustprogress");
         fct.addFnAttr("noinline");
         fct.addFnAttr("norecurse");
-        addCommonFctAttrs(*this.unit.settings, fct, false, false, false);
+        addCommonFctAttrs(*this.unit.settings, fct);
         fct.addRetAttr("noundef");
     } else {
         this.unit.module.getOrInsertFunction(spec.name.getRaw(), fctType);
         fct = this.unit.module.getFunction(spec.name.getRaw());
         assert fct.isEmpty();
         fct.setLinkage(spec.linkage);
-        addCommonFctAttrs(*this.unit.settings, fct, spec.isInline, spec.noBuiltins, spec.redZoneDisabled);
+        addCommonFctAttrs(*this.unit.settings, fct, spec.isInline, spec.noBuiltins, spec.redZoneAttrSet, spec.redZoneAttrValue);
         if spec.isImplicit {
             fct.addFnAttr("mustprogress");
         }
@@ -214,7 +216,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     ctx.allocaInsertBlock = entry;
     ctx.allocaInsertInst = llvm::Value();
 
-    this.emitPrologue(ctx, body, paramLocals, fct, argOffset);
+    this.emitPrologue(ctx, body, spec, paramLocals, fct, argOffset);
     if spec.isLambda {
         // legacy: ir-generator.spice:5189-5233. The pointer to the captures gets a slot of its own behind the parameters, the captures are bound to it
         const unsigned int capturesArgIdx = argOffset + cast<unsigned int>(paramLocals.getSize());
@@ -341,13 +343,15 @@ p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const Q
  * is used as it is
  */
 // legacy: ir-generator.spice:1757-1815, 1960-2000
-p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const Vector<unsigned long>& paramLocals, llvm::Function fct, unsigned int argOffset) {
+p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const FunctionSpec& spec, const Vector<unsigned long>& paramLocals, llvm::Function fct,
+    unsigned int argOffset) {
     // `result`. If the value is returned via memory, the result variable lives in the memory of the caller
     if ctx.resultLocal != noLocalId() && body.resultInitialized {
         const LocalRecord& result = body.locals.get(ctx.resultLocal.index);
         llvm::Value resultAddress = getSRetArg(fct);
         if resultAddress.isNull() {
-            resultAddress = ctx.insertAlloca(ctx.lower(result.valueType), String("result"));
+            // The slots of a lambda are made from the LLVM types, so they carry no type metadata
+            resultAddress = spec.isLambda ? ctx.insertAlloca(ctx.lower(result.valueType), String("result")) : ctx.insertAlloca(result.valueType, String("result"));
         }
         ctx.setLocalAddr(ctx.resultLocal, resultAddress);
     }
@@ -355,17 +359,17 @@ p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const Ve
     unsigned int argNumber = argOffset;
     // `this`
     if body.thisLocal != noLocalId() {
-        this.bindParam(ctx, fct, argNumber, body.thisLocal, body.locals.get(body.thisLocal.index));
+        this.bindParam(ctx, fct, argNumber, body.thisLocal, body.locals.get(body.thisLocal.index), !spec.isLambda && !spec.isImplicit);
         argNumber++;
     }
     for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
         const LocalId local = Id<LocalTag>(cast<unsigned int>(paramLocals.get(i)));
-        this.bindParam(ctx, fct, argNumber, local, body.locals.get(local.index));
+        this.bindParam(ctx, fct, argNumber, local, body.locals.get(local.index), !spec.isLambda);
         argNumber++;
     }
 }
 
-p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int argNumber, LocalId local, const LocalRecord& record) {
+p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int argNumber, LocalId local, const LocalRecord& record, bool typedSlot) {
     llvm::Value arg = fct.getArg(argNumber);
     const string name = this.interner.get(record.name);
     // A sized array already carries its address, so it needs no copy
@@ -379,7 +383,7 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
         ctx.setLocalAddr(local, arg);
         return;
     }
-    const llvm::Value address = ctx.insertAlloca(ctx.lower(record.valueType), String(name));
+    const llvm::Value address = typedSlot ? ctx.insertAlloca(record.valueType, String(name)) : ctx.insertAlloca(ctx.lower(record.valueType), String(name));
     ctx.setLocalAddr(local, address);
     ctx.unit.builder.createStore(arg, address);
 }

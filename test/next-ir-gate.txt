@@ -93,9 +93,12 @@ irgenerator/instrumentation/success-code-model-medium
 irgenerator/instrumentation/success-code-model-tiny-aarch64
 irgenerator/instrumentation/success-cpu-features
 irgenerator/instrumentation/success-keep-frame-pointers
+irgenerator/instrumentation/success-no-red-zone
 irgenerator/instrumentation/success-red-zone-attr-disable
+irgenerator/instrumentation/success-red-zone-attr-enable
 irgenerator/instrumentation/success-reloc-model-pic
 irgenerator/instrumentation/success-reloc-model-static
+irgenerator/instrumentation/success-tbaa-metadata
 irgenerator/interfaces/success-basic-interface
 irgenerator/interfaces/success-cross-sourcefile-interfaces
 irgenerator/interfaces/success-generic-interfaces

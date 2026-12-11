@@ -233,6 +233,54 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
 }
 
 /**
+ * Create an alloca of the type of a variable. With the TBAA metadata on, the alloca carries the type of the variable (`!type`)
+ *
+ * @param qualType The type of the variable
+ * @param name The name of the alloca, empty for none
+ */
+// legacy: ir-generator.spice:370-380 (insertAlloca with a QualType)
+public f<llvm::Value> FnEmitContext.insertAlloca(const QualType& qualType, const String& name = String()) {
+    const llvm::Value alloca = this.insertAlloca(this.lower(qualType), name);
+    if this.unit.settings.useTBAAMetadata {
+        this.unit.metadata.attachTypeMetadata(this.allocaInsertInst, getTypeHash(*this.store, qualType.id), this.model.getTypeName(qualType));
+    }
+    return alloca;
+}
+
+/**
+ * Load a value of a type. With the TBAA metadata on, the load carries the access tag of the type
+ *
+ * @param qualType The type of the value
+ * @param ptr The address
+ * @param isVolatile Whether the load is volatile
+ * @param name The name of the value, empty for none
+ */
+// legacy: ir-generator.spice:398-406 (insertLoad with a QualType)
+public f<llvm::Value> FnEmitContext.insertLoad(const QualType& qualType, llvm::Value ptr, bool isVolatile = false, const String& name = String()) {
+    const llvm::Value load = this.unit.builder.createLoad(ptr, this.lower(qualType), name.getRaw(), isVolatile);
+    if this.unit.settings.useTBAAMetadata {
+        this.unit.metadata.attachTBAA(load, this.model.getTypeName(qualType));
+    }
+    return load;
+}
+
+/**
+ * Store a value of a type. With the TBAA metadata on, the store carries the access tag of the type
+ *
+ * @param value The value
+ * @param ptr The address
+ * @param qualType The type of the value
+ * @param isVolatile Whether the store is volatile
+ */
+// legacy: ir-generator.spice:414-420 (insertStore with a QualType)
+public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const QualType& qualType, bool isVolatile = false) {
+    const llvm::Value store = this.unit.builder.createStore(value, ptr, isVolatile);
+    if this.unit.settings.useTBAAMetadata {
+        this.unit.metadata.attachTBAA(store, this.model.getTypeName(qualType));
+    }
+}
+
+/**
  * Create a block that is not part of a function yet. LLVM numbers the blocks of equal names when they are inserted, so a block is appended by `switchToBlock`
  */
 // legacy: ir-generator.spice:850-852 (createBlock)
@@ -277,15 +325,7 @@ public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::
     llvm::Value branch = this.unit.builder.createCondBr(condition, trueBlock, falseBlock);
     this.blockTerminated = true;
     if likelihood != Likelihood::UNSPECIFIED {
-        // Like `MDBuilder::createLikelyBranchWeights` and `createUnlikelyBranchWeights`
-        const bool likely = likelihood == Likelihood::LIKELY;
-        const unsigned int trueWeight = likely ? llvm::LIKELY_BRANCH_WEIGHT : llvm::UNLIKELY_BRANCH_WEIGHT;
-        const unsigned int falseWeight = likely ? llvm::UNLIKELY_BRANCH_WEIGHT : llvm::LIKELY_BRANCH_WEIGHT;
-        Vector<llvm::Metadata> operands;
-        operands.pushBack(llvm::getMDString(this.unit.context, String("branch_weights")));
-        operands.pushBack(llvm::getConstantAsMetadata(this.unit.builder.getInt32(trueWeight)));
-        operands.pushBack(llvm::getConstantAsMetadata(this.unit.builder.getInt32(falseWeight)));
-        branch.setMetadata("prof", llvm::getMDNode(this.unit.context, operands));
+        this.unit.metadata.attachBranchWeights(branch, likelihood == Likelihood::LIKELY);
     }
     return branch;
 }

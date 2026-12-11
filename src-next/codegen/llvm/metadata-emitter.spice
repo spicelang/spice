@@ -1,0 +1,92 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+/**
+ * Builds the metadata that is attached to instructions: branch weights, the type metadata of the allocas and the TBAA access tags of the loads and stores.
+ *
+ * `llvm::MDBuilder` has no counterpart in the LLVM C API, so the nodes are built by hand with the same structure
+ */
+// legacy: irgenerator/metadata-generator.spice
+public type MetadataEmitter struct {
+    llvm::LLVMContext* context
+    llvm::IRBuilder* builder
+    llvm::Metadata tbaaRoot // `!{!"Simple Spice TBAA"}`
+    llvm::Metadata omnipotentByte // The parent of the scalar type nodes
+}
+
+/**
+ * @param context The context of the unit
+ * @param builder The builder of the unit, which makes the constants of the nodes
+ */
+// legacy: metadata-generator.spice:21-28 (the constructor)
+public p MetadataEmitter.ctor(llvm::LLVMContext* context, llvm::IRBuilder* builder) {
+    this.context = context;
+    this.builder = builder;
+    // Like mdBuilder.createTBAARoot("Simple Spice TBAA")
+    Vector<llvm::Metadata> rootOperands;
+    rootOperands.pushBack(llvm::getMDString(*this.context, String("Simple Spice TBAA")));
+    this.tbaaRoot = llvm::getMDNode(*this.context, rootOperands);
+    this.omnipotentByte = this.createTBAAScalarTypeNode(String("omnipotent byte"), this.tbaaRoot);
+}
+
+/**
+ * Attach the weights of a conditional branch. The side that is expected gets the high weight
+ *
+ * @param jump The conditional branch
+ * @param likely Whether the true side is the likely one
+ */
+// legacy: metadata-generator.spice:30-44 (generateBranchWeightsMetadata)
+public p MetadataEmitter.attachBranchWeights(llvm::Value jump, bool likely) {
+    // Like mdBuilder.createLikelyBranchWeights() / mdBuilder.createUnlikelyBranchWeights()
+    const unsigned int trueWeight = likely ? llvm::LIKELY_BRANCH_WEIGHT : llvm::UNLIKELY_BRANCH_WEIGHT;
+    const unsigned int falseWeight = likely ? llvm::UNLIKELY_BRANCH_WEIGHT : llvm::LIKELY_BRANCH_WEIGHT;
+    Vector<llvm::Metadata> operands;
+    operands.pushBack(llvm::getMDString(*this.context, String("branch_weights")));
+    operands.pushBack(llvm::getConstantAsMetadata(this.builder.getInt32(trueWeight)));
+    operands.pushBack(llvm::getConstantAsMetadata(this.builder.getInt32(falseWeight)));
+    jump.setMetadata("prof", llvm::getMDNode(*this.context, operands));
+}
+
+/**
+ * Attach the type of a variable to its alloca: `!type !{i64 hash, !"name"}`
+ *
+ * @param alloca The alloca
+ * @param typeHash The hash of the type of the variable
+ * @param typeName The name of the type with its sizes
+ */
+// legacy: metadata-generator.spice:46-58 (generateTypeMetadata)
+public p MetadataEmitter.attachTypeMetadata(llvm::Value alloca, unsigned long typeHash, const String& typeName) {
+    Vector<llvm::Metadata> operands;
+    operands.pushBack(llvm::getConstantAsMetadata(this.builder.getInt64(typeHash)));
+    operands.pushBack(llvm::getMDString(*this.context, typeName));
+    alloca.setMetadata("type", llvm::getMDNode(*this.context, operands));
+}
+
+/**
+ * Attach the TBAA access tag of a load or store: `!tbaa !{!T, !T, i64 0}`, where `T` is a scalar type node of the name of the type below the omnipotent byte
+ *
+ * @param inst The load or the store
+ * @param typeName The name of the type of the accessed value
+ */
+// legacy: metadata-generator.spice:60-72 (generateTBAAMetadata)
+public p MetadataEmitter.attachTBAA(llvm::Value inst, const String& typeName) {
+    const llvm::Metadata tbaaTypeNode = this.createTBAAScalarTypeNode(typeName, this.omnipotentByte);
+    Vector<llvm::Metadata> operands;
+    operands.pushBack(tbaaTypeNode);
+    operands.pushBack(tbaaTypeNode);
+    operands.pushBack(llvm::getConstantAsMetadata(this.builder.getInt64(0ul)));
+    inst.setMetadata("tbaa", llvm::getMDNode(*this.context, operands));
+}
+
+// Like mdBuilder.createTBAAScalarTypeNode(name, parent)
+// legacy: metadata-generator.spice:74-81 (createTBAAScalarTypeNode)
+f<llvm::Metadata> MetadataEmitter.createTBAAScalarTypeNode(const String& name, llvm::Metadata parent) {
+    Vector<llvm::Metadata> operands;
+    operands.pushBack(llvm::getMDString(*this.context, name));
+    operands.pushBack(parent);
+    operands.pushBack(llvm::getConstantAsMetadata(this.builder.getInt64(0ul)));
+    return llvm::getMDNode(*this.context, operands);
+}

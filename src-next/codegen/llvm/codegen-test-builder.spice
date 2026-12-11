@@ -64,6 +64,8 @@ public type TestBodyBuilder struct {
     FileId file
     public bool releaseBuild
     public bool errorReturnTracing // A panic dumps the recorded error return trace
+    public bool useTBAAMetadata // The allocas carry `!type` and the typed loads and stores `!tbaa`
+    public bool noRedZone // Every function gets `noredzone`
     public DeclTable ownDecls // The declarations of the model that a test does not bring itself
     public InstanceTable instances
     public NameDisambiguator names
@@ -77,6 +79,8 @@ public p TestBodyBuilder.ctor() {
     this.file = noFileId();
     this.releaseBuild = false;
     this.errorReturnTracing = false;
+    this.useTBAAMetadata = false;
+    this.noRedZone = false;
     this.nextNode = 1000u;
 }
 
@@ -1005,6 +1009,8 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     }
     settings.releaseBuild = builder.releaseBuild;
     settings.errorReturnTracing = builder.errorReturnTracing;
+    settings.useTBAAMetadata = builder.useTBAAMetadata;
+    settings.noRedZone = builder.noRedZone;
     TargetInfo target;
     String error;
     assert target.init(settings, error);

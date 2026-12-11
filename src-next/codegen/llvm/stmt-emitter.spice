@@ -142,7 +142,7 @@ p StmtEmitter.emitDecl(SirId id) {
                     address = rhsAddress;
                     this.ctx.setLocalAddr(node.local, address);
                 } else {
-                    address = this.ctx.insertAlloca(this.ctx.lower(localType));
+                    address = this.ctx.insertAlloca(localType);
                     this.ctx.setLocalAddr(node.local, address);
                     emitShallowCopy(*this.ctx, rhsAddress, this.ctx.lower(localType), address);
                 }
@@ -153,11 +153,12 @@ p StmtEmitter.emitDecl(SirId id) {
                 // A reference to a struct might be bound to a reference to an interface, which the struct implements
                 this.ctx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.ctx, resolveAddress(*this.ctx, rhs), localType, this.exprs.getType(node.init)), address);
             } else {
-                address = this.ctx.insertAlloca(this.ctx.lower(localType));
+                address = this.ctx.insertAlloca(localType);
                 this.ctx.setLocalAddr(node.local, address);
                 const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), isPointerType(*this.ctx.store, localType));
                 // A pointer to a struct might be stored as pointer to an interface, which the struct implements
-                this.ctx.unit.builder.createStore(convertToInterfacePtrIfRequired(*this.ctx, rhsValue, localType, this.exprs.getType(node.init)), address);
+                this.exprs.storeAssigned(convertToInterfacePtrIfRequired(*this.ctx, rhsValue, localType, this.exprs.getType(node.init)), address, this.exprs.getType(node.init),
+                    isPointerType(*this.ctx.store, localType));
             }
         }
         case InitKind::ZERO: {
@@ -616,7 +617,8 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
             builder.createStore(pair.inst, pairAddress);
         }
         // The index is the first element of the pair, so its address is the one of the pair
-        builder.createStore(builder.createLoad(pairAddress, llvm::getInt64Ty(ctx.unit.context)), idxAddress);
+        const QualType idxType = ctx.body.locals.get(ctx.body.store.getDecl(node.idxDecl).local.index).valueType;
+        ctx.insertStore(ctx.insertLoad(idxType, pairAddress), idxAddress, idxType);
         itemResult.refPtr = builder.createStructGEP(pairType, pairAddress, 1u, "item.addr");
     } else {
         itemResult.ptr = emitDirectCall(ctx, node.get, iteratorArgs, false).inst;
@@ -628,18 +630,18 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         return;
     }
     const TypeKind kind = ctx.store.get(item.valueType.id).kind;
+    const QualType itemRefType = hasIdx ? ctx.store.get(ctx.model.getInstance(node.getIdx).returnType.id).templateTypes.get(1ul) :
+        ctx.model.getInstance(node.get).returnType;
     if kind == TypeKind::REF {
         // legacy: doAssignment of a declaration binds a reference in a new stack slot, which replaces the one of the declaration
         // A reference to a struct might be bound to a reference to an interface, which the struct implements
-        const QualType itemRefType = hasIdx ? ctx.store.get(ctx.model.getInstance(node.getIdx).returnType.id).templateTypes.get(1ul) :
-            ctx.model.getInstance(node.get).returnType;
         const llvm::Value refSlot = ctx.insertAlloca(llvm::getPtrTy(ctx.unit.context));
         ctx.setLocalAddr(node.itemBinding, refSlot);
         builder.createStore(convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, itemResult), item.valueType, itemRefType), refSlot);
     } else if kind == TypeKind::STRUCT {
         emitShallowCopy(ctx, resolveAddress(ctx, itemResult), ctx.lower(item.valueType), itemAddress);
     } else {
-        builder.createStore(resolveValue(ctx, itemResult, item.valueType), itemAddress);
+        ctx.insertStore(resolveValue(ctx, itemResult, item.valueType), itemAddress, itemRefType);
     }
 }
 

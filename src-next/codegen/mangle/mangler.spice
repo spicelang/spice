@@ -53,6 +53,18 @@ public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) 
 }
 
 /**
+ * @param qt A type
+ * @param withSize Whether arrays print their size
+ * @param ignorePublic Whether the `public` qualifier is left out
+ * @return The name of the type with its qualifiers, as legacy's `QualType.getName` prints it
+ */
+// legacy: symboltablebuilder/qual-type.spice:853-879 (getName)
+public f<String> Mangler.getTypeName(const QualType& qt, bool withSize, bool ignorePublic) {
+    TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
+    return printer.getName(qt, withSize, ignorePublic);
+}
+
+/**
  * Mangle a function, a procedure or a method
  *
  * @param instance Input function instance

@@ -194,7 +194,7 @@ public f<ExprResult> emitStructAssign(FnEmitContext& ctx, const AssignNode& node
             emitShallowCopy(ctx, resolveAddress(ctx, rhs), llvmType, lhsAddress);
         } else {
             res.value = resolveValue(ctx, rhs, rhsType);
-            ctx.unit.builder.createStore(res.value, lhsAddress);
+            ctx.insertStore(res.value, lhsAddress, rhsType);
         }
         return res;
     }

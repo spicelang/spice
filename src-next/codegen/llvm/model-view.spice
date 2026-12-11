@@ -7,6 +7,7 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/resolved";
+import "@/sema/types/type-store";
 
 /**
  * What the code generation asks of the model besides the checked body: the declarations and the instances (the callee of a call is a function instance), the
@@ -57,6 +58,15 @@ public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& 
 // legacy: model/function.spice:90-106 (Function.getSignature)
 public f<String> ModelView.getFunctionSignature(FunctionInstanceId id) {
     return this.mangler.getFunctionSignature(this.getInstance(id));
+}
+
+/**
+ * @param qt A type
+ * @return The name of the type with its sizes and without `public`, which the metadata of the types shows
+ */
+// legacy: symboltablebuilder/qual-type.spice:853-879 (getName(true, true))
+public f<String> ModelView.getTypeName(const QualType& qt) {
+    return this.mangler.getTypeName(qt, true, true);
 }
 
 /**

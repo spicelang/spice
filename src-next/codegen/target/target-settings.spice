@@ -53,6 +53,8 @@ public type TargetSettings struct {
     public bool isNativeTarget = true // Without it, the triple and the data layout stay in the printed IR (driver.spice:380-384)
     public bool freestanding = false // No hosted libc, crt0 or OS: no `uwtable` flag
     public bool keepFramePointers = false
+    public bool noRedZone = false // `noredzone` on every function, unless its `core.compiler.redZone` attribute says otherwise
+    public bool useTBAAMetadata = false // The `!type` metadata of the allocas and the `!tbaa` tags of the typed loads and stores
     public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
     public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
     public bool releaseBuild = false // The release build mode: a variable without initializer gets no default value (except for unions)

@@ -114,6 +114,7 @@ public type FunctionFlags struct {
     public Symbol predefinedMangledName // `core.compiler.mangledName`, `noSymbol()` if unset
     public AllocatorKind allocatorKind // `core.compiler.allocFunction` and the like, `isAllocatorFunction` is `allocatorKind != NONE`
     public bool redZone // `core.compiler.redZone`, true unless it is switched off
+    public bool redZoneSet // The attribute is there, whatever its value
     public bool noBuiltins // `core.compiler.noBuiltins`
     public bool ignoreUnusedReturnValue // `ignoreUnusedReturnValue`
     public bool isDll // `core.linker.dll`, external functions only
@@ -134,6 +135,7 @@ public p FunctionFlags.ctor() {
     this.predefinedMangledName = noSymbol();
     this.allocatorKind = AllocatorKind::NONE;
     this.redZone = true;
+    this.redZoneSet = false;
     this.noBuiltins = false;
     this.ignoreUnusedReturnValue = false;
     this.isDll = false;

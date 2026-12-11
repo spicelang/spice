@@ -166,7 +166,8 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.isNoReturn = function.flags.isNoReturn;
     spec.isCold = function.flags.isCold;
     spec.noBuiltins = function.flags.noBuiltins;
-    spec.redZoneDisabled = !function.flags.redZone;
+    spec.redZoneAttrSet = function.flags.redZoneSet;
+    spec.redZoneAttrValue = function.flags.redZone;
     spec.isImplicit = isImplicit;
     spec.manifestationIndex = manifestationIndex;
     if this.unit.settings.errorReturnTracing && !isImplicit {

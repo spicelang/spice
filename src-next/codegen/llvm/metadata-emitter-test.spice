@@ -1,0 +1,90 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+
+// Tests of the metadata: the type of an alloca, the access tags of the loads and stores, the branch weights and `noredzone`. The expected IR is the one of legacy for
+// x86-64 Linux at -O0, except for the hash of the type, which differs from legacy's (plan decision of 5b.3)
+
+f<String> irOfTypedLocals(bool tbaa) {
+    // int i = 123; long j = i; int k = i;
+    TestBodyBuilder builder;
+    builder.useTBAAMetadata = tbaa;
+    Vector<SirId> statements;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const LocalId i = builder.addLocal("i", intType, false, false);
+    statements.pushBack(builder.decl(i, InitKind::DIRECT, builder.constInt(123)));
+    const LocalId k = builder.addLocal("k", intType, false, false);
+    statements.pushBack(builder.decl(k, InitKind::DIRECT, builder.localRef(i)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testTypedLocalsCarryTheTypeAndTheAccessTags() {
+    const String ir = irOfTypedLocals(true);
+    // The alloca keeps the type, the load of `i` and the stores carry the tag of `int` (the node of the scalar type `int` is shared)
+    assert ir.contains("%i = alloca i32, align 4, !type !");
+    assert ir.contains("%k = alloca i32, align 4, !type !");
+    assert ir.contains("%1 = load i32, ptr %i, align 4, !tbaa !");
+    assert ir.contains("store i32 %1, ptr %k, align 4, !tbaa !");
+    assert ir.contains("!{!\"int\", !");
+    assert ir.contains("!{!\"omnipotent byte\", !");
+    assert ir.contains("!{!\"Simple Spice TBAA\"}");
+    return true;
+}
+
+#[test]
+f<bool> testWithoutTheOptionThereIsNoMetadata() {
+    const String ir = irOfTypedLocals(false);
+    assert !ir.contains("!type");
+    assert !ir.contains("!tbaa");
+    assert !ir.contains("Simple Spice TBAA");
+    return true;
+}
+
+#[test]
+f<bool> testNoRedZoneMarksEveryFunction() {
+    TestBodyBuilder builder;
+    builder.noRedZone = true;
+    Vector<SirId> statements;
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("noredzone");
+    return true;
+}
+
+#[test]
+f<bool> testAnAttributeOverridesTheOption() {
+    // `core.compiler.redZone = true` allows the red zone with the option, `= false` forbids it without
+    {
+        TestBodyBuilder builder;
+        builder.noRedZone = true;
+        Vector<SirId> statements;
+        builder.setRoot(statements);
+        FunctionSpec spec = mainSpec();
+        spec.isMain = false;
+        spec.name = String("fct");
+        spec.redZoneAttrSet = true;
+        spec.redZoneAttrValue = true;
+        assert !emitIR(builder, spec).contains("noredzone");
+    }
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    builder.setRoot(statements);
+    FunctionSpec spec = mainSpec();
+    spec.isMain = false;
+    spec.name = String("fct");
+    spec.redZoneAttrSet = true;
+    spec.redZoneAttrValue = false;
+    assert emitIR(builder, spec).contains("noredzone");
+    return true;
+}
