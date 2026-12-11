@@ -14,6 +14,7 @@ import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
 import "@/sema/model/ops-rules";
 import "@/sema/model/temps";
+import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-store";
@@ -28,6 +29,35 @@ public type Likelihood enum {
     UNSPECIFIED,
     LIKELY,
     UNLIKELY
+}
+
+/**
+ * The captures of a lambda, in the order of its `Lambda` node (the order of first use). The layout of the captures struct follows the order of the names of the
+ * captured variables, like the map of legacy: `position` says where each capture sits in the struct
+ */
+// legacy: ir-generator.spice:5436-5461 (buildCapturesContainerType), symboltablebuilder/capture.spice (CaptureMap)
+public type CaptureLayout struct {
+    public Vector<Symbol> names // The name of the captured variable, by the index of the capture
+    public Vector<CaptureMode> modes
+    public Vector<QualType> types // The type of the captured variable
+    public Vector<unsigned int> positions // The position in the captures struct, by the index of the capture
+    public llvm::Type structType // The type of the captures struct, `ptr` for a single capture that is a pointer or is captured by reference, `Type()` without captures
+}
+
+public p CaptureLayout.ctor() {}
+
+/**
+ * @return Whether the lambda has captures
+ */
+public const f<bool> CaptureLayout.hasCaptures() {
+    return !this.names.isEmpty();
+}
+
+/**
+ * @return Whether the captures are one pointer that is passed as it is: a single capture that is a pointer or is captured by reference. It has no struct
+ */
+public f<bool> CaptureLayout.isSinglePointer() {
+    return this.hasCaptures() && this.structType.isPointerTy();
 }
 
 /**
@@ -52,6 +82,10 @@ public type FnEmitContext struct {
     public bool blockTerminated // The current block ends in a terminator: the statements after it are unreachable and emit nothing
     public bool storeDefaults // A variable without an initializer gets its default value (not for release builds)
     public llvm::Value preambleThis // The loaded this pointer that the statements of a preamble share, `Value()` outside of one or before the first use
+    public CaptureLayout captureLayout // The captures of the lambda that the body belongs to
+    public Vector<llvm::Value> captureAddrs // The address of each capture of the body of a lambda, by the index of the capture
+    public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
+    public String enclosingSignature // The signature of the function that the body belongs to, for the error return trace. Only set if the trace is on
     public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
     public bool unnamedFieldGeps // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field
     public bool inPreamble // The statement is one of a preamble, which share the this pointer

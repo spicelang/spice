@@ -92,11 +92,14 @@ public type BuiltinEnv struct {
     public FieldLookup fields // The fields of the structs, for `__offsetof`
     public ModelEnv shapes // The elements of the structs, for the offsets of their fields. The interface of it is taken where it is used: the environment is copied
     public StdStructQuery errors // The question whether a type is the `Error` of the runtime, for `panic`
+    public StdStructQuery strings // The question whether a type is the `String` of the runtime, for the `%s` of `printf`
 }
 
 public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinter* printer, const SourceManager* sources, const BuiltinOptions* options,
-    const Interner* interner, const MemberQueries& members, const FieldLookup& fields, const ModelEnv& shapes, const StdStructQuery& errors) {
+    const Interner* interner, const MemberQueries& members, const FieldLookup& fields, const ModelEnv& shapes, const StdStructQuery& errors,
+    const StdStructQuery& strings) {
     this.errors = errors;
+    this.strings = strings;
     this.interner = interner;
     this.members = members;
     this.fields = fields;

@@ -225,8 +225,9 @@ f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store,
     if structDecl.hasSynthesizedVTablePtr() {
         fieldConstants.pushBack(getVTableAddressPoint(unit, *model, qualType.id, 0u));
     }
-    for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
-        fieldConstants.pushBack(emitDefaultValue(unit, store, model, instance.interfaceTypes.get(i)));
+    const Vector<QualType>& interfaceTypes = model.instances.getDeclaredInterfaceTypes(instance); // The ones of the declaration, like the LLVM type of the struct
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        fieldConstants.pushBack(emitDefaultValue(unit, store, model, interfaceTypes.get(i)));
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         // A field with a default value takes its folded constant

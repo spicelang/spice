@@ -6,11 +6,14 @@ import "std/data/vector";
 // Own imports
 import "@/codegen/llvm/codegen-test-builder";
 import "@/codegen/llvm/function-emitter";
+import "@/base/interner";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/model/ops-enums";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/source/span";
 
@@ -278,5 +281,100 @@ f<bool> testConstantAssertAndReleaseBuild() {
     const String releaseIr = emitIR(builder, mainSpec());
     assert releaseIr.contains(
         "define noundef i32 @main() #0 {\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testEmitForeachOverAnIterator() {
+    // Iter it; foreach int item : it { break; }
+    TestBodyBuilder builder;
+    const QualType iterType = builder.addStruct("Iter", 1ul, Vector<QualType>());
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType boolType = builder.simple(TypeKind::BOOL);
+    Vector<FunctionInstanceId> protocol;
+    protocol.pushBack(builder.addFunction("isValid", iterType, boolType, Vector<QualType>()));
+    protocol.pushBack(builder.addFunction("get", iterType, builder.referenceTo(intType), Vector<QualType>()));
+    protocol.pushBack(noFunctionInstanceId());
+    protocol.pushBack(builder.addFunction("next", iterType, builder.noType(), Vector<QualType>()));
+    Vector<SirId> statements;
+    const SirId it = builder.declared(statements, "it", iterType);
+    const LocalId iteratorLocal = builder.addLocal("", iterType, false, false);
+    builder.body.locals.get(iteratorLocal.index).name = noSymbol();
+    const LocalId itemLocal = builder.addLocal("item", intType, false, false);
+    const SirId breakStmt = builder.breakStmt();
+    Vector<SirId> bodyStatements;
+    bodyStatements.pushBack(breakStmt);
+    const SirId loopBody = builder.block(bodyStatements, builder.spanAt(3u, 30u));
+    const SirId loop = builder.foreachStmt(iteratorLocal, it, noLocalId(), itemLocal, protocol, noFunctionInstanceId(), loopBody, builder.spanAt(3u, 5u));
+    builder.setBreakTarget(breakStmt, loop);
+    statements.pushBack(loop);
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %it = alloca %struct.Iter, align 8\n  %item = alloca i32, align 4\n  store %struct.Iter zeroinitializer, ptr %it, align 1\n  br label %foreach.head.L3\n\nforeach.head.L3:                                  ; preds = %foreach.tail.L3, %0\n  %1 = call i1 @_ZN4Iter7isValidEv(ptr %it)\n  br i1 %1, label %foreach.body.L3, label %foreach.exit.L3\n\nforeach.body.L3:                                  ; preds = %foreach.head.L3\n  %2 = call ptr @_ZN4Iter3getEv(ptr %it)\n  %3 = load i32, ptr %2, align 4\n  store i32 %3, ptr %item, align 4\n  br label %foreach.exit.L3\n\nforeach.tail.L3:                                  ; No predecessors!\n  call void @_ZN4Iter4nextEv(ptr %it)\n  br label %foreach.head.L3\n\nforeach.exit.L3:                                  ; preds = %foreach.body.L3, %foreach.head.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testEmitForeachWithIndexAndCopyConstructor() {
+    // Iter it; foreach unsigned long idx, Tracked item : it { }
+    TestBodyBuilder builder;
+    const QualType iterType = builder.addStruct("Iter", 1ul, Vector<QualType>());
+    const QualType trackedType = builder.addStruct("Tracked", 2ul, Vector<QualType>());
+    QualType idxType = builder.simple(TypeKind::LONG);
+    idxType.quals.set(QUAL_UNSIGNED, true);
+    idxType.quals.set(QUAL_SIGNED, false);
+    Vector<QualType> pairFields;
+    pairFields.pushBack(idxType);
+    pairFields.pushBack(builder.pointerTo(trackedType));
+    const QualType pairType = builder.addStruct("Pair", 3ul, pairFields);
+    Vector<FunctionInstanceId> protocol;
+    protocol.pushBack(builder.addFunction("isValid", iterType, builder.simple(TypeKind::BOOL), Vector<QualType>()));
+    protocol.pushBack(noFunctionInstanceId());
+    protocol.pushBack(builder.addFunction("getIdx", iterType, pairType, Vector<QualType>()));
+    protocol.pushBack(builder.addFunction("next", iterType, builder.noType(), Vector<QualType>()));
+    Vector<QualType> ctorParams;
+    ctorParams.pushBack(builder.referenceTo(trackedType));
+    const FunctionInstanceId copyCtor = builder.addFunction("ctor", trackedType, builder.noType(), ctorParams);
+    Vector<SirId> statements;
+    const SirId it = builder.declared(statements, "it", iterType);
+    const LocalId iteratorLocal = builder.addLocal("", iterType, false, false);
+    builder.body.locals.get(iteratorLocal.index).name = noSymbol();
+    const LocalId idxLocal = builder.addLocal("idx", idxType, false, false);
+    const LocalId itemLocal = builder.addLocal("item", trackedType, false, false);
+    Vector<SirId> bodyStatements;
+    const SirId loopBody = builder.block(bodyStatements, builder.spanAt(3u, 40u));
+    statements.pushBack(builder.foreachStmt(iteratorLocal, it, idxLocal, itemLocal, protocol, copyCtor, loopBody, builder.spanAt(3u, 5u)));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains(
+        "define noundef i32 @main() #0 {\n  %it = alloca %struct.Iter, align 8\n  %idx = alloca i64, align 8\n  %item = alloca %struct.Tracked, align 8\n  %1 = alloca %struct.Pair, align 8\n  store %struct.Iter zeroinitializer, ptr %it, align 1\n  store i64 0, ptr %idx, align 8\n  br label %foreach.head.L3\n\nforeach.head.L3:                                  ; preds = %foreach.tail.L3, %0\n  %2 = call i1 @_ZN4Iter7isValidEv(ptr %it)\n  br i1 %2, label %foreach.body.L3, label %foreach.exit.L3\n\nforeach.body.L3:                                  ; preds = %foreach.head.L3\n  %3 = call { i64, ptr } @_ZN4Iter6getIdxEv(ptr %it)\n  store { i64, ptr } %3, ptr %1, align 8\n  %4 = load i64, ptr %1, align 8\n  store i64 %4, ptr %idx, align 8\n  %item.addr = getelementptr inbounds nuw %struct.Pair, ptr %1, i32 0, i32 1\n  %5 = load ptr, ptr %item.addr, align 8\n  call void @_ZN7Tracked4ctorER7Tracked(ptr noundef nonnull align 1 %item, ptr %5)\n  br label %foreach.tail.L3\n\nforeach.tail.L3:                                  ; preds = %foreach.body.L3\n  call void @_ZN4Iter4nextEv(ptr %it)\n  br label %foreach.head.L3\n\nforeach.exit.L3:                                  ; preds = %foreach.head.L3\n  ret i32 0\n}\n");
+    return true;
+}
+
+#[test]
+f<bool> testEmitForeachEvaluatesTheInitializerOfTheItemInEachRound() {
+    // Iter it; foreach int item = side() : it { }
+    TestBodyBuilder builder;
+    const QualType iterType = builder.addStruct("Iter", 1ul, Vector<QualType>());
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<FunctionInstanceId> protocol;
+    protocol.pushBack(builder.addFunction("isValid", iterType, builder.simple(TypeKind::BOOL), Vector<QualType>()));
+    protocol.pushBack(builder.addFunction("get", iterType, builder.referenceTo(intType), Vector<QualType>()));
+    protocol.pushBack(noFunctionInstanceId());
+    protocol.pushBack(builder.addFunction("next", iterType, builder.noType(), Vector<QualType>()));
+    const FunctionInstanceId side = builder.addFunction("side", builder.noType(), intType, Vector<QualType>());
+    Vector<SirId> statements;
+    const SirId it = builder.declared(statements, "it", iterType);
+    const LocalId iteratorLocal = builder.addLocal("", iterType, false, false);
+    builder.body.locals.get(iteratorLocal.index).name = noSymbol();
+    const LocalId itemLocal = builder.addLocal("item", intType, false, false);
+    const SirId loopBody = builder.block(Vector<SirId>(), builder.spanAt(3u, 40u));
+    const SirId loop = builder.foreachStmt(iteratorLocal, it, noLocalId(), itemLocal, protocol, noFunctionInstanceId(), loopBody, builder.spanAt(3u, 5u));
+    builder.body.store.getForeach(loop).itemInit = builder.decl(itemLocal, InitKind::DIRECT, builder.call(side, noSirId(), Vector<SirId>()));
+    statements.pushBack(loop);
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("foreach.body.L3:                                  ; preds = %foreach.head.L3\n  %2 = call noundef i32 @_Z4sidev()\n  store i32 %2, ptr %item, align 4\n  %3 = call ptr @_ZN4Iter3getEv(ptr %it)\n  %4 = load i32, ptr %3, align 4\n  store i32 %4, ptr %item, align 4\n  br label %foreach.tail.L3\n");
     return true;
 }

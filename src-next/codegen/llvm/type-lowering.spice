@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -27,6 +28,7 @@ public type TypeLowering struct {
     const llvm::DataLayout* dataLayout
     Vector<llvm::Type> cache // Indexed by the type id
     Vector<bool> cached
+    UnorderedMap<String, llvm::Type> interfaceTypes // The LLVM types of the interfaces, one per declaration and arguments (`interfaceKey`)
     llvm::Type fatPtrType // The lambda: { ptr, ptr, i64 }
     bool hasFatPtrType
 }
@@ -127,10 +129,33 @@ f<llvm::Type> TypeLowering.lowerStruct(TypeId id) {
 
 // legacy: type.spice:694-715. An interface is its vtable pointer
 f<llvm::Type> TypeLowering.lowerInterface(TypeId id) {
+    const String key = this.getInterfaceKey(id);
+    if this.interfaceTypes.contains(key) {
+        return this.interfaceTypes.get(key);
+    }
     Vector<llvm::Type> elements;
     elements.pushBack(llvm::getPtrTy(*this.context));
     const String name = String("interface.") + this.interner.get(this.store.get(id).name);
-    return llvm::createStructType(*this.context, elements, name.getRaw());
+    const llvm::Type lowered = llvm::createStructType(*this.context, elements, name.getRaw());
+    this.interfaceTypes.upsert(key, lowered);
+    return lowered;
+}
+
+/**
+ * The interface types that share one LLVM type: legacy caches the type of an interface by its `Type`, which is the same for every use of the declaration with the
+ * same template types. The generic template types of a declaration (`IIterator<T>` of `VectorIterator<T>`, `IIterator<I>` of `ArrayIterator<I>`) are one type, whatever
+ * the parameter is called
+ */
+// legacy: source-file.spice:1643-1657 (getLLVMType)
+f<String> TypeLowering.getInterfaceKey(TypeId id) {
+    const TypeNode& node = this.store.get(id);
+    String key = toString(node.typeId) + "<";
+    for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
+        const QualType& templateType = node.templateTypes.get(i);
+        key += this.store.get(templateType.id).hasGenericParts ? String("?") : String("#") + toString(templateType.id.index);
+        key += ",";
+    }
+    return key + ">";
 }
 
 /**

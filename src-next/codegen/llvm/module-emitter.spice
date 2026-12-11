@@ -140,7 +140,7 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
         if !this.isSubstantiatedFunction(instance.templateTypes) || (!isExported && !this.analysis.getFunctionState(id).used) {
             continue;
         }
-        this.emitInstance(id, isExported, false);
+        this.emitInstance(id, isExported, false, i);
     }
 }
 
@@ -150,9 +150,10 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
  * @param id The instance
  * @param isExported Whether the function has external linkage
  * @param isImplicit Whether the compiler added the function
+ * @param manifestationIndex The index of the instance among the instances of its declaration
  */
 // legacy: ir-generator.spice:1862-2060 (visitFctOrProcDef), 6640-6680 (beginImplicitFunction)
-p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImplicit) {
+p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImplicit, unsigned long manifestationIndex = 0ul) {
     const FunctionInstance& instance = this.instances.functions.get(id);
     const FunctionDecl& function = this.model.getFunctionDecl(instance);
     assert instance.body != noSirBodyId();
@@ -167,6 +168,10 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.noBuiltins = function.flags.noBuiltins;
     spec.redZoneDisabled = !function.flags.redZone;
     spec.isImplicit = isImplicit;
+    spec.manifestationIndex = manifestationIndex;
+    if this.unit.settings.errorReturnTracing && !isImplicit {
+        spec.signature = this.model.getFunctionSignature(id);
+    }
     this.functions.emit(spec, this.bodies.getConst(instance.body));
 }
 

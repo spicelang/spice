@@ -1,0 +1,98 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/function-emitter";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/ops-enums";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+
+// Tests of lambdas and their captures with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0
+
+// A lambda `f<int>(int) cb = f<int>(int x) { return x; }` in main
+#[test]
+f<bool> testEmitLambdaWithoutCaptures() {
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<QualType> params;
+    params.pushBack(intType);
+    const QualType lambdaType = builder.functionTypeOf(intType, params);
+    const SirBody outer = builder.beginLambdaBody();
+    const LocalId resultVar = builder.addLocal("result", intType, false, true);
+    const LocalId x = builder.addLocal("x", intType, true, false);
+    Vector<SirId> lambdaStatements;
+    lambdaStatements.pushBack(builder.ret(builder.localRef(x)));
+    builder.setRoot(lambdaStatements);
+    const SirBodyId lambdaBody = builder.endLambdaBody(outer);
+    const LocalId cb = builder.addLocal("cb", lambdaType, false, false);
+    Vector<SirId> statements;
+    statements.pushBack(builder.decl(cb, InitKind::DIRECT, builder.lambda(Vector<SirId>(), lambdaBody, lambdaType, builder.spanAt(5u, 20u))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable\ndefine noundef i32 @main() #0 {\n  %fat.ptr = alloca { ptr, ptr, i64 }, align 8\n  %cb = alloca { ptr, ptr, i64 }, align 8\n  store ptr @_Z14lambda.L5C20.0i, ptr %fat.ptr, align 8\n  %1 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 1\n  store ptr null, ptr %1, align 8\n  %2 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2\n  store i64 0, ptr %2, align 8\n  %3 = load { ptr, ptr, i64 }, ptr %fat.ptr, align 8\n  store { ptr, ptr, i64 } %3, ptr %cb, align 8\n  ret i32 0\n}\n");
+    assert ir.contains("; Function Attrs: noinline nounwind optnone uwtable\ndefine internal i32 @_Z14lambda.L5C20.0i(i32 %0, ptr %1) #1 {\n  %x = alloca i32, align 4\n  %captures = alloca ptr, align 8\n  store i32 %0, ptr %x, align 4\n  store ptr %1, ptr %captures, align 8\n  %3 = load i32, ptr %x, align 4\n  ret i32 %3\n}\n");
+    return true;
+}
+
+// Two captures by value, that the lambda uses in the order b, a: the struct of the captures is sorted by name. `f<int>() cb = f<int>() { return b - a; }`
+#[test]
+f<bool> testEmitLambdaWithTwoCapturesSortedByName() {
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType lambdaType = builder.functionTypeOf(intType, Vector<QualType>());
+    const LocalId a = builder.addLocal("a", intType, false, false);
+    const LocalId b = builder.addLocal("b", intType, false, false);
+    const SirBody outer = builder.beginLambdaBody();
+    const LocalId resultVar = builder.addLocal("result", intType, false, true);
+    Vector<SirId> lambdaStatements;
+    lambdaStatements.pushBack(builder.ret(builder.binary(OpKind::MINUS, builder.captureRef(0u, intType), builder.captureRef(1u, intType), intType)));
+    builder.setRoot(lambdaStatements);
+    const SirBodyId lambdaBody = builder.endLambdaBody(outer);
+    Vector<SirId> captures;
+    captures.pushBack(builder.capture(builder.localRef(b), CaptureMode::BY_VALUE));
+    captures.pushBack(builder.capture(builder.localRef(a), CaptureMode::BY_VALUE));
+    const LocalId cb = builder.addLocal("cb", lambdaType, false, false);
+    Vector<SirId> statements;
+    statements.pushBack(builder.decl(a, InitKind::DIRECT, builder.constInt(1)));
+    statements.pushBack(builder.decl(b, InitKind::DIRECT, builder.constInt(2)));
+    statements.pushBack(builder.decl(cb, InitKind::DIRECT, builder.lambda(captures, lambdaBody, lambdaType, builder.spanAt(6u, 20u))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable\ndefine noundef i32 @main() #0 {\n  %a = alloca i32, align 4\n  %b = alloca i32, align 4\n  %captures = alloca { i32, i32 }, align 8\n  %fat.ptr = alloca { ptr, ptr, i64 }, align 8\n  %cb = alloca { ptr, ptr, i64 }, align 8\n  store i32 1, ptr %a, align 4\n  store i32 2, ptr %b, align 4\n  %1 = load i32, ptr %a, align 4\n  store i32 %1, ptr %captures, align 4\n  %2 = load i32, ptr %b, align 4\n  %3 = getelementptr inbounds nuw { i32, i32 }, ptr %captures, i32 0, i32 1\n  store i32 %2, ptr %3, align 4\n  store ptr @_Z14lambda.L6C20.0v, ptr %fat.ptr, align 8\n  %4 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 1\n  store ptr %captures, ptr %4, align 8\n  %5 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2\n  store i64 8, ptr %5, align 8\n  %6 = load { ptr, ptr, i64 }, ptr %fat.ptr, align 8\n  store { ptr, ptr, i64 } %6, ptr %cb, align 8\n  ret i32 0\n}\n");
+    assert ir.contains("; Function Attrs: noinline nounwind optnone uwtable\ndefine internal i32 @_Z14lambda.L6C20.0v(ptr noundef nonnull dereferenceable(8) %0) #1 {\n  %captures = alloca ptr, align 8\n  store ptr %0, ptr %captures, align 8\n  %2 = load ptr, ptr %captures, align 8\n  %b = getelementptr inbounds nuw { i32, i32 }, ptr %2, i32 0, i32 1\n  %3 = load i32, ptr %2, align 4\n  %4 = load i32, ptr %b, align 4\n  %5 = sub nsw i32 %4, %3\n  ret i32 %5\n}\n");
+    return true;
+}
+
+// One capture by reference: the struct of the captures is the pointer itself. `p() inc = p() { n++; }`
+#[test]
+f<bool> testEmitLambdaWithCaptureByReference() {
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    const QualType lambdaType = builder.functionTypeOf(builder.noType(), Vector<QualType>());
+    const LocalId n = builder.addLocal("n", intType, false, false);
+    const SirBody outer = builder.beginLambdaBody();
+    Vector<SirId> lambdaStatements;
+    lambdaStatements.pushBack(builder.exprStmt(builder.incDec(OpKind::POSTFIX_PLUS_PLUS, builder.captureRef(0u, intType), false)));
+    builder.setRoot(lambdaStatements);
+    const SirBodyId lambdaBody = builder.endLambdaBody(outer);
+    Vector<SirId> captures;
+    captures.pushBack(builder.capture(builder.localRef(n), CaptureMode::BY_REFERENCE));
+    const LocalId inc = builder.addLocal("inc", lambdaType, false, false);
+    Vector<SirId> statements;
+    statements.pushBack(builder.decl(n, InitKind::DIRECT, builder.constInt(0)));
+    statements.pushBack(builder.decl(inc, InitKind::DIRECT, builder.lambda(captures, lambdaBody, lambdaType, builder.spanAt(4u, 17u))));
+    builder.setRoot(statements);
+    const String ir = emitIR(builder, mainSpec());
+    assert ir.contains("; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable\ndefine noundef i32 @main() #0 {\n  %n = alloca i32, align 4\n  %fat.ptr = alloca { ptr, ptr, i64 }, align 8\n  %inc = alloca { ptr, ptr, i64 }, align 8\n  store i32 0, ptr %n, align 4\n  store ptr @_Z14lambda.L4C17.0v, ptr %fat.ptr, align 8\n  %1 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 1\n  store ptr %n, ptr %1, align 8\n  %2 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2\n  store i64 0, ptr %2, align 8\n  %3 = load { ptr, ptr, i64 }, ptr %fat.ptr, align 8\n  store { ptr, ptr, i64 } %3, ptr %inc, align 8\n  ret i32 0\n}\n");
+    assert ir.contains("; Function Attrs: noinline nounwind optnone uwtable\ndefine internal void @_Z14lambda.L4C17.0v(ptr noundef nonnull dereferenceable(8) %0) #1 {\n  %captures = alloca ptr, align 8\n  store ptr %0, ptr %captures, align 8\n  %2 = load ptr, ptr %captures, align 8\n  %3 = load i32, ptr %2, align 4\n  %4 = add nsw i32 %3, 1\n  store i32 %4, ptr %2, align 4\n  ret void\n}\n");
+    return true;
+}

@@ -9,6 +9,7 @@ import "@/base/interner";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/signatures";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -40,6 +41,15 @@ public p Mangler.ctor(const TypeStore* store, const DeclTable* decls, const Inte
     this.decls = decls;
     this.interner = interner;
     this.names = names;
+}
+
+/**
+ * The signature of a function instance, as the error return trace shows it: `f<Result<int>> Struct.method<T>(int,string)`
+ */
+// legacy: model/function.spice:90-106 (Function.getSignature)
+public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) {
+    TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
+    return getFunctionInstanceSignature(printer, *this.store, *this.interner, this.decls.get(instance.decl).name, instance);
 }
 
 /**
@@ -117,6 +127,30 @@ public f<String> Mangler.mangleFunction(const FunctionInstance& instance) {
         out += "v";
     }
 
+    return out;
+}
+
+/**
+ * Mangle a lambda: it is named after the place in the source, the manifestation of the function around it and the types of the parameters. The return type is no
+ * part of it
+ *
+ * @param line The line of the lambda
+ * @param col The column of the lambda
+ * @param manifestationIndex The index of the instance of the function around the lambda
+ * @param paramTypes The types of the parameters
+ */
+// legacy: irgenerator/name-mangling.spice:60-126 (mangleFunction), typechecker/type-checker.spice:5966-5972 (the name and the suffix), ir-generator.spice:5135-5138
+public f<String> Mangler.mangleLambda(unsigned long line, unsigned long col, unsigned long manifestationIndex, const Vector<QualType>& paramTypes) {
+    String out = String("_Z");
+    const String name = String("lambda.L") + toString(line) + "C" + toString(col) + "." + toString(manifestationIndex);
+    out += toString(name.getLength());
+    out += name;
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        this.mangleType(out, paramTypes.get(i));
+    }
+    if paramTypes.isEmpty() {
+        out += "v";
+    }
     return out;
 }
 

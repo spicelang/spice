@@ -136,9 +136,12 @@ public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
     const StructInstanceId id = this.getStructInstance(structType);
     const StructInstance& instance = this.instances.structs.get(id);
     Vector<QualType> elements;
-    // The implicit fields of the interfaces, one per interface in the order of declaration, then the explicit fields
-    for unsigned long i = 0ul; i < instance.interfaceTypes.getSize(); i++ {
-        elements.pushBack(instance.interfaceTypes.get(i));
+    // The implicit fields of the interfaces, one per interface in the order of declaration, then the explicit fields. A field has the interface type of the
+    // declaration (`IIterator<T>`), not the one of the manifestation, so all manifestations of a generic struct share the LLVM type of the interface
+    // legacy: the implicit fields of a manifestation are not substituted (`%struct.NumberIterator.0` embeds the `%interface.IIterator` of `NumberIterator`)
+    const Vector<QualType>& interfaceTypes = this.instances.getDeclaredInterfaceTypes(instance);
+    for unsigned long i = 0ul; i < interfaceTypes.getSize(); i++ {
+        elements.pushBack(interfaceTypes.get(i));
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         elements.pushBack(instance.fieldTypes.get(i));

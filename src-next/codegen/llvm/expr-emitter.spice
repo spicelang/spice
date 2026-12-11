@@ -11,12 +11,14 @@ import "@/codegen/llvm/asm-emitter";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/err-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/expr-util";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/interface-emitter";
+import "@/codegen/llvm/lambda-emitter";
 import "@/codegen/llvm/union-emitter";
 import "@/codegen/llvm/op-emitter";
 import "@/codegen/llvm/runtime-decls";
@@ -51,11 +53,13 @@ import "@/source/span";
 // legacy: ir-generator.spice (visitExpr and the visit methods of the expressions)
 public type ExprEmitter struct {
     public FnEmitContext* ctx
+    public ILambdaEmitter* lambdas // Emits the function of a lambda, `nil` where no lambda occurs
     OpEmitter opEmitter
 }
 
 public p ExprEmitter.ctor(FnEmitContext* ctx) {
     this.ctx = ctx;
+    this.lambdas = nil<ILambdaEmitter*>;
     this.opEmitter = OpEmitter(ctx);
 }
 
@@ -107,6 +111,9 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::STRUCT_LIT: { return this.emitStructLit(id); }
         case SirKind::ARRAY_LIT: { return this.emitArrayLit(id); }
         case SirKind::NEW_CALL: { return this.emitNewCall(id); }
+        case SirKind::ERR_PROPAGATE: { return this.emitErrPropagate(id); }
+        case SirKind::LAMBDA: { return this.emitLambda(id); }
+        case SirKind::CAPTURE_REF: { return this.emitCaptureRef(id); }
         default: {
             // Not emitted yet: the next work packages add the calls of function pointers, virtual calls, lambdas and the rest of the heap
             panic(Error((String("Expression kind is not emitted yet: ") + getSirKindName(kind)).getRaw()));
@@ -740,8 +747,7 @@ f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualTy
 f<ExprResult> ExprEmitter.emitCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const CallNode& node = ctx.body.store.getCall(id);
-    // legacy: the start of an error trace at the origin needs the error trace runtime (6b.2), and the callee of an external function is no instance
-    assert !node.traceOrigin;
+    // The callee of an external function is no instance
     if !isFunctionInstanceId(node.callee) {
         return this.emitExtCallNode(id, node);
     }
@@ -764,10 +770,12 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
         args.pushBack(thisPtr);
     }
     this.emitArgs(node.args, instance.paramTypes, args);
-    if isVirtualCall {
-        return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, emitVirtualCall(ctx, instance, thisPtr, args));
+    const CallOutcome outcome = isVirtualCall ? emitVirtualCall(ctx, instance, thisPtr, args) : emitDirectCall(ctx, node.callee, args, true);
+    // A call that makes an error starts a fresh error return trace
+    if node.traceOrigin {
+        emitErrTraceCall(ctx, false, node.header.span);
     }
-    return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, emitDirectCall(ctx, node.callee, args, true));
+    return this.makeCallResult(id, isFunctionInstance(instance), instance.returnType, outcome);
 }
 
 /**
@@ -836,7 +844,6 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
 f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const CtorCallNode& node = ctx.body.store.getCtorCall(id);
-    assert !node.traceOrigin;
     const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
     Vector<llvm::Value> args;
     llvm::Value thisPtr;
@@ -870,10 +877,63 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     } else {
         emitDirectCall(ctx, node.ctorFn, args, true);
     }
+    if node.traceOrigin {
+        emitErrTraceCall(ctx, false, node.header.span);
+    }
     ctx.bindValueTemp(id, thisPtr);
     ExprResult res;
     res.ptr = thisPtr;
     return res;
+}
+
+/**
+ * A lambda: the function of the lambda is emitted first, then the fat pointer is built from the addresses of the captured variables
+ */
+// legacy: ir-generator.spice:5062-5290 (visitLambda)
+f<ExprResult> ExprEmitter.emitLambda(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const LambdaNode& node = ctx.body.store.getLambda(id);
+    assert this.lambdas != nil<ILambdaEmitter*>;
+    const CaptureLayout layout = buildCaptureLayout(ctx, node);
+    const llvm::Function lambda = this.lambdas.emitLambda(ctx, id, layout);
+    // The address of the slot of each captured variable, also for a reference variable
+    Vector<llvm::Value> addresses;
+    for unsigned int i = 0u; i < node.captures.count; i++ {
+        const ExprResult source = this.emit(ctx.body.store.getCaptureInit(ctx.body.store.getChild(node.captures, i)).source);
+        addresses.pushBack(source.refPtr.isNull() ? source.ptr : source.refPtr);
+    }
+    ExprResult res;
+    res.ptr = emitFatPointer(ctx, layout, addresses, lambda);
+    return res;
+}
+
+/**
+ * A captured variable in the body of a lambda. A variable that is captured by reference is behind a pointer, like a reference variable
+ */
+// legacy: ir-generator.spice:4377-4385 (visitAtomicExpr, a capture), 5464-5497 (unpackCapturesToLocalVariables)
+f<ExprResult> ExprEmitter.emitCaptureRef(SirId id) {
+    const CaptureRefNode& node = this.ctx.body.store.getCaptureRef(id);
+    const llvm::Value address = this.ctx.captureAddrs.get(node.index);
+    ExprResult res;
+    if this.ctx.captureLayout.modes.get(node.index) == CaptureMode::BY_REFERENCE || this.ctx.store.get(node.header.valueType.id).kind == TypeKind::REF {
+        res.refPtr = address;
+    } else {
+        res.ptr = address;
+    }
+    return res;
+}
+
+/**
+ * `value!`: the error of a `Result<T>` is returned from the function around, which returns a `Result<U>`, and the payload is the value of the expression
+ */
+// legacy: ir-generator.spice:4236-4288 (generateErrorPropagation)
+f<ExprResult> ExprEmitter.emitErrPropagate(SirId id) {
+    const ErrPropagateNode& node = this.ctx.body.store.getErrPropagate(id);
+    const llvm::Value operandPtr = this.resolveAddress(node.expr);
+    const ErrPropagation propagation = beginErrPropagation(*this.ctx, node, operandPtr);
+    // The scopes between here and the function are left
+    this.emitCleanups(node.cleanups);
+    return endErrPropagation(*this.ctx, node, operandPtr, propagation);
 }
 
 /**

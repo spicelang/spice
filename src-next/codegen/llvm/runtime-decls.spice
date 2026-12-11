@@ -191,6 +191,33 @@ public f<llvm::Function> RuntimeDecls.getErrTraceDump() {
 }
 
 /**
+ * `declare void @_Z13sErrTracePushPKcPKcjj(ptr, ptr, i32, i32)`: records a hop of the error return trace, the runtime function of `error_trace_rt`. The mangled name is
+ * the one that legacy builds with `mangleStdFunction("sErrTracePush", dyn, [string, string, unsigned int, unsigned int])`
+ */
+// legacy: irgenerator/std-function-manager.spice:246-249 (getErrTracePushFct)
+public f<llvm::Function> RuntimeDecls.getErrTracePush() {
+    return this.getErrTraceFunction("_Z13sErrTracePushPKcPKcjj");
+}
+
+/**
+ * `declare void @_Z14sErrTraceResetPKcPKcjj(ptr, ptr, i32, i32)`: starts a fresh error return trace at the origin of an error
+ */
+// legacy: irgenerator/std-function-manager.spice:241-244 (getErrTraceResetFct)
+public f<llvm::Function> RuntimeDecls.getErrTraceReset() {
+    return this.getErrTraceFunction("_Z14sErrTraceResetPKcPKcjj");
+}
+
+// legacy: irgenerator/std-function-manager.spice:41-45 (getErrTraceParamList, getErrTraceParamTypes)
+f<llvm::Function> RuntimeDecls.getErrTraceFunction(string name) {
+    Vector<llvm::Type> paramTypes;
+    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
+    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
+    return this.getProcedure(name, paramTypes);
+}
+
+/**
  * `declare void @_Z15sDumpStacktracebb(i1, i1)`: prints the stack trace, the runtime function of `stack_trace_rt`
  */
 // legacy: irgenerator/std-function-manager.spice:258-268 (getDumpStacktraceFct)

@@ -221,6 +221,23 @@ public f<unsigned int> InstanceTable.getInstanceIndex(DeclId decl, unsigned long
 }
 
 /**
+ * The interface types of the preset of the struct, which are the ones of the declaration (`IIterator<T>`). The preset is the instance itself for a struct without
+ * template types. The LLVM type of a struct and its default value use these, not the ones of a manifestation
+ *
+ * @param instance An instance of a struct
+ */
+public f<const Vector<QualType>&> InstanceTable.getDeclaredInterfaceTypes(const StructInstance& instance) {
+    const unsigned long count = this.getInstanceCount(instance.decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const StructInstance& candidate = this.structs.get(Id<StructInstance>(this.getInstanceIndex(instance.decl, i)));
+        if candidate.isPreset && candidate.interfaceTypes.getSize() == instance.interfaceTypes.getSize() {
+            return candidate.interfaceTypes;
+        }
+    }
+    return instance.interfaceTypes;
+}
+
+/**
  * Add an instance of a function. The instances of one declaration are in creation order
  *
  * @param decl The function declaration

@@ -23,6 +23,8 @@ import "@/codegen/llvm/aggregate-emitter-test";
 import "@/codegen/llvm/call-abi-test";
 import "@/codegen/llvm/builtin-emitter-test";
 import "@/codegen/llvm/call-emitter-test";
+import "@/codegen/llvm/err-emitter-test";
+import "@/codegen/llvm/lambda-emitter-test";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-ptr-emitter-test";
 import "@/codegen/llvm/function-emitter-test";
