@@ -7,6 +7,8 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/debug-type-emitter";
+import "@/source/span";
 import "@/codegen/llvm/fn-emit-context";
 import "@/sema/model/decls";
 import "@/sema/sir/sir-enums";
@@ -63,6 +65,21 @@ f<Symbol> getCaptureName(FnEmitContext& ctx, SirId source) {
 }
 
 /**
+ * The position of the declaration of the variable that a capture takes its value from
+ */
+// legacy: debug-info-generator.spice:300-311 (the declaration node of the entry of the capture)
+f<Span> getCaptureDeclSpan(FnEmitContext& ctx, SirId source) {
+    const SirStore& sir = ctx.body.store;
+    switch sir.getKind(source) {
+        case SirKind::LOCAL_REF: { return ctx.body.locals.get(sir.getLocalRef(source).local.index).declSpan; }
+        case SirKind::CAPTURE_REF: { return ctx.captureLayout.declSpans.get(sir.getCaptureRef(source).index); }
+        case SirKind::GLOBAL_REF: { return ctx.model.decls.get(sir.getGlobalRef(source).global).span; }
+        default: {}
+    }
+    return Span();
+}
+
+/**
  * Whether the first name sorts lexicographically before the second one, like the keys of the map of legacy
  */
 // legacy: std/data/red-black-tree.spice:35-46 (isKeyLess)
@@ -98,6 +115,7 @@ public f<CaptureLayout> buildCaptureLayout(FnEmitContext& ctx, const LambdaNode&
         names.pushBack(String(ctx.interner.get(name)));
         layout.modes.pushBack(capture.mode);
         layout.types.pushBack(capture.header.valueType);
+        layout.declSpans.pushBack(getCaptureDeclSpan(ctx, capture.source));
     }
     // The position of a capture is its rank by the name
     for unsigned long i = 0ul; i < names.getSize(); i++ {
@@ -188,12 +206,45 @@ public p unpackCaptures(FnEmitContext& ctx, llvm::Value capturesSlot) {
     if layout.isSinglePointer() {
         // The slot is the one capture
         ctx.captureAddrs.pushBack(capturesSlot);
+        Vector<unsigned long> addressOps;
+        if layout.modes.get(0ul) == CaptureMode::BY_REFERENCE {
+            addressOps.pushBack(llvm::DW_OP_DEREF);
+        }
+        declareCapture(ctx, 0ul, capturesSlot, addressOps);
         return;
     }
     const llvm::Value capturesPtr = builder.createLoad(capturesSlot, llvm::getPtrTy(ctx.unit.context));
     for unsigned long i = 0ul; i < layout.names.getSize(); i++ {
+        ctx.captureAddrs.pushBack(llvm::Value());
+    }
+    // legacy walks the captures in the order of their names, which is the order of the struct
+    for unsigned int position = 0u; position < cast<unsigned int>(layout.names.getSize()); position++ {
+        unsigned long i = 0ul;
+        while layout.positions.get(i) != position {
+            i++;
+        }
         const String name = String(ctx.interner.get(layout.names.get(i)));
         const String valueName = layout.modes.get(i) == CaptureMode::BY_REFERENCE ? name + ".addr" : name;
-        ctx.captureAddrs.pushBack(insertStructGEP(ctx, layout.structType, capturesPtr, layout.positions.get(i), valueName));
+        llvm::Value& slot = ctx.captureAddrs.get(i);
+        slot = insertStructGEP(ctx, layout.structType, capturesPtr, position, valueName);
+        // Debug info attached to a computed address is dropped by the backend, so the address ops lead from the slot of the captures pointer to the capture
+        Vector<unsigned long> addressOps;
+        addressOps.pushBack(llvm::DW_OP_DEREF);
+        addressOps.pushBack(llvm::DW_OP_PLUS_UCONST);
+        addressOps.pushBack(ctx.unit.target.dataLayout.getStructElementOffset(layout.structType, layout.positions.get(i)));
+        if layout.modes.get(i) == CaptureMode::BY_REFERENCE {
+            addressOps.pushBack(llvm::DW_OP_DEREF);
+        }
+        declareCapture(ctx, i, capturesSlot, addressOps);
     }
+}
+
+// legacy: ir-generator.spice:5483, 5508 (generateLocalVarDebugInfo of a capture)
+p declareCapture(FnEmitContext& ctx, unsigned long index, llvm::Value address, const Vector<unsigned long>& addressOps) {
+    if !ctx.unit.debug.full {
+        return;
+    }
+    DebugTypes types = ctx.debugTypes();
+    ctx.unit.debug.generateLocalVarDebugInfo(String(ctx.interner.get(ctx.captureLayout.names.get(index))), address, types.getLine(ctx.captureLayout.declSpans.get(index)),
+        types.getType(ctx.captureLayout.types.get(index)), 18446744073709551615ul, addressOps);
 }

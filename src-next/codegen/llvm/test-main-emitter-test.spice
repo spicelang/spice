@@ -11,7 +11,7 @@ import "@/modules/graph/module-graph";
 // Tests of the test main. The expected IR is the one of legacy for x86-64 Linux at -O0
 
 f<TestSuiteSpec> suiteOf(unsigned int module, string fileName) {
-    return TestSuiteSpec(makeModuleId(module), String(fileName));
+    return TestSuiteSpec(makeModuleId(module), String(fileName), 1u);
 }
 
 #[test]
@@ -29,7 +29,7 @@ f<bool> testATestIsCalledAndItsResultIsPrinted() {
     TestBodyBuilder builder;
     Vector<TestSuiteSpec> suites;
     TestSuiteSpec suite = suiteOf(0u, "source.spice");
-    suite.tests.pushBack(TestCaseSpec(String("testAdd"), String("_Z7testAddv"), false));
+    suite.tests.pushBack(TestCaseSpec(String("testAdd"), String("_Z7testAddv"), false, 1u));
     suites.pushBack(suite);
     const String ir = emitTestMainIR(builder, suites);
     assert ir.contains("@fileName0 = private unnamed_addr constant [13 x i8] c\"source.spice\\00\", align 4\n");
@@ -47,7 +47,7 @@ f<bool> testASkippedTestIsAnnouncedButNotCalled() {
     TestBodyBuilder builder;
     Vector<TestSuiteSpec> suites;
     TestSuiteSpec suite = suiteOf(0u, "source.spice");
-    suite.tests.pushBack(TestCaseSpec(String("testSkipped (my name)"), String("_Z11testSkippedv"), true));
+    suite.tests.pushBack(TestCaseSpec(String("testSkipped (my name)"), String("_Z11testSkippedv"), true, 1u));
     suites.pushBack(suite);
     const String ir = emitTestMainIR(builder, suites);
     assert ir.contains("c\"testSkipped (my name)\\00\"");
@@ -61,10 +61,10 @@ f<bool> testEverySourceFileGetsItsOwnSection() {
     TestBodyBuilder builder;
     Vector<TestSuiteSpec> suites;
     TestSuiteSpec first = suiteOf(0u, "source.spice");
-    first.tests.pushBack(TestCaseSpec(String("a"), String("_Z1av"), false));
+    first.tests.pushBack(TestCaseSpec(String("a"), String("_Z1av"), false, 1u));
     TestSuiteSpec second = suiteOf(1u, "source2.spice");
-    second.tests.pushBack(TestCaseSpec(String("b"), String("_Z1bv"), false));
-    second.tests.pushBack(TestCaseSpec(String("c"), String("_Z1cv"), false));
+    second.tests.pushBack(TestCaseSpec(String("b"), String("_Z1bv"), false, 1u));
+    second.tests.pushBack(TestCaseSpec(String("c"), String("_Z1cv"), false, 1u));
     suites.pushBack(first);
     suites.pushBack(second);
     const String ir = emitTestMainIR(builder, suites);

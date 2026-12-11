@@ -71,3 +71,37 @@ f<bool> testWithoutDebugInfoThereIsNothing() {
     assert !ir.contains("Dwarf Version");
     return true;
 }
+
+// Tests of the full debug info: the basic types, the variables of the locals and the subroutine type
+
+#[test]
+f<bool> testFullInfoDeclaresTheLocalsBehindTheirStackSlots() {
+    const String ir = irOfLocatedMain(2);
+    assert ir.contains("emissionKind: FullDebug");
+    assert ir.contains("%i = alloca i32, align 4\n");
+    assert ir.contains("#dbg_declare(ptr %i, !");
+    assert ir.contains("#dbg_declare(ptr %j, !");
+    assert ir.contains("!DILocalVariable(name: \"i\", scope: !");
+    assert ir.contains("line: 4, type: !");
+    assert ir.contains("!DILocalVariable(name: \"j\", scope: !");
+    assert ir.contains("line: 5, type: !");
+    assert ir.contains("!DIBasicType(name: \"int\", size: 32, encoding: DW_ATE_signed)");
+    return true;
+}
+
+#[test]
+f<bool> testFullInfoDescribesTheSignatureOfTheFunction() {
+    const String ir = irOfLocatedMain(2);
+    assert ir.contains("!DISubroutineType(types: !");
+    assert ir.contains("retainedNodes: !");
+    return true;
+}
+
+#[test]
+f<bool> testLineTablesDeclareNoVariables() {
+    const String ir = irOfLocatedMain(1);
+    assert !ir.contains("dbg_declare");
+    assert !ir.contains("DILocalVariable");
+    assert !ir.contains("DIBasicType");
+    return true;
+}

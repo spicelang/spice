@@ -53,6 +53,15 @@ public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) 
 }
 
 /**
+ * The signature of a struct, interface or union: the last fragment of its name and the template types, e.g. `Pair<int,double>`
+ */
+// legacy: model/struct-base.spice:84-97 (getSignature)
+public f<String> Mangler.getStructSignature(Symbol name, const Vector<QualType>& templateTypes) {
+    TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
+    return getStructSignature(printer, *this.interner, name, templateTypes);
+}
+
+/**
  * @param name An interned name
  * @return The name as text
  */

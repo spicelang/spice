@@ -19,6 +19,7 @@ public type BlockNode struct {
     public IdRange locals // LocalId
     public bool isUnsafe
     public Span closingBrace
+    public Span scopeSpan
 }
 
 public p BlockNode.ctor() {
@@ -28,6 +29,7 @@ public p BlockNode.ctor() {
     this.locals = IdRange();
     this.isUnsafe = false;
     this.closingBrace = Span();
+    this.scopeSpan = Span();
 }
 
 /**

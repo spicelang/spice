@@ -193,7 +193,7 @@ public p ExprEmitter.storeAssigned(llvm::Value value, llvm::Value address, const
 
 f<ExprResult> ExprEmitter.emitConst(SirId id) {
     const ConstNode& node = this.ctx.body.store.getConst(id);
-    return makeConstantResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value)));
+    return makeConstantResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value), node.header.span));
 }
 
 /**
@@ -242,7 +242,7 @@ f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
 
 f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
     const StringLitNode& node = this.ctx.body.store.getStringLit(id);
-    return makeConstantResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId)));
+    return makeConstantResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId), node.header.span));
 }
 
 /**
@@ -848,37 +848,14 @@ f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
 }
 
 /**
- * A call through a function pointer. The callee is evaluated to the address of the fat pointer before the arguments
+ * The address of the fat pointer that a callee leads to, through the references and pointers on the way
+ *
+ * @param calleeResult The result of the callee
+ * @param calleeType The type of the callee, receives the type of the fat pointer
  */
-// legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
-f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
+// legacy: ir-generator.spice:4592-4600 (the address of the callee expression, autoDeReferencePtr)
+f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType& calleeType) {
     FnEmitContext& ctx = *this.ctx;
-    const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
-    // legacy: ir-generator.spice:4588-4670. A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
-    const SirKind calleeKind = ctx.body.store.getKind(node.callee);
-    const bool symbolCallee = calleeKind == SirKind::LOCAL_REF || calleeKind == SirKind::GLOBAL_REF;
-    QualType calleeType = this.getType(node.callee);
-    ExprResult calleeResult;
-    if !symbolCallee {
-        calleeResult = this.emit(node.callee);
-    }
-    // The type of the function after the pointers and references
-    QualType functionType = calleeType;
-    TypeNode functionNode = ctx.store.get(functionType.id);
-    while functionNode.kind == TypeKind::PTR || functionNode.kind == TypeKind::REF {
-        functionType = QualType(functionNode.inner, functionType.quals);
-        functionNode = ctx.store.get(functionType.id);
-    }
-    Vector<QualType> paramTypes;
-    for unsigned long i = 1ul; i < functionNode.paramTypes.getSize(); i++ {
-        paramTypes.pushBack(functionNode.paramTypes.get(i));
-    }
-    Vector<llvm::Value> args;
-    this.emitArgs(node.args, paramTypes, args);
-    if symbolCallee {
-        // The symbol is read without a location of its own
-        calleeResult = calleeKind == SirKind::LOCAL_REF ? this.emitLocalRef(node.callee) : this.emitGlobalRef(node.callee);
-    }
     TypeNode calleeNode = ctx.store.get(calleeType.id);
     llvm::Value fatPtr;
     if calleeNode.kind == TypeKind::REF && calleeResult.ptr.isNull() && !calleeResult.refPtr.isNull() {
@@ -897,6 +874,48 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
         calleeType = QualType(calleeNode.inner, calleeType.quals);
         calleeNode = ctx.store.get(calleeType.id);
     }
+    return fatPtr;
+}
+
+/**
+ * A call through a function pointer. The callee is evaluated to the address of the fat pointer before the arguments
+ */
+// legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
+f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
+    FnEmitContext& ctx = *this.ctx;
+    const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
+    // legacy: ir-generator.spice:4588-4670. A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
+    const SirKind calleeKind = ctx.body.store.getKind(node.callee);
+    const bool symbolCallee = calleeKind == SirKind::LOCAL_REF || calleeKind == SirKind::GLOBAL_REF;
+    QualType calleeType = this.getType(node.callee);
+    ExprResult calleeResult;
+    llvm::Value fatPtr;
+    if !symbolCallee {
+        calleeResult = this.emit(node.callee);
+        // legacy: the address of the fat pointer is resolved before the arguments, so its loads carry the location of the callee
+        fatPtr = this.resolveFnPtrCallee(calleeResult, calleeType);
+    }
+    // The type of the function after the pointers and references
+    QualType functionType = calleeType;
+    TypeNode functionNode = ctx.store.get(functionType.id);
+    while functionNode.kind == TypeKind::PTR || functionNode.kind == TypeKind::REF {
+        functionType = QualType(functionNode.inner, functionType.quals);
+        functionNode = ctx.store.get(functionType.id);
+    }
+    Vector<QualType> paramTypes;
+    for unsigned long i = 1ul; i < functionNode.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(functionNode.paramTypes.get(i));
+    }
+    Vector<llvm::Value> args;
+    this.emitArgs(node.args, paramTypes, args);
+    if symbolCallee {
+        // The symbol is read without a location of its own
+        calleeResult = calleeKind == SirKind::LOCAL_REF ? this.emitLocalRef(node.callee) : this.emitGlobalRef(node.callee);
+    }
+    if symbolCallee {
+        fatPtr = this.resolveFnPtrCallee(calleeResult, calleeType);
+    }
+    TypeNode calleeNode = ctx.store.get(calleeType.id);
     const bool isFunction = calleeNode.kind == TypeKind::FUNCTION;
     const QualType returnType = calleeNode.paramTypes.get(0ul);
     const CallOutcome outcome = emitFnPtrCallInst(ctx, fatPtr, args, isFunction, returnType, paramTypes);
@@ -1204,7 +1223,7 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     Vector<llvm::Value> printfArgs;
-    printfArgs.pushBack(emitPrintfTemplate(ctx, getConstStringArg(ctx, ctx.body.store.getChild(node.args, 0u))));
+    printfArgs.pushBack(emitPrintfTemplate(ctx, getConstStringArg(ctx, ctx.body.store.getChild(node.args, 0u)), node.header.span));
     for unsigned int i = 1u; i < node.args.count; i++ {
         const SirId arg = ctx.body.store.getChild(node.args, i);
         const QualType argType = this.getType(arg);

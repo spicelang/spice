@@ -93,7 +93,10 @@ irgenerator/instrumentation/success-code-model-medium
 irgenerator/instrumentation/success-code-model-tiny-aarch64
 irgenerator/instrumentation/success-cpu-features
 irgenerator/instrumentation/success-dbg-info-jumps
+irgenerator/instrumentation/success-dbg-info-lambda
 irgenerator/instrumentation/success-dbg-info-line-only
+irgenerator/instrumentation/success-dbg-info-simple
+irgenerator/instrumentation/success-dbg-info-union
 irgenerator/instrumentation/success-keep-frame-pointers
 irgenerator/instrumentation/success-no-red-zone
 irgenerator/instrumentation/success-red-zone-attr-disable

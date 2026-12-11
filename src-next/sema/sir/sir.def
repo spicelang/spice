@@ -247,6 +247,7 @@ node BLOCK stmt
   ids locals: LocalId
   field isUnsafe: bool
   field closingBrace: Span
+  field scopeSpan: Span
 
 node EXPR_STMT stmt
   child expr: EXPR

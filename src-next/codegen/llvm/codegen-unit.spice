@@ -138,6 +138,16 @@ public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName
 }
 
 /**
+ * A string global with debug info (full mode): the global gets a variable of a char array at the line
+ */
+// legacy: ir-generator.spice:1266-1273 (createGlobalStringConst with a code location)
+public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName, const String& value, unsigned int line) {
+    const llvm::Value global = this.createGlobalStringConst(baseName, value);
+    this.debug.generateGlobalStringDebugInfo(global, value.getLength(), line);
+    return global;
+}
+
+/**
  * A global that holds the given constant: private, unnamed_addr and constant, without an alignment
  */
 // legacy: ir-generator.spice:1237-1251 (createGlobalConst)

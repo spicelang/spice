@@ -34,9 +34,11 @@ public type TestCaseSpec struct {
     public String name // The name that the output shows: the function name, followed by ` (<name of the attribute>)`
     public String mangledName
     public bool skip
+    public unsigned int line // The line of the declaration, for the debug info of the name
 }
 
-public p TestCaseSpec.ctor(const String& name, const String& mangledName, bool skip) {
+public p TestCaseSpec.ctor(const String& name, const String& mangledName, bool skip, unsigned int line) {
+    this.line = line;
     this.name = name;
     this.mangledName = mangledName;
     this.skip = skip;
@@ -49,9 +51,11 @@ public type TestSuiteSpec struct {
     public ModuleId module
     public String fileName
     public Vector<TestCaseSpec> tests
+    public unsigned int line // The line of the first test of the file, for the debug info of the name
 }
 
-public p TestSuiteSpec.ctor(ModuleId module, const String& fileName) {
+public p TestSuiteSpec.ctor(ModuleId module, const String& fileName, unsigned int line) {
+    this.line = line;
     this.module = module;
     this.fileName = fileName;
 }
@@ -85,7 +89,7 @@ public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceI
             position++;
         }
         if !found {
-            suites.insertAt(position, TestSuiteSpec(header.module, FilePath(graph.get(header.module).path).getFileName()));
+            suites.insertAt(position, TestSuiteSpec(header.module, FilePath(graph.get(header.module).path).getFileName(), model.getLine(header.span)));
         }
         const FunctionDecl& function = model.getFunctionDecl(instance);
         String testName = String(interner.get(header.name));
@@ -94,7 +98,7 @@ public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceI
             testName += interner.get(function.flags.testName);
             testName += ")";
         }
-        suites.get(position).tests.pushBack(TestCaseSpec(testName, model.getFunctionName(id), function.flags.testSkip));
+        suites.get(position).tests.pushBack(TestCaseSpec(testName, model.getFunctionName(id), function.flags.testSkip, model.getLine(header.span)));
     }
     return suites;
 }
@@ -106,10 +110,12 @@ public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceI
 // legacy: ir-generator.spice:7113-7270 (generateTestMain)
 public type TestMainEmitter struct {
     CodegenUnit* unit
+    public unsigned int rootLine // The line that the debug info of the fixed messages refers to: the one of the root of the main source file
 }
 
 public p TestMainEmitter.ctor(CodegenUnit* unit) {
     this.unit = unit;
+    this.rootLine = 1u;
 }
 
 /**
@@ -122,14 +128,14 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
     CodegenUnit& unit = *this.unit;
 
     const llvm::Function printfFct = RuntimeDecls(this.unit).getPrintf();
-    const llvm::Value allStartMsg = unit.createGlobalStringConst(String("allStartMsg"), String(TEST_ALL_START_MSG));
-    const llvm::Value allEndMsg = unit.createGlobalStringConst(String("allEndMsg"), String(TEST_ALL_END_MSG));
-    const llvm::Value fileStartMsg = unit.createGlobalStringConst(String("fileStartMsg"), String(TEST_FILE_START_MSG));
-    const llvm::Value fileEndMsg = unit.createGlobalStringConst(String("fileEndMsg"), String(TEST_FILE_END_MSG));
-    const llvm::Value runMsg = unit.createGlobalStringConst(String("runMsg"), String(TEST_CASE_RUN_MSG));
-    const llvm::Value successMsg = unit.createGlobalStringConst(String("successMsg"), String(TEST_CASE_SUCCESS_MSG));
-    const llvm::Value errorMsg = unit.createGlobalStringConst(String("errorMsg"), String(TEST_CASE_FAILED_MSG));
-    const llvm::Value skippedMsg = unit.createGlobalStringConst(String("skippedMsg"), String(TEST_CASE_SKIPPED_MSG));
+    const llvm::Value allStartMsg = unit.createGlobalStringConst(String("allStartMsg"), String(TEST_ALL_START_MSG), this.rootLine);
+    const llvm::Value allEndMsg = unit.createGlobalStringConst(String("allEndMsg"), String(TEST_ALL_END_MSG), this.rootLine);
+    const llvm::Value fileStartMsg = unit.createGlobalStringConst(String("fileStartMsg"), String(TEST_FILE_START_MSG), this.rootLine);
+    const llvm::Value fileEndMsg = unit.createGlobalStringConst(String("fileEndMsg"), String(TEST_FILE_END_MSG), this.rootLine);
+    const llvm::Value runMsg = unit.createGlobalStringConst(String("runMsg"), String(TEST_CASE_RUN_MSG), this.rootLine);
+    const llvm::Value successMsg = unit.createGlobalStringConst(String("successMsg"), String(TEST_CASE_SUCCESS_MSG), this.rootLine);
+    const llvm::Value errorMsg = unit.createGlobalStringConst(String("errorMsg"), String(TEST_CASE_FAILED_MSG), this.rootLine);
+    const llvm::Value skippedMsg = unit.createGlobalStringConst(String("skippedMsg"), String(TEST_CASE_SKIPPED_MSG), this.rootLine);
 
     // The function: public, without parameters, returns an int
     const Vector<llvm::Type> noParamTypes;
@@ -163,7 +169,7 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
     for unsigned long s = 0ul; s < suites.getSize(); s++ {
         const TestSuiteSpec& suite = suites.get(s);
         const llvm::Value testCount = builder.getInt32(cast<long>(suite.tests.getSize()));
-        const llvm::Value fileNameValue = unit.createGlobalStringConst(String("fileName"), suite.fileName);
+        const llvm::Value fileNameValue = unit.createGlobalStringConst(String("fileName"), suite.fileName, suite.tests.get(0ul).line);
         Vector<llvm::Value> fileStartArgs;
         fileStartArgs.pushBack(fileStartMsg);
         fileStartArgs.pushBack(testCount);
@@ -174,7 +180,7 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
             const TestCaseSpec& test = suite.tests.get(t);
 
             // Print the test case run message
-            const llvm::Value testNameValue = unit.createGlobalStringConst(String("testName"), test.name);
+            const llvm::Value testNameValue = unit.createGlobalStringConst(String("testName"), test.name, test.line);
             Vector<llvm::Value> runArgs;
             runArgs.pushBack(runMsg);
             runArgs.pushBack(testNameValue);

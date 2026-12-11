@@ -9,6 +9,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
@@ -40,6 +41,7 @@ public type CaptureLayout struct {
     public Vector<Symbol> names // The name of the captured variable, by the index of the capture
     public Vector<CaptureMode> modes
     public Vector<QualType> types // The type of the captured variable
+    public Vector<Span> declSpans // The position of the declaration of the captured variable, for the debug info
     public Vector<unsigned int> positions // The position in the captures struct, by the index of the capture
     public llvm::Type structType // The type of the captures struct, `ptr` for a single capture that is a pointer or is captured by reference, `Type()` without captures
 }
@@ -302,6 +304,55 @@ public p FnEmitContext.setLocation(const Span& span) {
     }
     const LineAndColumn position = this.sources.getLineAndColumn(span);
     this.unit.debug.setLocation(cast<unsigned int>(position.line), cast<unsigned int>(position.col));
+}
+
+/**
+ * @param span A span of the source
+ * @return Its line, 0 for none
+ */
+public f<unsigned int> FnEmitContext.getLine(const Span& span) {
+    return span.isValid() ? cast<unsigned int>(this.sources.getLineAndColumn(span).line) : 0u;
+}
+
+/**
+ * @return The builder of the debug types of the unit
+ */
+public f<DebugTypes> FnEmitContext.debugTypes() {
+    return DebugTypes(this.unit, this.store, this.model, this.sources);
+}
+
+/**
+ * Declare a variable of the body in the debug info, at the current position and location of the builder. Without full debug info and for the anonymous variables
+ * it does nothing
+ *
+ * @param local The variable
+ * @param address Its address
+ * @param argNumber The number of the argument (1-based) for a parameter, `ULONG_MAX` for a variable
+ * @param addressOps The operations that lead from the address to the variable
+ */
+// legacy: debug-info-generator.spice:268-300 (generateLocalVarDebugInfo)
+public p FnEmitContext.declareLocal(LocalId local, llvm::Value address, unsigned long argNumber = 18446744073709551615ul,
+    const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
+    if !this.unit.debug.full {
+        return;
+    }
+    this.declareLocalAt(local, address, this.body.locals.get(local.index).declSpan, argNumber, addressOps);
+}
+
+/**
+ * Like declareLocal(), but the variable is declared at the given position, e.g. `this` of an implicit function at the position of the struct
+ */
+public p FnEmitContext.declareLocalAt(LocalId local, llvm::Value address, const Span& declSpan, unsigned long argNumber = 18446744073709551615ul,
+    const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
+    if !this.unit.debug.full {
+        return;
+    }
+    const LocalRecord& record = this.body.locals.get(local.index);
+    if record.name == noSymbol() {
+        return;
+    }
+    DebugTypes types = this.debugTypes();
+    this.unit.debug.generateLocalVarDebugInfo(String(this.interner.get(record.name)), address, types.getLine(declSpan), types.getType(record.valueType), argNumber, addressOps);
 }
 
 /**

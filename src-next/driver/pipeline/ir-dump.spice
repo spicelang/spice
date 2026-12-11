@@ -111,12 +111,14 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
     IAggregateShapes* shapePtr = &shapes;
     CodegenUnit unit = CodegenUnit(FilePath(rootPath).getFileName().getRaw(), &target, &settings, &sema.types, &interner, shapePtr);
-    GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
-    globals.emitModule(rootId);
     MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
     Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
     ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler, consts);
     model.resolved = &sema.resolved;
+    model.sources = &sourceManager;
+    GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
+    globals.model = &model;
+    globals.emitModule(rootId);
     if sema.special.panicHandler.isSet {
         model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
     }

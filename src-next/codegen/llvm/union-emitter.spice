@@ -29,7 +29,7 @@ import "@/source/span";
 p emitInactiveFieldPanic(FnEmitContext& ctx, const String& fieldName, const Span& span) {
     if ctx.unit.settings.freestanding {
         const String message = String("Active field mismatch on union field access '") + fieldName + "'";
-        emitFreestandingPanic(ctx, ctx.unit.createGlobalStringConst(String("union.tag.msg."), message), span);
+        emitFreestandingPanic(ctx, ctx.unit.createGlobalStringConst(String("union.tag.msg."), message, ctx.getLine(span)), span);
         return;
     }
     RuntimeDecls decls = RuntimeDecls(ctx.unit);

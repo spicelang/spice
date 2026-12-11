@@ -39,6 +39,7 @@ import "@/codegen/llvm/union-emitter-test";
 import "@/codegen/llvm/vtable-emitter-test";
 import "@/codegen/llvm/metadata-emitter";
 import "@/codegen/llvm/debug-info-emitter";
+import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/test-main-emitter";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";

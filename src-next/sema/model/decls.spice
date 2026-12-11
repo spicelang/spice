@@ -177,6 +177,7 @@ public const f<bool> FunctionDecl.isProcedure() {
 // legacy: ast/ast-nodes.spice (ASTFieldNode)
 public type FieldDecl struct {
     public Symbol name
+    public Span span // The span of the declaration of the field: the line that the debug info attributes the member to
     public NodeId typeExpr
     public NodeId defaultValue // `noNodeId()` if the field has none
     public Span defaultSpan // The span of the default value, `Span()` if the field has none: the position that debug info attributes the initialization to

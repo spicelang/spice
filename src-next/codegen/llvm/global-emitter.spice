@@ -6,7 +6,9 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
+import "@/source/span";
 import "@/codegen/llvm/const-emitter";
+import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
@@ -25,6 +27,7 @@ public type GlobalEmitter struct {
     const DeclTable* decls
     ResolvedTables* resolved
     const Interner* interner
+    public const ModelView* model // For the debug info of the globals, `nil` without
 }
 
 public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, ResolvedTables* resolved, const Interner* interner) {
@@ -33,6 +36,7 @@ public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const Dec
     this.decls = decls;
     this.resolved = resolved;
     this.interner = interner;
+    this.model = nil<const ModelView*>;
 }
 
 /**
@@ -69,11 +73,20 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     llvm::Value initializer;
     if this.resolved.hasGlobalInit(decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);
-        initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text);
+        initializer = emitConstValue(*this.unit, *this.store, globalType, init.value, init.text, this.getLine(init.span));
     } else {
         initializer = emitDefaultValue(*this.unit, *this.store, nil<const ModelView*>, globalType);
     }
     var.setInitializer(initializer);
     this.unit.setGlobalInitializer(decl, initializer);
     this.unit.setGlobal(decl, varAddress);
+    // legacy: ir-generator.spice:2392 (generateGlobalVarDebugInfo)
+    if this.unit.debug.full && this.model != nil<const ModelView*> {
+        DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
+        this.unit.debug.generateGlobalVarDebugInfo(var, types.getLine(header.span), types.getType(globalType), !globalType.quals.isPublic());
+    }
+}
+
+f<unsigned int> GlobalEmitter.getLine(const Span& span) {
+    return this.model != nil<const ModelView*> ? this.model.getLine(span) : 0u;
 }

@@ -2,6 +2,8 @@
 
 // Own imports
 import "@/codegen/mangle/mangler";
+import "@/source/source-manager";
+import "@/source/span";
 import "@/sema/model/const-pool";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -22,6 +24,7 @@ public type ModelView struct {
     public Mangler* mangler
     public const ConstPool* consts // The folded constants of the module, which a default value of a field refers to
     public const ResolvedTables* resolved // The types of the declarations, which an external function is described by, `nil` if there is none
+    public const SourceManager* sources // The sources, for the lines of the debug info, `nil` if there are none
     public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
 }
 
@@ -32,7 +35,19 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.mangler = mangler;
     this.consts = consts;
     this.resolved = nil<const ResolvedTables*>;
+    this.sources = nil<const SourceManager*>;
     this.panicHandler = noFunctionInstanceId();
+}
+
+/**
+ * @param span A span of the source
+ * @return Its line, 0 for none
+ */
+public f<unsigned int> ModelView.getLine(const Span& span) {
+    if this.sources == nil<const SourceManager*> || !span.isValid() {
+        return 0u;
+    }
+    return cast<unsigned int>(this.sources.getLineAndColumn(span).line);
 }
 
 /**

@@ -551,6 +551,7 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
         this.warnIfShadowing(field.fieldName, fieldId);
         FieldDecl decl;
         decl.name = field.fieldName;
+        decl.span = this.getSpan(fieldId);
         decl.typeExpr = field.dataType;
         decl.defaultValue = field.defaultValue;
         if isNodeId(field.defaultValue) {

@@ -436,6 +436,7 @@ public f<SirId> TestBodyBuilder.declAt(LocalId local, InitKind kind, SirId init,
     node.kind = kind;
     node.init = init;
     node.ctorFn = ctorFn;
+    this.body.locals.get(local.index).declSpan = span;
     return this.body.store.addDecl(node, this.body.locals.get(local.index).valueType, span);
 }
 
@@ -1037,15 +1038,17 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     assert target.init(settings, error);
     IAggregateShapes* shapePtr = &builder.shapes;
     CodegenUnit unit = CodegenUnit("source.spice", &target, &settings, &builder.store, &builder.interner, shapePtr);
-    if decls != nil<DeclTable*> {
-        GlobalEmitter globals = GlobalEmitter(&unit, &builder.store, decls, resolved, &builder.interner);
-        globals.emitModule(makeModuleId(0u));
-    }
     DeclTable* modelDecls = decls != nil<DeclTable*> ? decls : &builder.ownDecls;
     MemberQueries queries = MemberQueries(&builder.store, modelDecls, &builder.instances, &builder.interner);
     Mangler mangler = Mangler(&builder.store, modelDecls, &builder.interner, &builder.names);
     ModelView model = ModelView(modelDecls, &builder.instances, &queries, &mangler, &builder.consts);
     model.resolved = resolved;
+    model.sources = &builder.sources;
+    if decls != nil<DeclTable*> {
+        GlobalEmitter globals = GlobalEmitter(&unit, &builder.store, decls, resolved, &builder.interner);
+        globals.model = &model;
+        globals.emitModule(makeModuleId(0u));
+    }
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
     emitter.bodies = &builder.lambdaBodies;
     emitter.emit(spec, builder.body);

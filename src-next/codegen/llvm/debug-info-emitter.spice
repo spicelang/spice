@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
@@ -25,10 +26,25 @@ public type DebugInfoEmitter struct {
     llvm::IRBuilder* builder
     public bool enabled // Line tables or full debug info
     public bool full // Full debug info: the types, the variables, the lexical blocks and the globals
-    llvm::DIBuilder diBuilder
+    public llvm::DIBuilder diBuilder
     public llvm::Metadata compileUnit
     public llvm::Metadata diFile
     Vector<llvm::Metadata> scopes // The innermost scope is last: the subprogram of the function or a lexical block in it
+    public unsigned int pointerWidth // In bits
+    public llvm::Metadata doubleTy // The debug types of the primitives, built once in the full mode
+    public llvm::Metadata intTy
+    public llvm::Metadata uIntTy
+    public llvm::Metadata shortTy
+    public llvm::Metadata uShortTy
+    public llvm::Metadata longTy
+    public llvm::Metadata uLongTy
+    public llvm::Metadata byteTy
+    public llvm::Metadata charTy
+    public llvm::Metadata stringTy
+    public llvm::Metadata boolTy
+    public llvm::Metadata voidTy
+    public llvm::Metadata fatPtrTy // The `_lambda` struct of the functions and procedures as values, `Metadata()` until the first use
+    public UnorderedMap<unsigned int, llvm::Metadata> compositeTypes // The debug types of the structs, interfaces and unions by the index of the type id
 }
 
 public p DebugInfoEmitter.ctor(llvm::LLVMContext* context, llvm::Module* module, llvm::IRBuilder* builder) {
@@ -61,6 +77,23 @@ public p DebugInfoEmitter.initialize(const TargetSettings& settings) {
     this.module.addModuleFlag(llvm::MOD_FLAG_BEHAVIOR_WARNING, "Debug Info Version", 3u); // llvm::DEBUG_METADATA_VERSION
     // Another DIFile as the scope of the subprograms
     this.diFile = this.diBuilder.createFile(settings.debugFileName, settings.debugFileDir);
+    this.pointerWidth = this.module.getPointerSize() * 8u;
+    // Line tables carry no type information, so there is no need to build the debug types
+    if !this.full {
+        return;
+    }
+    this.doubleTy = this.diBuilder.createBasicType(String("double"), 64ul, llvm::DW_ATE_FLOAT);
+    this.intTy = this.diBuilder.createBasicType(String("int"), 32ul, llvm::DW_ATE_SIGNED);
+    this.uIntTy = this.diBuilder.createBasicType(String("unsigned int"), 32ul, llvm::DW_ATE_UNSIGNED);
+    this.shortTy = this.diBuilder.createBasicType(String("short"), 16ul, llvm::DW_ATE_SIGNED);
+    this.uShortTy = this.diBuilder.createBasicType(String("unsigned short"), 16ul, llvm::DW_ATE_UNSIGNED);
+    this.longTy = this.diBuilder.createBasicType(String("long"), 64ul, llvm::DW_ATE_SIGNED);
+    this.uLongTy = this.diBuilder.createBasicType(String("unsigned long"), 64ul, llvm::DW_ATE_UNSIGNED);
+    this.byteTy = this.diBuilder.createBasicType(String("byte"), 8ul, llvm::DW_ATE_UNSIGNED);
+    this.charTy = this.diBuilder.createBasicType(String("char"), 8ul, llvm::DW_ATE_UNSIGNED_CHAR);
+    this.stringTy = this.diBuilder.createPointerType(this.charTy, cast<unsigned long>(this.pointerWidth));
+    this.boolTy = this.diBuilder.createBasicType(String("bool"), 8ul, llvm::DW_ATE_BOOLEAN);
+    this.voidTy = this.diBuilder.createBasicType(String("void"), 0ul, llvm::DW_ATE_UNSIGNED);
 }
 
 /**
@@ -102,6 +135,107 @@ public p DebugInfoEmitter.concludeFunctionDebugInfo() {
         return;
     }
     this.scopes.popBack();
+}
+
+/**
+ * Open a lexical block: the scope of the variables of a statement. Line tables do not carry scope info, they attach all locations to the subprogram
+ *
+ * @param line The line of the statement
+ * @param col The column of the statement
+ */
+// legacy: debug-info-generator.spice:174-184 (pushLexicalBlock)
+public p DebugInfoEmitter.pushLexicalBlock(unsigned int line, unsigned int col) {
+    if !this.full {
+        return;
+    }
+    assert !this.scopes.isEmpty();
+    this.scopes.pushBack(this.diBuilder.createLexicalBlock(this.scopes.get(this.scopes.getSize() - 1ul), this.diFile, line, col));
+}
+
+/**
+ * Close the innermost lexical block
+ */
+// legacy: debug-info-generator.spice:186-192 (popLexicalBlock)
+public p DebugInfoEmitter.popLexicalBlock() {
+    if !this.full {
+        return;
+    }
+    assert !this.scopes.isEmpty();
+    this.scopes.popBack();
+}
+
+/**
+ * @return The innermost scope, the subprogram of the function or a lexical block in it
+ */
+public f<llvm::Metadata> DebugInfoEmitter.getScope() {
+    assert !this.scopes.isEmpty();
+    return this.scopes.get(this.scopes.getSize() - 1ul);
+}
+
+/**
+ * Declare a variable at the current position of the builder. The source location of the builder has to be set
+ *
+ * @param name The name of the variable
+ * @param address The address of the variable
+ * @param line The line of its declaration
+ * @param diType The debug type of the variable
+ * @param argNumber The number of the argument (1-based) of a parameter, `ULONG_MAX` for a variable
+ * @param addressOps The operations that lead from the address to the variable, e.g. through the pointer to the captures
+ */
+// legacy: debug-info-generator.spice:268-300 (generateLocalVarDebugInfo)
+public p DebugInfoEmitter.generateLocalVarDebugInfo(const String& name, llvm::Value address, unsigned int line, llvm::Metadata diType,
+    unsigned long argNumber = 18446744073709551615ul, const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
+    if !this.full {
+        return;
+    }
+    const llvm::Metadata scope = this.getScope();
+    llvm::Metadata varInfo;
+    if argNumber != 18446744073709551615ul {
+        varInfo = this.diBuilder.createParameterVariable(scope, name, cast<unsigned int>(argNumber), this.diFile, line, diType);
+    } else {
+        varInfo = this.diBuilder.createAutoVariable(scope, name, this.diFile, line, diType);
+    }
+    const llvm::Metadata expr = this.diBuilder.createExpression(addressOps);
+    const llvm::Metadata debugLocation = this.builder.getCurrentDebugLocation();
+    assert !debugLocation.isNull();
+    this.diBuilder.insertDeclareAtEnd(address, varInfo, expr, debugLocation, this.builder.getInsertBlock());
+}
+
+/**
+ * Attach the debug info of a global variable
+ *
+ * @param global The global
+ * @param line The line of its declaration
+ * @param diType The debug type of the variable
+ * @param isLocal Whether the variable is not public
+ */
+// legacy: debug-info-generator.spice:254-266 (generateGlobalVarDebugInfo)
+public p DebugInfoEmitter.generateGlobalVarDebugInfo(llvm::Value global, unsigned int line, llvm::Metadata diType, bool isLocal) {
+    if !this.full {
+        return;
+    }
+    const String name = global.getName();
+    const llvm::Metadata gve = this.diBuilder.createGlobalVariableExpression(this.compileUnit, name, name, this.diFile, line, diType, isLocal);
+    global.setGlobalMetadata(llvm::getDebugMetadataKindID(*this.context), gve);
+}
+
+/**
+ * Attach the debug info of a global string: a char array. The C API has no createStringType
+ *
+ * @param global The global
+ * @param length The length of the string without the null terminator
+ * @param line The line of the string in the source
+ */
+// legacy: debug-info-generator.spice:287-299 (generateGlobalStringDebugInfo)
+public p DebugInfoEmitter.generateGlobalStringDebugInfo(llvm::Value global, unsigned long length, unsigned int line) {
+    if !this.full {
+        return;
+    }
+    const String name = global.getName();
+    const unsigned long sizeInBits = (length + 1ul) * 8ul;
+    const llvm::Metadata stringType = this.diBuilder.createArrayType(sizeInBits, this.charTy);
+    const llvm::Metadata gve = this.diBuilder.createGlobalVariableExpression(this.compileUnit, name, name, this.diFile, line, stringType, true);
+    global.setGlobalMetadata(llvm::getDebugMetadataKindID(*this.context), gve);
 }
 
 /**

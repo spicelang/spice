@@ -8,6 +8,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/codegen/llvm/codegen-unit";
+import "@/source/span";
 import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/vtable-layout";
@@ -29,12 +30,12 @@ import "@/syntax/ast/ast-node";
  * @return The constant, or the address of the global of a string
  */
 // legacy: ir-generator.spice:~800-840 (getConst)
-public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualType, const ConstValue& value) {
+public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualType, const ConstValue& value, const Span& span) {
     String text;
     if ctx.store.get(qualType.id).kind == TypeKind::STRING {
         text = ctx.consts.getString(value.asStringId());
     }
-    return emitConstValue(*ctx.unit, *ctx.store, qualType, value, text);
+    return emitConstValue(*ctx.unit, *ctx.store, qualType, value, text, ctx.getLine(span));
 }
 
 /**
@@ -45,10 +46,11 @@ public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualTyp
  * @param qualType The type of the constant
  * @param value The constant
  * @param text The text of a string constant
+ * @param line The line of the constant for the debug info of a string
  * @return The constant, or the address of the global of a string
  */
 // legacy: ir-generator.spice:~800-840 (getConst)
-public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType, const ConstValue& value, const String& text) {
+public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType, const ConstValue& value, const String& text, unsigned int line) {
     const TypeKind kind = store.get(qualType.id).kind;
     switch kind {
         case TypeKind::DOUBLE: { return llvm::getConstDouble(unit.types.lower(qualType.id), value.asDouble()); }
@@ -56,7 +58,7 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
             // The bits are the value, cut to the width of the type
             return llvm::getConstInt(unit.types.lower(qualType.id), cast<unsigned long>(value.bits));
         }
-        case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text); }
+        case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text, line); }
         // The only constant of a pointer is nil
         case TypeKind::PTR: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
         default: {
@@ -71,8 +73,8 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
  * The global of a string literal: `@anon.string.N`, private and constant, with the alignment 4 for comparable output
  */
 // legacy: ir-generator.spice:830-832 (getConst of a string)
-public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text) {
-    return ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text);
+public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text, const Span& span) {
+    return ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text, ctx.getLine(span));
 }
 
 /**
@@ -169,7 +171,7 @@ f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, 
     Vector<llvm::Value> fieldValues;
     fieldValues.pushBack(llvm::getConstInt(llvm::getInt32Ty(unit.context), instance.defaultFieldIndex + 1ul));
     fieldValues.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
-    fieldValues.pushBack(packConstantAsByteArray(unit, emitConstValue(unit, store, fieldType, defaultValue, text), unionType.getStructElementType(2u)));
+    fieldValues.pushBack(packConstantAsByteArray(unit, emitConstValue(unit, store, fieldType, defaultValue, text, model.getLine(field.span)), unionType.getStructElementType(2u)));
     return llvm::getConstNamedStruct(unionType, fieldValues);
 }
 
@@ -238,7 +240,7 @@ f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store,
             if store.get(instance.fieldTypes.get(i).id).kind == TypeKind::STRING {
                 text = model.consts.getString(defaultValue.asStringId());
             }
-            fieldConstants.pushBack(emitConstValue(unit, store, instance.fieldTypes.get(i), defaultValue, text));
+            fieldConstants.pushBack(emitConstValue(unit, store, instance.fieldTypes.get(i), defaultValue, text, model.getLine(structDecl.fields.get(i).span)));
             continue;
         }
         assert !isNodeId(structDecl.fields.get(i).defaultValue);
