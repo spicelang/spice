@@ -1,0 +1,76 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/llvm/test-main-emitter";
+import "@/modules/graph/module-graph";
+
+// Tests of the test main. The expected IR is the one of legacy for x86-64 Linux at -O0
+
+f<TestSuiteSpec> suiteOf(unsigned int module, string fileName) {
+    return TestSuiteSpec(makeModuleId(module), String(fileName));
+}
+
+#[test]
+f<bool> testNoTestsStillPrintsTheHeadlineAndExitsWithZero() {
+    TestBodyBuilder builder;
+    Vector<TestSuiteSpec> suites;
+    const String ir = emitTestMainIR(builder, suites);
+    assert ir.contains("define i32 @main() #1 {\n  %1 = call i32 (ptr, ...) @printf(ptr @allStartMsg0, i32 0, i32 0)\n  %2 = call i32 (ptr, ...) @printf(ptr @allEndMsg0, i32 0, i32 0)\n  ret i32 0\n}\n");
+    assert ir.contains("attributes #1 = { mustprogress noinline nounwind optnone uwtable }");
+    return true;
+}
+
+#[test]
+f<bool> testATestIsCalledAndItsResultIsPrinted() {
+    TestBodyBuilder builder;
+    Vector<TestSuiteSpec> suites;
+    TestSuiteSpec suite = suiteOf(0u, "source.spice");
+    suite.tests.pushBack(TestCaseSpec(String("testAdd"), String("_Z7testAddv"), false));
+    suites.pushBack(suite);
+    const String ir = emitTestMainIR(builder, suites);
+    assert ir.contains("@fileName0 = private unnamed_addr constant [13 x i8] c\"source.spice\\00\", align 4\n");
+    assert ir.contains("@testName0 = private unnamed_addr constant [8 x i8] c\"testAdd\\00\", align 4\n");
+    // The test function is not in the module, so it is declared
+    assert ir.contains("declare i1 @_Z7testAddv()\n");
+    assert ir.contains("  %2 = call i32 (ptr, ...) @printf(ptr @fileStartMsg0, i32 1, ptr @fileName0)\n  %3 = call i32 (ptr, ...) @printf(ptr @runMsg0, ptr @testName0)\n  %4 = call i1 @_Z7testAddv()\n  %5 = select i1 %4, ptr @successMsg0, ptr @errorMsg0\n  %6 = call i32 (ptr, ...) @printf(ptr %5, ptr @testName0)\n");
+    // The exit code is the inverted conjunction of the results
+    assert ir.contains("  %9 = and i1 true, %4\n  %10 = xor i1 %9, true\n  %11 = zext i1 %10 to i32\n  ret i32 %11\n");
+    return true;
+}
+
+#[test]
+f<bool> testASkippedTestIsAnnouncedButNotCalled() {
+    TestBodyBuilder builder;
+    Vector<TestSuiteSpec> suites;
+    TestSuiteSpec suite = suiteOf(0u, "source.spice");
+    suite.tests.pushBack(TestCaseSpec(String("testSkipped (my name)"), String("_Z11testSkippedv"), true));
+    suites.pushBack(suite);
+    const String ir = emitTestMainIR(builder, suites);
+    assert ir.contains("c\"testSkipped (my name)\\00\"");
+    assert ir.contains("@printf(ptr @skippedMsg0, ptr @testName0)");
+    assert !ir.contains("@_Z11testSkippedv");
+    return true;
+}
+
+#[test]
+f<bool> testEverySourceFileGetsItsOwnSection() {
+    TestBodyBuilder builder;
+    Vector<TestSuiteSpec> suites;
+    TestSuiteSpec first = suiteOf(0u, "source.spice");
+    first.tests.pushBack(TestCaseSpec(String("a"), String("_Z1av"), false));
+    TestSuiteSpec second = suiteOf(1u, "source2.spice");
+    second.tests.pushBack(TestCaseSpec(String("b"), String("_Z1bv"), false));
+    second.tests.pushBack(TestCaseSpec(String("c"), String("_Z1cv"), false));
+    suites.pushBack(first);
+    suites.pushBack(second);
+    const String ir = emitTestMainIR(builder, suites);
+    assert ir.contains("@printf(ptr @allStartMsg0, i32 3, i32 2)");
+    assert ir.contains("@printf(ptr @fileStartMsg0, i32 2, ptr @fileName1)");
+    assert ir.contains("@printf(ptr @fileEndMsg0, i32 2, ptr @fileName1)");
+    assert ir.contains("@printf(ptr @allEndMsg0, i32 3, i32 2)");
+    return true;
+}

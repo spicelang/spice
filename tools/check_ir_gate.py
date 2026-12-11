@@ -46,6 +46,11 @@ def parse_test_args(source_path: Path) -> list[str]:
     return [arg.strip() for arg in first_line[first_line.index(":") + 1:].strip().split(" ") if arg.strip()]
 
 
+def test_main_args(case_dir: Path) -> list[str]:
+    """`--test-main` for a case that runs the builtin tests (the `run-builtin-tests` marker file), like test/run-tests.py"""
+    return ["--test-main"] if (case_dir / "run-builtin-tests").exists() else []
+
+
 def find_ref(case_dir: Path) -> Path | None:
     """The most specific variant of the reference file, the -next variants first (expand_ref_paths of test/run-tests.py with --variant next)"""
     stem, ext = os.path.splitext(REF_NAME)
@@ -81,7 +86,7 @@ def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
             return Outcome(case, True, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
         return Outcome(case, False, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
-        args = [str(compiler), "build", "--test-mode", *parse_test_args(source), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
+        args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
                 "--dump-ir", "--dump-to-files", "--abort-after-dump", str(source)]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
         try:

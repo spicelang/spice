@@ -178,3 +178,7 @@ irgenerator/variables/success-self-assign
 irgenerator/while-loops/success-while-loop
 irgenerator/while-loops/success-while-loop-break
 irgenerator/while-loops/success-while-loop-continue
+irgenerator/testing/success-testing
+irgenerator/testing/success-testing-multi-file
+irgenerator/testing/error-testing-failing-test1
+irgenerator/testing/error-testing-failing-test2
