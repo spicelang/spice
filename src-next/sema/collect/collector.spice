@@ -466,6 +466,7 @@ p DeclCollector.collectMainFctDef(NodeId def) {
     decl.isMain = true;
     decl.params = collectParamDecls(*this.store, node.paramLst);
     const DeclId id = this.sema.decls.addFunction(mainName, this.input.module, def, false, decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     // The main function is a name of the scope, so nothing else can be called `main`. It has no name registry entry
     this.names().scope.insert(ScopeEntry(mainName, id, DeclKind::FUNCTION));
     this.walkBody(node.paramLst, node.body, noDeclId(), false, true);
@@ -521,6 +522,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
     decl.flags.isConstMethod = isMethod && declHasQualifier(*this.store, qualifierLst, QualifierType::CONST);
     const bool isPublic = declHasQualifier(*this.store, qualifierLst, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addFunction(name.name, this.input.module, def, isPublic, decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     this.sema.names.addOwnName(this.input.module, name.fqName, id, decl.isProcedure() ? DeclKind::PROCEDURE : DeclKind::FUNCTION);
     this.walkBody(paramLst, body, decl.owner, isMethod, isNodeId(returnType));
 }
@@ -551,6 +553,9 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
         decl.name = field.fieldName;
         decl.typeExpr = field.dataType;
         decl.defaultValue = field.defaultValue;
+        if isNodeId(field.defaultValue) {
+            decl.defaultSpan = this.getSpan(field.defaultValue);
+        }
         decl.isPublic = dataTypeHasQualifier(*this.store, field.dataType, QualifierType::PUBLIC);
         decl.isComposition = dataTypeHasQualifier(*this.store, field.dataType, QualifierType::COMPOSE);
         this.collectFieldAttrs(fieldId, field, ofStruct, decl);
@@ -625,6 +630,7 @@ p DeclCollector.collectStructDef(NodeId def) {
     }
     decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
     const DeclId id = this.sema.decls.addStruct(node.structName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     this.sema.names.setMemberTable(id, members);
     for unsigned long i = 0ul; i < decl.fields.getSize(); i++ {
         if decl.fields.get(i).isManual {
@@ -651,6 +657,7 @@ p DeclCollector.collectInterfaceDef(NodeId def) {
     // The interface exists before its signatures, because they are its methods. Nothing refers to it before the name is registered below
     // After a qualifier error the declaration stays in the table with its methods: the compilation ends with that error, so nothing reads it
     const DeclId id = this.sema.decls.addInterface(node.interfaceName, this.input.module, def, isPublic, decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     for unsigned int i = 0u; i < node.signatures.count; i++ {
         this.collectSignature(this.store.getChild(node.signatures, i), id);
     }
@@ -695,6 +702,7 @@ p DeclCollector.collectUnionDef(NodeId def) {
     }
     decl.templateParams = collectTemplateParamDecls(*this.store, node.templateTypeLst);
     const DeclId id = this.sema.decls.addUnion(node.unionName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     this.sema.names.setMemberTable(id, members);
     this.sema.typeNames.claim(node.unionName, decl.customTypeId);
     this.registerName(node.unionName, id, DeclKind::UNION);
@@ -711,6 +719,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
     const bool isPublic = declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC);
     // The enum exists before its items: the name registry knows each item as `Enum::item`, which points to it
     const DeclId id = this.sema.decls.addEnum(node.enumName, this.input.module, def, isPublic, decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     MemberTable members;
     const EnumItemLstNode& items = this.store.getEnumItemLst(node.itemLst);
     for unsigned int i = 0u; i < items.items.count; i++ {
@@ -761,6 +770,7 @@ p DeclCollector.collectAliasDef(NodeId def) {
     }
     decl.aliasedTypeExpr = node.dataType;
     const DeclId id = this.sema.decls.addAlias(node.aliasName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     this.registerName(node.aliasName, id, DeclKind::ALIAS);
     // The container of the aliased type, that legacy looks up to resolve an alias
     this.names().scope.insert(ScopeEntry(this.interner.intern(this.text(node.aliasName) + ALIAS_CONTAINER_SUFFIX), id, DeclKind::ALIAS));
@@ -778,6 +788,7 @@ p DeclCollector.collectGlobalVarDef(NodeId def) {
     decl.isConst = dataTypeHasQualifier(*this.store, node.dataType, QualifierType::CONST);
     const bool isPublic = dataTypeHasQualifier(*this.store, node.dataType, QualifierType::PUBLIC);
     const DeclId id = this.sema.decls.addGlobal(node.varName, this.input.module, def, isPublic, decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     this.registerName(node.varName, id, DeclKind::GLOBAL_VAR);
 }
 
@@ -802,5 +813,6 @@ p DeclCollector.collectExtDecl(NodeId def) {
         decl.isVararg = args.hasEllipsis;
     }
     const DeclId id = this.sema.decls.addExt(node.extFunctionName, this.input.module, def, false, decl);
+    this.sema.decls.setSpan(id, this.getSpan(def));
     this.registerName(node.extFunctionName, id, DeclKind::EXT);
 }

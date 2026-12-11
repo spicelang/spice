@@ -300,7 +300,8 @@ f<TypedExpr> IteratorChecker.makeArraySize(NodeId node, const QualType& arrayTyp
     sizeType.quals.set(QUAL_SIGNED, false);
     ConstNode constNode;
     constNode.value = this.ctx.consts.add(makeConstLong(cast<long>(store.get(arrayType.id).arraySize)));
-    TypedExpr size = makeTemporaryExpr(this.ctx.sir.addConst(constNode, sizeType, this.ctx.getSpan(node)), sizeType);
+    // The size is made by the compiler and has no position: legacy takes it from the array type and sets no source location for it
+    TypedExpr size = makeTemporaryExpr(this.ctx.sir.addConst(constNode, sizeType, Span()), sizeType);
     size.isConstant = true;
     size.constant = constNode.value;
     return size;

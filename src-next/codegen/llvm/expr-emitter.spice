@@ -72,6 +72,18 @@ public f<QualType> ExprEmitter.getType(SirId id) {
 }
 
 /**
+ * @param kind The kind of an expression
+ * @return Whether the visit of the node sets the source location before it visits the operands. The kinds without one are the ones that the checker adds
+ */
+// legacy: ir-generator.spice:3303-4471 (the `setSourceLocation` calls of the visit methods of the expressions)
+f<bool> setsLocation(SirKind kind) {
+    switch kind {
+        case SirKind::TEMP_REF, SirKind::EXPR_SCOPE, SirKind::INLINE_ASM: { return false; }
+        default: { return true; }
+    }
+}
+
+/**
  * Emit an expression
  *
  * @param id The expression
@@ -80,6 +92,9 @@ public f<QualType> ExprEmitter.getType(SirId id) {
 public f<ExprResult> ExprEmitter.emit(SirId id) {
     const SirStore& sir = this.ctx.body.store;
     const SirKind kind = sir.getKind(id);
+    if setsLocation(kind) {
+        this.ctx.setLocation(getSirHeader(sir, id).span);
+    }
     switch kind {
         case SirKind::CONST: { return this.emitConst(id); }
         case SirKind::STRING_LIT: { return this.emitStringLit(id); }
@@ -839,8 +854,31 @@ f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
 f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
+    // legacy: ir-generator.spice:4588-4670. A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
+    const SirKind calleeKind = ctx.body.store.getKind(node.callee);
+    const bool symbolCallee = calleeKind == SirKind::LOCAL_REF || calleeKind == SirKind::GLOBAL_REF;
     QualType calleeType = this.getType(node.callee);
-    ExprResult calleeResult = this.emit(node.callee);
+    ExprResult calleeResult;
+    if !symbolCallee {
+        calleeResult = this.emit(node.callee);
+    }
+    // The type of the function after the pointers and references
+    QualType functionType = calleeType;
+    TypeNode functionNode = ctx.store.get(functionType.id);
+    while functionNode.kind == TypeKind::PTR || functionNode.kind == TypeKind::REF {
+        functionType = QualType(functionNode.inner, functionType.quals);
+        functionNode = ctx.store.get(functionType.id);
+    }
+    Vector<QualType> paramTypes;
+    for unsigned long i = 1ul; i < functionNode.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(functionNode.paramTypes.get(i));
+    }
+    Vector<llvm::Value> args;
+    this.emitArgs(node.args, paramTypes, args);
+    if symbolCallee {
+        // The symbol is read without a location of its own
+        calleeResult = calleeKind == SirKind::LOCAL_REF ? this.emitLocalRef(node.callee) : this.emitGlobalRef(node.callee);
+    }
     TypeNode calleeNode = ctx.store.get(calleeType.id);
     llvm::Value fatPtr;
     if calleeNode.kind == TypeKind::REF && calleeResult.ptr.isNull() && !calleeResult.refPtr.isNull() {
@@ -859,12 +897,6 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
         calleeType = QualType(calleeNode.inner, calleeType.quals);
         calleeNode = ctx.store.get(calleeType.id);
     }
-    Vector<QualType> paramTypes;
-    for unsigned long i = 1ul; i < calleeNode.paramTypes.getSize(); i++ {
-        paramTypes.pushBack(calleeNode.paramTypes.get(i));
-    }
-    Vector<llvm::Value> args;
-    this.emitArgs(node.args, paramTypes, args);
     const bool isFunction = calleeNode.kind == TypeKind::FUNCTION;
     const QualType returnType = calleeNode.paramTypes.get(0ul);
     const CallOutcome outcome = emitFnPtrCallInst(ctx, fatPtr, args, isFunction, returnType, paramTypes);
@@ -1067,6 +1099,7 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
     const SirStore& sir = this.ctx.body.store;
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = sir.getChild(cleanups, i);
+        this.ctx.setLocation(getSirHeader(sir, cleanup).span);
         // legacy: the lifetime markers are only emitted with the option, which is not ported yet
         assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::FREE || sir.getKind(cleanup) == SirKind::LIFETIME_END;
         if sir.getKind(cleanup) == SirKind::DROP {
@@ -1225,6 +1258,8 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
         emitPanicReport(ctx, stdErr, globalString, errorMessage);
         // legacy: the statement list of the panic is cleaned up before the exit
         this.emitCleanups(node.cleanups);
+        // legacy: ir-generator.spice:5732. The cleanup code is attributed to the closing brace of the scope, the exit to the panic call
+        ctx.setLocation(node.header.span);
         emitPanicExit(ctx);
     }
     return ExprResult();

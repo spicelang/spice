@@ -86,8 +86,10 @@ def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
             return Outcome(case, True, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
         return Outcome(case, False, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
+        # Like test/run-tests.py: the compiler runs in a work dir with a link to the test files and gets the source file as a relative path, which debug info shows
+        (Path(tmp) / "test-files").symlink_to(TEST_FILES)
         args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
-                "--dump-ir", "--dump-to-files", "--abort-after-dump", str(source)]
+                "--dump-ir", "--dump-to-files", "--abort-after-dump", f"./test-files/{case}/source.spice"]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
         try:
             result = subprocess.run(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)

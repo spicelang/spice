@@ -53,6 +53,14 @@ public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) 
 }
 
 /**
+ * @param name An interned name
+ * @return The name as text
+ */
+public f<String> Mangler.getSourceName(Symbol name) {
+    return String(this.interner.get(name));
+}
+
+/**
  * @param qt A type
  * @param withSize Whether arrays print their size
  * @param ignorePublic Whether the `public` qualifier is left out
@@ -191,6 +199,24 @@ public f<String> Mangler.mangleExtFunction(DeclId decl, const Vector<QualType>& 
     const String name = String(this.interner.get(nameSymbol));
     out += toString(name.getLength());
     out += name;
+    for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
+        this.mangleType(out, paramTypes.get(i));
+    }
+    if paramTypes.isEmpty() {
+        out += "v";
+    }
+    return out;
+}
+
+/**
+ * The name of the entry function in the debug info: `main` is mangled like a function of the C++ ABI, for its parameters
+ *
+ * @param paramTypes The types of the parameters
+ * @return The mangled name, only for the debug info. The function in the module is called `main`
+ */
+// legacy: model/function.spice:192-209 (getMangledName)
+public f<String> Mangler.mangleMainName(const Vector<QualType>& paramTypes) {
+    String out = String("_Z4main");
     for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
         this.mangleType(out, paramTypes.get(i));
     }

@@ -208,6 +208,8 @@ public f<llvm::Type> FnEmitContext.lower(const QualType& qualType) {
 public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const String& name = String()) {
     llvm::IRBuilder& builder = this.unit.builder;
     const llvm::BasicBlock currentBlock = builder.getInsertBlock();
+    // Positioning the builder before an instruction also takes over its debug location, so save and restore it
+    const llvm::Metadata currentDebugLoc = builder.getCurrentDebugLocation();
     if !this.allocaInsertInst.isNull() {
         // The alloca belongs after the last alloca. The LLVM C API cannot move instructions, so the alloca is created at its final position right away
         const llvm::Value nextInst = this.allocaInsertInst.getNextInstruction();
@@ -229,6 +231,7 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
     alloca.dropLocation(); // Part of the prologue
     this.allocaInsertInst = alloca;
     builder.setInsertPoint(currentBlock);
+    builder.setCurrentDebugLocation(currentDebugLoc);
     return alloca;
 }
 
@@ -286,6 +289,19 @@ public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const Qua
 // legacy: ir-generator.spice:850-852 (createBlock)
 public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String()) {
     return llvm::BasicBlock(this.unit.context, name.getRaw());
+}
+
+/**
+ * Attribute the instructions that follow to the position of the span, until the next location is set. Without debug info and for a span without position it does
+ * nothing
+ */
+// legacy: debug-info-generator.spice:326-340 (setSourceLocation)
+public p FnEmitContext.setLocation(const Span& span) {
+    if !this.unit.debug.enabled || !span.isValid() {
+        return;
+    }
+    const LineAndColumn position = this.sources.getLineAndColumn(span);
+    this.unit.debug.setLocation(cast<unsigned int>(position.line), cast<unsigned int>(position.col));
 }
 
 /**

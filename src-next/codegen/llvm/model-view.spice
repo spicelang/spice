@@ -7,6 +7,7 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/resolved";
+import "@/sema/model/decl-id";
 import "@/sema/types/type-store";
 
 /**
@@ -67,6 +68,14 @@ public f<String> ModelView.getFunctionSignature(FunctionInstanceId id) {
 // legacy: symboltablebuilder/qual-type.spice:853-879 (getName(true, true))
 public f<String> ModelView.getTypeName(const QualType& qt) {
     return this.mangler.getTypeName(qt, true, true);
+}
+
+/**
+ * @param decl A declaration
+ * @return Its name in the source
+ */
+public f<String> ModelView.getDeclName(DeclId decl) {
+    return this.mangler.getSourceName(this.decls.get(decl).name);
 }
 
 /**

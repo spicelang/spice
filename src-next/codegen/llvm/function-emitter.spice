@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/type/type-conversion";
 import "@/base/id";
 import "@/spice_packages/llvm/llvm" as llvm;
 
@@ -31,6 +32,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
+import "@/source/span";
 
 /**
  * What the code generation needs to know about a function, beside its checked body: the name and the linkage the driver chose, and the attributes. The driver
@@ -53,6 +55,10 @@ public type FunctionSpec struct {
     public bool isLambda // The function of a lambda: it takes the pointer to its captures as the last parameter and has the attributes of a lambda
     public CaptureLayout captureLayout // The captures of a lambda
     public unsigned long manifestationIndex // The index of the instance of the function among those of its declaration, which numbers the lambdas in it
+    public Span declSpan // The span of the declaration, which the debug info attributes the function to
+    public bool isPublic // The function is public, for the debug info
+    public String debugName // The name of the function in the source, for the debug info
+    public String debugLinkageName // The mangled name that the debug info shows, the name of the function if empty
     public bool isImplicit // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
 }
 
@@ -66,6 +72,7 @@ public p FunctionSpec.ctor() {
     this.redZoneAttrSet = false;
     this.redZoneAttrValue = true;
     this.isImplicit = false;
+    this.isPublic = false;
     this.isLambda = false;
     this.manifestationIndex = 0ul;
 }
@@ -209,6 +216,18 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         }
     }
     ctx.fct = fct;
+    // legacy: ir-generator.spice:1779-1780, 1961-1962 (the debug info of the function, then its location)
+    String debugLinkageName = spec.debugLinkageName.isEmpty() ? String(spec.name) : String(spec.debugLinkageName);
+    if spec.isMain {
+        Vector<QualType> mainParamTypes;
+        for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
+            mainParamTypes.pushBack(body.locals.get(paramLocals.get(i)).valueType);
+        }
+        debugLinkageName = this.model.mangler.mangleMainName(mainParamTypes);
+    }
+    this.unit.debug.generateFunctionDebugInfo(fct, spec.debugName, debugLinkageName, this.getLine(spec.declSpan),
+        spec.isPublic, spec.isLambda, Vector<llvm::Metadata>());
+    ctx.setLocation(spec.declSpan);
 
     // The entry block. The allocas of the function are hoisted into it
     const llvm::BasicBlock entry = ctx.createBlock();
@@ -234,6 +253,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     stmts.emitBlock(body.root);
 
     this.emitEpilogue(ctx, spec, stmts, returnType);
+    this.unit.debug.concludeFunctionDebugInfo();
     return fct;
 }
 
@@ -281,10 +301,21 @@ public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId
     spec.name = this.model.mangler.mangleLambda(position.line, position.col, parent.manifestationIndex, paramTypes);
     spec.signature = parent.enclosingSignature;
     spec.manifestationIndex = parent.manifestationIndex;
+    spec.declSpan = node.header.span;
+    spec.debugName = String("lambda.L") + toString(position.line) + "C" + toString(position.col);
     const llvm::BasicBlock origBlock = this.unit.builder.getInsertBlock();
     const llvm::Function fct = this.emit(spec, this.bodies.getConst(node.body));
     this.unit.builder.setInsertPoint(origBlock);
+    // legacy: ir-generator.spice:5267-5268. The location goes back to the scope of the function around the lambda
+    parent.setLocation(node.header.span);
     return fct;
+}
+
+/**
+ * @return The line of the span, 0 for a span without position
+ */
+f<unsigned int> FunctionEmitter.getLine(const Span& span) {
+    return span.isValid() ? cast<unsigned int>(this.sources.getLineAndColumn(span).line) : 0u;
 }
 
 /**
@@ -359,23 +390,28 @@ p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const Fu
     unsigned int argNumber = argOffset;
     // `this`
     if body.thisLocal != noLocalId() {
-        this.bindParam(ctx, fct, argNumber, body.thisLocal, body.locals.get(body.thisLocal.index), !spec.isLambda && !spec.isImplicit);
+        this.bindParam(ctx, fct, argNumber, body.thisLocal, body.locals.get(body.thisLocal.index), !spec.isLambda && !spec.isImplicit, false);
         argNumber++;
     }
     for unsigned long i = 0ul; i < paramLocals.getSize(); i++ {
         const LocalId local = Id<LocalTag>(cast<unsigned int>(paramLocals.get(i)));
-        this.bindParam(ctx, fct, argNumber, local, body.locals.get(local.index), !spec.isLambda);
+        this.bindParam(ctx, fct, argNumber, local, body.locals.get(local.index), !spec.isLambda, !spec.isLambda && !spec.isMain); // legacy: the parameters of main are declared by the main node
         argNumber++;
     }
 }
 
-p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int argNumber, LocalId local, const LocalRecord& record, bool typedSlot) {
+p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int argNumber, LocalId local, const LocalRecord& record, bool typedSlot,
+    bool atLocation) {
     llvm::Value arg = fct.getArg(argNumber);
     const string name = this.interner.get(record.name);
     // A sized array already carries its address, so it needs no copy
     if isDecayedArray(*this.store, record.valueType) {
         arg.setName(name);
         ctx.setLocalAddr(local, arg);
+        // legacy: ir-generator.spice:2097
+        if atLocation {
+            ctx.setLocation(record.declSpan);
+        }
         return;
     }
     // legacy: the `other` of a generated copy or move constructor has no variable, its pointer is used as it is
@@ -385,6 +421,10 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
     }
     const llvm::Value address = typedSlot ? ctx.insertAlloca(record.valueType, String(name)) : ctx.insertAlloca(ctx.lower(record.valueType), String(name));
     ctx.setLocalAddr(local, address);
+    // legacy: ir-generator.spice:2007 (the location of the declaration of the parameter, not for `this`)
+    if atLocation {
+        ctx.setLocation(record.declSpan);
+    }
     ctx.unit.builder.createStore(arg, address);
 }
 

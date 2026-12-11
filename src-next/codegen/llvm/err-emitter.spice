@@ -104,6 +104,8 @@ public f<ErrPropagation> beginErrPropagation(FnEmitContext& ctx, const ErrPropag
  */
 // legacy: ir-generator.spice:4277-4288 (generateErrorPropagation, from the return)
 public f<ExprResult> endErrPropagation(FnEmitContext& ctx, const ErrPropagateNode& node, llvm::Value operandPtr, const ErrPropagation& propagation) {
+    // legacy: ir-generator.spice:4284. The cleanup code is attributed to the closing braces of the scopes, the return to the expression
+    ctx.setLocation(node.header.span);
     ctx.blockTerminated = true;
     insertReturn(ctx, propagation.result);
 

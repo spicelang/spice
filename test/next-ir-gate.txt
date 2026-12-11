@@ -92,6 +92,8 @@ irgenerator/instrumentation/success-code-model-large
 irgenerator/instrumentation/success-code-model-medium
 irgenerator/instrumentation/success-code-model-tiny-aarch64
 irgenerator/instrumentation/success-cpu-features
+irgenerator/instrumentation/success-dbg-info-jumps
+irgenerator/instrumentation/success-dbg-info-line-only
 irgenerator/instrumentation/success-keep-frame-pointers
 irgenerator/instrumentation/success-no-red-zone
 irgenerator/instrumentation/success-red-zone-attr-disable
@@ -167,6 +169,10 @@ irgenerator/ternary/success-ternary-cond-short-circuiting
 irgenerator/ternary/success-ternary-ref-non-ref
 irgenerator/ternary/success-ternary-short-circuiting
 irgenerator/ternary/success-ternary-stmt
+irgenerator/testing/error-testing-failing-test1
+irgenerator/testing/error-testing-failing-test2
+irgenerator/testing/success-testing
+irgenerator/testing/success-testing-multi-file
 irgenerator/unsafe/success-unsafe-operations
 irgenerator/variables/success-decl-default-value
 irgenerator/variables/success-external-global-var
@@ -178,7 +184,3 @@ irgenerator/variables/success-self-assign
 irgenerator/while-loops/success-while-loop
 irgenerator/while-loops/success-while-loop-break
 irgenerator/while-loops/success-while-loop-continue
-irgenerator/testing/success-testing
-irgenerator/testing/success-testing-multi-file
-irgenerator/testing/error-testing-failing-test1
-irgenerator/testing/error-testing-failing-test2

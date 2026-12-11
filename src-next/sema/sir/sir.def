@@ -246,6 +246,7 @@ node BLOCK stmt
   list exitCleanups: DROP|FREE|LIFETIME_END
   ids locals: LocalId
   field isUnsafe: bool
+  field closingBrace: Span
 
 node EXPR_STMT stmt
   child expr: EXPR

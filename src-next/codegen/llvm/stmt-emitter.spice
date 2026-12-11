@@ -96,10 +96,17 @@ public p StmtEmitter.emitBlock(SirId id) {
         if this.ctx.blockTerminated {
             break;
         }
-        this.emit(sir.getChild(node.statements, i));
+        const SirId statement = sir.getChild(node.statements, i);
+        // legacy: ir-generator.spice:3009 (the location of each statement of a list)
+        // The initialization of a field with a default value sets it itself, between the address of the field and the store
+        if sir.getKind(statement) != SirKind::DEFAULT_VALUE_INIT {
+            this.ctx.setLocation(getSirHeader(sir, statement).span);
+        }
+        this.emit(statement);
     }
     // A scope that ends in a terminator has cleaned up before: the jump did it
-    // legacy: ir-generator.spice:3010-3018 (visitStmtLst)
+    // legacy: ir-generator.spice:3010-3018 (visitStmtLst), 6284-6285 (generateScopeCleanup sets the location, also behind a terminator)
+    this.ctx.setLocation(node.closingBrace);
     if !this.ctx.blockTerminated {
         this.emitCleanups(node.exitCleanups);
     }
@@ -235,6 +242,8 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     this.ctx.inPreamble = true;
     const llvm::Value address = this.exprs.resolveAddress(node.place);
     this.ctx.inPreamble = false;
+    // legacy: the visit of the value of the field sets the location
+    this.ctx.setLocation(node.header.span);
     this.ctx.unit.builder.createStore(emitConstValue(*this.ctx, placeType, this.ctx.consts.get(defaultConst)), address);
 }
 
@@ -319,6 +328,8 @@ p StmtEmitter.emitReturn(SirId id) {
         }
     }
     this.emitCleanups(node.cleanups);
+    // legacy: ir-generator.spice:3167. The cleanup code is attributed to the closing braces of the scopes, the return to this statement
+    this.ctx.setLocation(node.header.span);
     this.ctx.blockTerminated = true;
     this.insertReturn(returnValue);
 }
@@ -529,6 +540,7 @@ p StmtEmitter.emitForeach(SirId id) {
     ctx.insertJump(bHead);
 
     ctx.switchToBlock(bHead);
+    ctx.setLocation(getSirHeader(ctx.body.store, id).span);
     Vector<llvm::Value> iteratorArgs;
     iteratorArgs.pushBack(iteratorPtr);
     const CallOutcome isValid = emitDirectCall(ctx, node.isValid, iteratorArgs, false);
@@ -540,6 +552,7 @@ p StmtEmitter.emitForeach(SirId id) {
     ctx.insertJump(bTail);
 
     ctx.switchToBlock(bTail);
+    ctx.setLocation(getSirHeader(ctx.body.store, id).span);
     emitDirectCall(ctx, node.next, iteratorArgs, false);
     ctx.insertJump(bHead);
 
@@ -701,6 +714,7 @@ p StmtEmitter.emitSwitch(SirId id) {
 p StmtEmitter.emitBreak(SirId id) {
     const BreakNode& node = this.ctx.body.store.getBreak(id);
     this.emitCleanups(node.cleanups);
+    this.ctx.setLocation(node.header.span);
     this.ctx.insertJump(this.ctx.breakBlocks.get(node.target.index));
 }
 
@@ -711,6 +725,7 @@ p StmtEmitter.emitBreak(SirId id) {
 p StmtEmitter.emitContinue(SirId id) {
     const ContinueNode& node = this.ctx.body.store.getContinue(id);
     this.emitCleanups(node.cleanups);
+    this.ctx.setLocation(node.header.span);
     this.ctx.insertJump(this.ctx.continueBlocks.get(node.target.index));
 }
 
@@ -721,6 +736,7 @@ p StmtEmitter.emitContinue(SirId id) {
 p StmtEmitter.emitFallthrough(SirId id) {
     const FallthroughNode& node = this.ctx.body.store.getFallthrough(id);
     this.emitCleanups(node.cleanups);
+    this.ctx.setLocation(node.header.span);
     this.ctx.insertJump(this.ctx.fallthroughBlocks.get(node.target.index));
 }
 

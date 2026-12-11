@@ -12,6 +12,7 @@ import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
+import "@/source/span";
 import "@/syntax/ast/ast-node";
 
 // The declarations (plan section 4.4, 'Declarations and instances'). A declaration is immutable after collection (WP 4.3): it holds what the source says, as
@@ -30,6 +31,7 @@ public type DeclHeader struct {
     public Symbol name // For a method `Struct.method`: the name of the function itself, the owner is in the `FunctionDecl`
     public ModuleId module
     public NodeId node // The AST node of the declaration
+    public Span span // The span of the declaration node: the position that debug info attributes the declaration to
     public bool isPublic
 }
 
@@ -177,6 +179,7 @@ public type FieldDecl struct {
     public Symbol name
     public NodeId typeExpr
     public NodeId defaultValue // `noNodeId()` if the field has none
+    public Span defaultSpan // The span of the default value, `Span()` if the field has none: the position that debug info attributes the initialization to
     public ConstId defaultConst // The folded value of the default value that the check of the struct recorded, `noConstId()` if the field has none or the value is no constant
     public bool isPublic
     public bool isComposition // `compose`
@@ -347,6 +350,13 @@ f<DeclId> DeclTable.addHeader(DeclKind kind, unsigned long slot, Symbol name, Mo
         this.byNode.upsert(getNodeKey(module, node), id);
     }
     return id;
+}
+
+/**
+ * Record the span of the node of a declaration
+ */
+public p DeclTable.setSpan(DeclId id, const Span& span) {
+    this.headers.get(id.index).span = span;
 }
 
 /**

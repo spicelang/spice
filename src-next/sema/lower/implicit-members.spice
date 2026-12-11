@@ -215,7 +215,7 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
             DefaultValueInitNode node;
             node.place = this.memberPlace(this.thisLocal, member);
             node.fieldIndex = cast<unsigned int>(k);
-            out.pushBack(this.body.store.addDefaultValueInit(node, QualType(), Span()));
+            out.pushBack(this.body.store.addDefaultValueInit(node, QualType(), structDecl.fields.get(k).defaultSpan));
         } else if this.zeroFields {
             ZeroInitNode node;
             node.place = this.memberPlace(this.thisLocal, member);

@@ -55,6 +55,9 @@ public type TargetSettings struct {
     public bool keepFramePointers = false
     public bool noRedZone = false // `noredzone` on every function, unless its `core.compiler.redZone` attribute says otherwise
     public bool useTBAAMetadata = false // The `!type` metadata of the allocas and the `!tbaa` tags of the typed loads and stores
+    public int debugInfo = 0 // 0: none, 1: line tables only, 2: full debug info
+    public String debugFileName // The file name of the source file that the debug info names
+    public String debugFileDir // The directory of the source file, as spelled
     public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
     public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
     public bool releaseBuild = false // The release build mode: a variable without initializer gets no default value (except for unions)

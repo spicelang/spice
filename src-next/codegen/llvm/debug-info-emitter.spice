@@ -1,0 +1,128 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/llvm/module-header";
+import "@/codegen/target/target-settings";
+
+/**
+ * Generates the debug info of a module: the compile unit, the subprograms of the functions, the lexical blocks and the source locations. It uses the LLVM C API, which
+ * represents every debug info node as an `llvm::Metadata`. A few capabilities of the C++ DIBuilder have no C-API equivalent and are not supported, like in legacy:
+ *   - Methods use createFunction (the C API has no createMethod).
+ *   - Subprogram virtuality flags cannot be set (the C API createFunction exposes only IsLocalToUnit/IsDefinition, not DISPFlags).
+ *   - Global strings are emitted as a char array type (the C API has no createStringType).
+ *   - Generic struct template parameters are omitted (the C API has no createTemplateTypeParameter).
+ *   - The interface vtable holder is not set (the C API has no replaceVTableHolder).
+ * The line tables mode emits no type info at all: the subroutine types stay empty and no variable has debug info
+ */
+// legacy: irgenerator/debug-info-generator.spice (DebugInfoGenerator)
+public type DebugInfoEmitter struct {
+    llvm::LLVMContext* context
+    llvm::Module* module
+    llvm::IRBuilder* builder
+    public bool enabled // Line tables or full debug info
+    public bool full // Full debug info: the types, the variables, the lexical blocks and the globals
+    llvm::DIBuilder diBuilder
+    public llvm::Metadata compileUnit
+    public llvm::Metadata diFile
+    Vector<llvm::Metadata> scopes // The innermost scope is last: the subprogram of the function or a lexical block in it
+}
+
+public p DebugInfoEmitter.ctor(llvm::LLVMContext* context, llvm::Module* module, llvm::IRBuilder* builder) {
+    this.context = context;
+    this.module = module;
+    this.builder = builder;
+    this.enabled = false;
+    this.full = false;
+}
+
+/**
+ * Create the compile unit and add the module flags of the debug info. Call it after the module header: the flags follow the ones of the header
+ *
+ * @param settings The settings of the target: the level of the debug info, the optimization level and the source file
+ */
+// legacy: debug-info-generator.spice:75-97 (initialize)
+public p DebugInfoEmitter.initialize(const TargetSettings& settings) {
+    this.enabled = settings.debugInfo > 0;
+    if !this.enabled {
+        return;
+    }
+    this.full = settings.debugInfo > 1;
+    this.diBuilder = llvm::DIBuilder(*this.module);
+    // The path is not absolutized here, the directory operand already carries it
+    const llvm::Metadata cuDiFile = this.diBuilder.createFile(settings.debugFileName, settings.debugFileDir);
+    const int emissionKind = this.full ? llvm::DW_EMISSION_FULL : llvm::DW_EMISSION_LINE_TABLES_ONLY;
+    const bool isOptimized = settings.optLevel != TargetOptLevel::O0;
+    this.compileUnit = this.diBuilder.createCompileUnit(llvm::DW_SOURCE_LANGUAGE_C_PLUS_PLUS_14, cuDiFile, getProducerString(), isOptimized, emissionKind);
+    this.module.addModuleFlag(llvm::MOD_FLAG_BEHAVIOR_MAX, "Dwarf Version", 5u);
+    this.module.addModuleFlag(llvm::MOD_FLAG_BEHAVIOR_WARNING, "Debug Info Version", 3u); // llvm::DEBUG_METADATA_VERSION
+    // Another DIFile as the scope of the subprograms
+    this.diFile = this.diBuilder.createFile(settings.debugFileName, settings.debugFileDir);
+}
+
+/**
+ * Create the subprogram of a function and make it the current scope
+ *
+ * @param fct The function
+ * @param name The name of the function in the source
+ * @param linkageName The mangled name
+ * @param line The line of the declaration
+ * @param isPublic Whether the function is public
+ * @param isLocalToUnit Whether the function is internal to the unit: a lambda
+ * @param argTypes The debug types of the return type and the parameters, empty for the line tables
+ * @param scope The scope of the subprogram, `Metadata()` for the file of the unit
+ */
+// legacy: debug-info-generator.spice:99-160 (generateFunctionDebugInfo)
+public p DebugInfoEmitter.generateFunctionDebugInfo(llvm::Function fct, const String& name, const String& linkageName, unsigned int line, bool isPublic,
+    bool isLocalToUnit, const Vector<llvm::Metadata>& argTypes, llvm::Metadata scope = llvm::Metadata()) {
+    if !this.enabled {
+        return;
+    }
+    int flags = llvm::DI_FLAG_PROTOTYPED;
+    if isPublic {
+        flags = flags | llvm::DI_FLAG_PUBLIC;
+    }
+    const llvm::Metadata functionTy = this.diBuilder.createSubroutineType(this.diFile, argTypes);
+    const llvm::Metadata subprogramScope = scope.isNull() ? this.diFile : scope;
+    const llvm::Metadata subprogram = this.diBuilder.createFunction(subprogramScope, name, linkageName, this.diFile, line, functionTy, isLocalToUnit, true, line,
+        flags, false);
+    fct.setSubprogram(subprogram);
+    this.scopes.pushBack(subprogram);
+}
+
+/**
+ * Leave the scope of the function
+ */
+// legacy: debug-info-generator.spice:162-172 (concludeFunctionDebugInfo)
+public p DebugInfoEmitter.concludeFunctionDebugInfo() {
+    if !this.enabled || this.scopes.isEmpty() {
+        return;
+    }
+    this.scopes.popBack();
+}
+
+/**
+ * Attribute the instructions that follow to the position, until the next call
+ */
+// legacy: debug-info-generator.spice:326-335 (setSourceLocation)
+public p DebugInfoEmitter.setLocation(unsigned int line, unsigned int col) {
+    if !this.enabled {
+        return;
+    }
+    assert !this.scopes.isEmpty();
+    const llvm::Metadata location = llvm::getDebugLocation(*this.context, line, col, this.scopes.get(this.scopes.getSize() - 1ul));
+    this.builder.setCurrentDebugLocation(location);
+}
+
+/**
+ * Finalize the debug info of the module
+ */
+// legacy: debug-info-generator.spice:342-346 (finalize)
+public p DebugInfoEmitter.finalize() {
+    if this.enabled {
+        this.diBuilder.finalize();
+    }
+}

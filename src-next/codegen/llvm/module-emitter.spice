@@ -97,6 +97,8 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
     // The vtables point to the methods of the module, so their initializers come last
     // legacy: ir-generator.spice:310-312 (visitEntry)
     this.vtables.emitInitializers();
+    // legacy: ir-generator.spice:316
+    this.unit.debug.finalize();
 }
 
 /**
@@ -134,6 +136,9 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
             FunctionSpec spec;
             spec.isMain = true;
             spec.name = String("main");
+            spec.declSpan = header.span;
+            spec.debugName = String("main");
+            spec.debugLinkageName = String("_Z4mainv");
             this.functions.emit(spec, this.bodies.getConst(mainBody));
         }
         return;
@@ -179,6 +184,11 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.redZoneAttrSet = function.flags.redZoneSet;
     spec.redZoneAttrValue = function.flags.redZone;
     spec.isImplicit = isImplicit;
+    // The debug info attributes an implicit member to the struct that it belongs to
+    const DeclHeader& declHeader = this.decls.get(instance.decl);
+    spec.declSpan = isImplicit ? this.decls.get(function.owner).span : declHeader.span;
+    spec.isPublic = isImplicit || declHeader.isPublic;
+    spec.debugName = this.model.getDeclName(instance.decl);
     spec.manifestationIndex = manifestationIndex;
     if this.unit.settings.errorReturnTracing && !isImplicit {
         spec.signature = this.model.getFunctionSignature(id);

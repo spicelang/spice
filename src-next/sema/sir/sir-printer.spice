@@ -548,6 +548,8 @@ p writeBlock(StringStream& out, const SirStore& store, SirId id) {
     writeSirIds(out, store, node.locals);
     out << ", isUnsafe=";
     writeSirBool(out, node.isUnsafe);
+    out << ", closingBrace=";
+    out << toString(cast<long>(node.closingBrace.start));
     out << ")";
 }
 

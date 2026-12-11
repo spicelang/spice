@@ -14,6 +14,7 @@ import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-nodes-value";
@@ -92,7 +93,9 @@ f<SirId> StmtChecker.getLoopCondition(const TypedExpr& cond) {
     }
     ConstNode node;
     node.value = cond.constant;
-    return this.ctx.sir.addConst(node, cond.valueType, Span());
+    // The constant keeps the position of the condition, legacy sets the source location for it
+    const Span span = isSirId(cond.node) ? getSirHeader(*this.ctx.sir, cond.node).span : Span();
+    return this.ctx.sir.addConst(node, cond.valueType, span);
 }
 
 // A block that holds the statements of one scope: its locals are the ones that the caller's scope has declared
@@ -101,6 +104,9 @@ f<SirId> StmtChecker.makeBlock(const Vector<SirId>& items, NodeId node, bool isU
     block.statements = this.ctx.sir.addChildren(items);
     block.locals = this.ctx.sir.addIds(this.ctx.getScopeLocals());
     block.isUnsafe = isUnsafe;
+    if isNodeId(node) && getHeader(*this.ctx.ast, node).kind == AstNodeKind::STMT_LST {
+        block.closingBrace = this.ctx.ast.getStmtLst(node).closingBraceSpan;
+    }
     return this.ctx.sir.addBlock(block, QualType(), this.ctx.getSpan(node));
 }
 

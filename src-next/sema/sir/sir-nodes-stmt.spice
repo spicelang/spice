@@ -3,6 +3,7 @@
 
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
+import "@/source/span";
 import "std/type/types";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -17,6 +18,7 @@ public type BlockNode struct {
     public SirRange exitCleanups // DROP or FREE or LIFETIME_END
     public IdRange locals // LocalId
     public bool isUnsafe
+    public Span closingBrace
 }
 
 public p BlockNode.ctor() {
@@ -25,6 +27,7 @@ public p BlockNode.ctor() {
     this.exitCleanups = SirRange();
     this.locals = IdRange();
     this.isUnsafe = false;
+    this.closingBrace = Span();
 }
 
 /**

@@ -69,6 +69,7 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.keepFramePointers = options.keepFramePointers;
     settings.noRedZone = options.noRedZone;
     settings.useTBAAMetadata = options.useTBAAMetadata;
+    settings.debugInfo = options.instrumentation.emitsFullDebugInfo() ? 2 : (options.instrumentation.emitsDebugInfo() ? 1 : 0);
     settings.comparableOutput = options.comparableOutput;
     settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
@@ -99,6 +100,8 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     const String rootPath = graph.get(rootId).path;
     initializeLLVMTargets(options.isNativeTarget);
     TargetSettings settings = createTargetSettings(options);
+    settings.debugFileName = FilePath(rootPath).getFileName();
+    settings.debugFileDir = FilePath(rootPath).getParentDir();
     TargetInfo target;
     String error;
     if !target.init(settings, error) {

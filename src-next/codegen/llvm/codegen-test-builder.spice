@@ -67,6 +67,7 @@ public type TestBodyBuilder struct {
     public bool errorReturnTracing // A panic dumps the recorded error return trace
     public bool useTBAAMetadata // The allocas carry `!type` and the typed loads and stores `!tbaa`
     public bool noRedZone // Every function gets `noredzone`
+    public int debugInfo // 0: none, 1: line tables, 2: full debug info
     public DeclTable ownDecls // The declarations of the model that a test does not bring itself
     public InstanceTable instances
     public NameDisambiguator names
@@ -82,6 +83,7 @@ public p TestBodyBuilder.ctor() {
     this.errorReturnTracing = false;
     this.useTBAAMetadata = false;
     this.noRedZone = false;
+    this.debugInfo = 0;
     this.nextNode = 1000u;
 }
 
@@ -386,9 +388,14 @@ public f<LocalId> TestBodyBuilder.addLocal(string name, const QualType& localTyp
 }
 
 public f<SirId> TestBodyBuilder.constInt(int value) {
+    return this.constIntAt(value, Span());
+}
+
+// An integer constant at the position in the source
+public f<SirId> TestBodyBuilder.constIntAt(int value, const Span& span) {
     ConstNode node;
     node.value = this.consts.add(makeConstInt(value));
-    return this.body.store.addConst(node, this.simple(TypeKind::INT), Span());
+    return this.body.store.addConst(node, this.simple(TypeKind::INT), span);
 }
 
 public f<SirId> TestBodyBuilder.stringLit(const String& text) {
@@ -419,12 +426,17 @@ public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init) {
 
 // A declaration that is built by a constructor: the default constructor, the copy constructor or the move constructor
 public f<SirId> TestBodyBuilder.decl(LocalId local, InitKind kind, SirId init, FunctionInstanceId ctorFn) {
+    return this.declAt(local, kind, init, ctorFn, Span());
+}
+
+// A declaration at the position in the source
+public f<SirId> TestBodyBuilder.declAt(LocalId local, InitKind kind, SirId init, FunctionInstanceId ctorFn, const Span& span) {
     DeclNode node;
     node.local = local;
     node.kind = kind;
     node.init = init;
     node.ctorFn = ctorFn;
-    return this.body.store.addDecl(node, this.body.locals.get(local.index).valueType, Span());
+    return this.body.store.addDecl(node, this.body.locals.get(local.index).valueType, span);
 }
 
 public f<SirId> TestBodyBuilder.assign(SirId lhs, SirId rhs) {
@@ -501,9 +513,14 @@ public f<SirId> TestBodyBuilder.fieldAccess(SirId base, unsigned int index, cons
 }
 
 public f<SirId> TestBodyBuilder.ret(SirId value) {
+    return this.retAt(value, Span());
+}
+
+// A return at the position in the source
+public f<SirId> TestBodyBuilder.retAt(SirId value, const Span& span) {
     ReturnNode node;
     node.value = value;
-    return this.body.store.addReturn(node, QualType(), Span());
+    return this.body.store.addReturn(node, QualType(), span);
 }
 
 /**
@@ -1012,6 +1029,9 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     settings.errorReturnTracing = builder.errorReturnTracing;
     settings.useTBAAMetadata = builder.useTBAAMetadata;
     settings.noRedZone = builder.noRedZone;
+    settings.debugInfo = builder.debugInfo;
+    settings.debugFileName = String("test.spice");
+    settings.debugFileDir = String("/src");
     TargetInfo target;
     String error;
     assert target.init(settings, error);
@@ -1029,6 +1049,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     FunctionEmitter emitter = FunctionEmitter(&unit, &builder.store, &builder.consts, &builder.interner, &builder.ops, &builder.sources, &model);
     emitter.bodies = &builder.lambdaBodies;
     emitter.emit(spec, builder.body);
+    unit.debug.finalize();
     String verifyError;
     assert !unit.module.verify(verifyError);
     return unit.printIR();
