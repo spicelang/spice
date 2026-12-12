@@ -73,6 +73,17 @@ class Outcome:
         self.skipped = skipped
 
 
+def link_test_files(link: Path) -> None:
+    """Link the test files into the work dir. Windows needs extra privileges for a symlink, a junction does not (like test/run-tests.py)"""
+    try:
+        link.symlink_to(TEST_FILES, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(TEST_FILES), str(link))
+
+
 def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
     case_dir = TEST_FILES / case
     source = case_dir / "source.spice"
@@ -87,7 +98,7 @@ def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
         return Outcome(case, False, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
         # Like test/run-tests.py: the compiler runs in a work dir with a link to the test files and gets the source file as a relative path, which debug info shows
-        (Path(tmp) / "test-files").symlink_to(TEST_FILES)
+        link_test_files(Path(tmp) / "test-files")
         args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
                 "--dump-ir", "--dump-to-files", "--abort-after-dump", f"./test-files/{case}/source.spice"]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
