@@ -18,6 +18,18 @@ public type TargetOptLevel enum {
 }
 
 /**
+ * The sanitizer that instruments the program: it marks the functions (`sanitize_*`) and runs a module pass after the code generation
+ */
+// legacy: driver.spice (Sanitizer), ir-generator.spice:7838-7850 (enableFunctionInstrumentation), ir-optimizer.spice:97-122
+public type TargetSanitizer enum {
+    NONE = 0,
+    ADDRESS = 1,
+    THREAD = 2,
+    MEMORY = 3,
+    TYPE = 4
+}
+
+/**
  * The relocation model. `DEFAULT` is resolved to one of the others by the driver (the option resolver), `PIE` and `PIC` both use the PIC mode of LLVM
  */
 // legacy: driver.spice:975-989 (RelocModel), source-file.spice:154-165 (getLLVMRelocMode)
@@ -61,6 +73,10 @@ public type TargetSettings struct {
     public bool comparableOutput = false // Test mode: the alignment of string globals is 4, the triple and the data layout are not printed for a native target
     public bool namesForIRValues = false // Keep the names of values and blocks. Forced by --dump-ir
     public bool releaseBuild = false // The release build mode: a variable without initializer gets no default value (except for unions)
+    public TargetSanitizer sanitizer = TargetSanitizer::NONE
+    public bool codeCoverage = false // The optimizer adds the gcov instrumentation pass
+    public bool useLifetimeMarkers = false // `llvm.lifetime.start/end` for the stack slots. The address and the memory sanitizer need them
+    public bool verifyEachPass = false // Test mode: the optimizer verifies the module after each pass
     public bool errorReturnTracing = false // Not a release build and not freestanding: a panic prints the recorded error return trace
 }
 

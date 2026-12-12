@@ -1,0 +1,120 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/os/filesystem";
+
+// Own imports
+import "@/codegen/emit/object-emitter";
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/target/target-settings";
+import "@/diag/codes";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+
+// Tests of the object emitters: a module of hand-built SIR is emitted as an object file and as assembly text
+
+ext f<byte*> fopen(string, string);
+ext f<int> fclose(byte*);
+ext f<int> fgetc(byte*);
+ext f<int> remove(string);
+
+/**
+ * @return The path of a scratch object file of a test
+ */
+f<String> scratchPath(string name) {
+    return String(getTempDir()) + "/spice-next-" + name + ".o";
+}
+
+/**
+ * @return The first bytes of a file, empty if the file does not exist
+ */
+f<String> firstBytes(const String& path, int count) {
+    String bytes;
+    byte* file = fopen(path.getRaw(), "rb");
+    if file == nil<byte*> {
+        return bytes;
+    }
+    for int i = 0; i < count; i++ {
+        const int c = fgetc(file);
+        if c < 0 {
+            break;
+        }
+        bytes += cast<char>(c);
+    }
+    fclose(file);
+    return bytes;
+}
+
+// int x = 10; x = 20; return x;
+f<String> emitMain(TestBodyBuilder& builder) {
+    Vector<SirId> statements;
+    const LocalId x = builder.addLocal("x", builder.simple(TypeKind::INT), false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.constInt(10)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(x), builder.constInt(20))));
+    statements.pushBack(builder.ret(builder.localRef(x)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testObjectFileOfTheHost() {
+    TestBodyBuilder builder;
+    builder.objectPath = scratchPath("host");
+    emitMain(builder);
+    assert builder.emitError.isEmpty();
+    // The object of the linux target is an ELF file
+    const String magic = firstBytes(builder.objectPath, 4);
+    assert magic.getLength() == 4ul;
+    assert magic.getRaw()[0] == '\x7f' && magic.getRaw()[1] == 'E' && magic.getRaw()[2] == 'L' && magic.getRaw()[3] == 'F';
+    remove(builder.objectPath.getRaw());
+    return true;
+}
+
+#[test]
+f<bool> testAssemblyTextHasTheFunctionLabel() {
+    TestBodyBuilder builder;
+    builder.objectPath = scratchPath("asm");
+    builder.optimize = true;
+    builder.optLevel = TargetOptLevel::O2;
+    emitMain(builder);
+    assert builder.emitError.isEmpty();
+    assert builder.assemblyText.contains("main:");
+    // The optimized main returns the constant
+    assert builder.assemblyText.contains("movl\t$20, %eax");
+    remove(builder.objectPath.getRaw());
+    return true;
+}
+
+#[test]
+f<bool> testObjectFileCantBeOpened() {
+    TestBodyBuilder builder;
+    builder.objectPath = String("/nonexistent-directory/spice-next/out.o");
+    emitMain(builder);
+    assert builder.emitError == "File '/nonexistent-directory/spice-next/out.o' could not be opened";
+    return true;
+}
+
+#[test]
+f<bool> testInvalidInlineAssemblyIsABackendError() {
+    // int x = asm("bogus_instruction $1, $0", "=r,0,r", a, b)
+    TestBodyBuilder builder;
+    const QualType intType = builder.simple(TypeKind::INT);
+    Vector<SirId> statements;
+    const SirId a = builder.declared(statements, "a", intType);
+    const SirId b = builder.declared(statements, "b", intType);
+    Vector<SirId> operands;
+    operands.pushBack(a);
+    operands.pushBack(b);
+    const LocalId x = builder.addLocal("x", intType, false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.inlineAsm(String("bogus_instruction $1, $0"), String("=r,0,r"), operands, intType)));
+    builder.setRoot(statements);
+    builder.objectPath = scratchPath("bogus");
+    emitIR(builder, mainSpec());
+    assert !builder.emitError.isEmpty();
+    assert builder.emitError.contains("bogus_instruction");
+    remove(builder.objectPath.getRaw());
+    return true;
+}

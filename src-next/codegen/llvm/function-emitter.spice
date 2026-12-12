@@ -191,6 +191,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         fct.addFnAttr("noinline");
         fct.addFnAttr("norecurse");
         addCommonFctAttrs(*this.unit.settings, fct);
+        enableFunctionInstrumentation(*this.unit.settings, fct);
         fct.addRetAttr("noundef");
     } else {
         this.unit.module.getOrInsertFunction(spec.name.getRaw(), fctType);
@@ -198,6 +199,10 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         assert fct.isEmpty();
         fct.setLinkage(spec.linkage);
         addCommonFctAttrs(*this.unit.settings, fct, spec.isInline, spec.noBuiltins, spec.redZoneAttrSet, spec.redZoneAttrValue);
+        // legacy: the implicit members are generated on another path than the functions of the source and are not instrumented
+        if !spec.isImplicit {
+            enableFunctionInstrumentation(*this.unit.settings, fct);
+        }
         if spec.isImplicit {
             fct.addFnAttr("mustprogress");
         }

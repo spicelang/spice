@@ -21,3 +21,10 @@ source = "registry"
 version = "0.1.0"
 checksum = "sha256-tree:5cace8dcc0add376deb4fa8c8c53b6e81c59d3cc07e11b1ee856d40740db8ccd"
 dependencies = []
+
+[[package]]
+name = "tpde"
+source = "registry"
+version = "0.1.0"
+checksum = "sha256-tree:3c0fbd4babfe0fa231c2706f49db5dda0483ce851418a68b3555aa3b423f4682"
+dependencies = ["llvm"]

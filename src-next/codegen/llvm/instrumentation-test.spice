@@ -1,0 +1,70 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/target/target-settings";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/types/type-kind";
+
+// Tests of the instrumentation of the emitted functions: the attribute of the sanitizers and the lifetime markers of the stack slots
+
+// int b = 1; int a = 2; (the cleanups end the lifetime of b, then a)
+f<String> irOfTwoLocals(TestBodyBuilder& builder) {
+    Vector<SirId> statements;
+    const LocalId b = builder.addLocal("b", builder.simple(TypeKind::INT), false, false);
+    const LocalId a = builder.addLocal("a", builder.simple(TypeKind::INT), false, false);
+    statements.pushBack(builder.decl(b, InitKind::DIRECT, builder.constInt(1)));
+    statements.pushBack(builder.decl(a, InitKind::DIRECT, builder.constInt(2)));
+    Vector<SirId> cleanups;
+    cleanups.pushBack(builder.lifetimeEnd(b));
+    cleanups.pushBack(builder.lifetimeEnd(a));
+    builder.setRoot(statements, cleanups);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testSanitizerAttributes() {
+    TestBodyBuilder none;
+    assert !irOfTwoLocals(none).contains("sanitize_");
+    TestBodyBuilder address;
+    address.sanitizer = TargetSanitizer::ADDRESS;
+    assert irOfTwoLocals(address).contains("sanitize_address");
+    TestBodyBuilder thread;
+    thread.sanitizer = TargetSanitizer::THREAD;
+    assert irOfTwoLocals(thread).contains("sanitize_thread");
+    TestBodyBuilder memory;
+    memory.sanitizer = TargetSanitizer::MEMORY;
+    assert irOfTwoLocals(memory).contains("sanitize_memory");
+    TestBodyBuilder typeSan;
+    typeSan.sanitizer = TargetSanitizer::TYPE;
+    assert irOfTwoLocals(typeSan).contains("sanitize_type");
+    return true;
+}
+
+#[test]
+f<bool> testNoLifetimeMarkersWithoutTheOption() {
+    TestBodyBuilder builder;
+    assert !irOfTwoLocals(builder).contains("llvm.lifetime");
+    return true;
+}
+
+#[test]
+f<bool> testLifetimeMarkersAreOrderedByName() {
+    TestBodyBuilder builder;
+    builder.useLifetimeMarkers = true;
+    const String ir = irOfTwoLocals(builder);
+    // The start marker follows the declaration at the position of the use, the end markers the order of the symbol table of legacy: by name
+    assert ir.contains("call void @llvm.lifetime.start.p0(ptr %b)");
+    assert ir.contains("call void @llvm.lifetime.start.p0(ptr %a)");
+    const long endA = ir.find("call void @llvm.lifetime.end.p0(ptr %a)");
+    const long endB = ir.find("call void @llvm.lifetime.end.p0(ptr %b)");
+    assert endA >= 0l && endB >= 0l;
+    assert endA < endB;
+    return true;
+}

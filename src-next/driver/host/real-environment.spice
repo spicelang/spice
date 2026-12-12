@@ -10,6 +10,7 @@ import "std/time/time";
 import "@/base/system";
 import "@/driver/options/host-queries";
 import "@/spice_packages/llvm/llvm" as llvm;
+import "@/spice_packages/tpde/tpde" as tpde;
 
 /**
  * The host of the compiler: the real clock, file system and LLVM. The compiler build has no TPDE backend yet.
@@ -21,7 +22,7 @@ public f<llvm::Triple> RealEnvironment.getDefaultTriple() {
 }
 
 public f<bool> RealEnvironment.isTpdeAvailable() {
-    return false;
+    return tpde::isAvailable();
 }
 
 public f<long> RealEnvironment.getCurrentMillis() {
