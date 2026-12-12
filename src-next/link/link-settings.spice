@@ -1,0 +1,170 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-settings";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+
+/**
+ * What the link step produces. An object file as output container needs no link step
+ */
+// legacy: driver.spice (OutputContainer), linker/external-linker-interface.spice:150-165 (run)
+public type LinkKind enum {
+    EXECUTABLE = 0,
+    SHARED_LIBRARY = 1,
+    STATIC_LIBRARY = 2
+}
+
+/**
+ * Everything that the command builders need to know about the build, as plain data. The driver fills it from the resolved options, so that the link layer does
+ * not import the driver
+ */
+// legacy: linker/external-linker-interface.spice:26-47 (the CliOptions fields that the linker reads)
+public type LinkSettings struct {
+    public LinkKind kind = LinkKind::EXECUTABLE
+    public llvm::Triple triple // The target triple of the build, as the user gave it or the host default
+    public bool targetHasOs = true // False for targets like x86_64-unknown-none
+    public bool isNativeTarget = true
+    public bool freestanding = false
+    public bool staticLinking = false
+    public bool positionIndependent = false // The relocation model is PIC or PIE
+    public bool stripSymbols = false
+    public TargetSanitizer sanitizer = TargetSanitizer::NONE
+    public bool codeCoverage = false
+    public FilePath linkerScript // Passed to the linker with '-T', if set
+    public FilePath outputPath
+    public FilePath outputDir // Where the object files of additional sources go
+    public String objectExtension // The extension of an object file of the target, without the dot
+    public FilePath stdRuntimeLibDir // The static support libraries of the std, empty if the std has none
+    public bool printDebugOutput = false
+}
+
+public p LinkSettings.ctor() {}
+
+/**
+ * The reason, why a link step failed. The driver turns it into a diagnostic of the linker family (or of the compiler family for an I/O error)
+ */
+// legacy: exception/linker-error.spice, util/system-util.spice:47-56 (the I/O error of exec)
+public type LinkFailure struct {
+    public DiagnosticFamily family = DiagnosticFamily::LINKER
+    public unsigned int code = 0u // Index in the catalog of the family
+    public String message // The text after the prefix
+}
+
+public p LinkFailure.ctor() {}
+
+/**
+ * @param code Code of the linker error
+ * @param message Text after the prefix of the error
+ */
+public p LinkFailure.setLinkerError(LinkerErrorType code, const String& message) {
+    this.family = DiagnosticFamily::LINKER;
+    this.code = cast<unsigned int>(code);
+    this.message = message;
+}
+
+/**
+ * @param message Text after the prefix of the error
+ */
+public p LinkFailure.setIoError(const String& message) {
+    this.family = DiagnosticFamily::COMPILER;
+    this.code = cast<unsigned int>(CompilerErrorType::IO_ERROR);
+    this.message = message;
+}
+
+/**
+ * What the link step takes in: the files to link, the linker flags and the additional sources. The sources and the flags come from the attributes of the modules
+ * and are registered while the front end runs, the object files after the back end
+ */
+// legacy: linker/external-linker-interface.spice:38-47 (the public members), 720-762 (addFileToLinkage, addEmittedObjectFile, addLinkerFlag, addAdditionalSourcePath)
+public type LinkRequest struct {
+    public Vector<FilePath> linkedFiles // In the order of registration. An additional source stands for its object file
+    public Vector<FilePath> additionalSources // The sources, that are compiled to object files first
+    public Vector<FilePath> emittedObjectFiles // The object files that the compiler emitted itself. Only these are intermediary
+    public Vector<String> linkerFlags
+    public bool linkLibMath = false // The code uses a function of libm, e.g. fmod
+}
+
+public p LinkRequest.ctor() {}
+
+/**
+ * Add a file to be linked. A file is added once
+ *
+ * @param path Path of the file
+ */
+// legacy: linker/external-linker-interface.spice:667-674 (addFileToLinkage)
+public p LinkRequest.addFileToLinkage(const FilePath& path) {
+    foreach const FilePath& linkedFile : this.linkedFiles {
+        if linkedFile == path {
+            return;
+        }
+    }
+    this.linkedFiles.pushBack(path);
+}
+
+/**
+ * Add an object file, that the compiler emitted itself. Unlike other linked files, it is intermediary and gets deleted on cleanup
+ *
+ * @param path Path of the emitted object file
+ */
+// legacy: linker/external-linker-interface.spice:682-692 (addEmittedObjectFile)
+public p LinkRequest.addEmittedObjectFile(const FilePath& path) {
+    this.addFileToLinkage(path);
+    // Source files with the same file name emit to the same object file path, which must only be deleted once
+    foreach const FilePath& emittedObjectFile : this.emittedObjectFiles {
+        if emittedObjectFile == path {
+            return;
+        }
+    }
+    this.emittedObjectFiles.pushBack(path);
+}
+
+/**
+ * Add a linker flag. A flag is added once, except the markers of a link group, which come in pairs: each archive group gets its own, and deduplicating them would
+ * collapse several groups into one misplaced pair
+ *
+ * @param linkerFlag Linker flag
+ */
+// legacy: linker/external-linker-interface.spice:707-720 (addLinkerFlag)
+public p LinkRequest.addLinkerFlag(const String& linkerFlag) {
+    if linkerFlag != "-Wl,--start-group" && linkerFlag != "-Wl,--end-group" {
+        foreach const String& existingFlag : this.linkerFlags {
+            if existingFlag == linkerFlag {
+                return;
+            }
+        }
+    }
+    this.linkerFlags.pushBack(linkerFlag);
+}
+
+/**
+ * Add a source file to compile and link in (C or C++). The path has to be canonical and the file has to exist, which the collector checks
+ *
+ * @param additionalSource Canonical path of the additional source
+ */
+// legacy: linker/external-linker-interface.spice:728-742 (addAdditionalSourcePath)
+public p LinkRequest.addAdditionalSource(const FilePath& additionalSource) {
+    this.addFileToLinkage(additionalSource);
+    if !this.isAdditionalSource(additionalSource) {
+        this.additionalSources.pushBack(additionalSource);
+    }
+}
+
+/**
+ * @param path Path of a linked file
+ * @return Whether the file is an additional source
+ */
+// legacy: linker/external-linker-interface.spice:415-422 (isAdditionalSource)
+public f<bool> LinkRequest.isAdditionalSource(const FilePath& path) {
+    foreach const FilePath& additionalSource : this.additionalSources {
+        if additionalSource == path {
+            return true;
+        }
+    }
+    return false;
+}

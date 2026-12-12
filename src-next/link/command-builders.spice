@@ -1,0 +1,360 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/string-ext";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-settings";
+import "@/link/link-settings";
+import "@/link/tool-finder";
+
+// The platform command builders. They are pure functions of the link settings and the inputs: they start no process and look at no file, so the command lines of the
+// linker invoker, the archiver and the compile of an additional source are unit-tested without a toolchain. The runner finds the tools and runs the commands
+
+/**
+ * Add the flags, that the build needs on top of the ones from the attributes of the modules. They go behind the flags of the modules, and a flag that is there already is
+ * not added again
+ *
+ * @param settings Link settings
+ * @param request Link request, which receives the flags
+ */
+// legacy: linker/external-linker-interface.spice:70-152 (prepare)
+public p prepareLinkerFlags(const LinkSettings& settings, LinkRequest& request) {
+    // Freestanding mode: no host crt files and no libc. Executables are linked statically, because there is no dynamic loader.
+    // WebAssembly modules are always self-contained, so they need no '-static'
+    const bool isFreestanding = settings.freestanding;
+    const bool isWasm = settings.triple.isWasm();
+    const bool isLinux = settings.triple.isOSLinux();
+    if isFreestanding {
+        request.addLinkerFlag(String("-nostdlib"));
+    }
+
+    // Static or shared linking
+    if settings.kind == LinkKind::SHARED_LIBRARY {
+        request.addLinkerFlag(String("-shared"));
+    } else if isFreestanding && !isWasm {
+        request.addLinkerFlag(String("-static"));
+    } else if settings.staticLinking {
+        // A static PIE on Linux, so that static executables get ASLR for their image as well. This needs all linked archives to be position independent
+        const bool isExecutable = settings.kind == LinkKind::EXECUTABLE;
+        const bool staticPie = isLinux && isExecutable && settings.positionIndependent;
+        request.addLinkerFlag(String(staticPie ? "-static-pie" : "-static"));
+    }
+
+    // Windows linkers stamp the link time into the PE header. Leave it out, so that the same input always links to the same binary (reproducible builds, bootstrap fixed point)
+    if settings.triple.isOSWindows() {
+        request.addLinkerFlag(String("-Wl,--no-insert-timestamp"));
+    }
+
+    // Full RELRO on Linux: resolve all symbols at load time ('now') and remap the relocation sections, including the GOT, as read-only afterwards ('relro'). This takes away
+    // the GOT overwrite primitive of memory corruption exploits. There is no dynamic loader in freestanding mode, that could do this.
+    if isLinux && !isFreestanding && (settings.kind == LinkKind::EXECUTABLE || settings.kind == LinkKind::SHARED_LIBRARY) {
+        request.addLinkerFlag(String("-Wl,-z,relro"));
+        request.addLinkerFlag(String("-Wl,-z,now"));
+    }
+
+    // A freestanding WebAssembly module is a library for its host, e.g. a browser, so it has no entry point. Clang would make _initialize the entry point of a shared
+    // library, which comes from the libc of the WebAssembly toolchain
+    if isFreestanding && isWasm {
+        request.addLinkerFlag(String("-Wl,--no-entry"));
+    }
+
+    // The following flags only make sense if we want to emit an executable
+    if settings.kind != LinkKind::EXECUTABLE {
+        return;
+    }
+
+    // Position independent executable on Linux, if the code is generated position independent (see the 'PIE Level' module flag). Request it explicitly either way, instead
+    // of relying on the default of the linker invoker, which differs between distributions. Static executables are linked with '-static-pie' or '-static' above.
+    if isLinux && !settings.staticLinking && !isFreestanding {
+        request.addLinkerFlag(String(settings.positionIndependent ? "-pie" : "-no-pie"));
+    }
+
+    // Stripping symbols, on request only: the symbol table is what a run-time symbolizer such as the stack trace runtime resolves addresses against, so a stripped
+    // executable prints nothing but addresses. Darwin is excluded, because its linker has no equivalent of '-Wl,-s'.
+    if settings.stripSymbols && !settings.triple.isOSDarwin() {
+        request.addLinkerFlag(String("-Wl,-s"));
+    }
+
+    // Sanitizers
+    switch settings.sanitizer {
+        case TargetSanitizer::ADDRESS: {
+            request.addLinkerFlag(String("-fsanitize=address"));
+        }
+        case TargetSanitizer::THREAD: {
+            request.addLinkerFlag(String("-fsanitize=thread"));
+        }
+        case TargetSanitizer::MEMORY: {
+            request.addLinkerFlag(String("-fsanitize=memory"));
+            request.linkLibMath = true;
+        }
+        case TargetSanitizer::TYPE: {
+            request.addLinkerFlag(String("-fsanitize=type"));
+        }
+    }
+
+    // Code coverage
+    if settings.codeCoverage {
+        request.addLinkerFlag(String("--coverage"));
+    }
+
+    // A freestanding WebAssembly module exports all its symbols to its host. Hosted ones (e.g. for WASI) get their entry point and exports from the libc of the
+    // WebAssembly toolchain
+    if isFreestanding && isWasm {
+        request.addLinkerFlag(String("-Wl,--export-all"));
+    }
+}
+
+/**
+ * Get the target triple for the linker invoker. Clang only links for a target without OS itself, if the triple names an environment (e.g. aarch64-none-elf or
+ * thumbv7em-none-eabihf). Otherwise, it hands the linking over to GCC, which cannot link for other targets than the host. So ELF is requested explicitly for triples
+ * like x86_64-unknown-none. The emitted code does not depend on it.
+ *
+ * @param settings Link settings
+ * @return Target triple for the linker invoker
+ */
+// legacy: linker/external-linker-interface.spice:309-321 (getInvokerTargetTriple)
+public f<String> getInvokerTargetTriple(const LinkSettings& settings) {
+    const llvm::Triple& triple = settings.triple;
+    if settings.targetHasOs || triple.isWasm() {
+        return String(triple.value);
+    }
+    const llvm::Triple normalizedTriple = triple.normalize();
+    const Vector<String> fragments = split(String(normalizedTriple.value), '-');
+    if fragments.getSize() != 3l {
+        return String(triple.value);
+    }
+    return String(normalizedTriple.value) + "-elf";
+}
+
+/**
+ * Get the leading arguments for the linker invoker, that select the linker and the target
+ *
+ * @param settings Link settings
+ * @param linker The linker
+ * @param isGccInvoker Whether the linker invoker is GCC
+ * @return Leading arguments
+ */
+// legacy: linker/external-linker-interface.spice:282-297 (getInvokerArgs)
+public f<Vector<String>> getInvokerArgs(const LinkSettings& settings, const ToolPath& linker, bool isGccInvoker) {
+    Vector<String> args;
+    // GCC 16 dropped '-fuse-ld=ld'; skip when using GCC with the default BFD linker
+    if !isGccInvoker || linker.name != "ld" {
+        args.pushBack("-fuse-ld=" + linker.path);
+    }
+    // '--target=' is clang-only; GCC uses target-specific toolchain prefixes instead
+    if !isGccInvoker {
+        args.pushBack(String("--target=") + getInvokerTargetTriple(settings));
+    }
+    return args;
+}
+
+/**
+ * Get the arguments for the linker invoker to print the path of the builtins library of the compiler runtime for the target
+ *
+ * @param settings Link settings
+ * @param isClangInvoker Whether the linker invoker is clang
+ * @return Query arguments
+ */
+// legacy: linker/external-linker-interface.spice:353-365 (getBuiltinsLibraryQueryArgs)
+public f<Vector<String>> getBuiltinsLibraryQueryArgs(const LinkSettings& settings, bool isClangInvoker) {
+    Vector<String> args;
+    // GCC prints its libgcc. It has no '--target=' option and only links for the host anyway
+    if isClangInvoker {
+        args.pushBack(String("--target=") + getInvokerTargetTriple(settings));
+        args.pushBack(String("--rtlib=compiler-rt"));
+    }
+    args.pushBack(String("-print-libgcc-file-name"));
+    return args;
+}
+
+/**
+ * Get the trailing arguments for the linker invoker: the library search path of the std and the expanded linker flags
+ *
+ * @param settings Link settings
+ * @param expandedFlags The linker flags, with the references to environment variables and the command substitutions expanded. A flag can expand to several entries
+ * @return Trailing arguments
+ */
+// legacy: linker/external-linker-interface.spice:373-404 (getTrailingArgs)
+public f<Vector<String>> getTrailingArgs(const LinkSettings& settings, const Vector<String>& expandedFlags) {
+    Vector<String> args;
+    // Append the std's own library search path, so the runtime modules can link against the static support libraries that ship with the std (currently
+    // std/runtime/lib/libbacktrace.a). It goes ahead of the linker flags below, because search directories are tried in the order given. Passed verbatim rather than
+    // through the expansion of the flags, so that a std path containing '$' or a backtick is not mistaken for a variable reference or a command substitution. Only for
+    // a native build: those archives are built for the machine the std was installed on, so offering them while linking for another target can only ever produce a mismatch.
+    if settings.isNativeTarget && !settings.stdRuntimeLibDir.isEmpty() {
+        args.pushBack(String("-L") + settings.stdRuntimeLibDir.toString());
+    }
+    foreach const String& expandedFlag : expandedFlags {
+        args.pushBack(expandedFlag);
+    }
+    return args;
+}
+
+/**
+ * Build the arguments of the linker invoker. Each entry is passed verbatim to the invoker (no shell), so file paths can never be re-interpreted as shell syntax - this
+ * is what prevents command injection via attacker-controlled object-file or output paths.
+ *
+ * @param settings Link settings
+ * @param invokerArgs The leading arguments, see getInvokerArgs
+ * @param objectFiles The files to link, in order. Additional sources are replaced by their object files
+ * @param trailingArgs The trailing arguments, see getTrailingArgs
+ * @param linkLibMath Whether to link libm
+ * @param builtinsLibrary The builtins library of the compiler runtime, or an empty string
+ * @return Arguments
+ */
+// legacy: linker/external-linker-interface.spice:203-263 (link)
+public f<Vector<String>> buildLinkCommand(const LinkSettings& settings, const Vector<String>& invokerArgs, const Vector<String>& objectFiles, const Vector<String>& trailingArgs,
+    bool linkLibMath, const String& builtinsLibrary) {
+    Vector<String> args = invokerArgs;
+    args.pushBack(String("-o"));
+    args.pushBack(String(settings.outputPath.toString()));
+    // Append object files first, so that '-l' archive flags added below are searched for symbols that are already undefined at the point they appear in the command
+    foreach const String& objectFile : objectFiles {
+        args.pushBack(objectFile);
+    }
+    foreach const String& trailingArg : trailingArgs {
+        args.pushBack(trailingArg);
+    }
+    if linkLibMath {
+        args.pushBack(String("-lm"));
+    }
+    // '-nostdlib' leaves out the builtins of the compiler runtime as well, so they are linked explicitly in freestanding mode, if the linker invoker can find them.
+    // Otherwise, the user passes them via 'core.linker.flag'
+    if !builtinsLibrary.isEmpty() {
+        args.pushBack(builtinsLibrary);
+    }
+    // The linker script is passed verbatim, not as linker flag, so that its path is not expanded like the flags of the attributes
+    if !settings.linkerScript.isEmpty() {
+        args.pushBack(String("-T"));
+        args.pushBack(String(settings.linkerScript.toString()));
+    }
+    return args;
+}
+
+/**
+ * Build the arguments of the archiver (passed verbatim, no shell involved)
+ *
+ * @param settings Link settings
+ * @param archiver The archiver
+ * @param files The files to put into the archive
+ * @return Arguments
+ */
+// legacy: linker/external-linker-interface.spice:605-619 (archive)
+public f<Vector<String>> buildArchiveCommand(const LinkSettings& settings, const ToolPath& archiver, const Vector<FilePath>& files) {
+    Vector<String> args;
+    if archiver.name == "llvm-lib" || archiver.name == "lib" {
+        // The archivers on Windows only understand the MSVC syntax
+        args.pushBack(String("/OUT:") + settings.outputPath.toString());
+    } else {
+        args.pushBack(String("rcs")); // r = insert files into archive; c = create archive if not existing; s = create archive index
+        args.pushBack(String(settings.outputPath.toString()));
+    }
+    foreach const FilePath& path : files {
+        args.pushBack(String(path.toString()));
+    }
+    return args;
+}
+
+/**
+ * Check if the given linker invoker argument only affects linking
+ *
+ * @param arg Linker invoker argument
+ * @return Link only or not
+ */
+// legacy: linker/external-linker-interface.spice:442-460 (isLinkOnlyArg)
+public f<bool> isLinkOnlyArg(const String& arg) {
+    // Linker inputs, like archives, shared libraries or object files
+    if !arg.startsWith("-") {
+        return true;
+    }
+    // Libraries, library search paths, linker options and the linker selection
+    if arg.startsWith("-l") || arg.startsWith("-L") || arg.startsWith("-Wl,") || arg.startsWith("-fuse-ld=") {
+        return true;
+    }
+    const string[7] linkOnlyFlags = ["-shared", "-static", "-static-pie", "-pie", "-no-pie", "-rdynamic", "-nostdlib"];
+    for unsigned int i = 0; i < len(linkOnlyFlags); i++ {
+        if arg == linkOnlyFlags[i] {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Append the given linker invoker arguments to the compile arguments of an additional source, except the ones that only affect linking. The linker invoker ignores
+ * those when compiling with '-c', but warns about each of them. Arguments, that affect compiling as well (e.g. '-I', '-D', '-pthread', '-fsanitize=...' or
+ * '--coverage'), are kept.
+ *
+ * @param compileArgs Compile arguments to append to
+ * @param invokerArgs Linker invoker arguments
+ */
+// legacy: linker/external-linker-interface.spice:421-436 (appendCompileArgs)
+public p appendCompileArgs(Vector<String>& compileArgs, const Vector<String>& invokerArgs) {
+    bool skipNext = false;
+    foreach const String& arg : invokerArgs {
+        if skipNext {
+            skipNext = false;
+            continue;
+        }
+        // '-Xlinker' passes the next argument on to the linker
+        if arg == "-Xlinker" {
+            skipNext = true;
+            continue;
+        }
+        if !isLinkOnlyArg(arg) {
+            compileArgs.pushBack(arg);
+        }
+    }
+}
+
+/**
+ * Get the arguments for the linker invoker to compile an additional source to an object file. These are the arguments, that the linker invoker would use to compile the
+ * additional source as part of the link command, without the ones that only affect linking.
+ *
+ * @param settings Link settings
+ * @param invokerArgs The leading arguments of the linker invoker, see getInvokerArgs
+ * @param trailingArgs The trailing arguments of the linker invoker, see getTrailingArgs
+ * @param additionalSource Additional source file
+ * @param objectFilePath Path of the object file to emit
+ * @return Compile arguments
+ */
+// legacy: linker/external-linker-interface.spice:407-431 (getAdditionalSourceCompileArgs)
+public f<Vector<String>> buildAdditionalSourceCompileArgs(const LinkSettings& settings, const Vector<String>& invokerArgs, const Vector<String>& trailingArgs,
+    const FilePath& additionalSource, const FilePath& objectFilePath) {
+    Vector<String> args;
+    appendCompileArgs(args, invokerArgs);
+    // Position independent code on Linux, because the object file is linked into a PIE or a shared library
+    if settings.triple.isOSLinux() {
+        args.pushBack(String("-fPIC"));
+    }
+    args.pushBack(String("-c"));
+    args.pushBack(String("-o"));
+    args.pushBack(String(objectFilePath.toString()));
+    args.pushBack(String(additionalSource.toString()));
+    appendCompileArgs(args, trailingArgs);
+    return args;
+}
+
+/**
+ * Get the path of the object file, an additional source is compiled to. Additional sources with the same file name may come from different directories, so the index
+ * of the source in the list of the additional sources is part of the name
+ *
+ * @param settings Link settings
+ * @param request Link request, which knows the additional sources
+ * @param additionalSource Additional source file
+ * @return Object file path
+ */
+// legacy: linker/external-linker-interface.spice:469-481 (getAdditionalSourceObjectFilePath)
+public f<FilePath> getAdditionalSourceObjectFilePath(const LinkSettings& settings, const LinkRequest& request, const FilePath& additionalSource) {
+    unsigned long index = 0l;
+    while index < request.additionalSources.getSize() && request.additionalSources.get(index) != additionalSource {
+        index++;
+    }
+    const String fileName = additionalSource.getFileName() + "." + toString(index) + "." + settings.objectExtension;
+    return settings.outputDir / fileName;
+}

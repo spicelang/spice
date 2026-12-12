@@ -1,0 +1,148 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/os/os";
+import "std/os/process";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/test-util";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/link/link-settings";
+import "@/link/tool-finder";
+
+// Tests of the tool finder: the tools are looked up in a directory of the test
+
+/**
+ * @return A locator that only searches the given directory
+ */
+f<ToolLocator> locatorFor(const FilePath& dir) {
+    ToolLocator locator;
+    locator.searchDirs.clear();
+    locator.searchDirs.pushBack(String(dir.toString()) + "/");
+    return locator;
+}
+
+/**
+ * Create empty files for the given tools in the directory
+ */
+p createTools(const FilePath& dir, const Vector<string>& names) {
+    foreach const string name : names {
+        writeTestFile(dir / name, "");
+    }
+}
+
+#[test]
+f<bool> testFindLinkerInvoker() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-invoker");
+    ToolLocator locator = locatorFor(dir);
+    ToolPath tool;
+    LinkFailure failure;
+    // Nothing there: the error of legacy
+    assert !findLinkerInvoker(locator, tool, failure);
+    assert failure.family == DiagnosticFamily::LINKER && failure.code == cast<unsigned int>(LinkerErrorType::LINKER_INVOKER_NOT_FOUND);
+    assert failure.message == "No supported linker invoker was found on the system. Supported are: clang and gcc";
+    // gcc is found, clang is preferred
+    Vector<string> names;
+    names.pushBack("gcc");
+    createTools(dir, names);
+    assert findLinkerInvoker(locator, tool, failure);
+    assert tool.name == "gcc" && tool.path == String(dir.toString()) + "/gcc";
+    Vector<string> more;
+    more.pushBack("clang");
+    createTools(dir, more);
+    assert findLinkerInvoker(locator, tool, failure);
+    assert tool.name == "clang";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testFindLinker() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-linker");
+    ToolLocator locator = locatorFor(dir);
+    LinkSettings settings;
+    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    ToolPath tool;
+    LinkFailure failure;
+    assert !findLinker(locator, settings, false, tool, failure);
+    assert failure.message == "No supported linker was found on the system. Supported are: wild, mold, lld, gold and ld";
+    Vector<string> names;
+    names.pushBack("ld");
+    names.pushBack("gold");
+    names.pushBack("wild");
+    createTools(dir, names);
+    // wild only works with clang as the linker invoker and for the Linux targets it supports
+    assert findLinker(locator, settings, false, tool, failure) && tool.name == "wild";
+    assert findLinker(locator, settings, true, tool, failure) && tool.name == "gold";
+    settings.triple = llvm::Triple("riscv32-unknown-linux-gnu");
+    assert findLinker(locator, settings, false, tool, failure) && tool.name == "gold";
+    // A freestanding cross build needs lld, a WebAssembly build wasm-ld. Both are looked up on the PATH after the directories, so the error only shows without them
+    settings.freestanding = true;
+    settings.isNativeTarget = false;
+    if findProgram(String("ld.lld")).isEmpty() {
+        assert !findLinker(locator, settings, false, tool, failure);
+        assert failure.message == "Freestanding builds for other targets than the host require the lld linker, but it was not found on the system";
+    }
+    Vector<string> lld;
+    lld.pushBack("ld.lld");
+    createTools(dir, lld);
+    assert findLinker(locator, settings, false, tool, failure) && tool.name == "ld.lld";
+    settings.triple = llvm::Triple("wasm32-unknown-unknown");
+    settings.freestanding = false;
+    settings.isNativeTarget = true;
+    if findProgram(String("wasm-ld")).isEmpty() {
+        assert !findLinker(locator, settings, false, tool, failure);
+        assert failure.message == "WebAssembly builds require the wasm-ld linker of lld, but it was not found on the system";
+    }
+    Vector<string> wasm;
+    wasm.pushBack("wasm-ld");
+    createTools(dir, wasm);
+    assert findLinker(locator, settings, false, tool, failure) && tool.name == "wasm-ld";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testFindArchiver() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-archiver");
+    ToolLocator locator = locatorFor(dir);
+    ToolPath tool;
+    LinkFailure failure;
+    assert !findArchiver(locator, tool, failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::ARCHIVER_NOT_FOUND);
+    assert failure.message == "No supported archiver was found on the system. Supported are: llvm-ar and ar";
+    Vector<string> names;
+    names.pushBack("ar");
+    createTools(dir, names);
+    assert findArchiver(locator, tool, failure) && tool.name == "ar";
+    Vector<string> gccAr;
+    gccAr.pushBack("llvm-ar");
+    createTools(dir, gccAr);
+    assert findArchiver(locator, tool, failure) && tool.name == "llvm-ar";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testIsWildSupportedTarget() {
+    assert isWildSupportedTarget(llvm::Triple("x86_64-unknown-linux-gnu"));
+    assert isWildSupportedTarget(llvm::Triple("aarch64-unknown-linux-gnu"));
+    assert isWildSupportedTarget(llvm::Triple("riscv64-unknown-linux-gnu"));
+    assert !isWildSupportedTarget(llvm::Triple("riscv32-unknown-linux-gnu"));
+    assert !isWildSupportedTarget(llvm::Triple("x86_64-pc-windows-msvc"));
+    assert !isWildSupportedTarget(llvm::Triple("arm64-apple-macosx14.0.0"));
+    return true;
+}
