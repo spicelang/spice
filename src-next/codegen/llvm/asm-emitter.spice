@@ -183,7 +183,7 @@ public f<String> getSysCallConstraintString(FnEmitContext& ctx, unsigned int num
 // legacy: ir-generator.spice:5842-5848 (getAsmOperandType)
 public f<llvm::Type> getAsmOperandType(FnEmitContext& ctx, const QualType& qualType) {
     if ctx.store.get(qualType.id).kind == TypeKind::BOOL {
-        return llvm::getInt8Ty(ctx.unit.context);
+        return llvm::getInt8Ty(*ctx.unit.context);
     }
     return ctx.lower(qualType);
 }
@@ -193,7 +193,7 @@ public f<llvm::Type> getAsmOperandType(FnEmitContext& ctx, const QualType& qualT
  */
 // legacy: ir-generator.spice:5796-5800 (the register type of the syscall asm)
 public f<llvm::Type> getSyscallRegType(FnEmitContext& ctx) {
-    return ctx.unit.settings.triple.isX86() ? llvm::getInt32Ty(ctx.unit.context) : llvm::getInt64Ty(ctx.unit.context);
+    return ctx.unit.settings.triple.isX86() ? llvm::getInt32Ty(*ctx.unit.context) : llvm::getInt64Ty(*ctx.unit.context);
 }
 
 /**
@@ -212,7 +212,7 @@ public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, Vector<llvm::Value>& ar
     Vector<llvm::Type> argTypes;
     Vector<llvm::Type> elementTypes;
     for unsigned int i = 0u; i < requiredRegs; i++ {
-        argTypes.pushBack(i == 0u && passNumberViaMemory ? llvm::getPtrTy(ctx.unit.context) : regTy);
+        argTypes.pushBack(i == 0u && passNumberViaMemory ? llvm::getPtrTy(*ctx.unit.context) : regTy);
         elementTypes.pushBack(llvm::Type());
     }
     if passNumberViaMemory {
@@ -226,7 +226,7 @@ public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, Vector<llvm::Value>& ar
     const String asmString = getSysCallAsmString(ctx, requiredRegs);
     const String constraints = getSysCallConstraintString(ctx, requiredRegs);
     const llvm::Value call = emitInlineAsm(ctx, regTy, argTypes, argValues, elementTypes, asmString, constraints);
-    return builder.createSExtOrTrunc(call, llvm::getInt64Ty(ctx.unit.context));
+    return builder.createSExtOrTrunc(call, llvm::getInt64Ty(*ctx.unit.context));
 }
 
 /**
@@ -243,7 +243,7 @@ public p addAsmOperand(FnEmitContext& ctx, const AsmConstraint& constraint, cons
     const TypeNode& operandNode = ctx.store.get(operandType.id);
     const TypeId operandTypeId = operandNode.kind == TypeKind::REF ? operandNode.inner : operandType.id;
     if constraint.isIndirect {
-        argTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+        argTypes.pushBack(llvm::getPtrTy(*ctx.unit.context));
         elementTypes.pushBack(ctx.unit.types.lower(ctx.store.get(operandTypeId).inner));
     } else {
         const llvm::Type llvmOperandType = getAsmOperandType(ctx, QualType(operandTypeId, operandType.quals));

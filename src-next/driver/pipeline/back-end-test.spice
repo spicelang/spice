@@ -11,6 +11,7 @@ import "@/diag/diagnostic";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end";
 import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/back-end-merge";
 import "@/driver/pipeline/object-paths";
 import "@/driver/stats/compile-stats";
 import "@/driver/stats/stage-timers";

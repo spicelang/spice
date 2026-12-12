@@ -81,6 +81,8 @@ public type BackEndResult struct : IDiagnosticSink {
     public unsigned long irInstructions = 0ul
     public unsigned long irGeneratorMicros = 0ul
     public unsigned long irOptimizerMicros = 0ul
+    public unsigned long bitcodeLinkerMicros = 0ul // LTO only, reported for the main module
+    public unsigned long ltoOptimizerMicros = 0ul // LTO only, reported for the main module
     public unsigned long objectEmitterMicros = 0ul
 }
 
@@ -103,16 +105,28 @@ public f<bool> isMainModule(const BackEndInputs& inputs, ModuleId module) {
 }
 
 /**
- * The back end of one module: emit its global variables and functions, run the pass pipeline, dump the IR before and after it (`--dump-ir`), and emit the object file and
- * dump the assembly (`--dump-assembly`). A module without a main function has the global variables only
+ * @param inputs The shared inputs of the jobs
+ * @param modulePath Path of the source file of the module
+ * @return The settings of the target for the module: the settings of the compilation with the name and dir of the source file for the debug info
+ */
+public f<TargetSettings> createModuleSettings(const BackEndInputs& inputs, const String& modulePath) {
+    TargetSettings settings = createTargetSettings(*inputs.options);
+    settings.debugFileName = FilePath(modulePath).getFileName();
+    settings.debugFileDir = FilePath(modulePath).getParentDir();
+    return settings;
+}
+
+/**
+ * Generate the IR of a module into its code generation unit: the global variables, the functions, the test main of the main module, and the check of the module
  *
  * @param inputs The inputs that all jobs share
  * @param module The module
- * @param objectPath Where its object file goes
- * @param jobResult Receives the outcome. A failure is in `jobResult.failure`, nothing else reaches the sink
+ * @param unit The code generation unit of the module, built in place and empty
+ * @param jobResult Receives the error
+ * @return Whether the module was generated. If not, the error is in the jobResult
  */
-// legacy: source-file.spice:526-760 (runIRGenerator, the optimizer, runObjectEmitter), 932-948 (runBackEndForThisFile), 1775-1810 (dumpOutput)
-public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const FilePath& objectPath, BackEndResult& jobResult) {
+// legacy: source-file.spice:526-560 (runIRGenerator), ir-generator.spice:305-308 (the test main of the main source file)
+public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, CodegenUnit& unit, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;
     SemaContext& sema = *inputs.sema;
     Interner& interner = *inputs.interner;
@@ -120,22 +134,6 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     IDiagnosticSink* sink = &jobResult;
     const bool isMain = isMainModule(inputs, module);
     const String modulePath = graph.get(module).path;
-    jobResult.objectPath = objectPath;
-    TargetSettings settings = createTargetSettings(options);
-    settings.debugFileName = FilePath(modulePath).getFileName();
-    settings.debugFileDir = FilePath(modulePath).getParentDir();
-    // The target machine is not shared between the jobs: legacy has one per source file as well
-    TargetInfo target;
-    String error;
-    if !target.init(settings, error) {
-        reportIoError(sink, error);
-        return;
-    }
-    const long irGeneratorStart = inputs.clock.getMicros();
-    inputs.progress.startBackEndStage(BackEndStage::IR_GENERATOR);
-    ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
-    IAggregateShapes* shapePtr = &shapes;
-    CodegenUnit unit = CodegenUnit(FilePath(modulePath).getFileName().getRaw(), &target, &settings, &sema.types, &interner, shapePtr);
     MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
     Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
     ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler, inputs.consts);
@@ -172,11 +170,49 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
             message += String("\n  ") + functions.incompleteBodies.get(i);
         }
         reportIoError(sink, message);
-        return;
+        return false;
     }
     String verifyError;
     if !options.disableVerifier && unit.module.verify(verifyError) {
         reportIoError(sink, "The IR of the module is invalid: " + verifyError);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * The back end of one module: emit its global variables and functions, run the pass pipeline, dump the IR before and after it (`--dump-ir`), and emit the object file and
+ * dump the assembly (`--dump-assembly`). A module without a main function has the global variables only
+ *
+ * @param inputs The inputs that all jobs share
+ * @param module The module
+ * @param objectPath Where its object file goes
+ * @param jobResult Receives the outcome. A failure is in `jobResult.failure`, nothing else reaches the sink
+ */
+// legacy: source-file.spice:526-760 (runIRGenerator, the optimizer, runObjectEmitter), 932-948 (runBackEndForThisFile), 1775-1810 (dumpOutput)
+public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const FilePath& objectPath, BackEndResult& jobResult) {
+    const ResolvedOptions& options = *inputs.options;
+    SemaContext& sema = *inputs.sema;
+    Interner& interner = *inputs.interner;
+    const ModuleGraph& graph = *inputs.graph;
+    IDiagnosticSink* sink = &jobResult;
+    const bool isMain = isMainModule(inputs, module);
+    const String modulePath = graph.get(module).path;
+    jobResult.objectPath = objectPath;
+    const TargetSettings settings = createModuleSettings(inputs, modulePath);
+    // The target machine is not shared between the jobs: legacy has one per source file as well
+    TargetInfo target;
+    String error;
+    if !target.init(settings, error) {
+        reportIoError(sink, error);
+        return;
+    }
+    const long irGeneratorStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::IR_GENERATOR);
+    ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit(FilePath(modulePath).getFileName().getRaw(), &target, &settings, &sema.types, &interner, shapePtr);
+    if !generateModuleIr(inputs, module, unit, jobResult) {
         return;
     }
     inputs.progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
@@ -217,7 +253,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     const long objectEmitterStart = inputs.clock.getMicros();
     inputs.progress.startBackEndStage(BackEndStage::OBJECT_EMITTER);
     const bool silenceWarnings = graph.get(module).isPackageFile || graph.get(module).ignoreWarnings;
-    jobResult.emitted = emitObject(inputs, modulePath, objectPath, silenceWarnings, unit, target, jobResult);
+    jobResult.emitted = emitObject(inputs, modulePath, objectPath, silenceWarnings, unit.context, unit.module, target, jobResult);
     jobResult.objectEmitterMicros = cast<unsigned long>(inputs.clock.getMicros() - objectEmitterStart);
     if jobResult.emitted {
         inputs.progress.finishBackEndStage(BackEndStage::OBJECT_EMITTER);
@@ -233,23 +269,24 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
  * @param modulePath Path of the source file of the module
  * @param objectPath Where the object file goes
  * @param silenceWarnings Whether the warnings of the back end stay unprinted (package files, ignored warnings)
- * @param unit The code generation unit of the module, after the optimizer ran
+ * @param context The context of the module
+ * @param module The module, after the optimizer ran
  * @param target The target machine
  * @param jobResult Receives the warnings, the counters and the error
  * @return Whether the object file was emitted. If not, the error is in the jobResult
  */
 // legacy: source-file.spice:692-760 (runObjectEmitter)
-f<bool> emitObject(const BackEndInputs& inputs, const String& modulePath, const FilePath& objectPath, bool silenceWarnings, CodegenUnit& unit, TargetInfo& target,
-    BackEndResult& jobResult) {
+public f<bool> emitObject(const BackEndInputs& inputs, const String& modulePath, const FilePath& objectPath, bool silenceWarnings, llvm::LLVMContext* context,
+    llvm::Module& module, TargetInfo& target, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;
     IDiagnosticSink* sink = &jobResult;
     if !options.dump.statsFile.isEmpty() {
-        jobResult.irFunctions = unit.module.getDefinedFunctionCount();
-        jobResult.irInstructions = unit.module.getInstructionCount();
+        jobResult.irFunctions = module.getDefinedFunctionCount();
+        jobResult.irInstructions = module.getInstructionCount();
     }
     // Pick the back end. The driver only accepts the TPDE backend, if the compiler is backed by TPDE
-    LlvmObjectEmitter llvmEmitter = LlvmObjectEmitter(&unit.context, &unit.module, &target);
-    TpdeObjectEmitter tpdeEmitter = TpdeObjectEmitter(&unit.module);
+    LlvmObjectEmitter llvmEmitter = LlvmObjectEmitter(context, &module, &target);
+    TpdeObjectEmitter tpdeEmitter = TpdeObjectEmitter(&module);
     IObjectEmitter* emitter = &llvmEmitter;
     if options.backend == Backend::TPDE {
         emitter = &tpdeEmitter;

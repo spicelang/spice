@@ -139,14 +139,14 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
 
     // The function: public, without parameters, returns an int
     const Vector<llvm::Type> noParamTypes;
-    const llvm::Type fctType = llvm::getFunctionType(llvm::getInt32Ty(unit.context), noParamTypes, false);
+    const llvm::Type fctType = llvm::getFunctionType(llvm::getInt32Ty(*unit.context), noParamTypes, false);
     unit.module.getOrInsertFunction("main", fctType);
     llvm::Function fct = unit.module.getFunction("main");
     assert fct.isEmpty();
     fct.setLinkage(llvm::LLVMLinkage::ExternalLinkage);
     fct.addFnAttr("mustprogress");
     addCommonFctAttrs(*unit.settings, fct);
-    const llvm::BasicBlock entry = llvm::BasicBlock(unit.context, "");
+    const llvm::BasicBlock entry = llvm::BasicBlock(*unit.context, "");
     fct.pushBack(entry);
     builder.setInsertPoint(entry);
 
@@ -197,7 +197,7 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
             // A test function that is not defined in this module is declared
             const String& mangledName = test.mangledName;
             if unit.module.getFunction(mangledName.getRaw()).isNull() {
-                const llvm::Type testFctType = llvm::getFunctionType(llvm::getInt1Ty(unit.context), noParamTypes, false);
+                const llvm::Type testFctType = llvm::getFunctionType(llvm::getInt1Ty(*unit.context), noParamTypes, false);
                 unit.module.getOrInsertFunction(mangledName.getRaw(), testFctType);
             }
 

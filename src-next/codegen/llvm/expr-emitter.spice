@@ -166,8 +166,8 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
     if destIsPointer && isDecayedArray(*ctx.store, srcType) {
         const llvm::Value arrayAddress = resolveAddress(ctx, res);
         Vector<llvm::Value> indices;
-        indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
-        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+        indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
+        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), 0ul));
         return ctx.unit.builder.createInBoundsGEP(ctx.lower(srcType), arrayAddress, indices);
     }
     return resolveValue(ctx, res, srcType);
@@ -347,9 +347,9 @@ f<ExprResult> ExprEmitter.emitUnionFieldAccess(SirId id) {
 f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
     FnEmitContext& ctx = *this.ctx;
     Vector<llvm::Value> indices;
-    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
     for unsigned int i = 0u; i < path.count; i++ {
-        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index)));
+        indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), cast<unsigned long>(ctx.body.store.getFieldIndex(path, i).index)));
     }
     return indices;
 }
@@ -374,14 +374,14 @@ public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, 
             if ctx.preambleThis.isNull() {
                 ExprResult res = this.emit(base);
                 // The preamble loads the pointer without a type, like the implicit members of legacy do
-                ctx.preambleThis = !res.value.isNull() ? res.value : ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(ctx.unit.context));
+                ctx.preambleThis = !res.value.isNull() ? res.value : ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(*ctx.unit.context));
             }
             address = ctx.preambleThis;
         } else {
             // legacy: the pointer is taken from its address, a pointer that a call returned gets a stack slot first
             ExprResult res = this.emit(base);
             // The generated members load the pointer without a type, a statement of the source with the type of the pointer
-            address = ctx.privateThis ? ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(ctx.unit.context)) : ctx.insertLoad(baseType, resolveAddress(ctx, res));
+            address = ctx.privateThis ? ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(*ctx.unit.context)) : ctx.insertLoad(baseType, resolveAddress(ctx, res));
         }
         current = baseNode.inner;
     } else {
@@ -469,14 +469,14 @@ f<ExprResult> ExprEmitter.emitIndex(SirId id) {
     if container.kind == TypeKind::ARRAY && container.arraySize != ARRAY_SIZE_UNKNOWN {
         const llvm::Value arrayAddress = resolveAddress(ctx, base);
         Vector<llvm::Value> indices;
-        indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+        indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
         indices.pushBack(indexValue);
         res.ptr = ctx.unit.builder.createInBoundsGEP(ctx.unit.types.lower(containerId), arrayAddress, indices);
     } else {
         const llvm::Value pointer = resolveValue(ctx, base, baseType);
         // The contained type of a string is a char
         // legacy: type.spice (getContained of TY_STRING)
-        const llvm::Type elementType = container.kind == TypeKind::STRING ? llvm::getInt8Ty(ctx.unit.context) : ctx.unit.types.lower(container.inner);
+        const llvm::Type elementType = container.kind == TypeKind::STRING ? llvm::getInt8Ty(*ctx.unit.context) : ctx.unit.types.lower(container.inner);
         res.ptr = ctx.unit.builder.createInBoundsGEP(elementType, pointer, indexValue);
     }
     return res;
@@ -632,7 +632,7 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
     ctx.insertJump(exitBlock);
 
     ctx.switchToBlock(exitBlock);
-    llvm::Value phi = builder.createPhi(byAddress ? llvm::getPtrTy(ctx.unit.context) : ctx.lower(node.header.valueType), "cond.result");
+    llvm::Value phi = builder.createPhi(byAddress ? llvm::getPtrTy(*ctx.unit.context) : ctx.lower(node.header.valueType), "cond.result");
     phi.addIncoming(trueValue, trueBlock);
     phi.addIncoming(falseValue, falseBlock);
     if isReference {
@@ -686,7 +686,7 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
             ExprResult target = this.emit(node.lhs);
             const llvm::Value sourceSlot = original.refPtr.isNull() ? resolveAddress(ctx, original) : original.refPtr;
             const llvm::Value targetSlot = target.refPtr.isNull() ? resolveAddress(ctx, target) : target.refPtr;
-            emitShallowCopy(ctx, sourceSlot, llvm::getPtrTy(ctx.unit.context), targetSlot);
+            emitShallowCopy(ctx, sourceSlot, llvm::getPtrTy(*ctx.unit.context), targetSlot);
             return target;
         }
         const llvm::Value targetAddress = this.resolveAddress(node.lhs);
@@ -721,7 +721,7 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
         return bound;
     }
     if lhsIsReference {
-        lhsAddress = ctx.unit.builder.createLoad(lhs.refPtr, llvm::getPtrTy(ctx.unit.context));
+        lhsAddress = ctx.unit.builder.createLoad(lhs.refPtr, llvm::getPtrTy(*ctx.unit.context));
     }
     if node.kind != AssignKind::STORE {
         return emitStructAssign(ctx, node, rhs, this.getType(node.rhs), lhsAddress);
@@ -1356,16 +1356,16 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
         if isArray(*ctx.store, argType) {
             const llvm::Value argValPtr = this.resolveAddress(arg);
             Vector<llvm::Value> indices;
-            indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
-            indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+            indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
+            indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), 0ul));
             argVal = builder.createInBoundsGEP(ctx.lower(argType), argValPtr, indices);
         } else {
             // legacy: ir-generator.spice:5574-5578. The `String` object is the only struct that the checker lets pass: its first field is the pointer to the characters
-            argVal = argKind == TypeKind::STRUCT ? builder.createLoad(this.resolveAddress(arg), llvm::getPtrTy(ctx.unit.context)) : this.resolveValue(arg);
+            argVal = argKind == TypeKind::STRUCT ? builder.createLoad(this.resolveAddress(arg), llvm::getPtrTy(*ctx.unit.context)) : this.resolveValue(arg);
         }
         // Extend all integer types lower than 32 bit to 32 bit
         if argKind == TypeKind::SHORT || argKind == TypeKind::BYTE || argKind == TypeKind::CHAR || argKind == TypeKind::BOOL {
-            argVal = builder.createIntCast(argVal, llvm::getInt32Ty(ctx.unit.context), argType.quals.isSigned());
+            argVal = builder.createIntCast(argVal, llvm::getInt32Ty(*ctx.unit.context), argType.quals.isSigned());
         }
         printfArgs.pushBack(argVal);
     }
@@ -1392,7 +1392,7 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
     const llvm::Value errorObjPtr = this.resolveAddress(errorArg);
     const llvm::Type errorObjTy = lowerReferenced(ctx, this.getType(errorArg));
     const llvm::Value errorMessagePtr = ctx.unit.builder.createStructGEP(errorObjTy, errorObjPtr, 1u);
-    const llvm::Value errorMessage = ctx.unit.builder.createLoad(errorMessagePtr, llvm::getPtrTy(ctx.unit.context));
+    const llvm::Value errorMessage = ctx.unit.builder.createLoad(errorMessagePtr, llvm::getPtrTy(*ctx.unit.context));
     if freestanding {
         emitFreestandingPanic(ctx, errorMessage, node.header.span);
     } else {
@@ -1446,7 +1446,7 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
     const QualType resultType = node.header.valueType;
     const TypeKind resultKind = ctx.store.get(resultType.id).kind;
     const bool hasResult = resultKind != TypeKind::DYN;
-    const llvm::Type resultLLVMType = hasResult ? getAsmOperandType(ctx, resultType) : llvm::getVoidTy(ctx.unit.context);
+    const llvm::Type resultLLVMType = hasResult ? getAsmOperandType(ctx, resultType) : llvm::getVoidTy(*ctx.unit.context);
     // The indirect outputs and inputs are the arguments of the asm call. Indirect operands are passed as pointers
     Vector<llvm::Type> argTypes;
     Vector<llvm::Value> argValues;
@@ -1466,7 +1466,7 @@ f<ExprResult> ExprEmitter.emitAsm(SirId id) {
         return ExprResult();
     }
     if resultKind == TypeKind::BOOL {
-        return makeValueResult(builder.createTrunc(call, llvm::getInt1Ty(ctx.unit.context)));
+        return makeValueResult(builder.createTrunc(call, llvm::getInt1Ty(*ctx.unit.context)));
     }
     return makeValueResult(call);
 }

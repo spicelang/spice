@@ -129,7 +129,7 @@ public f<llvm::Value> upcastStructPtr(FnEmitContext& ctx, llvm::Value structPtr,
         return upcastedPtr;
     }
     llvm::IRBuilder& builder = ctx.unit.builder;
-    const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(ctx.unit.context));
+    const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(*ctx.unit.context));
     const llvm::Value isNull = builder.createICmp(llvm::LLVMIntPredicate::EQ, structPtr, nullPtr);
     return builder.createSelect(isNull, nullPtr, upcastedPtr);
 }

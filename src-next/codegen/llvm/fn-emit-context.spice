@@ -360,7 +360,7 @@ public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const Qua
  */
 // legacy: ir-generator.spice:850-852 (createBlock)
 public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String()) {
-    return llvm::BasicBlock(this.unit.context, name.getRaw());
+    return llvm::BasicBlock(*this.unit.context, name.getRaw());
 }
 
 /**

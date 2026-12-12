@@ -65,7 +65,7 @@ public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId 
     }
     Vector<llvm::Type> paramTypes;
     if isMethodInstance(instance) {
-        paramTypes.pushBack(llvm::getPtrTy(ctx.unit.context)); // The this pointer
+        paramTypes.pushBack(llvm::getPtrTy(*ctx.unit.context)); // The this pointer
     }
     for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
         paramTypes.pushBack(getParamLLVMType(ctx, instance.paramTypes.get(i)));
@@ -224,7 +224,7 @@ public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, 
 // legacy: ir-generator.spice:4730-4745 (visitFctCall, the virtual method call)
 public f<CallOutcome> emitVirtualCall(FnEmitContext& ctx, const FunctionInstance& instance, llvm::Value thisPtr, const Vector<llvm::Value>& args) {
     llvm::IRBuilder& builder = ctx.unit.builder;
-    const llvm::Type ptrTy = llvm::getPtrTy(ctx.unit.context);
+    const llvm::Type ptrTy = llvm::getPtrTy(*ctx.unit.context);
     const bool isFunction = isFunctionInstance(instance);
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(ptrTy); // The this pointer
@@ -375,7 +375,7 @@ public p emitCtorOrDtorCall(FnEmitContext& ctx, llvm::Value structAddr, Function
         for unsigned long i = 0ul; i < argValues.getSize(); i++ {
             paramTypes.pushBack(argValues.get(i).getType());
         }
-        module.getOrInsertFunction(name.getRaw(), llvm::getFunctionType(llvm::getVoidTy(ctx.unit.context), paramTypes, false));
+        module.getOrInsertFunction(name.getRaw(), llvm::getFunctionType(llvm::getVoidTy(*ctx.unit.context), paramTypes, false));
         llvm::Function declared = module.getFunction(name.getRaw());
         declared.addParamAttr(0u, "noundef");
         declared.addParamAttr(0u, "nonnull");

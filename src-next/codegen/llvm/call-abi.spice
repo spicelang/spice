@@ -27,7 +27,7 @@ import "@/sema/types/type-store";
 // legacy: ir-generator.spice:1503-1516 (getReturnABIInfo)
 public f<ReturnABIInfo> getReturnABIInfo(FnEmitContext& ctx, bool isFunction, const QualType& returnType) {
     if !isFunction {
-        return ReturnABIInfo{ReturnABIKind::DIRECT, llvm::getVoidTy(ctx.unit.context), llvm::Type()};
+        return ReturnABIInfo{ReturnABIKind::DIRECT, llvm::getVoidTy(*ctx.unit.context), llvm::Type()};
     }
     const llvm::Type llvmType = ctx.lower(returnType);
     // Types with a copy ctor or dtor are non-trivial for the purpose of calls and therefore returned via memory
@@ -56,11 +56,11 @@ public f<llvm::Type> getLoweredFunctionType(FnEmitContext& ctx, const ReturnABII
     }
     if returnABI.isIndirect() {
         Vector<llvm::Type> loweredParamTypes;
-        loweredParamTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+        loweredParamTypes.pushBack(llvm::getPtrTy(*ctx.unit.context));
         for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
             loweredParamTypes.pushBack(paramTypes.get(i));
         }
-        return llvm::getFunctionType(llvm::getVoidTy(ctx.unit.context), loweredParamTypes, isVarArg);
+        return llvm::getFunctionType(llvm::getVoidTy(*ctx.unit.context), loweredParamTypes, isVarArg);
     }
     return llvm::getFunctionType(returnABI.memoryType, paramTypes, isVarArg);
 }
@@ -172,7 +172,7 @@ public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
 // legacy: qual-type.spice:930-933 (getParamLLVMType)
 public f<llvm::Type> getParamLLVMType(FnEmitContext& ctx, const QualType& paramType) {
     if isDecayedArray(*ctx.store, paramType) {
-        return llvm::getPtrTy(ctx.unit.context);
+        return llvm::getPtrTy(*ctx.unit.context);
     }
     return ctx.lower(paramType);
 }

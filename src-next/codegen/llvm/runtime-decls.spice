@@ -39,7 +39,7 @@ f<llvm::Function> RuntimeDecls.getFunction(string name, llvm::Type returnType, c
  */
 // legacy: irgenerator/std-function-manager.spice:333-335 (getProcedure)
 f<llvm::Function> RuntimeDecls.getProcedure(string name, const Vector<llvm::Type>& paramTypes) {
-    return this.getFunction(name, llvm::getVoidTy(this.unit.context), paramTypes, false);
+    return this.getFunction(name, llvm::getVoidTy(*this.unit.context), paramTypes, false);
 }
 
 /**
@@ -48,8 +48,8 @@ f<llvm::Function> RuntimeDecls.getProcedure(string name, const Vector<llvm::Type
 // legacy: irgenerator/std-function-manager.spice:37-50 (getPrintfFct)
 public f<llvm::Function> RuntimeDecls.getPrintf() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    llvm::Function printfFct = this.getFunction("printf", llvm::getInt32Ty(this.unit.context), paramTypes, true);
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    llvm::Function printfFct = this.getFunction("printf", llvm::getInt32Ty(*this.unit.context), paramTypes, true);
     printfFct.setUnnamedAddr(llvm::LLVMUnnamedAddr::LocalUnnamedAddr);
     printfFct.addFnAttr("nofree");
     printfFct.addFnAttr("nounwind");
@@ -66,10 +66,10 @@ public f<llvm::Function> RuntimeDecls.getPrintf() {
 // legacy: irgenerator/std-function-manager.spice:111-123 (getMemcpyIntrinsic)
 public f<llvm::Function> RuntimeDecls.getMemcpyIntrinsic() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getInt64Ty(this.unit.context));
-    paramTypes.pushBack(llvm::getInt1Ty(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt64Ty(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
     llvm::Function memcpyFct = this.getProcedure("llvm.memcpy.p0.p0.i64", paramTypes);
     memcpyFct.addFnAttr("nocallback");
     memcpyFct.addFnAttr("nofree");
@@ -84,10 +84,10 @@ public f<llvm::Function> RuntimeDecls.getMemcpyIntrinsic() {
 // legacy: irgenerator/std-function-manager.spice:92-109 (getMemcmpFct)
 public f<llvm::Function> RuntimeDecls.getMemcmp() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getInt64Ty(this.unit.context));
-    llvm::Function memcmpFct = this.getFunction("memcmp", llvm::getInt32Ty(this.unit.context), paramTypes, false);
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt64Ty(*this.unit.context));
+    llvm::Function memcmpFct = this.getFunction("memcmp", llvm::getInt32Ty(*this.unit.context), paramTypes, false);
     memcmpFct.addFnAttr("nounwind");
     memcmpFct.addParamAttr(0u, "captures", 0ul); // captures(none)
     memcmpFct.addParamAttr(0u, "noundef");
@@ -107,9 +107,9 @@ public f<llvm::Function> RuntimeDecls.getMemcmp() {
 // legacy: irgenerator/std-function-manager.spice:135-144 (getStringIsRawEqualStringStringFct)
 public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    return this.getFunction("_Z10isRawEqualPKcPKc", llvm::getInt1Ty(this.unit.context), paramTypes, false);
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    return this.getFunction("_Z10isRawEqualPKcPKc", llvm::getInt1Ty(*this.unit.context), paramTypes, false);
 }
 
 /**
@@ -119,8 +119,8 @@ public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
 // legacy: irgenerator/std-function-manager.spice:146-156 (getAllocUnsafeLongFct)
 public f<llvm::Function> RuntimeDecls.getAllocUnsafe() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getInt64Ty(this.unit.context));
-    return this.getFunction("_Z12sAllocUnsafem", llvm::getPtrTy(this.unit.context), paramTypes, false);
+    paramTypes.pushBack(llvm::getInt64Ty(*this.unit.context));
+    return this.getFunction("_Z12sAllocUnsafem", llvm::getPtrTy(*this.unit.context), paramTypes, false);
 }
 
 /**
@@ -129,7 +129,7 @@ public f<llvm::Function> RuntimeDecls.getAllocUnsafe() {
 // legacy: irgenerator/std-function-manager.spice:158-168 (getDeallocBytePtrRefFct)
 public f<llvm::Function> RuntimeDecls.getDeallocBytePtrRef() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
     return this.getProcedure("_Z8sDeallocRPVh", paramTypes);
 }
 
@@ -148,7 +148,7 @@ public f<llvm::Function> RuntimeDecls.getTrapIntrinsic() {
 // legacy: ir-generator.spice:6037-6050 (visitBuiltinFrameAddressCall)
 public f<llvm::Function> RuntimeDecls.getFrameAddressIntrinsic() {
     Vector<llvm::Type> overloadTypes;
-    overloadTypes.pushBack(llvm::getPtrTy(this.unit.context));
+    overloadTypes.pushBack(llvm::getPtrTy(*this.unit.context));
     return this.unit.module.getIntrinsicDeclaration("llvm.frameaddress", overloadTypes);
 }
 
@@ -160,9 +160,9 @@ public f<llvm::Function> RuntimeDecls.getFrameAddressIntrinsic() {
 // legacy: irgenerator/std-function-manager.spice:281-291 (getPanicHandlerFct)
 public f<llvm::Function> RuntimeDecls.getPanicHandler(const String& mangledName) {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
     llvm::Function panicHandlerFct = this.getProcedure(mangledName.getRaw(), paramTypes);
     panicHandlerFct.addFnAttr("noreturn");
     panicHandlerFct.addFnAttr("nounwind");
@@ -176,8 +176,8 @@ public f<llvm::Function> RuntimeDecls.getPanicHandler(const String& mangledName)
 // legacy: irgenerator/std-function-manager.spice:126-133 (getStringGetRawLengthStringFct)
 public f<llvm::Function> RuntimeDecls.getStringGetRawLength() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    return this.getFunction("_Z12getRawLengthPKc", llvm::getInt64Ty(this.unit.context), paramTypes, false);
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    return this.getFunction("_Z12getRawLengthPKc", llvm::getInt64Ty(*this.unit.context), paramTypes, false);
 }
 
 /**
@@ -210,10 +210,10 @@ public f<llvm::Function> RuntimeDecls.getErrTraceReset() {
 // legacy: irgenerator/std-function-manager.spice:41-45 (getErrTraceParamList, getErrTraceParamTypes)
 f<llvm::Function> RuntimeDecls.getErrTraceFunction(string name) {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
-    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
     return this.getProcedure(name, paramTypes);
 }
 
@@ -223,8 +223,8 @@ f<llvm::Function> RuntimeDecls.getErrTraceFunction(string name) {
 // legacy: irgenerator/std-function-manager.spice:258-268 (getDumpStacktraceFct)
 public f<llvm::Function> RuntimeDecls.getDumpStacktrace() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getInt1Ty(this.unit.context));
-    paramTypes.pushBack(llvm::getInt1Ty(this.unit.context));
+    paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
+    paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
     return this.getProcedure("_Z15sDumpStacktracebb", paramTypes);
 }
 
@@ -234,8 +234,8 @@ public f<llvm::Function> RuntimeDecls.getDumpStacktrace() {
 // legacy: irgenerator/std-function-manager.spice:293-303 (getAcrtIOFuncFct)
 public f<llvm::Function> RuntimeDecls.getAcrtIOFunc() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
-    llvm::Function stdErrPFct = this.getFunction("__acrt_iob_func", llvm::getPtrTy(this.unit.context), paramTypes, false);
+    paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
+    llvm::Function stdErrPFct = this.getFunction("__acrt_iob_func", llvm::getPtrTy(*this.unit.context), paramTypes, false);
     stdErrPFct.addFnAttr("nounwind");
     stdErrPFct.addParamAttr(0u, "noundef");
     stdErrPFct.addRetAttr("noundef");
@@ -248,9 +248,9 @@ public f<llvm::Function> RuntimeDecls.getAcrtIOFunc() {
 // legacy: irgenerator/std-function-manager.spice:52-67 (getFPrintfFct)
 public f<llvm::Function> RuntimeDecls.getFPrintf() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    paramTypes.pushBack(llvm::getPtrTy(this.unit.context));
-    llvm::Function fprintfFct = this.getFunction("fprintf", llvm::getInt32Ty(this.unit.context), paramTypes, true);
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
+    llvm::Function fprintfFct = this.getFunction("fprintf", llvm::getInt32Ty(*this.unit.context), paramTypes, true);
     fprintfFct.setUnnamedAddr(llvm::LLVMUnnamedAddr::LocalUnnamedAddr);
     fprintfFct.addFnAttr("nofree");
     fprintfFct.addParamAttr(0u, "captures", 0ul); // captures(none)
@@ -268,8 +268,8 @@ public f<llvm::Function> RuntimeDecls.getFPrintf() {
 // legacy: irgenerator/std-function-manager.spice:69-78 (getExitFct)
 public f<llvm::Function> RuntimeDecls.getExit() {
     Vector<llvm::Type> paramTypes;
-    paramTypes.pushBack(llvm::getInt32Ty(this.unit.context));
-    llvm::Function exitFct = this.getFunction("exit", llvm::getVoidTy(this.unit.context), paramTypes, false);
+    paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
+    llvm::Function exitFct = this.getFunction("exit", llvm::getVoidTy(*this.unit.context), paramTypes, false);
     exitFct.addFnAttr("cold");
     exitFct.addFnAttr("noreturn");
     exitFct.addFnAttr("nounwind");
@@ -286,7 +286,7 @@ public f<llvm::Value> RuntimeDecls.getStdErr() {
         args.pushBack(this.unit.builder.getInt32(2)); // Constant for stderr
         return this.unit.builder.createCall(this.getAcrtIOFunc(), args);
     }
-    const llvm::Type ptrTy = llvm::getPtrTy(this.unit.context);
+    const llvm::Type ptrTy = llvm::getPtrTy(*this.unit.context);
     const string globalName = this.unit.settings.triple.isOSDarwin() ? "__stderrp" : "stderr";
     llvm::Value stdErrPtr = this.unit.module.getNamedGlobal(globalName);
     if stdErrPtr.isNull() {

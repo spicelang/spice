@@ -76,13 +76,13 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
     // Non-immediate values take a stack slot
     const llvm::Value arrayAddr = ctx.insertAlloca(arrayType);
     Vector<llvm::Value> firstIndex;
-    firstIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
+    firstIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
     llvm::Value currentItemAddress = builder.createInBoundsGEP(arrayType, arrayAddr, firstIndex);
     for unsigned long i = 0ul; i < items.getSize(); i++ {
         const llvm::Value itemValue = resolveValue(ctx, items.get(i), itemTypes.get(i));
         if i >= 1ul {
             Vector<llvm::Value> nextIndex;
-            nextIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 1ul));
+            nextIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 1ul));
             currentItemAddress = builder.createInBoundsGEP(itemType, currentItemAddress, nextIndex);
         }
         builder.createStore(itemValue, currentItemAddress);
@@ -260,7 +260,7 @@ public f<llvm::Value> materializeDecayedArrayArg(FnEmitContext& ctx, llvm::Value
 // legacy: ir-generator.spice:6116-6121 (doImplicitCast, the special case that is used for passing arrays as pointer to functions)
 public f<llvm::Value> emitArrayToPointer(FnEmitContext& ctx, llvm::Value arrayAddress, llvm::Type arrayType) {
     Vector<llvm::Value> indices;
-    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul));
-    indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul));
+    indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
+    indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), 0ul));
     return ctx.unit.builder.createInBoundsGEP(arrayType, arrayAddress, indices);
 }

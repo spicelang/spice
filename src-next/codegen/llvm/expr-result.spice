@@ -86,7 +86,7 @@ public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const Qu
     assert !res.ptr.isNull() || !res.refPtr.isNull();
     // Load the pointer if only its address is known
     if !res.refPtr.isNull() && res.ptr.isNull() {
-        res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(ctx.unit.context));
+        res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(*ctx.unit.context));
     }
     res.value = ctx.insertLoad(getReferencedType(ctx, qualType), res.ptr);
     return res.value;
@@ -104,7 +104,7 @@ public f<llvm::Value> resolveAddress(FnEmitContext& ctx, ExprResult& res) {
         return res.ptr;
     }
     if !res.refPtr.isNull() {
-        res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(ctx.unit.context));
+        res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(*ctx.unit.context));
         return res.ptr;
     }
     assert !res.value.isNull();

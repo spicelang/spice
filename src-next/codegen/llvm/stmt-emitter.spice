@@ -198,7 +198,7 @@ p StmtEmitter.emitDecl(SirId id) {
                 }
             } else if this.ctx.store.get(localType.id).kind == TypeKind::REF {
                 // A reference variable holds the address of its referent
-                address = this.ctx.insertAlloca(llvm::getPtrTy(this.ctx.unit.context));
+                address = this.ctx.insertAlloca(llvm::getPtrTy(*this.ctx.unit.context));
                 this.ctx.setLocalAddr(node.local, address);
                 this.ctx.declareLocal(node.local, address);
                 // A reference to a struct might be bound to a reference to an interface, which the struct implements
@@ -333,7 +333,7 @@ p StmtEmitter.emitVtableStore(SirId id) {
     if isSirId(node.source) {
         // The vtable pointer of the original is the first element of the struct
         const llvm::Value sourceAddress = this.exprs.emitStructAddress(node.source, false, structTypeId);
-        vtablePtr = this.ctx.unit.builder.createLoad(sourceAddress, llvm::getPtrTy(this.ctx.unit.context));
+        vtablePtr = this.ctx.unit.builder.createLoad(sourceAddress, llvm::getPtrTy(*this.ctx.unit.context));
     } else {
         vtablePtr = getVTableAddressPoint(*this.ctx.unit, *this.ctx.model, instance.typeId, node.segment);
     }
@@ -728,7 +728,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
     if kind == TypeKind::REF {
         // legacy: doAssignment of a declaration binds a reference in a new stack slot, which replaces the one of the declaration
         // A reference to a struct might be bound to a reference to an interface, which the struct implements
-        const llvm::Value refSlot = ctx.insertAlloca(llvm::getPtrTy(ctx.unit.context));
+        const llvm::Value refSlot = ctx.insertAlloca(llvm::getPtrTy(*ctx.unit.context));
         ctx.setLocalAddr(node.itemBinding, refSlot);
         ctx.declareLocal(node.itemBinding, refSlot); // legacy: doAssignment of a reference declaration
         builder.createStore(convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, itemResult), item.valueType, itemRefType), refSlot);
