@@ -63,6 +63,20 @@ public type ITypeRuntimeHooks interface {
     public f<bool> isRuntimeModule(ModuleId module, RuntimeModule kind);
 }
 
+/**
+ * Receiver of the request for an alias of another module that is not prepared yet. The resolver needs the syntax of that module, which only the driver has
+ */
+// legacy: typechecker/type-checker.spice:727-735 (assignDeferredOpaqueType: the alias is prepared in the context of the file that declares it)
+public type IAliasHooks interface {
+    /**
+     * Resolve the aliased type of an alias in the context of its module, which stores the type for the alias
+     *
+     * @param aliasDecl The alias
+     * @return Whether the alias has a type now. It has none if it is in a cycle
+     */
+    public f<bool> prepareAlias(DeclId aliasDecl);
+}
+
 public type TypeResolver struct {
     const AstStore* store
     SemaContext* sema
@@ -70,6 +84,7 @@ public type TypeResolver struct {
     IDiagnosticSink* sink
     const SourceManager* sourceManager
     ITypeRuntimeHooks* runtimeHooks // May be nil
+    IAliasHooks* aliasHooks // May be nil: an alias of another module that is not prepared has no type then
     IAggregateInstantiator* instantiator // May be nil: the types of structs, interfaces and unions get no instance then
     const TemplateBinding* binding // May be nil: the generic type names that the body of an instance stands for
     ModuleId module
@@ -97,6 +112,7 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.sink = sink;
     this.sourceManager = sourceManager;
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
+    this.aliasHooks = nil<IAliasHooks*>;
     this.instantiator = nil<IAggregateInstantiator*>;
     this.binding = nil<TemplateBinding*>;
     this.module = module;
@@ -108,6 +124,10 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
 
 public p TypeResolver.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
     this.runtimeHooks = hooks;
+}
+
+public p TypeResolver.setAliasHooks(IAliasHooks* hooks) {
+    this.aliasHooks = hooks;
 }
 
 /**
@@ -658,7 +678,7 @@ public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& al
 
 /**
  * Get the aliased type of an alias. An alias that is not prepared yet is prepared now (`assignDeferredOpaqueType` of legacy does the same), if it is in this
- * module
+ * module, or by the hook of the driver if it is in another one
  *
  * @param aliasDecl The alias
  * @param out Receives the aliased type
@@ -671,7 +691,12 @@ public f<bool> TypeResolver.getAliasedType(DeclId aliasDecl, QualType& out) {
         return true;
     }
     if this.sema.decls.get(aliasDecl).module != this.module {
-        return false;
+        // The module of the alias is not prepared yet (circular imports): the alias is resolved in the context of its module
+        if this.aliasHooks == nil<IAliasHooks*> || !this.aliasHooks.prepareAlias(aliasDecl) || !this.sema.resolved.hasDeclType(aliasDecl) {
+            return false;
+        }
+        out = this.sema.resolved.getDeclType(aliasDecl);
+        return true;
     }
     for unsigned long i = 0ul; i < this.aliasesInProgress.getSize(); i++ {
         if this.aliasesInProgress.get(i) == aliasDecl {

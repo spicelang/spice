@@ -84,6 +84,10 @@ public p DeclPreparer.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
     this.resolver.setRuntimeHooks(hooks);
 }
 
+public p DeclPreparer.setAliasHooks(IAliasHooks* hooks) {
+    this.resolver.setAliasHooks(hooks);
+}
+
 /**
  * Make the preparation instantiate the structs, interfaces and unions that its types name
  */

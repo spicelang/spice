@@ -116,7 +116,22 @@ f<bool> ModelEnv.getDeclModule(TypeId typeId, ModuleId& out) {
         out = this.decls.get(this.instances.unions.get(unionId).decl).module;
         return true;
     }
-    return false;
+    // A manifestation with generic template types (`Wrap<T*>` of a generic candidate) has no instance: the declaration of the type answers for it
+    const TypeNode& node = this.store.get(typeId);
+    DeclKind kind = DeclKind::STRUCT;
+    if node.kind == TypeKind::INTERFACE {
+        kind = DeclKind::INTERFACE;
+    } else if node.kind == TypeKind::UNION {
+        kind = DeclKind::UNION;
+    } else if node.kind != TypeKind::STRUCT {
+        return false;
+    }
+    const DeclId decl = this.decls.findByCustomTypeId(node.typeId, node.name, kind);
+    if !isDeclId(decl) {
+        return false;
+    }
+    out = this.decls.get(decl).module;
+    return true;
 }
 
 // legacy: typechecker/type-matcher.spice:201 (`getBodyScope().parent`). Every struct, interface and union is declared at the top level of its module, so the

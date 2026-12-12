@@ -37,6 +37,7 @@ import "@/sema/model/ops-rules";
 import "@/sema/members/default-members";
 import "@/sema/model/manifestation-hooks";
 import "@/sema/overload/candidate-index";
+import "@/sema/model/decl-id";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/resolve/function-prepare";
@@ -93,7 +94,7 @@ public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
     return this.info.getScalarLayout(kind);
 }
 
-public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
+public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks {
     public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
     public const DiagnosticEngine* engine // May be nil: the soft errors that the rounds of the bodies end with
     AstDumpHooks* dumpHooks
@@ -116,6 +117,7 @@ public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     LoaderDeclLocations declLocations // The locations that order the candidates of the calls, which the index asks for whenever it is built
     bool candidatesReady // The candidates of the calls are built, so a module that is loaded later adds its declarations
     LazyTargetLayout targetLayout // The layout of the scalars of the target, made on the first use
+    Vector<DeclId> aliasesInProgress // The aliases that are prepared for another module right now, so a cycle of them ends
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -366,6 +368,38 @@ p PipelineHooks.configureBuiltins() {
     builtins.layout = layout;
 }
 
+/**
+ * Resolve an alias in the context of its module, while that module is not prepared yet. The module is prepared later and finds the type of the alias set
+ *
+ * @param alias The alias
+ * @return Whether the alias has a type now
+ */
+// legacy: typechecker/type-checker.spice:727-735 (assignDeferredOpaqueType for an alias: a type checker of the file that declares the alias)
+public f<bool> PipelineHooks.prepareAlias(DeclId aliasDecl) {
+    if this.sema.resolved.hasDeclType(aliasDecl) {
+        return true;
+    }
+    for unsigned long i = 0ul; i < this.aliasesInProgress.getSize(); i++ {
+        if this.aliasesInProgress.get(i) == aliasDecl {
+            return false;
+        }
+    }
+    const ModuleId module = this.sema.decls.get(aliasDecl).module;
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    TypeResolver resolver = TypeResolver(&syntax.store, this.sema, this.interner, this.sink, this.sourceManager, module, syntax.file);
+    AggregateInstantiator instantiator = AggregateInstantiator(this.sema, this.interner, this.sink, syntax.file);
+    IAggregateInstantiator* instantiatorPtr = &instantiator;
+    resolver.setInstantiator(instantiatorPtr);
+    resolver.setRuntimeHooks(this.runtimeHooks);
+    IAliasHooks* aliasHooks = this;
+    resolver.setAliasHooks(aliasHooks);
+    this.aliasesInProgress.pushBack(aliasDecl);
+    QualType aliased;
+    const bool found = resolver.getAliasedType(aliasDecl, aliased);
+    this.aliasesInProgress.popBack();
+    return found;
+}
+
 // The preparation of the declarations of one module
 f<bool> PipelineHooks.prepareModule(ModuleId module) {
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
@@ -380,6 +414,8 @@ f<bool> PipelineHooks.prepareModule(ModuleId module) {
     IAggregateInstantiator* instantiatorPtr = &instantiator;
     preparer.setInstantiator(instantiatorPtr);
     preparer.setRuntimeHooks(this.runtimeHooks);
+    IAliasHooks* aliasHooks = this;
+    preparer.setAliasHooks(aliasHooks);
     // Freestanding has no libc, so the program gets a runtime module that defines the C functions that the other runtime modules and the back end call
     if this.options.freestanding && this.loader.graph.get(module).isMainFile {
         this.runtimeHooks.requestRuntimeModule(module, RuntimeModule::LIBC_RT);

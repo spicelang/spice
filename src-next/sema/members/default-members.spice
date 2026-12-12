@@ -297,8 +297,26 @@ f<FileId> DefaultMembers.getFileOf(StructInstanceId instance) {
 // ─── the decisions ────────────────────────────────────────────────────────────
 
 // The struct of a field type that the decisions look into, of the kind struct only: an array or a pointer of structs is no field to construct
-f<bool> DefaultMembers.getFieldStruct(const QualType& fieldType, StructInstanceId& out) {
-    return is(this.sema.types, fieldType, TypeKind::STRUCT) && this.queries.findStructOfType(fieldType, out);
+// A manifestation that has no instance yet (the module of the struct was not prepared when the type was resolved, circular imports) is made now, like `getStruct` of
+// legacy does
+// legacy: symboltablebuilder/qual-type.spice:190-196 (getStruct)
+f<bool> DefaultMembers.getFieldStruct(StructInstanceId decided, const QualType& fieldType, StructInstanceId& out) {
+    if !is(this.sema.types, fieldType, TypeKind::STRUCT) {
+        return false;
+    }
+    if this.sema.instances.findStruct(fieldType.id, out) {
+        return true;
+    }
+    if this.sink != nil<IDiagnosticSink*> && !hasAnyGenericParts(this.sema.types, fieldType) {
+        const FileId file = this.getFileOf(decided);
+        AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.sink, file);
+        Span span;
+        span.file = file;
+        if aggregates.getStruct(fieldType, span, out) {
+            return true;
+        }
+    }
+    return this.queries.findStructOfType(fieldType, out);
 }
 
 // The method of a field struct that a lookup finds. The decisions match strictly and mark what they find as used. The callee of a manifestation is made as an
@@ -356,7 +374,7 @@ p DefaultMembers.decideCtor(StructInstanceId instance) {
         }
         hasFieldsWithDefaultValue = hasFieldsWithDefaultValue || isNodeId(structDecl.fields.get(i).defaultValue);
         StructInstanceId fieldStruct;
-        if !this.getFieldStruct(fieldType, fieldStruct) {
+        if !this.getFieldStruct(instance, fieldType, fieldStruct) {
             continue;
         }
         const bool isCtorCallRequired = !isTriviallyConstructible(this.queries, fieldType);
@@ -401,7 +419,7 @@ p DefaultMembers.decideCopyCtor(StructInstanceId instance) {
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
         const QualType fieldType = fieldTypes.get(i);
         StructInstanceId fieldStruct;
-        if this.getFieldStruct(fieldType, fieldStruct) {
+        if this.getFieldStruct(instance, fieldType, fieldStruct) {
             const bool fieldRequiresCopyCtor = !isTriviallyCopyable(this.queries, fieldType);
             if !hasAnyGenericParts(this.sema.types, fieldType) {
                 const Vector<RequestedArg> args = getConstRefArg(this.sema.types, fieldType);
@@ -477,7 +495,7 @@ p DefaultMembers.decideMoveCtor(StructInstanceId instance) {
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {
         const QualType fieldType = fieldTypes.get(i);
         StructInstanceId fieldStruct;
-        if this.getFieldStruct(fieldType, fieldStruct) {
+        if this.getFieldStruct(instance, fieldType, fieldStruct) {
             moveCtorRequired = moveCtorRequired || this.queries.hasCtor(this.sema.instances.structs.get(fieldStruct), CtorQuery::MOVE);
         }
         if fieldType.quals.isHeap() && isPtr(this.sema.types, fieldType) {
@@ -518,7 +536,7 @@ p DefaultMembers.decideDtor(StructInstanceId instance) {
         }
         hasFieldsToDeAllocate = hasFieldsToDeAllocate || needsDeAllocation(this.sema.types, fieldType);
         StructInstanceId fieldStruct;
-        if !this.getFieldStruct(fieldType, fieldStruct) {
+        if !this.getFieldStruct(instance, fieldType, fieldStruct) {
             continue;
         }
         if hasAnyGenericParts(this.sema.types, fieldType) {
