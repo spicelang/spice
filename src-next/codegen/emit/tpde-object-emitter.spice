@@ -1,0 +1,53 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "@/spice_packages/llvm/llvm" as llvm;
+import "@/spice_packages/tpde/tpde" as tpde;
+
+// Own imports
+import "@/codegen/emit/object-emitter";
+import "@/diag/codes";
+
+/**
+ * Object emitter backed by the experimental TPDE compiler back-end framework.
+ *
+ * Consumes an LLVM module directly and emits an ELF object at roughly -O0 code quality but significantly faster than the LLVM code generation at -O0. Supported targets:
+ * ELF on x86_64 or aarch64, small code model, PIC relocation only, no LTO.
+ *
+ * The emitter uses the bindings of the tpde package, which are only backed by TPDE if the TPDE libraries were linked into the compiler (via TPDE_FLAGS, see the linker flags of
+ * the package). The driver rejects the TPDE backend otherwise, so this emitter is only used if TPDE is available.
+ */
+// legacy: objectemitter/tpde-object-emitter.spice
+public type TpdeObjectEmitter struct : IObjectEmitter {
+    llvm::Module* module
+}
+
+public p TpdeObjectEmitter.ctor(llvm::Module* module) {
+    this.module = module;
+}
+
+public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult) {
+    // Create a TPDE compiler for the target triple of the module
+    const String tripleString = this.module.getTargetTripleString();
+    const llvm::Triple triple = llvm::Triple(tripleString.getRaw());
+    tpde::Compiler compiler = tpde::Compiler(triple);
+    if !compiler.isValid() {
+        emitResult.errorType = CompilerErrorType::WRONG_OUTPUT_TYPE;
+        emitResult.error = "The TPDE backend does not support target triple '" + tripleString + "'";
+        return false;
+    }
+    // Compile to the object file
+    String errorMessage;
+    if compiler.compileToFile(*this.module, path.getRaw(), errorMessage) {
+        emitResult.errorType = CompilerErrorType::WRONG_OUTPUT_TYPE;
+        emitResult.error = errorMessage;
+        return false;
+    }
+    return true;
+}
+
+public f<bool> TpdeObjectEmitter.getAssembly(String& output, EmitResult& emitResult) {
+    // TPDE emits ELF bytes directly and does not expose an assembly listing
+    output = String("; Assembly listing is not available under the TPDE backend.\n; Use --backend=llvm to obtain assembly output.\n");
+    return true;
+}

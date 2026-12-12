@@ -70,6 +70,7 @@ public type Scheduler struct : IFrontEndObserver {
     CompileContext* context
     IFileSystem* fileSystem
     bool stdoutIsTerminal
+    CompileStatsCounters backEndCounters // The size of the emitted module
 }
 
 /**
@@ -195,17 +196,18 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return EXIT_CODE_SUCCESS;
         }
     }
-    if options.dump.dumpIR {
-        // Legacy dumps the IR in the code generation. The global variables and the main function of the main file are emitted so far, so it runs behind the front end
-        IDiagnosticSink* irSink = &this.context.engine;
-        bool irAborted = false;
+    const bool backEndRuns = needsBackEnd(options);
+    if backEndRuns {
+        // Legacy runs the back end per module behind the middle end. The main module is the only one so far, so it runs behind the front end
+        IDiagnosticSink* backEndSink = &this.context.engine;
+        bool backEndAborted = false;
         const ModuleSyntax& rootSyntax = loader.syntax.get(ROOT_MODULE_INDEX);
         const Span rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
-        if !runIrDump(options, irSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
-            &pipelineHooks.ops, rootSpan, irAborted) {
+        if !runBackEnd(options, backEndSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
+            &pipelineHooks.ops, rootSpan, this.backEndCounters, backEndAborted) {
             return this.failWithStop();
         }
-        if irAborted {
+        if backEndAborted {
             aborted = true;
             return EXIT_CODE_SUCCESS;
         }
@@ -215,9 +217,27 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         this.printWarnings(loader);
     }
     if !options.dump.statsFile.isEmpty() {
-        return this.writeStats(loader);
+        const int statsExitCode = this.writeStats(loader);
+        if statsExitCode != EXIT_CODE_SUCCESS {
+            return statsExitCode;
+        }
+    }
+    // An object file is the whole output of the build: nothing is linked. Anything else needs the linker, which is not there yet
+    if backEndRuns && options.outputContainer == OutputContainer::OBJECT_FILE && !options.execute {
+        aborted = true;
     }
     return EXIT_CODE_SUCCESS;
+}
+
+/**
+ * @param options Resolved options
+ * @return Whether the compilation reaches the back end: every compilation does, except for the ones that only dump what the front end knows, and the lint run
+ */
+f<bool> needsBackEnd(const ResolvedOptions& options) {
+    const DumpSettings& dump = options.dump;
+    const bool frontEndDump = dump.dumpAST || dump.dumpDependencyGraph || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpInstances || dump.dumpSir;
+    const bool laterStages = dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.execute;
+    return !options.lintOnly && (!frontEndDump || laterStages);
 }
 
 /**
@@ -300,6 +320,8 @@ f<int> Scheduler.writeStats(const ModuleLoader& loader) {
     CompileStatsCounters counters;
     counters.sourceFiles = loader.graph.size();
     counters.lines = getTotalLineCount(this.context.sourceManager);
+    counters.irFunctions = this.backEndCounters.irFunctions;
+    counters.irInstructions = this.backEndCounters.irInstructions;
 
     JsonValue* stats = buildCompileStats(options, getCompileJobCount(options, getCPUCoreCount()), wallTimes, this.context.stageTimers, counters,
         getPeakMemoryUsage());

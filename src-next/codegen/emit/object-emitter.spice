@@ -1,0 +1,118 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-info";
+import "@/diag/codes";
+
+/**
+ * What an object emitter reports: the warnings of the back end, and the error that made it fail
+ */
+public type EmitResult struct {
+    public Vector<String> warnings // The warnings of the back end, e.g. for inline assembly that works but is questionable
+    public CompilerErrorType errorType = CompilerErrorType::BACKEND_ERROR
+    public String error // Empty if the emission worked
+}
+
+/**
+ * @return Whether the emission went through
+ */
+public const f<bool> EmitResult.isOk() {
+    return this.error.isEmpty();
+}
+
+/**
+ * Turns the module of a compilation into an object file or into assembly text. Every back end (LLVM CodeGen, TPDE, ...) implements it
+ */
+// legacy: objectemitter/abstract-object-emitter.spice
+public type IObjectEmitter interface {
+    /**
+     * Emit an object file for the module associated with this emitter
+     *
+     * @param path File system path where the object file is written
+     * @param emitResult Receives the warnings and the error of the back end
+     * @return Whether the object file was written
+     */
+    public f<bool> emit(const String& path, EmitResult& emitResult);
+
+    /**
+     * Write the assembly listing of the module. The LLVM CodeGen emits a real listing, TPDE (which produces object bytes directly) a placeholder note
+     *
+     * @param output Receives the listing
+     * @param emitResult Receives the error of the back end
+     * @return Whether the listing was produced
+     */
+    public f<bool> getAssembly(String& output, EmitResult& emitResult);
+}
+
+/**
+ * Emits the object file or the assembly code of a module with the LLVM code generation back end. The code generation opt level is the one of the target machine, which
+ * is created with it: the LLVM C API cannot change it afterwards
+ */
+// legacy: objectemitter/llvm-object-emitter.spice
+public type LlvmObjectEmitter struct : IObjectEmitter {
+    llvm::LLVMContext* context
+    llvm::Module* module
+    TargetInfo* target
+}
+
+public p LlvmObjectEmitter.ctor(llvm::LLVMContext* context, llvm::Module* module, TargetInfo* target) {
+    this.context = context;
+    this.module = module;
+    this.target = target;
+}
+
+public f<bool> LlvmObjectEmitter.emit(const String& path, EmitResult& emitResult) {
+    // Collect the diagnostics of the back end (e.g. for invalid inline assembly), since the default diagnostic handler of LLVM would exit the process on errors
+    llvm::DiagnosticCollector diagnostics;
+    this.context.setDiagnosticCollector(&diagnostics);
+    String errorMessage;
+    const bool emitFailed = this.target.machine.emitToFileWithError(*this.module, path.getRaw(), llvm::LLVMCodeGenFileType::ObjectFile, errorMessage);
+    this.context.resetDiagnosticHandler();
+    if !this.collect(diagnostics, emitResult) {
+        return false;
+    }
+    if emitFailed {
+        emitResult.errorType = CompilerErrorType::CANT_OPEN_OUTPUT_FILE;
+        emitResult.error = "File '" + path + "' could not be opened";
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Take over the diagnostics of the back end: the warnings, and the errors as one error
+ *
+ * @return Whether there was no error
+ */
+// legacy: llvm-object-emitter.spice:48-71 (reportDiagnostics)
+f<bool> LlvmObjectEmitter.collect(const llvm::DiagnosticCollector& diagnostics, EmitResult& emitResult) {
+    foreach const String& warning : diagnostics.warnings {
+        emitResult.warnings.pushBack(warning);
+    }
+    if diagnostics.errors.isEmpty() {
+        return true;
+    }
+    String message;
+    foreach const String& diagnosticMessage : diagnostics.errors {
+        if !message.isEmpty() {
+            message += "\n";
+        }
+        message += diagnosticMessage;
+    }
+    emitResult.errorType = CompilerErrorType::BACKEND_ERROR;
+    emitResult.error = message;
+    return false;
+}
+
+public f<bool> LlvmObjectEmitter.getAssembly(String& output, EmitResult& emitResult) {
+    if this.target.machine.emitToString(*this.module, llvm::LLVMCodeGenFileType::AssemblyFile, output) {
+        emitResult.errorType = CompilerErrorType::WRONG_OUTPUT_TYPE;
+        emitResult.error = String("Target machine can't emit a file of this type");
+        return false;
+    }
+    return true;
+}
