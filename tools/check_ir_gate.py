@@ -94,11 +94,12 @@ def erase_dso_local_markers(ir_code: str) -> str:
 
 
 class Outcome:
-    def __init__(self, case: str, ok: bool, message: str = "", skipped: bool = False):
+    def __init__(self, case: str, ok: bool, message: str = "", skipped: bool = False, backend_failed: bool = False):
         self.case = case
         self.ok = ok
         self.message = message
         self.skipped = skipped
+        self.backend_failed = backend_failed  # The IR is identical, but a later stage of the compiler failed
 
 
 def link_test_files(link: Path) -> None:
@@ -157,7 +158,7 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
     if actual == expected:
         if result.returncode != 0:
             # The dump matches, a later stage of the back end failed
-            return Outcome(spec, False, f"The IR is identical, but the compiler exited with code {result.returncode}:\n{output.strip()[:2000]}")
+            return Outcome(spec, False, f"The IR is identical, but the compiler exited with code {result.returncode}:\n{output.strip()[:2000]}", backend_failed=True)
         return Outcome(spec, True)
     diff = "".join(list(difflib.unified_diff(expected.splitlines(keepends=True), actual.splitlines(keepends=True), str(ref), "spice-next", n=2))[:60])
     return Outcome(spec, False, f"The IR differs from {ref.name}:\n{diff}")
@@ -211,7 +212,7 @@ def main() -> int:
             print(f"IDENTICAL {outcome.case}")
         else:
             first_line = outcome.message.splitlines()[0] if outcome.message else ""
-            print(f"DIFFERENT {outcome.case}: {first_line}")
+            print(f"{'IR SAME, BACKEND FAILED' if outcome.backend_failed else 'DIFFERENT'} {outcome.case}: {first_line}")
             if args.verbose and not args.scan:
                 print(outcome.message)
     skipped = sum(1 for outcome in outcomes if outcome.skipped)
