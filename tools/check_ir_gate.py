@@ -8,6 +8,10 @@ dump (`--abort-after-dump`), so the cases need no object emitter or linker.
 The cases are listed in test/next-ir-gate.txt, one path relative to test/test-files per line, e.g. `irgenerator/builtins/success-panic`. Empty lines and `#`
 comments are ignored. A case that is not identical is a failure, so the list only grows.
 
+A case has an optional level: `irgenerator/foo/success-bar@O2` compares the IR that the compiler dumps after the pass pipeline of `-O2` with `ir-code-O2.ll` (`-O1`,
+`-O3`, `-Os`, `-Oz` likewise, like the harness: those references only apply to x86-64). `@O0` compares the IR after the pipeline of `-O0`, which carries the sanitizer
+and the coverage passes, with `ir-code.ll`. Without a level the unoptimized IR is compared with `ir-code.ll`, and the compiler ends after that dump.
+
 Examples:
   python tools/check_ir_gate.py --compiler build/spice-next                       # check every listed case
   python tools/check_ir_gate.py --compiler build/spice-next --case builtins/success-panic -v
@@ -35,6 +39,15 @@ IS_MACOS = sys.platform == "darwin"
 TARGET_OS = "windows" if IS_WINDOWS else "macos" if IS_MACOS else "linux"
 TARGET_ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "aarch64", "arm64": "aarch64"}.get(platform.machine().lower())
 REF_NAME = "ir-code.ll"
+LEVELS = ("0", "1", "2", "3", "s", "z")
+
+
+def split_spec(spec: str) -> tuple[str, str | None]:
+    """A line of the list: the case and its level (`0`, `1`, `2`, `3`, `s` or `z`), None for the unoptimized IR"""
+    case, _, level = spec.partition("@O")
+    if level and level not in LEVELS:
+        raise ValueError(f"Unknown level in {spec}")
+    return case, level or None
 
 
 def parse_test_args(source_path: Path) -> list[str]:
@@ -51,11 +64,16 @@ def test_main_args(case_dir: Path) -> list[str]:
     return ["--test-main"] if (case_dir / "run-builtin-tests").exists() else []
 
 
-def find_ref(case_dir: Path) -> Path | None:
+def get_ref_name(level: str | None) -> str:
+    """The name of the reference file: `ir-code.ll` for the IR of -O0 and the unoptimized one, `ir-code-O<level>.ll` otherwise"""
+    return REF_NAME if level in (None, "0") else f"ir-code-O{level}.ll"
+
+
+def find_ref(case_dir: Path, level: str | None = None) -> Path | None:
     """The most specific variant of the reference file, the -next variants first (expand_ref_paths of test/run-tests.py with --variant next)"""
-    stem, ext = os.path.splitext(REF_NAME)
+    stem, ext = os.path.splitext(get_ref_name(level))
     names = [f"{stem}-next-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-next-{TARGET_OS}{ext}", f"{stem}-next{ext}",
-             f"{stem}-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-{TARGET_OS}{ext}", REF_NAME]
+             f"{stem}-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-{TARGET_OS}{ext}", f"{stem}{ext}"]
     return next((case_dir / name for name in names if (case_dir / name).exists()), None)
 
 
@@ -84,38 +102,45 @@ def link_test_files(link: Path) -> None:
         _winapi.CreateJunction(str(TEST_FILES), str(link))
 
 
-def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
+def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
+    case, level = split_spec(spec)
     case_dir = TEST_FILES / case
     source = case_dir / "source.spice"
     if not source.exists():
-        return Outcome(case, False, f"No source.spice in {case_dir}")
-    ref = find_ref(case_dir)
+        return Outcome(spec, False, f"No source.spice in {case_dir}")
+    # Like the harness, the references of the optimized IR only apply to x86-64
+    if level not in (None, "0") and TARGET_ARCH != "amd64":
+        return Outcome(spec, True, "The optimized IR is only checked on x86-64", skipped=True)
+    ref = find_ref(case_dir, level)
     if ref is None:
         # A case that has only references of other targets does not apply to this host (e.g. an x86-64 inline assembly case on aarch64). A case without any
         # reference stays a failure
         if any(not path.name.startswith("ir-code-O") for path in case_dir.glob("ir-code-*.ll")):
-            return Outcome(case, True, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
-        return Outcome(case, False, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}")
+            return Outcome(spec, True, f"No {get_ref_name(level)} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
+        return Outcome(spec, False, f"No {get_ref_name(level)} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
         # Like test/run-tests.py: the compiler runs in a work dir with a link to the test files and gets the source file as a relative path, which debug info shows
         link_test_files(Path(tmp) / "test-files")
-        args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
-                "--dump-ir", "--dump-to-files", "--abort-after-dump", f"./test-files/{case}/source.spice"]
+        # The unoptimized IR ends the compilation (at -O0, the flag ends it behind that dump). An optimized dump is the last one of the compiler, so the flag ends it there
+        # as well, except for @O0, where the flag would end the compilation before the pipeline ran
+        abort = ["--abort-after-dump"] if level != "0" else []
+        args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), f"-O{level or '0'}",
+                "--output-container", "obj", "--dump-ir", "--dump-to-files", *abort, f"./test-files/{case}/source.spice"]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
         try:
             result = subprocess.run(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
         except subprocess.TimeoutExpired:
-            return Outcome(case, False, f"Timed out after {timeout}s: {shlex.join(args)}")
+            return Outcome(spec, False, f"Timed out after {timeout}s: {shlex.join(args)}")
         output = result.stdout.decode("utf-8", errors="replace")
-        dump = Path(tmp) / "source-ir-code.ll"
+        dump = Path(tmp) / ("source-ir-code.ll" if level is None else f"source-ir-code-O{level}.ll")
         if result.returncode != 0 or not dump.exists():
-            return Outcome(case, False, f"The compiler exited with code {result.returncode} and wrote no IR:\n{output.strip()[:2000]}")
+            return Outcome(spec, False, f"The compiler exited with code {result.returncode} and wrote no IR:\n{output.strip()[:2000]}")
         actual = erase_dso_local_markers(dump.read_text(encoding="utf-8", errors="surrogateescape"))
     expected = erase_dso_local_markers(ref.read_text(encoding="utf-8", errors="surrogateescape"))
     if actual == expected:
-        return Outcome(case, True)
+        return Outcome(spec, True)
     diff = "".join(list(difflib.unified_diff(expected.splitlines(keepends=True), actual.splitlines(keepends=True), str(ref), "spice-next", n=2))[:60])
-    return Outcome(case, False, f"The IR differs from {ref.name}:\n{diff}")
+    return Outcome(spec, False, f"The IR differs from {ref.name}:\n{diff}")
 
 
 def read_list(path: Path) -> list[str]:
@@ -124,12 +149,14 @@ def read_list(path: Path) -> list[str]:
 
 
 def scan_cases(scope: str) -> list[str]:
-    """Every case below a directory of test/test-files that has a source and an IR reference"""
+    """Every case below a directory of test/test-files that has a source and an IR reference, once per level that it has a reference for"""
     cases = []
     for source in sorted((TEST_FILES / scope).rglob("source.spice")):
         case_dir = source.parent
+        name = str(case_dir.relative_to(TEST_FILES))
         if find_ref(case_dir) is not None:
-            cases.append(str(case_dir.relative_to(TEST_FILES)))
+            cases.append(name)
+        cases.extend(f"{name}@O{level}" for level in LEVELS[1:] if find_ref(case_dir, level) is not None)
     return cases
 
 

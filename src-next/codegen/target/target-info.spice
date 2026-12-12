@@ -8,6 +8,8 @@ import "@/codegen/target/target-settings";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 
+ext f<byte*> memset(byte*, int, unsigned long);
+
 /**
  * Initialize the LLVM targets that a compilation needs. Call it once, before the first `TargetInfo` is initialized
  *
@@ -71,7 +73,12 @@ public type TargetInfo struct : ITargetLayout {
     public llvm::Triple triple
 }
 
-public p TargetInfo.ctor() {}
+// The target machine has no default constructor, so its field stays as it is on the stack. The destructor of an unsuccessful `init` would dispose of garbage, so the field is cleared
+public p TargetInfo.ctor() {
+    unsafe {
+        memset(cast<byte*>(&this.machine), 0, sizeof(this.machine));
+    }
+}
 
 /**
  * Look up the target of the settings and create the target machine

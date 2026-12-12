@@ -14,11 +14,13 @@ import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/module-emitter";
 import "@/codegen/llvm/test-main-emitter";
 import "@/codegen/mangle/mangler";
+import "@/codegen/opt/ir-optimizer";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/diag/diagnostic";
 import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
+import "@/driver/stats/compile-stats";
 import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
@@ -74,6 +76,10 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.comparableOutput = options.comparableOutput;
     settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
+    settings.sanitizer = cast<TargetSanitizer>(cast<int>(options.instrumentation.sanitizer));
+    settings.codeCoverage = options.instrumentation.codeCoverage;
+    settings.useLifetimeMarkers = options.useLifetimeMarkers;
+    settings.verifyEachPass = options.testMode;
     settings.errorReturnTracing = options.errorReturnTracing();
     return settings;
 }
@@ -150,16 +156,22 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     if !outputDump(options, sink, String("Unoptimized IR Code"), getIrDumpFileName(rootPath, String("ir-code.ll")), ir) {
         return false;
     }
-    // The flag ends the compilation after the unoptimized IR at -O0, where the optimized IR is dumped otherwise as well
+    // legacy: source-file.spice:1827-1838 (dumpOutput). The flag ends the compilation after the unoptimized IR at -O0 only. With optimization on, the optimized IR is dumped as well
     if options.dump.abortAfterDump && options.optLevel == OptLevel::O0 {
         aborted = true;
         return true;
     }
-    if options.optLevel == OptLevel::O0 {
-        if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(rootPath, String("ir-code-O0.ll")), ir) {
-            return false;
-        }
-        aborted = options.dump.abortAfterDump;
+    // legacy: source-file.spice:563-595 (runDefaultIROptimizer): the pipelines run at -O0 as well, for the sanitizer and the coverage passes
+    IrOptimizer optimizer = IrOptimizer(&target, &settings);
+    String optimizeError;
+    if !optimizer.optimizeDefault(unit.module, optimizeError) {
+        reportIoError(sink, "The optimizer failed: " + optimizeError);
+        return false;
     }
+    const String optimizedIr = unit.printIR();
+    if options.dump.dumpIR && !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(rootPath, "ir-code-" + String(getOptLevelName(options.optLevel)) + ".ll"), optimizedIr) {
+        return false;
+    }
+    aborted = options.dump.abortAfterDump;
     return true;
 }
