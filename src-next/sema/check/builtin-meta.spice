@@ -12,6 +12,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
+import "@/sema/model/instances";
 import "@/sema/model/triviality";
 import "@/sema/sir/sir-enums";
 import "@/sema/types/qualifiers";
@@ -78,13 +79,14 @@ public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
 
 /**
  * `typename` is the name of the type, a string constant. Every call adds a string to the pool, also for a name that exists already, like legacy. The name of a
- * struct, enum or function is left to the packages that check them: its spelling depends on the disambiguation of equal names
+ * function type is left to a later package
  */
 // legacy: TC:6350-6361 (visitBuiltinTypeNameCall)
 public f<TypedExpr> checkTypeName(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType qualType = getTemplateTypeOrArgType(call);
-    if env.isBeyondPrimitives(qualType) {
+    const TypeKind baseKind = getKind(store, getBaseType(store, qualType.id));
+    if !isPrimitiveKind(baseKind) && baseKind != TypeKind::STRUCT && baseKind != TypeKind::INTERFACE && baseKind != TypeKind::UNION && baseKind != TypeKind::ENUM {
         return env.unsupported();
     }
     const StringId name = env.ctx.consts.addString(env.typeName(qualType));
@@ -106,6 +108,29 @@ public f<TypedExpr> checkIsSame(BuiltinEnv& env, const BuiltinCall& call) {
         }
     }
     return env.constResult(call, makeSimpleQualType(store, TypeKind::BOOL), makeConstBool(same));
+}
+
+/**
+ * `__implements_interface` is whether the last template type is a struct that implements the first one, an interface. A struct without a manifestation yet (legacy
+ * asserts) leaves the body incomplete
+ */
+// legacy: TC:6609-6618 (visitBuiltinImplementsInterfaceCall), symboltablebuilder/qual-type.spice:623-632 (doesImplement)
+public f<TypedExpr> checkImplementsInterface(BuiltinEnv& env, const BuiltinCall& call) {
+    TypeStore& store = *env.ctx.types;
+    const QualType interfaceType = call.templateTypes.get(0ul);
+    const QualType structType = call.templateTypes.get(call.templateTypes.getSize() - 1ul);
+    bool answer = false;
+    if is(store, interfaceType, TypeKind::INTERFACE) && is(store, structType, TypeKind::STRUCT) {
+        StructInstanceId structId;
+        if !env.members.instances.findStruct(structType.id, structId) {
+            return env.unsupported();
+        }
+        const Vector<QualType>& implemented = env.members.instances.structs.get(structId).interfaceTypes;
+        for unsigned long i = 0ul; i < implemented.getSize() && !answer; i++ {
+            answer = matchesQual(store, interfaceType, implemented.get(i), false, false, true);
+        }
+    }
+    return env.constResult(call, makeSimpleQualType(store, TypeKind::BOOL), makeConstBool(answer));
 }
 
 /**

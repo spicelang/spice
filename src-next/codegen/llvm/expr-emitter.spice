@@ -1153,13 +1153,23 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     for unsigned int i = 0u; i < node.operands.count; i++ {
         const SirId operand = ctx.body.store.getChild(node.operands, i);
         const QualType& paramType = instance.paramTypes.get(i);
-        // legacy: a by-value parameter that owns its argument gets a copy of it, and a sized array decays to the address of a writable array (6c)
-        assert !isOwnedByValueParam(*ctx.model.queries, paramType) && !isDecayedArray(*ctx.store, paramType);
+        // legacy: a by-value parameter that owns its argument gets a copy of it (6c)
+        assert !isOwnedByValueParam(*ctx.model.queries, paramType);
         if !node.visitsFirst && i > 0u {
             results.pushBack(this.emit(operand));
         }
         ExprResult& res = results.get(i);
-        args.pushBack(is(*ctx.store, paramType, TypeKind::REF) ? resolveAddress(ctx, res) : resolveValue(ctx, res, this.getType(operand)));
+        // References and decayed arrays are passed as address, everything else as value
+        const bool passAsAddress = is(*ctx.store, paramType, TypeKind::REF) || isDecayedArray(*ctx.store, paramType);
+        args.pushBack(passAsAddress ? resolveAddress(ctx, res) : resolveValue(ctx, res, this.getType(operand)));
+    }
+    // A decayed array parameter expects the address of a writable array, which the resolvers above do not guarantee
+    for unsigned int i = 0u; i < node.operands.count; i++ {
+        const QualType& paramType = instance.paramTypes.get(i);
+        if isDecayedArray(*ctx.store, paramType) {
+            llvm::Value& argValue = args.get(i);
+            argValue = materializeDecayedArrayArg(ctx, argValue, paramType);
+        }
     }
     const CallOutcome outcome = emitDirectCall(ctx, node.fnInstance, args, false);
     // A procedure yields true

@@ -134,9 +134,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     // 5d: a manifestation that is not decided yet, and the by-value parameters that own their argument
     for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
         const QualType& param = instance.paramTypes.get(i);
-        // A sized array parameter decays to the address of a writable array: not lowered yet (6c)
-        if isDecayedArray(store, param) ||
-            is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
+        if is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;
         }

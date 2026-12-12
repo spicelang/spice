@@ -670,6 +670,20 @@ f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomData
  * @param aliased The aliased type
  * @return The message for a template list on an alias
  */
+/**
+ * @param global The declaration of a global variable
+ * @param value Receives the value of its literal, if it is a string
+ * @return Whether the global starts with a literal, which is known at compile time
+ */
+// legacy: ast/ast-nodes.spice:3680-3703 (getReferencedConstGlobalVar)
+public f<bool> TypeResolver.getConstGlobalString(DeclId global, String& value) {
+    if !this.sema.resolved.hasGlobalInit(global) {
+        return false;
+    }
+    value = this.sema.resolved.getGlobalInit(global).text;
+    return true;
+}
+
 // legacy: typechecker/type-checker.spice:165-178 (getAliasWithTemplateListMessage)
 public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& aliased) {
     const TypeNode& base = this.sema.types.get(getBase(this.sema.types, aliased).id);
