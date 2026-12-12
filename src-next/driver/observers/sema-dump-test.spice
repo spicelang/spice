@@ -5,6 +5,7 @@ import "std/io/file";
 import "std/io/filepath";
 
 // Own imports
+import "@/base/test-util";
 import "@/diag/diagnostic-engine";
 import "@/diag/diagnostic";
 import "@/driver/observers/sema-dump";
@@ -24,16 +25,17 @@ f<bool> testTypeRegistryDumpFileName() {
 
 #[test]
 f<bool> testDumpToFileWritesTheTextAsItIs() {
+    const FilePath dir = makeUniqueTestDir("spice-next-sema-dump");
     ResolvedOptions options;
     options.dump.dumpToFiles = true;
-    options.outputDir = FilePath("/tmp");
+    options.outputDir = dir;
     DiagnosticEngine engine;
     IDiagnosticSink* sink = &engine;
     // The text is written without a newline at the end
     assert outputDump(options, sink, String("Type Registry"), String("spice-next-sema-dump-test.out"), String("int\nlong\n"));
-    const Result<String> content = readFile("/tmp/spice-next-sema-dump-test.out");
+    const Result<String> content = readFile((dir / "spice-next-sema-dump-test.out").toString());
     assert content.isOk() && content.unwrap() == "int\nlong\n";
-    deleteFile("/tmp/spice-next-sema-dump-test.out");
+    removeTestDir(dir);
     return true;
 }
 
