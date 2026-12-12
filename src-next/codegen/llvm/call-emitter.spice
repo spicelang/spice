@@ -206,7 +206,9 @@ public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, 
     CallOutcome outcome = insertCall(ctx, callee, args, isFunction, instance.returnType, sretAddr);
     const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, instance.returnType);
     if withAttrs {
-        setCallArgAttrs(ctx, outcome.inst, instance, getArgOffset(returnABI));
+        // A method that a struct inherits from an interface is the default method of the interface, whose `this` is the interface
+        const FunctionInstance& attrInstance = isFunctionInstanceId(instance.defaultMethod) ? ctx.model.getInstance(instance.defaultMethod) : instance;
+        setCallArgAttrs(ctx, outcome.inst, attrInstance, getArgOffset(returnABI));
         setCallReturnValAttrs(ctx, outcome.inst, isFunction, instance.returnType);
     }
     return outcome;

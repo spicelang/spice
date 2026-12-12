@@ -90,24 +90,46 @@ f<TypedExpr> InitChecker.softError(SemanticErrorType code, NodeId node, const St
  * @return Whether the struct is found and visible, else the result to return (unresolved)
  */
 // legacy: TC:5648-5681
-f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& node, DeclId& decl, TypedExpr& failure) {
+f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& node, DeclId& decl, bool& viaAlias, Vector<QualType>& aliasTypes,
+    TypedExpr& failure) {
+    viaAlias = false;
     // 5d: a generic type name of the file (`T{}`) takes the struct that the substitution has for it
     if node.nameFragments.size() == 1u && this.sema.resolved.findGenericType(this.module, node.fqStructName) < this.sema.resolved.genericTypes.getSize() {
         failure = this.unsupported();
         return false;
     }
+    Symbol structName = node.fqStructName;
     NameEntry entry;
-    if !this.sema.names.lookup(this.module, node.fqStructName, entry) {
-        if this.sema.names.isAmbiguous(this.module, node.fqStructName) {
-            failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, node.fqStructName));
+    if !this.sema.names.lookup(this.module, structName, entry) {
+        if this.sema.names.isAmbiguous(this.module, structName) {
+            failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, structName));
             return false;
         }
-        failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(node.fqStructName)) + "'");
+        failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(structName)) + "'");
         return false;
     }
-    if entry.kind == DeclKind::ALIAS { // 5d: the aliased type, with its template types
-        failure = this.unsupported();
-        return false;
+    QualType aliasedType;
+    if entry.kind == DeclKind::ALIAS { // The aliased type brings the struct and its template types (legacy: TC:5654-5666, lookupWithAliasResolution)
+        this.sema.analysis.markDeclUsed(entry.decl);
+        TypeStore& store = *this.ctx.types;
+        QualType aliased;
+        if !this.ctx.exprs.getAliasedType(entry.decl, aliased) || !is(store, aliased, TypeKind::STRUCT) {
+            failure = this.unsupported();
+            return false;
+        }
+        viaAlias = true;
+        aliasTypes = store.get(aliased.id).templateTypes;
+        structName = store.get(aliased.id).name;
+        aliasedType = aliased;
+        if !this.sema.names.lookup(this.module, structName, entry) {
+            // The struct is looked up by its own name in this module (legacy: TC:5667-5672)
+            if this.sema.names.isAmbiguous(this.module, structName) {
+                failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, structName));
+                return false;
+            }
+            failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(structName)) + "'");
+            return false;
+        }
     }
     if entry.kind != DeclKind::STRUCT {
         failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(node.fqStructName)) + "'");
@@ -116,7 +138,12 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
     const DeclHeader header = this.sema.decls.get(entry.decl);
     // Legacy asks the direct imports only
     if !header.isPublic && header.module != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, header.module) {
-        failure = this.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Struct '") + String(this.interner.get(node.fqStructName)) + "' has insufficient visibility");
+        failure = this.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Struct '") + String(this.interner.get(structName)) + "' has insufficient visibility");
+        return false;
+    }
+    // The alias provides all template types itself, so the struct instantiation may not specify any. This is checked behind the visibility (legacy: TC:5688-5694)
+    if viaAlias && isNodeId(node.templateTypeLst) {
+        failure = this.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, node.templateTypeLst, this.ctx.exprs.getAliasWithTemplateListMessage(aliasedType));
         return false;
     }
     decl = entry.decl;
@@ -241,11 +268,12 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     const astn::StructInstantiationNode& node = this.ctx.ast.getStructInstantiation(id);
     DeclId decl;
     TypedExpr failure;
-    if !this.findStruct(id, node, decl, failure) {
+    bool viaAlias;
+    Vector<QualType> templateTypes;
+    if !this.findStruct(id, node, decl, viaAlias, templateTypes, failure) {
         return failure;
     }
-    Vector<QualType> templateTypes;
-    if !this.collectTemplateTypes(node, templateTypes) {
+    if !viaAlias && !this.collectTemplateTypes(node, templateTypes) {
         return this.unresolved();
     }
     StructInstanceId instanceId;

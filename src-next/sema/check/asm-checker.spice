@@ -29,8 +29,7 @@ import "@/syntax/ast/ast-node";
  */
 type AsmStringArg enum {
     KNOWN, // The value is read
-    REPORTED, // An error was reported
-    DEFERRED // A const global: its value is not evaluated yet, so the call is left to a later package
+    REPORTED // An error was reported
 }
 
 /**
@@ -44,8 +43,7 @@ f<bool> isValidAsmOperandType(const TypeStore& store, const QualType& qualType) 
 /**
  * Read a string argument of a builtin call that has to be known at compile time
  *
- * Legacy also accepts a direct reference to a const global with a value (`getCompileTimeValueOrConstRef`). The checker does not evaluate globals yet, so such a
- * reference is deferred instead of reported, like the other constructs of later packages
+ * Like legacy, it also accepts a direct reference to a const global with a literal value (`getCompileTimeValueOrConstRef`)
  *
  * @param env The services of the builtin checks
  * @param call The call
@@ -61,8 +59,9 @@ f<AsmStringArg> getCompileTimeStringArg(BuiltinEnv& env, const BuiltinCall& call
         return AsmStringArg::REPORTED;
     }
     if !arg.isConstant {
-        if env.ctx.sir.getKind(arg.node) == SirKind::GLOBAL_REF && isConst(*env.ctx.types, arg.valueType) {
-            return AsmStringArg::DEFERRED;
+        if env.ctx.sir.getKind(arg.node) == SirKind::GLOBAL_REF && isConst(*env.ctx.types, arg.valueType) &&
+            env.resolver.getConstGlobalString(env.ctx.sir.getGlobalRef(arg.node).global, value) {
+            return AsmStringArg::KNOWN;
         }
         env.ctx.softError(SemanticErrorType::EXPECTED_COMPILE_TIME_VALUE, call.argNodes.get(argIdx),
             String(description) + " must be known at compile time, like a string literal or a const global variable");
@@ -136,9 +135,6 @@ public f<TypedExpr> checkAsm(BuiltinEnv& env, const BuiltinCall& call) {
     const AsmStringArg constraintArg = getCompileTimeStringArg(env, call, 1ul, "Asm constraints", constraintString);
     if constraintArg == AsmStringArg::REPORTED {
         return env.unresolved();
-    }
-    if templateArg == AsmStringArg::DEFERRED || constraintArg == AsmStringArg::DEFERRED {
-        return env.unsupported();
     }
 
     // Verify the constraints and the template, since LLVM would crash or abort on invalid ones
@@ -216,7 +212,7 @@ public f<TypedExpr> checkAsm(BuiltinEnv& env, const BuiltinCall& call) {
     }
     InlineAsmNode node;
     node.operands = env.ctx.sir.addChildren(operandIds);
-    node.asmTemplate = env.ctx.consts.get(call.args.get(0ul).constant).asStringId();
-    node.constraints = env.ctx.consts.get(call.args.get(1ul).constant).asStringId();
+    node.asmTemplate = env.ctx.consts.addString(asmString);
+    node.constraints = env.ctx.consts.addString(constraintString);
     return makeTemporaryExpr(env.ctx.sir.addInlineAsm(node, resultType, env.ctx.getSpan(call.node)), resultType);
 }

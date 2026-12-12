@@ -123,6 +123,48 @@ public p NameTables.addLateName(ModuleId module, Symbol name, const NameEntry& e
 }
 
 /**
+ * @param module Module whose registry is asked
+ * @param decl A declaration
+ * @return Whether some name of the registry resolves to the declaration. The qualified names count too
+ */
+// legacy: source-file.spice:1156-1177 (isStructKnownByNameRegistry). Legacy counts the entries per target, which a scan replaces
+public f<bool> NameTables.knowsDecl(ModuleId module, DeclId decl) {
+    const NameRegistry& registry = this.get(module).registry;
+    for unsigned long i = 0ul; i < registry.slots.getSize(); i++ {
+        if registry.slots.get(i).entry.decl == decl {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Show a module the name of a struct that it got from a module that it does not import, because a call returned it. Nothing happens if the module knows the
+ * struct already, or has another declaration under that name. The name is added without an import, so it marks no import as used
+ *
+ * @param module Module that gets the name
+ * @param name Name of the struct
+ * @param decl Declaration of the struct
+ * @param declModule Module that declares the struct
+ */
+// legacy: type-checker.spice:408-446 (mapImportedScopeTypeToLocalType)
+public p NameTables.teachDecl(ModuleId module, Symbol name, DeclId decl, ModuleId declModule) {
+    if module == declModule || this.knowsDecl(module, decl) {
+        return;
+    }
+    NameEntry original;
+    if !this.peek(declModule, name, original) {
+        return;
+    }
+    NameEntry existing;
+    if this.peek(module, name, existing) {
+        return;
+    }
+    original.importId = noImportId();
+    this.addLateName(module, name, original, false);
+}
+
+/**
  * Look a name up in the registry of a module. Like legacy, a lookup marks the import that the entry came through as used. Use `peek` for a test that
  * must not
  *

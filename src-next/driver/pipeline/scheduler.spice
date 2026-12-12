@@ -295,15 +295,12 @@ f<int> Scheduler.finish(ModuleLoader& loader, const LintConfig& lintConfig, bool
 
 /**
  * @param options Resolved options
- * @return Whether the compilation reaches the back end: every compilation does, except for the ones that only dump what the front end knows, and the lint run
+ * @return Whether the compilation reaches the back end: every compilation does, except for the lint run. A dump does not end the compilation, only
+ * `--abort-after-dump` does, which the stages check on their own, like legacy
  */
+// legacy: source-file.spice:1827, 1883 (abortCompilation after a dump)
 f<bool> needsBackEnd(const ResolvedOptions& options) {
-    const DumpSettings& dump = options.dump;
-    const bool frontEndDump = dump.dumpAST || dump.dumpDependencyGraph || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpInstances || dump.dumpSir;
-    // An explicit object build is no dump: it asks for the object file, whatever else is dumped
-    const bool laterStages = dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.execute
-        || options.outputContainer == OutputContainer::OBJECT_FILE;
-    return !options.lintOnly && (!frontEndDump || laterStages);
+    return !options.lintOnly;
 }
 
 /**

@@ -170,6 +170,8 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
         // The expression is a temporary if the entry is none or anonymous (legacy: `ExprResult.isTemporary()`), so a cast that keeps the entry of an operand with a
         // place of its own has that place: `heap byte*& x = cast<heap byte*>(this.contents)` binds the reference to the field
         outExpr.isTemporary = src.isTemporary;
+        // An item of a subscript stays one: legacy returns the operand of an identity cast unchanged
+        outExpr.isSubscriptItem = src.isSubscriptItem;
     }
     // A cast does not convert the value of a constant (legacy folds the operand unchanged)
     outExpr.isConstant = src.isConstant;
@@ -407,6 +409,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     outExpr.valueType = itemType;
     // The entry of the array or pointer: writing an element initializes the variable (legacy: `operandEntry` is returned as it is)
     outExpr.entry = operand.entry;
+    outExpr.isSubscriptItem = true; // legacy: ir-generator.spice:4039 (the IR generator resets the entry of the item)
     outExpr.constAccess = operandKind == TypeKind::ARRAY && this.ctx.isConstObjectPart(operand); // The elements of an array that is held by value, not the pointee of a pointer
     return outExpr;
 }

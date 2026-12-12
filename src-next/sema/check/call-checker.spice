@@ -22,6 +22,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/fn-ptr-call";
 import "@/sema/check/manifestation";
 import "@/sema/check/member-checker";
+import "@/sema/check/name-teaching";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
 import "@/sema/check/trace-origin";
@@ -215,13 +216,13 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     Vector<TypedExpr> args;
     Vector<NodeId> argNodes;
     // The builtins. The name is the full one, so `foo::printf` is no builtin, and neither is a method on an expression. `__offsetof` reads the types of its
-    // arguments and `move` only turns the type of its argument into an rvalue reference, and `panic` takes an `Error`, so their arguments may be structs, and `sizeof` and `alignof` read the layout of the type. The other builtins that take a struct
+    // arguments and `move` only turns the type of its argument into an rvalue reference, and `panic` takes an `Error`, so their arguments may be structs, and `sizeof` and `alignof` read the layout of the type, and `typename` and `typeid` only read the type of their argument, and `asm` and the volatile accesses report a struct operand themselves. The other builtins that take a struct
     // value are left to the packages that `BuiltinChecker` names. `__new` and `__placement_new` construct a struct from them
     BuiltinKind builtin;
     const bool isBuiltin = !hasReceiver && !hasCalleeExpr && this.builtins.find(node.fqFunctionName, builtin);
     const bool allowStructs = !isBuiltin || builtin == BuiltinKind::OFFSETOF || builtin == BuiltinKind::MOVE || builtin == BuiltinKind::NEW ||
         builtin == BuiltinKind::PLACEMENT_NEW || builtin == BuiltinKind::PANIC || builtin == BuiltinKind::PRINTF || builtin == BuiltinKind::SIZEOF ||
-        builtin == BuiltinKind::ALIGNOF;
+        builtin == BuiltinKind::ALIGNOF || builtin == BuiltinKind::TYPENAME || builtin == BuiltinKind::TYPEID || builtin == BuiltinKind::ASM || builtin == BuiltinKind::VOLATILE_LOAD || builtin == BuiltinKind::VOLATILE_STORE;
     // The flags are sticky for the whole body: only what the arguments of this call did counts, so they are cleared for the check and put back behind it
     const bool wasErrored = this.ctx.errored;
     const bool wasUnsupported = this.ctx.unsupported;
@@ -1159,6 +1160,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
         return this.unresolved();
     }
     const QualType returnType = this.getReturnType(match);
+    teachReturnedStruct(*this.sema, *this.ctx.types, this.module, returnType);
     // 5d: the manifestation of a generic struct as result
     if is(store, returnType, TypeKind::STRUCT) && !this.isDecided(returnType) {
         return this.unsupported();

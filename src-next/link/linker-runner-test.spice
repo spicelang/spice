@@ -356,6 +356,7 @@ f<bool> testLinkWithTheHostToolchain() {
     const FilePath dir = makeUniqueTestDir("spice-next-link-host");
     writeTestFile(dir / "main.c", "int main(void) { return 7; }\n");
     LinkSettings settings = hostedSettings();
+    settings.triple = llvm::getDefaultTargetTriple(); // The host linker links for the host
     settings.outputPath = dir / "app";
     settings.outputDir = dir;
     LinkRequest request;

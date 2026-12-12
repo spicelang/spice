@@ -43,6 +43,7 @@ public type ModuleEmitter struct {
     const SirBodyTable* bodies
     bool generateTestMain
     public bool isRttiRuntime // The module is the runtime of the type information, which has no vtable of `TypeInfo` to point to
+    public bool isLibcRuntime // The module is the freestanding libc runtime, whose public functions are weak, so that the program can bring its own
     VTableEmitter vtables
     public TestMainEmitter* testMain // Set for the main module of a test build: emits the test main
     public const Vector<TestSuiteSpec>* testSuites // The tests that the test main calls
@@ -62,6 +63,7 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
     this.bodies = bodies;
     this.generateTestMain = generateTestMain;
     this.isRttiRuntime = false;
+    this.isLibcRuntime = false;
     this.vtables = VTableEmitter(functions, unit, instances, model);
     this.testMain = nil<TestMainEmitter*>;
     this.testSuites = nil<const Vector<TestSuiteSpec>*>;
@@ -182,6 +184,10 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.isFunction = isFunctionInstance(instance);
     spec.returnType = instance.returnType;
     spec.linkage = isExported ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage;
+    // legacy: ir-generator.spice:1948-1950 (the C functions of the freestanding libc runtime are weak)
+    if isExported && this.isLibcRuntime && this.decls.get(instance.decl).isPublic {
+        spec.linkage = llvm::LLVMLinkage::WeakAnyLinkage;
+    }
     spec.isInline = this.resolved.hasDeclType(instance.decl) && this.resolved.getDeclType(instance.decl).quals.isInline();
     spec.isNoReturn = function.flags.isNoReturn;
     spec.isCold = function.flags.isCold;

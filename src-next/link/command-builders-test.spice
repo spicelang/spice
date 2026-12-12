@@ -341,8 +341,8 @@ f<bool> testAdditionalSourceCommands() {
     request.addAdditionalSource(FilePath("/proj/a/util.c"));
     request.addAdditionalSource(FilePath("/proj/b/util.c"));
     // Sources with the same file name get different object files, by their index
-    assert getAdditionalSourceObjectFilePath(settings, request, FilePath("/proj/a/util.c")).toString() == "out/util.c.0.o";
-    assert getAdditionalSourceObjectFilePath(settings, request, FilePath("/proj/b/util.c")).toString() == "out/util.c.1.o";
+    assert getAdditionalSourceObjectFilePath(settings, request, FilePath("/proj/a/util.c")).toGenericString() == "out/util.c.0.o";
+    assert getAdditionalSourceObjectFilePath(settings, request, FilePath("/proj/b/util.c")).toGenericString() == "out/util.c.1.o";
 
     ToolPath linker = ToolPath(String("ld.lld"), String("/usr/bin/ld.lld"));
     Vector<String> trailing;

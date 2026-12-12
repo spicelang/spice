@@ -278,6 +278,30 @@ f<bool> testAmbiguityMessageSuggestsAnAliasForUnqualifiableImportNames() {
 }
 
 #[test]
+f<bool> testTeachingShowsAModuleTheStructOfAnImportOfAnImport() {
+    // root -> a -> b: the struct of b is not visible to root, until a call returns it. Then it is, without that an import is marked as used
+    World world;
+    const ModuleId a = addImport(world, "a", "a");
+    const ModuleId b = world.graph.addModule(String("b"), String("b"), String("b"), a, false);
+    world.graph.addDependency(a, b, String("b"));
+    world.tables.imports.add(a, world.interner.intern("b"), String("b"));
+    const DeclId deep = declare(world, b, "Deep", 1u, DeclKind::STRUCT);
+    world.tables.mergeRecursive(world.interner, world.graph, world.root);
+    assert !has(world, world.root, "Deep") && !world.tables.knowsDecl(world.root, deep);
+    world.tables.teachDecl(world.root, world.interner.intern("Deep"), deep, b);
+    assert has(world, world.root, "Deep") && world.tables.knowsDecl(world.root, deep);
+    NameEntry entry;
+    assert world.tables.lookup(world.root, world.interner.intern("Deep"), entry);
+    assert entry.decl == deep && entry.owner == b && !isImportId(entry.importId);
+    // A name that is taken stays as it is, and so does a module that knows the struct already
+    const DeclId own = declare(world, world.root, "Taken", 2u, DeclKind::STRUCT);
+    const DeclId other = declare(world, b, "Taken", 3u, DeclKind::STRUCT);
+    world.tables.teachDecl(world.root, world.interner.intern("Taken"), other, b);
+    assert world.tables.lookup(world.root, world.interner.intern("Taken"), entry) && entry.decl == own;
+    return true;
+}
+
+#[test]
 f<bool> testMergeIsDoneOnceAndFollowsTheOrderOfTheGraph() {
     World world;
     const ModuleId a = addImport(world, "a", "a");

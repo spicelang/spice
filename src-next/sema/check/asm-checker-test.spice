@@ -78,16 +78,15 @@ f<bool> testAsmStringsHaveToBeKnownAtCompileTime() {
     return true;
 }
 
-// A const global holds a string that legacy reads. The checker does not evaluate globals yet, so the call is left to a later package, and a template that is
-// reported before it is still reported
+// A const global with a literal value is read like a string literal (legacy: `getCompileTimeValueOrConstRef`), also in parentheses
 #[test]
-f<bool> testAsmWithConstGlobalStringsLeavesTheBodyIncomplete() {
+f<bool> testAsmReadsConstGlobalStrings() {
     BuiltinRunOptions options;
     BuiltinRun both = BuiltinRun("const string TEMPLATE = \"nop\";\nconst string CONSTRAINTS = \"\";\n\np test() {\n    unsafe {\n        asm(TEMPLATE, CONSTRAINTS);\n    }\n}\n", options);
-    assert both.isClean() && !both.isComplete(0u);
+    assert both.isClean() && both.isComplete(0u);
     BuiltinRun parenthesized = BuiltinRun("const string TEMPLATE = \"nop\";\n\np test() {\n    unsafe {\n        asm((TEMPLATE), \"\");\n    }\n}\n", options);
-    assert parenthesized.isClean() && !parenthesized.isComplete(0u);
-    // The constraints of a deferred template are still checked
+    assert parenthesized.isClean() && parenthesized.isComplete(0u);
+    // The constraints of a template that is a const global are still checked
     BuiltinRun constraints = BuiltinRun("const string TEMPLATE = \"nop\";\n\np test() {\n    string text = \"\";\n    unsafe {\n        asm(TEMPLATE, text);\n    }\n}\n", options);
     assert constraints.reported("Asm constraints must be known at compile time, like a string literal or a const global variable");
     return true;

@@ -11,6 +11,7 @@ import "@/sema/check/call-args";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/manifestation";
+import "@/sema/check/name-teaching";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -108,6 +109,12 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         request.module = candidate;
         answer = this.matcher.match(request);
         found = answer.isFound();
+        // A candidate whose parameters match, but that cannot bind an operand, is a hard error of the lookup in legacy (`matchFunction`)
+        if !found && answer.rejection != BindingRejection::NONE {
+            this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), node, String(getBindingRejectionMessage(answer.rejection)));
+            out = makeUnresolvedExpr(store);
+            return OpOverloadVerdict::FAILED;
+        }
     }
     if !found {
         return OpOverloadVerdict::NONE;
@@ -127,9 +134,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     // 5d: a manifestation that is not decided yet, and the by-value parameters that own their argument
     for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
         const QualType& param = instance.paramTypes.get(i);
-        // A sized array parameter decays to the address of a writable array: not lowered yet (6c)
-        if isDecayedArray(store, param) ||
-            is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
+        if is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;
         }
@@ -137,7 +142,8 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     const bool isFunction = this.sema.decls.get(match.decl).kind == DeclKind::FUNCTION;
     const ModuleId calleeModule = this.sema.decls.get(match.decl).module;
     if calleeModule != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, calleeModule) && !this.sema.decls.get(match.decl).isPublic {
-        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Overloaded operator '") +
+        // legacy: typechecker/op-rule-manager.spice:1421-1424 (a hard error)
+        this.ctx.hardError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Overloaded operator '") +
             getFunctionInstanceSignature(*this.printer, store, *this.interner, this.sema.decls.get(match.decl).name, instance) + "' has insufficient visibility");
         return OpOverloadVerdict::FAILED;
     }
@@ -145,6 +151,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     if isFunction {
         resultType = instance.returnType;
         resultType.quals.set(QUAL_PUBLIC, false);
+        teachReturnedStruct(*this.sema, store, this.module, resultType);
         if is(store, resultType, TypeKind::STRUCT) && !isDecided(*this.sema, store, resultType) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;

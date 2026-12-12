@@ -218,7 +218,12 @@ public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String&
 // legacy: global/global-resource-manager.spice:220-224
 f<String> ModuleLoader.getKey(const FilePath& path) {
     const FilePath canonicalPath = this.fs.canonical(path);
-    return String(canonicalPath.isEmpty() ? path.lexicallyNormal().toGenericString() : canonicalPath.toGenericString());
+    if canonicalPath.isEmpty() {
+        // The string of a temporary path would be read after the path is gone
+        const FilePath normalPath = path.lexicallyNormal();
+        return String(normalPath.toGenericString());
+    }
+    return String(canonicalPath.toGenericString());
 }
 
 p ModuleLoader.registerModule(ModuleId id, const String& key) {

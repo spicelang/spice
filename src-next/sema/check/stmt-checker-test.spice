@@ -224,6 +224,14 @@ public f<TypedExpr> StmtFake.checkConditionExpr(NodeId expr) {
     return this.typeExpr(expr, "c:");
 }
 
+public f<bool> StmtFake.getAliasedType(DeclId aliasDecl, QualType& out) {
+    return false;
+}
+
+public f<String> StmtFake.getAliasWithTemplateListMessage(const QualType& aliased) {
+    return String("");
+}
+
 public f<QualType> StmtFake.resolveDataType(NodeId dataType) {
     TypeStore& types = *this.ctx.types;
     const String text = this.sources.getText(this.ctx.getSpan(dataType));

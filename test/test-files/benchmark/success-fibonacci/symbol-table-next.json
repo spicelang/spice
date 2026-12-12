@@ -1,0 +1,78 @@
+{
+  "functions": [
+    {
+      "codeLoc": "L1C1",
+      "instances": [
+        {
+          "signature": "f<int> fibo(int)",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "int",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "n",
+                  "type": "int",
+                  "used": true
+                }
+              ]
+            },
+            {
+              "id": 1,
+              "kind": "if-else",
+              "locals": [],
+              "parent": 0
+            },
+            {
+              "id": 2,
+              "kind": "expr",
+              "locals": [],
+              "parent": 1
+            }
+          ]
+        }
+      ],
+      "kind": "function",
+      "name": "fibo",
+      "public": false
+    },
+    {
+      "codeLoc": "L6C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
+        {
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            }
+          ]
+        }
+      ],
+      "public": false
+    }
+  ],
+  "symbols": [
+    {
+      "codeLoc": "L6C1",
+      "kind": "function",
+      "name": "main",
+      "public": false,
+      "type": "f<int>()"
+    }
+  ]
+}

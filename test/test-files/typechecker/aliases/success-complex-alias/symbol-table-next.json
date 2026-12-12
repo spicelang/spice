@@ -1,0 +1,162 @@
+{
+  "functions": [
+    {
+      "codeLoc": "L8C1",
+      "instances": [
+        {
+          "signature": "p TestStruct<T>.ctor<T>(unsigned long)",
+          "used": false
+        },
+        {
+          "signature": "p TestStruct<long>.ctor<long>(unsigned long)",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "TestStruct<long>*",
+                  "used": true
+                },
+                {
+                  "isParam": true,
+                  "name": "initialLength",
+                  "type": "unsigned long",
+                  "used": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "procedure",
+      "name": "ctor",
+      "owner": "TestStruct",
+      "public": false
+    },
+    {
+      "codeLoc": "L12C1",
+      "instances": [
+        {
+          "signature": "p TestStruct<T>.printLength<T>()",
+          "used": false
+        },
+        {
+          "signature": "p TestStruct<long>.printLength<long>()",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "TestStruct<long>*",
+                  "used": true
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "procedure",
+      "name": "printLength",
+      "owner": "TestStruct",
+      "public": false
+    },
+    {
+      "codeLoc": "L18C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
+        {
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            },
+            {
+              "isParam": false,
+              "name": "a",
+              "type": "TestStruct<long>",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "b",
+              "type": "TestStruct<long>",
+              "used": true
+            }
+          ]
+        }
+      ],
+      "public": false
+    }
+  ],
+  "symbols": [
+    {
+      "codeLoc": "L16C1",
+      "kind": "alias",
+      "name": "Alias",
+      "public": false,
+      "type": "TestStruct<long>"
+    },
+    {
+      "codeLoc": "L16C1",
+      "kind": "alias",
+      "name": "Alias.container",
+      "public": false,
+      "type": "TestStruct<long>"
+    },
+    {
+      "codeLoc": "L0C0",
+      "kind": "generic",
+      "name": "T",
+      "public": false
+    },
+    {
+      "codeLoc": "L3C1",
+      "instances": [
+        {
+          "preset": true,
+          "signature": "TestStruct<T>"
+        },
+        {
+          "preset": false,
+          "signature": "TestStruct<long>"
+        }
+      ],
+      "kind": "struct",
+      "members": [
+        {
+          "implicit": false,
+          "name": "_f1",
+          "orderIndex": 0
+        },
+        {
+          "implicit": false,
+          "name": "length",
+          "orderIndex": 1
+        }
+      ],
+      "name": "TestStruct",
+      "public": false
+    },
+    {
+      "codeLoc": "L18C1",
+      "kind": "function",
+      "name": "main",
+      "public": false,
+      "type": "f<int>()"
+    }
+  ]
+}

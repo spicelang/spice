@@ -72,11 +72,11 @@ p restoreDockerized(const Result<string>& original) {
 }
 
 /**
- * Expected output path of an executable without a target
+ * Expected output path of an executable for the given target, or for the host without one
  */
-f<String> expectedOutputPath(const string path) {
+f<String> expectedOutputPath(const string path, const String& targetTriple = String()) {
     FilePath outputPath = FilePath(path);
-    outputPath.replaceExtension(getOutputFileExtension(String(), OutputContainer::EXECUTABLE));
+    outputPath.replaceExtension(getOutputFileExtension(targetTriple, OutputContainer::EXECUTABLE));
     return String(outputPath.toGenericString());
 }
 
@@ -492,7 +492,7 @@ f<bool> testAliasesAndMultipleBuildVars() {
     assert aliases.options.targetArch == "aarch64";
     assert aliases.options.llvmArgs == "-debug";
     assert aliases.options.dump.dumpIR;
-    assert aliases.options.outputPath.toGenericString() == expectedOutputPath("out/prog");
+    assert aliases.options.outputPath.toGenericString() == expectedOutputPath("out/prog", String("aarch64-unknown-linux-gnu"));
 
     const string[6] optLevelFlags = ["-O0", "-O1", "-O2", "-O3", "-Os", "-Oz"];
     const OptLevel[6] optLevels = [OptLevel::O0, OptLevel::O1, OptLevel::O2, OptLevel::O3, OptLevel::Os, OptLevel::Oz];

@@ -1,0 +1,6 @@
+bool
+dyn
+f<int>()
+f<int>(int,int)
+int
+string

@@ -112,6 +112,7 @@ public f<TypedExpr> BuiltinChecker.check(const BuiltinCall& call) {
         case BuiltinKind::SYSCALL: { return checkSyscall(this.env, call); }
         case BuiltinKind::IS_SAME: { return checkIsSame(this.env, call); }
         case BuiltinKind::GET_BUILD_VAR: { return checkGetBuildVar(this.env, call); }
+        case BuiltinKind::IMPLEMENTS_INTERFACE: { return checkImplementsInterface(this.env, call); }
         case BuiltinKind::IS_HEAP: { return checkIsHeap(this.env, call); }
         case BuiltinKind::IS_TRIVIALLY_CONSTRUCTIBLE, BuiltinKind::IS_TRIVIALLY_COPYABLE, BuiltinKind::IS_TRIVIALLY_DESTRUCTIBLE: { return checkIsTrivially(this.env, call); }
         case BuiltinKind::SOURCE_FILE: { return checkSourceFile(this.env, call); }

@@ -90,6 +90,8 @@ public type FnCheckContext struct {
     Vector<unsigned int> frameIds // For each open scope: its serial number, which the temporaries refer to
     unsigned int nextScopeId // The serial number of the next scope that is opened
     Vector<LocalId> visible // The locals of the open scopes, in the order of their declaration
+    Vector<Symbol> pendingNames // The names that the open scopes declare further down, with the scope that declares them (`pendingFrames`)
+    Vector<unsigned int> pendingFrames
     LocalId resultLocal
     bool resultConstructed // `result` holds a value on every path to the statement that is checked: it was assigned outside of any branch or loop (issue #1825)
     Vector<bool> frameResultStates // For each open scope: `resultConstructed` when it was opened. A branch or loop gives it back when it closes
@@ -97,6 +99,8 @@ public type FnCheckContext struct {
     unsigned int loopExits // The number of `break` and `continue` statements that were checked so far
     LocalId thisLocal
     public QualType ownerType // The struct of a method, whose fields the body sees by name (legacy: the scope of the struct). `noTypeId()` for a function
+    public bool hasPrepareSpan // The default value of a field is checked: legacy checks it while it prepares the struct, so what the module declares behind `prepareSpan` has no type yet
+    public Span prepareSpan
     public bool isCtorBody // The body of a constructor of a struct (legacy: `isCtorScope`, a procedure method named `ctor`)
     public bool hasTypeMapping // The body is the one of a manifestation of a generic function, or of a method of a manifestation of a generic struct (legacy: `typeMapping` is not empty)
     public bool isStdFile // The body is in a file of the std, which the escape checks of the capturing lambdas exempt (legacy: `SourceFile.isStdFile`)
@@ -128,6 +132,7 @@ public p FnCheckContext.ctor(TypeStore* types, const AstStore* ast, SirStore* si
     this.loopExits = 0u;
     this.thisLocal = noLocalId();
     this.isCtorBody = false;
+    this.hasPrepareSpan = false;
     this.isDtorBody = false;
     this.isConstMethod = false;
     this.isStdFile = false;
@@ -173,6 +178,7 @@ public p FnCheckContext.leaveScope() {
     }
     const unsigned long droppedStart = this.frameStarts.popBack();
     const unsigned int droppedId = this.frameIds.popBack();
+    this.dropPending(droppedId);
     const ScopeKind droppedKind = this.frameKinds.popBack();
     const bool resultStateBefore = this.frameResultStates.popBack();
     this.lastScopeResult = this.resultConstructed;
@@ -340,7 +346,71 @@ public f<LocalId> FnCheckContext.declareLocal(Symbol name, const QualType& local
     this.lifetime.declare(id);
     this.locals.pushBack(info);
     this.visible.pushBack(id);
+    this.removePending(name, info.scope);
     return id;
+}
+
+/**
+ * Announce a name that the innermost scope declares further down. Legacy builds the symbol table of a scope before the type checker visits it, so a use of the
+ * name before the declaration finds the symbol of this scope, not the one of an outer scope
+ *
+ * @param name The name of a variable that a statement of the scope declares
+ */
+// legacy: symboltablebuilder/symbol-table-builder.spice (visitDeclStmt inserts the symbol), typechecker/type-checker.spice:4836-4839
+public p FnCheckContext.declarePending(Symbol name) {
+    assert !this.frameIds.isEmpty();
+    this.pendingNames.pushBack(name);
+    this.pendingFrames.pushBack(this.frameIds.back());
+}
+
+p FnCheckContext.removePending(Symbol name, unsigned int frame) {
+    for unsigned long i = 0ul; i < this.pendingNames.getSize(); i++ {
+        if this.pendingNames.get(i) == name && this.pendingFrames.get(i) == frame {
+            this.pendingNames.removeAt(i);
+            this.pendingFrames.removeAt(i);
+            return;
+        }
+    }
+}
+
+p FnCheckContext.dropPending(unsigned int frame) {
+    unsigned long i = this.pendingNames.getSize();
+    while i > 0ul {
+        i--;
+        if this.pendingFrames.get(i) == frame {
+            this.pendingNames.removeAt(i);
+            this.pendingFrames.removeAt(i);
+        }
+    }
+}
+
+/**
+ * @param name Name of a variable
+ * @return Whether the lookup of the name from the innermost scope finds a name that a scope declares further down, before it finds a declared local
+ */
+// legacy: scope.spice lookup (the symbol of the scope exists before its declaration is visited)
+public f<bool> FnCheckContext.isPending(Symbol name) {
+    if this.pendingNames.isEmpty() {
+        return false;
+    }
+    unsigned long end = this.visible.getSize();
+    unsigned long frame = this.frameStarts.getSize();
+    while frame > 0ul {
+        frame--;
+        const unsigned long start = this.frameStarts.get(frame);
+        for unsigned long i = end; i > start; i-- {
+            if this.locals.get(this.visible.get(i - 1ul).index).name == name {
+                return false;
+            }
+        }
+        for unsigned long k = 0ul; k < this.pendingNames.getSize(); k++ {
+            if this.pendingNames.get(k) == name && this.pendingFrames.get(k) == this.frameIds.get(frame) {
+                return true;
+            }
+        }
+        end = start;
+    }
+    return false;
 }
 
 /**

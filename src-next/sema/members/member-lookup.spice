@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
@@ -58,6 +59,17 @@ f<QualType> substituteMemberType(TypeStore& store, const QualType& memberType, c
         return memberType;
     }
     return hooks != nil<IGenericHooks*> ? hooks.substitute(memberType, mapping, span) : substituteType(store, memberType, mapping);
+}
+
+// Whether the method has a template parameter that the struct does not bind (`p Box.dtor<T>()` of `Box<T>` has none: the manifestation binds `T`)
+f<bool> hasOwnTemplateParams(const DeclTable& decls, DeclId method, const TypeMapping& mapping) {
+    const Vector<GenericParamDecl>& params = decls.getFunction(method).templateParams;
+    for unsigned long i = 0ul; i < params.getSize(); i++ {
+        if !mapping.contains(params.get(i).name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // The match of a method of a manifestation, with the instance that the call needs described: a copy of the method of the preset with the concrete types
@@ -116,7 +128,7 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& insta
         // default method that the struct inherited are made for the manifestation, with concrete types. A method with template
         // types of its own is not matched, the call has to bind them
         const bool isDeclared = !ownerIsPreset && !method.implicitDefault && !isFunctionInstanceId(method.defaultMethod);
-        if method.isSubstantiation || (isDeclared ? !decls.getFunction(method.decl).templateParams.isEmpty() : (!method.templateTypes.isEmpty() && !method.implicitDefault)) {
+        if method.isSubstantiation || (isDeclared ? hasOwnTemplateParams(decls, method.decl, mapping) : (!method.templateTypes.isEmpty() && !method.implicitDefault)) {
             continue;
         }
         const QualType methodThis = isDeclared ? substituteType(store, method.thisType, mapping) : method.thisType;
