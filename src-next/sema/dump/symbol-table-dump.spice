@@ -245,7 +245,8 @@ f<JsonValue*> SymbolTableDumper.buildScopes(const SirBody& body) {
         JsonValue* locals = newArray();
         for unsigned long j = 0ul; j < body.locals.getSize(); j++ {
             const LocalRecord& local = body.locals.get(j);
-            if cast<unsigned long>(local.scope) != i {
+            // The iterator and the iterable of a foreach loop have no name: legacy keeps them as anonymous entries, which the dump leaves out
+            if cast<unsigned long>(local.scope) != i || local.name == noSymbol() {
                 continue;
             }
             JsonValue* variable = newObject();
