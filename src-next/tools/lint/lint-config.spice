@@ -44,6 +44,7 @@ public type LintConfig struct {
     public LintRuleConfig cyclomaticComplexity
 }
 
+// legacy: linter/lint-config.spice:34-37
 public p LintConfig.ctor() {
     this.tooManyParameters.max = DEFAULT_MAX_PARAM_COUNT;
     this.cyclomaticComplexity.max = DEFAULT_MAX_CYCLOMATIC_COMPLEXITY;
