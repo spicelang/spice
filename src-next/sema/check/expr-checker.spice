@@ -31,6 +31,7 @@ import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/check/unary-checker";
 import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
@@ -358,6 +359,14 @@ public p ExprChecker.closeExprScope(unsigned int scope, SirId node) {
 
 public f<QualType> ExprChecker.resolveDataType(NodeId dataType) {
     return this.resolver.resolveDataType(dataType);
+}
+
+public f<bool> ExprChecker.getAliasedType(DeclId aliasDecl, QualType& out) {
+    return this.resolver.getAliasedType(aliasDecl, out);
+}
+
+public f<String> ExprChecker.getAliasWithTemplateListMessage(const QualType& aliased) {
+    return this.resolver.getAliasWithTemplateListMessage(aliased);
 }
 
 /**

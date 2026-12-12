@@ -2,6 +2,7 @@
 
 // Own imports
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/sir/sir-ids";
@@ -201,6 +202,8 @@ public type IExprChecker interface {
      * @return The type, with the qualifiers of the node. An unresolved type if it could not be resolved (legacy: `getDataType`)
      */
     public f<QualType> resolveDataType(NodeId dataType);
+    public f<bool> getAliasedType(DeclId aliasDecl, QualType& out);
+    public f<String> getAliasWithTemplateListMessage(const QualType& aliased);
 
     /**
      * @param mode Whether the value initializes a variable or is returned
