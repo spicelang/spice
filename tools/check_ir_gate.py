@@ -2,7 +2,7 @@
 """IR gate of the compiler re-implementation (media/specs/compiler-reimplementation.md, WP 6b).
 
 The gate compares the unoptimized IR that spice-next dumps for a test case with the reference file of the case (the IR that legacy writes), byte for byte, after
-the `dso_local` markers are erased like test/run-tests.py does. It needs no legacy build and ignores everything behind the dump: the compiler ends after the IR
+the `dso_local` markers are erased like test/run-tests.py does and the hashes of the `!type` metadata are replaced (they differ by design). It needs no legacy build and ignores everything behind the dump: the compiler ends after the IR
 dump (`--abort-after-dump`), so the cases need no object emitter or linker.
 
 The cases are listed in test/next-ir-gate.txt, one path relative to test/test-files per line, e.g. `irgenerator/builtins/success-panic`. Empty lines and `#`
@@ -23,6 +23,7 @@ import argparse
 import difflib
 import os
 import platform
+import re
 import shlex
 import subprocess
 import sys
@@ -75,6 +76,15 @@ def find_ref(case_dir: Path, level: str | None = None) -> Path | None:
     names = [f"{stem}-next-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-next-{TARGET_OS}{ext}", f"{stem}-next{ext}",
              f"{stem}-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-{TARGET_OS}{ext}", f"{stem}{ext}"]
     return next((case_dir / name for name in names if (case_dir / name).exists()), None)
+
+
+TYPE_HASH_METADATA = re.compile(r'^(!\d+ = !\{i64 )-?\d+(, !")', re.MULTILINE)
+
+
+def erase_type_hashes(ir_code: str) -> str:
+    # The `!type` metadata of the allocas carries the hash of the type. The hashes of the re-implementation differ from legacy by design (plan section 8.8), so the
+    # number is replaced by a placeholder and the rest of the node stays compared
+    return TYPE_HASH_METADATA.sub(r"\1HASH\2", ir_code)
 
 
 def erase_dso_local_markers(ir_code: str) -> str:
@@ -135,8 +145,8 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
         dump = Path(tmp) / ("source-ir-code.ll" if level is None else f"source-ir-code-O{level}.ll")
         if result.returncode != 0 or not dump.exists():
             return Outcome(spec, False, f"The compiler exited with code {result.returncode} and wrote no IR:\n{output.strip()[:2000]}")
-        actual = erase_dso_local_markers(dump.read_text(encoding="utf-8", errors="surrogateescape"))
-    expected = erase_dso_local_markers(ref.read_text(encoding="utf-8", errors="surrogateescape"))
+        actual = erase_type_hashes(erase_dso_local_markers(dump.read_text(encoding="utf-8", errors="surrogateescape")))
+    expected = erase_type_hashes(erase_dso_local_markers(ref.read_text(encoding="utf-8", errors="surrogateescape")))
     if actual == expected:
         return Outcome(spec, True)
     diff = "".join(list(difflib.unified_diff(expected.splitlines(keepends=True), actual.splitlines(keepends=True), str(ref), "spice-next", n=2))[:60])

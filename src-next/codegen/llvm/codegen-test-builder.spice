@@ -1011,6 +1011,15 @@ public f<SirId> TestBodyBuilder.captureRef(unsigned int index, const QualType& c
     return this.body.store.addCaptureRef(node, captureType, Span());
 }
 
+/**
+ * The end of the lifetime of a local, a cleanup of the end of a scope
+ */
+public f<SirId> TestBodyBuilder.lifetimeEnd(LocalId local) {
+    LifetimeEndNode node;
+    node.local = local;
+    return this.body.store.addLifetimeEnd(node, QualType(), Span());
+}
+
 public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
     this.setRoot(statements, Vector<SirId>());
 }
