@@ -3,7 +3,6 @@
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic-engine";
-import "@/driver/context/object-file-stems";
 import "@/driver/options/options-types";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/stage-timers";
@@ -20,6 +19,7 @@ import "@/source/source-manager";
 // legacy: global/global-resource-manager.spice:55-109
 public type CompileContext struct {
     public const ResolvedOptions* options
+    public IMicroClock* clock // The clock of the timers. The back end jobs read it from their own threads
     public SourceManager sourceManager
     public Interner interner
     public DiagnosticEngine engine
@@ -30,7 +30,6 @@ public type CompileContext struct {
     public WallTimer backEndTimer
     public WallTimer linkerTimer
     public CompileProgress progress
-    public ObjectFileStems objectFileStems
     public SemaContext sema
 }
 
@@ -40,6 +39,7 @@ public type CompileContext struct {
  */
 public p CompileContext.ctor(const ResolvedOptions* options, IMicroClock* clock) {
     this.options = options;
+    this.clock = clock;
     this.stageTimers = StageTimers(clock);
     this.totalTimer = WallTimer(clock);
     this.frontEndTimer = WallTimer(clock);

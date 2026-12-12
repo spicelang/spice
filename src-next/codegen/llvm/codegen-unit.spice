@@ -27,7 +27,8 @@ public const string ANON_GLOBAL_STRING_NAME = "anon.string.";
  */
 // legacy: source-file.spice:231-250, 529-545 (the context, builder and module of a SourceFile), ir-generator.spice:~144-190 (the constructor of the IRGenerator)
 public type CodegenUnit struct {
-    public llvm::LLVMContext context
+    llvm::LLVMContext ownContext // Created for a unit that stands alone. Unused if the unit works in the context of another one (LTO)
+    public llvm::LLVMContext* context // `ownContext`, or the shared context of the LTO modules
     public llvm::Module module
     public llvm::IRBuilder builder
     public MetadataEmitter metadata
@@ -48,20 +49,23 @@ public type CodegenUnit struct {
  * @param store The type store
  * @param interner The interner of the names of the types
  * @param shapes The element lists of the structs and unions
+ * @param sharedContext The context to work in, or nil for a context of its own. With LTO, the modules of all units live in one context, so that LLVM can link them
  */
+// legacy: source-file.spice:239, 540 (the builder and the module are created in the LTO context with LTO)
 public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, const TargetSettings* settings, const TypeStore* store, const Interner* interner,
-    IAggregateShapes* shapes) {
+    IAggregateShapes* shapes, llvm::LLVMContext* sharedContext = nil<llvm::LLVMContext*>) {
     this.target = target;
     this.settings = settings;
+    this.context = sharedContext != nil<llvm::LLVMContext*> ? sharedContext : &this.ownContext;
     // Discard value names if not required
     this.context.setDiscardValueNames(!settings.namesForIRValues);
-    this.builder = llvm::IRBuilder(this.context);
-    this.module = llvm::Module(moduleName, this.context);
-    this.metadata = MetadataEmitter(&this.context, &this.builder);
-    this.types = TypeLowering(&this.context, store, interner, shapes, &target.dataLayout);
-    this.abi = ABIInfo(settings.triple, &this.module, &this.context);
+    this.builder = llvm::IRBuilder(*this.context);
+    this.module = llvm::Module(moduleName, *this.context);
+    this.metadata = MetadataEmitter(this.context, &this.builder);
+    this.types = TypeLowering(this.context, store, interner, shapes, &target.dataLayout);
+    this.abi = ABIInfo(settings.triple, &this.module, this.context);
     emitModuleHeader(this.module, *target, *settings);
-    this.debug = DebugInfoEmitter(&this.context, &this.module, &this.builder);
+    this.debug = DebugInfoEmitter(this.context, &this.module, &this.builder);
     this.debug.initialize(*settings);
 }
 
@@ -163,21 +167,30 @@ public f<llvm::Value> CodegenUnit.createGlobalConst(const String& baseName, llvm
 }
 
 /**
+ * @param module A module
+ * @param settings Settings of the compilation
  * @return The textual IR of the module. For comparable output of a native target, the triple and the data layout are left out
  */
 // legacy: ir-generator.spice:1684-1709 (getIRString)
-public f<String> CodegenUnit.printIR() {
-    const bool eliminateTarget = this.settings.comparableOutput && this.settings.isNativeTarget;
-    const String targetTriple = this.module.getTargetTripleString();
-    const String targetDataLayout = this.module.getDataLayoutString();
+public f<String> printModuleIR(llvm::Module& module, const TargetSettings& settings) {
+    const bool eliminateTarget = settings.comparableOutput && settings.isNativeTarget;
+    const String targetTriple = module.getTargetTripleString();
+    const String targetDataLayout = module.getDataLayoutString();
     if eliminateTarget {
-        this.module.setTargetTripleString("");
-        this.module.setDataLayoutString("");
+        module.setTargetTripleString("");
+        module.setDataLayoutString("");
     }
-    const String output = this.module.printToString();
+    const String output = module.printToString();
     if eliminateTarget {
-        this.module.setTargetTripleString(targetTriple.getRaw());
-        this.module.setDataLayoutString(targetDataLayout.getRaw());
+        module.setTargetTripleString(targetTriple.getRaw());
+        module.setDataLayoutString(targetDataLayout.getRaw());
     }
     return output;
+}
+
+/**
+ * @return The textual IR of the module. For comparable output of a native target, the triple and the data layout are left out
+ */
+public f<String> CodegenUnit.printIR() {
+    return printModuleIR(this.module, *this.settings);
 }

@@ -253,8 +253,10 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
             continue;
         }
         const QualType fieldType = this.sema.instances.structs.get(instanceId).fieldTypes.get(i);
-        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType);
+        DeclId defaultGlobal = noDeclId();
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal);
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultConst = defaultConst;
+        this.sema.decls.getStruct(structDecl).fields.get(i).defaultGlobal = defaultGlobal;
     }
 }
 
@@ -278,14 +280,15 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
             continue;
         }
         const QualType fieldType = this.sema.instances.unions.get(instanceId).fieldTypes.get(i);
-        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType);
+        DeclId defaultGlobal = noDeclId();
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal);
         this.sema.decls.getUnion(unionDecl).fields.get(i).defaultConst = defaultConst;
     }
 }
 
 // The check of one default value, with the services of a body that has no function around it
 // legacy: TC:2390-2430 (visitField: the check of the default value against the field type)
-f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType) {
+f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal) {
     ConstId defaultConst = noConstId();
     SirBody checked;
     SemaCallTargets targets = SemaCallTargets(this.sema);
@@ -321,6 +324,9 @@ f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, con
         } else if checked.store.getKind(value.node) == SirKind::STRING_LIT {
             const StringId text = checked.store.getStringLit(value.node).stringId;
             defaultConst = this.consts.add(makeConstString(text));
+        } else if checked.store.getKind(value.node) == SirKind::GLOBAL_REF {
+            // legacy visits the value in every constructor: the load of a global (`unsigned int x = UNUSED`) is no constant
+            defaultGlobal = checked.store.getGlobalRef(value.node).global;
         }
     }
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
@@ -622,6 +628,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
         }
     }
     checked.root = stmts.checkStmtLst(body, false, defaultDecls);
+    checked.omittedParamDecls = cast<unsigned int>(defaultDecls.getSize());
     if kind == AstNodeKind::FCT_DEF && isSirId(checked.root) && !ctx.unsupported {
         stmts.checkMissingReturn(checked.root, def);
     }

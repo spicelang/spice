@@ -61,6 +61,8 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
         case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text, line); }
         // The only constant of a pointer is nil
         case TypeKind::PTR: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
+        // The only constant of a function or procedure is nil: the null fat pointer
+        case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return llvm::getNullValue(unit.types.getFatPtrType()); }
         default: {
             // legacy: a compiler panic, the checker folds nothing else
             assert false;
@@ -120,18 +122,18 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
         }
         case TypeKind::FUNCTION, TypeKind::PROCEDURE: {
             // The fat pointer of a lambda: { ptr, ptr, i64 }
-            const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(unit.context));
+            const llvm::Value nullPtr = llvm::getNullValue(llvm::getPtrTy(*unit.context));
             Vector<llvm::Value> fields;
             fields.pushBack(nullPtr);
             fields.pushBack(nullPtr);
-            fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(unit.context), 0ul));
+            fields.pushBack(llvm::getConstInt(llvm::getInt64Ty(*unit.context), 0ul));
             return llvm::getConstNamedStruct(unit.types.getFatPtrType(), fields);
         }
         case TypeKind::STRUCT: { return emitStructDefaultValue(unit, store, model, qualType); }
         case TypeKind::UNION: { return emitUnionDefaultValue(unit, store, model, qualType); }
         case TypeKind::INTERFACE: {
             Vector<llvm::Value> fieldValues;
-            fieldValues.pushBack(llvm::getNullValue(llvm::getPtrTy(unit.context)));
+            fieldValues.pushBack(llvm::getNullValue(llvm::getPtrTy(*unit.context)));
             return llvm::getConstNamedStruct(unit.types.lower(qualType.id), fieldValues);
         }
         default: {
@@ -169,7 +171,7 @@ f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, 
         text = model.consts.getString(defaultValue.asStringId());
     }
     Vector<llvm::Value> fieldValues;
-    fieldValues.pushBack(llvm::getConstInt(llvm::getInt32Ty(unit.context), instance.defaultFieldIndex + 1ul));
+    fieldValues.pushBack(llvm::getConstInt(llvm::getInt32Ty(*unit.context), instance.defaultFieldIndex + 1ul));
     fieldValues.pushBack(llvm::getNullValue(unionType.getStructElementType(1u)));
     fieldValues.pushBack(packConstantAsByteArray(unit, emitConstValue(unit, store, fieldType, defaultValue, text, model.getLine(field.span)), unionType.getStructElementType(2u)));
     return llvm::getConstNamedStruct(unionType, fieldValues);
@@ -208,7 +210,7 @@ f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llv
         char& byteSlot = bytes.get(byteIndex);
         byteSlot = cast<char>(i < 8ul ? (bits >> (i * 8ul)) & 255ul : 0ul);
     }
-    return llvm::getConstByteArray(unit.context, bytes);
+    return llvm::getConstByteArray(*unit.context, bytes);
 }
 
 /**

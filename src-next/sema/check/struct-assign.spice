@@ -8,6 +8,7 @@ import "@/base/interner";
 import "@/diag/codes";
 import "@/modules/graph/module-graph";
 import "@/sema/check/fn-check-context";
+import "@/sema/check/op-overload";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
@@ -51,9 +52,7 @@ public type StructAssign struct {
     ModuleGraph* graph // The imports of the modules. Nil where there is no loader: a module then imports no other one
     IRelationsEnv* env
     public MemberQueries queries
-    Symbol assignOperator // The name of the functions that overload `=`
-    unsigned long scannedDecls // The number of declarations that the last scan for such a function looked at
-    bool hasAssignOperator // Whether the scan found one
+    public OpOverloads* overloads // The lookup of the functions that overload `=`, set by the owner after both are built
 }
 
 public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* printer, Interner* interner, ModuleId module, ModuleGraph* graph, IRelationsEnv* env) {
@@ -65,9 +64,7 @@ public p StructAssign.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrinter* 
     this.graph = graph;
     this.env = env;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
-    this.assignOperator = interner.intern("op.assign");
-    this.scannedDecls = 0ul;
-    this.hasAssignOperator = false;
+    this.overloads = nil<OpOverloads*>;
 }
 
 /**
@@ -190,23 +187,6 @@ public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
 }
 
 /**
- * Whether a function that overloads the operator `=` is declared anywhere in the compilation. Legacy looks in all source files (OR:1350-1441), so the names that
- * the module imports directly are not enough. The scan is cached until a declaration is added
- */
-f<bool> StructAssign.isAssignOperatorDeclared() {
-    const DeclTable& decls = this.sema.decls;
-    const unsigned long size = decls.size();
-    for unsigned long i = this.scannedDecls; i < size && !this.hasAssignOperator; i++ {
-        const DeclHeader header = decls.get(makeDeclId(cast<unsigned int>(i)));
-        if (header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE) && header.name == this.assignOperator {
-            this.hasAssignOperator = true;
-        }
-    }
-    this.scannedDecls = size;
-    return this.hasAssignOperator;
-}
-
-/**
  * Decide how a struct value is copied, moved or taken over, in the order of legacy: an overloaded `operator=`, the take over of a temporary, the return value
  * optimization, the move constructor of an rvalue reference, the copy constructor
  *
@@ -226,11 +206,18 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         this.ctx.markUnsupported(); // 5d: a manifestation of a generic struct has no instance yet
         return makeSimpleQualType(store, TypeKind::UNRESOLVED);
     }
-    // 5b: the lookup of an overloaded `operator=` (`isOperatorOverloadingFctAvailable`) belongs to the operator checks. A compilation that has a function that
-    // overloads it is left to them, whether the target holds a value or not
-    if !isDecl && !isReturn && this.isAssignOperatorDeclared() {
-        this.ctx.markUnsupported();
-        return makeSimpleQualType(store, TypeKind::UNRESOLVED);
+    // An overloaded `operator=` replaces the assignment of a target that holds a value
+    if !isDecl && !isReturn && outcome.hasTarget && this.ctx.lifetime.isEntryInitialized(outcome.target.entry) {
+        Vector<TypedExpr> operands;
+        operands.pushBack(outcome.target);
+        operands.pushBack(value);
+        TypedExpr call;
+        const OpOverloadVerdict verdict = this.overloads.find(node, "op.assign", operands, call, true);
+        if verdict != OpOverloadVerdict::NONE {
+            outcome.isOverloaded = true;
+            outcome.overloadCall = call;
+            return call.valueType;
+        }
     }
     outcome.isStruct = true;
     // A temporary is taken over by the target: it stops being tracked, so its scope does not destruct it (legacy: `deleteAnonymous`, OR:873-879)

@@ -176,7 +176,7 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     }
     // The copy constructor that a manifestation got from its preset has the struct of the preset in its parameter, so the lookup of legacy, which matches the
     // parameter strictly against the manifestation, does not find it: its preamble is not checked
-    if !this.sema.analysis.getStructState(id).inheritedCopyCtor && this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
+    if this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
         this.checkFieldCalls(instance, node, this.queries.ctorName, true, false, false);
     }
     if this.isImplicit(this.queries.findCtor(instance, CtorQuery::MOVE)) {

@@ -17,6 +17,8 @@ import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
+import "@/driver/pipeline/back-end";
+import "@/driver/pipeline/back-end-job";
 import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/link-step";
 import "@/driver/pipeline/pipeline-hooks";
@@ -212,13 +214,23 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     }
     bool backEndAborted = false;
     if backEndRuns {
-        // Legacy runs the back end per module behind the middle end. The main module is the only one so far, so it runs behind the front end
+        // Legacy runs the back end per module behind the middle end. The new pipeline runs the back end of all modules behind the front end
         IDiagnosticSink* backEndSink = &this.context.engine;
         this.context.backEndTimer.start();
         const ModuleSyntax& rootSyntax = loader.syntax.get(ROOT_MODULE_INDEX);
-        const Span rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
-        if !runBackEnd(options, backEndSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
-            &pipelineHooks.ops, rootSpan, this.context.stageTimers, this.backEndCounters, linkStep.request, backEndAborted) {
+        BackEndInputs inputs;
+        inputs.options = &options;
+        inputs.sema = &this.context.sema;
+        inputs.interner = &this.context.interner;
+        inputs.sourceManager = &this.context.sourceManager;
+        inputs.graph = &loader.graph;
+        inputs.bodies = &pipelineHooks.bodies;
+        inputs.consts = &pipelineHooks.consts;
+        inputs.ops = &pipelineHooks.ops;
+        inputs.rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
+        inputs.clock = this.context.clock;
+        inputs.progress = &this.context.progress;
+        if !runBackEnd(inputs, loader.graph, backEndSink, this.context.stageTimers, this.backEndCounters, linkStep.request, backEndAborted) {
             this.context.backEndTimer.stop();
             return this.failWithStop();
         }

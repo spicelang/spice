@@ -401,9 +401,19 @@ p ImplicitMemberLowering.prependPreamble(FunctionInstanceId member) {
         return;
     }
     const BlockNode& root = userBody.store.getBlock(userBody.root);
-    for unsigned int i = 0u; i < root.statements.count; i++ {
-        statements.pushBack(userBody.store.getChild(root.statements, i));
+    // The omitted optional parameters are initialized before the preamble (legacy: the prologue of the parameters comes before it)
+    const unsigned int paramDecls = userBody.omittedParamDecls;
+    Vector<SirId> merged;
+    for unsigned int i = 0u; i < paramDecls; i++ {
+        merged.pushBack(userBody.store.getChild(root.statements, i));
     }
+    for unsigned long i = 0ul; i < statements.getSize(); i++ {
+        merged.pushBack(statements.get(i));
+    }
+    for unsigned int i = paramDecls; i < root.statements.count; i++ {
+        merged.pushBack(userBody.store.getChild(root.statements, i));
+    }
+    statements = merged;
     const SirRange range = userBody.store.addChildren(statements);
     userBody.store.getBlock(userBody.root).statements = range;
 }

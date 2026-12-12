@@ -270,8 +270,12 @@ p writeTernary(StringStream& out, const SirStore& store, SirId id) {
     writeSirIndex(out, node.elseExpr.index);
     out << ", mode=";
     out << getTernaryModeName(node.mode);
-    out << ", perSideCopies=";
-    writeSirBool(out, node.perSideCopies);
+    out << ", trueCopies=";
+    writeSirBool(out, node.trueCopies);
+    out << ", falseCopies=";
+    writeSirBool(out, node.falseCopies);
+    out << ", copyCtor=";
+    writeSirIndex(out, node.copyCtor.index);
     out << ")";
 }
 
@@ -414,6 +418,10 @@ p writeOpOverloadCall(StringStream& out, const SirStore& store, SirId id) {
     writeSirChildren(out, store, node.operands);
     out << ", fnInstance=";
     writeSirIndex(out, node.fnInstance.index);
+    out << ", visitsFirst=";
+    writeSirBool(out, node.visitsFirst);
+    out << ", rhsFirst=";
+    writeSirBool(out, node.rhsFirst);
     out << ")";
 }
 

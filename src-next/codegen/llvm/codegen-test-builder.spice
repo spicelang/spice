@@ -1089,7 +1089,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
         assert optimizer.optimizeDefault(unit.module, optimizeError);
     }
     if !builder.objectPath.isEmpty() {
-        LlvmObjectEmitter emitter = LlvmObjectEmitter(&unit.context, &unit.module, &target);
+        LlvmObjectEmitter emitter = LlvmObjectEmitter(unit.context, &unit.module, &target);
         EmitResult emitResult;
         if emitter.emit(builder.objectPath, emitResult) {
             emitter.getAssembly(builder.assemblyText, emitResult);

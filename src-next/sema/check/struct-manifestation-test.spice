@@ -104,15 +104,16 @@ f<bool> testManifestationMadeLaterIsCheckedByTheNextPass() {
 }
 
 #[test]
-f<bool> testCopyConstructorOfThePresetIsNoCallerOfTheFieldCopyConstructor() {
+f<bool> testCopyConstructorOfThePresetCallsTheFieldCopyConstructor() {
     // A manifestation that is made after the sweep has the implicit members of the preset, whose copy constructor takes the struct of the preset: legacy does not
-    // find it in the check of the struct, so the copy constructor of the field is not called by it. The constructor that takes no arguments is
+    // find it in the check of the struct, but its IR generator makes the copy constructor of the field when it emits the copy constructor of the manifestation.
+    // The check of next makes it, so that the body of the callee is checked before the emission (7.2)
     ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE);
     assert run.ok && run.count("Outer") == 1ul;
     const StructInstanceId later = run.manifest("Outer", TypeKind::INT);
     assert run.sema.analysis.getStructState(later).inheritsPresetMembers && run.sema.analysis.getStructState(later).inheritedCopyCtor;
     assert checkManifestations(run, "Outer");
-    assert countCalleeInstances(run, "Inner", "ctor", true) == 0ul;
+    assert countCalleeInstances(run, "Inner", "ctor", true) == 1ul;
     return true;
 }
 

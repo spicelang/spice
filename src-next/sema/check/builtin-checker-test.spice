@@ -631,7 +631,8 @@ f<bool> testBuiltinsOfLaterPackagesLeaveTheBodyIncomplete() {
     return true;
 }
 
-// The names and the hashes of a struct, and a struct as argument of a builtin, are left to 5c
+// The names and the hashes of a struct are left to a later work package. The size of a struct and of an array of structs come from the layout of the target, which
+// the lazy layout of the pipeline provides: the body is complete (7.2)
 #[test]
 f<bool> testBuiltinsOfStructsLeaveTheBodyIncomplete() {
     BuiltinRunOptions options;
@@ -640,11 +641,11 @@ f<bool> testBuiltinsOfStructsLeaveTheBodyIncomplete() {
     BuiltinRun id = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typeid<S>();\n}\n", options);
     assert id.isClean() && !id.isComplete(0u);
     BuiltinRun size = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S>();\n}\n", options);
-    assert size.isClean() && !size.isComplete(0u);
+    assert size.isClean();
     BuiltinRun array = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S[2]>();\n}\n", options);
-    assert array.isClean() && !array.isComplete(0u);
+    assert array.isClean();
     BuiltinRun argument = BuiltinRun("type S struct {\n    int a\n}\n\np test(S value) {\n    sizeof(value);\n}\n", options);
-    assert argument.isClean() && !argument.isComplete(0u);
+    assert argument.isClean();
     return true;
 }
 

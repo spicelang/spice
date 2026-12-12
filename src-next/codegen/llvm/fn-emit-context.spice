@@ -94,6 +94,7 @@ public type FnEmitContext struct {
     public String enclosingSignature // The signature of the function that the body belongs to, for the error return trace. Only set if the trace is on
     public bool elideFieldGeps // The field accesses of the body make no name and no GEP for the first field: the generated members and the cleanups of fields
     public bool unnamedFieldGeps // The fields of a receiver that the source names (`a.b.method()`) are reached without a name and without a GEP for the first field
+    public bool inCtorBody // The body of a constructor of the source: it binds the reference fields of `this`
     public bool inPreamble // The statement is one of a preamble, which share the this pointer
     public bool privateThis // The place that is emitted loads the this pointer on its own, the preamble does not share it: the calls on the fields in a generated copy constructor or destructor
     public QualType returnType // The return type of a function, `QualType()` for a procedure
@@ -120,6 +121,7 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
     this.resultLocal = noLocalId();
     this.blockTerminated = false;
     this.unnamedFieldGeps = false;
+    this.inCtorBody = false;
     this.storeDefaults = true;
     this.returnsReference = false;
     this.returnsPointer = false;
@@ -246,6 +248,24 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
 }
 
 /**
+ * @param localIndex The index of a local variable of the body
+ * @return The name that legacy sorts the variables of a scope by: the name of the variable, or `anon.L<line>C<column>` for the anonymous entry of a temporary or of the
+ *         iterator of a loop. The node id that legacy appends only separates anonymous entries at the same place, and the sort is stable
+ */
+// legacy: symboltablebuilder/symbol-table.spice:150-160 (getAnonymousSymbolName)
+f<String> FnEmitContext.getSortName(unsigned int localIndex) {
+    const LocalRecord& local = this.body.locals.get(localIndex);
+    if local.name != noSymbol() {
+        return String(this.interner.get(local.name));
+    }
+    if this.sources == nil<const SourceManager*> || !local.declSpan.isValid() {
+        return String("anon.");
+    }
+    const LineAndColumn position = this.sources.getLineAndColumn(local.declSpan);
+    return String("anon.L") + toString(cast<long>(position.line)) + "C" + toString(cast<long>(position.col));
+}
+
+/**
  * End the lifetime of the locals of a scope. The run of `LIFETIME_END` cleanups that starts at `index` is emitted, ordered by the name of the local: legacy walks the
  * symbol table of the scope, which is ordered by name. The run ends at the first cleanup of another kind or of another scope
  *
@@ -269,9 +289,9 @@ public p FnEmitContext.emitLifetimeEnds(const SirRange& cleanups, unsigned int& 
     // Insertion sort by name: the runs are short
     for unsigned long i = 1ul; i < run.getSize(); i++ {
         const SirId current = run.get(i);
-        const string currentName = this.interner.get(this.body.locals.get(sir.getLifetimeEnd(current).local.index).name);
+        const String currentName = this.getSortName(sir.getLifetimeEnd(current).local.index);
         unsigned long j = i;
-        while j > 0ul && strcmp(this.interner.get(this.body.locals.get(sir.getLifetimeEnd(run.get(j - 1ul)).local.index).name), currentName) > 0 {
+        while j > 0ul && strcmp(this.getSortName(sir.getLifetimeEnd(run.get(j - 1ul)).local.index).getRaw(), currentName.getRaw()) > 0 {
             run[j] = run.get(j - 1ul);
             j--;
         }
@@ -358,7 +378,7 @@ public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const Qua
  */
 // legacy: ir-generator.spice:850-852 (createBlock)
 public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String()) {
-    return llvm::BasicBlock(this.unit.context, name.getRaw());
+    return llvm::BasicBlock(*this.unit.context, name.getRaw());
 }
 
 /**

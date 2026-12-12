@@ -76,7 +76,7 @@ public f<llvm::Value> emitUnionFieldAddress(FnEmitContext& ctx, TypeId unionType
         builder.createStore(builder.getInt32(tag), tagAddress);
     } else {
         // The check is always on, as it protects the invariant of the union type itself
-        const llvm::Value tagValue = builder.createLoad(tagAddress, llvm::getInt32Ty(ctx.unit.context));
+        const llvm::Value tagValue = builder.createLoad(tagAddress, llvm::getInt32Ty(*ctx.unit.context));
         const llvm::Value tagMatches = builder.createICmp(llvm::LLVMIntPredicate::EQ, tagValue, builder.getInt32(tag));
         const String line = ctx.getLineName(node.header.span);
         const llvm::BasicBlock bOk = ctx.createBlock(String("union.tag.ok.") + line);

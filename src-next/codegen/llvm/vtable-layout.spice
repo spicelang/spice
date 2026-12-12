@@ -83,13 +83,13 @@ public f<Vector<unsigned long>> getVTableSegmentSizes(const InstanceTable& insta
  */
 // legacy: ir-generator.spice:7728-7745 (getVTableType)
 public f<llvm::Type> getVTableType(CodegenUnit& unit, const InstanceTable& instances, TypeId typeId) {
-    const llvm::Type ptrTy = llvm::getPtrTy(unit.context);
+    const llvm::Type ptrTy = llvm::getPtrTy(*unit.context);
     const Vector<unsigned long> sizes = getVTableSegmentSizes(instances, typeId);
     Vector<llvm::Type> segmentTypes;
     for unsigned long i = 0ul; i < sizes.getSize(); i++ {
         segmentTypes.pushBack(llvm::getArrayType(ptrTy, sizes.get(i)));
     }
-    return llvm::getStructType(unit.context, segmentTypes, false);
+    return llvm::getStructType(*unit.context, segmentTypes, false);
 }
 
 /**

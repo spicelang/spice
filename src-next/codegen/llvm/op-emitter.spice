@@ -127,7 +127,7 @@ p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType&
             if rule.lowering == LoweringKind::PTR_SUB {
                 offset = builder.createNeg(offset);
             }
-            offset = builder.createIntCast(offset, llvm::getInt64Ty(ctx.unit.context), rhsType.quals.isSigned());
+            offset = builder.createIntCast(offset, llvm::getInt64Ty(*ctx.unit.context), rhsType.quals.isSigned());
             if rule.lowering == LoweringKind::PTR_SUB_ASSIGN {
                 offset = builder.createNeg(offset);
             }
@@ -135,7 +135,7 @@ p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType&
             lhsV = resolveValue(ctx, lhs, lhsType);
         }
         case OperandPrep::LHS_TO_I64: {
-            lhsV = builder.createIntCast(resolveValue(ctx, lhs, lhsType), llvm::getInt64Ty(ctx.unit.context), lhsType.quals.isSigned());
+            lhsV = builder.createIntCast(resolveValue(ctx, lhs, lhsType), llvm::getInt64Ty(*ctx.unit.context), lhsType.quals.isSigned());
             rhsV = resolveValue(ctx, rhs, rhsType);
         }
         case OperandPrep::LHS_TO_INT: {
@@ -249,9 +249,9 @@ f<ExprResult> OpEmitter.emitFunctionCompare(bool isEqual, ExprResult& lhs, ExprR
     Vector<llvm::Value> args;
     args.pushBack(resolveAddress(ctx, lhs));
     args.pushBack(resolveAddress(ctx, rhs));
-    args.pushBack(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), typeSize));
+    args.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), typeSize));
     const llvm::Value memcmpResult = builder.createCall(RuntimeDecls(ctx.unit).getMemcmp(), args);
-    const llvm::Value zero = llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul);
+    const llvm::Value zero = llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), 0ul);
     return makeValueResult(builder.createICmp(isEqual ? llvm::LLVMIntPredicate::EQ : llvm::LLVMIntPredicate::NE, memcmpResult, zero));
 }
 
@@ -302,7 +302,7 @@ public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value
         }
         case LoweringKind::PTR_INC, LoweringKind::PTR_DEC: {
             const unsigned long offset = rule.lowering == LoweringKind::PTR_INC ? 1ul : cast<unsigned long>(-1l);
-            const llvm::Value offsetValue = llvm::getConstInt(llvm::getInt64Ty(this.ctx.unit.context), offset, true);
+            const llvm::Value offsetValue = llvm::getConstInt(llvm::getInt64Ty(*this.ctx.unit.context), offset, true);
             return builder.createGEP(this.getPointeeType(operandType), value, offsetValue);
         }
         default: {
@@ -366,14 +366,18 @@ public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& ori
     // An array decays to the address of its first element
     if (dstKind == TypeKind::PTR || dstKind == TypeKind::STRING) && srcKind == TypeKind::ARRAY {
         const llvm::Value address = resolveAddress(ctx, operand);
-        const llvm::Value zero = llvm::getConstInt(llvm::getInt32Ty(ctx.unit.context), 0ul);
-        return makeValueResult(builder.createInBoundsGEP(llvm::getInt8Ty(ctx.unit.context), address, zero));
+        const llvm::Value zero = llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), 0ul);
+        return makeValueResult(builder.createInBoundsGEP(llvm::getInt8Ty(*ctx.unit.context), address, zero));
     }
     if dstKind == TypeKind::LONG && (srcKind == TypeKind::PTR || srcKind == TypeKind::STRING) {
         return makeValueResult(builder.createPtrToInt(resolveValue(ctx, operand, srcType), dstLlvm));
     }
     if (dstKind == TypeKind::PTR || dstKind == TypeKind::STRING) && srcKind == TypeKind::LONG {
         return makeValueResult(builder.createIntToPtr(resolveValue(ctx, operand, srcType), dstLlvm));
+    }
+    // A function that is cast to a pointer is the pointer to its code: the first element of the fat pointer
+    if dstKind == TypeKind::PTR && (srcKind == TypeKind::FUNCTION || srcKind == TypeKind::PROCEDURE) {
+        return makeValueResult(builder.createLoad(resolveAddress(ctx, operand), llvm::getPtrTy(*ctx.unit.context)));
     }
     // legacy: "Operator fallthrough: (cast)"
     assert false;

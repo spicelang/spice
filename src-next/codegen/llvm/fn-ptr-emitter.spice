@@ -46,7 +46,7 @@ public f<llvm::Function> getOrCreateFatFctPtrThunk(FnEmitContext& ctx, llvm::Fun
     for unsigned long i = 0ul; i < targetParamTypes.getSize(); i++ {
         paramTypes.pushBack(targetParamTypes.get(i));
     }
-    paramTypes.pushBack(llvm::getPtrTy(ctx.unit.context));
+    paramTypes.pushBack(llvm::getPtrTy(*ctx.unit.context));
     const llvm::Type thunkType = llvm::getFunctionType(targetType.getReturnType(), paramTypes, targetType.isFunctionVarArg());
     llvm::Function thunk = module.createFunction(thunkType, llvm::LLVMLinkage::PrivateLinkage, thunkName.getRaw());
     addCommonFctAttrs(*ctx.unit.settings, thunk);
@@ -99,9 +99,9 @@ public f<llvm::Value> emitFunctionPointer(FnEmitContext& ctx, DeclId decl) {
     builder.createStore(thunk.asValue(), fatPtr);
     const llvm::Value capturesSlot = builder.createStructGEP(fatPtrType, fatPtr, 1u);
     // The slot is always loaded and passed, so it holds a defined value, also if there are no captures
-    builder.createStore(llvm::getNullValue(llvm::getPtrTy(ctx.unit.context)), capturesSlot);
+    builder.createStore(llvm::getNullValue(llvm::getPtrTy(*ctx.unit.context)), capturesSlot);
     const llvm::Value sizeSlot = builder.createStructGEP(fatPtrType, fatPtr, 2u);
-    builder.createStore(llvm::getConstInt(llvm::getInt64Ty(ctx.unit.context), 0ul), sizeSlot);
+    builder.createStore(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul), sizeSlot);
     return fatPtr;
 }
 
@@ -118,7 +118,7 @@ public f<llvm::Value> emitFunctionPointer(FnEmitContext& ctx, DeclId decl) {
 public f<CallOutcome> emitFnPtrCallInst(FnEmitContext& ctx, llvm::Value fatPtr, Vector<llvm::Value>& args, bool isFunction, const QualType& returnType,
     const Vector<QualType>& paramTypes) {
     llvm::IRBuilder& builder = ctx.unit.builder;
-    const llvm::Type ptrType = llvm::getPtrTy(ctx.unit.context);
+    const llvm::Type ptrType = llvm::getPtrTy(*ctx.unit.context);
     const llvm::Type fatPtrType = ctx.unit.types.getFatPtrType();
     const llvm::Value capturesSlot = builder.createStructGEP(fatPtrType, fatPtr, 1u);
     args.pushBack(builder.createLoad(capturesSlot, ptrType, "captures"));

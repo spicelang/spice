@@ -1,0 +1,288 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/type/type-conversion";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/diag/diagnostic";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/back-end";
+import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/back-end-merge";
+import "@/driver/pipeline/object-paths";
+import "@/driver/stats/compile-stats";
+import "@/driver/stats/stage-timers";
+import "@/link/link-settings";
+import "@/modules/graph/module-graph";
+import "@/source/source-manager";
+
+// Tests of the rules of the back end that do not need LLVM: when it runs on several threads, that every job runs exactly once and writes only its own slot, and that the
+// results are merged in the order of the modules, whichever job was faster. The jobs themselves are compared with legacy by the IR gate and the differential scan, the
+// byte-identical output of the serial and the parallel run by the end-to-end checks.
+
+type CountingJobs struct : IBackEndJobs {
+    Vector<unsigned long> slots
+}
+
+p CountingJobs.ctor(unsigned long count) {
+    for unsigned long i = 0ul; i < count; i++ {
+        this.slots.pushBack(0ul);
+    }
+}
+
+p CountingJobs.run(unsigned long index) {
+    // Every job writes only the slot of its own index, like the jobs of the back end do
+    this.slots.get(index) += index * 2ul + 1ul;
+}
+
+f<ResolvedOptions> makeOptions() {
+    ResolvedOptions options;
+    options.targetTriple = llvm::Triple("x86_64-unknown-linux-gnu");
+    options.outputDir = FilePath("out");
+    options.outputPath = FilePath("out/app");
+    return options;
+}
+
+#[test]
+f<bool> testBackEndRunsInParallelOnlyWithSeveralJobsAndModules() {
+    ResolvedOptions options = makeOptions();
+    assert shouldRunBackEndInParallel(options, 8ul, 10ul);
+    assert shouldRunBackEndInParallel(options, 2ul, 2ul);
+    // A single job or a single module has nothing to spread
+    assert !shouldRunBackEndInParallel(options, 1ul, 10ul);
+    assert !shouldRunBackEndInParallel(options, 8ul, 1ul);
+    assert !shouldRunBackEndInParallel(options, 0ul, 10ul);
+    assert !shouldRunBackEndInParallel(options, 8ul, 0ul);
+    return true;
+}
+
+#[test]
+f<bool> testBackEndStaysSerialWithLtoAndDumps() {
+    ResolvedOptions options = makeOptions();
+    options.useLTO = true;
+    assert !shouldRunBackEndInParallel(options, 8ul, 10ul);
+    options.useLTO = false;
+    options.dump.dumpIR = true;
+    assert !shouldRunBackEndInParallel(options, 8ul, 10ul);
+    options.dump.dumpIR = false;
+    options.dump.dumpAssembly = true;
+    assert !shouldRunBackEndInParallel(options, 8ul, 10ul);
+    options.dump.dumpAssembly = false;
+    options.dump.dumpObjectFiles = true;
+    assert !shouldRunBackEndInParallel(options, 8ul, 10ul);
+    options.dump.dumpObjectFiles = false;
+    assert shouldRunBackEndInParallel(options, 8ul, 10ul);
+    return true;
+}
+
+#[test]
+f<bool> testEveryJobRunsExactlyOnceOnTheWorkerThreads() {
+    const unsigned long count = 200ul;
+    CountingJobs jobs = CountingJobs(count);
+    IBackEndJobs* jobsPtr = &jobs;
+    assert runJobsInParallel(jobsPtr, count, 4ul);
+    for unsigned long i = 0ul; i < count; i++ {
+        assert jobs.slots.get(i) == i * 2ul + 1ul;
+    }
+    return true;
+}
+
+#[test]
+f<bool> testMoreThreadsThanJobsAreFine() {
+    CountingJobs jobs = CountingJobs(3ul);
+    IBackEndJobs* jobsPtr = &jobs;
+    assert runJobsInParallel(jobsPtr, 3ul, 16ul);
+    assert jobs.slots.get(0ul) == 1ul && jobs.slots.get(1ul) == 3ul && jobs.slots.get(2ul) == 5ul;
+    return true;
+}
+
+type MergeFixture struct {
+    Vector<ModuleId> worklist
+    Vector<BackEndResult> results
+    SourceManager sourceManager
+    CompileStatsCounters counters
+    LinkRequest linkRequest
+    BackEndResult failureSink
+    bool aborted = false
+}
+
+p MergeFixture.ctor(unsigned long count) {
+    for unsigned long i = 0ul; i < count; i++ {
+        this.worklist.pushBack(makeModuleId(cast<unsigned int>(count - 1ul - i))); // The worklist order differs from the index order
+        BackEndResult result;
+        result.emitted = true;
+        result.objectPath = FilePath("out/m" + toString(cast<long>(i)) + ".o");
+        result.irFunctions = 1ul;
+        result.irInstructions = 10ul;
+        this.results.pushBack(result);
+    }
+}
+
+f<bool> MergeFixture.merge(StageTimers& timers) {
+    IDiagnosticSink* sink = &this.failureSink;
+    return mergeResults(this.worklist, this.results, this.sourceManager, sink, timers, this.counters, this.linkRequest, this.aborted);
+}
+
+#[test]
+f<bool> testObjectFilesAreRegisteredInTheOrderOfTheWorklist() {
+    MergeFixture fixture = MergeFixture(4ul);
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.reserve(4ul);
+    fixture.results.get(2ul).requestsLibMath = true;
+    assert fixture.merge(timers);
+    assert fixture.linkRequest.emittedObjectFiles.getSize() == 4ul;
+    for unsigned long i = 0ul; i < 4ul; i++ {
+        assert fixture.linkRequest.emittedObjectFiles.get(i).toString() == FilePath("out/m" + toString(cast<long>(i)) + ".o").toString();
+    }
+    assert fixture.linkRequest.linkLibMath;
+    assert fixture.counters.irFunctions == 4ul && fixture.counters.irInstructions == 40ul;
+    assert !fixture.aborted && !fixture.failureSink.failed;
+    return true;
+}
+
+#[test]
+f<bool> testTheFirstFailureInTheWorklistOrderIsReported() {
+    MergeFixture fixture = MergeFixture(5ul);
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.reserve(5ul);
+    // Job 3 failed before job 1 would have been able to, but the worklist order decides
+    fixture.results.get(3ul).failed = true;
+    fixture.results.get(3ul).failure.message = String("third");
+    fixture.results.get(1ul).failed = true;
+    fixture.results.get(1ul).failure.message = String("first");
+    assert !fixture.merge(timers);
+    assert fixture.failureSink.failed && fixture.failureSink.failure.message == "first";
+    // The modules before the failing one went through, the ones after it are not taken over
+    assert fixture.linkRequest.emittedObjectFiles.getSize() == 1ul;
+    assert fixture.counters.irFunctions == 1ul;
+    return true;
+}
+
+#[test]
+f<bool> testTheTimesOfTheJobsGoToTheirModules() {
+    MergeFixture fixture = MergeFixture(3ul);
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.reserve(3ul);
+    fixture.results.get(0ul).irGeneratorMicros = 5ul;
+    fixture.results.get(1ul).irGeneratorMicros = 7ul;
+    fixture.results.get(2ul).objectEmitterMicros = 11ul;
+    assert fixture.merge(timers);
+    // The worklist holds module 2, 1, 0: the result at index 0 belongs to module 2
+    assert timers.getStageTime(2ul, StageKind::IR_GENERATOR) == 5ul;
+    assert timers.getStageTime(1ul, StageKind::IR_GENERATOR) == 7ul;
+    assert timers.getStageTime(0ul, StageKind::OBJECT_EMITTER) == 11ul;
+    assert timers.getTotalStageTime(StageKind::IR_GENERATOR) == 12ul;
+    return true;
+}
+
+#[test]
+f<bool> testAJobThatAbortsEndsTheCompilation() {
+    MergeFixture fixture = MergeFixture(2ul);
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.reserve(2ul);
+    fixture.results.get(0ul).aborted = true;
+    assert fixture.merge(timers);
+    assert fixture.aborted;
+    return true;
+}
+
+#[test]
+f<bool> testAModuleWithoutAnObjectFileAddsNothingToTheLinker() {
+    MergeFixture fixture = MergeFixture(2ul);
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    StageTimers timers = StageTimers(clockPtr);
+    timers.reserve(2ul);
+    fixture.results.get(1ul).emitted = false;
+    assert fixture.merge(timers);
+    assert fixture.linkRequest.emittedObjectFiles.getSize() == 1ul;
+    return true;
+}
+
+f<ModuleGraph> makeGraph(Vector<ModuleId>& modules) {
+    ModuleGraph graph;
+    const ModuleId root = graph.addRoot(String("root"), String("main.spice"), String("/p/main.spice"));
+    modules.pushBack(root);
+    modules.pushBack(graph.addModule(String("a/util"), String("a/util.spice"), String("/p/a/util.spice"), root, false));
+    modules.pushBack(graph.addModule(String("b/util"), String("b/util.spice"), String("/p/b/util.spice"), root, false));
+    modules.pushBack(graph.addModule(String("std/text/print"), String("std/text/print"), String("/std/text/print.spice"), root, true));
+    modules.pushBack(graph.addModule(String("../shared/lib"), String("../shared/lib.spice"), String("/shared/lib.spice"), root, false));
+    return graph;
+}
+
+#[test]
+f<bool> testObjectFilesOfModulesWithTheSameNameDoNotCollide() {
+    Vector<ModuleId> modules;
+    const ModuleGraph graph = makeGraph(modules);
+    const ResolvedOptions options = makeOptions();
+    const ObjectFilePlan plan = planObjectFiles(options, graph, modules, FilePath("/p"), FilePath("/std"));
+    assert plan.paths.get(0ul).toGenericString() == "out/main.o";
+    assert plan.paths.get(1ul).toGenericString() == "out/a/util.o";
+    assert plan.paths.get(2ul).toGenericString() == "out/b/util.o";
+    assert plan.paths.get(3ul).toGenericString() == "out/std/text/print.o";
+    // A module outside of the dir of the main source file stays below the output dir
+    assert plan.paths.get(4ul).toGenericString() == "out/__/shared/lib.o";
+    // The directories are made once each, before the first job starts
+    assert plan.directories.getSize() == 4ul;
+    assert plan.directories.get(0ul) == "out/a";
+    return true;
+}
+
+#[test]
+f<bool> testTheObjectFileOfTheMainModuleIsTheOutputForAnObjectContainer() {
+    Vector<ModuleId> modules;
+    const ModuleGraph graph = makeGraph(modules);
+    ResolvedOptions options = makeOptions();
+    options.outputContainer = OutputContainer::OBJECT_FILE;
+    options.outputPath = FilePath("build/main.o");
+    const ObjectFilePlan plan = planObjectFiles(options, graph, modules, FilePath("/p"), FilePath("/std"));
+    assert plan.paths.get(0ul).toGenericString() == "build/main.o";
+    assert plan.paths.get(1ul).toGenericString() == "out/a/util.o";
+    return true;
+}
+
+#[test]
+f<bool> testADependencyDoesNotTakeTheRequestedObjectPathOfTheMainModule() {
+    Vector<ModuleId> modules;
+    const ModuleGraph graph = makeGraph(modules);
+    ResolvedOptions options = makeOptions();
+    options.outputContainer = OutputContainer::OBJECT_FILE;
+    options.outputPath = FilePath("out/a/util.o");
+    // The main module is last in the worklist of the production back end
+    Vector<ModuleId> dependenciesFirst;
+    for unsigned long i = 1ul; i < modules.getSize(); i++ {
+        dependenciesFirst.pushBack(modules.get(i));
+    }
+    dependenciesFirst.pushBack(modules.get(0ul));
+    const ObjectFilePlan plan = planObjectFiles(options, graph, dependenciesFirst, FilePath("/p"), FilePath("/std"));
+    assert plan.paths.get(0ul).toGenericString() == "out/a/util.o";
+    assert plan.paths.get(1ul).toGenericString() == "out/a/util-2.o";
+    return true;
+}
+
+#[test]
+f<bool> testObjectFileNamesDifferingInCaseOnlyAreNumbered() {
+    ModuleGraph graph;
+    Vector<ModuleId> modules;
+    const ModuleId root = graph.addRoot(String("root"), String("main.spice"), String("/p/main.spice"));
+    modules.pushBack(root);
+    modules.pushBack(graph.addModule(String("Util"), String("Util.spice"), String("/p/Util.spice"), root, false));
+    modules.pushBack(graph.addModule(String("util"), String("util.spice"), String("/p/util.spice"), root, false));
+    const ResolvedOptions options = makeOptions();
+    const ObjectFilePlan plan = planObjectFiles(options, graph, modules, FilePath("/p"), FilePath("/std"));
+    assert plan.paths.get(1ul).toGenericString() == "out/Util.o";
+    assert plan.paths.get(2ul).toGenericString() == "out/util-2.o";
+    assert plan.directories.isEmpty();
+    return true;
+}

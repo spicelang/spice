@@ -27,28 +27,6 @@ import "@/source/source-manager";
 // variables and the source location. Legacy sets the value on the call node while it checks it, so that a compile-time `if` can use it.
 
 /**
- * @return Whether the layout of the type needs the element lists of a struct, union or function: those come with 5c to 5f
- */
-f<bool> involvesAggregate(const TypeStore& store, TypeId id) {
-    TypeId current = id;
-    while true {
-        const TypeNode& node = store.get(current);
-        switch node.kind {
-            // An array of an unknown size is a pointer
-            case TypeKind::ARRAY: {
-                if node.arraySize == ARRAY_SIZE_UNKNOWN {
-                    return false;
-                }
-                current = node.inner;
-            }
-            case TypeKind::STRUCT, TypeKind::INTERFACE, TypeKind::UNION, TypeKind::FUNCTION, TypeKind::PROCEDURE: { return true; }
-            default: { return false; }
-        }
-    }
-    return false;
-}
-
-/**
  * The size or the alignment of a type, a `long` constant
  *
  * @param env The services of the builtin checks
@@ -63,12 +41,13 @@ f<TypedExpr> checkTypeLayoutQuery(BuiltinEnv& env, const BuiltinCall& call, bool
         const string name = isSize ? "sizeof" : "alignof";
         return env.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, call.node, String("Cannot use ") + name + " on a dyn or unresolved type");
     }
-    // The layout comes from the target, which the code generation provides (phase 6), and a struct needs its element list (5c)
-    if env.options.layout == nil<ITargetLayout*> || involvesAggregate(store, qualType.id) {
+    // The layout comes from the target, and the elements of a struct or union from the instances
+    if env.options.layout == nil<ITargetLayout*> {
         return env.unsupported();
     }
     ScalarLayout layout;
-    if !getTypeLayout(env.options.layout, nil<IAggregateShapes*>, store, qualType.id, layout) {
+    IAggregateShapes* shapes = &env.shapes;
+    if !getTypeLayout(env.options.layout, shapes, store, qualType.id, layout) {
         return env.unsupported();
     }
     const unsigned long value = isSize ? layout.size : layout.align;

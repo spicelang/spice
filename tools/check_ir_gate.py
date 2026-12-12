@@ -3,7 +3,7 @@
 
 The gate compares the unoptimized IR that spice-next dumps for a test case with the reference file of the case (the IR that legacy writes), byte for byte, after
 the `dso_local` markers are erased like test/run-tests.py does and the hashes of the `!type` metadata are replaced (they differ by design). It needs no legacy build and ignores everything behind the dump: the compiler ends after the IR
-dump (`--abort-after-dump`), so the cases need no object emitter or linker.
+dump of the main source, behind which the back end of all modules goes on (their object files go to the work dir).
 
 The cases are listed in test/next-ir-gate.txt, one path relative to test/test-files per line, e.g. `irgenerator/builtins/success-panic`. Empty lines and `#`
 comments are ignored. A case that is not identical is a failure, so the list only grows.
@@ -94,11 +94,12 @@ def erase_dso_local_markers(ir_code: str) -> str:
 
 
 class Outcome:
-    def __init__(self, case: str, ok: bool, message: str = "", skipped: bool = False):
+    def __init__(self, case: str, ok: bool, message: str = "", skipped: bool = False, backend_failed: bool = False):
         self.case = case
         self.ok = ok
         self.message = message
         self.skipped = skipped
+        self.backend_failed = backend_failed  # The IR is identical, but a later stage of the compiler failed
 
 
 def link_test_files(link: Path) -> None:
@@ -138,7 +139,9 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
         link_test_files(Path(tmp) / "test-files")
         # The unoptimized IR ends the compilation (at -O0, the flag ends it behind that dump). An optimized dump is the last one of the compiler, so the flag ends it there
         # as well, except for @O0, where the flag would end the compilation before the pipeline ran
-        abort = ["--abort-after-dump"] if level != "0" else []
+        # No `--abort-after-dump`: the compiler ends behind the first dump of its worklist, which is the dump of a dependency (a runtime module that the case needs),
+        # not the one of the main source. The back end runs to its end (the object files of all modules) in the work dir
+        abort: list[str] = []
         args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), f"-O{level or '0'}",
                 "--output-container", "obj", "--dump-ir", "--dump-to-files", *abort, f"./test-files/{case}/source.spice"]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
@@ -148,11 +151,14 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
             return Outcome(spec, False, f"Timed out after {timeout}s: {shlex.join(args)}")
         output = result.stdout.decode("utf-8", errors="replace")
         dump = Path(tmp) / ("source-ir-code.ll" if level is None else f"source-ir-code-O{LEVELS.index(level)}.ll")
-        if result.returncode != 0 or not dump.exists():
+        if not dump.exists():
             return Outcome(spec, False, f"The compiler exited with code {result.returncode} and wrote no IR:\n{output.strip()[:2000]}")
         actual = erase_type_hashes(erase_dso_local_markers(dump.read_text(encoding="utf-8", errors="surrogateescape")))
     expected = erase_type_hashes(erase_dso_local_markers(ref.read_text(encoding="utf-8", errors="surrogateescape")))
     if actual == expected:
+        if result.returncode != 0:
+            # The dump matches, a later stage of the back end failed
+            return Outcome(spec, False, f"The IR is identical, but the compiler exited with code {result.returncode}:\n{output.strip()[:2000]}", backend_failed=True)
         return Outcome(spec, True)
     diff = "".join(list(difflib.unified_diff(expected.splitlines(keepends=True), actual.splitlines(keepends=True), str(ref), "spice-next", n=2))[:60])
     return Outcome(spec, False, f"The IR differs from {ref.name}:\n{diff}")
@@ -206,11 +212,15 @@ def main() -> int:
             print(f"IDENTICAL {outcome.case}")
         else:
             first_line = outcome.message.splitlines()[0] if outcome.message else ""
-            print(f"DIFFERENT {outcome.case}: {first_line}")
+            print(f"{'IR SAME, BACKEND FAILED' if outcome.backend_failed else 'DIFFERENT'} {outcome.case}: {first_line}")
             if args.verbose and not args.scan:
                 print(outcome.message)
     skipped = sum(1 for outcome in outcomes if outcome.skipped)
-    print(f"{len(outcomes) - len(failures) - skipped} of {len(outcomes)} cases identical" + (f", {skipped} skipped on this host" if skipped else ""))
+    backend_failed = sum(1 for outcome in outcomes if outcome.backend_failed)
+    # The IR of a case whose back end failed behind the dump is identical as well, the failure is counted on its own
+    identical = len(outcomes) - len(failures) - skipped + backend_failed
+    print(f"{identical} of {len(outcomes)} cases identical" + (f", {backend_failed} of them with a failed back end" if backend_failed else "") +
+          (f", {skipped} skipped on this host" if skipped else ""))
     return 0 if args.scan or not failures else 1
 
 

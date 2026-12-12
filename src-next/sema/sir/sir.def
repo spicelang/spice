@@ -116,7 +116,9 @@ node TERNARY op
   child thenExpr: EXPR
   child elseExpr: EXPR
   field mode: TernaryMode
-  field perSideCopies: bool
+  field trueCopies: bool
+  field falseCopies: bool
+  field copyCtor: FunctionInstanceId
 
 node CAST op
   child expr: EXPR
@@ -186,6 +188,8 @@ node NEW_CALL call
 node OP_OVERLOAD_CALL call
   list operands: EXPR
   field fnInstance: FunctionInstanceId
+  field visitsFirst: bool
+  field rhsFirst: bool
 
 node BUILTIN call
   list args: EXPR

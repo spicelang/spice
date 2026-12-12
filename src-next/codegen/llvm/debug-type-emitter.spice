@@ -105,8 +105,8 @@ public f<llvm::Metadata> DebugTypes.getFatPtrType() {
     const llvm::Type lambdaFatPtrType = this.unit.types.getFatPtrType();
     const llvm::DataLayout& dataLayout = this.unit.target.dataLayout;
     const unsigned int alignInBits = dataLayout.getABITypeAlign(lambdaFatPtrType) * 8u;
-    const unsigned int ptrAlignInBits = dataLayout.getABITypeAlign(llvm::getPtrTy(this.unit.context)) * 8u;
-    const llvm::Type int64Ty = llvm::getInt64Ty(this.unit.context);
+    const unsigned int ptrAlignInBits = dataLayout.getABITypeAlign(llvm::getPtrTy(*this.unit.context)) * 8u;
+    const llvm::Type int64Ty = llvm::getInt64Ty(*this.unit.context);
     const unsigned long int64Width = dataLayout.getTypeSizeInBits(int64Ty);
     const unsigned int int64AlignInBits = dataLayout.getABITypeAlign(int64Ty) * 8u;
     const unsigned long fctPtrOffset = dataLayout.getStructElementOffset(lambdaFatPtrType, 0u) * 8ul;
@@ -145,9 +145,9 @@ public f<llvm::Metadata> DebugTypes.getCaptureStructType(const Vector<String>& n
     const llvm::DataLayout& dataLayout = this.unit.target.dataLayout;
     Vector<llvm::Type> fieldTypes;
     for unsigned long i = 0ul; i < names.getSize(); i++ {
-        fieldTypes.pushBack(byRef.get(i) ? llvm::getPtrTy(this.unit.context) : this.unit.types.lower(types.get(i).id));
+        fieldTypes.pushBack(byRef.get(i) ? llvm::getPtrTy(*this.unit.context) : this.unit.types.lower(types.get(i).id));
     }
-    const llvm::Type structType = llvm::getStructType(this.unit.context, fieldTypes);
+    const llvm::Type structType = llvm::getStructType(*this.unit.context, fieldTypes);
     const unsigned int alignInBits = dataLayout.getABITypeAlign(structType) * 8u;
     const Vector<llvm::Metadata> noElements;
     llvm::Metadata structDi = debug.diBuilder.createClassType(scope, String(""), debug.diFile, line, dataLayout.getTypeSizeInBits(structType), alignInBits,

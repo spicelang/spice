@@ -3,6 +3,7 @@
 // Std imports
 import "std/data/unordered-map";
 import "std/data/vector";
+import "std/io/dir";
 import "std/io/file";
 import "std/io/filepath";
 import "std/text/string-ext";
@@ -95,6 +96,21 @@ public p LinkerRunner.cleanup() {
         const bool deleted = deleteFile(path.toString());
         assert deleted;
     }
+    // The directories of the object files, the innermost first. A directory that still holds something is left alone: `rmDir` fails for it
+    for unsigned long i = this.request.createdDirectories.getSize(); i > 0ul; i-- {
+        this.removeEmptyDirectories(this.request.createdDirectories.get(i - 1ul));
+    }
+}
+
+/**
+ * Remove a directory that the compiler made, if it is empty. The directories above it were made by the compiler too, if they are in the list, and are
+ * removed by their own entry
+ *
+ * @param directory A directory below the output dir
+ */
+p LinkerRunner.removeEmptyDirectories(const FilePath& directory) {
+    // `rmDir` fails for a directory that is not empty, and for one that is gone already
+    rmDir(directory.lexicallyNormal().toString());
 }
 
 /**

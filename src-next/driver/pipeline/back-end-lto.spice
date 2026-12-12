@@ -1,0 +1,286 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/runtime/memory_rt";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/opt/ir-optimizer";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/diag/diagnostic";
+import "@/driver/observers/dot-dump";
+import "@/driver/observers/sema-dump";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/back-end-merge";
+import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/ir-dump";
+import "@/driver/pipeline/object-paths";
+import "@/driver/progress/compile-progress";
+import "@/driver/stats/compile-stats";
+import "@/driver/stats/stage-timers";
+import "@/link/bitcode-linker";
+import "@/link/link-settings";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/source/source-file";
+import "@/sema/model/model-env";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-store";
+
+// The back end with LTO (`--lto`): the modules of all source files are generated in one LLVM context, each of them goes through the pre-link pipeline, then they are linked
+// into the LTO module, which goes through the post-link pipeline and becomes the one object file of the program. It runs serially on the main thread: all modules share the
+// context and the LTO module, which LLVM does not let several threads touch.
+
+const string LTO_MODULE_NAME = "lto-module";
+
+/**
+ * The code generation units of the modules, which stay alive until their modules are linked into the LTO module. A unit must not move once it is built (the type lowering
+ * points into it), so the pool allocates each of them on its own
+ */
+public type UnitPool struct {
+    Vector<CodegenUnit*> units
+}
+
+public p UnitPool.ctor() {}
+
+/**
+ * Build a unit in place, in the pool
+ *
+ * @param moduleName Name of the module
+ * @param target The target
+ * @param settings The settings of the module, which have to outlive the pool
+ * @param store The type store
+ * @param interner The interner
+ * @param shapes The element lists of the structs and unions
+ * @param context The LTO context
+ * @return The unit
+ */
+public f<CodegenUnit*> UnitPool.create(const string moduleName, const TargetInfo* target, const TargetSettings* settings, const TypeStore* store, const Interner* interner,
+    IAggregateShapes* shapes, llvm::LLVMContext* context) {
+    CodegenUnit* unit = nil<CodegenUnit*>;
+    unsafe {
+        Result<heap byte*> memory = sAlloc(sizeof<CodegenUnit>());
+        unit = cast<CodegenUnit*>(memory.unwrapAndMove());
+        __placement_new<CodegenUnit>(unit, moduleName, target, settings, store, interner, shapes, context);
+    }
+    this.units.pushBack(unit);
+    return unit;
+}
+
+/**
+ * Destruct the units in the reverse order of their creation and release their memory
+ */
+public p UnitPool.dtor() {
+    while !this.units.isEmpty() {
+        CodegenUnit* unit = this.units.popBack();
+        unsafe {
+            sDestruct(*unit);
+            heap byte*& memory = cast<heap byte*>(unit);
+            sDealloc(memory);
+        }
+    }
+}
+
+/**
+ * Write a dump of the LTO back end. With `--abort-after-dump`, the compilation ends with the dump, except for the unoptimized IR with optimization on: the optimized IR is
+ * dumped as well
+ *
+ * @param options Resolved options
+ * @param sink Sink for the error
+ * @param caption Caption of the dump on the console
+ * @param modulePath Path of the source file whose name the dump takes
+ * @param suffix Suffix of the file name of the dump
+ * @param content The dump
+ * @param aborted Set if the compilation ends here
+ * @return Whether the dump was written
+ */
+// legacy: source-file.spice:1816-1840 (dumpOutput)
+public f<bool> dumpLtoStage(const ResolvedOptions& options, IDiagnosticSink* sink, const string caption, const String& modulePath, const string suffix, const String& content,
+    bool& aborted) {
+    if !outputDump(options, sink, String(caption), getIrDumpFileName(modulePath, String(suffix)), content) {
+        return false;
+    }
+    if options.dump.abortAfterDump {
+        aborted = String(suffix) != "ir-code.ll" || options.optLevel == OptLevel::O0;
+    }
+    return true;
+}
+
+/**
+ * The modules of the units that were generated, in the order in which the modules were created
+ *
+ * @param modules By module index, nil for a module without a unit
+ * @return The modules that exist, in the order of their index
+ */
+// legacy: linker/bitcode-linker.spice:22-28 (sourceFilesInCreationOrder)
+public f<Vector<llvm::Module*>> collectInCreationOrder(const Vector<llvm::Module*>& modules) {
+    Vector<llvm::Module*> ordered;
+    foreach llvm::Module* module : modules {
+        if module != nil<llvm::Module*> {
+            ordered.pushBack(module);
+        }
+    }
+    return ordered;
+}
+
+/**
+ * The back end with LTO: the object file of the whole program
+ *
+ * @param inputs The inputs that all jobs share
+ * @param graph The module graph
+ * @param worklist The modules of the back end, dependencies first
+ * @param plan The object files of the compilation. The one of the main module is the object file of the program
+ * @param sink Sink for the error
+ * @param timers Receives the times of the stages
+ * @param counters Receives the size of the LTO module for the statistics
+ * @param linkRequest Receives the object file and the request for libm, for the link step
+ * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
+ * @return Whether the back end went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:526-760 (the stages with LTO), 932-948 (runBackEndForThisFile), 1795-1840 (dumpOutput)
+public f<bool> runLtoBackEnd(BackEndInputs& inputs, const ModuleGraph& graph, const Vector<ModuleId>& worklist, const ObjectFilePlan& plan, IDiagnosticSink* sink,
+    StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
+    const ResolvedOptions& options = *inputs.options;
+    SemaContext& sema = *inputs.sema;
+    const ModuleId mainModule = makeModuleId(0u);
+    const String mainPath = graph.get(mainModule).path;
+    // The target machine of the main module serves the whole run
+    const TargetSettings mainSettings = createModuleSettings(inputs, mainPath);
+    TargetInfo target;
+    String error;
+    if !target.init(mainSettings, error) {
+        reportIoError(sink, error);
+        return false;
+    }
+    llvm::LLVMContext ltoContext;
+    ltoContext.setDiscardValueNames(!mainSettings.namesForIRValues);
+    llvm::Module ltoModule = llvm::Module(LTO_MODULE_NAME, ltoContext);
+    ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    IAggregateShapes* shapePtr = &shapes;
+    IrOptimizer optimizer = IrOptimizer(&target, &mainSettings);
+    // The settings of the units stay where they are: the units point to them
+    Vector<TargetSettings> settingsOfModules;
+    settingsOfModules.reserve(worklist.getSize());
+    UnitPool pool;
+    Vector<llvm::Module*> modulesByIndex;
+    bool requestsLibMath = false;
+    foreach const ModuleId module : worklist {
+        BackEndResult jobResult;
+        const String modulePath = graph.get(module).path;
+        settingsOfModules.pushBack(createModuleSettings(inputs, modulePath));
+        const long irGeneratorStart = inputs.clock.getMicros();
+        inputs.progress.startBackEndStage(BackEndStage::IR_GENERATOR);
+        CodegenUnit* unit = pool.create(FilePath(modulePath).getFileName().getRaw(), &target, &settingsOfModules.back(), &sema.types, inputs.interner, shapePtr,
+            &ltoContext);
+        while modulesByIndex.getSize() <= cast<unsigned long>(module.index) {
+            modulesByIndex.pushBack(nil<llvm::Module*>);
+        }
+        modulesByIndex[cast<unsigned long>(module.index)] = &unit.module;
+        if !generateModuleIr(inputs, module, *unit, jobResult) {
+            return mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
+        }
+        inputs.progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+        jobResult.irGeneratorMicros = cast<unsigned long>(inputs.clock.getMicros() - irGeneratorStart);
+        requestsLibMath = requestsLibMath || unit.requestsLibMath;
+        bool moduleAborted = false;
+        if options.dump.dumpIR && !dumpLtoStage(options, sink, "Unoptimized IR Code", modulePath, "ir-code.ll", unit.printIR(), moduleAborted) {
+            return false;
+        }
+        if !moduleAborted {
+            // The pre-link optimizer
+            const long irOptimizerStart = inputs.clock.getMicros();
+            inputs.progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
+            if !optimizer.run(unit.module, PipelineStage::PRE_LINK, error) {
+                reportIoError(sink, "The optimizer failed: " + error);
+                return false;
+            }
+            inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+            jobResult.irOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - irOptimizerStart);
+            if options.dump.dumpIR && !dumpLtoStage(options, sink, "Optimized IR Code (pre-link)", modulePath, "ir-code-lto-pre-link.ll", unit.printIR(), moduleAborted) {
+                return false;
+            }
+        }
+        jobResult.aborted = moduleAborted;
+        if !mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted) {
+            return false;
+        }
+        if aborted {
+            return true;
+        }
+    }
+    return linkAndEmitLtoModule(inputs, graph, plan, ltoContext, ltoModule, collectInCreationOrder(modulesByIndex), optimizer, target, requestsLibMath, sink, timers,
+        counters, linkRequest, aborted);
+}
+
+/**
+ * The second half of the back end with LTO: link the modules into the LTO module, optimize it as a whole and emit its object file
+ *
+ * @param inputs The inputs that all jobs share
+ * @param graph The module graph
+ * @param plan The object files of the compilation
+ * @param ltoContext The context of all modules
+ * @param ltoModule The module that receives the others
+ * @param modules The modules in the order of their creation
+ * @param optimizer The optimizer of the target
+ * @param target The target machine
+ * @param requestsLibMath Whether one of the modules needs libm
+ * @param sink Sink for the error
+ * @param timers Receives the times of the stages
+ * @param counters Receives the size of the LTO module for the statistics
+ * @param linkRequest Receives the object file and the request for libm, for the link step
+ * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
+ * @return Whether the back end went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:620-760 (runBitcodeLinker, runPostLinkIROptimizer, runObjectEmitter)
+f<bool> linkAndEmitLtoModule(BackEndInputs& inputs, const ModuleGraph& graph, const ObjectFilePlan& plan, llvm::LLVMContext& ltoContext, llvm::Module& ltoModule,
+    const Vector<llvm::Module*>& modules, IrOptimizer& optimizer, TargetInfo& target, bool requestsLibMath, IDiagnosticSink* sink, StageTimers& timers,
+    CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
+    const ResolvedOptions& options = *inputs.options;
+    const ModuleId mainModule = makeModuleId(0u);
+    const String mainPath = graph.get(mainModule).path;
+    BackEndResult jobResult;
+    jobResult.objectPath = plan.paths.get(0ul);
+    jobResult.requestsLibMath = requestsLibMath;
+    // The merge replaces the times of the root: keep what the per-module merge recorded for the root
+    jobResult.irGeneratorMicros = timers.getStageTime(0ul, StageKind::IR_GENERATOR);
+    jobResult.irOptimizerMicros = timers.getStageTime(0ul, StageKind::IR_OPTIMIZER);
+    // The bitcode linker and the post-link optimizer form one stage for the whole program
+    inputs.progress.startBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    const long bitcodeLinkerStart = inputs.clock.getMicros();
+    if !linkBitcodeModules(ltoModule, modules) {
+        reportIoError(sink, String("The modules could not be linked for LTO"));
+        return false;
+    }
+    jobResult.bitcodeLinkerMicros = cast<unsigned long>(inputs.clock.getMicros() - bitcodeLinkerStart);
+    const long ltoOptimizerStart = inputs.clock.getMicros();
+    String error;
+    if !optimizer.run(ltoModule, PipelineStage::POST_LINK, error) {
+        reportIoError(sink, "The optimizer failed: " + error);
+        return false;
+    }
+    if options.dump.dumpIR {
+        const TargetSettings mainSettings = createModuleSettings(inputs, mainPath);
+        if !dumpLtoStage(options, sink, "Optimized IR Code (post-Link)", mainPath, "ir-code-lto-post-link.ll", printModuleIR(ltoModule, mainSettings), jobResult.aborted) {
+            return false;
+        }
+    }
+    inputs.progress.finishBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
+    jobResult.ltoOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - ltoOptimizerStart);
+    if !jobResult.aborted {
+        // With LTO, the object emitter of the main module emits the object file for the whole program
+        const long objectEmitterStart = inputs.clock.getMicros();
+        inputs.progress.startBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
+        const bool silenceWarnings = graph.get(mainModule).isPackageFile || graph.get(mainModule).ignoreWarnings;
+        jobResult.emitted = emitObject(inputs, mainPath, jobResult.objectPath, silenceWarnings, &ltoContext, ltoModule, target, jobResult);
+        jobResult.objectEmitterMicros = cast<unsigned long>(inputs.clock.getMicros() - objectEmitterStart);
+        if jobResult.emitted {
+            inputs.progress.finishBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
+        }
+    }
+    return mergeResult(mainModule, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
+}

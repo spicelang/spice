@@ -73,10 +73,11 @@ public type TargetInfo struct : ITargetLayout {
     public llvm::Triple triple
 }
 
-// The target machine has no default constructor, so its field stays as it is on the stack. The destructor of an unsuccessful `init` would dispose of garbage, so the field is cleared
+// The target machine has no default constructor, so its field stays as it is on the stack. The destructor of an unsuccessful `init` would dispose of garbage, so the machine and the data layout are cleared (a target info that was never initialized is destroyed as well)
 public p TargetInfo.ctor() {
     unsafe {
         memset(cast<byte*>(&this.machine), 0, sizeof(this.machine));
+        memset(cast<byte*>(&this.dataLayout), 0, sizeof(this.dataLayout));
     }
 }
 

@@ -55,7 +55,7 @@ public p emitHeapDealloc(FnEmitContext& ctx, llvm::Value variableAddress) {
 // legacy: ir-generator.spice:6899-6934 (generateCopyCtorBodyPreamble), 7025-7036 (generateMoveCtorBodyPreamble)
 public p emitHeapTransfer(FnEmitContext& ctx, llvm::Value srcAddress, llvm::Value dstAddress, llvm::Type pointeeType, bool isMove) {
     llvm::IRBuilder& builder = ctx.unit.builder;
-    const llvm::Type ptrType = llvm::getPtrTy(ctx.unit.context);
+    const llvm::Type ptrType = llvm::getPtrTy(*ctx.unit.context);
     const llvm::Value originalHeapAddress = builder.createLoad(srcAddress, ptrType);
     if isMove {
         builder.createStore(originalHeapAddress, dstAddress);

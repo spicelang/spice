@@ -64,7 +64,7 @@ f<bool> testStructArgumentsOfOtherBuiltinsAreStillLeftOut() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type S struct {\n    int a\n}\n\np take(S value) {}\n\np test(S s) {\n    take(s);\n}\n", options);
     assert run.isClean() && run.isComplete(1u);
-    BuiltinRun builtin = BuiltinRun("type S struct {\n    int a\n}\n\np test(S s) {\n    dyn size = sizeof(s);\n}\n", options);
+    BuiltinRun builtin = BuiltinRun("type S struct {\n    int a\n}\n\np test(S s) {\n    dyn size = typeid(s);\n}\n", options);
     assert builtin.isClean() && !builtin.isComplete(0u);
     return true;
 }
