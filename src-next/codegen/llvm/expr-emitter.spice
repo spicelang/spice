@@ -1160,6 +1160,12 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
             }
         }
     }
+    // legacy: ir-generator.spice:4094-4111 (a postfix increment or decrement resolves the value of its operand before the call, even if the operator takes a
+    // reference)
+    const String fnName = ctx.model.getDeclName(instance.decl);
+    if fnName == "op.plusplus.post" || fnName == "op.minusminus.post" {
+        resolveValue(ctx, results.get(0u), this.getType(ctx.body.store.getChild(node.operands, 0u)));
+    }
     for unsigned int i = 0u; i < node.operands.count; i++ {
         const SirId operand = ctx.body.store.getChild(node.operands, i);
         const QualType& paramType = instance.paramTypes.get(i);
