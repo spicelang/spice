@@ -95,6 +95,21 @@ public f<llvm::Value> emitFunctionPointer(FnEmitContext& ctx, DeclId decl) {
 }
 
 /**
+ * The fat pointer to an external function that is used as a value. The function is declared on demand
+ *
+ * @param decl The declaration of the external function
+ * @return The address of the fat pointer
+ */
+// legacy: ir-generator.spice:4339-4356 (visitAtomicExpr, a function reference)
+public f<llvm::Value> emitExtFunctionPointer(FnEmitContext& ctx, DeclId decl) {
+    const ExtSignature sig = getExtSignature(ctx, decl);
+    if ctx.unit.module.getFunction(sig.name.getRaw()).isNull() {
+        declareExtFunction(ctx, decl);
+    }
+    return emitFatPtrTo(ctx, ctx.unit.module.getFunction(sig.name.getRaw()));
+}
+
+/**
  * The fat pointer to a declared function, in a stack slot
  *
  * @param target The function, which a thunk with the uniform lambda ABI calls

@@ -30,6 +30,7 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 CASE_START = re.compile(r"^\[\d+/\d+\] FAILED\s+(\S+)")
+SUMMARY = re.compile(r"^\d+ passed, \d+ failed, \d+ skipped in ", re.MULTILINE)
 
 
 def classify(message: str) -> str:
@@ -75,23 +76,35 @@ def main() -> int:
     parser.add_argument("--ratchet", default="test/next-ratchet.txt")
     args = parser.parse_args()
 
+    ratchet_path = ROOT_DIR / args.ratchet
+    if not ratchet_path.is_file():
+        # Without the ratchet, no regression could be detected and the script would report success
+        print(f"error: the ratchet file {ratchet_path} does not exist", file=sys.stderr)
+        return 2
+    ratcheted = {line.strip() for line in ratchet_path.read_text().splitlines() if line.strip() and not line.startswith("#")}
     if args.log:
         log = Path(args.log).read_text()
     else:
         cmd = [sys.executable, "test/run-tests.py", "--compiler", args.compiler, "--variant", "next"]
-        log = subprocess.run(cmd, cwd=ROOT_DIR, capture_output=True, text=True).stdout
+        run = subprocess.run(cmd, cwd=ROOT_DIR, capture_output=True, text=True)
+        log = run.stdout
+        if not SUMMARY.search(ANSI.sub("", log)):
+            # The runner rejected its arguments, or died, before it finished the suite. An exit code of 1 alone is fine: it means failed cases
+            print(f"error: the test runner did not complete the suite (exit code {run.returncode}):\n{run.stderr.strip() or log.strip()}", file=sys.stderr)
+            return 2
+    if not SUMMARY.search(ANSI.sub("", log)):
+        print("error: the log does not contain the summary line of a completed suite", file=sys.stderr)
+        return 2
     failed = parse(log)
     groups: dict[str, list[str]] = defaultdict(list)
     for name, message in sorted(failed.items()):
         groups[classify(message)].append(name)
-    ratchet_path = ROOT_DIR / args.ratchet
-    ratcheted = {line.strip() for line in ratchet_path.read_text().splitlines() if line.strip() and not line.startswith("#")} \
-        if ratchet_path.exists() else set()
     for cause, names in sorted(groups.items()):
         print(f"== {cause} ({len(names)})")
         for name in names:
             marker = " [RATCHETED, REGRESSION]" if name in ratcheted else ""
-            print(f"  {name}{marker}")
+            first_line = next((line.strip() for line in failed[name].split("\n") if line.strip()), "")
+            print(f"  {name}{marker}" + (f": {first_line}" if first_line else ""))
     print(f"{len(failed)} failed cases")
     return 0 if not any(name in ratcheted for name in failed) else 1
 

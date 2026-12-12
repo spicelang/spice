@@ -307,7 +307,14 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
         // A function that is used as a value is a fat pointer (legacy: ir-generator.spice:4339-4356)
         const DeclKind globalKind = this.ctx.model.decls.get(defaultGlobal).kind;
         const bool isFunction = globalKind == DeclKind::FUNCTION || globalKind == DeclKind::PROCEDURE;
-        const llvm::Value globalAddress = isFunction ? emitFunctionPointer(*this.ctx, defaultGlobal) : this.exprs.getGlobalAddress(defaultGlobal, placeType);
+        llvm::Value globalAddress;
+        if isFunction {
+            globalAddress = emitFunctionPointer(*this.ctx, defaultGlobal);
+        } else if globalKind == DeclKind::EXT { // An external function is declared on demand
+            globalAddress = emitExtFunctionPointer(*this.ctx, defaultGlobal);
+        } else {
+            globalAddress = this.exprs.getGlobalAddress(defaultGlobal, placeType);
+        }
         const llvm::Value globalValue = this.ctx.unit.builder.createLoad(globalAddress, this.ctx.lower(placeType));
         this.ctx.unit.builder.createStore(globalValue, address);
         return;

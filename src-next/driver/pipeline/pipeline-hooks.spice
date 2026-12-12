@@ -403,6 +403,7 @@ public f<bool> PipelineHooks.prepareAlias(DeclId aliasDecl) {
     resolver.setRuntimeHooks(this.runtimeHooks);
     IAliasHooks* aliasHooks = this;
     resolver.setAliasHooks(aliasHooks);
+    resolver.preparing = true; // Legacy resolves the alias in the preparation mode (TC_MODE_PRE) of its file
     this.aliasesInProgress.pushBack(aliasDecl);
     QualType aliased;
     const bool found = resolver.getAliasedType(aliasDecl, aliased);

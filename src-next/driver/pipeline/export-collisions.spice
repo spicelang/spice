@@ -33,9 +33,9 @@ import "@/syntax/ast/ast-node";
 // The exported symbols of the program: public globals under their plain name, exported functions under their mangled name. Two definitions with one linker name
 // would break the link, so each collision is reported as soft error at the later definition.
 
-type ExportedSymbol struct {
-    DeclId decl
-    Span definedAt
+public type ExportedSymbol struct {
+    public DeclId decl
+    public Span definedAt
 }
 
 public p ExportedSymbol.ctor(DeclId decl, const Span& definedAt) {
@@ -116,6 +116,7 @@ p ExportRegistry.registerModule(ModuleId module) {
 }
 
 // Each emitted manifestation of an exported function is exported under its mangled name
+// legacy: source-file.spice:1481-1494 (the function branch of registerExportedSymbols)
 p ExportRegistry.registerFunction(DeclId decl) {
     const DeclHeader& header = this.sema.decls.get(decl);
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
@@ -138,6 +139,7 @@ p ExportRegistry.registerFunction(DeclId decl) {
     }
 }
 
+// legacy: model/function.spice:293-295 (isFullySubstantiated, which takes the template types of the instance in spice-next)
 f<bool> ExportRegistry.isSubstantiated(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if is(this.sema.types, types.get(i), TypeKind::GENERIC) {

@@ -108,6 +108,7 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
         failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(structName)) + "'");
         return false;
     }
+    QualType aliasedType;
     if entry.kind == DeclKind::ALIAS { // The aliased type brings the struct and its template types (legacy: TC:5654-5666, lookupWithAliasResolution)
         this.sema.analysis.markDeclUsed(entry.decl);
         TypeStore& store = *this.ctx.types;
@@ -116,15 +117,17 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
             failure = this.unsupported();
             return false;
         }
-        if isNodeId(node.templateTypeLst) {
-            failure = this.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, node.templateTypeLst, this.ctx.exprs.getAliasWithTemplateListMessage(aliased));
-            return false;
-        }
         viaAlias = true;
         aliasTypes = store.get(aliased.id).templateTypes;
         structName = store.get(aliased.id).name;
+        aliasedType = aliased;
         if !this.sema.names.lookup(this.module, structName, entry) {
-            failure = this.unsupported(); // The struct is not visible by its own name in this module
+            // The struct is looked up by its own name in this module (legacy: TC:5667-5672)
+            if this.sema.names.isAmbiguous(this.module, structName) {
+                failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, structName));
+                return false;
+            }
+            failure = this.softError(SemanticErrorType::REFERENCED_UNDEFINED_STRUCT, id, String("Cannot find struct '") + String(this.interner.get(structName)) + "'");
             return false;
         }
     }
@@ -136,6 +139,11 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
     // Legacy asks the direct imports only
     if !header.isPublic && header.module != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, header.module) {
         failure = this.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Struct '") + String(this.interner.get(structName)) + "' has insufficient visibility");
+        return false;
+    }
+    // The alias provides all template types itself, so the struct instantiation may not specify any. This is checked behind the visibility (legacy: TC:5688-5694)
+    if viaAlias && isNodeId(node.templateTypeLst) {
+        failure = this.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, node.templateTypeLst, this.ctx.exprs.getAliasWithTemplateListMessage(aliasedType));
         return false;
     }
     decl = entry.decl;
