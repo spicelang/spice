@@ -1,6 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
+import "std/io/file";
 import "@/spice_packages/llvm/llvm" as llvm;
 import "@/spice_packages/tpde/tpde" as tpde;
 
@@ -22,10 +24,12 @@ public type TpdeObjectEmitter struct : IObjectEmitter {
     llvm::Module* module
 }
 
+// legacy: objectemitter/tpde-object-emitter.spice:28-30
 public p TpdeObjectEmitter.ctor(llvm::Module* module) {
     this.module = module;
 }
 
+// legacy: objectemitter/tpde-object-emitter.spice:32-70
 public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult) {
     // Create a TPDE compiler for the target triple of the module
     const String tripleString = this.module.getTargetTripleString();
@@ -36,16 +40,39 @@ public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult
         emitResult.error = "The TPDE backend does not support target triple '" + tripleString + "'";
         return false;
     }
-    // Compile to the object file
+    // Compile to an in-memory ELF object
+    Vector<byte> objBytes;
     String errorMessage;
-    if compiler.compileToFile(*this.module, path.getRaw(), errorMessage) {
+    if compiler.compileToBuffer(*this.module, objBytes, errorMessage) {
         emitResult.errorType = CompilerErrorType::WRONG_OUTPUT_TYPE;
         emitResult.error = errorMessage;
+        return false;
+    }
+    // Write to the requested path
+    Result<File> fileResult = openFile(path, "wb");
+    if !fileResult.isOk() {
+        emitResult.errorType = CompilerErrorType::CANT_OPEN_OUTPUT_FILE;
+        emitResult.error = "File '" + path + "' could not be opened";
+        return false;
+    }
+    File file = fileResult.unwrap();
+    bool writeFailed = false;
+    foreach byte objByte : objBytes {
+        if !file.write(cast<char>(objByte)) {
+            writeFailed = true;
+            break;
+        }
+    }
+    const bool closeFailed = !file.close();
+    if writeFailed || closeFailed {
+        emitResult.errorType = CompilerErrorType::CANT_OPEN_OUTPUT_FILE;
+        emitResult.error = "File '" + path + "' could not be written";
         return false;
     }
     return true;
 }
 
+// legacy: objectemitter/tpde-object-emitter.spice:72-76 (getASMString)
 public f<bool> TpdeObjectEmitter.getAssembly(String& output, EmitResult& emitResult) {
     // TPDE emits ELF bytes directly and does not expose an assembly listing
     output = String("; Assembly listing is not available under the TPDE backend.\n; Use --backend=llvm to obtain assembly output.\n");

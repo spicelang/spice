@@ -201,12 +201,15 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         // Legacy runs the back end per module behind the middle end. The main module is the only one so far, so it runs behind the front end
         IDiagnosticSink* backEndSink = &this.context.engine;
         bool backEndAborted = false;
+        this.context.backEndTimer.start();
         const ModuleSyntax& rootSyntax = loader.syntax.get(ROOT_MODULE_INDEX);
         const Span rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
         if !runBackEnd(options, backEndSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
-            &pipelineHooks.ops, rootSpan, this.backEndCounters, backEndAborted) {
+            &pipelineHooks.ops, rootSpan, this.context.stageTimers, this.backEndCounters, backEndAborted) {
+            this.context.backEndTimer.stop();
             return this.failWithStop();
         }
+        this.context.backEndTimer.stop();
         if backEndAborted {
             aborted = true;
             return EXIT_CODE_SUCCESS;
@@ -236,7 +239,9 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
 f<bool> needsBackEnd(const ResolvedOptions& options) {
     const DumpSettings& dump = options.dump;
     const bool frontEndDump = dump.dumpAST || dump.dumpDependencyGraph || dump.dumpSymbolTable || dump.dumpTypes || dump.dumpInstances || dump.dumpSir;
-    const bool laterStages = dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.execute;
+    // An explicit object build is no dump: it asks for the object file, whatever else is dumped
+    const bool laterStages = dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.execute
+        || options.outputContainer == OutputContainer::OBJECT_FILE;
     return !options.lintOnly && (!frontEndDump || laterStages);
 }
 

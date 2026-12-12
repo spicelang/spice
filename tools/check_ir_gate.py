@@ -124,8 +124,13 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
     ref = find_ref(case_dir, level)
     if ref is None:
         # A case that has only references of other targets does not apply to this host (e.g. an x86-64 inline assembly case on aarch64). A case without any
-        # reference stays a failure
-        if any(not path.name.startswith("ir-code-O") for path in case_dir.glob("ir-code-*.ll")):
+        # reference stays a failure. For an optimized level, an unoptimized reference of this host is no evidence: only a reference of the level itself for another
+        # target is
+        if level in (None, "0"):
+            other_targets = any(not path.name.startswith("ir-code-O") for path in case_dir.glob("ir-code-*.ll"))
+        else:
+            other_targets = any(case_dir.glob(f"ir-code-O{level}-*.ll"))
+        if other_targets:
             return Outcome(spec, True, f"No {get_ref_name(level)} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
         return Outcome(spec, False, f"No {get_ref_name(level)} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
