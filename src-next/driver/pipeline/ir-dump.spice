@@ -3,6 +3,7 @@
 // Std imports
 import "std/io/filepath";
 import "std/text/print";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -178,7 +179,8 @@ public f<bool> runBackEnd(const ResolvedOptions& options, IDiagnosticSink* sink,
         return false;
     }
     if options.dump.dumpIR {
-        const String optimizedFileName = "ir-code-" + String(getOptLevelName(options.optLevel)) + ".ll";
+        // legacy: source-file.spice:587-588. The file is named after the ordinal of the level: `ir-code-O4.ll` for `-Os`, `ir-code-O5.ll` for `-Oz`
+        const String optimizedFileName = "ir-code-O" + toString(cast<int>(options.optLevel)) + ".ll";
         if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(rootPath, optimizedFileName), unit.printIR()) {
             return false;
         }

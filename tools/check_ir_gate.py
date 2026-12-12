@@ -142,7 +142,7 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
         except subprocess.TimeoutExpired:
             return Outcome(spec, False, f"Timed out after {timeout}s: {shlex.join(args)}")
         output = result.stdout.decode("utf-8", errors="replace")
-        dump = Path(tmp) / ("source-ir-code.ll" if level is None else f"source-ir-code-O{level}.ll")
+        dump = Path(tmp) / ("source-ir-code.ll" if level is None else f"source-ir-code-O{LEVELS.index(level)}.ll")
         if result.returncode != 0 or not dump.exists():
             return Outcome(spec, False, f"The compiler exited with code {result.returncode} and wrote no IR:\n{output.strip()[:2000]}")
         actual = erase_type_hashes(erase_dso_local_markers(dump.read_text(encoding="utf-8", errors="surrogateescape")))
