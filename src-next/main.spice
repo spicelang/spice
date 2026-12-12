@@ -82,6 +82,7 @@ import "@/driver/pipeline/back-end-lto";
 import "@/driver/pipeline/back-end-lto-test";
 import "@/driver/pipeline/back-end-merge";
 import "@/driver/pipeline/back-end-test";
+import "@/driver/pipeline/export-collisions";
 import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/ir-dump-test";
 import "@/driver/pipeline/runtime-requests";

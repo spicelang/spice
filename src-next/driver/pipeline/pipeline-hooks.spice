@@ -13,6 +13,7 @@ import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
+import "@/driver/pipeline/export-collisions";
 import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/runtime-requests";
 import "@/driver/options/options-types";
@@ -197,6 +198,12 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     IManifestationHooks* manifestationHooks = &this.members;
     this.sema.manifestations = manifestationHooks;
     bool ok = this.checkModules(mainModule);
+    // No two definitions of the program may be exported under one linker name
+    // legacy: source-file.spice:868
+    if ok {
+        ExportRegistry exports = ExportRegistry(this.sema, this.interner, this.sink, this.sourceManager, this.loader, this.options.generateTestMain);
+        ok = exports.check(this.loader.graph, mainModule, manager);
+    }
     // A freestanding program that allocates on the heap brings the allocator functions
     // legacy: source-file.spice:871-873
     if ok && this.options.freestanding && !this.checkForAllocatorFunctions(mainModule, manager) {
@@ -280,6 +287,9 @@ f<bool> PipelineHooks.checkForAllocatorFunctions(ModuleId mainModule, RuntimeMod
 f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     // The types of the declarations. The errors of the soft kind are collected, only one that ends the compilation stops the front end. A module that a request
     // for a runtime module loads is prepared when it is loaded, and added to the list behind the ones that wait
+    if this.collected.getSize() > 0ul && !this.prepareRecursive(mainModule) {
+        return false;
+    }
     for unsigned long i = 0ul; i < this.collected.getSize(); i++ {
         if !this.prepareOnce(this.collected.get(i)) || this.runtimeRequests.fatal {
             return false;

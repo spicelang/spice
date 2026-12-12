@@ -144,7 +144,8 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     const bool isFunction = this.sema.decls.get(match.decl).kind == DeclKind::FUNCTION;
     const ModuleId calleeModule = this.sema.decls.get(match.decl).module;
     if calleeModule != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, calleeModule) && !this.sema.decls.get(match.decl).isPublic {
-        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Overloaded operator '") +
+        // legacy: typechecker/op-rule-manager.spice:1421-1424 (a hard error)
+        this.ctx.hardError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Overloaded operator '") +
             getFunctionInstanceSignature(*this.printer, store, *this.interner, this.sema.decls.get(match.decl).name, instance) + "' has insufficient visibility");
         return OpOverloadVerdict::FAILED;
     }

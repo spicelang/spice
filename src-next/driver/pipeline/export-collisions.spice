@@ -1,0 +1,177 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/codegen/mangle/mangler";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/modules/loader/module-loader";
+import "@/modules/runtime/runtime-catalog";
+import "@/modules/runtime/runtime-module-manager";
+import "@/sema/collect/sema-context";
+import "@/sema/dump/instance-dump";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-store";
+import "@/sema/types/type-ops";
+import "@/source/location";
+import "@/source/source-manager";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-node";
+
+// The exported symbols of the program: public globals under their plain name, exported functions under their mangled name. Two definitions with one linker name
+// would break the link, so each collision is reported as soft error at the later definition.
+
+type ExportedSymbol struct {
+    DeclId decl
+    Span definedAt
+}
+
+public p ExportedSymbol.ctor(DeclId decl, const Span& definedAt) {
+    this.decl = decl;
+    this.definedAt = definedAt;
+}
+
+/**
+ * The registry of the exported symbols of the modules of a program, which collects the collisions while it registers
+ */
+public type ExportRegistry struct {
+    SemaContext* sema
+    Interner* interner
+    IDiagnosticSink* sink
+    const SourceManager* sourceManager
+    ModuleLoader* loader
+    Mangler mangler
+    bool generateTestMain
+    Vector<ExportedSymbol> symbols
+    UnorderedMap<String, unsigned long> byLinkerName // The index in `symbols`
+    bool collided
+}
+
+public p ExportRegistry.ctor(SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager, ModuleLoader* loader,
+    bool generateTestMain) {
+    this.sema = sema;
+    this.interner = interner;
+    this.sink = sink;
+    this.sourceManager = sourceManager;
+    this.loader = loader;
+    this.mangler = Mangler(&sema.types, &sema.decls, interner, &sema.typeNames);
+    this.generateTestMain = generateTestMain;
+    this.collided = false;
+}
+
+/**
+ * Check that no two definitions of the program are exported under the same linker symbol name. Non-public symbols get internal linkage and therefore can never
+ * collide. Public ones get external linkage under a name that does not contain the module, so e.g. two public functions with the same signature in different
+ * modules would break the linking. Every collision is reported as soft error
+ *
+ * @param graph The modules of the program
+ * @param root The main file
+ * @param manager The runtime modules, because the freestanding libc may be redefined by the program
+ * @return Whether there is no collision
+ */
+// legacy: source-file.spice:1330-1336 (checkForExportedSymbolCollisions)
+public f<bool> ExportRegistry.check(ModuleGraph& graph, ModuleId root, RuntimeModuleManager& manager) {
+    // The dependencies come first, so that a collision is reported at the definition in the importing file
+    const Vector<ModuleId> order = getPostOrder(graph, root);
+    for unsigned long i = 0ul; i < order.getSize(); i++ {
+        // The symbols of the freestanding libc runtime are weak, so the program may define them as well
+        if manager.isRuntimeModule(order.get(i), RuntimeModule::LIBC_RT) {
+            continue;
+        }
+        this.registerModule(order.get(i));
+    }
+    return !this.collided;
+}
+
+// legacy: source-file.spice:1453-1497 (registerExportedSymbols)
+p ExportRegistry.registerModule(ModuleId module) {
+    for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = this.sema.decls.get(decl);
+        if header.module != module || !isNodeId(header.node) {
+            continue;
+        }
+        if header.kind == DeclKind::GLOBAL_VAR {
+            // Public globals are exported under their plain name
+            if header.isPublic {
+                const String name = String(this.interner.get(header.name));
+                this.registerSymbol(name, name, decl);
+            }
+        } else if header.kind == DeclKind::FUNCTION || header.kind == DeclKind::PROCEDURE {
+            this.registerFunction(decl);
+        }
+    }
+}
+
+// Each emitted manifestation of an exported function is exported under its mangled name
+p ExportRegistry.registerFunction(DeclId decl) {
+    const DeclHeader& header = this.sema.decls.get(decl);
+    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    if function.isMain || !isExportedFunction(this.sema.decls, header, function, this.generateTestMain) {
+        return;
+    }
+    // The signature of an interface method is no definition. A default method is one
+    if function.isMethod() && this.sema.decls.get(function.owner).kind == DeclKind::INTERFACE && !function.flags.isInterfaceDefaultMethod {
+        return;
+    }
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long i = 0ul; i < count; i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(this.sema.instances.getInstanceIndex(decl, i));
+        const FunctionInstance& instance = this.sema.instances.functions.get(id);
+        if !this.isSubstantiated(instance.templateTypes) {
+            continue;
+        }
+        const String displayName = this.mangler.getFunctionSignature(instance);
+        this.registerSymbol(this.mangler.mangleFunction(instance), displayName, decl);
+    }
+}
+
+f<bool> ExportRegistry.isSubstantiated(const Vector<QualType>& types) {
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if is(this.sema.types, types.get(i), TypeKind::GENERIC) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Register a single exported symbol and report a soft error if another definition is already exported under its name
+ *
+ * @param linkerName The name of the symbol for the linker
+ * @param displayName The name of the symbol for the error message
+ * @param decl The definition of the symbol
+ */
+// legacy: source-file.spice:1509-1518 (registerExportedSymbol)
+p ExportRegistry.registerSymbol(const String& linkerName, const String& displayName, DeclId decl) {
+    const DeclHeader& header = this.sema.decls.get(decl);
+    const ModuleSyntax& syntax = this.loader.syntax.get(header.module.index);
+    const Span span = getHeader(syntax.store, header.node).span;
+    if !this.byLinkerName.contains(linkerName) {
+        this.byLinkerName.upsert(linkerName, this.symbols.getSize());
+        this.symbols.pushBack(ExportedSymbol(decl, span));
+        return;
+    }
+    const ExportedSymbol existing = this.symbols.get(this.byLinkerName.get(linkerName));
+    if existing.decl == decl {
+        return;
+    }
+    const String message = "Exported symbol '" + displayName + "' collides with the exported symbol defined at " + formatPrettyLocation(*this.sourceManager, existing.definedAt) +
+        ", because both have the linker name '" + linkerName + "'";
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::EXPORTED_SYMBOL_COLLISION), span, message);
+    diagnostic.soft = true;
+    this.sink.report(syntax.file, diagnostic);
+    this.collided = true;
+}

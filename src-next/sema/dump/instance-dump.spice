@@ -147,15 +147,19 @@ f<bool> InstanceDumper.isSubstantiated(const Vector<QualType>& types) {
  * function when there is a test main
  */
 // legacy: irgenerator/ir-generator.spice:7645-7680 (isPublicDefaultMethod, isExportedFunction)
-f<bool> InstanceDumper.isExported(const DeclHeader& header, const FunctionDecl& function) {
+public f<bool> isExportedFunction(const DeclTable& decls, const DeclHeader& header, const FunctionDecl& function, bool generateTestMain) {
     if header.isPublic || function.flags.isPanicHandler || function.flags.isAllocatorFunction {
         return true;
     }
-    if function.flags.isInterfaceDefaultMethod && this.sema.decls.get(function.owner).isPublic {
+    if function.flags.isInterfaceDefaultMethod && decls.get(function.owner).isPublic {
         return true;
     }
     // Test functions are only exported, if the test main calls them. Only functions can be tests, not procedures
-    return this.generateTestMain && header.kind == DeclKind::FUNCTION && function.flags.isTest;
+    return generateTestMain && header.kind == DeclKind::FUNCTION && function.flags.isTest;
+}
+
+f<bool> InstanceDumper.isExported(const DeclHeader& header, const FunctionDecl& function) {
+    return isExportedFunction(this.sema.decls, header, function, this.generateTestMain);
 }
 
 f<bool> isInterfaceOwner(const DeclTable& decls, const FunctionDecl& function) {
