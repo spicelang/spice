@@ -1,0 +1,31 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/file";
+import "std/io/filepath";
+
+// Own imports
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/diag/render";
+import "@/source/source-manager";
+import "@/source/span";
+
+/**
+ * Remove the installed executable. If it exists and can be deleted, the command reports it. Otherwise it prints the warning
+ * UNINSTALL_FAILED, and the command still ends successfully, like in legacy
+ *
+ * @param installPath Path of the installed executable in the Spice bin dir
+ * @return Whether the executable was deleted
+ */
+// legacy: driver.spice:652-665 (Driver.finalizeOptions, the uninstall part)
+public f<bool> uninstallExecutable(const FilePath& installPath) {
+    if installPath.exists() && deleteFile(installPath.toString()) {
+        printf("Successfully uninstalled.\n");
+        return true;
+    }
+    const SourceManager sourceManager;
+    const Diagnostic warning = makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::UNINSTALL_FAILED), Span(), String("The executable was not found at the expected location"));
+    printf("%s", renderDiagnosticLine(sourceManager, warning).getRaw());
+    return false;
+}

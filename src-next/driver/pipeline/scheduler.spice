@@ -12,6 +12,9 @@ import "@/base/system";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/diag/render";
+import "@/tools/lint/lint-command";
+import "@/tools/lint/lint-config";
+import "@/spice_packages/manifest/manifest-file";
 import "@/driver/context/compile-context";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
@@ -117,6 +120,10 @@ public p Scheduler.onStageStop(ModuleId module, FrontEndStage stage) {
 public f<int> Scheduler.runFrontEnd(bool& aborted) {
     const ResolvedOptions& options = *this.context.options;
     this.context.totalTimer.start();
+    LintConfig lintConfig;
+    if options.lintOnly && !this.readLintConfigOfProject(lintConfig) {
+        return EXIT_CODE_ERROR;
+    }
     if shouldShowCompileProgress(options, this.stdoutIsTerminal) {
         const bool runBackEnd = !options.lintOnly;
         const bool link = runBackEnd && options.outputContainer != OutputContainer::OBJECT_FILE;
@@ -247,8 +254,25 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return this.failWithStop();
         }
     }
+    return this.finish(loader, lintConfig, backEndRuns, aborted);
+}
+
+/**
+ * End of a compilation that went through: print the warnings (or the lint findings), write the statistics and decide what the driver does next
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ * @param lintConfig Configuration of the lint rules
+ * @param backEndRuns Whether the back end ran
+ * @param aborted Receives whether the driver has nothing left to do (the output is built, or linting is done)
+ * @return The exit code: 0 on success, 1 if linting found an error or the statistics could not be written
+ */
+f<int> Scheduler.finish(ModuleLoader& loader, const LintConfig& lintConfig, bool backEndRuns, bool& aborted) {
+    const ResolvedOptions& options = *this.context.options;
     // Lint-only mode reports lint findings instead of the warnings of the compiler
-    if !options.lintOnly {
+    unsigned long lintErrorCount = 0l;
+    if options.lintOnly {
+        lintErrorCount = this.printLintFindings(loader, lintConfig);
+    } else {
         this.printWarnings(loader);
     }
     if !options.dump.statsFile.isEmpty() {
@@ -257,7 +281,12 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return statsExitCode;
         }
     }
-    // The output is written: the build is done. Running the output is not there yet
+    // Linting ends here. It fails if there is a finding with the error severity
+    if options.lintOnly {
+        aborted = true;
+        return lintErrorCount == 0l ? EXIT_CODE_SUCCESS : EXIT_CODE_ERROR;
+    }
+    // The output is written: the build is done, unless the command runs the output (run, test), which the driver does next
     if backEndRuns && !options.execute {
         aborted = true;
     }
@@ -302,6 +331,50 @@ p Scheduler.printWarnings(ModuleLoader& loader) {
             printf("%s", renderDiagnosticLine(this.context.sourceManager, warning).getRaw());
         }
     }
+}
+
+/**
+ * Read the configuration of the lint rules from the manifest of the project, upfront, so that an invalid manifest fails fast. Its path is printed
+ * relative to the dir of the main source file, like the code locations
+ *
+ * @param config Receives the configuration
+ * @return Whether the manifest is valid. If not, the error is printed
+ */
+// legacy: main.spice:36-40
+f<bool> Scheduler.readLintConfigOfProject(LintConfig& config) {
+    const ResolvedOptions& options = *this.context.options;
+    String manifestError;
+    const FilePath mainSourceDir = FilePath(options.mainSourceFile.getParentDir());
+    config = readLintConfig(findManifest(options.mainSourceFile), mainSourceDir, manifestError);
+    if manifestError.isEmpty() {
+        return true;
+    }
+    const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::INVALID_MANIFEST), Span(), manifestError);
+    printf("%s\n", renderDiagnostic(this.context.sourceManager, diagnostic).getRaw());
+    return false;
+}
+
+/**
+ * Print the lint findings of the compilation, per module, dependencies first. The files of the std, the files of packages and the files with
+ * `core.compiler.warnings.ignore` have none. A module is linted once, even if it is imported by several modules
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ * @param config Configuration of the lint rules
+ * @return Number of findings with the error severity
+ */
+// legacy: source-file.spice:1585-1620 (collectAndPrintLintFindings)
+f<unsigned long> Scheduler.printLintFindings(ModuleLoader& loader, const LintConfig& config) {
+    unsigned long errorCount = 0l;
+    const Vector<ModuleId> order = getPostOrder(loader.graph, loader.root, true);
+    foreach const ModuleId module : order {
+        const Module& entry = loader.graph.get(module);
+        if entry.isPackageFile || entry.ignoreWarnings {
+            continue;
+        }
+        const ModuleSyntax& syntax = loader.syntax.get(module.index);
+        errorCount += printLintFindings(syntax.store, syntax.entry, this.context.interner, this.context.sourceManager, config);
+    }
+    return errorCount;
 }
 
 /**

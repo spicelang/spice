@@ -1,0 +1,91 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/os/process";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/diag/render";
+import "@/driver/options/options-types";
+import "@/source/source-manager";
+import "@/source/span";
+
+const int EXIT_CODE_SUCCESS = 0;
+const int EXIT_CODE_ERROR = 1;
+
+/**
+ * Get the message for an executable, that was terminated by the given signal
+ *
+ * @param termSignal Number of the signal
+ * @return Message, e.g. "Your Spice executable was terminated by signal 11 (SIGSEGV)"
+ */
+// legacy: driver.spice:610-620 (getTerminationMessage)
+public f<String> getTerminationMessage(int termSignal) {
+    String message = "Your Spice executable was terminated by signal " + toString(termSignal);
+    const String signalName = String(getSignalName(termSignal));
+    if !signalName.isEmpty() {
+        message += " (" + signalName + ")";
+    }
+    return message;
+}
+
+/**
+ * Get the message for an executable, that exited with a non-zero exit code
+ *
+ * @param exitCode Exit code of the executable
+ * @return Message, e.g. "Your Spice executable exited with non-zero exit code 3"
+ */
+// legacy: driver.spice:603
+public f<String> getNonZeroExitMessage(int exitCode) {
+    return "Your Spice executable exited with non-zero exit code " + toString(exitCode);
+}
+
+/**
+ * Print a diagnostic of the CLI family to stdout, like `printCliError` of legacy: the compilation goes on
+ *
+ * @param code Code of the error
+ * @param message Message of the error
+ */
+// legacy: driver.spice:253-256 (printCliError)
+p printCliError(CliErrorType code, const String& message) {
+    const SourceManager sourceManager;
+    const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::CLI, cast<unsigned int>(code), Span(), message);
+    printf("%s\n", renderDiagnostic(sourceManager, diagnostic).getRaw());
+}
+
+/**
+ * Execute the built executable, which inherits the standard streams of the compiler. A signal and a non-zero exit code are
+ * reported with a CLI error. The compiler passes on the exit code of the executable
+ *
+ * @param options Resolved options of a command that executes (run, test)
+ * @return Exit code of the executable. 1 if it could not be started (legacy aborts with an I/O error then)
+ */
+// legacy: driver.spice:590-607 (runBinary)
+public f<int> runExecutable(const ResolvedOptions& options) {
+    if options.printDebugOutput {
+        printf("Running executable ...\n\n");
+    }
+
+    FilePath executablePath = options.outputPath;
+    executablePath.makeNative();
+    const String pathString = String(executablePath.toString());
+    Result<ProcessStatus> runResult = run(pathString);
+    if runResult.isErr() {
+        const SourceManager sourceManager;
+        const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), "Failed to execute: " + pathString);
+        printf("%s\n", renderDiagnostic(sourceManager, diagnostic).getRaw());
+        return EXIT_CODE_ERROR;
+    }
+    const ProcessStatus status = runResult.unwrap();
+    if status.termSignal != 0 {
+        printCliError(CliErrorType::TERMINATED_BY_SIGNAL, getTerminationMessage(status.termSignal));
+    } else if status.exitCode != EXIT_CODE_SUCCESS {
+        printCliError(CliErrorType::NON_ZERO_EXIT_CODE, getNonZeroExitMessage(status.exitCode));
+    }
+    return status.exitCode;
+}

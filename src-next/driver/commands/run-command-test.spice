@@ -1,0 +1,26 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/driver/commands/run-command";
+
+// Tests of the messages of the run command. Running an executable is covered end to end by the test suite (`run` and `test` cases).
+
+#[test]
+f<bool> testNonZeroExitMessage() {
+    assert getNonZeroExitMessage(3) == "Your Spice executable exited with non-zero exit code 3";
+    assert getNonZeroExitMessage(255) == "Your Spice executable exited with non-zero exit code 255";
+    return true;
+}
+
+#[test]
+f<bool> testTerminationMessage() {
+    assert getTerminationMessage(11) == "Your Spice executable was terminated by signal 11 (SIGSEGV)";
+    assert getTerminationMessage(6) == "Your Spice executable was terminated by signal 6 (SIGABRT)";
+    return true;
+}
+
+#[test]
+f<bool> testTerminationMessageOfAnUnknownSignal() {
+    assert getTerminationMessage(1000) == "Your Spice executable was terminated by signal 1000";
+    return true;
+}

@@ -1,0 +1,201 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/text/analysis";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/diag/diagnostic";
+import "@/source/span";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/tools/lint/lint-config";
+
+// The rules of the linter. They are style rules, not semantic ones: unlike the checks for unused or shadowed symbols, which stay
+// compiler warnings, naming conventions and size limits are opinionated and belong to the opt-in `spice lint` command rather than to
+// every build. A rule works on the AST only. It appends its findings to the given vector, if its configuration enables it.
+
+// Prefix of the names of operator overloads, which do not follow camelCase on purpose
+const string OP_FCT_PREFIX = "op.";
+// Name of a constructor, which is fixed by the language
+const string CTOR_FUNCTION_NAME = "ctor";
+
+/**
+ * Check whether an identifier is written in camelCase (starts lowercase, no underscores)
+ */
+// legacy: linter/rules/naming-convention-rule.spice:24-26 (isCamelCase)
+public f<bool> isCamelCase(const String& input) {
+    return !input.isEmpty() && isLower(input[0]) && !input.contains("_");
+}
+
+/**
+ * Check whether an identifier is written in PascalCase (starts uppercase, no underscores)
+ */
+// legacy: linter/rules/naming-convention-rule.spice:31-33 (isPascalCase)
+public f<bool> isPascalCase(const String& input) {
+    return !input.isEmpty() && isUpper(input[0]) && !input.contains("_");
+}
+
+/**
+ * Check whether an identifier is written in SNAKE_CASE (starts uppercase, then uppercase, digits or underscores)
+ */
+// legacy: linter/rules/naming-convention-rule.spice:38-48 (isSnakeCase)
+public f<bool> isSnakeCase(const String& input) {
+    if input.isEmpty() || !isUpper(input[0]) {
+        return false;
+    }
+    const unsigned long length = input.getLength();
+    for unsigned long i = 1l; i < length; i++ {
+        const char c = input[i];
+        if !isUpper(c) && !isDigit(c) && c != '_' {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Check the name of a function against camelCase. Operator overloads (e.g. "op.plus") are skipped
+ *
+ * @param name Name of the function
+ * @param span Location of the name
+ * @param config Configuration of the rule
+ * @param findings Receives the finding
+ */
+// legacy: linter/rules/naming-convention-rule.spice:50-59 (checkNamingFctDef)
+public p checkNamingFctDef(const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
+    if !config.enabled || name.startsWith(OP_FCT_PREFIX) {
+        return;
+    }
+    if !isCamelCase(name) {
+        findings.pushBack(makeLintFinding(config.severity, String(NAMING_CONVENTION_RULE_ID), span, "Function name '" + name + "' should be camelCase"));
+    }
+}
+
+/**
+ * Check the name of a procedure against camelCase. Constructors are skipped
+ *
+ * @param name Name of the procedure
+ * @param span Location of the name
+ * @param config Configuration of the rule
+ * @param findings Receives the finding
+ */
+// legacy: linter/rules/naming-convention-rule.spice:61-70 (checkNamingProcDef)
+public p checkNamingProcDef(const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
+    if !config.enabled || name == CTOR_FUNCTION_NAME {
+        return;
+    }
+    if !isCamelCase(name) {
+        findings.pushBack(makeLintFinding(config.severity, String(NAMING_CONVENTION_RULE_ID), span, "Procedure name '" + name + "' should be camelCase"));
+    }
+}
+
+/**
+ * Check the name of a struct, an interface or a union against PascalCase
+ *
+ * @param kindLabel "Struct", "Interface" or "Union"
+ * @param name Name of the type
+ * @param span Location of the definition
+ * @param config Configuration of the rule
+ * @param findings Receives the finding
+ */
+// legacy: linter/rules/naming-convention-rule.spice:72-94 (checkNamingStructDef, checkNamingInterfaceDef, checkNamingUnionDef)
+public p checkNamingTypeDef(const string kindLabel, const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
+    if !config.enabled {
+        return;
+    }
+    if !isPascalCase(name) {
+        findings.pushBack(makeLintFinding(config.severity, String(NAMING_CONVENTION_RULE_ID), span, String(kindLabel) + " name '" + name + "' should be PascalCase"));
+    }
+}
+
+/**
+ * Check the name of a global variable against SNAKE_CASE
+ *
+ * @param name Name of the global variable
+ * @param span Location of the definition
+ * @param config Configuration of the rule
+ * @param findings Receives the finding
+ */
+// legacy: linter/rules/naming-convention-rule.spice:96-102 (checkNamingGlobalVarDef)
+public p checkNamingGlobalVarDef(const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
+    if !config.enabled {
+        return;
+    }
+    if !isSnakeCase(name) {
+        findings.pushBack(makeLintFinding(config.severity, String(NAMING_CONVENTION_RULE_ID), span, "Global variable name '" + name + "' should be SNAKE_CASE"));
+    }
+}
+
+/**
+ * Flag a function or procedure with more parameters than a caller can reasonably keep straight at a call site
+ *
+ * @param kindLabel "Function" or "Procedure"
+ * @param name Name of the function
+ * @param paramCount Number of parameters
+ * @param span Location of the definition
+ * @param config Configuration of the rule
+ * @param findings Receives the finding
+ */
+// legacy: linter/rules/too-many-parameters-rule.spice:22-35 (checkParamCount)
+public p checkParamCount(const string kindLabel, const String& name, long paramCount, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
+    if !config.enabled {
+        return;
+    }
+    if paramCount > config.max {
+        const String message = String(kindLabel) + " '" + name + "' has " + toString(paramCount) + " parameters (max " + toString(config.max) + "); consider grouping related parameters into a struct";
+        findings.pushBack(makeLintFinding(config.severity, String(TOO_MANY_PARAMETERS_RULE_ID), span, message));
+    }
+}
+
+/**
+ * Count the decision points in a subtree (each if/loop/case branch counts as 1). Walks into every descendant, including nested
+ * lambda bodies, as a deliberate simplification: a lambda dense enough to matter on its own will usually also push the enclosing
+ * function over the threshold.
+ *
+ * @param store Store of the nodes
+ * @param node Root of the subtree to walk
+ * @return Number of decision points found
+ */
+// legacy: linter/rules/cyclomatic-complexity-rule.spice:20-31 (countDecisionPoints)
+public f<long> countDecisionPoints(const AstStore& store, NodeId node) {
+    long count = 0l;
+    const AstNodeKind kind = getHeader(store, node).kind;
+    if kind == AstNodeKind::IF_STMT || kind == AstNodeKind::FOR_LOOP || kind == AstNodeKind::FOREACH_LOOP || kind == AstNodeKind::WHILE_LOOP || kind == AstNodeKind::DO_WHILE_LOOP || kind == AstNodeKind::CASE_BRANCH {
+        count++;
+    }
+    Vector<NodeId> children;
+    collectChildren(store, node, children);
+    foreach NodeId child : children {
+        count += countDecisionPoints(store, child);
+    }
+    return count;
+}
+
+/**
+ * Flag a function or procedure, whose body has grown too many independent branches to review or test with confidence in one
+ * piece. McCabe cyclomatic complexity: 1 for the single straight-line path through the body, +1 for every `if`, loop and `case`
+ * branch
+ *
+ * @param kindLabel "Function" or "Procedure"
+ * @param name Name of the function
+ * @param store Store of the nodes
+ * @param body Body of the function
+ * @param span Location of the definition
+ * @param config Configuration of the rule
+ * @param findings Receives the finding
+ */
+// legacy: linter/rules/cyclomatic-complexity-rule.spice:42-54 (checkComplexity)
+public p checkComplexity(const string kindLabel, const String& name, const AstStore& store, NodeId body, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
+    if !config.enabled || body == noNodeId() {
+        return;
+    }
+    const long complexity = 1l + countDecisionPoints(store, body);
+    if complexity > config.max {
+        const String message = String(kindLabel) + " '" + name + "' has a cyclomatic complexity of " + toString(complexity) + " (max " + toString(config.max) + "); consider splitting it up";
+        findings.pushBack(makeLintFinding(config.severity, String(CYCLOMATIC_COMPLEXITY_RULE_ID), span, message));
+    }
+}
