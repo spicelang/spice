@@ -1,0 +1,173 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/print";
+
+// Own imports
+import "@/base/system";
+import "@/codegen/target/target-settings";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/driver/context/compile-context";
+import "@/driver/options/option-resolver";
+import "@/driver/progress/compile-progress";
+import "@/driver/options/options-types";
+import "@/link/link-settings";
+import "@/link/linker-runner";
+import "@/link/tool-finder";
+import "@/link/tool-runner";
+import "@/sema/collect/sema-context";
+import "@/source/source-file";
+import "@/source/span";
+
+/**
+ * Prints for the link step: the status of `--debug-output` goes to the console, the output of the tools above the progress bar
+ */
+// legacy: util/compile-progress.spice (isCompileProgressActive, printAboveActiveCompileProgress)
+type LinkConsole struct : ILinkConsole {
+    CompileProgress* progress
+}
+
+p LinkConsole.ctor() {}
+
+p LinkConsole.ctor(CompileProgress* progress) {
+    this.progress = progress;
+}
+
+f<bool> LinkConsole.isProgressActive() {
+    return this.progress.enabled;
+}
+
+p LinkConsole.print(const String& text) {
+    printf("%s", text.getRaw());
+}
+
+p LinkConsole.printAboveProgress(const String& text) {
+    this.progress.printAboveBar(text);
+}
+
+/**
+ * Fill the settings of the link step from the resolved options. The link layer does not import the driver, so everything it needs is plain data there
+ *
+ * @param options Resolved options
+ * @return The settings
+ */
+// legacy: linker/external-linker-interface.spice:26-47 (the CliOptions the linker reads)
+public f<LinkSettings> createLinkSettings(const ResolvedOptions& options) {
+    LinkSettings settings;
+    switch options.outputContainer {
+        case OutputContainer::SHARED_LIBRARY: { settings.kind = LinkKind::SHARED_LIBRARY; }
+        case OutputContainer::STATIC_LIBRARY: { settings.kind = LinkKind::STATIC_LIBRARY; }
+        default: { settings.kind = LinkKind::EXECUTABLE; }
+    }
+    settings.triple = options.targetTriple;
+    settings.targetHasOs = options.targetHasOs;
+    settings.isNativeTarget = options.isNativeTarget;
+    settings.freestanding = options.freestanding;
+    settings.staticLinking = options.staticLinking;
+    settings.positionIndependent = options.isPositionIndependent();
+    settings.stripSymbols = options.stripSymbols;
+    settings.sanitizer = cast<TargetSanitizer>(cast<int>(options.instrumentation.sanitizer));
+    settings.codeCoverage = options.instrumentation.codeCoverage;
+    settings.linkerScript = options.linkerScript;
+    settings.outputPath = options.outputPath;
+    settings.outputDir = options.outputDir;
+    settings.objectExtension = String(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::OBJECT_FILE));
+    settings.stdRuntimeLibDir = getStdRuntimeLibDir();
+    settings.printDebugOutput = options.printDebugOutput;
+    settings.keepObjectFiles = options.outputContainer == OutputContainer::OBJECT_FILE || options.dump.dumpToFiles;
+    return settings;
+}
+
+/**
+ * The link of a compilation: the settings, what is linked and the runner. It must not be moved or copied: the runner points into it
+ */
+// legacy: main.spice:67-86 (the additional sources start, the link, the cleanup)
+public type LinkStep struct {
+    LinkSettings settings
+    public LinkRequest request
+    ToolLocator locator
+    ProcessToolRunner toolRunner
+    LinkConsole console
+    LinkerRunner runner
+    CompileContext* context
+}
+
+public p LinkStep.ctor() {}
+
+/**
+ * Set the step up. It is no constructor, because the runner points into the step, so the step must have its place before it is set up
+ *
+ * @param context Context of the compilation: the options, the progress bar and the timer of the link
+ */
+public p LinkStep.init(CompileContext* context) {
+    this.context = context;
+    this.settings = createLinkSettings(*context.options);
+    this.console = LinkConsole(&context.progress);
+    this.runner = LinkerRunner(&this.settings, &this.request, &this.locator, &this.toolRunner, &this.console);
+}
+
+/**
+ * Take over what the attributes of the modules ask of the linker: the linker flags and the additional sources
+ *
+ * @param inputs The link inputs that the collector gathered
+ */
+// legacy: global/global-resource-manager.spice:196-201 (addLinkerFlag, addAdditionalSourcePath)
+public p LinkStep.takeInputs(const LinkInputs& inputs) {
+    foreach const String& flag : inputs.linkerFlags {
+        this.request.addLinkerFlag(flag);
+    }
+    foreach const String& additionalSource : inputs.additionalSources {
+        this.request.addAdditionalSource(FilePath(additionalSource));
+    }
+}
+
+/**
+ * Report the failure of the link step to the sink
+ */
+p LinkStep.report(IDiagnosticSink* sink, const LinkFailure& failure) {
+    sink.report(noFileId(), makeDiagnostic(failure.family, failure.code, Span(), failure.message));
+}
+
+/**
+ * Compile the additional sources in the background, while the back end is running
+ *
+ * @param sink Sink for the error
+ * @return Whether the compilations were started. If not, the error went to the sink
+ */
+// legacy: main.spice:68-72
+public f<bool> LinkStep.startAdditionalSourceCompilation(IDiagnosticSink* sink) {
+    LinkFailure failure;
+    if !this.runner.startAdditionalSourceCompilation(failure) {
+        this.report(sink, failure);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Link the object files to an executable or a library, or archive them, and delete the intermediary object files
+ *
+ * @param sink Sink for the error
+ * @return Whether the output was written. If not, the error went to the sink
+ */
+// legacy: main.spice:77-86
+public f<bool> LinkStep.run(IDiagnosticSink* sink) {
+    this.context.progress.startLinking();
+    this.context.linkerTimer.start();
+    this.runner.prepare();
+    LinkFailure failure;
+    const bool linked = this.runner.run(failure);
+    if linked {
+        this.runner.cleanup();
+    }
+    this.context.linkerTimer.stop();
+    if !linked {
+        this.report(sink, failure);
+        return false;
+    }
+    this.context.progress.finishLinking();
+    return true;
+}

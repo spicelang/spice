@@ -77,6 +77,7 @@ public type TestBodyBuilder struct {
     public String objectPath // If set, the module is emitted as an object file to this path, after the pipeline
     public String assemblyText // Receives the assembly of the module, if an object path is set
     public String emitError // Receives the error of the object emitter, empty if the emit worked
+    public bool requestsLibMath // Receives whether the module needs libm for a double `%`
     public DeclTable ownDecls // The declarations of the model that a test does not bring itself
     public InstanceTable instances
     public NameDisambiguator names
@@ -97,6 +98,7 @@ public p TestBodyBuilder.ctor() {
     this.optLevel = TargetOptLevel::O0;
     this.sanitizer = TargetSanitizer::NONE;
     this.useLifetimeMarkers = false;
+    this.requestsLibMath = false;
     this.nextNode = 1000u;
 }
 
@@ -1078,6 +1080,7 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     emitter.bodies = &builder.lambdaBodies;
     emitter.emit(spec, builder.body);
     unit.debug.finalize();
+    builder.requestsLibMath = unit.requestsLibMath;
     String verifyError;
     assert !unit.module.verify(verifyError);
     if builder.optimize {

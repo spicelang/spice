@@ -1,0 +1,205 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/file";
+import "std/iterator/array-iterator";
+import "std/os/os";
+import "std/os/process";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/link/link-settings";
+
+/**
+ * A tool of the toolchain that the link step found: its name (e.g. `clang`, `ld.lld`) and the path to call it
+ */
+public type ToolPath struct {
+    public String name
+    public String path
+}
+
+public p ToolPath.ctor() {}
+
+public p ToolPath.ctor(const String& name, const String& path) {
+    this.name = name;
+    this.path = path;
+}
+
+/**
+ * Looks the tools up in a list of directories. The list is a field, so that tests can search a directory of their own
+ */
+// legacy: util/system-util.spice:249-373 (the directories are spelled out in each of the finders)
+public type ToolLocator struct {
+    public Vector<String> searchDirs
+}
+
+public p ToolLocator.ctor() {
+    this.searchDirs.pushBack(String("/usr/bin/"));
+    this.searchDirs.pushBack(String("/usr/local/bin/"));
+    this.searchDirs.pushBack(String("/bin/"));
+}
+
+/**
+ * @param searchDirs The directories to search, in order. Each ends with a slash
+ */
+public p ToolLocator.ctor(const Vector<String>& searchDirs) {
+    this.searchDirs = searchDirs;
+}
+
+/**
+ * @param name Name of the tool
+ * @param path Receives the path of the first directory with a file of that name
+ * @return Whether the tool was found
+ */
+f<bool> ToolLocator.find(string name, String& path) {
+    foreach const String& dir : this.searchDirs {
+        const String candidate = dir + name;
+        if fileExists(candidate.getRaw()) {
+            path = candidate;
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * Search for a supported linker invoker on the system: clang, then gcc
+ *
+ * @param locator Where to look for the tool on a Unix based system
+ * @param tool Receives the invoker
+ * @param failure Receives the error if there is none
+ * @return Whether an invoker was found
+ */
+// legacy: util/system-util.spice:249-271 (findLinkerInvoker)
+public f<bool> findLinkerInvoker(const ToolLocator& locator, ToolPath& tool, LinkFailure& failure) {
+    foreach const string linkerInvoker : ["clang", "gcc"] {
+        if isUnixBased() {
+            String path;
+            if locator.find(linkerInvoker, path) {
+                tool = ToolPath(String(linkerInvoker), path);
+                return true;
+            }
+        } else if isWindows() {                                       // LCOV_EXCL_LINE - coverage runs on Linux
+            if isCommandAvailable(linkerInvoker) {                    // LCOV_EXCL_LINE - coverage runs on Linux
+                tool = ToolPath(String(linkerInvoker), String(linkerInvoker)); // LCOV_EXCL_LINE - coverage runs on Linux
+                return true;                                          // LCOV_EXCL_LINE - coverage runs on Linux
+            }                                                         // LCOV_EXCL_LINE - coverage runs on Linux
+        }
+    }
+    failure.setLinkerError(LinkerErrorType::LINKER_INVOKER_NOT_FOUND, String("No supported linker invoker was found on the system. Supported are: clang and gcc"));
+    return false;
+}
+
+/**
+ * Check if the wild linker supports linking for the given target. wild only links ELF files for Linux on a few architectures.
+ *
+ * @param triple Target triple
+ * @return Supported by wild or not
+ */
+// legacy: util/system-util.spice:332-342 (isWildSupportedTarget)
+public f<bool> isWildSupportedTarget(const llvm::Triple& triple) {
+    if !triple.isOSLinux() {
+        return false;
+    }
+    const String archTypeName = triple.getArchTypeName();
+    return archTypeName == "x86_64" || archTypeName == "aarch64" || archTypeName == "riscv64" || archTypeName == "loongarch64";
+}
+
+/**
+ * Search for a supported linker on the system
+ *
+ * @param locator Where to look for the tool on a Unix based system
+ * @param settings Link settings. The target decides which linkers can be used
+ * @param isGccInvoker Whether the linker invoker is GCC
+ * @param tool Receives the linker
+ * @param failure Receives the error if there is none
+ * @return Whether a linker was found
+ */
+// legacy: util/system-util.spice:278-327 (findLinker)
+public f<bool> findLinker(const ToolLocator& locator, const LinkSettings& settings, bool isGccInvoker, ToolPath& tool, LinkFailure& failure) {
+    // The host linkers cannot link for arbitrary bare-metal targets, so freestanding cross builds use lld. WebAssembly can only be linked by the WebAssembly flavor of lld
+    const bool isWasm = settings.triple.isWasm();
+    const bool requiresLLD = isWasm || (settings.freestanding && !settings.isNativeTarget);
+    const string requiredLLD = isWasm ? "wasm-ld" : "ld.lld";
+    if isUnixBased() {
+        // Use the flavor-specific lld driver, since the generic 'lld' driver refuses to be invoked directly
+        foreach const string linkerName : ["wild", "mold", "ld.lld", "ld64.lld", "wasm-ld", "gold", "ld"] {
+            if requiresLLD && linkerName != requiredLLD {
+                continue;
+            }
+            // wasm-ld only links WebAssembly
+            if linkerName == "wasm-ld" && !isWasm {
+                continue;
+            }
+            // wild does only support linking for a subset of the Linux targets. GCC does not accept the path of the linker in '-fuse-ld=', so wild is only used with clang as linker invoker
+            if linkerName == "wild" && (isGccInvoker || !isWildSupportedTarget(settings.triple)) {
+                continue;
+            }
+            // mold does only support linking for unix and darwin
+            if linkerName == "mold" && settings.triple.isOSWindows() {
+                continue;
+            }
+            String path;
+            if locator.find(linkerName, path) {
+                tool = ToolPath(String(linkerName), path);
+                return true;
+            }
+        }
+        // The required lld flavor may also be installed elsewhere, e.g. by Homebrew to /opt/homebrew/bin
+        if requiresLLD {
+            const String lldPath = findProgram(String(requiredLLD));
+            if !lldPath.isEmpty() {
+                tool = ToolPath(String(requiredLLD), lldPath);
+                return true;
+            }
+        }
+    } else if isWindows() {                                                   // LCOV_EXCL_LINE - coverage runs on Linux
+        foreach const string linkerName : ["lld", "ld"] {                     // LCOV_EXCL_LINE - coverage runs on Linux
+            if isCommandAvailable(linkerName) {                               // LCOV_EXCL_LINE - coverage runs on Linux
+                tool = ToolPath(String(linkerName), String(linkerName));      // LCOV_EXCL_LINE - coverage runs on Linux
+                return true;                                                  // LCOV_EXCL_LINE - coverage runs on Linux
+            }                                                                 // LCOV_EXCL_LINE - coverage runs on Linux
+        }                                                                     // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    if isWasm {
+        failure.setLinkerError(LinkerErrorType::LINKER_NOT_FOUND, String("WebAssembly builds require the wasm-ld linker of lld, but it was not found on the system"));
+    } else if requiresLLD {
+        failure.setLinkerError(LinkerErrorType::LINKER_NOT_FOUND, String("Freestanding builds for other targets than the host require the lld linker, but it was not found on the system"));
+    } else {
+        failure.setLinkerError(LinkerErrorType::LINKER_NOT_FOUND, String("No supported linker was found on the system. Supported are: wild, mold, lld, gold and ld"));
+    }
+    return false;
+}
+
+/**
+ * Search for a supported archiver on the system: llvm-ar, gcc-ar or ar (llvm-lib or lib on Windows)
+ *
+ * @param locator Where to look for the tool on a Unix based system
+ * @param tool Receives the archiver
+ * @param failure Receives the error if there is none
+ * @return Whether an archiver was found
+ */
+// legacy: util/system-util.spice:358-382 (findArchiver)
+public f<bool> findArchiver(const ToolLocator& locator, ToolPath& tool, LinkFailure& failure) {
+    if isUnixBased() {
+        foreach const string archiverName : ["llvm-ar", "gcc-ar", "ar"] {
+            String path;
+            if locator.find(archiverName, path) {
+                tool = ToolPath(String(archiverName), path);
+                return true;
+            }
+        }
+    } else if isWindows() {                                                             // LCOV_EXCL_LINE - coverage runs on Linux
+        foreach const string archiverName : ["llvm-lib", "lib"] {                       // LCOV_EXCL_LINE - coverage runs on Linux
+            if isCommandAvailable(archiverName) {                                       // LCOV_EXCL_LINE - coverage runs on Linux
+                tool = ToolPath(String(archiverName), String(archiverName));            // LCOV_EXCL_LINE - coverage runs on Linux
+                return true;                                                            // LCOV_EXCL_LINE - coverage runs on Linux
+            }                                                                           // LCOV_EXCL_LINE - coverage runs on Linux
+        }                                                                               // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    failure.setLinkerError(LinkerErrorType::ARCHIVER_NOT_FOUND, String("No supported archiver was found on the system. Supported are: llvm-ar and ar"));
+    return false;
+}

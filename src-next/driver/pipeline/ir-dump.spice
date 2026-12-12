@@ -27,6 +27,7 @@ import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
 import "@/driver/stats/compile-stats";
 import "@/driver/stats/stage-timers";
+import "@/link/link-settings";
 import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
@@ -109,12 +110,13 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
  * @param rootSpan The span of the ENTRY node of the main source file, which starts at its first token
  * @param timers The timers of the stages: the code generation, the optimizer and the object emitter run in them
  * @param counters Receives the size of the module for the statistics
+ * @param linkRequest Receives the object file and the request for libm, for the link step
  * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
  * @return Whether the back end went through. If not, the error went to the sink
  */
 // legacy: source-file.spice:526-760 (runIRGenerator, the optimizer, runObjectEmitter), 1775-1810 (dumpOutput)
 public f<bool> runBackEnd(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
-    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, const Span& rootSpan, StageTimers& timers, CompileStatsCounters& counters, bool& aborted) {
+    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, const Span& rootSpan, StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
     const ModuleId rootId = makeModuleId(0u);
     const unsigned long timerModule = cast<unsigned long>(rootId.index);
     const String rootPath = graph.get(rootId).path;
@@ -200,6 +202,11 @@ public f<bool> runBackEnd(const ResolvedOptions& options, IDiagnosticSink* sink,
     timers.start(timerModule, StageKind::OBJECT_EMITTER);
     const bool emitted = emitObject(options, sink, sourceManager, graph.get(rootId).isPackageFile || graph.get(rootId).ignoreWarnings, rootPath, unit, target, counters, aborted);
     timers.stop(timerModule, StageKind::OBJECT_EMITTER);
+    if emitted {
+        // legacy: source-file.spice:764 (concludeCompilation: the object file is registered with the linker), op-rule-conversion-manager.spice:376-380 (libm)
+        linkRequest.addEmittedObjectFile(getObjectFilePath(options, rootPath));
+        linkRequest.linkLibMath = linkRequest.linkLibMath || unit.requestsLibMath;
+    }
     return emitted;
 }
 

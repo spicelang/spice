@@ -173,7 +173,14 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
         case LoweringKind::FSUB: { res = builder.createFSub(lhsV, rhsV); }
         case LoweringKind::FMUL: { res = builder.createFMul(lhsV, rhsV); }
         case LoweringKind::FDIV: { res = builder.createFDiv(lhsV, rhsV); }
-        case LoweringKind::FREM: { res = builder.createFRem(lhsV, rhsV); }
+        case LoweringKind::FREM: {
+            // LLVM generates a call to fmod on Linux systems
+            // legacy: op-rule-conversion-manager.spice:376-380, 886-890 (requestLibMathLinkage). A flag of the unit instead of a mutex-protected call of the linker
+            if this.ctx.unit.settings.triple.isOSLinux() {
+                this.ctx.unit.requestsLibMath = true;
+            }
+            res = builder.createFRem(lhsV, rhsV);
+        }
         case LoweringKind::IADD: { res = nsw ? builder.createNSWAdd(lhsV, rhsV) : builder.createAdd(lhsV, rhsV); }
         case LoweringKind::ISUB: { res = nsw ? builder.createNSWSub(lhsV, rhsV) : builder.createSub(lhsV, rhsV); }
         case LoweringKind::IMUL: { res = nsw ? builder.createNSWMul(lhsV, rhsV) : builder.createMul(lhsV, rhsV); }

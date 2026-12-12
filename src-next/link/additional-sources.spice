@@ -1,0 +1,214 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/thread";
+
+// Own imports
+import "@/base/system";
+import "@/diag/codes";
+import "@/link/link-settings";
+import "@/link/tool-runner";
+
+/**
+ * The compilation of an additional source to an object file
+ */
+// legacy: linker/external-linker-interface.spice:19-25 (AdditionalSourceCompilation)
+public type AdditionalSourceCompilation struct {
+    public FilePath additionalSource
+    public String invokerPath
+    public Vector<String> args
+    public FilePath objectFilePath
+    public ExecResult result
+    public bool started = true // False if the invoker could not be started
+}
+
+public p AdditionalSourceCompilation.ctor() {}
+
+/**
+ * Compiles the additional sources (C or C++) to object files. The compilations are started early on background threads, to overlap with the back end. The link waits
+ * for them, and only compiles a source again, if its compile arguments changed in the meantime (e.g. because the flags of the link got a sanitizer)
+ */
+// legacy: linker/external-linker-interface.spice:39-47, 497-640 (startAdditionalSourceCompilation, joinAdditionalSourceCompilationThreads, compileAdditionalSource)
+public type AdditionalSourceCompiler struct {
+    IToolRunner* runner
+    public bool threaded = true // Without threads, the sources are compiled when they are started. Tests of the commands use this, because their runner is not thread-safe
+    Vector<AdditionalSourceCompilation> compilations
+    Vector<Thread> threads
+}
+
+public p AdditionalSourceCompiler.ctor() {}
+
+/**
+ * @param runner Runs the compiler. It has to be thread-safe if the compilations run on threads
+ */
+public p AdditionalSourceCompiler.ctor(IToolRunner* runner) {
+    this.runner = runner;
+}
+
+// The compilation threads write into the members of this compiler, so wait for them before it goes away. This is only relevant, if the compilation was aborted before the
+// link ran
+public p AdditionalSourceCompiler.dtor() {
+    this.join();
+}
+
+/**
+ * @return Whether the compilations were started already
+ */
+public f<bool> AdditionalSourceCompiler.isStarted() {
+    return !this.compilations.isEmpty();
+}
+
+/**
+ * Start the compilations in the background. Do nothing if there are some already
+ *
+ * @param jobs The compilations to run, each with its invoker, its arguments and its object file
+ */
+// legacy: linker/external-linker-interface.spice:497-531 (startAdditionalSourceCompilation)
+public p AdditionalSourceCompiler.start(const Vector<AdditionalSourceCompilation>& jobs) {
+    if !this.compilations.isEmpty() {
+        return;
+    }
+    foreach const AdditionalSourceCompilation& job : jobs {
+        this.compilations.pushBack(job);
+    }
+
+    // Start the threads only after all compilations were added, so that no compilation is relocated while a thread works on it
+    this.threads.reserve(this.compilations.getSize());
+    for unsigned long i = 0l; i < this.compilations.getSize(); i++ {
+        AdditionalSourceCompilation* compilation = &this.compilations.get(i);
+        IToolRunner* toolRunner = this.runner;
+        if !this.threaded {
+            this.compile(compilation);
+            continue;
+        }
+        this.threads.pushBack(Thread(p() {
+            runCompilation(toolRunner, compilation);
+        }));
+        Thread& thread = this.threads.back();
+        Result<bool> started = thread.run();
+        if started.isErr() {
+            // Compile it right away then, so that the link finds its result anyway
+            this.threads.popBack();
+            runCompilation(toolRunner, compilation);
+        }
+    }
+}
+
+// Run the compiler for one compilation. A free function, so that the thread does not capture `this` of a vector item
+p AdditionalSourceCompiler.compile(AdditionalSourceCompilation* compilation) {
+    runCompilation(this.runner, compilation);
+}
+
+// Assign via a reference: fields reached via a pointer might be uninitialized memory, so the compiler does not destruct their old values on assignment. The result of a
+// background compilation would leak then
+p runCompilation(IToolRunner* runner, AdditionalSourceCompilation* compilation) {
+    AdditionalSourceCompilation& target = *compilation;
+    ExecResult execResult;
+    target.started = runner.run(target.invokerPath, target.args, true, execResult);
+    target.result = execResult;
+}
+
+/**
+ * Wait for the compilations, that run in the background
+ */
+// legacy: linker/external-linker-interface.spice:537-546 (joinAdditionalSourceCompilationThreads)
+public p AdditionalSourceCompiler.join() {
+    foreach Thread& thread : this.threads {
+        Result<bool> joined = thread.join();
+        if joined.isErr() {
+            const Error error = joined.getErr();
+            panic(error);
+        }
+    }
+    this.threads.clear();
+}
+
+/**
+ * Compile an additional source to an object file, or take the result of the compilation, that ran in the background
+ *
+ * @param additionalSource Additional source file
+ * @param invokerPath Path of the linker invoker
+ * @param args The compile arguments, as they are now
+ * @param objectFilePath Path of the object file to emit
+ * @param failure Receives the error if the compilation failed
+ * @return Whether the object file exists now
+ */
+// legacy: linker/external-linker-interface.spice:554-593 (compileAdditionalSource)
+public f<bool> AdditionalSourceCompiler.ensureCompiled(const FilePath& additionalSource, const String& invokerPath, const Vector<String>& args, const FilePath& objectFilePath,
+    LinkFailure& failure) {
+    // Compile it now, if it was not compiled in the background or with different arguments
+    AdditionalSourceCompilation* compilation = nil<AdditionalSourceCompilation*>;
+    foreach AdditionalSourceCompilation& existingCompilation : this.compilations {
+        if existingCompilation.additionalSource == additionalSource {
+            compilation = &existingCompilation;
+            break;
+        }
+    }
+    if compilation == nil<AdditionalSourceCompilation*> || !areArgsEqual(compilation.args, args) {
+        if compilation == nil<AdditionalSourceCompilation*> {
+            AdditionalSourceCompilation newCompilation;
+            newCompilation.additionalSource = additionalSource;
+            this.compilations.pushBack(newCompilation);
+            compilation = &this.compilations.back();
+        }
+        // Assign via a reference, see runCompilation
+        AdditionalSourceCompilation& recompilation = *compilation;
+        recompilation.invokerPath = invokerPath;
+        recompilation.objectFilePath = objectFilePath;
+        recompilation.args = args;
+        this.compile(compilation);
+    }
+
+    // The invoker could not be started
+    if !compilation.started {
+        failure.setIoError("Failed to execute '" + compilation.invokerPath + "'");
+        return false;
+    }
+    // Check for compile error
+    if compilation.result.exitCode != 0 {
+        const String command = renderCommandForDisplay(compilation.invokerPath, compilation.args);
+        const String message = "Compiling the additional source '" + additionalSource.toString() + "' failed\nCompile command: " + command + "\n" + compilation.result.output;
+        failure.setLinkerError(LinkerErrorType::LINKER_ERROR, message);
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Delete the object files of the compilations
+ */
+// legacy: linker/external-linker-interface.spice:166-185 (cleanup)
+public p AdditionalSourceCompiler.cleanup() {
+    this.join();
+    foreach const AdditionalSourceCompilation& compilation : this.compilations {
+        if compilation.objectFilePath.exists() {
+            const bool deleted = deleteFile(compilation.objectFilePath.toString());
+            assert deleted;
+        }
+    }
+}
+
+/**
+ * Check if two argument lists are equal. The equality operator of Vector compares the raw bytes of the items, which does not work for Strings.
+ *
+ * @param lhs First argument list
+ * @param rhs Second argument list
+ * @return Equal or not
+ */
+// legacy: linker/external-linker-interface.spice:601-615 (areArgsEqual)
+public f<bool> areArgsEqual(const Vector<String>& lhs, const Vector<String>& rhs) {
+    if lhs.getSize() != rhs.getSize() {
+        return false;
+    }
+    for unsigned long i = 0l; i < lhs.getSize(); i++ {
+        const String& lhsArg = lhs.get(i);
+        const String& rhsArg = rhs.get(i);
+        if lhsArg != rhsArg {
+            return false;
+        }
+    }
+    return true;
+}

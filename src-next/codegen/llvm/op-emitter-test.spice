@@ -43,6 +43,35 @@ f<bool> testAddLoadsTheRhsFirstAndIsNswIfBothAreSigned() {
 }
 
 #[test]
+f<bool> testDoubleRemainderRequestsLibMathOnLinux() {
+    // legacy: op-rule-conversion-manager.spice:376-380. LLVM turns the `frem` into a call to fmod on Linux, so the module needs libm
+    TestBodyBuilder builder;
+    Vector<SirId> statements;
+    const QualType doubleType = builder.simple(TypeKind::DOUBLE);
+    const SirId d = builder.declared(statements, "d", doubleType);
+    statements.pushBack(builder.exprStmt(builder.binary(OpKind::REM, d, d, doubleType)));
+    const String ir = emitStatements(builder, statements);
+    assert ir.contains("frem double");
+    assert builder.requestsLibMath;
+    // Other targets have a remainder of their own
+    TestBodyBuilder darwin;
+    darwin.triple = String("arm64-apple-macosx14.0.0");
+    Vector<SirId> darwinStatements;
+    const SirId e = darwin.declared(darwinStatements, "e", darwin.simple(TypeKind::DOUBLE));
+    darwinStatements.pushBack(darwin.exprStmt(darwin.binary(OpKind::REM, e, e, darwin.simple(TypeKind::DOUBLE))));
+    emitStatements(darwin, darwinStatements);
+    assert !darwin.requestsLibMath;
+    // The remainder of integers is an instruction
+    TestBodyBuilder ints;
+    Vector<SirId> intStatements;
+    const SirId i = ints.declared(intStatements, "i", ints.simple(TypeKind::INT));
+    intStatements.pushBack(ints.exprStmt(ints.binary(OpKind::REM, i, i, ints.simple(TypeKind::INT))));
+    emitStatements(ints, intStatements);
+    assert !ints.requestsLibMath;
+    return true;
+}
+
+#[test]
 f<bool> testMixedWidthExtendsTheNarrowerOperand() {
     TestBodyBuilder builder;
     Vector<SirId> statements;

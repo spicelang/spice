@@ -1,0 +1,358 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-settings";
+import "@/link/command-builders";
+import "@/link/link-settings";
+import "@/link/tool-finder";
+
+// Tests of the command builders: the four tests of the linker of legacy, and the command lines of legacy as golden data
+
+// Whether the linker flags of the request contain the given flag
+f<bool> hasLinkerFlag(const LinkRequest& request, string flag) {
+    foreach const String& linkerFlag : request.linkerFlags {
+        if linkerFlag == flag {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @return The settings of a hosted Linux executable
+ */
+f<LinkSettings> hostedLinuxSettings() {
+    LinkSettings settings;
+    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    settings.positionIndependent = true;
+    settings.outputPath = FilePath("out/app");
+    settings.outputDir = FilePath("out");
+    settings.objectExtension = String("o");
+    return settings;
+}
+
+/**
+ * @return The arguments joined by a space, for the comparison with the command line of legacy
+ */
+f<String> joinArgs(const Vector<String>& args) {
+    String joined;
+    for unsigned long i = 0ul; i < args.getSize(); i++ {
+        if i > 0ul {
+            joined += " ";
+        }
+        joined += args.get(i);
+    }
+    return joined;
+}
+
+// legacy: linker/external-linker-interface.spice:815-855 (testAppendCompileArgs)
+#[test]
+f<bool> testAppendCompileArgs() {
+    Vector<String> invokerArgs;
+    // Kept, because they affect compiling
+    invokerArgs.pushBack(String("--target=x86_64-unknown-linux-gnu"));
+    invokerArgs.pushBack(String("-I/opt/llvm/include"));
+    invokerArgs.pushBack(String("-DNDEBUG"));
+    invokerArgs.pushBack(String("-pthread"));
+    invokerArgs.pushBack(String("-fsanitize=address"));
+    invokerArgs.pushBack(String("--coverage"));
+    // Left out, because they only affect linking
+    invokerArgs.pushBack(String("-fuse-ld=/usr/bin/ld.lld"));
+    invokerArgs.pushBack(String("-L/opt/llvm/lib"));
+    invokerArgs.pushBack(String("-lLLVMCore"));
+    invokerArgs.pushBack(String("-Wl,--start-group"));
+    invokerArgs.pushBack(String("/opt/tpde/lib/libtpde.a"));
+    invokerArgs.pushBack(String("-Xlinker"));
+    invokerArgs.pushBack(String("--no-undefined"));
+    invokerArgs.pushBack(String("-pie"));
+    invokerArgs.pushBack(String("-static-pie"));
+    invokerArgs.pushBack(String("-shared"));
+
+    Vector<String> compileArgs;
+    compileArgs.pushBack(String("-c"));
+    appendCompileArgs(compileArgs, invokerArgs);
+    assert compileArgs.getSize() == 7l;
+    assert compileArgs.get(0l) == "-c";
+    assert compileArgs.get(1l) == "--target=x86_64-unknown-linux-gnu";
+    assert compileArgs.get(2l) == "-I/opt/llvm/include";
+    assert compileArgs.get(3l) == "-DNDEBUG";
+    assert compileArgs.get(4l) == "-pthread";
+    assert compileArgs.get(5l) == "-fsanitize=address";
+    assert compileArgs.get(6l) == "--coverage";
+    return true;
+}
+
+// legacy: linker/external-linker-interface.spice:868-912 (testFreestandingLinkerSetup)
+#[test]
+f<bool> testFreestandingLinkerSetup() {
+    // A hosted Linux executable is a PIE with full RELRO
+    LinkSettings hostedSettings;
+    hostedSettings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    hostedSettings.positionIndependent = true;
+    LinkRequest hostedRequest;
+    prepareLinkerFlags(hostedSettings, hostedRequest);
+    assert !hasLinkerFlag(hostedRequest, "-nostdlib");
+    assert hasLinkerFlag(hostedRequest, "-pie");
+    assert hasLinkerFlag(hostedRequest, "-Wl,-z,relro");
+    assert getInvokerTargetTriple(hostedSettings) == "x86_64-unknown-linux-gnu";
+
+    // A freestanding executable has neither libc, nor a dynamic loader
+    LinkSettings freestandingSettings;
+    freestandingSettings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    freestandingSettings.freestanding = true;
+    freestandingSettings.positionIndependent = false;
+    LinkRequest freestandingRequest;
+    prepareLinkerFlags(freestandingSettings, freestandingRequest);
+    assert hasLinkerFlag(freestandingRequest, "-nostdlib");
+    assert hasLinkerFlag(freestandingRequest, "-static");
+    assert !hasLinkerFlag(freestandingRequest, "-pie");
+    assert !hasLinkerFlag(freestandingRequest, "-no-pie");
+    assert !hasLinkerFlag(freestandingRequest, "-Wl,-z,relro");
+    assert !hasLinkerFlag(freestandingRequest, "-Wl,-z,now");
+    assert getInvokerTargetTriple(freestandingSettings) == "x86_64-unknown-linux-gnu";
+
+    // Clang only links for a target without OS itself, if the triple names an environment
+    LinkSettings bareMetalSettings;
+    bareMetalSettings.freestanding = true;
+    bareMetalSettings.targetHasOs = false;
+    bareMetalSettings.triple = llvm::Triple("x86_64-unknown-none");
+    assert getInvokerTargetTriple(bareMetalSettings) == "x86_64-unknown-none-elf";
+    bareMetalSettings.triple = llvm::Triple("aarch64-none-elf");
+    assert getInvokerTargetTriple(bareMetalSettings) == "aarch64-none-elf";
+    bareMetalSettings.triple = llvm::Triple("thumbv7em-none-eabihf");
+    assert getInvokerTargetTriple(bareMetalSettings) == "thumbv7em-none-eabihf";
+    // Wasm is never ELF
+    bareMetalSettings.triple = llvm::Triple("wasm32-unknown-unknown");
+    assert getInvokerTargetTriple(bareMetalSettings) == "wasm32-unknown-unknown";
+    return true;
+}
+
+// legacy: linker/external-linker-interface.spice:915-949 (testWasmLinkerSetup)
+#[test]
+f<bool> testWasmLinkerSetup() {
+    // A freestanding WebAssembly module has no entry point and exports all symbols. It is self-contained without '-static'
+    LinkSettings freestandingSettings;
+    freestandingSettings.freestanding = true;
+    freestandingSettings.targetHasOs = false;
+    freestandingSettings.triple = llvm::Triple("wasm32-unknown-unknown");
+    LinkRequest freestandingRequest;
+    prepareLinkerFlags(freestandingSettings, freestandingRequest);
+    assert hasLinkerFlag(freestandingRequest, "-nostdlib");
+    assert hasLinkerFlag(freestandingRequest, "-Wl,--no-entry");
+    assert hasLinkerFlag(freestandingRequest, "-Wl,--export-all");
+    assert !hasLinkerFlag(freestandingRequest, "-static");
+    assert getInvokerTargetTriple(freestandingSettings) == "wasm32-unknown-unknown";
+
+    // A freestanding WebAssembly shared library has no entry point either, but only exports its public symbols
+    LinkSettings librarySettings;
+    librarySettings.freestanding = true;
+    librarySettings.targetHasOs = false;
+    librarySettings.triple = llvm::Triple("wasm32-unknown-unknown");
+    librarySettings.kind = LinkKind::SHARED_LIBRARY;
+    LinkRequest libraryRequest;
+    prepareLinkerFlags(librarySettings, libraryRequest);
+    assert hasLinkerFlag(libraryRequest, "-nostdlib");
+    assert hasLinkerFlag(libraryRequest, "-shared");
+    assert hasLinkerFlag(libraryRequest, "-Wl,--no-entry");
+    assert !hasLinkerFlag(libraryRequest, "-Wl,--export-all");
+
+    // A hosted WebAssembly module (e.g. for WASI) is linked against the libc of the WebAssembly toolchain
+    LinkSettings hostedSettings;
+    hostedSettings.triple = llvm::Triple("wasm32-unknown-wasi");
+    LinkRequest hostedRequest;
+    prepareLinkerFlags(hostedSettings, hostedRequest);
+    assert !hasLinkerFlag(hostedRequest, "-nostdlib");
+    assert !hasLinkerFlag(hostedRequest, "-Wl,--no-entry");
+    assert !hasLinkerFlag(hostedRequest, "-Wl,--export-all");
+    return true;
+}
+
+// legacy: linker/external-linker-interface.spice:952-974 (testBuiltinsLibraryQueryArgs)
+#[test]
+f<bool> testBuiltinsLibraryQueryArgs() {
+    LinkSettings settings;
+    settings.freestanding = true;
+    settings.targetHasOs = false;
+    settings.triple = llvm::Triple("aarch64-none-elf");
+    // Clang reports the compiler-rt builtins for the target
+    const Vector<String> clangArgs = getBuiltinsLibraryQueryArgs(settings, true);
+    assert clangArgs.getSize() == 3l;
+    assert clangArgs.get(0l) == "--target=aarch64-none-elf";
+    assert clangArgs.get(1l) == "--rtlib=compiler-rt";
+    assert clangArgs.get(2l) == "-print-libgcc-file-name";
+    // The same target triple as for linking, so x86_64-unknown-none gets the bare-metal toolchain of clang as well
+    settings.triple = llvm::Triple("x86_64-unknown-none");
+    const Vector<String> bareMetalArgs = getBuiltinsLibraryQueryArgs(settings, true);
+    assert bareMetalArgs.get(0l) == "--target=x86_64-unknown-none-elf";
+    // GCC reports its libgcc for the host
+    const Vector<String> gccArgs = getBuiltinsLibraryQueryArgs(settings, false);
+    assert gccArgs.getSize() == 1l;
+    assert gccArgs.get(0l) == "-print-libgcc-file-name";
+    return true;
+}
+
+#[test]
+f<bool> testRequestDeduplicates() {
+    LinkRequest request;
+    request.addLinkerFlag(String("-lm"));
+    request.addLinkerFlag(String("-lm"));
+    request.addLinkerFlag(String("-Wl,--start-group"));
+    request.addLinkerFlag(String("-Wl,--start-group"));
+    request.addLinkerFlag(String("-Wl,--end-group"));
+    request.addLinkerFlag(String("-Wl,--end-group"));
+    // The markers of a link group come in pairs, everything else is added once
+    assert request.linkerFlags.getSize() == 5ul;
+    request.addFileToLinkage(FilePath("a.o"));
+    request.addFileToLinkage(FilePath("a.o"));
+    request.addEmittedObjectFile(FilePath("a.o"));
+    request.addEmittedObjectFile(FilePath("b.o"));
+    request.addEmittedObjectFile(FilePath("b.o"));
+    assert request.linkedFiles.getSize() == 2ul;
+    assert request.emittedObjectFiles.getSize() == 2ul;
+    request.addAdditionalSource(FilePath("/proj/lib.c"));
+    request.addAdditionalSource(FilePath("/proj/lib.c"));
+    assert request.additionalSources.getSize() == 1ul;
+    assert request.linkedFiles.getSize() == 3ul;
+    assert request.isAdditionalSource(FilePath("/proj/lib.c"));
+    assert !request.isAdditionalSource(FilePath("a.o"));
+    return true;
+}
+
+#[test]
+f<bool> testPrepareLinkerFlagsHosted() {
+    // A dynamic PIE executable: no '-static', full RELRO and a PIE
+    LinkSettings settings = hostedLinuxSettings();
+    LinkRequest request;
+    request.addLinkerFlag(String("-lm"));
+    prepareLinkerFlags(settings, request);
+    assert joinArgs(request.linkerFlags) == "-lm -Wl,-z,relro -Wl,-z,now -pie";
+    // A static PIE, a static executable without PIE, a shared library
+    settings.staticLinking = true;
+    LinkRequest staticRequest;
+    prepareLinkerFlags(settings, staticRequest);
+    assert joinArgs(staticRequest.linkerFlags) == "-static-pie -Wl,-z,relro -Wl,-z,now";
+    settings.positionIndependent = false;
+    LinkRequest staticNoPie;
+    prepareLinkerFlags(settings, staticNoPie);
+    assert joinArgs(staticNoPie.linkerFlags) == "-static -Wl,-z,relro -Wl,-z,now";
+    settings.staticLinking = false;
+    settings.kind = LinkKind::SHARED_LIBRARY;
+    LinkRequest shared;
+    prepareLinkerFlags(settings, shared);
+    assert joinArgs(shared.linkerFlags) == "-shared -Wl,-z,relro -Wl,-z,now";
+    // A static library needs no flags at all
+    settings.kind = LinkKind::STATIC_LIBRARY;
+    LinkRequest archive;
+    prepareLinkerFlags(settings, archive);
+    assert archive.linkerFlags.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testPrepareLinkerFlagsInstrumentation() {
+    LinkSettings settings = hostedLinuxSettings();
+    settings.stripSymbols = true;
+    settings.codeCoverage = true;
+    settings.sanitizer = TargetSanitizer::ADDRESS;
+    LinkRequest request;
+    prepareLinkerFlags(settings, request);
+    assert joinArgs(request.linkerFlags) == "-Wl,-z,relro -Wl,-z,now -pie -Wl,-s -fsanitize=address --coverage";
+    assert !request.linkLibMath;
+    // The memory sanitizer needs libm, the type sanitizer does not
+    settings.sanitizer = TargetSanitizer::MEMORY;
+    LinkRequest memory;
+    prepareLinkerFlags(settings, memory);
+    assert hasLinkerFlag(memory, "-fsanitize=memory") && memory.linkLibMath;
+    settings.sanitizer = TargetSanitizer::TYPE;
+    LinkRequest typeSanitizer;
+    prepareLinkerFlags(settings, typeSanitizer);
+    assert hasLinkerFlag(typeSanitizer, "-fsanitize=type") && !typeSanitizer.linkLibMath;
+    // Darwin has no '-Wl,-s'. Windows linkers get no timestamp
+    LinkSettings darwin;
+    darwin.triple = llvm::Triple("arm64-apple-macosx14.0.0");
+    darwin.stripSymbols = true;
+    LinkRequest darwinRequest;
+    prepareLinkerFlags(darwin, darwinRequest);
+    assert !hasLinkerFlag(darwinRequest, "-Wl,-s");
+    LinkSettings windows;
+    windows.triple = llvm::Triple("x86_64-pc-windows-msvc");
+    LinkRequest windowsRequest;
+    prepareLinkerFlags(windows, windowsRequest);
+    assert joinArgs(windowsRequest.linkerFlags) == "-Wl,--no-insert-timestamp";
+    return true;
+}
+
+#[test]
+f<bool> testBuildLinkCommand() {
+    LinkSettings settings = hostedLinuxSettings();
+    settings.stdRuntimeLibDir = FilePath("/usr/lib/spice/std/runtime/lib");
+    settings.linkerScript = FilePath("board.ld");
+    ToolPath linker = ToolPath(String("ld.lld"), String("/usr/bin/ld.lld"));
+    const Vector<String> clangArgs = getInvokerArgs(settings, linker, false);
+    assert joinArgs(clangArgs) == "-fuse-ld=/usr/bin/ld.lld --target=x86_64-unknown-linux-gnu";
+    // GCC has no '--target=', and no '-fuse-ld=' for the default linker
+    assert joinArgs(getInvokerArgs(settings, linker, true)) == "-fuse-ld=/usr/bin/ld.lld";
+    ToolPath bfd = ToolPath(String("ld"), String("/usr/bin/ld"));
+    assert getInvokerArgs(settings, bfd, true).isEmpty();
+    assert joinArgs(getInvokerArgs(settings, bfd, false)) == "-fuse-ld=/usr/bin/ld --target=x86_64-unknown-linux-gnu";
+
+    Vector<String> expandedFlags;
+    expandedFlags.pushBack(String("-lcurl"));
+    expandedFlags.pushBack(String("-pie"));
+    const Vector<String> trailingArgs = getTrailingArgs(settings, expandedFlags);
+    assert joinArgs(trailingArgs) == "-L/usr/lib/spice/std/runtime/lib -lcurl -pie";
+    // The search path of the std is only for a native build
+    settings.isNativeTarget = false;
+    assert joinArgs(getTrailingArgs(settings, expandedFlags)) == "-lcurl -pie";
+    settings.isNativeTarget = true;
+
+    Vector<String> objects;
+    objects.pushBack(String("out/main.o"));
+    objects.pushBack(String("out/lib.c.0.o"));
+    const Vector<String> command = buildLinkCommand(settings, clangArgs, objects, trailingArgs, true, String("/usr/lib/libclang_rt.builtins.a"));
+    assert joinArgs(command) == "-fuse-ld=/usr/bin/ld.lld --target=x86_64-unknown-linux-gnu -o out/app out/main.o out/lib.c.0.o -L/usr/lib/spice/std/runtime/lib -lcurl -pie -lm /usr/lib/libclang_rt.builtins.a -T board.ld";
+    return true;
+}
+
+#[test]
+f<bool> testBuildArchiveCommand() {
+    LinkSettings settings = hostedLinuxSettings();
+    settings.kind = LinkKind::STATIC_LIBRARY;
+    settings.outputPath = FilePath("out/libapp.a");
+    Vector<FilePath> files;
+    files.pushBack(FilePath("out/main.o"));
+    files.pushBack(FilePath("out/other.o"));
+    assert joinArgs(buildArchiveCommand(settings, ToolPath(String("llvm-ar"), String("/usr/bin/llvm-ar")), files)) == "rcs out/libapp.a out/main.o out/other.o";
+    // The archivers on Windows only understand the MSVC syntax
+    assert joinArgs(buildArchiveCommand(settings, ToolPath(String("llvm-lib"), String("llvm-lib")), files)) == "/OUT:out/libapp.a out/main.o out/other.o";
+    assert joinArgs(buildArchiveCommand(settings, ToolPath(String("lib"), String("lib")), files)) == "/OUT:out/libapp.a out/main.o out/other.o";
+    return true;
+}
+
+#[test]
+f<bool> testAdditionalSourceCommands() {
+    LinkSettings settings = hostedLinuxSettings();
+    LinkRequest request;
+    request.addAdditionalSource(FilePath("/proj/a/util.c"));
+    request.addAdditionalSource(FilePath("/proj/b/util.c"));
+    // Sources with the same file name get different object files, by their index
+    assert getAdditionalSourceObjectFilePath(settings, request, FilePath("/proj/a/util.c")).toString() == "out/util.c.0.o";
+    assert getAdditionalSourceObjectFilePath(settings, request, FilePath("/proj/b/util.c")).toString() == "out/util.c.1.o";
+
+    ToolPath linker = ToolPath(String("ld.lld"), String("/usr/bin/ld.lld"));
+    Vector<String> trailing;
+    trailing.pushBack(String("-lm"));
+    trailing.pushBack(String("-fsanitize=address"));
+    trailing.pushBack(String("-I/inc"));
+    const Vector<String> compileArgs = buildAdditionalSourceCompileArgs(settings, getInvokerArgs(settings, linker, false), trailing, FilePath("/proj/a/util.c"), FilePath("out/util.c.0.o"));
+    assert joinArgs(compileArgs) == "--target=x86_64-unknown-linux-gnu -fPIC -c -o out/util.c.0.o /proj/a/util.c -fsanitize=address -I/inc";
+    // The code of other targets is not forced to be position independent
+    settings.triple = llvm::Triple("aarch64-apple-macosx14.0.0");
+    assert !joinArgs(buildAdditionalSourceCompileArgs(settings, Vector<String>(), Vector<String>(), FilePath("a.c"), FilePath("a.o"))).contains("-fPIC");
+    return true;
+}

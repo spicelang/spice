@@ -1,0 +1,59 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/link/bitcode-linker";
+
+// Tests of the bitcode linker: modules of one context are linked into the LTO module
+
+/**
+ * Define `void <name>() {}` in the module
+ */
+p defineEmptyFunction(llvm::LLVMContext& context, llvm::Module& module, string name) {
+    llvm::IRBuilder builder = llvm::IRBuilder(context);
+    Vector<llvm::Type> noArgs;
+    llvm::Function function = llvm::Function(module, name, llvm::getFunctionType(builder.getVoidTy(), noArgs));
+    function.setLinkage(llvm::LLVMLinkage::ExternalLinkage);
+    llvm::BasicBlock entry = llvm::BasicBlock(context, "");
+    function.pushBack(entry);
+    builder.setInsertPoint(entry);
+    builder.createRetVoid();
+}
+
+#[test]
+f<bool> testLinkBitcodeModules() {
+    llvm::LLVMContext context;
+    llvm::Module first = llvm::Module("first", context);
+    llvm::Module second = llvm::Module("second", context);
+    llvm::Module lto = llvm::Module("lto", context);
+    defineEmptyFunction(context, first, "fromFirst");
+    defineEmptyFunction(context, second, "fromSecond");
+    Vector<llvm::Module*> modules;
+    modules.pushBack(&first);
+    modules.pushBack(&second);
+    assert linkBitcodeModules(lto, modules);
+    assert lto.getDefinedFunctionCount() == 2ul;
+    // The functions are in the order of the modules
+    const String text = lto.printToString();
+    assert text.contains("@fromFirst") && text.contains("@fromSecond");
+    assert text.find("@fromFirst") < text.find("@fromSecond");
+    return true;
+}
+
+#[test]
+f<bool> testLinkBitcodeModulesFailsOnADuplicateDefinition() {
+    llvm::LLVMContext context;
+    llvm::Module first = llvm::Module("first", context);
+    llvm::Module second = llvm::Module("second", context);
+    llvm::Module lto = llvm::Module("lto", context);
+    defineEmptyFunction(context, first, "same");
+    defineEmptyFunction(context, second, "same");
+    Vector<llvm::Module*> modules;
+    modules.pushBack(&first);
+    modules.pushBack(&second);
+    assert !linkBitcodeModules(lto, modules);
+    return true;
+}

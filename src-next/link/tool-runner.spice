@@ -1,0 +1,59 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/system";
+
+/**
+ * Runs an external program. The link step runs its commands through it, so that tests can check the commands without a toolchain. An implementation has to be
+ * thread-safe, because the additional sources are compiled on background threads
+ */
+public type IToolRunner interface {
+    /**
+     * @param program Name or path of the program
+     * @param args Arguments for the program, passed verbatim (no shell)
+     * @param captureStdErr Capture the stderr of the program into the output as well
+     * @param execResult Receives the output and the exit code of the program
+     * @return False if the program could not be started
+     */
+    public f<bool> run(const String& program, const Vector<String>& args, bool captureStdErr, ExecResult& execResult);
+}
+
+/**
+ * Runs the program as a process of the OS
+ */
+// legacy: util/system-util.spice:47-56 (exec)
+public type ProcessToolRunner struct : IToolRunner {}
+
+public p ProcessToolRunner.ctor() {}
+
+public f<bool> ProcessToolRunner.run(const String& program, const Vector<String>& args, bool captureStdErr, ExecResult& execResult) {
+    Result<ExecResult> executed = exec(program, args, captureStdErr);
+    if executed.isErr() {
+        return false;
+    }
+    execResult = executed.unwrap();
+    return true;
+}
+
+/**
+ * Where the link step prints. The driver implements it with the progress bar of the compile: while the bar is shown, the output of the tools goes above it
+ */
+public type ILinkConsole interface {
+    /**
+     * @return Whether the progress bar is shown. The stderr of the tools is captured then, so that it does not end up behind the bar
+     */
+    public f<bool> isProgressActive();
+
+    /**
+     * Print text, e.g. the status messages of `--debug-output`
+     */
+    public p print(const String& text);
+
+    /**
+     * Print the captured output of a tool above the progress bar
+     */
+    public p printAboveProgress(const String& text);
+}

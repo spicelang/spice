@@ -1,0 +1,73 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-settings";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/link-step";
+import "@/link/link-settings";
+import "@/driver/context/compile-context";
+import "@/driver/stats/stage-timers";
+import "@/sema/collect/sema-context";
+
+// Tests of what the link step takes from the resolved options and from the attributes of the modules. The commands are tested in link, the whole link is compared with
+// legacy by the differential harness.
+
+#[test]
+f<bool> testLinkSettingsFollowTheOptions() {
+    ResolvedOptions options;
+    options.targetTriple = llvm::Triple("x86_64-unknown-linux-gnu");
+    options.outputPath = FilePath("out/app");
+    options.outputDir = FilePath("out");
+    options.relocModel = RelocModel::PIE;
+    options.staticLinking = true;
+    options.stripSymbols = true;
+    options.instrumentation.sanitizer = Sanitizer::MEMORY;
+    options.instrumentation.codeCoverage = true;
+    options.linkerScript = FilePath("link.ld");
+    const LinkSettings settings = createLinkSettings(options);
+    assert settings.kind == LinkKind::EXECUTABLE;
+    assert settings.positionIndependent && settings.staticLinking && settings.stripSymbols && settings.codeCoverage;
+    assert settings.sanitizer == TargetSanitizer::MEMORY;
+    assert settings.outputPath.toString() == "out/app" && settings.outputDir.toString() == "out";
+    assert settings.linkerScript.toString() == "link.ld";
+    assert settings.objectExtension == "o";
+    assert !settings.keepObjectFiles;
+    // The containers, and what keeps the object files
+    options.outputContainer = OutputContainer::SHARED_LIBRARY;
+    assert createLinkSettings(options).kind == LinkKind::SHARED_LIBRARY;
+    options.outputContainer = OutputContainer::STATIC_LIBRARY;
+    assert createLinkSettings(options).kind == LinkKind::STATIC_LIBRARY;
+    options.outputContainer = OutputContainer::OBJECT_FILE;
+    assert createLinkSettings(options).keepObjectFiles;
+    options.outputContainer = OutputContainer::EXECUTABLE;
+    options.dump.dumpToFiles = true;
+    assert createLinkSettings(options).keepObjectFiles;
+    // Windows objects are .obj files
+    options.targetTriple = llvm::Triple("x86_64-pc-windows-msvc");
+    assert createLinkSettings(options).objectExtension == "obj";
+    return true;
+}
+
+#[test]
+f<bool> testLinkInputsOfTheModulesGoToTheRequest() {
+    LinkInputs inputs;
+    inputs.addLinkerFlag(String("-lm"));
+    inputs.addLinkerFlag(String("-lz"));
+    inputs.addAdditionalSource(String("/proj/lib.c"));
+    ResolvedOptions options;
+    SystemClock clock;
+    IMicroClock* clockPtr = &clock;
+    CompileContext context = CompileContext(&options, clockPtr);
+    LinkStep step;
+    step.init(&context);
+    step.takeInputs(inputs);
+    assert step.request.linkerFlags.getSize() == 2ul && step.request.linkerFlags.get(1ul) == "-lz";
+    assert step.request.additionalSources.getSize() == 1ul && step.request.additionalSources.get(0ul).toString() == "/proj/lib.c";
+    assert step.request.linkedFiles.getSize() == 1ul;
+    return true;
+}

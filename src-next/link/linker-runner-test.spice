@@ -1,0 +1,380 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/os";
+import "std/os/process";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/base/system";
+import "@/base/test-util";
+import "@/codegen/target/target-settings";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/link/command-builders";
+import "@/link/link-settings";
+import "@/link/linker-runner";
+import "@/link/tool-finder";
+import "@/link/tool-runner";
+
+// Tests of the link step: the runner runs against a fake toolchain, that records the commands. One test links with the real tools of the host
+
+/**
+ * Records the commands instead of running them. A command with '-c' is a compile of an additional source, one with '-print-libgcc-file-name' the query of the builtins
+ * library, everything else a link or an archive
+ */
+type FakeToolRunner struct : IToolRunner {
+    public Vector<String> commands // Program and arguments, joined by a space
+    public int compileExitCode = 0
+    public int linkExitCode = 0
+    public String linkOutput
+    public String builtinsLibrary
+    public bool canStart = true
+}
+
+p FakeToolRunner.ctor() {}
+
+f<bool> FakeToolRunner.run(const String& program, const Vector<String>& args, bool captureStdErr, ExecResult& execResult) {
+    String command = program;
+    bool isCompile = false;
+    bool isQuery = false;
+    foreach const String& arg : args {
+        command += " " + arg;
+        isCompile = isCompile || arg == "-c";
+        isQuery = isQuery || arg == "-print-libgcc-file-name";
+    }
+    this.commands.pushBack(command);
+    if !this.canStart {
+        return false;
+    }
+    execResult.exitCode = isCompile ? this.compileExitCode : this.linkExitCode;
+    execResult.output = isQuery ? this.builtinsLibrary : this.linkOutput;
+    if isQuery {
+        execResult.exitCode = 0;
+    }
+    return true;
+}
+
+/**
+ * Records what the link step prints
+ */
+type FakeConsole struct : ILinkConsole {
+    public bool progressActive = false
+    public String printed
+    public String printedAbove
+}
+
+p FakeConsole.ctor() {}
+
+f<bool> FakeConsole.isProgressActive() {
+    return this.progressActive;
+}
+
+p FakeConsole.print(const String& text) {
+    this.printed += text;
+}
+
+p FakeConsole.printAboveProgress(const String& text) {
+    this.printedAbove += text;
+}
+
+/**
+ * @return A directory with the given tools as empty files, and a locator that searches it
+ */
+f<ToolLocator> toolchainIn(const FilePath& dir, const Vector<string>& tools) {
+    foreach const string tool : tools {
+        writeTestFile(dir / tool, "");
+    }
+    Vector<String> searchDirs;
+    searchDirs.pushBack(String(dir.toString()) + "/");
+    return ToolLocator(searchDirs);
+}
+
+f<LinkSettings> hostedSettings() {
+    LinkSettings settings;
+    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    settings.positionIndependent = true;
+    settings.outputPath = FilePath("out/app");
+    settings.outputDir = FilePath("out");
+    settings.objectExtension = String("o");
+    return settings;
+}
+
+#[test]
+f<bool> testLinkExecutable() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-exe");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    LinkSettings settings = hostedSettings();
+    settings.printDebugOutput = true;
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    request.addLinkerFlag(String("-lz"));
+    request.linkLibMath = true;
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.prepare();
+    LinkFailure failure;
+    assert runner.run(failure);
+    const String root = String(dir.toString()) + "/";
+    assert toolRunner.commands.getSize() == 1ul;
+    assert toolRunner.commands.get(0ul) == root + "clang -fuse-ld=" + root + "ld --target=x86_64-unknown-linux-gnu -o out/app out/main.o -lz -Wl,-z,relro -Wl,-z,now -pie -lm";
+    // The debug output of legacy
+    assert console.printed == "\nLinking with: clang (invoker) / ld (linker)\nLinker command: " + toolRunner.commands.get(0ul) + "\nEmitting executable to path: out/app\n";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testLinkFailureAndOutput() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-fail");
+    Vector<string> tools;
+    tools.pushBack("gcc");
+    tools.pushBack("ld");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    LinkSettings settings = hostedSettings();
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    console.progressActive = true;
+    toolRunner.linkExitCode = 1;
+    toolRunner.linkOutput = String("undefined reference to `foo'\n");
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    LinkFailure failure;
+    assert !runner.run(failure);
+    // GCC takes neither the target nor the default linker. The output of the linker goes above the progress bar, the error has the command
+    assert failure.family == DiagnosticFamily::LINKER && failure.code == cast<unsigned int>(LinkerErrorType::LINKER_ERROR);
+    assert failure.message == "Linker exited with non-zero exit code\nLinker command: " + String(dir.toString()) + "/gcc -o out/app out/main.o";
+    assert console.printedAbove == "undefined reference to `foo'\n";
+    // A tool that cannot be started is an I/O error
+    toolRunner.canStart = false;
+    LinkFailure ioFailure;
+    assert !runner.run(ioFailure);
+    assert ioFailure.family == DiagnosticFamily::COMPILER && ioFailure.code == cast<unsigned int>(CompilerErrorType::IO_ERROR);
+    assert ioFailure.message == "Failed to execute '" + String(dir.toString()) + "/gcc'";
+    // GCC has no memory and type sanitizers
+    settings.sanitizer = TargetSanitizer::MEMORY;
+    LinkFailure sanitizerFailure;
+    assert !runner.run(sanitizerFailure);
+    assert sanitizerFailure.code == cast<unsigned int>(LinkerErrorType::SANITIZER_NOT_SUPPORTED_BY_LINKER_INVOKER);
+    assert sanitizerFailure.message == "Memory and type sanitizers require clang as the linker invoker, but 'gcc' was selected";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testArchiveAndMissingTools() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-archive");
+    Vector<string> noTools;
+    ToolLocator emptyLocator = toolchainIn(dir, noTools);
+    LinkSettings settings = hostedSettings();
+    settings.kind = LinkKind::STATIC_LIBRARY;
+    settings.outputPath = FilePath("out/libapp.a");
+    settings.printDebugOutput = true;
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner missing = LinkerRunner(&settings, &request, &emptyLocator, &toolRunner, &console);
+    LinkFailure failure;
+    assert !missing.run(failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::ARCHIVER_NOT_FOUND);
+
+    Vector<string> tools;
+    tools.pushBack("llvm-ar");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.prepare();
+    assert runner.run(failure);
+    const String ar = String(dir.toString()) + "/llvm-ar";
+    assert toolRunner.commands.getSize() == 1ul && toolRunner.commands.get(0ul) == ar + " rcs out/libapp.a out/main.o";
+    assert console.printed == "\nArchiving with: llvm-ar\nArchiver command: " + ar + " rcs out/libapp.a out/main.o\nEmitting static library to path: out/libapp.a\n";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testAdditionalSourceIsCompiledFirst() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-additional");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    LinkSettings settings = hostedSettings();
+    LinkRequest request;
+    request.addAdditionalSource(FilePath("/proj/lib.c"));
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.setThreaded(false);
+    LinkFailure failure;
+    // The compilation starts before the flags of the build are known
+    assert runner.startAdditionalSourceCompilation(failure);
+    assert toolRunner.commands.getSize() == 1ul;
+    const String root = String(dir.toString()) + "/";
+    assert toolRunner.commands.get(0ul) == root + "clang --target=x86_64-unknown-linux-gnu -fPIC -c -o out/lib.c.0.o /proj/lib.c";
+    // The flags of the build do not change the compile arguments: the result of the first compilation is taken
+    runner.prepare();
+    assert runner.run(failure);
+    assert toolRunner.commands.getSize() == 2ul;
+    assert toolRunner.commands.get(1ul) == root + "clang -fuse-ld=" + root + "ld --target=x86_64-unknown-linux-gnu -o out/app out/lib.c.0.o out/main.o -Wl,-z,relro -Wl,-z,now -pie";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testAdditionalSourceIsCompiledAgainWithNewArguments() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-recompile");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    LinkSettings settings = hostedSettings();
+    settings.sanitizer = TargetSanitizer::ADDRESS;
+    LinkRequest request;
+    request.addAdditionalSource(FilePath("/proj/lib.c"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.setThreaded(false);
+    LinkFailure failure;
+    assert runner.startAdditionalSourceCompilation(failure);
+    // The sanitizer flag is added when the link prepares, and it affects compiling as well
+    runner.prepare();
+    assert runner.run(failure);
+    assert toolRunner.commands.getSize() == 3ul;
+    assert toolRunner.commands.get(0ul).contains("-c -o out/lib.c.0.o /proj/lib.c") && !toolRunner.commands.get(0ul).contains("-fsanitize=address");
+    assert toolRunner.commands.get(1ul).contains("-c -o out/lib.c.0.o /proj/lib.c -fsanitize=address");
+    // A failing compile is reported with the command and its output
+    toolRunner.compileExitCode = 1;
+    toolRunner.linkOutput = String("lib.c:1: error\n");
+    LinkRequest other;
+    other.addAdditionalSource(FilePath("/proj/other.c"));
+    LinkerRunner failing = LinkerRunner(&settings, &other, &locator, &toolRunner, &console);
+    failing.setThreaded(false);
+    LinkFailure compileFailure;
+    assert !failing.run(compileFailure);
+    assert compileFailure.code == cast<unsigned int>(LinkerErrorType::LINKER_ERROR);
+    assert compileFailure.message.startsWith("Compiling the additional source '/proj/other.c' failed\nCompile command: ");
+    assert compileFailure.message.endsWith("\nlib.c:1: error\n");
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testBuiltinsLibraryIsLinkedFreestanding() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-builtins");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld.lld");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    // The builtins library has to exist, so the compiler of the test is its own library
+    writeTestFile(dir / "libbuiltins.a", "");
+    LinkSettings settings;
+    settings.triple = llvm::Triple("aarch64-none-elf");
+    settings.freestanding = true;
+    settings.targetHasOs = false;
+    settings.isNativeTarget = false;
+    settings.outputPath = FilePath("out/kernel.elf");
+    settings.linkerScript = FilePath("link.ld");
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    toolRunner.builtinsLibrary = String(dir.toString()) + "/libbuiltins.a\n";
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.prepare();
+    LinkFailure failure;
+    assert runner.run(failure);
+    const String root = String(dir.toString()) + "/";
+    assert toolRunner.commands.getSize() == 2ul;
+    assert toolRunner.commands.get(0ul) == root + "clang --target=aarch64-none-elf --rtlib=compiler-rt -print-libgcc-file-name";
+    assert toolRunner.commands.get(1ul) == root + "clang -fuse-ld=" + root + "ld.lld --target=aarch64-none-elf -o out/kernel.elf out/main.o -nostdlib -static " + root + "libbuiltins.a -T link.ld";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testCleanupDeletesEmittedObjects() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-cleanup");
+    Vector<string> noTools;
+    const ToolLocator locator = toolchainIn(dir, noTools);
+    writeTestFile(dir / "a.o", "");
+    writeTestFile(dir / "b.o", "");
+    LinkSettings settings = hostedSettings();
+    LinkRequest request;
+    request.addEmittedObjectFile(dir / "a.o");
+    request.addFileToLinkage(dir / "b.o"); // Not emitted by the compiler: stays
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner kept = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    settings.keepObjectFiles = true;
+    kept.cleanup();
+    assert (dir / "a.o").exists();
+    settings.keepObjectFiles = false;
+    kept.cleanup();
+    assert !(dir / "a.o").exists() && (dir / "b.o").exists();
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testLinkWithTheHostToolchain() {
+    if !isUnixBased() || findProgram(String("clang")).isEmpty() {
+        return true; // LCOV_EXCL_LINE - needs a toolchain
+    }
+    // The additional source is compiled on a background thread and linked: it is a whole program
+    const FilePath dir = makeUniqueTestDir("spice-next-link-host");
+    writeTestFile(dir / "main.c", "int main(void) { return 7; }\n");
+    LinkSettings settings = hostedSettings();
+    settings.outputPath = dir / "app";
+    settings.outputDir = dir;
+    LinkRequest request;
+    request.addAdditionalSource(dir / "main.c");
+    ToolLocator locator;
+    ProcessToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    LinkFailure failure;
+    assert runner.startAdditionalSourceCompilation(failure);
+    runner.prepare();
+    assert runner.run(failure);
+    runner.cleanup();
+    assert settings.outputPath.exists();
+    // The object file of the additional source is gone
+    assert !(dir / "main.c.0.o").exists();
+    Vector<String> noArgs;
+    const Result<ProcessStatus> status = runProcessWithStatus(String(settings.outputPath.toString()), noArgs);
+    assert status.isOk() && status.unwrap().exitCode == 7;
+    removeTestDir(dir);
+    return true;
+}
