@@ -1,0 +1,148 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+// Own imports
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+
+/**
+ * The stage of the optimization. Without LTO the default pipeline runs once per module. With LTO, every module runs the pre-link pipeline, and the linked module of the whole program
+ * the post-link pipeline
+ */
+// legacy: source-file.spice:563-690 (runDefaultIROptimizer, runPreLinkIROptimizer, runPostLinkIROptimizer)
+public type PipelineStage enum {
+    DEFAULT = 0,
+    PRE_LINK = 1,
+    POST_LINK = 2
+}
+
+/**
+ * @param level Opt level
+ * @return The opt level that the LLVM pass pipeline is built for. `Os` and `Oz` run the `O2` pipeline: the function attributes `optsize` and `minsize`, which the code generation
+ *         sets, are what distinguishes them
+ */
+// legacy: ir-optimizer.spice:131-148 (getLLVMOptLevelName)
+public f<String> getPipelineLevelName(TargetOptLevel level) {
+    switch level {
+        case TargetOptLevel::O1: { return String("O1"); }
+        case TargetOptLevel::O2, TargetOptLevel::Os, TargetOptLevel::Oz: { return String("O2"); }
+        case TargetOptLevel::O3: { return String("O3"); }
+        default: { return String("O0"); }
+    }
+}
+
+/**
+ * The module passes that the sanitizer adds to the pipeline
+ *
+ * @param pipeline The pipeline, extended
+ * @param sanitizer The sanitizer of the compilation
+ */
+// legacy: ir-optimizer.spice:97-122 (addInstrumentationPassToPipeline). The LLVM C API only runs textual pipelines, so the passes carry their options in the text
+p addSanitizerPasses(Vector<String>& pipeline, TargetSanitizer sanitizer) {
+    switch sanitizer {
+        case TargetSanitizer::ADDRESS: {
+            pipeline.pushBack(String("asan<use-after-scope>")); // AddressSanitizerPass with UseAfterScope enabled
+        }
+        case TargetSanitizer::THREAD: {
+            pipeline.pushBack(String("tsan-module"));
+            pipeline.pushBack(String("function(tsan)"));
+        }
+        case TargetSanitizer::MEMORY: {
+            pipeline.pushBack(String("msan<eager-checks>")); // MemorySanitizerPass with EagerChecks enabled
+        }
+        case TargetSanitizer::TYPE: {
+            pipeline.pushBack(String("tysan"));
+        }
+        default: {}
+    }
+}
+
+/**
+ * The passes of a pipeline, in the order they run. The default pipeline is followed by the sanitizer and the coverage pass, the pre-link pipeline stands alone and the post-link
+ * pipeline is followed by the sanitizer pass
+ *
+ * @param stage Stage of the optimization
+ * @param level Opt level
+ * @param sanitizer The sanitizer of the compilation
+ * @param coverage Whether the code coverage instrumentation is on
+ * @return The passes, e.g. `default<O2>`, `asan<use-after-scope>`
+ */
+// legacy: ir-optimizer.spice:36-93 (optimizeDefault, optimizePreLink, optimizePostLink)
+public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, TargetSanitizer sanitizer, bool coverage) {
+    Vector<String> pipeline;
+    const String levelName = getPipelineLevelName(level);
+    switch stage {
+        case PipelineStage::PRE_LINK: {
+            pipeline.pushBack("lto-pre-link<" + levelName + ">");
+        }
+        case PipelineStage::POST_LINK: {
+            pipeline.pushBack("lto<" + levelName + ">");
+            addSanitizerPasses(pipeline, sanitizer);
+        }
+        default: {
+            pipeline.pushBack("default<" + levelName + ">");
+            addSanitizerPasses(pipeline, sanitizer);
+            // The LLVM C API does not offer to pass a virtual file system with the output dir as working dir
+            if coverage {
+                pipeline.pushBack(String("insert-gcov-profiling"));
+            }
+        }
+    }
+    return pipeline;
+}
+
+/**
+ * Runs the LLVM optimization pipelines on a module. The LLVM C API only runs a textual pass pipeline, which sets up the pass builder and its analysis managers internally, so
+ * the pipelines are described textually, e.g. the one of `buildPerModuleDefaultPipeline(O2)` is `default<O2>`
+ */
+// legacy: ir-optimizer.spice:20-34 (IROptimizer)
+public type IrOptimizer struct {
+    const TargetInfo* target
+    const TargetSettings* settings
+    llvm::PassBuilderOptions options
+}
+
+/**
+ * @param target The target machine, which the passes ask for the data layout and the cost model
+ * @param settings Settings of the compilation: the opt level, the sanitizer, the coverage flag and the verification after each pass (test mode)
+ */
+public p IrOptimizer.ctor(const TargetInfo* target, const TargetSettings* settings) {
+    this.target = target;
+    this.settings = settings;
+    this.options.setVerifyEach(settings.verifyEachPass);
+}
+
+/**
+ * Run a pipeline on a module
+ *
+ * @param module The module to optimize in place
+ * @param stage Stage of the optimization
+ * @param error Receives the message of LLVM, if a pass failed
+ * @return Whether the pipeline ran through
+ */
+// legacy: ir-optimizer.spice:95-103 (runPipeline)
+public f<bool> IrOptimizer.run(llvm::Module& module, PipelineStage stage, String& error) {
+    llvm::PassBuilder passBuilder = llvm::PassBuilder(this.options);
+    const Vector<String> pipeline = getPipeline(stage, this.settings.optLevel, this.settings.sanitizer, this.settings.codeCoverage);
+    foreach const String& pass : pipeline {
+        passBuilder.addPass(pass);
+    }
+    passBuilder.buildCustomPipeline();
+    llvm::LLVMError runError = passBuilder.run(module, this.target.machine);
+    if runError.isError() {
+        const llvm::Message message = runError.getMessage();
+        error = String(message.get());
+        return false;
+    }
+    return true;
+}
+
+/**
+ * Run the default pipeline on a module: the optimization of a module without LTO
+ */
+public f<bool> IrOptimizer.optimizeDefault(llvm::Module& module, String& error) {
+    return this.run(module, PipelineStage::DEFAULT, error);
+}

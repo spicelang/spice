@@ -16,11 +16,15 @@ import "@/sema/model/const-pool";
 import "@/sema/model/ops-rules";
 import "@/sema/model/temps";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-store";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-store";
 import "@/source/source-manager";
 import "@/source/span";
+
+ext f<int> strcmp(string, string);
 
 /**
  * How likely a branch is taken. A branch with a likelihood gets the branch weights of LLVM as `!prof` metadata
@@ -234,7 +238,71 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
     this.allocaInsertInst = alloca;
     builder.setInsertPoint(currentBlock);
     builder.setCurrentDebugLocation(currentDebugLoc);
+    // The lifetime of the stack slot starts where it is created, which is not where the alloca is
+    if this.unit.settings.useLifetimeMarkers {
+        this.createLifetimeMarker("llvm.lifetime.start", alloca);
+    }
     return alloca;
+}
+
+/**
+ * End the lifetime of the locals of a scope. The run of `LIFETIME_END` cleanups that starts at `index` is emitted, ordered by the name of the local: legacy walks the
+ * symbol table of the scope, which is ordered by name. The run ends at the first cleanup of another kind or of another scope
+ *
+ * @param cleanups The cleanups of a scope exit
+ * @param index The index of the first `LIFETIME_END` of the run. Receives the index of the last one
+ */
+// legacy: ir-generator.spice:6307-6319 (generateScopeCleanup, lifetime end markers), scope.spice:652-691 (getVarsGoingOutOfScope)
+public p FnEmitContext.emitLifetimeEnds(const SirRange& cleanups, unsigned int& index) {
+    const SirStore& sir = this.body.store;
+    const unsigned int scope = this.body.locals.get(sir.getLifetimeEnd(sir.getChild(cleanups, index)).local.index).scope;
+    Vector<SirId> run;
+    while index < cleanups.count {
+        const SirId cleanup = sir.getChild(cleanups, index);
+        if sir.getKind(cleanup) != SirKind::LIFETIME_END || this.body.locals.get(sir.getLifetimeEnd(cleanup).local.index).scope != scope {
+            break;
+        }
+        run.pushBack(cleanup);
+        index++;
+    }
+    index--;
+    // Insertion sort by name: the runs are short
+    for unsigned long i = 1ul; i < run.getSize(); i++ {
+        const SirId current = run.get(i);
+        const string currentName = this.interner.get(this.body.locals.get(sir.getLifetimeEnd(current).local.index).name);
+        unsigned long j = i;
+        while j > 0ul && strcmp(this.interner.get(this.body.locals.get(sir.getLifetimeEnd(run.get(j - 1ul)).local.index).name), currentName) > 0 {
+            run[j] = run.get(j - 1ul);
+            j--;
+        }
+        run[j] = current;
+    }
+    for unsigned long i = 0ul; i < run.getSize(); i++ {
+        const SirId cleanup = run.get(i);
+        this.setLocation(getSirHeader(sir, cleanup).span);
+        // Only allocas got a lifetime start marker and llvm.lifetime.end rejects anything else. This excludes e.g. the phi of a ternary with a reference result, which
+        // refers to the storage of one of its operands
+        const llvm::Value address = this.getLocalAddr(sir.getLifetimeEnd(cleanup).local);
+        if !address.isNull() && address.isAllocaInst() {
+            this.createLifetimeMarker("llvm.lifetime.end", address);
+        }
+    }
+}
+
+/**
+ * Call a lifetime intrinsic on the address of a stack slot, like `builder.CreateLifetimeStart` and `CreateLifetimeEnd`
+ *
+ * @param intrinsicName `llvm.lifetime.start` or `llvm.lifetime.end`
+ * @param ptr The address of the stack slot
+ */
+// legacy: ir-generator.spice:383-391 (createLifetimeMarker)
+public p FnEmitContext.createLifetimeMarker(string intrinsicName, llvm::Value ptr) {
+    Vector<llvm::Type> overloadTypes;
+    overloadTypes.pushBack(this.unit.builder.getPtrTy());
+    const llvm::Function markerFct = this.unit.module.getIntrinsicDeclaration(intrinsicName, overloadTypes);
+    Vector<llvm::Value> args;
+    args.pushBack(ptr);
+    this.unit.builder.createCall(markerFct, args);
 }
 
 /**

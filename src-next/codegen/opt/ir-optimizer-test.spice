@@ -1,0 +1,121 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/codegen/llvm/codegen-test-builder";
+import "@/codegen/opt/ir-optimizer";
+import "@/codegen/target/target-settings";
+import "@/sema/model/body-ids";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/types/type-kind";
+
+// Tests of the pass pipelines: the textual pipelines that legacy builds, and a run of them on a module of hand-built SIR
+
+/**
+ * @return The passes of a pipeline, joined by a comma like the pass builder does
+ */
+f<String> joined(const Vector<String>& pipeline) {
+    String text;
+    for unsigned long i = 0ul; i < pipeline.getSize(); i++ {
+        if i > 0ul {
+            text += ',';
+        }
+        text += pipeline.get(i);
+    }
+    return text;
+}
+
+#[test]
+f<bool> testPipelineLevelNames() {
+    assert getPipelineLevelName(TargetOptLevel::O0) == "O0";
+    assert getPipelineLevelName(TargetOptLevel::O1) == "O1";
+    assert getPipelineLevelName(TargetOptLevel::O2) == "O2";
+    assert getPipelineLevelName(TargetOptLevel::O3) == "O3";
+    // The size levels run the O2 pipeline: the function attributes `optsize` and `minsize` distinguish them
+    assert getPipelineLevelName(TargetOptLevel::Os) == "O2";
+    assert getPipelineLevelName(TargetOptLevel::Oz) == "O2";
+    return true;
+}
+
+#[test]
+f<bool> testDefaultPipelines() {
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O0, TargetSanitizer::NONE, false)) == "default<O0>";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O3, TargetSanitizer::NONE, false)) == "default<O3>";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::Oz, TargetSanitizer::NONE, false)) == "default<O2>";
+    // The sanitizer and the coverage pass follow the default pipeline
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O1, TargetSanitizer::ADDRESS, false)) == "default<O1>,asan<use-after-scope>";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O0, TargetSanitizer::THREAD, false)) == "default<O0>,tsan-module,function(tsan)";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O0, TargetSanitizer::MEMORY, false)) == "default<O0>,msan<eager-checks>";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O0, TargetSanitizer::TYPE, false)) == "default<O0>,tysan";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, TargetSanitizer::NONE, true)) == "default<O2>,insert-gcov-profiling";
+    assert joined(getPipeline(PipelineStage::DEFAULT, TargetOptLevel::O2, TargetSanitizer::ADDRESS, true)) == "default<O2>,asan<use-after-scope>,insert-gcov-profiling";
+    return true;
+}
+
+#[test]
+f<bool> testLinkTimePipelines() {
+    // The pre-link pipeline stands alone, the post-link pipeline is followed by the sanitizer pass
+    assert joined(getPipeline(PipelineStage::PRE_LINK, TargetOptLevel::O2, TargetSanitizer::ADDRESS, true)) == "lto-pre-link<O2>";
+    assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::O3, TargetSanitizer::NONE, true)) == "lto<O3>";
+    assert joined(getPipeline(PipelineStage::POST_LINK, TargetOptLevel::Os, TargetSanitizer::MEMORY, false)) == "lto<O2>,msan<eager-checks>";
+    return true;
+}
+
+// int x = 10; x = 20; return x;
+f<String> irOfMain(TestBodyBuilder& builder) {
+    Vector<SirId> statements;
+    const LocalId x = builder.addLocal("x", builder.simple(TypeKind::INT), false, false);
+    statements.pushBack(builder.decl(x, InitKind::DIRECT, builder.constInt(10)));
+    statements.pushBack(builder.exprStmt(builder.assign(builder.localRef(x), builder.constInt(20))));
+    statements.pushBack(builder.ret(builder.localRef(x)));
+    builder.setRoot(statements);
+    return emitIR(builder, mainSpec());
+}
+
+#[test]
+f<bool> testNoOptimizationKeepsTheStackSlot() {
+    TestBodyBuilder builder;
+    builder.optimize = true;
+    const String ir = irOfMain(builder);
+    // `optnone`: the pipeline leaves the function as it is at -O0
+    assert ir.contains("%x = alloca i32, align 4\n  store i32 10, ptr %x, align 4\n  store i32 20, ptr %x, align 4\n");
+    return true;
+}
+
+#[test]
+f<bool> testO2PromotesTheStackSlot() {
+    TestBodyBuilder builder;
+    builder.optimize = true;
+    builder.optLevel = TargetOptLevel::O2;
+    const String ir = irOfMain(builder);
+    assert !ir.contains("alloca");
+    assert ir.contains("ret i32 20\n");
+    assert !ir.contains("optnone");
+    return true;
+}
+
+#[test]
+f<bool> testSizeLevelsKeepTheirAttributes() {
+    TestBodyBuilder builder;
+    builder.optimize = true;
+    builder.optLevel = TargetOptLevel::Oz;
+    const String ir = irOfMain(builder);
+    assert ir.contains("minsize");
+    assert ir.contains("optsize");
+    assert ir.contains("ret i32 20\n");
+    return true;
+}
+
+#[test]
+f<bool> testSanitizerPassAddsItsModuleConstructor() {
+    TestBodyBuilder builder;
+    builder.optimize = true;
+    builder.sanitizer = TargetSanitizer::ADDRESS;
+    const String ir = irOfMain(builder);
+    assert ir.contains("@llvm.global_ctors");
+    assert ir.contains("asan.module_ctor");
+    return true;
+}

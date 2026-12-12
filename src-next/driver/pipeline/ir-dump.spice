@@ -3,6 +3,7 @@
 // Std imports
 import "std/io/filepath";
 import "std/text/print";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -14,11 +15,18 @@ import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/module-emitter";
 import "@/codegen/llvm/test-main-emitter";
 import "@/codegen/mangle/mangler";
+import "@/codegen/emit/object-emitter";
+import "@/codegen/emit/tpde-object-emitter";
+import "@/codegen/opt/ir-optimizer";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
+import "@/diag/codes";
 import "@/diag/diagnostic";
+import "@/diag/render";
 import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
+import "@/driver/stats/compile-stats";
+import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
@@ -30,6 +38,7 @@ import "@/sema/model/model-env";
 import "@/sema/model/ops-rules";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/target-layout";
+import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
 
@@ -74,13 +83,18 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.comparableOutput = options.comparableOutput;
     settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
+    settings.sanitizer = cast<TargetSanitizer>(cast<int>(options.instrumentation.sanitizer));
+    settings.codeCoverage = options.instrumentation.codeCoverage;
+    settings.useLifetimeMarkers = options.useLifetimeMarkers;
+    settings.verifyEachPass = options.testMode;
     settings.errorReturnTracing = options.errorReturnTracing();
     return settings;
 }
 
 /**
- * Emit the global variables and the functions of the main module, and dump the IR: the unoptimized one, and at -O0 the optimized one, which is the same text.
- * The optimizer is not there, so the dump of a higher level has the unoptimized IR only. A module without a main function has the global variables only
+ * The back end of the main module: emit its global variables and functions, run the pass pipeline, dump the IR before and after it (`--dump-ir`), and emit the
+ * object file and dump the assembly (`--dump-assembly`). The other modules follow with the parallel back end, so a program that imports another module gets an object
+ * file that has undefined symbols for them. A module without a main function has the global variables only
  *
  * @param options Resolved options
  * @param sink Sink for the error
@@ -92,12 +106,13 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
  * @param consts The constants of the bodies
  * @param ops The rules of the operators
  * @param rootSpan The span of the ENTRY node of the main source file, which starts at its first token
+ * @param counters Receives the size of the module for the statistics
  * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
- * @return Whether the dump went through. If not, the error went to the sink
+ * @return Whether the back end went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:526-558 (runIRGenerator), 1775-1810 (dumpOutput)
-public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
-    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, const Span& rootSpan, bool& aborted) {
+// legacy: source-file.spice:526-760 (runIRGenerator, the optimizer, runObjectEmitter), 1775-1810 (dumpOutput)
+public f<bool> runBackEnd(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
+    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, const Span& rootSpan, CompileStatsCounters& counters, bool& aborted) {
     const ModuleId rootId = makeModuleId(0u);
     const String rootPath = graph.get(rootId).path;
     initializeLLVMTargets(options.isNativeTarget);
@@ -146,17 +161,98 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
         reportIoError(sink, "The IR of the module is invalid: " + verifyError);
         return false;
     }
-    const String ir = unit.printIR();
-    if !outputDump(options, sink, String("Unoptimized IR Code"), getIrDumpFileName(rootPath, String("ir-code.ll")), ir) {
+    if options.dump.dumpIR {
+        if !outputDump(options, sink, String("Unoptimized IR Code"), getIrDumpFileName(rootPath, String("ir-code.ll")), unit.printIR()) {
+            return false;
+        }
+        // legacy: source-file.spice:1827-1838 (dumpOutput). The flag ends the compilation after the unoptimized IR at -O0 only. With optimization on, the optimized IR is dumped as well
+        if options.dump.abortAfterDump && options.optLevel == OptLevel::O0 {
+            aborted = true;
+            return true;
+        }
+    }
+    // legacy: source-file.spice:563-595 (runDefaultIROptimizer): the pipelines run at -O0 as well, for the sanitizer and the coverage passes
+    IrOptimizer optimizer = IrOptimizer(&target, &settings);
+    String optimizeError;
+    if !optimizer.optimizeDefault(unit.module, optimizeError) {
+        reportIoError(sink, "The optimizer failed: " + optimizeError);
         return false;
     }
-    // The flag ends the compilation after the unoptimized IR at -O0, where the optimized IR is dumped otherwise as well
-    if options.dump.abortAfterDump && options.optLevel == OptLevel::O0 {
-        aborted = true;
-        return true;
+    if options.dump.dumpIR {
+        // legacy: source-file.spice:587-588. The file is named after the ordinal of the level: `ir-code-O4.ll` for `-Os`, `ir-code-O5.ll` for `-Oz`
+        const String optimizedFileName = "ir-code-O" + toString(cast<int>(options.optLevel)) + ".ll";
+        if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(rootPath, optimizedFileName), unit.printIR()) {
+            return false;
+        }
+        if options.dump.abortAfterDump {
+            aborted = true;
+            return true;
+        }
     }
-    if options.optLevel == OptLevel::O0 {
-        if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(rootPath, String("ir-code-O0.ll")), ir) {
+    return emitObject(options, sink, sourceManager, graph.get(rootId).isPackageFile || graph.get(rootId).ignoreWarnings, rootPath, unit, target, counters, aborted);
+}
+
+/**
+ * @param options Resolved options
+ * @param rootPath Path of the main source file
+ * @return Where the object file of the main source file goes: the output path for an object file as output, the output dir otherwise
+ */
+// legacy: source-file.spice:1544-1550 (getObjectFilePath)
+public f<FilePath> getObjectFilePath(const ResolvedOptions& options, const String& rootPath) {
+    if options.outputContainer == OutputContainer::OBJECT_FILE {
+        return options.outputPath;
+    }
+    const String extension = String(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::OBJECT_FILE));
+    return options.outputDir / (FilePath(rootPath).getBaseName() + "." + extension);
+}
+
+/**
+ * Emit the object file of the module, and dump its assembly with `--dump-assembly`
+ *
+ * @param options Resolved options
+ * @param sink Sink for the error
+ * @param sourceManager Source manager for the warnings of the back end
+ * @param silenceWarnings Whether the warnings of the back end stay unprinted (package files, ignored warnings)
+ * @param rootPath Path of the main source file
+ * @param unit The code generation unit of the module, after the optimizer ran
+ * @param target The target machine
+ * @param counters Receives the size of the module for the statistics
+ * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
+ * @return Whether the object file was emitted. If not, the error went to the sink
+ */
+// legacy: source-file.spice:692-760 (runObjectEmitter)
+f<bool> emitObject(const ResolvedOptions& options, IDiagnosticSink* sink, const SourceManager& sourceManager, bool silenceWarnings, const String& rootPath,
+    CodegenUnit& unit, TargetInfo& target, CompileStatsCounters& counters, bool& aborted) {
+    if !options.dump.statsFile.isEmpty() {
+        counters.irFunctions = unit.module.getDefinedFunctionCount();
+        counters.irInstructions = unit.module.getInstructionCount();
+    }
+    // Pick the back end. The driver only accepts the TPDE backend, if the compiler is backed by TPDE
+    LlvmObjectEmitter llvmEmitter = LlvmObjectEmitter(&unit.context, &unit.module, &target);
+    TpdeObjectEmitter tpdeEmitter = TpdeObjectEmitter(&unit.module);
+    IObjectEmitter* emitter = &llvmEmitter;
+    if options.backend == Backend::TPDE {
+        emitter = &tpdeEmitter;
+    }
+    EmitResult emitResult;
+    const FilePath objectPath = getObjectFilePath(options, rootPath);
+    bool emitted = emitter.emit(String(objectPath.toString()), emitResult);
+    String assembly;
+    if emitted && options.dump.dumpAssembly && options.isNativeTarget {
+        emitted = emitter.getAssembly(assembly, emitResult);
+    }
+    if !silenceWarnings {
+        foreach const String& warning : emitResult.warnings {
+            const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::BACKEND_WARNING), Span(), warning);
+            printf("%s", renderDiagnosticLine(sourceManager, diagnostic).getRaw());
+        }
+    }
+    if !emitted {
+        sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(emitResult.errorType), Span(), emitResult.error));
+        return false;
+    }
+    if options.dump.dumpAssembly {
+        if !outputDump(options, sink, String("Assembly code"), getIrDumpFileName(rootPath, String("assembly-code.s")), assembly) {
             return false;
         }
         aborted = options.dump.abortAfterDump;

@@ -14,8 +14,10 @@ import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/global-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/test-main-emitter";
+import "@/codegen/emit/object-emitter";
 import "@/codegen/mangle/mangler";
 import "@/codegen/target/target-info";
+import "@/codegen/opt/ir-optimizer";
 import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
@@ -68,6 +70,13 @@ public type TestBodyBuilder struct {
     public bool useTBAAMetadata // The allocas carry `!type` and the typed loads and stores `!tbaa`
     public bool noRedZone // Every function gets `noredzone`
     public int debugInfo // 0: none, 1: line tables, 2: full debug info
+    public bool optimize // Run the pass pipeline on the module before it is printed
+    public TargetOptLevel optLevel // The opt level of the pipeline, if the module is optimized
+    public TargetSanitizer sanitizer // The sanitizer: the functions carry its attribute and the pipeline its pass
+    public bool useLifetimeMarkers // `llvm.lifetime.start/end` around the stack slots
+    public String objectPath // If set, the module is emitted as an object file to this path, after the pipeline
+    public String assemblyText // Receives the assembly of the module, if an object path is set
+    public String emitError // Receives the error of the object emitter, empty if the emit worked
     public DeclTable ownDecls // The declarations of the model that a test does not bring itself
     public InstanceTable instances
     public NameDisambiguator names
@@ -84,6 +93,10 @@ public p TestBodyBuilder.ctor() {
     this.useTBAAMetadata = false;
     this.noRedZone = false;
     this.debugInfo = 0;
+    this.optimize = false;
+    this.optLevel = TargetOptLevel::O0;
+    this.sanitizer = TargetSanitizer::NONE;
+    this.useLifetimeMarkers = false;
     this.nextNode = 1000u;
 }
 
@@ -998,6 +1011,15 @@ public f<SirId> TestBodyBuilder.captureRef(unsigned int index, const QualType& c
     return this.body.store.addCaptureRef(node, captureType, Span());
 }
 
+/**
+ * The end of the lifetime of a local, a cleanup of the end of a scope
+ */
+public f<SirId> TestBodyBuilder.lifetimeEnd(LocalId local) {
+    LifetimeEndNode node;
+    node.local = local;
+    return this.body.store.addLifetimeEnd(node, QualType(), Span());
+}
+
 public p TestBodyBuilder.setRoot(const Vector<SirId>& statements) {
     this.setRoot(statements, Vector<SirId>());
 }
@@ -1031,6 +1053,9 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     settings.useTBAAMetadata = builder.useTBAAMetadata;
     settings.noRedZone = builder.noRedZone;
     settings.debugInfo = builder.debugInfo;
+    settings.optLevel = builder.optLevel;
+    settings.sanitizer = builder.sanitizer;
+    settings.useLifetimeMarkers = builder.useLifetimeMarkers;
     settings.debugFileName = String("test.spice");
     settings.debugFileDir = String("/src");
     TargetInfo target;
@@ -1055,6 +1080,19 @@ public f<String> emitIR(TestBodyBuilder& builder, const FunctionSpec& spec, Decl
     unit.debug.finalize();
     String verifyError;
     assert !unit.module.verify(verifyError);
+    if builder.optimize {
+        IrOptimizer optimizer = IrOptimizer(&target, &settings);
+        String optimizeError;
+        assert optimizer.optimizeDefault(unit.module, optimizeError);
+    }
+    if !builder.objectPath.isEmpty() {
+        LlvmObjectEmitter emitter = LlvmObjectEmitter(&unit.context, &unit.module, &target);
+        EmitResult emitResult;
+        if emitter.emit(builder.objectPath, emitResult) {
+            emitter.getAssembly(builder.assemblyText, emitResult);
+        }
+        builder.emitError = emitResult.error;
+    }
     return unit.printIR();
 }
 

@@ -1119,7 +1119,6 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = sir.getChild(cleanups, i);
         this.ctx.setLocation(getSirHeader(sir, cleanup).span);
-        // legacy: the lifetime markers are only emitted with the option, which is not ported yet
         assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::FREE || sir.getKind(cleanup) == SirKind::LIFETIME_END;
         if sir.getKind(cleanup) == SirKind::DROP {
             this.emitDrop(cleanup);
@@ -1132,6 +1131,8 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
             }
             // An entry that has no address yet owns no memory
             emitHeapDealloc(*this.ctx, this.getPlaceAddressOrNull(heapPlace));
+        } else if this.ctx.unit.settings.useLifetimeMarkers {
+            this.ctx.emitLifetimeEnds(cleanups, i);
         }
     }
 }

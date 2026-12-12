@@ -61,3 +61,20 @@ public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, b
         }
     }
 }
+
+/**
+ * The attribute that makes the sanitizer instrument the function. Only the functions of the program carry it, not the thunks and the test main
+ *
+ * @param settings The settings of the target
+ * @param fct The function
+ */
+// legacy: ir-generator.spice:7838-7850 (enableFunctionInstrumentation)
+public p enableFunctionInstrumentation(const TargetSettings& settings, llvm::Function fct) {
+    switch settings.sanitizer {
+        case TargetSanitizer::NONE: {}
+        case TargetSanitizer::ADDRESS: { fct.addFnAttr("sanitize_address"); }
+        case TargetSanitizer::THREAD: { fct.addFnAttr("sanitize_thread"); }
+        case TargetSanitizer::MEMORY: { fct.addFnAttr("sanitize_memory"); }
+        case TargetSanitizer::TYPE: { fct.addFnAttr("sanitize_type"); }
+    }
+}
