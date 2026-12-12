@@ -216,7 +216,11 @@ def main() -> int:
             if args.verbose and not args.scan:
                 print(outcome.message)
     skipped = sum(1 for outcome in outcomes if outcome.skipped)
-    print(f"{len(outcomes) - len(failures) - skipped} of {len(outcomes)} cases identical" + (f", {skipped} skipped on this host" if skipped else ""))
+    backend_failed = sum(1 for outcome in outcomes if outcome.backend_failed)
+    # The IR of a case whose back end failed behind the dump is identical as well, the failure is counted on its own
+    identical = len(outcomes) - len(failures) - skipped + backend_failed
+    print(f"{identical} of {len(outcomes)} cases identical" + (f", {backend_failed} of them with a failed back end" if backend_failed else "") +
+          (f", {skipped} skipped on this host" if skipped else ""))
     return 0 if args.scan or not failures else 1
 
 
