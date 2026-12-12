@@ -43,6 +43,13 @@ public p ToolLocator.ctor() {
 }
 
 /**
+ * @param searchDirs The directories to search, in order. Each ends with a slash
+ */
+public p ToolLocator.ctor(const Vector<String>& searchDirs) {
+    this.searchDirs = searchDirs;
+}
+
+/**
  * @param name Name of the tool
  * @param path Receives the path of the first directory with a file of that name
  * @return Whether the tool was found

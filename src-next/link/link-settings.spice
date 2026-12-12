@@ -42,6 +42,7 @@ public type LinkSettings struct {
     public String objectExtension // The extension of an object file of the target, without the dot
     public FilePath stdRuntimeLibDir // The static support libraries of the std, empty if the std has none
     public bool printDebugOutput = false
+    public bool keepObjectFiles = false // The object files stay after the link: `--dump-to-files`, or an object file as output
 }
 
 public p LinkSettings.ctor() {}

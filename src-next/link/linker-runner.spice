@@ -1,0 +1,358 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/io/file";
+import "std/io/filepath";
+import "std/text/string-ext";
+
+// Own imports
+import "@/base/system";
+import "@/codegen/target/target-settings";
+import "@/diag/codes";
+import "@/link/additional-sources";
+import "@/link/command-builders";
+import "@/link/link-settings";
+import "@/link/tool-finder";
+import "@/link/tool-runner";
+
+/**
+ * Runs the link step: finds the toolchain, expands the linker flags, builds the commands and runs them. The step never prints by itself, it reports to the console of the
+ * driver and returns the failure
+ */
+// legacy: linker/external-linker-interface.spice (ExternalLinkerInterface)
+public type LinkerRunner struct {
+    const LinkSettings* settings
+    LinkRequest* request
+    const ToolLocator* locator
+    IToolRunner* runner
+    ILinkConsole* console
+    AdditionalSourceCompiler additionalSources
+    // Expanding a linker flag may run commands (backtick substitutions), so every flag is only expanded once
+    UnorderedMap<String, Vector<String>> expandedLinkerFlags
+}
+
+public p LinkerRunner.ctor(const LinkSettings* settings, LinkRequest* request, const ToolLocator* locator, IToolRunner* runner, ILinkConsole* console) {
+    this.settings = settings;
+    this.request = request;
+    this.locator = locator;
+    this.runner = runner;
+    this.console = console;
+    this.additionalSources = AdditionalSourceCompiler(runner);
+}
+
+/**
+ * Only compile additional sources on threads if the runner of the commands may be called from several threads
+ *
+ * @param threaded Whether to compile on background threads
+ */
+public p LinkerRunner.setThreaded(bool threaded) {
+    this.additionalSources.threaded = threaded;
+}
+
+/**
+ * Prepare the link by assembling the required linker flags. They go behind the flags of the modules
+ */
+// legacy: linker/external-linker-interface.spice:70-152 (prepare)
+public p LinkerRunner.prepare() {
+    prepareLinkerFlags(*this.settings, *this.request);
+}
+
+/**
+ * Run the linker or archiver, depending on the output container
+ *
+ * @param failure Receives the error
+ * @return Whether the output was written
+ */
+// legacy: linker/external-linker-interface.spice:157-174 (run)
+public f<bool> LinkerRunner.run(LinkFailure& failure) {
+    switch this.settings.kind {
+        case LinkKind::EXECUTABLE, LinkKind::SHARED_LIBRARY: {
+            return this.link(failure);
+        }
+        case LinkKind::STATIC_LIBRARY: {
+            return this.archive(failure);
+        }
+    }
+    return true;
+}
+
+/**
+ * Delete the intermediary object files: the emitted ones and the ones of the additional sources. Wait for the compilations of additional sources that are still
+ * running first (e.g. because the linker did not need them)
+ */
+// legacy: linker/external-linker-interface.spice:166-185 (cleanup)
+public p LinkerRunner.cleanup() {
+    this.additionalSources.join();
+    if this.settings.keepObjectFiles {
+        return;
+    }
+    this.additionalSources.cleanup();
+    foreach const FilePath& path : this.request.emittedObjectFiles {
+        const bool deleted = deleteFile(path.toString());
+        assert deleted;
+    }
+}
+
+/**
+ * Expand the linker flags once: the references to environment variables and the command substitutions
+ *
+ * @param expandedFlags Receives the expanded flags in the order of the flags. A flag can expand to several entries
+ * @param failure Receives the error if a command failed
+ * @return Whether all flags were expanded
+ */
+// legacy: linker/external-linker-interface.spice:386-396 (getTrailingArgs)
+f<bool> LinkerRunner.expandLinkerFlags(Vector<String>& expandedFlags, LinkFailure& failure) {
+    foreach const String& linkerFlag : this.request.linkerFlags {
+        if !this.expandedLinkerFlags.contains(linkerFlag) {
+            String failedCommand;
+            Result<Vector<String>> expanded = expandLinkerFlag(linkerFlag, this.settings.staticLinking, failedCommand);
+            if expanded.isErr() {
+                if String(expanded.getErr().message) == "Failed to execute the command of a linker flag" {
+                    failure.setIoError("Failed to execute '" + failedCommand + "'");
+                } else {
+                    failure.setLinkerError(LinkerErrorType::LINKER_ERROR, "Command substitution for linker flag failed: " + failedCommand);
+                }
+                return false;
+            }
+            this.expandedLinkerFlags.upsert(linkerFlag, expanded.unwrap());
+        }
+        const Vector<String>& flags = this.expandedLinkerFlags.get(linkerFlag);
+        foreach const String& flag : flags {
+            expandedFlags.pushBack(flag);
+        }
+    }
+    return true;
+}
+
+/**
+ * Find the linker invoker and the linker
+ *
+ * @param invoker Receives the linker invoker
+ * @param linker Receives the linker
+ * @param failure Receives the error
+ * @return Whether both were found
+ */
+f<bool> LinkerRunner.findToolchain(ToolPath& invoker, ToolPath& linker, LinkFailure& failure) {
+    if !findLinkerInvoker(*this.locator, invoker, failure) {
+        return false;
+    }
+    return findLinker(*this.locator, *this.settings, invoker.name == "gcc", linker, failure);
+}
+
+/**
+ * Get the arguments for the linker invoker to compile an additional source to an object file
+ */
+// legacy: linker/external-linker-interface.spice:407-431 (getAdditionalSourceCompileArgs)
+f<bool> LinkerRunner.getCompileArgs(const ToolPath& invoker, const ToolPath& linker, const FilePath& additionalSource, const FilePath& objectFilePath,
+    Vector<String>& args, LinkFailure& failure) {
+    Vector<String> expandedFlags;
+    if !this.expandLinkerFlags(expandedFlags, failure) {
+        return false;
+    }
+    const Vector<String> invokerArgs = getInvokerArgs(*this.settings, linker, invoker.name == "gcc");
+    const Vector<String> trailingArgs = getTrailingArgs(*this.settings, expandedFlags);
+    args = buildAdditionalSourceCompileArgs(*this.settings, invokerArgs, trailingArgs, additionalSource, objectFilePath);
+    return true;
+}
+
+/**
+ * Start compiling the additional sources to object files in the background, so that this overlaps with the back end. The link waits for the results and only compiles
+ * an additional source again, if its compile arguments changed in the meantime.
+ *
+ * @param failure Receives the error if the toolchain is missing
+ * @return Whether the compilations were started
+ */
+// legacy: linker/external-linker-interface.spice:497-531 (startAdditionalSourceCompilation)
+public f<bool> LinkerRunner.startAdditionalSourceCompilation(LinkFailure& failure) {
+    if this.settings.kind != LinkKind::EXECUTABLE && this.settings.kind != LinkKind::SHARED_LIBRARY {
+        return true;
+    }
+    if this.additionalSources.isStarted() || this.request.additionalSources.isEmpty() {
+        return true;
+    }
+    ToolPath invoker;
+    ToolPath linker;
+    if !this.findToolchain(invoker, linker, failure) {
+        return false;
+    }
+    Vector<AdditionalSourceCompilation> jobs;
+    foreach const FilePath& additionalSource : this.request.additionalSources {
+        AdditionalSourceCompilation job;
+        job.additionalSource = additionalSource;
+        job.invokerPath = invoker.path;
+        job.objectFilePath = getAdditionalSourceObjectFilePath(*this.settings, *this.request, additionalSource);
+        if !this.getCompileArgs(invoker, linker, additionalSource, job.objectFilePath, job.args, failure) {
+            return false;
+        }
+        jobs.pushBack(job);
+    }
+    this.additionalSources.start(jobs);
+    return true;
+}
+
+/**
+ * Link the object files to an executable or shared library
+ */
+// legacy: linker/external-linker-interface.spice:200-263 (link)
+f<bool> LinkerRunner.link(LinkFailure& failure) {
+    assert !this.settings.outputPath.isEmpty();
+
+    // Find the linker invoker and linker
+    ToolPath invoker;
+    ToolPath linker;
+    if !this.findToolchain(invoker, linker, failure) {
+        return false;
+    }
+    const bool isGccInvoker = invoker.name == "gcc";
+    const bool isClangInvoker = invoker.name == "clang";
+    // GCC does not implement MemorySanitizer or TypeSanitizer
+    const TargetSanitizer sanitizer = this.settings.sanitizer;
+    if !isClangInvoker && (sanitizer == TargetSanitizer::MEMORY || sanitizer == TargetSanitizer::TYPE) {
+        failure.setLinkerError(LinkerErrorType::SANITIZER_NOT_SUPPORTED_BY_LINKER_INVOKER, String("Memory and type sanitizers require clang as the linker invoker, but 'gcc' was selected"));
+        return false;
+    }
+
+    // Append object files first, so that '-l' archive flags added below are searched for symbols that are already undefined at the point they appear in the command.
+    // Additional sources are compiled to object files first, which mostly happened in the background.
+    const Vector<String> invokerArgs = getInvokerArgs(*this.settings, linker, isGccInvoker);
+    this.additionalSources.join();
+    Vector<String> objectFiles;
+    foreach const FilePath& linkedFile : this.request.linkedFiles {
+        if !this.request.isAdditionalSource(linkedFile) {
+            objectFiles.pushBack(String(linkedFile.toString()));
+            continue;
+        }
+        const FilePath objectFilePath = getAdditionalSourceObjectFilePath(*this.settings, *this.request, linkedFile);
+        Vector<String> compileArgs;
+        if !this.getCompileArgs(invoker, linker, linkedFile, objectFilePath, compileArgs, failure) {
+            return false;
+        }
+        if !this.additionalSources.ensureCompiled(linkedFile, invoker.path, compileArgs, objectFilePath, failure) {
+            return false;
+        }
+        objectFiles.pushBack(String(objectFilePath.toString()));
+    }
+    // Append the std's runtime library search path and the linker flags
+    Vector<String> expandedFlags;
+    if !this.expandLinkerFlags(expandedFlags, failure) {
+        return false;
+    }
+    const Vector<String> trailingArgs = getTrailingArgs(*this.settings, expandedFlags);
+    String builtinsLibrary;
+    if this.settings.freestanding {
+        if !this.findBuiltinsLibrary(invoker, builtinsLibrary, failure) {
+            return false;
+        }
+    }
+    const Vector<String> args = buildLinkCommand(*this.settings, invokerArgs, objectFiles, trailingArgs, this.request.linkLibMath, builtinsLibrary);
+
+    // Print status message
+    if this.settings.printDebugOutput {
+        const String command = renderCommandForDisplay(invoker.path, args);
+        this.console.print("\nLinking with: " + invoker.name + " (invoker) / " + linker.name + " (linker)" + "\nLinker command: " + command + "\nEmitting executable to path: " +
+            this.settings.outputPath.toString() + "\n");
+    }
+
+    // Call the linker
+    return this.runTool(invoker.path, args, "Linker", "Linking", failure);
+}
+
+/**
+ * Find the builtins library of the compiler runtime for the target: compiler-rt for clang, libgcc for GCC. LLVM emits calls into it for operations, that the target has
+ * no instructions for, e.g. __udivti3, __aeabi_* or soft-float arithmetic. The linker invoker reports the path, where it would look for the library. It only exists, if
+ * the runtime was built for the target.
+ *
+ * @param invoker The linker invoker
+ * @param path Receives the path of the builtins library, or an empty string if it does not exist for the target
+ * @param failure Receives the error if the invoker could not be started
+ * @return Whether the query went through
+ */
+// legacy: linker/external-linker-interface.spice:331-345 (findBuiltinsLibrary)
+f<bool> LinkerRunner.findBuiltinsLibrary(const ToolPath& invoker, String& path, LinkFailure& failure) {
+    const Vector<String> args = getBuiltinsLibraryQueryArgs(*this.settings, invoker.name == "clang");
+    ExecResult queryResult;
+    if !this.runner.run(invoker.path, args, false, queryResult) {
+        failure.setIoError("Failed to execute '" + invoker.path + "'");
+        return false;
+    }
+    if queryResult.exitCode != 0 {
+        return true;
+    }
+    const String queriedPath = queryResult.output.trim();
+    if queriedPath.isEmpty() || !fileExists(queriedPath.getRaw()) {
+        return true;
+    }
+    path = queriedPath;
+    return true;
+}
+
+/**
+ * Archive the object files to a static library
+ */
+// legacy: linker/external-linker-interface.spice:598-632 (archive)
+f<bool> LinkerRunner.archive(LinkFailure& failure) {
+    assert !this.settings.outputPath.isEmpty();
+
+    // Find the archiver
+    ToolPath archiver;
+    if !findArchiver(*this.locator, archiver, failure) {
+        return false;
+    }
+
+    // Build the archiver argument vector (passed verbatim, no shell involved)
+    const Vector<String> args = buildArchiveCommand(*this.settings, archiver, this.request.linkedFiles);
+
+    // Print status message
+    if this.settings.printDebugOutput {
+        const String command = renderCommandForDisplay(archiver.path, args);
+        this.console.print("\nArchiving with: " + archiver.name + "\nArchiver command: " + command + "\nEmitting static library to path: " + this.settings.outputPath.toString() + "\n");
+    }
+
+    // Call the archiver
+    return this.runTool(archiver.path, args, "Archiver", "Archiving", failure);
+}
+
+/**
+ * Run the linker invoker or the archiver
+ *
+ * @param toolPath Path to the tool
+ * @param args Arguments for the tool
+ * @param toolName Name of the tool for the error message, e.g. "Linker"
+ * @param activityName Name of the activity for the debug output, e.g. "Linking"
+ * @param failure Receives the error if the tool failed
+ * @return Whether the tool succeeded
+ */
+// legacy: linker/external-linker-interface.spice:641-668 (runTool)
+f<bool> LinkerRunner.runTool(const String& toolPath, const Vector<String>& args, string toolName, string activityName, LinkFailure& failure) {
+    // While the progress bar is shown, also capture the stderr of the tool, so that it does not end up behind the bar. It is printed after removing the bar, if the tool fails
+    const bool captureStdErr = this.console.isProgressActive();
+    ExecResult execResult;
+    if !this.runner.run(toolPath, args, captureStdErr, execResult) {
+        failure.setIoError("Failed to execute '" + toolPath + "'");
+        return false;
+    }
+
+    // Check for error
+    if execResult.exitCode != 0 {
+        if captureStdErr {
+            this.console.printAboveProgress(execResult.output);
+        }
+        const String command = renderCommandForDisplay(toolPath, args);
+        const String message = String(toolName) + " exited with non-zero exit code\n" + toolName + " command: " + command;
+        failure.setLinkerError(LinkerErrorType::LINKER_ERROR, message);
+        return false;
+    }
+
+    // The captured output of a successful run (e.g. linker warnings) would be lost otherwise
+    if captureStdErr && !execResult.output.isEmpty() {
+        this.console.printAboveProgress(execResult.output);
+    }
+
+    // Print the result if appropriate
+    if this.settings.printDebugOutput && !execResult.output.isEmpty() {
+        this.console.print(String(activityName) + " result: " + execResult.output + "\n\n");
+    }
+    return true;
+}

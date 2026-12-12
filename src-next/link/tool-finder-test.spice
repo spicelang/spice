@@ -20,10 +20,9 @@ import "@/link/tool-finder";
  * @return A locator that only searches the given directory
  */
 f<ToolLocator> locatorFor(const FilePath& dir) {
-    ToolLocator locator;
-    locator.searchDirs.clear();
-    locator.searchDirs.pushBack(String(dir.toString()) + "/");
-    return locator;
+    Vector<String> searchDirs;
+    searchDirs.pushBack(String(dir.toString()) + "/");
+    return ToolLocator(searchDirs);
 }
 
 /**
