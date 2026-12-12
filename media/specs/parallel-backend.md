@@ -132,9 +132,12 @@ back existing claims. A name claimed for the very first time during back-end nam
 index — consistent within one compilation, but possibly different between runs. Ranking claimants by type id over the
 complete, front-end-known set of types would remove this residual nondeterminism.
 
-Two source files with the same file name in different directories map to the same object file path
-(`outputDir / filePath.filename()`), which makes the emitters race for that file. Deriving the object file name from the
-full path would fix it.
+Two source files with the same file name in different directories would map to the same object file path
+(`outputDir / filePath.filename()`). Legacy avoids the collision with `GlobalResourceManager.reserveObjectFileStem`, which
+numbers the second file (`util.o`, `util-2.o`) under a mutex; the number depends on the order in which the files are
+created. The new compiler gives each module the path of its source file below its root as the object file name
+(`<outputDir>/a/util.o`, `<outputDir>/b/util.o`, `<outputDir>/std/text/print.o`), plans all paths before the back end
+starts and creates the directories on the main thread, so no worker takes part in the decision (deviations log).
 
 ## Testing
 
