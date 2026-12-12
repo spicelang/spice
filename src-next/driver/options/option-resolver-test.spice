@@ -343,7 +343,7 @@ f<bool> testResolveOutputPaths() {
     file.options.outputPath = FilePath("out/prog");
     assert resolveRaw(file, options, plan, failure);
     assert options.outputDir.toGenericString() == "out";
-    assert options.outputPath.toGenericString() == "out/prog";
+    assert options.outputPath.toGenericString() == withHostExtension("out/prog");
 
     RawOptions directory = buildRaw();
     directory.options.outputPath = FilePath("/existing-dir");
