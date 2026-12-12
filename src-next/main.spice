@@ -59,6 +59,10 @@ import "@/driver/cli/cli-declaration";
 import "@/driver/cli/cli-test";
 import "@/driver/cli/command-line";
 import "@/driver/commands/front-end-command";
+import "@/driver/commands/run-command";
+import "@/driver/commands/run-command-test";
+import "@/driver/commands/uninstall-command";
+import "@/driver/commands/uninstall-command-test";
 import "@/driver/context/compile-context";
 import "@/driver/host/real-environment";
 import "@/driver/host/real-file-system";
@@ -369,9 +373,8 @@ f<int> main(int argc, string[] argv) {
     if !createPlannedDirectories(plan) {
         return 1;
     }
-    if raw.shouldUninstall {
-        printf("The uninstall command is not implemented yet in the re-implementation\n");
-        return 2;
+    if plan.uninstall {
+        uninstallExecutable(plan.uninstallPath);
     }
     if !raw.shouldCompile {
         return 0; // The parser handled the command, e.g. it printed the help
@@ -389,6 +392,10 @@ f<int> main(int argc, string[] argv) {
     // A dump with --abort-after-dump ends the compilation, whatever else was asked (legacy sets the flag that every stage checks)
     if aborted {
         return 0;
+    }
+    // Execute the output and pass on its exit code (the run and the test command)
+    if options.execute {
+        return runExecutable(options);
     }
     // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
     // anything else would compile, so it ends with an error

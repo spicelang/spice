@@ -257,7 +257,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return statsExitCode;
         }
     }
-    // The output is written: the build is done. Running the output is not there yet
+    // The output is written: the build is done, unless the command runs the output (run, test), which the driver does next
     if backEndRuns && !options.execute {
         aborted = true;
     }
