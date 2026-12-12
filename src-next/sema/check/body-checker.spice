@@ -311,6 +311,8 @@ f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, con
     ctx.exprs = exprsPtr;
     ctx.isStdFile = this.isStdFile;
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
+    ctx.hasPrepareSpan = true;
+    ctx.prepareSpan = ctx.getSpan(fieldNode);
     const TypedExpr value = exprs.checkExpr(valueNode);
     if !isUnresolvedExpr(this.sema.types, value) {
         // An atomic constant was compared with the field type by the preparation of the struct

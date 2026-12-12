@@ -186,6 +186,10 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
     QualType localType;
     bool found = false;
     if node.nameFragments.size() == 1u {
+        if this.ctx.isPending(node.fqIdentifier) {
+            this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(node.fqIdentifier) + "' was used before declared.");
+            return makeUnresolvedExpr(store);
+        }
         if this.ctx.lookupLocal(node.fqIdentifier, local) {
             found = true;
             this.ctx.markLocalUsed(local);
@@ -280,6 +284,16 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
 }
 
 /**
+ * @param entry The entry of a global variable or an enum item
+ * @return Whether the default value of a field is checked and the module declares the entry behind it: legacy prepares the struct, and with it the default
+ * value, before the declaration that comes later in the file, so the entry has no type yet
+ */
+// legacy: typechecker/type-checker.spice:4836-4839 (visitAtomicExpr: the invalid type of an entry that is not prepared yet), 2390-2430 (visitField)
+f<bool> AtomicChecker.isDeclaredBehindPrepare(const NameEntry& entry) {
+    return this.ctx.hasPrepareSpan && entry.owner == this.module && this.sema.decls.get(entry.decl).span.isAfter(this.ctx.prepareSpan);
+}
+
+/**
  * The value of an enum item: a `Const` of type `int`. The type of the entry of an item is `int` in legacy, not the enum, and the checker sets no compile-time
  * value on it, so the operators and the compile-time `if` do not fold it. The code generation takes the value from the node
  *
@@ -297,7 +311,7 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
             break;
         }
     }
-    if !this.sema.resolved.hasEnumValues(entry.decl) { // The enum is not prepared yet, so the items have no type: a default value that comes before the enum
+    if !this.sema.resolved.hasEnumValues(entry.decl) || this.isDeclaredBehindPrepare(entry) { // The enum is not prepared yet, so the items have no type: a default value that comes before the enum
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(itemName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
     }
@@ -360,7 +374,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         this.ctx.softError(SemanticErrorType::INVALID_SYMBOL_ACCESS, id, String("'") + this.text(name) + "' is a type and cannot be used as a value");
         return makeUnresolvedExpr(store);
     }
-    if !this.sema.resolved.hasDeclType(entry.decl) {
+    if !this.sema.resolved.hasDeclType(entry.decl) || this.isDeclaredBehindPrepare(entry) {
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
         return makeUnresolvedExpr(store);
     }

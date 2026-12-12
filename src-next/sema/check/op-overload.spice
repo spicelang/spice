@@ -109,6 +109,12 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         request.module = candidate;
         answer = this.matcher.match(request);
         found = answer.isFound();
+        // A candidate whose parameters match, but that cannot bind an operand, is a hard error of the lookup in legacy (`matchFunction`)
+        if !found && answer.rejection != BindingRejection::NONE {
+            this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), node, String(getBindingRejectionMessage(answer.rejection)));
+            out = makeUnresolvedExpr(store);
+            return OpOverloadVerdict::FAILED;
+        }
     }
     if !found {
         return OpOverloadVerdict::NONE;
