@@ -204,7 +204,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     TargetInfo target;
     String error;
     if !target.init(settings, error) {
-        reportIoError(sink, error);
+        reportTargetNotFound(sink, error);
         return;
     }
     const long irGeneratorStart = inputs.clock.getMicros();

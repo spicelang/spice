@@ -10,6 +10,7 @@ import "@/diag/diagnostic";
 import "@/diag/codes";
 import "@/diag/diagnostic-engine";
 import "@/driver/observers/ast-dump";
+import "@/driver/observers/dot-dump";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
 import "@/driver/pipeline/ir-dump";
@@ -61,20 +62,31 @@ import "@/syntax/ast/ast-node";
 type LazyTargetLayout struct : ITargetLayout {
     TargetInfo info
     const ResolvedOptions* options
+    IDiagnosticSink* sink
     bool ready
+    bool failed // The target was not found: reported once
 }
 
-p LazyTargetLayout.ctor(const ResolvedOptions* options) {
+p LazyTargetLayout.ctor(const ResolvedOptions* options, IDiagnosticSink* sink) {
     this.options = options;
+    this.sink = sink;
     this.ready = false;
+    this.failed = false;
 }
 
 public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
+    if this.failed {
+        return ScalarLayout();
+    }
     if !this.ready {
         initializeLLVMTargets(this.options.isNativeTarget);
         String error;
         if !this.info.init(createTargetSettings(*this.options), error) {
-            panic(Error((String("Selected target was not found: ") + error).getRaw()));
+            // legacy: the constructor of the source file ends the compilation with TARGET_NOT_AVAILABLE. The error is fatal here as well, the analysis goes on with a
+            // layout of zero until the driver stops at it
+            reportTargetNotFound(this.sink, error);
+            this.failed = true;
+            return ScalarLayout();
         }
         this.ready = true;
     }
@@ -120,7 +132,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.runtimeRequests = nil<RuntimeRequests*>;
     this.candidatesReady = false;
-    this.targetLayout = LazyTargetLayout(options);
+    this.targetLayout = LazyTargetLayout(options, sink);
     this.calls.init(sema, *interner);
     this.members.init(sema, interner);
     this.members.setSink(sink);

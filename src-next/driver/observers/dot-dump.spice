@@ -24,6 +24,18 @@ public p reportIoError(IDiagnosticSink* sink, const String& message) {
 }
 
 /**
+ * Report that the selected target was not found: a compiler error `TARGET_NOT_AVAILABLE`
+ *
+ * @param sink Sink for the error
+ * @param message The message of LLVM
+ */
+// legacy: source-file.spice:253-262 (the constructor of the source file)
+public p reportTargetNotFound(IDiagnosticSink* sink, const String& message) {
+    sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::TARGET_NOT_AVAILABLE), Span(),
+        String("Selected target was not found: ") + message));
+}
+
+/**
  * Write the dot file of a graph into the output dir, and render it to SVG with Graphviz
  *
  * @param options Resolved options, which know the output dir
