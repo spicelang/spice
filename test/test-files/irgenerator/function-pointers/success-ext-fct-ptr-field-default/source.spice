@@ -1,0 +1,21 @@
+// Fields, whose default value is an external function, need a callable function pointer and not a load of a global
+
+ext f<int> abs(int);
+
+type Handler struct {
+    f<int>(int) fct = abs
+    int offset = 1
+}
+
+f<int> Handler.run(int value) {
+    return this.fct(value) + this.offset;
+}
+
+f<int> main() {
+    Handler handler;
+    printf("fct: %d\n", handler.fct(-42));
+    printf("run: %d\n", handler.run(-7));
+    Handler other;
+    other.offset = 10;
+    printf("other: %d\n", other.run(-3));
+}
