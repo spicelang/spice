@@ -232,7 +232,9 @@ f<const Span&> DropElaborator.spanOf(SirId id) {
 
 // The cleanup of the end of a statement list: the plan, then the lifetime ends of the locals that it declared
 p DropElaborator.addBlockCleanups(SirId block, LocalId skipLocal, Vector<SirId>& out) {
-    const Span span = this.spanOf(block);
+    // legacy: ir-generator.spice:6271-6272. The cleanup of a scope is attributed to its closing brace, for the debug info
+    const Span closingBrace = this.body.store.getBlock(block).closingBrace;
+    const Span span = closingBrace.isValid() ? closingBrace : this.spanOf(block);
     this.addPlanNodes(block.index, skipLocal, span, out);
     const IdRange locals = this.body.store.getBlock(block).locals;
     for unsigned int i = 0u; i < locals.count; i++ {

@@ -247,6 +247,9 @@ public f<Vector<LocalRecord>> FnCheckContext.exportLocals() {
         record.isParam = info.isParam;
         record.isResult = info.isResult;
         record.used = info.used;
+        if isNodeId(info.declNode) {
+            record.declSpan = this.getSpan(info.declNode);
+        }
         records.pushBack(record);
     }
     return records;

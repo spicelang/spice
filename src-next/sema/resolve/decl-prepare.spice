@@ -328,6 +328,7 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
         GlobalInit init;
         init.value = decoded.value;
         init.text = decoded.text;
+        init.span = this.getSpan(node.constant);
         this.sema.resolved.setGlobalInit(decl, init);
     }
 

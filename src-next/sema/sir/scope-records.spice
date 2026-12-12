@@ -3,6 +3,7 @@
 // Own imports
 import "@/base/interner";
 import "@/sema/types/type-store";
+import "@/source/span";
 
 /**
  * The kinds of lexical scopes of a body. They are the scope types of legacy that decide a check: the loop nesting depth, the case branch, the unsafe block and
@@ -43,6 +44,7 @@ public type LocalRecord struct {
     public bool isParam
     public bool isResult
     public bool used
+    public Span declSpan // The span of the declaring node, `Span()` if none: the position that debug info attributes the variable to
 }
 
 public p LocalRecord.ctor() {

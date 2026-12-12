@@ -142,7 +142,8 @@ f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
     sirn::ReturnNode ret;
     ret.value = expr.node;
     Vector<SirId> items;
-    items.pushBack(this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(node.body)));
+    // The implicit return has no position: legacy sets no source location for it
+    items.pushBack(this.ctx.sir.addReturn(ret, QualType(), Span()));
     sirn::BlockNode block;
     block.statements = this.ctx.sir.addChildren(items);
     block.locals = this.ctx.sir.addIds(this.ctx.getScopeLocals());

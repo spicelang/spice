@@ -8,6 +8,8 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/base/interner";
 import "@/codegen/abi/abi-info";
+import "@/codegen/llvm/debug-info-emitter";
+import "@/codegen/llvm/metadata-emitter";
 import "@/codegen/llvm/module-header";
 import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
@@ -28,6 +30,8 @@ public type CodegenUnit struct {
     public llvm::LLVMContext context
     public llvm::Module module
     public llvm::IRBuilder builder
+    public MetadataEmitter metadata
+    public DebugInfoEmitter debug
     public TypeLowering types
     public ABIInfo abi // How the return values are passed on the target
     public const TargetInfo* target
@@ -52,9 +56,12 @@ public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, con
     this.context.setDiscardValueNames(!settings.namesForIRValues);
     this.builder = llvm::IRBuilder(this.context);
     this.module = llvm::Module(moduleName, this.context);
+    this.metadata = MetadataEmitter(&this.context, &this.builder);
     this.types = TypeLowering(&this.context, store, interner, shapes, &target.dataLayout);
     this.abi = ABIInfo(settings.triple, &this.module, &this.context);
     emitModuleHeader(this.module, *target, *settings);
+    this.debug = DebugInfoEmitter(&this.context, &this.module, &this.builder);
+    this.debug.initialize(*settings);
 }
 
 /**
@@ -127,6 +134,16 @@ public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName
     if this.settings.comparableOutput {
         global.setAlignment(4u);
     }
+    return global;
+}
+
+/**
+ * A string global with debug info (full mode): the global gets a variable of a char array at the line
+ */
+// legacy: ir-generator.spice:1266-1273 (createGlobalStringConst with a code location)
+public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName, const String& value, unsigned int line) {
+    const llvm::Value global = this.createGlobalStringConst(baseName, value);
+    this.debug.generateGlobalStringDebugInfo(global, value.getLength(), line);
     return global;
 }
 

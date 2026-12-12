@@ -2,11 +2,15 @@
 
 // Own imports
 import "@/codegen/mangle/mangler";
+import "@/source/source-manager";
+import "@/source/span";
 import "@/sema/model/const-pool";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/resolved";
+import "@/sema/model/decl-id";
+import "@/sema/types/type-store";
 
 /**
  * What the code generation asks of the model besides the checked body: the declarations and the instances (the callee of a call is a function instance), the
@@ -20,6 +24,7 @@ public type ModelView struct {
     public Mangler* mangler
     public const ConstPool* consts // The folded constants of the module, which a default value of a field refers to
     public const ResolvedTables* resolved // The types of the declarations, which an external function is described by, `nil` if there is none
+    public const SourceManager* sources // The sources, for the lines of the debug info, `nil` if there are none
     public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
 }
 
@@ -30,7 +35,19 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.mangler = mangler;
     this.consts = consts;
     this.resolved = nil<const ResolvedTables*>;
+    this.sources = nil<const SourceManager*>;
     this.panicHandler = noFunctionInstanceId();
+}
+
+/**
+ * @param span A span of the source
+ * @return Its line, 0 for none
+ */
+public f<unsigned int> ModelView.getLine(const Span& span) {
+    if this.sources == nil<const SourceManager*> || !span.isValid() {
+        return 0u;
+    }
+    return cast<unsigned int>(this.sources.getLineAndColumn(span).line);
 }
 
 /**
@@ -57,6 +74,23 @@ public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& 
 // legacy: model/function.spice:90-106 (Function.getSignature)
 public f<String> ModelView.getFunctionSignature(FunctionInstanceId id) {
     return this.mangler.getFunctionSignature(this.getInstance(id));
+}
+
+/**
+ * @param qt A type
+ * @return The name of the type with its sizes and without `public`, which the metadata of the types shows
+ */
+// legacy: symboltablebuilder/qual-type.spice:853-879 (getName(true, true))
+public f<String> ModelView.getTypeName(const QualType& qt) {
+    return this.mangler.getTypeName(qt, true, true);
+}
+
+/**
+ * @param decl A declaration
+ * @return Its name in the source
+ */
+public f<String> ModelView.getDeclName(DeclId decl) {
+    return this.mangler.getSourceName(this.decls.get(decl).name);
 }
 
 /**

@@ -63,6 +63,15 @@ public f<llvm::Type> lowerReferenced(FnEmitContext& ctx, const QualType& qualTyp
 }
 
 /**
+ * @return The type that a reference refers to, the type itself for any other. The qualifiers stay
+ */
+// legacy: qual-type.spice (removeReferenceWrapper), used by resolveValue
+public f<QualType> getReferencedType(FnEmitContext& ctx, const QualType& qualType) {
+    const TypeNode& node = ctx.store.get(qualType.id);
+    return node.kind == TypeKind::REF ? QualType(node.inner, qualType.quals) : qualType;
+}
+
+/**
  * The value of the result. A place is loaded, once: the load is kept in the result
  *
  * @param ctx The context of the function
@@ -79,7 +88,7 @@ public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const Qu
     if !res.refPtr.isNull() && res.ptr.isNull() {
         res.ptr = ctx.unit.builder.createLoad(res.refPtr, llvm::getPtrTy(ctx.unit.context));
     }
-    res.value = ctx.unit.builder.createLoad(res.ptr, lowerReferenced(ctx, qualType));
+    res.value = ctx.insertLoad(getReferencedType(ctx, qualType), res.ptr);
     return res.value;
 }
 

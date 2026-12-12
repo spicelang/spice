@@ -9,6 +9,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/debug-type-emitter";
 import "@/codegen/llvm/model-view";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
@@ -40,6 +41,7 @@ public type CaptureLayout struct {
     public Vector<Symbol> names // The name of the captured variable, by the index of the capture
     public Vector<CaptureMode> modes
     public Vector<QualType> types // The type of the captured variable
+    public Vector<Span> declSpans // The position of the declaration of the captured variable, for the debug info
     public Vector<unsigned int> positions // The position in the captures struct, by the index of the capture
     public llvm::Type structType // The type of the captures struct, `ptr` for a single capture that is a pointer or is captured by reference, `Type()` without captures
 }
@@ -208,6 +210,8 @@ public f<llvm::Type> FnEmitContext.lower(const QualType& qualType) {
 public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const String& name = String()) {
     llvm::IRBuilder& builder = this.unit.builder;
     const llvm::BasicBlock currentBlock = builder.getInsertBlock();
+    // Positioning the builder before an instruction also takes over its debug location, so save and restore it
+    const llvm::Metadata currentDebugLoc = builder.getCurrentDebugLocation();
     if !this.allocaInsertInst.isNull() {
         // The alloca belongs after the last alloca. The LLVM C API cannot move instructions, so the alloca is created at its final position right away
         const llvm::Value nextInst = this.allocaInsertInst.getNextInstruction();
@@ -229,7 +233,56 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
     alloca.dropLocation(); // Part of the prologue
     this.allocaInsertInst = alloca;
     builder.setInsertPoint(currentBlock);
+    builder.setCurrentDebugLocation(currentDebugLoc);
     return alloca;
+}
+
+/**
+ * Create an alloca of the type of a variable. With the TBAA metadata on, the alloca carries the type of the variable (`!type`)
+ *
+ * @param qualType The type of the variable
+ * @param name The name of the alloca, empty for none
+ */
+// legacy: ir-generator.spice:370-380 (insertAlloca with a QualType)
+public f<llvm::Value> FnEmitContext.insertAlloca(const QualType& qualType, const String& name = String()) {
+    const llvm::Value alloca = this.insertAlloca(this.lower(qualType), name);
+    if this.unit.settings.useTBAAMetadata {
+        this.unit.metadata.attachTypeMetadata(this.allocaInsertInst, getTypeHash(*this.store, qualType.id), this.model.getTypeName(qualType));
+    }
+    return alloca;
+}
+
+/**
+ * Load a value of a type. With the TBAA metadata on, the load carries the access tag of the type
+ *
+ * @param qualType The type of the value
+ * @param ptr The address
+ * @param isVolatile Whether the load is volatile
+ * @param name The name of the value, empty for none
+ */
+// legacy: ir-generator.spice:398-406 (insertLoad with a QualType)
+public f<llvm::Value> FnEmitContext.insertLoad(const QualType& qualType, llvm::Value ptr, bool isVolatile = false, const String& name = String()) {
+    const llvm::Value load = this.unit.builder.createLoad(ptr, this.lower(qualType), name.getRaw(), isVolatile);
+    if this.unit.settings.useTBAAMetadata {
+        this.unit.metadata.attachTBAA(load, this.model.getTypeName(qualType));
+    }
+    return load;
+}
+
+/**
+ * Store a value of a type. With the TBAA metadata on, the store carries the access tag of the type
+ *
+ * @param value The value
+ * @param ptr The address
+ * @param qualType The type of the value
+ * @param isVolatile Whether the store is volatile
+ */
+// legacy: ir-generator.spice:414-420 (insertStore with a QualType)
+public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const QualType& qualType, bool isVolatile = false) {
+    const llvm::Value store = this.unit.builder.createStore(value, ptr, isVolatile);
+    if this.unit.settings.useTBAAMetadata {
+        this.unit.metadata.attachTBAA(store, this.model.getTypeName(qualType));
+    }
 }
 
 /**
@@ -238,6 +291,68 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
 // legacy: ir-generator.spice:850-852 (createBlock)
 public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String()) {
     return llvm::BasicBlock(this.unit.context, name.getRaw());
+}
+
+/**
+ * Attribute the instructions that follow to the position of the span, until the next location is set. Without debug info and for a span without position it does
+ * nothing
+ */
+// legacy: debug-info-generator.spice:326-340 (setSourceLocation)
+public p FnEmitContext.setLocation(const Span& span) {
+    if !this.unit.debug.enabled || !span.isValid() {
+        return;
+    }
+    const LineAndColumn position = this.sources.getLineAndColumn(span);
+    this.unit.debug.setLocation(cast<unsigned int>(position.line), cast<unsigned int>(position.col));
+}
+
+/**
+ * @param span A span of the source
+ * @return Its line, 0 for none
+ */
+public f<unsigned int> FnEmitContext.getLine(const Span& span) {
+    return span.isValid() ? cast<unsigned int>(this.sources.getLineAndColumn(span).line) : 0u;
+}
+
+/**
+ * @return The builder of the debug types of the unit
+ */
+public f<DebugTypes> FnEmitContext.debugTypes() {
+    return DebugTypes(this.unit, this.store, this.model, this.sources);
+}
+
+/**
+ * Declare a variable of the body in the debug info, at the current position and location of the builder. Without full debug info and for the anonymous variables
+ * it does nothing
+ *
+ * @param local The variable
+ * @param address Its address
+ * @param argNumber The number of the argument (1-based) for a parameter, `ULONG_MAX` for a variable
+ * @param addressOps The operations that lead from the address to the variable
+ */
+// legacy: debug-info-generator.spice:268-300 (generateLocalVarDebugInfo)
+public p FnEmitContext.declareLocal(LocalId local, llvm::Value address, unsigned long argNumber = 18446744073709551615ul,
+    const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
+    if !this.unit.debug.full {
+        return;
+    }
+    this.declareLocalAt(local, address, this.body.locals.get(local.index).declSpan, argNumber, addressOps);
+}
+
+/**
+ * Like declareLocal(), but the variable is declared at the given position, e.g. `this` of an implicit function at the position of the struct
+ */
+public p FnEmitContext.declareLocalAt(LocalId local, llvm::Value address, const Span& declSpan, unsigned long argNumber = 18446744073709551615ul,
+    const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
+    if !this.unit.debug.full {
+        return;
+    }
+    const LocalRecord& record = this.body.locals.get(local.index);
+    if record.name == noSymbol() {
+        return;
+    }
+    DebugTypes types = this.debugTypes();
+    this.unit.debug.generateLocalVarDebugInfo(String(this.interner.get(record.name)), address, types.getLine(declSpan), types.getType(record.valueType), argNumber, addressOps);
 }
 
 /**
@@ -277,15 +392,7 @@ public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::
     llvm::Value branch = this.unit.builder.createCondBr(condition, trueBlock, falseBlock);
     this.blockTerminated = true;
     if likelihood != Likelihood::UNSPECIFIED {
-        // Like `MDBuilder::createLikelyBranchWeights` and `createUnlikelyBranchWeights`
-        const bool likely = likelihood == Likelihood::LIKELY;
-        const unsigned int trueWeight = likely ? llvm::LIKELY_BRANCH_WEIGHT : llvm::UNLIKELY_BRANCH_WEIGHT;
-        const unsigned int falseWeight = likely ? llvm::UNLIKELY_BRANCH_WEIGHT : llvm::LIKELY_BRANCH_WEIGHT;
-        Vector<llvm::Metadata> operands;
-        operands.pushBack(llvm::getMDString(this.unit.context, String("branch_weights")));
-        operands.pushBack(llvm::getConstantAsMetadata(this.unit.builder.getInt32(trueWeight)));
-        operands.pushBack(llvm::getConstantAsMetadata(this.unit.builder.getInt32(falseWeight)));
-        branch.setMetadata("prof", llvm::getMDNode(this.unit.context, operands));
+        this.unit.metadata.attachBranchWeights(branch, likelihood == Likelihood::LIKELY);
     }
     return branch;
 }

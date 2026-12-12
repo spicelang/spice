@@ -72,6 +72,18 @@ public f<QualType> ExprEmitter.getType(SirId id) {
 }
 
 /**
+ * @param kind The kind of an expression
+ * @return Whether the visit of the node sets the source location before it visits the operands. The kinds without one are the ones that the checker adds
+ */
+// legacy: ir-generator.spice:3303-4471 (the `setSourceLocation` calls of the visit methods of the expressions)
+f<bool> setsLocation(SirKind kind) {
+    switch kind {
+        case SirKind::TEMP_REF, SirKind::EXPR_SCOPE, SirKind::INLINE_ASM: { return false; }
+        default: { return true; }
+    }
+}
+
+/**
  * Emit an expression
  *
  * @param id The expression
@@ -80,6 +92,9 @@ public f<QualType> ExprEmitter.getType(SirId id) {
 public f<ExprResult> ExprEmitter.emit(SirId id) {
     const SirStore& sir = this.ctx.body.store;
     const SirKind kind = sir.getKind(id);
+    if setsLocation(kind) {
+        this.ctx.setLocation(getSirHeader(sir, id).span);
+    }
     switch kind {
         case SirKind::CONST: { return this.emitConst(id); }
         case SirKind::STRING_LIT: { return this.emitStringLit(id); }
@@ -158,9 +173,27 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
     return resolveValue(ctx, res, srcType);
 }
 
+/**
+ * Store the value of an assignment or a declaration. The store carries the TBAA tag of the type of the right side, except for a decayed array, which legacy stores
+ * to a pointer without one
+ *
+ * @param value The value
+ * @param address The address
+ * @param srcType The type of the right side
+ * @param destIsPointer Whether the value is stored to a pointer
+ */
+// legacy: ir-generator.spice:1051-1066 (the decayed array of an assignment to a pointer), 1166 (the typed store)
+public p ExprEmitter.storeAssigned(llvm::Value value, llvm::Value address, const QualType& srcType, bool destIsPointer) {
+    if destIsPointer && isDecayedArray(*this.ctx.store, srcType) {
+        this.ctx.unit.builder.createStore(value, address);
+        return;
+    }
+    this.ctx.insertStore(value, address, srcType);
+}
+
 f<ExprResult> ExprEmitter.emitConst(SirId id) {
     const ConstNode& node = this.ctx.body.store.getConst(id);
-    return makeConstantResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value)));
+    return makeConstantResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value), node.header.span));
 }
 
 /**
@@ -209,7 +242,7 @@ f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
 
 f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
     const StringLitNode& node = this.ctx.body.store.getStringLit(id);
-    return makeConstantResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId)));
+    return makeConstantResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId), node.header.span));
 }
 
 /**
@@ -313,24 +346,31 @@ public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, 
             // The preamble loads the this pointer once
             if ctx.preambleThis.isNull() {
                 ExprResult res = this.emit(base);
-                ctx.preambleThis = resolveValue(ctx, res, baseType);
+                // The preamble loads the pointer without a type, like the implicit members of legacy do
+                ctx.preambleThis = !res.value.isNull() ? res.value : ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(ctx.unit.context));
             }
             address = ctx.preambleThis;
         } else {
             // legacy: the pointer is taken from its address, a pointer that a call returned gets a stack slot first
             ExprResult res = this.emit(base);
-            address = ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(ctx.unit.context));
+            // The generated members load the pointer without a type, a statement of the source with the type of the pointer
+            address = ctx.privateThis ? ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(ctx.unit.context)) : ctx.insertLoad(baseType, resolveAddress(ctx, res));
         }
         current = baseNode.inner;
     } else {
         ExprResult res = this.emit(base);
-        address = resolveAddress(ctx, res);
+        if baseNode.kind == TypeKind::REF && ctx.unnamedFieldGeps && res.ptr.isNull() && !res.refPtr.isNull() {
+            // legacy: the reference of a name path is dereferenced with the type of the reference (autoDeReferencePtr)
+            address = ctx.insertLoad(baseType, res.refPtr);
+        } else {
+            address = resolveAddress(ctx, res);
+        }
         if baseNode.kind == TypeKind::REF {
             current = baseNode.inner;
         }
     }
     while ctx.store.get(current).kind == TypeKind::PTR || ctx.store.get(current).kind == TypeKind::REF {
-        address = ctx.unit.builder.createLoad(address, llvm::getPtrTy(ctx.unit.context));
+        address = ctx.insertLoad(QualType(current, baseType.quals), address);
         current = ctx.store.get(current).inner;
     }
     structTypeId = current;
@@ -611,7 +651,7 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     // A pointer to a struct might be stored as pointer to an interface, which the struct implements
     const llvm::Value rhsValue = convertToInterfacePtrIfRequired(ctx, this.resolveValueAs(rhs, this.getType(node.rhs), isPointerType(*ctx.store, this.getType(node.lhs))),
         this.getType(node.lhs), this.getType(node.rhs));
-    ctx.unit.builder.createStore(rhsValue, lhsAddress);
+    this.storeAssigned(rhsValue, lhsAddress, this.getType(node.rhs), isPointerType(*ctx.store, this.getType(node.lhs)));
     ExprResult res;
     res.value = rhsValue;
     res.ptr = lhsAddress;
@@ -808,29 +848,74 @@ f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
 }
 
 /**
+ * The address of the fat pointer that a callee leads to, through the references and pointers on the way
+ *
+ * @param calleeResult The result of the callee
+ * @param calleeType The type of the callee, receives the type of the fat pointer
+ */
+// legacy: ir-generator.spice:4592-4600 (the address of the callee expression, autoDeReferencePtr)
+f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType& calleeType) {
+    FnEmitContext& ctx = *this.ctx;
+    TypeNode calleeNode = ctx.store.get(calleeType.id);
+    llvm::Value fatPtr;
+    if calleeNode.kind == TypeKind::REF && calleeResult.ptr.isNull() && !calleeResult.refPtr.isNull() {
+        // legacy: autoDeReferencePtr loads the address of the referent with the type of the reference
+        fatPtr = ctx.insertLoad(calleeType, calleeResult.refPtr);
+        calleeType = QualType(calleeNode.inner, calleeType.quals);
+        calleeNode = ctx.store.get(calleeType.id);
+    } else {
+        fatPtr = resolveAddress(ctx, calleeResult);
+    }
+    // The fat pointer might be reached via pointers or references
+    while calleeNode.kind == TypeKind::PTR || calleeNode.kind == TypeKind::REF {
+        if calleeNode.kind == TypeKind::PTR {
+            fatPtr = ctx.insertLoad(calleeType, fatPtr);
+        }
+        calleeType = QualType(calleeNode.inner, calleeType.quals);
+        calleeNode = ctx.store.get(calleeType.id);
+    }
+    return fatPtr;
+}
+
+/**
  * A call through a function pointer. The callee is evaluated to the address of the fat pointer before the arguments
  */
 // legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
 f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
+    // legacy: ir-generator.spice:4588-4670. A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
+    const SirKind calleeKind = ctx.body.store.getKind(node.callee);
+    const bool symbolCallee = calleeKind == SirKind::LOCAL_REF || calleeKind == SirKind::GLOBAL_REF;
     QualType calleeType = this.getType(node.callee);
-    llvm::Value fatPtr = this.resolveAddress(node.callee);
-    // The fat pointer might be reached via pointers or references
-    TypeNode calleeNode = ctx.store.get(calleeType.id);
-    while calleeNode.kind == TypeKind::PTR || calleeNode.kind == TypeKind::REF {
-        if calleeNode.kind == TypeKind::PTR {
-            fatPtr = ctx.unit.builder.createLoad(fatPtr, llvm::getPtrTy(ctx.unit.context));
-        }
-        calleeType = QualType(calleeNode.inner, calleeType.quals);
-        calleeNode = ctx.store.get(calleeType.id);
+    ExprResult calleeResult;
+    llvm::Value fatPtr;
+    if !symbolCallee {
+        calleeResult = this.emit(node.callee);
+        // legacy: the address of the fat pointer is resolved before the arguments, so its loads carry the location of the callee
+        fatPtr = this.resolveFnPtrCallee(calleeResult, calleeType);
+    }
+    // The type of the function after the pointers and references
+    QualType functionType = calleeType;
+    TypeNode functionNode = ctx.store.get(functionType.id);
+    while functionNode.kind == TypeKind::PTR || functionNode.kind == TypeKind::REF {
+        functionType = QualType(functionNode.inner, functionType.quals);
+        functionNode = ctx.store.get(functionType.id);
     }
     Vector<QualType> paramTypes;
-    for unsigned long i = 1ul; i < calleeNode.paramTypes.getSize(); i++ {
-        paramTypes.pushBack(calleeNode.paramTypes.get(i));
+    for unsigned long i = 1ul; i < functionNode.paramTypes.getSize(); i++ {
+        paramTypes.pushBack(functionNode.paramTypes.get(i));
     }
     Vector<llvm::Value> args;
     this.emitArgs(node.args, paramTypes, args);
+    if symbolCallee {
+        // The symbol is read without a location of its own
+        calleeResult = calleeKind == SirKind::LOCAL_REF ? this.emitLocalRef(node.callee) : this.emitGlobalRef(node.callee);
+    }
+    if symbolCallee {
+        fatPtr = this.resolveFnPtrCallee(calleeResult, calleeType);
+    }
+    TypeNode calleeNode = ctx.store.get(calleeType.id);
     const bool isFunction = calleeNode.kind == TypeKind::FUNCTION;
     const QualType returnType = calleeNode.paramTypes.get(0ul);
     const CallOutcome outcome = emitFnPtrCallInst(ctx, fatPtr, args, isFunction, returnType, paramTypes);
@@ -1033,6 +1118,7 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
     const SirStore& sir = this.ctx.body.store;
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = sir.getChild(cleanups, i);
+        this.ctx.setLocation(getSirHeader(sir, cleanup).span);
         // legacy: the lifetime markers are only emitted with the option, which is not ported yet
         assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::FREE || sir.getKind(cleanup) == SirKind::LIFETIME_END;
         if sir.getKind(cleanup) == SirKind::DROP {
@@ -1110,12 +1196,14 @@ f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
         case BuiltinKind::FRAME_ADDRESS: { return makeValueResult(emitFrameAddress(ctx)); }
         case BuiltinKind::VOLATILE_LOAD: {
             const llvm::Value ptr = this.resolveValue(ctx.body.store.getChild(node.args, 0u));
-            return makeValueResult(ctx.unit.builder.createLoad(ptr, ctx.lower(node.header.valueType), "", true));
+            return makeValueResult(ctx.insertLoad(node.header.valueType, ptr, true));
         }
         case BuiltinKind::VOLATILE_STORE: {
-            const llvm::Value ptr = this.resolveValue(ctx.body.store.getChild(node.args, 0u));
+            const SirId ptrArg = ctx.body.store.getChild(node.args, 0u);
+            const llvm::Value ptr = this.resolveValue(ptrArg);
             const llvm::Value value = this.resolveValue(ctx.body.store.getChild(node.args, 1u));
-            ctx.unit.builder.createStore(value, ptr, true);
+            const QualType ptrType = getReferencedType(ctx, this.getType(ptrArg));
+            ctx.insertStore(value, ptr, QualType(ctx.store.get(ptrType.id).inner, ptrType.quals), true);
             return ExprResult();
         }
         case BuiltinKind::SYSCALL: { return this.emitSyscall(node); }
@@ -1135,7 +1223,7 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     Vector<llvm::Value> printfArgs;
-    printfArgs.pushBack(emitPrintfTemplate(ctx, getConstStringArg(ctx, ctx.body.store.getChild(node.args, 0u))));
+    printfArgs.pushBack(emitPrintfTemplate(ctx, getConstStringArg(ctx, ctx.body.store.getChild(node.args, 0u)), node.header.span));
     for unsigned int i = 1u; i < node.args.count; i++ {
         const SirId arg = ctx.body.store.getChild(node.args, i);
         const QualType argType = this.getType(arg);
@@ -1189,6 +1277,8 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
         emitPanicReport(ctx, stdErr, globalString, errorMessage);
         // legacy: the statement list of the panic is cleaned up before the exit
         this.emitCleanups(node.cleanups);
+        // legacy: ir-generator.spice:5732. The cleanup code is attributed to the closing brace of the scope, the exit to the panic call
+        ctx.setLocation(node.header.span);
         emitPanicExit(ctx);
     }
     return ExprResult();

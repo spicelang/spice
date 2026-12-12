@@ -11,6 +11,7 @@ import "@/modules/graph/module-graph";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/types/type-store";
+import "@/source/span";
 import "@/syntax/ast/ast-node";
 
 // The results of the resolution of the declarations (plan section 5.7). Legacy writes them into the AST (`setEvaluatedSymbolType`, the item values of the
@@ -57,6 +58,7 @@ public p EnumItemValues.ctor() {}
 public type GlobalInit struct {
     public ConstValue value
     public String text
+    public Span span // The position of the literal, which the debug info of a string refers to
 }
 
 public p GlobalInit.ctor() {}

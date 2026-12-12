@@ -46,6 +46,11 @@ def parse_test_args(source_path: Path) -> list[str]:
     return [arg.strip() for arg in first_line[first_line.index(":") + 1:].strip().split(" ") if arg.strip()]
 
 
+def test_main_args(case_dir: Path) -> list[str]:
+    """`--test-main` for a case that runs the builtin tests (the `run-builtin-tests` marker file), like test/run-tests.py"""
+    return ["--test-main"] if (case_dir / "run-builtin-tests").exists() else []
+
+
 def find_ref(case_dir: Path) -> Path | None:
     """The most specific variant of the reference file, the -next variants first (expand_ref_paths of test/run-tests.py with --variant next)"""
     stem, ext = os.path.splitext(REF_NAME)
@@ -68,6 +73,17 @@ class Outcome:
         self.skipped = skipped
 
 
+def link_test_files(link: Path) -> None:
+    """Link the test files into the work dir. Windows needs extra privileges for a symlink, a junction does not (like test/run-tests.py)"""
+    try:
+        link.symlink_to(TEST_FILES, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+        _winapi.CreateJunction(str(TEST_FILES), str(link))
+
+
 def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
     case_dir = TEST_FILES / case
     source = case_dir / "source.spice"
@@ -81,8 +97,10 @@ def check_case(compiler: Path, case: str, timeout: int) -> Outcome:
             return Outcome(case, True, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}", skipped=True)
         return Outcome(case, False, f"No {REF_NAME} reference for {TARGET_OS}-{TARGET_ARCH}")
     with tempfile.TemporaryDirectory(prefix="spice-ir-gate-") as tmp:
-        args = [str(compiler), "build", "--test-mode", *parse_test_args(source), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
-                "--dump-ir", "--dump-to-files", "--abort-after-dump", str(source)]
+        # Like test/run-tests.py: the compiler runs in a work dir with a link to the test files and gets the source file as a relative path, which debug info shows
+        link_test_files(Path(tmp) / "test-files")
+        args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), "-O0", "--output-container", "obj",
+                "--dump-ir", "--dump-to-files", "--abort-after-dump", f"./test-files/{case}/source.spice"]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}
         try:
             result = subprocess.run(args, cwd=tmp, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)

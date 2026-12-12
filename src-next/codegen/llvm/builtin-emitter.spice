@@ -21,10 +21,11 @@ const string ERR_TRACE_BUFFER_GLOBAL_NAME = "__spice_errTraceBufferTLS";
  *
  * @param ctx The context of the function
  * @param templateStr The template string of the call
+ * @param span The span of the call
  */
 // legacy: ir-generator.spice:5543-5603 (visitBuiltinPrintfCall, the template and the call)
-public f<llvm::Value> emitPrintfTemplate(FnEmitContext& ctx, const String& templateStr) {
-    return ctx.unit.createGlobalStringConst(String("printf.str."), templateStr);
+public f<llvm::Value> emitPrintfTemplate(FnEmitContext& ctx, const String& templateStr, const Span& span) {
+    return ctx.unit.createGlobalStringConst(String("printf.str."), templateStr, ctx.getLine(span));
 }
 
 /**
@@ -108,7 +109,7 @@ public p emitFreestandingPanic(FnEmitContext& ctx, llvm::Value message, const Sp
     llvm::IRBuilder& builder = ctx.unit.builder;
     if isFunctionInstanceId(ctx.model.panicHandler) {
         const llvm::Function panicHandlerFct = decls.getPanicHandler(ctx.model.getFunctionName(ctx.model.panicHandler));
-        const llvm::Value fileName = ctx.unit.createGlobalStringConst(String("panic.file."), getPrettyFilePath(*ctx.sources, span.file));
+        const llvm::Value fileName = ctx.unit.createGlobalStringConst(String("panic.file."), getPrettyFilePath(*ctx.sources, span.file), ctx.getLine(span));
         Vector<llvm::Value> args;
         args.pushBack(message);
         args.pushBack(fileName);

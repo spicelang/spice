@@ -301,6 +301,9 @@ f<llvm::Function> VTableEmitter.getOrGenerateThisAdjustingThunk(FunctionInstance
     // The body: forward all arguments, but with 'this' pointing to the struct instead of the interface subobject
     llvm::IRBuilder& builder = this.unit.builder;
     const llvm::BasicBlock oldInsertBlock = builder.getInsertBlock();
+    // legacy: ir-generator.spice:7795-7799, 7833 (the thunk has no debug info)
+    const llvm::Metadata oldDebugLoc = builder.getCurrentDebugLocation();
+    builder.setCurrentDebugLocation(llvm::Metadata());
     ctx.fct = thunk;
     ctx.switchToBlock(ctx.createBlock());
     Vector<llvm::Value> args;
@@ -326,5 +329,6 @@ f<llvm::Function> VTableEmitter.getOrGenerateThisAdjustingThunk(FunctionInstance
     if !oldInsertBlock.isNull() {
         builder.setInsertPoint(oldInsertBlock);
     }
+    builder.setCurrentDebugLocation(oldDebugLoc);
     return thunk;
 }

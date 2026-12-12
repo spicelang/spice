@@ -7,10 +7,32 @@ import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/target/target-settings";
 
 /**
+ * @param settings The settings of the target
+ * @param attrSet Whether the function has the `core.compiler.redZone` attribute
+ * @param attrValue The value of the attribute
+ * @return Whether the function gets `noredzone`: with `--no-red-zone`, unless the attribute allows the red zone, or without the option, if the attribute forbids it
+ */
+// legacy: ir-generator.spice:1427-1438 (isRedZoneDisabled)
+public f<bool> isRedZoneDisabled(const TargetSettings& settings, bool attrSet, bool attrValue) {
+    if attrSet {
+        return !attrValue;
+    }
+    return settings.noRedZone;
+}
+
+/**
  * The attributes of every function that Spice emits
+ *
+ * @param settings The settings of the target
+ * @param fct The function
+ * @param isAlwaysInline Whether the function was declared as inline
+ * @param noBuiltins Whether the function has `core.compiler.noBuiltins`
+ * @param redZoneAttrSet Whether the function has the `core.compiler.redZone` attribute. The functions of the compiler (main, thunks, lambdas, implicit members) have none
+ * @param redZoneAttrValue The value of the attribute
  */
 // legacy: ir-generator.spice:1350-1385 (addCommonFctAttrs)
-public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, bool isAlwaysInline = false, bool noBuiltins = false, bool redZoneDisabled = false) {
+public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, bool isAlwaysInline = false, bool noBuiltins = false, bool redZoneAttrSet = false,
+    bool redZoneAttrValue = true) {
     fct.addFnAttr("nounwind");
     if !settings.freestanding {
         fct.addFnAttr("uwtable", 2ul); // llvm::UWTableKind::Default
@@ -18,7 +40,7 @@ public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, b
     if settings.keepFramePointers {
         fct.addFnStringAttr("frame-pointer", "all");
     }
-    if redZoneDisabled {
+    if isRedZoneDisabled(settings, redZoneAttrSet, redZoneAttrValue) {
         fct.addFnAttr("noredzone");
     }
     // Keep LLVM from turning the body into calls to the C functions, e.g. a copy loop into a memcpy call

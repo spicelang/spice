@@ -10,6 +10,7 @@ import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/test-main-emitter";
 import "@/codegen/llvm/vtable-emitter";
 import "@/modules/graph/module-graph";
 import "@/sema/model/analysis";
@@ -43,6 +44,8 @@ public type ModuleEmitter struct {
     bool generateTestMain
     public bool isRttiRuntime // The module is the runtime of the type information, which has no vtable of `TypeInfo` to point to
     VTableEmitter vtables
+    public TestMainEmitter* testMain // Set for the main module of a test build: emits the test main
+    public const Vector<TestSuiteSpec>* testSuites // The tests that the test main calls
 }
 
 public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, const InstanceTable* instances,
@@ -59,6 +62,8 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
     this.generateTestMain = generateTestMain;
     this.isRttiRuntime = false;
     this.vtables = VTableEmitter(functions, unit, instances, model);
+    this.testMain = nil<TestMainEmitter*>;
+    this.testSuites = nil<const Vector<TestSuiteSpec>*>;
 }
 
 /**
@@ -84,9 +89,16 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
             default: {}
         }
     }
+    // The test main follows the functions of the main module
+    // legacy: ir-generator.spice:305-308 (visitEntry)
+    if this.testMain != nil<TestMainEmitter*> {
+        this.testMain.emit(*this.testSuites);
+    }
     // The vtables point to the methods of the module, so their initializers come last
     // legacy: ir-generator.spice:310-312 (visitEntry)
     this.vtables.emitInitializers();
+    // legacy: ir-generator.spice:316
+    this.unit.debug.finalize();
 }
 
 /**
@@ -124,6 +136,9 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
             FunctionSpec spec;
             spec.isMain = true;
             spec.name = String("main");
+            spec.declSpan = header.span;
+            spec.debugName = String("main");
+            spec.debugLinkageName = String("_Z4mainv");
             this.functions.emit(spec, this.bodies.getConst(mainBody));
         }
         return;
@@ -166,8 +181,14 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.isNoReturn = function.flags.isNoReturn;
     spec.isCold = function.flags.isCold;
     spec.noBuiltins = function.flags.noBuiltins;
-    spec.redZoneDisabled = !function.flags.redZone;
+    spec.redZoneAttrSet = function.flags.redZoneSet;
+    spec.redZoneAttrValue = function.flags.redZone;
     spec.isImplicit = isImplicit;
+    // The debug info attributes an implicit member to the struct that it belongs to
+    const DeclHeader& declHeader = this.decls.get(instance.decl);
+    spec.declSpan = isImplicit ? this.decls.get(function.owner).span : declHeader.span;
+    spec.isPublic = isImplicit || declHeader.isPublic;
+    spec.debugName = this.model.getDeclName(instance.decl);
     spec.manifestationIndex = manifestationIndex;
     if this.unit.settings.errorReturnTracing && !isImplicit {
         spec.signature = this.model.getFunctionSignature(id);
