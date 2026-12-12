@@ -505,7 +505,9 @@ def check_ref_match(result: TestResult, original_ref_path: str, get_actual_outpu
         # Get the actual output. This also drives the compiler runs, that produce it
         actual_output = get_actual_output()
         # Cancel early, before comparing or updating the refs
-        if x86_only and not IS_X86_64 and ref_path == original_ref_path:
+        # The -next variant without a platform suffix stands in for the base ref, so it is x86-only like the base ref is
+        stem, ext = os.path.splitext(original_ref_path)
+        if x86_only and not IS_X86_64 and ref_path in (original_ref_path, f"{stem}-next{ext}"):
             return True
         if OPTS.update_refs:
             update_ref(ref_path, original_ref_path, actual_output, modify_output)
