@@ -1,0 +1,114 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/syntax/ast/ast-children";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/tools/lint/lint-config";
+import "@/tools/lint/lint-rules";
+
+/**
+ * The lint pass walks the AST of one module and fans out to every rule that is interested in the kind of a node, so a new rule only
+ * needs its call in `LintPass.visitNode`, never a new walk. Each rule gets its configuration from the manifest (LintConfig), which
+ * can disable it, change the severity of its findings or adjust its threshold. Legacy implements the walk as a visitor with the
+ * same fan-out. The findings are in the order of the source, per node in the order naming, parameters, complexity.
+ */
+// legacy: linter/lint-pass.spice:1-93
+public type LintPass struct {
+    const AstStore* store
+    const Interner* interner
+    const LintConfig* config
+    public Vector<Diagnostic> findings
+}
+
+/**
+ * @param store Store of the nodes of the module
+ * @param interner Interner of the symbols
+ * @param config Configuration of the rules
+ */
+public p LintPass.ctor(const AstStore* store, const Interner* interner, const LintConfig* config) {
+    this.store = store;
+    this.interner = interner;
+    this.config = config;
+}
+
+/**
+ * Run all lint rules over the given AST
+ *
+ * @param root Root node of the AST to lint, the ENTRY of the module
+ * @return Collected lint findings
+ */
+// legacy: linter/lint-pass.spice:34-37 (lint)
+public f<Vector<Diagnostic>> LintPass.lint(NodeId root) {
+    this.visitNode(root);
+    return this.findings;
+}
+
+// legacy: linter/lint-pass.spice:57-91 (visitFctDef, visitProcDef, visitStructDef, visitInterfaceDef, visitUnionDef, visitGlobalVarDef)
+p LintPass.visitNode(NodeId id) {
+    const AstHeader* header = getHeader(*this.store, id);
+    switch header.kind {
+        case AstNodeKind::FCT_DEF: { this.checkFctDef(id); }
+        case AstNodeKind::PROC_DEF: { this.checkProcDef(id); }
+        case AstNodeKind::STRUCT_DEF: {
+            const StructDefNode& node = this.store.getStructDef(id);
+            checkNamingTypeDef("Struct", String(this.interner.get(node.structName)), header.span, this.config.namingConvention, this.findings);
+        }
+        case AstNodeKind::INTERFACE_DEF: {
+            const InterfaceDefNode& node = this.store.getInterfaceDef(id);
+            checkNamingTypeDef("Interface", String(this.interner.get(node.interfaceName)), header.span, this.config.namingConvention, this.findings);
+        }
+        case AstNodeKind::UNION_DEF: {
+            const UnionDefNode& node = this.store.getUnionDef(id);
+            checkNamingTypeDef("Union", String(this.interner.get(node.unionName)), header.span, this.config.namingConvention, this.findings);
+        }
+        case AstNodeKind::GLOBAL_VAR_DEF: {
+            const GlobalVarDefNode& node = this.store.getGlobalVarDef(id);
+            checkNamingGlobalVarDef(String(this.interner.get(node.varName)), header.span, this.config.namingConvention, this.findings);
+        }
+    }
+    Vector<NodeId> children;
+    collectChildren(*this.store, id, children);
+    foreach NodeId child : children {
+        this.visitNode(child);
+    }
+}
+
+p LintPass.checkFctDef(NodeId id) {
+    const AstHeader* header = getHeader(*this.store, id);
+    const FctDefNode& node = this.store.getFctDef(id);
+    const FctNameNode& nameNode = this.store.getFctName(node.name);
+    const String name = String(this.interner.get(nameNode.name));
+    const Span nameSpan = getHeader(*this.store, node.name).span;
+    checkNamingFctDef(name, nameSpan, this.config.namingConvention, this.findings);
+    checkParamCount("Function", name, this.getParamCount(node.paramLst), header.span, this.config.tooManyParameters, this.findings);
+    checkComplexity("Function", name, *this.store, node.body, header.span, this.config.cyclomaticComplexity, this.findings);
+}
+
+p LintPass.checkProcDef(NodeId id) {
+    const AstHeader* header = getHeader(*this.store, id);
+    const ProcDefNode& node = this.store.getProcDef(id);
+    const FctNameNode& nameNode = this.store.getFctName(node.name);
+    const String name = String(this.interner.get(nameNode.name));
+    const Span nameSpan = getHeader(*this.store, node.name).span;
+    checkNamingProcDef(name, nameSpan, this.config.namingConvention, this.findings);
+    checkParamCount("Procedure", name, this.getParamCount(node.paramLst), header.span, this.config.tooManyParameters, this.findings);
+    checkComplexity("Procedure", name, *this.store, node.body, header.span, this.config.cyclomaticComplexity, this.findings);
+}
+
+/**
+ * @param paramLst PARAM_LST of a function, or no node
+ * @return Number of parameters
+ */
+f<long> LintPass.getParamCount(NodeId paramLst) {
+    if paramLst == noNodeId() {
+        return 0l;
+    }
+    return cast<long>(this.store.getParamLst(paramLst).params.count);
+}

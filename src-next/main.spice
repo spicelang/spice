@@ -303,6 +303,11 @@ import "@/syntax/parser/parser-state";
 import "@/syntax/parser/parser-test";
 import "@/syntax/parser/stmt-parser";
 import "@/syntax/parser/type-parser";
+import "@/tools/lint/lint-command";
+import "@/tools/lint/lint-config";
+import "@/tools/lint/lint-pass";
+import "@/tools/lint/lint-rules";
+import "@/tools/lint/lint-test";
 import "@/tools/format/format-command";
 import "@/tools/format/format-command-test";
 import "@/tools/format/format-config";
@@ -313,17 +318,6 @@ import "@/tools/format/format-token";
 import "@/tools/format/formatter";
 import "@/tools/viz/dependency-graph";
 import "@/tools/viz/dependency-graph-test";
-
-/**
- * @param options Resolved options
- * @return Whether the command asks for something that the stages behind the front end produce: the other dumps, running the
- * program, or the lint run
- */
-f<bool> needsLaterStages(const ResolvedOptions& options) {
-    const DumpSettings& dump = options.dump;
-    return dump.dumpCacheStats || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles
-        || options.execute || options.lintOnly;
-}
 
 /**
  * Create the directories of the plan. A failure is fatal, like in legacy
@@ -343,8 +337,7 @@ f<bool> createPlannedDirectories(const ResolvePlan& plan) {
 }
 
 /**
- * Entry point to the re-implementation of the Spice compiler. It parses the command line and resolves the options. The compiler
- * pipeline is not there yet, so a command that would compile ends with an error after the options are valid.
+ * Entry point to the re-implementation of the Spice compiler. It parses the command line, resolves the options and runs the command.
  *
  * @param argc Argument count
  * @param argv Argument vector
@@ -397,11 +390,6 @@ f<int> main(int argc, string[] argv) {
     if options.execute {
         return runExecutable(options);
     }
-    // The stages behind the front end are not there yet. A command that asks for the AST dump and nothing that needs the later stages is done,
-    // anything else would compile, so it ends with an error
-    if (options.dump.dumpAST || options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances || options.dump.dumpSir) && !needsLaterStages(options) {
-        return 0;
-    }
-    printf("The compiler pipeline is not implemented yet in the re-implementation\n");
-    return 2;
+    // The output is built and nothing is left to run
+    return 0;
 }

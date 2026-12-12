@@ -1,0 +1,190 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/text/toml/toml-value";
+
+// Own imports
+import "@/base/manifest";
+import "@/diag/diagnostic";
+
+// Ids of the lint rules. They are the keys of the rules in the [lint.rules] table of the manifest
+// legacy: linter/lint-config.spice:6-8
+public const string NAMING_CONVENTION_RULE_ID = "naming-convention";
+public const string TOO_MANY_PARAMETERS_RULE_ID = "too-many-parameters";
+public const string CYCLOMATIC_COMPLEXITY_RULE_ID = "cyclomatic-complexity";
+
+// A caller has to hold this many arguments in mind (and their order) at every call site
+const long DEFAULT_MAX_PARAM_COUNT = 6l;
+// McCabe's original recommendation for the complexity ceiling of a single routine
+const long DEFAULT_MAX_CYCLOMATIC_COMPLEXITY = 10l;
+
+// Names of the tables of the manifest, that hold the configuration of the linter
+const string TABLE_LINT = "lint";
+const string LINT_RULES_TABLE_NAME = "rules";
+
+/**
+ * Configuration of a single lint rule. It can be adjusted in the [lint.rules] table of the manifest (spice.toml)
+ */
+// legacy: linter/lint-config.spice:16-20
+public type LintRuleConfig struct {
+    public bool enabled = true
+    public Severity severity = Severity::WARNING
+    public long max = 0l // Threshold of the rules, that have one, e.g. the maximum number of parameters. Unused otherwise
+}
+
+/**
+ * Configuration of all lint rules. Defaults to the built-in configuration, if the manifest does not adjust it
+ */
+// legacy: linter/lint-config.spice:25-29
+public type LintConfig struct {
+    public LintRuleConfig namingConvention
+    public LintRuleConfig tooManyParameters
+    public LintRuleConfig cyclomaticComplexity
+}
+
+public p LintConfig.ctor() {
+    this.tooManyParameters.max = DEFAULT_MAX_PARAM_COUNT;
+    this.cyclomaticComplexity.max = DEFAULT_MAX_CYCLOMATIC_COMPLEXITY;
+}
+
+/**
+ * Get the configuration of the rule with the given id
+ *
+ * @param ruleId Id of the rule
+ * @return Configuration of the rule or nil, if there is no rule with the given id
+ */
+// legacy: linter/lint-config.spice:36-47
+public f<LintRuleConfig*> LintConfig.getRuleConfig(const String& ruleId) {
+    if ruleId == NAMING_CONVENTION_RULE_ID {
+        return &this.namingConvention;
+    }
+    if ruleId == TOO_MANY_PARAMETERS_RULE_ID {
+        return &this.tooManyParameters;
+    }
+    if ruleId == CYCLOMATIC_COMPLEXITY_RULE_ID {
+        return &this.cyclomaticComplexity;
+    }
+    return nil<LintRuleConfig*>;
+}
+
+/**
+ * Check if the rule with the given id has a threshold, that can be adjusted with the 'max' key
+ *
+ * @param ruleId Id of the rule
+ * @return Has a threshold or not
+ */
+// legacy: linter/lint-config.spice:55-57
+public f<bool> hasRuleThreshold(const String& ruleId) {
+    return ruleId == TOO_MANY_PARAMETERS_RULE_ID || ruleId == CYCLOMATIC_COMPLEXITY_RULE_ID;
+}
+
+/**
+ * Read the configuration of one lint rule from its table of the manifest
+ *
+ * @param reader Reader of the manifest
+ * @param ruleId Id of the rule
+ * @param ruleTable Table of the rule
+ * @param ruleConfig Configuration to update
+ */
+// legacy: util/manifest.spice:97-113 (inside readLintRulesTable)
+p readLintRuleTable(ManifestReader& reader, const String& ruleId, TomlValue* ruleTable, LintRuleConfig& ruleConfig) {
+    const String ruleTableName = String(TABLE_LINT) + "." + LINT_RULES_TABLE_NAME + "." + ruleId;
+    if !reader.expectTable(ruleTable, ruleTableName) {
+        return;
+    }
+    for unsigned long j = 0l; j < ruleTable.getTableSize() && !reader.hasError(); j++ {
+        const String& key = ruleTable.getTableKey(j);
+        TomlValue* value = ruleTable.getTableValue(j);
+        const String keyName = ruleTableName + "." + key;
+        if key == "enabled" {
+            bool enabled = true;
+            if reader.readBool(value, keyName, enabled) {
+                ruleConfig.enabled = enabled;
+            }
+        } else if key == "severity" {
+            Vector<String> severities;
+            severities.pushBack(String("info"));
+            severities.pushBack(String("warning"));
+            severities.pushBack(String("error"));
+            unsigned long index = 0l;
+            if reader.readOneOf(value, keyName, severities, index) {
+                ruleConfig.severity = index == 0l ? Severity::INFO : (index == 1l ? Severity::WARNING : Severity::ERROR);
+            }
+        } else if key == "max" && hasRuleThreshold(ruleId) {
+            long max = 0l;
+            if reader.readInteger(value, keyName, 1l, NO_UPPER_BOUND, max) {
+                ruleConfig.max = max;
+            }
+        } else {
+            reader.reportUnknownKey(keyName);
+        }
+    }
+}
+
+/**
+ * Read the configuration of the individual lint rules from the [lint.rules] table
+ *
+ * @param reader Reader of the manifest
+ * @param rulesTable Value of the [lint.rules] table
+ * @param config Configuration to update
+ */
+// legacy: util/manifest.spice:86-114 (readLintRulesTable)
+p readLintRulesTable(ManifestReader& reader, TomlValue* rulesTable, LintConfig& config) {
+    const String rulesTableName = String(TABLE_LINT) + "." + LINT_RULES_TABLE_NAME;
+    if !reader.expectTable(rulesTable, rulesTableName) {
+        return;
+    }
+    for unsigned long i = 0l; i < rulesTable.getTableSize() && !reader.hasError(); i++ {
+        const String& ruleId = rulesTable.getTableKey(i);
+        LintRuleConfig* ruleConfig = config.getRuleConfig(ruleId);
+        if ruleConfig == nil<LintRuleConfig*> {
+            reader.setError("Unknown lint rule '" + ruleId + "'");
+            return;
+        }
+        readLintRuleTable(reader, ruleId, rulesTable.getTableValue(i), *ruleConfig);
+    }
+}
+
+/**
+ * Read the configuration of the lint rules from the given manifest. Rules, that the manifest does not configure, keep their
+ * default configuration.
+ *
+ * @param manifestPath Path of the manifest. Empty for the default configuration
+ * @param displayBaseDir Dir, that the path of the manifest is printed relative to in error messages
+ * @param error Receives the message of the first error in the form '<display path>: <message>', which the caller wraps into the
+ *              INVALID_MANIFEST diagnostic. Empty, if the manifest is valid
+ * @return Configuration of the lint rules. The default configuration, if there was an error
+ */
+// legacy: util/manifest.spice:204-224 (readLintConfig)
+public f<LintConfig> readLintConfig(const FilePath& manifestPath, const FilePath& displayBaseDir, String& error) {
+    LintConfig config;
+    error = String("");
+    if manifestPath.isEmpty() {
+        return config;
+    }
+    ManifestReader reader = ManifestReader(manifestPath, displayBaseDir);
+    TomlValue* root = reader.parse();
+    if root == nil<TomlValue*> {
+        error = reader.getError();
+        return config;
+    }
+    TomlValue* lintTable = root.getFieldOrNil(TABLE_LINT);
+    if lintTable != nil<TomlValue*> && reader.expectTable(lintTable, String(TABLE_LINT)) {
+        for unsigned long i = 0l; i < lintTable.getTableSize() && !reader.hasError(); i++ {
+            const String& key = lintTable.getTableKey(i);
+            if key != LINT_RULES_TABLE_NAME {
+                reader.reportUnknownKey(String(TABLE_LINT) + "." + key);
+                break;
+            }
+            readLintRulesTable(reader, lintTable.getTableValue(i), config);
+        }
+    }
+    deleteTomlValue(root);
+    if reader.hasError() {
+        error = reader.getError();
+        return LintConfig();
+    }
+    return config;
+}

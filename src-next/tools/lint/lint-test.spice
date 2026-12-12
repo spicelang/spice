@@ -1,0 +1,140 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+
+// Own imports
+import "@/base/interner";
+import "@/base/test-util";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/diag/render";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/syntax/lexer/lexer";
+import "@/syntax/lexer/token-stream";
+import "@/syntax/parser/parser";
+import "@/tools/lint/lint-config";
+import "@/tools/lint/lint-pass";
+import "@/tools/lint/lint-rules";
+
+// Tests of the linter. They port the builtin tests of linter/ and the lint part of the manifest test (util/manifest.spice). The rendered
+// text of the findings is the one of the LinterTests suite, which runs through the `lint` command.
+
+/**
+ * Lint the given source code and render the findings
+ *
+ * @param text Source code
+ * @param config Configuration of the rules
+ * @return The rendered findings, one per line
+ */
+f<String> lintForTest(const string text, const LintConfig& config) {
+    SourceManager sourceManager;
+    DiagnosticEngine engine;
+    Interner interner;
+    AstStore store;
+    sourceManager.setRootSourceFilePath(String("./source.spice"));
+    const FileId file = sourceManager.addString(String("./source.spice"), String(text));
+    TokenStream stream = lex(sourceManager, file, engine);
+    const NodeId root = parse(sourceManager, stream, interner, store, engine, true);
+    assert isNodeId(root);
+    LintPass pass = LintPass(&store, &interner, &config);
+    const Vector<Diagnostic> findings = pass.lint(root);
+    String rendered;
+    foreach const Diagnostic& finding : findings {
+        rendered += renderDiagnostic(sourceManager, finding) + "\n";
+    }
+    return rendered;
+}
+
+// legacy: linter/rules/naming-convention-rule.spice:24-48
+#[test]
+f<bool> testNamingPredicates() {
+    assert isCamelCase(String("camelCase")) && isCamelCase(String("x")) && !isCamelCase(String("PascalCase")) && !isCamelCase(String("snake_case")) && !isCamelCase(String(""));
+    assert isPascalCase(String("PascalCase")) && isPascalCase(String("X")) && !isPascalCase(String("camelCase")) && !isPascalCase(String("Pascal_Case")) && !isPascalCase(String(""));
+    assert isSnakeCase(String("SNAKE_CASE")) && isSnakeCase(String("MAX_1")) && isSnakeCase(String("X")) && !isSnakeCase(String("Snake")) && !isSnakeCase(String("snake_case")) && !isSnakeCase(String(""));
+    return true;
+}
+
+#[test]
+f<bool> testNamingConventionFindings() {
+    const LintConfig config;
+    const String findings = lintForTest("f<int> bad_function() { return 1; }\ntype My_Point struct { int x }\nint MaxRetries = 3;\np Point.print_it() {}\np Point.ctor() {}\ntype Shape interface {}\n", config);
+    assert findings == "[Lint] ./source.spice:1:8: naming-convention: Function name 'bad_function' should be camelCase\n" +
+        "[Lint] ./source.spice:2:1: naming-convention: Struct name 'My_Point' should be PascalCase\n" +
+        "[Lint] ./source.spice:3:1: naming-convention: Global variable name 'MaxRetries' should be SNAKE_CASE\n" +
+        "[Lint] ./source.spice:4:3: naming-convention: Procedure name 'print_it' should be camelCase\n";
+    return true;
+}
+
+// legacy: linter/rules/too-many-parameters-rule.spice:22-35
+#[test]
+f<bool> testTooManyParameters() {
+    LintConfig config;
+    config.tooManyParameters.max = 2l;
+    const String findings = lintForTest("p ok(int a, int b) {}\np tooMany(int a, int b, int c) {}\n", config);
+    assert findings == "[Lint] ./source.spice:2:1: too-many-parameters: Procedure 'tooMany' has 3 parameters (max 2); consider grouping related parameters into a struct\n";
+    return true;
+}
+
+// legacy: linter/rules/cyclomatic-complexity-rule.spice:20-54
+#[test]
+f<bool> testCyclomaticComplexity() {
+    LintConfig config;
+    config.cyclomaticComplexity.max = 3l;
+    config.cyclomaticComplexity.severity = Severity::ERROR;
+    const String findings = lintForTest("f<int> simple(int a) {\n    if a > 1 { return 1; } else if a > 2 { return 2; }\n    return 0;\n}\nf<int> complex(int a) {\n    for int i = 0; i < a; i++ { if i > 1 { return i; } }\n    while a > 0 { a--; }\n    switch a {\n        case 1: { return 1; }\n        case 2: { return 2; }\n    }\n    return 0;\n}\n", config);
+    assert findings == "[Lint error] ./source.spice:5:1: cyclomatic-complexity: Function 'complex' has a cyclomatic complexity of 6 (max 3); consider splitting it up\n";
+    return true;
+}
+
+#[test]
+f<bool> testDisabledRulesAndOperators() {
+    LintConfig config;
+    config.namingConvention.enabled = false;
+    assert lintForTest("f<int> bad_name() { return 1; }\n", config).isEmpty();
+    // Operator overloads are not camelCase on purpose
+    const LintConfig defaults;
+    assert lintForTest("type Point struct { int x }\nf<Point> operator+(const Point& a, const Point& b) { return Point{a.x + b.x}; }\n", defaults).isEmpty();
+    return true;
+}
+
+// legacy: util/manifest.spice:262-302 (testManifestConfig, the lint part)
+#[test]
+f<bool> testReadLintConfig() {
+    const FilePath testDir = makeUniqueTestDir("spice-lint-config-test");
+    createTestDirs(testDir);
+    // Without a manifest the defaults apply
+    String error;
+    const LintConfig defaults = readLintConfig(FilePath(), testDir, error);
+    // The tables of Spice Shaker are left alone
+    writeTestFile(testDir / "spice.toml", "[package]\nname = \"test\"\n\n[lint.rules]\nnaming-convention = { enabled = false }\ntoo-many-parameters = { max = 3, severity = \"error\" }\n");
+    String validError;
+    const LintConfig config = readLintConfig(testDir / "spice.toml", testDir, validError);
+    writeTestFile(testDir / "spice.toml", "[lint.rules]\nunknown-rule = { enabled = false }\n");
+    String unknownRuleError;
+    readLintConfig(testDir / "spice.toml", testDir, unknownRuleError);
+    writeTestFile(testDir / "spice.toml", "[lint.rules]\ncyclomatic-complexity = { severity = \"fatal\" }\n");
+    String severityError;
+    readLintConfig(testDir / "spice.toml", testDir, severityError);
+    writeTestFile(testDir / "spice.toml", "[lint.rules]\nnaming-convention = { max = 3 }\n");
+    String maxError;
+    readLintConfig(testDir / "spice.toml", testDir, maxError);
+    writeTestFile(testDir / "spice.toml", "[lint]\nrules2 = 1\n");
+    String keyError;
+    readLintConfig(testDir / "spice.toml", testDir, keyError);
+    removeTestDir(testDir);
+    assert error.isEmpty() && defaults.namingConvention.enabled && defaults.namingConvention.severity == Severity::WARNING;
+    assert defaults.tooManyParameters.max == 6l && defaults.cyclomaticComplexity.max == 10l;
+    assert validError.isEmpty() && !config.namingConvention.enabled;
+    assert config.tooManyParameters.enabled && config.tooManyParameters.max == 3l && config.tooManyParameters.severity == Severity::ERROR;
+    assert config.cyclomaticComplexity.enabled && config.cyclomaticComplexity.max == 10l;
+    assert unknownRuleError == "./spice.toml: Unknown lint rule 'unknown-rule'";
+    assert severityError == "./spice.toml: 'lint.rules.cyclomatic-complexity.severity' has to be one of \"info\", \"warning\" or \"error\"";
+    assert maxError == "./spice.toml: Unknown key 'lint.rules.naming-convention.max'";
+    assert keyError == "./spice.toml: Unknown key 'lint.rules2'";
+    return true;
+}

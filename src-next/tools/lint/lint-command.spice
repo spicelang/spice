@@ -1,0 +1,38 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/diag/render";
+import "@/source/source-manager";
+import "@/syntax/ast/ast-node";
+import "@/syntax/ast/ast-store";
+import "@/tools/lint/lint-config";
+import "@/tools/lint/lint-pass";
+
+/**
+ * Lint one module and print its findings, each in the color of its severity
+ *
+ * @param store Store of the nodes of the module
+ * @param entry ENTRY node of the module
+ * @param interner Interner of the symbols
+ * @param sourceManager Manager of the files, which knows the spans of the findings
+ * @param config Configuration of the rules
+ * @return Number of findings with the error severity
+ */
+// legacy: source-file.spice:1585-1620 (the part of collectAndPrintLintFindings that is about one file)
+public f<unsigned long> printLintFindings(const AstStore& store, NodeId entry, const Interner& interner, const SourceManager& sourceManager, const LintConfig& config) {
+    LintPass lintPass = LintPass(&store, &interner, &config);
+    const Vector<Diagnostic> findings = lintPass.lint(entry);
+    unsigned long errorCount = 0l;
+    foreach const Diagnostic& finding : findings {
+        printf("%s", renderDiagnosticLine(sourceManager, finding).getRaw());
+        if finding.severity == Severity::ERROR {
+            errorCount++;
+        }
+    }
+    return errorCount;
+}
