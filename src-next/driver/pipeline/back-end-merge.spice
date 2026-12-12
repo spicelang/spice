@@ -75,4 +75,3 @@ public f<bool> mergeResults(const Vector<ModuleId>& worklist, const Vector<BackE
     }
     return true;
 }
-
