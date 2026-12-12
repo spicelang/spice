@@ -365,6 +365,9 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         if entry.kind == DeclKind::FUNCTION || entry.kind == DeclKind::PROCEDURE {
             return this.checkFunctionReference(id, entry, name, entryName);
         }
+        if entry.kind == DeclKind::EXT {
+            return this.checkExtReference(id, entry, entryName);
+        }
         const bool isType = entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::ENUM ||
             entry.kind == DeclKind::UNION || entry.kind == DeclKind::ALIAS;
         if !isType { // An extern function (it has no instance yet) or an import: no value
@@ -454,6 +457,30 @@ f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& en
     const TypeKind kind = isFunction ? TypeKind::FUNCTION : TypeKind::PROCEDURE;
     QualType functionType = QualType(store.getFunction(kind, signature, false), getDefaultQualifiers(kind));
     functionType.quals.set(QUAL_PUBLIC, this.sema.decls.get(entry.decl).isPublic);
+    return this.finishFunctionReference(id, entry, entryName, functionType);
+}
+
+/**
+ * The reference to an external function by its name: its value is the function type of the declaration. The module of the declaration is not prepared yet if the
+ * declaration has no type
+ */
+// legacy: TC:4841-4855 (the function branch of visitAtomicExpr, an external declaration has one manifestation)
+f<TypedExpr> AtomicChecker.checkExtReference(NodeId id, const NameEntry& entry, Symbol entryName) {
+    if !this.sema.resolved.hasDeclType(entry.decl) {
+        this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
+        return makeUnresolvedExpr(*this.ctx.types);
+    }
+    QualType functionType = this.sema.resolved.getDeclType(entry.decl);
+    if isUnresolvedType(*this.ctx.types, functionType) {
+        return makeUnresolvedExpr(*this.ctx.types);
+    }
+    functionType.quals.set(QUAL_PUBLIC, this.sema.decls.get(entry.decl).isPublic);
+    return this.finishFunctionReference(id, entry, entryName, functionType);
+}
+
+// The visibility of the function and its reference as value
+f<TypedExpr> AtomicChecker.finishFunctionReference(NodeId id, const NameEntry& entry, Symbol entryName, const QualType& functionType) {
+    TypeStore& store = *this.ctx.types;
     if entry.owner != this.module && !functionType.quals.isPublic() {
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(entryName) + "' due to its private visibility");
         return makeUnresolvedExpr(store);

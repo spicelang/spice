@@ -274,6 +274,16 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
         res.ptr = emitFunctionPointer(*this.ctx, node.global);
         return res;
     }
+    // An external function that is used as a value is declared on demand
+    if kind == DeclKind::EXT {
+        const ExtSignature sig = getExtSignature(*this.ctx, node.global);
+        if this.ctx.unit.module.getFunction(sig.name.getRaw()).isNull() {
+            declareExtFunction(*this.ctx, node.global);
+        }
+        ExprResult res;
+        res.ptr = emitFatPtrTo(*this.ctx, this.ctx.unit.module.getFunction(sig.name.getRaw()));
+        return res;
+    }
     return this.makeVariableResult(this.getGlobalAddress(node.global, node.header.valueType), node.header.valueType);
 }
 
