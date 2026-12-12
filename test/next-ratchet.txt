@@ -1,6 +1,13 @@
 # Test cases (Suite.Case, one per line), that pass with build/spice-next. The next-ratchet CI job runs exactly these with
 # 'python test/run-tests.py --compiler build/spice-next --variant next --ratchet'. A listed case, that fails, blocks the PR.
 # See media/specs/compiler-reimplementation.md, section 8.2.
+BenchmarkTests.benchmark_successAckermann
+BenchmarkTests.benchmark_successFaculty
+BenchmarkTests.benchmark_successFibonacci
+BenchmarkTests.benchmark_successFibonacciThreaded
+BenchmarkTests.benchmark_successHelloWorld
+BenchmarkTests.benchmark_successHelloWorld2
+BenchmarkTests.benchmark_successPidigits
 CommonTests.common_errorCliCodeModelNotSupportedForTarget
 CommonTests.common_errorCliCoverageWithLto
 CommonTests.common_errorCliCoverageWithoutDebugInfo
@@ -216,6 +223,7 @@ IRGeneratorTests.interfaces_successNamedSignatureParams
 IRGeneratorTests.interfaces_successNestedCall
 IRGeneratorTests.lambdas_successCaptures
 IRGeneratorTests.lambdas_successCtorCallInCapturingLambda
+IRGeneratorTests.lambdas_successDifferentCaptureModes
 IRGeneratorTests.lambdas_successExpressionLambda
 IRGeneratorTests.lambdas_successForeignCaptures
 IRGeneratorTests.lambdas_successFunctionLambda
@@ -579,6 +587,7 @@ StdTests.text_xmlSerializer
 StdTests.text_yamlParser
 StdTests.text_yamlSerializer
 StdTests.time_datetime
+StdTests.time_highResTimer
 StdTests.time_timeSmoke
 StdTests.time_timerDurations
 StdTests.type_boolTypeFunctions
@@ -635,6 +644,7 @@ TypeCheckerTests.aliases_errorAliasWithTemplateListNonGenericDecl
 TypeCheckerTests.aliases_errorAliasWithTemplateListNonGenericStructInstantiation
 TypeCheckerTests.aliases_errorAliasWithTemplateListStructInstantiation
 TypeCheckerTests.aliases_errorAliasedTypeUnknown
+TypeCheckerTests.aliases_successComplexAlias
 TypeCheckerTests.aliases_successNestedAliases
 TypeCheckerTests.arrays_errorArraySizeZero
 TypeCheckerTests.arrays_errorDynArrays
@@ -750,6 +760,7 @@ TypeCheckerTests.functions_errorMissingReturnAfterCall
 TypeCheckerTests.functions_errorNonGenericTemplateType
 TypeCheckerTests.functions_errorReturnTypeMatchesDef
 TypeCheckerTests.functions_errorReturnWithoutValueResult
+TypeCheckerTests.functions_successFunctionOverloading1
 TypeCheckerTests.functions_successFunctionOverloading2
 TypeCheckerTests.functions_successGenericOverloadPrefersExplicit
 TypeCheckerTests.functions_successNoreturnCallTerminates

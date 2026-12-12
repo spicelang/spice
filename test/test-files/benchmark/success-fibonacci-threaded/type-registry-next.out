@@ -1,0 +1,93 @@
+Error
+Error&
+Error*
+ErrorTraceBuffer
+ErrorTraceBuffer&
+ErrorTraceBuffer*
+ErrorTraceFrame
+ErrorTraceFrame&
+ErrorTraceFrame[]
+Lambda<S>
+Lambda<S>&
+Lambda<p()>
+Lambda<p()>&
+Lambda<p()>*
+Pthread_attr_t
+Pthread_attr_t*
+Result<T>
+Result<bool>
+Result<bool>*
+Result<byte*>
+Result<byte*>*
+Result<heap byte*>
+Result<heap byte*>&
+Result<heap byte*>*
+S
+T
+T&
+T*
+T*&
+Thread
+Thread&
+Thread*
+Thread[]
+bool
+bool&
+byte
+byte*
+byte*&
+byte**
+char
+char*
+dyn
+f<Error&>()
+f<Result<T>>(const Error&)
+f<Result<T>>(const T&)
+f<Result<T>>(int,string)
+f<Result<T>>(string)
+f<Result<bool>>()
+f<Result<byte*>>(heap byte*,heap byte*,unsigned long)
+f<Result<heap byte*>>(heap byte*,unsigned long)
+f<Result<heap byte*>>(unsigned long)
+f<S>()
+f<T&>()
+f<T&>(const Error&)
+f<T&>(const T&)
+f<T&>(f<T&>(const Error&))
+f<T>()
+f<bool>()
+f<bool>(const heap T*,const heap T*,unsigned long)
+f<heap T*>(heap T*&)
+f<heap byte*>(heap byte*,heap byte*,unsigned long)
+f<heap byte*>(heap byte*,unsigned long)
+f<heap byte*>(unsigned long)
+f<int>()
+f<int>(byte*,string)
+f<int>(const heap byte*,const heap byte*,unsigned long)
+f<int>(int)
+f<int>(long*,Pthread_attr_t*,p())
+f<int>(long,byte**)
+f<long>()
+f<string>()
+int
+long
+long*
+p()
+p()*
+p(Lambda<S>&,const Lambda<S>&)
+p(S)
+p(T&)
+p(const Error&)
+p(const Lambda<S>&)
+p(const Lambda<p()>&)
+p(const T&)
+p(heap T*&)
+p(heap byte*&)
+p(heap byte*)
+p(heap byte*,unsigned long)
+p(int,string)
+p(p())
+p(string)
+p(string,string,unsigned int,unsigned int)
+string
+unresolved
