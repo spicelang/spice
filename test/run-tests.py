@@ -942,7 +942,9 @@ def exec_builtin_tests(result: TestResult) -> None:
     """
     compiler = OPTS.build_compiler or OPTS.compiler
     try:
-        executable_path = build_compiler_sources(compiler, OPTS.work_dir / "compiler-tests", "spice-tests", True)
+        # The directory name is short on purpose: stage0 links with all object paths on the command line, and with the
+        # ~480 objects of src-next the CreateProcess limit of 32,767 characters is close on Windows (long CI checkout path)
+        executable_path = build_compiler_sources(compiler, OPTS.work_dir / "ct", "spice-tests", True)
     except RuntimeError as error:
         result.fail(f"Could not build the builtin tests of the compiler sources: {error}")
     # Builtin tests open fixtures relative to the repository root (e.g. test/fixtures/diag-golden.txt), wherever the runner was started

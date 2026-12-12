@@ -14,7 +14,7 @@ it in parallel (`-j`, default: number of CPUs). It drives three kinds of tests:
   `source.spice` plus reference files the runner compares against (see below).
 - **Linter tests** (`LinterTests`), run against the `lint` subcommand.
 - **Unit tests**: `CompilerTests.BuiltinTests` builds the compiler sources in test build mode (`--build-mode test`, into
-  `build/test-tmp/compiler-tests/`) and runs their builtin tests (`#[test]` functions, e.g. in `src/driver.spice`).
+  `build/test-tmp/ct/`) and runs their builtin tests (`#[test]` functions, e.g. in `src/driver.spice`).
 
 Artifacts go to `build/test-tmp/` (`--work-dir`), which is also the working directory of the compiler and the test programs
 (it links `test-files/`).
