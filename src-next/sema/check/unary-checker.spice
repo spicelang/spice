@@ -315,6 +315,8 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             const bool isIncrement = node.op == PostfixUnaryOp::OP_PLUS_PLUS;
             TypedExpr overloaded;
             if this.tryOverload(id, isIncrement ? OpKind::POSTFIX_PLUS_PLUS : OpKind::POSTFIX_MINUS_MINUS, operand, overloaded) != OpOverloadVerdict::NONE {
+                // legacy: TC:4677-4690. The write is noted behind the result type, whether an overload or the rule table gave it (capture access, lifecycle)
+                this.markWritten(operand);
                 return overloaded;
             }
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
