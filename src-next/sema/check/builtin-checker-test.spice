@@ -631,13 +631,13 @@ f<bool> testBuiltinsOfLaterPackagesLeaveTheBodyIncomplete() {
     return true;
 }
 
-// The names and the hashes of a struct are left to a later work package. The size of a struct and of an array of structs come from the layout of the target, which
+// The hash of a struct is left to a later work package, the name of a struct is folded. The size of a struct and of an array of structs come from the layout of the target, which
 // the lazy layout of the pipeline provides: the body is complete (7.2)
 #[test]
 f<bool> testBuiltinsOfStructsLeaveTheBodyIncomplete() {
     BuiltinRunOptions options;
     BuiltinRun name = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typename<S>();\n}\n", options);
-    assert name.isClean() && !name.isComplete(0u);
+    assert name.isClean() && name.isComplete(0u);
     BuiltinRun id = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typeid<S>();\n}\n", options);
     assert id.isClean() && !id.isComplete(0u);
     BuiltinRun size = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S>();\n}\n", options);

@@ -166,12 +166,12 @@ f<bool> testErrorOfAFieldDoesNotEndTheCheck() {
     return true;
 }
 
-// An alias needs the instantiation of 5d: the body is incomplete
+// An alias of a struct instantiates the struct that it names (7.4)
 #[test]
-f<bool> testAliasesAreLeftTo5d() {
+f<bool> testAliasOfAStructInstantiates() {
     BuiltinRunOptions options;
     BuiltinRun aliased = BuiltinRun((String(TRIVIAL) + "type A alias T;\n\np test() {\n    dyn a = A{1, true};\n}\n").getRaw(), options);
-    assert aliased.isClean() && !aliased.isComplete(0u);
+    assert aliased.isClean() && aliased.isComplete(0u);
     return true;
 }
 

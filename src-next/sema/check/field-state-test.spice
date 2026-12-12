@@ -127,6 +127,17 @@ f<bool> testAssignmentThroughAPointer() {
     return true;
 }
 
+// The item of a subscript is taken bit by bit, like a temporary (legacy: the IR generator resets the entry of a subscript), the copy constructor is looked up all the same
+#[test]
+f<bool> testAssignmentOfASubscriptItemTakesTheBits() {
+    BuiltinRunOptions options;
+    BuiltinRun item = BuiltinRun((String(FIELD_TYPES) + "p test(E* items, E& target) {\n    unsafe {\n        target = items[0];\n    }\n}\n").getRaw(), options);
+    assert item.isClean() && item.isComplete(item.getLastBody());
+    assert countAssigns(item, item.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    assert countAssigns(item, item.getLastBody(), AssignKind::COPY_ASSIGN, false) == 0ul;
+    return true;
+}
+
 // The scope of a destructor that the source declares cleans up the fields: a struct is destructed, a heap pointer is freed, in the reverse order of the
 // declaration. A trivial struct has nothing to do
 #[test]

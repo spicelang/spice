@@ -21,6 +21,7 @@ public type TypedExpr struct {
     public SirId node // The SIR node of the expression, `noSirId()` if it has none
     public QualType valueType // An unresolved type (`TypeKind::UNRESOLVED`) means a revisit or an error that was reported
     public bool isTemporary // The value has no place of its own (legacy: `ExprResult.isTemporary()`). Decided by the place category of the SIR node (5a.5 decision)
+    public bool isSubscriptItem // The item of a subscript on an array or a pointer: the type checker sees a place, but the IR generator resets its entry, so it takes the value as a temporary
     // The entry that the expression stands for: the local variable of a name, the field of a member access, and the entry of the operand for a subscript and a
     // dereference. Assignments, `++` and `--` write it, so it is initialized from then on (legacy: `ExprResult.entry`)
     public PlaceEntry entry
@@ -46,6 +47,7 @@ public type TypedExpr struct {
 public p TypedExpr.ctor() {
     this.node = noSirId();
     this.isTemporary = false;
+    this.isSubscriptItem = false;
     this.entry = noEntry();
     this.alwaysConstructed = false;
     this.local = noLocalId();
@@ -109,6 +111,7 @@ public type StructAssignment struct {
     public FunctionInstanceId ctor // The copy or move constructor, `noFunctionInstanceId()` for a bit copy, a stolen temporary and the return value optimization
     public bool isMove // The constructor is a move constructor
     public bool stealsTemporary // The value is a temporary that the target takes over
+    public bool takesBitwise // The value is the item of a subscript, which the code generation takes over bit by bit like a temporary (the constructor is only looked up)
     public bool isReturnOptimized // The value is a local that a return passes on without a copy (the return value optimization)
     public bool throughRef // The assignment writes the referent of a reference that is already bound: a copy that destructs nothing first (legacy: the `needsCopy` of the IR generator)
     // The overload of `=`: the assignment asks for it if it names its target (`hasTarget`). The call replaces the assignment (`isOverloaded`)
@@ -125,6 +128,7 @@ public p StructAssignment.ctor() {
     this.ctor = noFunctionInstanceId();
     this.isMove = false;
     this.stealsTemporary = false;
+    this.takesBitwise = false;
     this.isReturnOptimized = false;
     this.throughRef = false;
 }

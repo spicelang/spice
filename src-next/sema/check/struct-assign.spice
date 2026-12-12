@@ -236,6 +236,9 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         outcome.ctor = this.implicitCopyCtor(structType, node);
     }
     outcome.isMove = this.isMoveCtor(outcome.ctor);
+    // legacy: ir-generator.spice:961, 4039 (the IR generator resets the entry of a subscript, so an assignment of the item copies no struct but takes its bits;
+    // the type checker has looked up the constructor all the same). A declaration is left alone, where legacy would alias the item
+    outcome.takesBitwise = !isDecl && !isReturn && value.isSubscriptItem && !isRef(store, value.valueType);
     return structType;
 }
 

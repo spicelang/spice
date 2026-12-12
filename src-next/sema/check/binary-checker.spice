@@ -431,7 +431,7 @@ f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
  */
 // legacy: typechecker/type-checker.spice:3885-3918 (visitAssignExpr: rhsMoveCtor, lhsDtorFct), ir-generator.spice:1079-1148 (doAssignment)
 p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const StructAssignment& outcome, bool isFieldDecl, bool isFieldInit, AssignNode& assign) {
-    if outcome.stealsTemporary {
+    if outcome.stealsTemporary || outcome.takesBitwise {
         assign.kind = AssignKind::STEAL_TEMPORARY;
     } else if isFunctionInstanceId(outcome.ctor) {
         assign.kind = outcome.isMove ? AssignKind::MOVE_ASSIGN : AssignKind::COPY_ASSIGN;
