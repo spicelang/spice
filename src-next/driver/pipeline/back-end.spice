@@ -1,0 +1,144 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/dir";
+import "std/io/filepath";
+import "std/text/print";
+
+// Own imports
+import "@/base/system";
+import "@/codegen/target/target-info";
+import "@/diag/diagnostic";
+import "@/diag/render";
+import "@/driver/observers/dot-dump";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/back-end-job";
+import "@/driver/pipeline/ir-dump";
+import "@/driver/pipeline/object-paths";
+import "@/driver/stats/compile-stats";
+import "@/driver/stats/stage-timers";
+import "@/link/link-settings";
+import "@/modules/graph/module-graph";
+import "@/modules/graph/module-graph-orders";
+import "@/source/source-file";
+import "@/source/source-manager";
+
+// The back end of the compilation: it runs the back end job of every module in the order of legacy (`SourceFile.runBackEnd`), hands the object files to the link step and
+// sums the statistics. The jobs of the modules run one after the other here. The merge of the results is always done on the main thread in the order of the modules, so
+// the linker inputs, the warnings and the error that stops the compilation do not depend on which job was faster.
+
+const int DIRECTORY_MODE = 0o0000777;
+
+/**
+ * @param options Resolved options
+ * @param jobCount Number of jobs that may run at the same time (`getCompileJobCount`)
+ * @param moduleCount Number of modules of the back end
+ * @return Whether the jobs of the modules run on several threads. The back end stays serial with LTO (all modules share the LTO context and module), when a dump is
+ *         requested (their output order is part of what the user reads, and `--abort-after-dump` expects a well-defined stop) and with a single module
+ */
+// legacy: source-file.spice:968-1018 (runBackEnd), media/specs/parallel-backend.md (When the back end stays serial)
+public f<bool> shouldRunBackEndInParallel(const ResolvedOptions& options, unsigned long jobCount, unsigned long moduleCount) {
+    const DumpSettings& dump = options.dump;
+    const bool dumpRequested = dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles;
+    const unsigned long jobs = jobCount < moduleCount ? jobCount : moduleCount;
+    return jobs > 1ul && !options.useLTO && !dumpRequested;
+}
+
+/**
+ * Create the directories of the object files below the output dir. The directories are made before the first job starts, so that no job races for them
+ *
+ * @param plan The object files of the compilation
+ * @param sink Sink for the error
+ * @param linkRequest Receives the directories, which the cleanup of the link removes again if they are empty
+ * @return Whether all directories exist. If not, the error went to the sink
+ */
+f<bool> createObjectDirectories(const ObjectFilePlan& plan, IDiagnosticSink* sink, LinkRequest& linkRequest) {
+    foreach const String& directory : plan.directories {
+        if mkDirs(directory.getRaw(), MODE_ALL_RWX) != 0 {
+            reportIoError(sink, "Could not create directory '" + directory + "'");
+            return false;
+        }
+        linkRequest.addCreatedDirectory(FilePath(directory));
+    }
+    return true;
+}
+
+/**
+ * Take over the outcome of the job of a module, on the main thread: print the warnings of the object emitter, report the error, sum the statistics and register the object file
+ *
+ * @param module The module
+ * @param jobResult Outcome of its job
+ * @param sourceManager Source manager for the warnings
+ * @param sink Sink for the error
+ * @param timers Receives the times of the stages
+ * @param counters Receives the size of the module for the statistics
+ * @param linkRequest Receives the object file and the request for libm
+ * @param aborted Receives whether the compilation ends after this module (`--abort-after-dump`)
+ * @return Whether the job went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:754-765 (concludeCompilation: the object file is registered with the linker)
+f<bool> mergeResult(ModuleId module, const BackEndResult& jobResult, const SourceManager& sourceManager, IDiagnosticSink* sink, StageTimers& timers,
+    CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
+    const unsigned long timerModule = cast<unsigned long>(module.index);
+    timers.setStageTime(timerModule, StageKind::IR_GENERATOR, jobResult.irGeneratorMicros);
+    timers.setStageTime(timerModule, StageKind::IR_OPTIMIZER, jobResult.irOptimizerMicros);
+    timers.setStageTime(timerModule, StageKind::OBJECT_EMITTER, jobResult.objectEmitterMicros);
+    foreach const Diagnostic& warning : jobResult.warnings {
+        printf("%s", renderDiagnosticLine(sourceManager, warning).getRaw());
+    }
+    if jobResult.failed {
+        sink.report(noFileId(), jobResult.failure);
+        return false;
+    }
+    counters.irFunctions += jobResult.irFunctions;
+    counters.irInstructions += jobResult.irInstructions;
+    if jobResult.aborted {
+        aborted = true;
+    }
+    if jobResult.emitted {
+        linkRequest.addEmittedObjectFile(jobResult.objectPath);
+        linkRequest.linkLibMath = linkRequest.linkLibMath || jobResult.requestsLibMath;
+    }
+    return true;
+}
+
+/**
+ * The back end of the compilation: the object files of all modules, dependencies first
+ *
+ * @param inputs The inputs that all jobs share
+ * @param graph The module graph
+ * @param sink Sink for the error
+ * @param timers Receives the times of the stages
+ * @param counters Receives the size of the modules for the statistics
+ * @param linkRequest Receives the object files, the directories and the request for libm, for the link step
+ * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
+ * @return Whether the back end went through. If not, the error went to the sink
+ */
+// legacy: source-file.spice:915-1032 (collectBackEndSourceFiles, runBackEnd)
+public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnosticSink* sink, StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest,
+    bool& aborted) {
+    const ResolvedOptions& options = *inputs.options;
+    const ModuleId rootId = makeModuleId(0u);
+    // Every module comes after the modules it imports: the order of the jobs, the warnings and the linker inputs
+    const Vector<ModuleId> worklist = getPostOrder(graph, rootId);
+    const FilePath mainDir = FilePath(FilePath(graph.get(rootId).canonicalKey).getParentDir());
+    const FilePath stdDir = findStdDir().canonical();
+    const ObjectFilePlan plan = planObjectFiles(options, graph, worklist, mainDir, stdDir);
+    if !createObjectDirectories(plan, sink, linkRequest) {
+        return false;
+    }
+    initializeLLVMTargets(options.isNativeTarget);
+    foreach const ModuleId module : worklist {
+        BackEndResult jobResult;
+        runModuleBackEnd(inputs, module, plan.paths.get(cast<unsigned long>(module.index)), jobResult);
+        if !mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted) {
+            return false;
+        }
+        // legacy: source-file.spice:1015 (the compilation ends after the first module that asked for it)
+        if aborted {
+            return true;
+        }
+    }
+    return true;
+}

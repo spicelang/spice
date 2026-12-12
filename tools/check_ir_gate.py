@@ -3,7 +3,7 @@
 
 The gate compares the unoptimized IR that spice-next dumps for a test case with the reference file of the case (the IR that legacy writes), byte for byte, after
 the `dso_local` markers are erased like test/run-tests.py does and the hashes of the `!type` metadata are replaced (they differ by design). It needs no legacy build and ignores everything behind the dump: the compiler ends after the IR
-dump (`--abort-after-dump`), so the cases need no object emitter or linker.
+dump of the main source, behind which the back end of all modules goes on (their object files go to the work dir).
 
 The cases are listed in test/next-ir-gate.txt, one path relative to test/test-files per line, e.g. `irgenerator/builtins/success-panic`. Empty lines and `#`
 comments are ignored. A case that is not identical is a failure, so the list only grows.
@@ -138,7 +138,9 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
         link_test_files(Path(tmp) / "test-files")
         # The unoptimized IR ends the compilation (at -O0, the flag ends it behind that dump). An optimized dump is the last one of the compiler, so the flag ends it there
         # as well, except for @O0, where the flag would end the compilation before the pipeline ran
-        abort = ["--abort-after-dump"] if level != "0" else []
+        # No `--abort-after-dump`: the compiler ends behind the first dump of its worklist, which is the dump of a dependency (a runtime module that the case needs),
+        # not the one of the main source. The back end runs to its end (the object files of all modules) in the work dir
+        abort: list[str] = []
         args = [str(compiler), "build", "--test-mode", *parse_test_args(source), *test_main_args(case_dir), "--output", str(Path(tmp) / "object.o"), f"-O{level or '0'}",
                 "--output-container", "obj", "--dump-ir", "--dump-to-files", *abort, f"./test-files/{case}/source.spice"]
         env = {**os.environ, "SPICE_STD_DIR": os.environ.get("SPICE_STD_DIR", str(ROOT / "std"))}

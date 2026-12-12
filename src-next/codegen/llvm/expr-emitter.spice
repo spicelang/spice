@@ -274,12 +274,39 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
         res.ptr = emitFunctionPointer(*this.ctx, node.global);
         return res;
     }
-    // legacy: ir-generator.spice:4358-4363. A global of another module is declared in this module on its first use
-    if !this.ctx.unit.hasGlobal(node.global) {
-        const string name = this.ctx.interner.get(this.ctx.model.decls.get(node.global).name);
-        this.ctx.unit.setGlobal(node.global, this.ctx.unit.module.getOrInsertGlobal(name, this.ctx.lower(node.header.valueType)));
+    return this.makeVariableResult(this.getGlobalAddress(node.global, node.header.valueType), node.header.valueType);
+}
+
+/**
+ * The address of a global. A global of another module is declared in this module on its first use
+ */
+// legacy: ir-generator.spice:4358-4363
+public f<llvm::Value> ExprEmitter.getGlobalAddress(DeclId global, const QualType& valueType) {
+    if !this.ctx.unit.hasGlobal(global) {
+        const string name = this.ctx.interner.get(this.ctx.model.decls.get(global).name);
+        this.ctx.unit.setGlobal(global, this.ctx.unit.module.getOrInsertGlobal(name, this.ctx.lower(valueType)));
     }
-    return this.makeVariableResult(this.ctx.unit.getGlobal(node.global), node.header.valueType);
+    return this.ctx.unit.getGlobal(global);
+}
+
+/**
+ * One side of a ternary: its address or its value. A side that needs a copy gets one in a slot of the result type: the side may be a reference, which would size the
+ * slot too small
+ */
+// legacy: ir-generator.spice:3417-3454 (visitTernaryExpr)
+f<llvm::Value> ExprEmitter.emitTernarySide(SirId side, bool byAddress, bool copies, const TernaryNode& node) {
+    if !byAddress {
+        return this.resolveValue(side);
+    }
+    const llvm::Value original = this.resolveAddress(side);
+    if !copies {
+        return original;
+    }
+    const llvm::Value copy = this.ctx.insertAlloca(node.header.valueType);
+    Vector<llvm::Value> ctorArgs;
+    ctorArgs.pushBack(original);
+    emitCtorOrDtorCall(*this.ctx, copy, node.copyCtor, ctorArgs);
+    return copy;
 }
 
 /**
@@ -447,7 +474,10 @@ f<ExprResult> ExprEmitter.emitIndex(SirId id) {
         res.ptr = ctx.unit.builder.createInBoundsGEP(ctx.unit.types.lower(containerId), arrayAddress, indices);
     } else {
         const llvm::Value pointer = resolveValue(ctx, base, baseType);
-        res.ptr = ctx.unit.builder.createInBoundsGEP(ctx.unit.types.lower(container.inner), pointer, indexValue);
+        // The contained type of a string is a char
+        // legacy: type.spice (getContained of TY_STRING)
+        const llvm::Type elementType = container.kind == TypeKind::STRING ? llvm::getInt8Ty(ctx.unit.context) : ctx.unit.types.lower(container.inner);
+        res.ptr = ctx.unit.builder.createInBoundsGEP(elementType, pointer, indexValue);
     }
     return res;
 }
@@ -585,24 +615,54 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
     const llvm::BasicBlock exitBlock = ctx.createBlock(String("cond.exit.") + location);
     ctx.insertCondJump(condValue, trueBlock, falseBlock);
 
-    // A reference result selects between the addresses of the sides, which keeps the identity of the selected variable
+    // A reference result selects between the addresses of the sides, which keeps the identity of the selected variable. A struct side that is copied goes by
+    // address too: the side that is not copied is used where it is, the other one gets a copy that its branch makes
     const bool isReference = ctx.store.get(node.header.valueType.id).kind == TypeKind::REF;
+    const bool anyCopies = node.trueCopies || node.falseCopies;
+    const bool byAddress = isReference || anyCopies;
     ctx.switchToBlock(trueBlock);
-    const llvm::Value trueValue = isReference ? this.resolveAddress(node.thenExpr) : this.resolveValue(node.thenExpr);
+    const llvm::Value trueValue = this.emitTernarySide(node.thenExpr, byAddress, node.trueCopies, node);
     // The block may have changed while the side was emitted
     trueBlock = builder.getInsertBlock();
     ctx.insertJump(exitBlock);
 
     ctx.switchToBlock(falseBlock);
-    const llvm::Value falseValue = isReference ? this.resolveAddress(node.elseExpr) : this.resolveValue(node.elseExpr);
+    const llvm::Value falseValue = this.emitTernarySide(node.elseExpr, byAddress, node.falseCopies, node);
     falseBlock = builder.getInsertBlock();
     ctx.insertJump(exitBlock);
 
     ctx.switchToBlock(exitBlock);
-    llvm::Value phi = builder.createPhi(isReference ? llvm::getPtrTy(ctx.unit.context) : ctx.lower(node.header.valueType), "cond.result");
+    llvm::Value phi = builder.createPhi(byAddress ? llvm::getPtrTy(ctx.unit.context) : ctx.lower(node.header.valueType), "cond.result");
     phi.addIncoming(trueValue, trueBlock);
     phi.addIncoming(falseValue, falseBlock);
-    return isReference ? makePlaceResult(phi) : makeValueResult(phi);
+    if isReference {
+        return makePlaceResult(phi);
+    }
+    if anyCopies {
+        // One copy is the result by itself, if both sides copy, the copies are copied into the result
+        llvm::Value resultPtr = phi;
+        if node.trueCopies && node.falseCopies {
+            resultPtr = ctx.insertAlloca(node.header.valueType);
+            Vector<llvm::Value> ctorArgs;
+            ctorArgs.pushBack(phi);
+            emitCtorOrDtorCall(ctx, resultPtr, node.copyCtor, ctorArgs);
+        }
+        if ctx.valueTemps.contains(id.index) {
+            ctx.bindValueTemp(id, resultPtr);
+        }
+        return makePlaceResult(resultPtr);
+    }
+    // A struct that needs a destructor lives in the slot of the temporary that keeps track of it. Somebody who took the temporary over (the return) needs none
+    // legacy: ir-generator.spice:3524-3534
+    ExprResult res = makeValueResult(phi);
+    if ctx.store.get(node.header.valueType.id).kind == TypeKind::STRUCT && ctx.valueTemps.contains(id.index) &&
+        !ctx.body.temps.get(ctx.valueTemps.get(id.index)).taken {
+        const llvm::Value slot = ctx.insertAlloca(phi.getType());
+        builder.createStore(phi, slot);
+        ctx.bindValueTemp(id, slot);
+        res.ptr = slot;
+    }
+    return res;
 }
 
 /**
@@ -621,6 +681,14 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if ctx.elideFieldGeps && node.kind == AssignKind::MEMCPY {
         // legacy: a generated copy or move constructor takes the address of the field of the original before the one of the new object
         ExprResult original = this.emit(node.rhs);
+        if ctx.store.get(this.getType(node.lhs).id).kind == TypeKind::REF {
+            // A reference field is copied as the pointer that it holds: the new object refers to the same referent
+            ExprResult target = this.emit(node.lhs);
+            const llvm::Value sourceSlot = original.refPtr.isNull() ? resolveAddress(ctx, original) : original.refPtr;
+            const llvm::Value targetSlot = target.refPtr.isNull() ? resolveAddress(ctx, target) : target.refPtr;
+            emitShallowCopy(ctx, sourceSlot, llvm::getPtrTy(ctx.unit.context), targetSlot);
+            return target;
+        }
         const llvm::Value targetAddress = this.resolveAddress(node.lhs);
         return emitStructAssign(ctx, node, original, this.getType(node.rhs), targetAddress);
     }
@@ -635,6 +703,16 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if lhsIsReference && this.isResultVariable(node.lhs) {
         // The reference `result` is bound to the referent of the right side, not assigned through
         // legacy: ir-generator.spice:990-1004
+        const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
+        ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
+        ExprResult bound;
+        bound.value = referencedAddress;
+        bound.ptr = lhs.refPtr;
+        return bound;
+    }
+    if lhsIsReference && this.isInitialFieldRefAssign(node) {
+        // The constructor binds a reference field to the referent of the right side (the first assignment of the field)
+        // legacy: ir-generator.spice:986-1004
         const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
         ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
         ExprResult bound;
@@ -664,10 +742,32 @@ f<bool> ExprEmitter.isResultVariable(SirId id) {
     return sir.getKind(id) == SirKind::LOCAL_REF && this.ctx.body.locals.get(sir.getLocalRef(id).local.index).isResult;
 }
 
-// Whether the node is a variable of a reference type, which holds the address of its referent
+// Whether the node is a variable or a field of a reference type, which holds the address of its referent
 f<bool> ExprEmitter.isReferenceVariable(SirId id) {
     const SirKind kind = this.ctx.body.store.getKind(id);
-    return (kind == SirKind::LOCAL_REF || kind == SirKind::THIS) && this.ctx.store.get(this.getType(id).id).kind == TypeKind::REF;
+    return (kind == SirKind::LOCAL_REF || kind == SirKind::THIS || kind == SirKind::FIELD_ACCESS) && this.ctx.store.get(this.getType(id).id).kind == TypeKind::REF;
+}
+
+/**
+ * @param node Assignment to a variable or a field of a reference type
+ * @return Whether the assignment binds a reference field in a constructor: the left side is a direct field of `this`, and the right side is a named reference. Every other
+ *         assignment writes through the reference
+ */
+// legacy: ir-generator.spice:986-1004 (isInitialFieldRefAssign), ast-nodes.spice:2495 (isDirectFieldOfThis)
+f<bool> ExprEmitter.isInitialFieldRefAssign(const AssignNode& node) {
+    const SirStore& sir = this.ctx.body.store;
+    if !this.ctx.inCtorBody || sir.getKind(node.lhs) != SirKind::FIELD_ACCESS {
+        return false;
+    }
+    const FieldAccessNode& field = sir.getFieldAccess(node.lhs);
+    const bool baseIsThis = sir.getKind(field.base) == SirKind::THIS
+        || (sir.getKind(field.base) == SirKind::LOCAL_REF && sir.getLocalRef(field.base).local.index == this.ctx.body.thisLocal.index);
+    if !baseIsThis {
+        return false;
+    }
+    // The right side is a reference with an entry: a variable or a field
+    const SirKind rhsKind = sir.getKind(node.rhs);
+    return this.ctx.store.get(this.getType(node.rhs).id).kind == TypeKind::REF && (rhsKind == SirKind::LOCAL_REF || rhsKind == SirKind::THIS || rhsKind == SirKind::FIELD_ACCESS);
 }
 
 // legacy: ir-generator.spice:3317-3355 (visitAssignExpr, compound assignment)
@@ -955,7 +1055,7 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     } else {
         this.emitArgs(node.args, instance.paramTypes, args);
     }
-    if ctx.elideFieldGeps {
+    if ctx.elideFieldGeps || ctx.inPreamble {
         // legacy: the preamble of a generated member calls the constructors of the fields with the attributes of `this` only (generateCtorOrDtorCall)
         args.removeAt(0ul);
         emitCtorOrDtorCall(ctx, thisPtr, node.ctorFn, args);
@@ -1032,12 +1132,25 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     const FunctionInstance& instance = ctx.model.getInstance(node.fnInstance);
     assert !isMethodInstance(instance) && node.operands.count == instance.paramTypes.getSize();
     Vector<llvm::Value> args;
+    // The operands of an operator are all visited first, in the order of the source, and resolved afterwards: a reference variable is loaded after the code of
+    // the right side, a constant is stored after the load of the left side. The operands of the subscript are visited and resolved one by one
+    // legacy: op-rule-conversion-manager.spice:1126-1226 (callOperatorOverloadFct)
+    Vector<ExprResult> results;
+    for unsigned int i = 0u; i < node.operands.count; i++ {
+        if node.visitsFirst || i == 0u {
+            results.pushBack(this.emit(ctx.body.store.getChild(node.operands, i)));
+        }
+    }
     for unsigned int i = 0u; i < node.operands.count; i++ {
         const SirId operand = ctx.body.store.getChild(node.operands, i);
         const QualType& paramType = instance.paramTypes.get(i);
         // legacy: a by-value parameter that owns its argument gets a copy of it, and a sized array decays to the address of a writable array (6c)
         assert !isOwnedByValueParam(*ctx.model.queries, paramType) && !isDecayedArray(*ctx.store, paramType);
-        args.pushBack(is(*ctx.store, paramType, TypeKind::REF) ? this.resolveAddress(operand) : this.resolveValue(operand));
+        if !node.visitsFirst && i > 0u {
+            results.pushBack(this.emit(operand));
+        }
+        ExprResult& res = results.get(i);
+        args.pushBack(is(*ctx.store, paramType, TypeKind::REF) ? resolveAddress(ctx, res) : resolveValue(ctx, res, this.getType(operand)));
     }
     const CallOutcome outcome = emitDirectCall(ctx, node.fnInstance, args, false);
     // A procedure yields true
@@ -1160,8 +1273,16 @@ p ExprEmitter.emitDrop(SirId id) {
     const DropNode& node = ctx.body.store.getDrop(id);
     // legacy: ir-generator.spice:7077-7085 (generateDtorBodyPreamble): the destructor of a field loads the this pointer on its own
     ctx.privateThis = ctx.elideFieldGeps;
+    // The scope end of a destructor of the source cleans the fields up like a generated one: their GEPs have no name
+    const bool isFieldPlace = ctx.body.store.getKind(node.place) == SirKind::FIELD_ACCESS;
+    if isFieldPlace {
+        ctx.unnamedFieldGeps = true;
+    }
     const llvm::Value address = this.getPlaceAddressOrNull(node.place);
     ctx.privateThis = false;
+    if isFieldPlace {
+        ctx.unnamedFieldGeps = false;
+    }
     if address.isNull() {
         return;
     }

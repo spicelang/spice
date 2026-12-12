@@ -11,6 +11,7 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/lambda-escape";
 import "@/sema/check/op-checker";
+import "@/sema/check/op-overload";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
@@ -19,6 +20,7 @@ import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/ops-enums";
+import "@/sema/model/triviality";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
@@ -49,6 +51,7 @@ import "@/syntax/ast/nodes-expr" as astn;
 public type BinaryChecker struct {
     FnCheckContext* ctx
     OpChecker* ops
+    OpOverloads* overloads
     AssignRules* assign
     StructAssign* structs
     TypePrinter* printer
@@ -56,10 +59,11 @@ public type BinaryChecker struct {
     LambdaEscape escape
 }
 
-public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, AssignRules* assign, StructAssign* structs, TypePrinter* printer, RuntimeNeeds* needs) {
+public p BinaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, OpOverloads* overloads, AssignRules* assign, StructAssign* structs, TypePrinter* printer, RuntimeNeeds* needs) {
     this.ctx = ctx;
     this.escape = LambdaEscape(ctx, printer);
     this.ops = ops;
+    this.overloads = overloads;
     this.assign = assign;
     this.structs = structs;
     this.printer = printer;
@@ -74,14 +78,21 @@ f<TypedExpr> BinaryChecker.unresolved() {
     return makeUnresolvedExpr(*this.ctx.types);
 }
 
-// A struct operand needs the lookup of an overloaded operator (5b) or a struct rule (5c): the check of the body is incomplete then
-f<bool> BinaryChecker.hasStructOperand(const TypedExpr& expr) {
-    TypeStore& store = *this.ctx.types;
-    if is(store, removeReferenceWrapper(store, expr.valueType), TypeKind::STRUCT) {
-        this.ctx.markUnsupported();
-        return true;
+/**
+ * The overloaded operator function of a binary operator, if there is one. Legacy asks for it before the rule table, for every operator that can be overloaded
+ *
+ * @param out Receives the call, or the unresolved expression if the lookup failed
+ */
+// legacy: OR:1002-1030, 1053-1085, 1112-1150 (the call of isOperatorOverloadingFctAvailable of each binary operator)
+f<OpOverloadVerdict> BinaryChecker.tryOverload(NodeId node, OpKind op, const TypedExpr& lhs, const TypedExpr& rhs, TypedExpr& out) {
+    const string name = getOpInfo(op).overloadName;
+    if String(name).isEmpty() {
+        return OpOverloadVerdict::NONE;
     }
-    return false;
+    Vector<TypedExpr> operands;
+    operands.pushBack(lhs);
+    operands.pushBack(rhs);
+    return this.overloads.find(node, name, operands, out);
 }
 
 // Whether the value is a struct, without its reference
@@ -146,8 +157,16 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
             continue;
         }
         const OpKind op = opKinds.get(i);
-        if this.hasStructOperand(current) || this.hasStructOperand(rhs) {
-            return this.unresolved();
+        TypedExpr overloaded;
+        const OpOverloadVerdict verdict = this.tryOverload(node, op, current, rhs, overloaded);
+        if verdict == OpOverloadVerdict::FAILED {
+            return overloaded;
+        }
+        if verdict == OpOverloadVerdict::FOUND {
+            // The call is no constant: the fold starts again with its result
+            current = overloaded;
+            chain.begin(*this.ctx.consts, current);
+            continue;
         }
         const QualType dividend = current.valueType;
         OpRuleId rule;
@@ -194,8 +213,10 @@ public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange&
     if (op == OpKind::EQUAL || op == OpKind::NOT_EQUAL) && is(*this.ctx.types, lhs.valueType, TypeKind::STRING) && is(*this.ctx.types, rhs.valueType, TypeKind::STRING) {
         this.needs.forStringComparison();
     }
-    if this.hasStructOperand(lhs) || this.hasStructOperand(rhs) {
-        return this.unresolved();
+    TypedExpr overloaded;
+    const OpOverloadVerdict verdict = this.tryOverload(node, op, lhs, rhs, overloaded);
+    if verdict != OpOverloadVerdict::NONE {
+        return overloaded;
     }
     OpRuleId rule;
     const QualType resultType = this.ops.checkBinary(node, op, lhs.valueType, rhs.valueType, "", true, rule);
@@ -224,7 +245,7 @@ f<TypedExpr> BinaryChecker.checkBranch(NodeId branch, unsigned int& scope) {
  * The ternary operator `cond ? a : b`, and `cond ?: b` that takes the condition as the first value. The branches get a scope each. The condition is checked for
  * bool only after both branches, so the errors inside the branches come first (legacy quirk)
  */
-// legacy: TC:3966-4130, without the struct part (copy constructors of the sides, 5c)
+// legacy: TC:3966-4130
 public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     IExprChecker* exprs = this.ctx.exprs;
     TypeStore& store = *this.ctx.types;
@@ -266,22 +287,37 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     }
     // The result is a reference if one of the sides is one, or if both sides are variables. A literal has no entry, so it does not count as a variable, and no
     // operand is an anonymous temporary before the structs (5c)
-    QualType resultType = trueSide.valueType;
+    QualType resultType = trueNoRef;
     // A side with a temporary of a struct is left out before (`hasStructOperand`), so only the guard of legacy (`isTemporaryTernaryOperand`) is kept for the structs of 5c
     if !trueSide.hasTemp() && !falseSide.hasTemp() && (isRef(store, trueSide.valueType) || isRef(store, falseSide.valueType)) {
         resultType = isRef(store, trueSide.valueType) ? trueSide.valueType : falseSide.valueType;
-    } else if !trueSide.isTemporary && !falseSide.isTemporary {
+    } else if this.isTernaryVariable(trueSide) && this.isTernaryVariable(falseSide) {
         DerivationError derivationError = DerivationError::NONE;
         resultType = toRef(store, trueSide.valueType, false, derivationError);
     }
-    // The struct rules of the ternary (the copies of the sides and the ownership of their temporaries, 5c) are left to a later work package, so the structs are
-    // checked only where they need none: the result is a reference to a side that is no temporary, or to the sides that are moved (`move`)
+    // The struct rules of the ternary: a side that is a variable or a reference needs a copy of the struct if the result is no reference. A temporary is taken
+    // over by the result, and a value without an entry (the result of a call of a struct that needs no destructor) needs nothing
     // legacy: TC:4042-4105
-    if (this.isStructOperand(trueSide) || this.isStructOperand(falseSide)) &&
-        (!isRef(store, resultType) || trueSide.hasTemp() || falseSide.hasTemp() || isRValueRef(store, trueSide.valueType) || isRValueRef(store, falseSide.valueType)) {
+    const bool sideIsStruct = this.isStructOperand(trueSide) || this.isStructOperand(falseSide);
+    const bool resultIsRef = isRef(store, resultType);
+    const bool trueCopies = sideIsStruct && !resultIsRef && this.sideNeedsCopy(trueSide, isShortened);
+    const bool falseCopies = sideIsStruct && !resultIsRef && this.sideNeedsCopy(falseSide, false);
+    const bool anySideRValueRef = isRValueRef(store, trueSide.valueType) || isRValueRef(store, falseSide.valueType);
+    // The result of `move()` is moved instead of copied, a reference result that refers to a temporary leaks it: both are left to a later work package
+    if sideIsStruct && (((trueCopies || falseCopies) && anySideRValueRef) ||
+        (resultIsRef && (trueSide.hasTemp() || falseSide.hasTemp() || anySideRValueRef))) {
         this.ctx.markUnsupported();
         return this.unresolved();
     }
+    FunctionInstanceId copyCtor = noFunctionInstanceId();
+    if trueCopies || falseCopies {
+        copyCtor = this.structs.implicitCopyCtor(removeReferenceWrapper(store, trueSide.valueType), id);
+        if !isFunctionInstanceId(copyCtor) {
+            this.ctx.markUnsupported();
+            return this.unresolved();
+        }
+    }
+    const bool takesOverStructs = sideIsStruct && !resultIsRef && (trueCopies || falseCopies || trueSide.hasTemp() || falseSide.hasTemp());
     // `isConst` is false for a reference, whose qualifiers are not the ones of the value: the result of `c ? constRef : constRef` is not const (legacy: `QualType.isConst`)
     resultType.quals.set(QUAL_CONST, isConst(store, trueSide.valueType) || isConst(store, falseSide.valueType));
     TernaryNode ternary;
@@ -289,8 +325,20 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     ternary.thenExpr = trueSide.node;
     ternary.elseExpr = falseSide.node;
     ternary.mode = trueSide.isConstant && falseSide.isConstant ? TernaryMode::SELECT : TernaryMode::BRANCH;
+    ternary.trueCopies = trueCopies;
+    ternary.falseCopies = falseCopies;
+    ternary.copyCtor = copyCtor;
     TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addTernary(ternary, resultType, this.ctx.getSpan(id)), resultType);
     outExpr.constAccess = isRef(store, resultType) && (trueSide.constAccess || falseSide.constAccess); // A reference to a part of the object of a const method
+    if takesOverStructs {
+        if trueSide.hasTemp() {
+            this.ctx.takeOverTempInOwnScope(trueSide.temp);
+        }
+        if falseSide.hasTemp() {
+            this.ctx.takeOverTempInOwnScope(falseSide.temp);
+        }
+        outExpr.temp = this.ctx.addTemp(id, resultType, outExpr.node);
+    }
     // The temporaries of the branches are destructed at the end of their scopes, unless the result is a reference to one of them: they leak then, which is the safe
     // choice in legacy (TC:4107-4121)
     if !isRef(store, resultType) {
@@ -309,6 +357,54 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
         outExpr.isConstantWithoutValue = true;
     }
     return outExpr;
+}
+
+// Whether a side of a ternary with a result that is no reference needs the copy constructor of its struct: a variable, a field or a reference that is not trivially
+// copyable (legacy: `trueSideCallsCopyCtor`)
+// legacy: TC:4048-4075
+f<bool> BinaryChecker.sideNeedsCopy(const TypedExpr& side, bool skip) {
+    TypeStore& store = *this.ctx.types;
+    if skip || !this.isStructOperand(side) || side.hasTemp() {
+        return false;
+    }
+    if !this.isTernaryVariable(side) && !isRef(store, side.valueType) {
+        return false;
+    }
+    return !isTriviallyCopyable(this.structs.queries, removeReferenceWrapper(store, side.valueType));
+}
+
+// A side of a ternary is a variable if it has a place, or an entry of one that a prefix operator passed on (`&x`, `-x`: legacy returns the entry of the operand)
+// legacy: TC:4019-4040 (the entry of the sides)
+f<bool> BinaryChecker.isTernaryVariable(const TypedExpr& side) {
+    return !side.isTemporary || (!side.entry.isNone() && !side.hasTemp());
+}
+
+// Whether the assignment copies a struct into the referent of a reference: the target is a reference variable or field that is bound already (not `result`, which
+// the assignment binds), and the value is a struct that is not a temporary, or a reference to one
+// legacy: IRG:964-984 (doAssignment: isRefAssign, needsCopy)
+f<bool> BinaryChecker.copiesThroughRef(const TypedExpr& lhs, const TypedExpr& rhs, const QualType& rhsType) {
+    TypeStore& store = *this.ctx.types;
+    if isUnresolvedType(store, rhsType) || !isRef(store, lhs.valueType) || lhs.entry.isNone() || (lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar()) {
+        return false;
+    }
+    return is(store, removeReferenceWrapper(store, rhs.valueType), TypeKind::STRUCT) && (isRef(store, rhs.valueType) || !rhs.isTemporary);
+}
+
+// The copy of a struct into a bound reference: the copy constructor of the value, or a bit copy of a trivially copyable struct. Nothing is destructed first
+// legacy: IRG:1079-1148 (doAssignment: needsCopy)
+p BinaryChecker.decideThroughRef(NodeId node, const TypedExpr& rhs, StructAssignment& outcome) {
+    TypeStore& store = *this.ctx.types;
+    const QualType valueType = toNonConst(removeReferenceWrapper(store, rhs.valueType));
+    StructInstanceId instanceId;
+    if !this.structs.findInstance(valueType, instanceId) {
+        this.ctx.markUnsupported();
+        return;
+    }
+    outcome.isStruct = true;
+    outcome.throughRef = true;
+    if !isTriviallyCopyable(this.structs.queries, valueType) {
+        outcome.ctor = this.structs.implicitCopyCtor(valueType, node);
+    }
 }
 
 // The rule table operator of an assignment operator
@@ -343,7 +439,8 @@ p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const Struct
     } else {
         assign.kind = AssignKind::MEMCPY;
     }
-    assign.dtorFn = this.structs.decideTargetDtor(id, lhs, outcome, isFieldDecl, isFieldInit);
+    // legacy: TC:3895-3918. The assignment through a reference has no `copyCtor` in the result of the rules, so it destructs nothing
+    assign.dtorFn = outcome.throughRef ? noFunctionInstanceId() : this.structs.decideTargetDtor(id, lhs, outcome, isFieldDecl, isFieldInit);
 }
 
 // Whether the left-hand side of an assignment is a direct field of `this` in a constructor (`this.field`, nothing deeper). A lambda body in a constructor is not one:
@@ -377,10 +474,6 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     if op == OpKind::ASSIGN && lhs.entry.isField() && !this.escape.checkFieldStore(node.rhs, rhs) {
         return this.unresolved();
     }
-    // 5b: the compound assignments of structs look for an overloaded operator
-    if op != OpKind::ASSIGN && (this.hasStructOperand(lhs) || this.hasStructOperand(rhs)) {
-        return this.unresolved();
-    }
     this.ops.warnConstObjectWrite(id, lhs);
     // In a constructor, an assignment to a field of `this` that is not initialized yet binds or constructs it: the preamble initializes the other fields (`isDecl`
     // of legacy). This `isDecl` is not the one of a declaration: it asks the lifecycle of the field at this moment, where it may be left by an earlier body
@@ -392,17 +485,33 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     }
     QualType rhsType;
     SirId valueNode = noSirId();
+    TypedExpr overloaded;
     if op == OpKind::ASSIGN {
         StructAssignment outcome;
+        outcome.hasTarget = true;
+        outcome.target = lhs;
         rhsType = this.assign.getAssignResultType(id, lhs.valueType, lhs.isTemporary, lhs.entry, rhs, isFieldDecl && isFieldInit, false, "", outcome);
-        AssignNode assign;
-        assign.lhs = lhs.node;
-        assign.rhs = rhs.node;
-        assign.kind = AssignKind::STORE;
-        if outcome.isStruct && !isUnresolvedType(store, rhsType) {
-            this.decideStructAssign(id, lhs, outcome, isFieldDecl, isFieldInit, assign);
+        if outcome.isOverloaded {
+            // The call of the overloaded `operator=` does the whole assignment
+            valueNode = outcome.overloadCall.node;
+        } else {
+            AssignNode assign;
+            assign.lhs = lhs.node;
+            assign.rhs = rhs.node;
+            assign.kind = AssignKind::STORE;
+            // legacy: IRG:964-1166 (doAssignment): a struct value that is assigned to a reference that is already bound is copied into the referent
+            if !outcome.isStruct && !(isFieldDecl && isFieldInit) && this.copiesThroughRef(lhs, rhs, rhsType) {
+                this.decideThroughRef(id, rhs, outcome);
+            }
+            if outcome.isStruct && !isUnresolvedType(store, rhsType) {
+                this.decideStructAssign(id, lhs, outcome, isFieldDecl, isFieldInit, assign);
+            }
+            valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
         }
-        valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
+    } else if this.tryOverload(id, op, lhs, rhs, overloaded) != OpOverloadVerdict::NONE {
+        // The overloaded compound operator does the whole work: its call is the value of the expression and nothing is stored (legacy: callOperatorOverloadFct)
+        valueNode = overloaded.node;
+        rhsType = overloaded.valueType;
     } else {
         this.ops.ensureNoConstAssign(id, lhs.valueType, false, false);
         OpRuleId rule;

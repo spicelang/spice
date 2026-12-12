@@ -6,6 +6,8 @@ import "std/data/vector";
 import "std/math/hash";
 
 // Own imports
+import "@/base/interner";
+import "@/modules/graph/module-graph";
 import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
@@ -100,6 +102,19 @@ public p FunctionMatcher.setCandidateSource(ICandidateSource* source) {
 public p FunctionMatcher.invalidate() {
     this.entries = Vector<CacheEntry>();
     this.buckets.clear();
+}
+
+/**
+ * @param module A module
+ * @param name A function name
+ * @return Whether the module declares a free function, procedure or external function of the name. The lookup of an overloaded operator asks it for every module
+ * before it matches, like legacy asks the name registry of a source file (OR:1366-1368)
+ */
+public f<bool> FunctionMatcher.hasModuleCandidates(ModuleId module, Symbol name) {
+    if this.source != nil<ICandidateSource*> {
+        this.source.ensureFresh();
+    }
+    return this.index.findInModule(module, name) != nil<const CandidateList*>;
 }
 
 /**

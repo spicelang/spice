@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/vector";
 import "std/type/type-conversion";
 
 // Own imports
@@ -9,6 +10,7 @@ import "@/sema/check/err-propagation";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
+import "@/sema/check/op-overload";
 import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-fold";
 import "@/sema/model/const-pool";
@@ -42,17 +44,31 @@ import "@/syntax/ast/nodes-expr" as astn;
 public type UnaryChecker struct {
     FnCheckContext* ctx
     OpChecker* ops
+    OpOverloads* overloads
     TypePrinter* printer
     IRelationsEnv* env
     ErrPropagationChecker* errs // The error propagation operator `!`
 }
 
-public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, TypePrinter* printer, IRelationsEnv* env, ErrPropagationChecker* errs) {
+public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, OpOverloads* overloads, TypePrinter* printer, IRelationsEnv* env, ErrPropagationChecker* errs) {
     this.ctx = ctx;
     this.ops = ops;
+    this.overloads = overloads;
     this.printer = printer;
     this.env = env;
     this.errs = errs;
+}
+
+/**
+ * The overloaded operator function of a unary operator, if there is one
+ *
+ * @param out Receives the call, or the unresolved expression if the lookup failed
+ */
+// legacy: OR:1212, 1244 (the call of isOperatorOverloadingFctAvailable of each unary operator)
+f<OpOverloadVerdict> UnaryChecker.tryOverload(NodeId node, OpKind op, const TypedExpr& operand, TypedExpr& out) {
+    Vector<TypedExpr> operands;
+    operands.pushBack(operand);
+    return this.overloads.find(node, getOpInfo(op).overloadName, operands, out);
 }
 
 f<bool> UnaryChecker.isUnresolved(const TypedExpr& expr) {
@@ -181,10 +197,12 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
     if this.isUnresolved(operand) {
         return operand;
     }
-    // 5b: the overload of `~`. The other operators have no overload, so the rules of a struct operand are those of any other type
-    if node.op == PrefixUnaryOp::OP_BITWISE_NOT && is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) {
-        this.ctx.markUnsupported();
-        return this.unresolved();
+    // The overload of `~`. The other prefix operators have no overload
+    if node.op == PrefixUnaryOp::OP_BITWISE_NOT {
+        TypedExpr overloaded;
+        if this.tryOverload(id, OpKind::PREFIX_BITWISE_NOT, operand, overloaded) != OpOverloadVerdict::NONE {
+            return overloaded;
+        }
     }
     const Span span = this.ctx.getSpan(id);
     OpRuleId rule;
@@ -294,11 +312,11 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
     switch node.op {
         case PostfixUnaryOp::OP_SUBSCRIPT: { return this.checkSubscript(id, node, operand); }
         case PostfixUnaryOp::OP_PLUS_PLUS, PostfixUnaryOp::OP_MINUS_MINUS: {
-            if is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overloads of `++` and `--`
-                this.ctx.markUnsupported();
-                return this.unresolved();
-            }
             const bool isIncrement = node.op == PostfixUnaryOp::OP_PLUS_PLUS;
+            TypedExpr overloaded;
+            if this.tryOverload(id, isIncrement ? OpKind::POSTFIX_PLUS_PLUS : OpKind::POSTFIX_MINUS_MINUS, operand, overloaded) != OpOverloadVerdict::NONE {
+                return overloaded;
+            }
             this.ops.ensureNoConstAssign(id, operand.valueType, false, false);
             this.ops.warnConstObjectWrite(id, operand);
             OpRuleId rule;
@@ -332,9 +350,19 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     if this.isUnresolved(index) {
         return index;
     }
-    if is(store, removeReferenceWrapper(store, operand.valueType), TypeKind::STRUCT) { // 5b: the overload of `[]`
-        this.ctx.markUnsupported();
-        return this.unresolved();
+    // legacy: TC:4535-4541. The call is the value of the expression, its result is the item (a reference, for the operators of the std)
+    Vector<TypedExpr> operands;
+    operands.pushBack(operand);
+    operands.pushBack(index);
+    TypedExpr overloaded;
+    const OpOverloadVerdict verdict = this.overloads.find(id, "op.subscript", operands, overloaded);
+    if verdict != OpOverloadVerdict::NONE {
+        // The result carries the entry of the operand, so `v[i] = x` assigns (legacy: TC:4666, `ExprResult{operandType, operandEntry}`)
+        if verdict == OpOverloadVerdict::FOUND {
+            overloaded.isTemporary = false;
+            overloaded.entry = operand.entry;
+        }
+        return overloaded;
     }
     const QualType operandType = removeReferenceWrapper(store, operand.valueType);
     // The index is not unwrapped from its reference (legacy quirk)

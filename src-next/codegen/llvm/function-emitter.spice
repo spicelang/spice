@@ -60,6 +60,7 @@ public type FunctionSpec struct {
     public bool isPublic // The function is public, for the debug info
     public String debugName // The name of the function in the source, for the debug info
     public String debugLinkageName // The mangled name that the debug info shows, the name of the function if empty
+    public bool isCtor // A constructor of the source (not an implicit one)
     public bool isImplicit // A function that the compiler adds: a constructor, a copy or move constructor or a destructor. It has `mustprogress` and attributes on `this` only
 }
 
@@ -72,6 +73,7 @@ public p FunctionSpec.ctor() {
     this.noBuiltins = false;
     this.redZoneAttrSet = false;
     this.redZoneAttrValue = true;
+    this.isCtor = false;
     this.isImplicit = false;
     this.isPublic = false;
     this.isLambda = false;
@@ -137,6 +139,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
     // legacy: ir-generator.spice:3073-3077. A release build does not store the default values (a union always starts in its unset state)
     ctx.storeDefaults = !this.unit.settings.releaseBuild;
     ctx.elideFieldGeps = spec.isImplicit;
+    ctx.inCtorBody = spec.isCtor;
     // legacy: ast-nodes.spice:3241-3257 (getFunctionSignature). The entry function is `f<int> main()`
     ctx.enclosingSignature = spec.isMain ? String("f<int> main()") : spec.signature;
     ctx.manifestationIndex = spec.manifestationIndex;

@@ -20,6 +20,7 @@ import "@/codegen/target/target-settings";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/vtable-layout";
 import "@/sema/types/type-ops";
+import "@/sema/model/decl-id";
 import "@/sema/model/body-ids";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
@@ -171,8 +172,21 @@ p StmtEmitter.emitDecl(SirId id) {
             if this.ctx.store.get(localType.id).kind == TypeKind::STRUCT {
                 // The variable takes the storage of a temporary over, unless the address is a phi that merges two independent temporaries (a ternary): its lifetime
                 // markers need a real alloca. Any other struct is trivially copyable and is copied bit by bit
+                if this.ctx.body.store.getKind(node.init) == SirKind::TERNARY && rhs.ptr.isNull() && rhs.refPtr.isNull() && !rhs.value.isNull() {
+                    // The struct of a ternary that is a phi of two values is stored into the variable (legacy: the value of the result)
+                    address = this.ctx.insertAlloca(localType);
+                    this.ctx.setLocalAddr(node.local, address);
+                    this.ctx.declareLocal(node.local, address);
+                    this.ctx.unit.builder.createStore(rhs.value, address);
+                    if local.name != noSymbol() {
+                        address.setName(this.ctx.interner.get(local.name));
+                    }
+                    return;
+                }
                 const llvm::Value rhsAddress = resolveAddress(*this.ctx, rhs);
-                if this.exprs.isTemporaryNode(node.init) && !rhsAddress.isPHINode() {
+                // A call that returns a reference yields the address of its referent, which stays alive and must be copied
+                const bool initIsRef = this.ctx.store.get(this.exprs.getType(node.init).id).kind == TypeKind::REF;
+                if this.exprs.isTemporaryNode(node.init) && !initIsRef && !rhsAddress.isPHINode() {
                     address = rhsAddress;
                     this.ctx.setLocalAddr(node.local, address);
                     this.ctx.declareLocal(node.local, address);
@@ -248,10 +262,21 @@ p StmtEmitter.emitZeroInit(SirId id) {
         return;
     }
     const QualType placeType = this.exprs.getType(node.place);
-    this.ctx.inPreamble = true;
-    const llvm::Value address = this.exprs.resolveAddress(node.place);
-    this.ctx.inPreamble = false;
+    const llvm::Value address = this.getPreamblePlaceAddress(node.place);
     this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, placeType), address);
+}
+
+/**
+ * @param place The field that the preamble initializes
+ * @return Its address. The slot of a reference field is meant, not the referent: a reference starts as a null pointer
+ */
+// legacy: ir-generator.spice:6797-6826 (generateCtorBodyPreamble)
+f<llvm::Value> StmtEmitter.getPreamblePlaceAddress(SirId place) {
+    this.ctx.inPreamble = true;
+    ExprResult res = this.exprs.emit(place);
+    const llvm::Value address = res.ptr.isNull() && !res.refPtr.isNull() ? res.refPtr : resolveAddress(*this.ctx, res);
+    this.ctx.inPreamble = false;
+    return address;
 }
 
 /**
@@ -269,13 +294,19 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     const StructInstance& instance = this.ctx.model.instances.structs.get(instanceId);
     const StructDecl& structDecl = this.ctx.model.decls.structs.get(this.ctx.model.decls.get(instance.decl).slot);
     const ConstId defaultConst = structDecl.fields.get(node.fieldIndex).defaultConst;
-    if defaultConst == noConstId() {
+    const DeclId defaultGlobal = structDecl.fields.get(node.fieldIndex).defaultGlobal;
+    if defaultConst == noConstId() && !isDeclId(defaultGlobal) {
         panic(Error("The default value of a field that is no constant is not emitted yet"));
     }
     const QualType placeType = this.exprs.getType(node.place);
-    this.ctx.inPreamble = true;
-    const llvm::Value address = this.exprs.resolveAddress(node.place);
-    this.ctx.inPreamble = false;
+    const llvm::Value address = this.getPreamblePlaceAddress(node.place);
+    if defaultConst == noConstId() {
+        // The value names a global: its load is stored
+        this.ctx.setLocation(node.header.span);
+        const llvm::Value globalValue = this.ctx.unit.builder.createLoad(this.exprs.getGlobalAddress(defaultGlobal, placeType), this.ctx.lower(placeType));
+        this.ctx.unit.builder.createStore(globalValue, address);
+        return;
+    }
     // legacy: the visit of the value of the field sets the location
     this.ctx.setLocation(node.header.span);
     this.ctx.unit.builder.createStore(emitConstValue(*this.ctx, placeType, this.ctx.consts.get(defaultConst), node.header.span), address);

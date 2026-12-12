@@ -240,6 +240,6 @@ f<bool> testPrefixOperatorsOnAStruct() {
     BuiltinRun minus = BuiltinRun("type T struct {\n    int x\n}\n\np test(T t) {\n    dyn n = -t;\n}\n", options);
     assert minus.reported("Cannot apply '-' operator on type T");
     BuiltinRun bitwiseNot = BuiltinRun("type T struct {\n    int x\n}\n\np test(T t) {\n    dyn n = ~t;\n}\n", options);
-    assert bitwiseNot.isClean() && !bitwiseNot.isComplete(0u);
+    assert bitwiseNot.reported("Cannot apply '~' operator on type T");
     return true;
 }

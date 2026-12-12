@@ -182,6 +182,7 @@ public type FieldDecl struct {
     public NodeId defaultValue // `noNodeId()` if the field has none
     public Span defaultSpan // The span of the default value, `Span()` if the field has none: the position that debug info attributes the initialization to
     public ConstId defaultConst // The folded value of the default value that the check of the struct recorded, `noConstId()` if the field has none or the value is no constant
+    public DeclId defaultGlobal // The global that the default value names, `noDeclId()` if it names none: no constant, but a load of the global initializes the field
     public bool isPublic
     public bool isComposition // `compose`
     public bool isManual // `#[core.compiler.manualLifetime]`: the implicit members and the preambles neither construct, copy nor destruct the field (issue #1812)
@@ -192,6 +193,7 @@ public p FieldDecl.ctor() {
     this.typeExpr = noNodeId();
     this.defaultValue = noNodeId();
     this.defaultConst = noConstId();
+    this.defaultGlobal = noDeclId();
     this.isPublic = false;
     this.isComposition = false;
     this.isManual = false;

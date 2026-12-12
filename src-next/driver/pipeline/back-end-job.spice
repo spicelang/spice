@@ -1,0 +1,279 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/spice_packages/llvm/llvm" as llvm;
+import "@/base/interner";
+import "@/codegen/emit/object-emitter";
+import "@/codegen/emit/tpde-object-emitter";
+import "@/codegen/llvm/codegen-unit";
+import "@/codegen/llvm/function-emitter";
+import "@/codegen/llvm/global-emitter";
+import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/module-emitter";
+import "@/codegen/llvm/test-main-emitter";
+import "@/codegen/mangle/mangler";
+import "@/codegen/opt/ir-optimizer";
+import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/diag/render";
+import "@/driver/observers/dot-dump";
+import "@/driver/observers/sema-dump";
+import "@/driver/options/options-types";
+import "@/driver/pipeline/ir-dump";
+import "@/driver/progress/compile-progress";
+import "@/driver/stats/stage-timers";
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/const-pool";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/model-env";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/sir-body-table";
+import "@/sema/types/target-layout";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+
+// The back end of one module: emit its global variables and functions, run the pass pipeline, and emit the object file. The jobs of the modules share the semantic
+// state of the compilation, which is read only from here on, and nothing else: a job owns its LLVM context, target machine and emitters, and it writes only into its own
+// `BackEndResult`. That is what lets the back end run on several threads (plan 6.3): a job never prints, never reports to the sink of the compilation and never touches
+// the statistics. The driver merges the results in the order of the modules afterwards.
+
+/**
+ * What every job of the back end reads, and nothing it writes. All of it is read only while the jobs run
+ */
+public type BackEndInputs struct {
+    public const ResolvedOptions* options
+    public SemaContext* sema
+    public Interner* interner
+    public const SourceManager* sourceManager
+    public const ModuleGraph* graph
+    public const SirBodyTable* bodies
+    public const ConstPool* consts
+    public const OpRuleTable* ops
+    public Span rootSpan // The span of the ENTRY node of the main source file, which starts at its first token
+    public IMicroClock* clock
+    public CompileProgress* progress
+}
+
+public p BackEndInputs.ctor() {}
+
+/**
+ * The outcome of the back end of one module. It is the diagnostic sink of its job: the first error that the job reports ends it
+ */
+public type BackEndResult struct : IDiagnosticSink {
+    public bool failed = false // The job stopped with the error in `failure`
+    public Diagnostic failure
+    public bool aborted = false // The compilation ends after this module (`--abort-after-dump`)
+    public bool emitted = false // The object file was written
+    public FilePath objectPath // Where the object file went
+    public Vector<Diagnostic> warnings // The warnings of the object emitter, in the order of their occurrence. A module whose warnings are silenced has none
+    public bool requestsLibMath = false // The module needs libm
+    public unsigned long irFunctions = 0ul // The size of the module for the statistics, counted only if the statistics were asked for
+    public unsigned long irInstructions = 0ul
+    public unsigned long irGeneratorMicros = 0ul
+    public unsigned long irOptimizerMicros = 0ul
+    public unsigned long objectEmitterMicros = 0ul
+}
+
+public p BackEndResult.ctor() {}
+
+public p BackEndResult.report(FileId file, const Diagnostic& diagnostic) {
+    if !this.failed {
+        this.failed = true;
+        this.failure = diagnostic;
+    }
+}
+
+/**
+ * @param inputs The shared inputs of the jobs
+ * @param module The module
+ * @return Whether the module is the main module, which holds the entry point and the test main
+ */
+public f<bool> isMainModule(const BackEndInputs& inputs, ModuleId module) {
+    return module == makeModuleId(0u);
+}
+
+/**
+ * The back end of one module: emit its global variables and functions, run the pass pipeline, dump the IR before and after it (`--dump-ir`), and emit the object file and
+ * dump the assembly (`--dump-assembly`). A module without a main function has the global variables only
+ *
+ * @param inputs The inputs that all jobs share
+ * @param module The module
+ * @param objectPath Where its object file goes
+ * @param jobResult Receives the outcome. A failure is in `jobResult.failure`, nothing else reaches the sink
+ */
+// legacy: source-file.spice:526-760 (runIRGenerator, the optimizer, runObjectEmitter), 932-948 (runBackEndForThisFile), 1775-1810 (dumpOutput)
+public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const FilePath& objectPath, BackEndResult& jobResult) {
+    const ResolvedOptions& options = *inputs.options;
+    SemaContext& sema = *inputs.sema;
+    Interner& interner = *inputs.interner;
+    const ModuleGraph& graph = *inputs.graph;
+    IDiagnosticSink* sink = &jobResult;
+    const bool isMain = isMainModule(inputs, module);
+    const String modulePath = graph.get(module).path;
+    jobResult.objectPath = objectPath;
+    TargetSettings settings = createTargetSettings(options);
+    settings.debugFileName = FilePath(modulePath).getFileName();
+    settings.debugFileDir = FilePath(modulePath).getParentDir();
+    // The target machine is not shared between the jobs: legacy has one per source file as well
+    TargetInfo target;
+    String error;
+    if !target.init(settings, error) {
+        reportIoError(sink, error);
+        return;
+    }
+    const long irGeneratorStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::IR_GENERATOR);
+    ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    IAggregateShapes* shapePtr = &shapes;
+    CodegenUnit unit = CodegenUnit(FilePath(modulePath).getFileName().getRaw(), &target, &settings, &sema.types, &interner, shapePtr);
+    MemberQueries queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, &interner);
+    Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
+    ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler, inputs.consts);
+    model.resolved = &sema.resolved;
+    model.sources = inputs.sourceManager;
+    GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
+    globals.model = &model;
+    globals.emitModule(module);
+    if sema.special.panicHandler.isSet {
+        model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
+    }
+    FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, inputs.consts, &interner, inputs.ops, inputs.sourceManager, &model);
+    emitter.bodies = inputs.bodies;
+    ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, inputs.bodies,
+        isMain && options.generateTestMain);
+    // The runtime of the type information has no vtable of `TypeInfo` to point to
+    // legacy: source-file.spice (isRttiRT)
+    functions.isRttiRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("rtti_rt.spice");
+    // legacy: ir-generator.spice:305-308 (the test main of the main source file)
+    TestMainEmitter testMain = TestMainEmitter(&unit);
+    Vector<TestSuiteSpec> testSuites;
+    if isMain && options.generateTestMain {
+        testMain.rootLine = model.getLine(inputs.rootSpan);
+        testSuites = collectTestSuites(sema.special.testFunctions, sema.decls, model, graph, interner);
+        functions.testMain = &testMain;
+        functions.testSuites = &testSuites;
+    }
+    functions.emitModule(module, isMain && !options.noEntryFct);
+    // The checker leaves the body of a function incomplete if it meets a construct that a later work package implements: no module is emitted without it
+    if !functions.incompleteBodies.isEmpty() {
+        String message = String("The check of ") + toString(cast<long>(functions.incompleteBodies.getSize())) + " function bodies of '" + modulePath +
+            "' is incomplete (a construct that spice-next does not support yet), for example:";
+        for unsigned long i = 0ul; i < functions.incompleteBodies.getSize() && i < 5ul; i++ {
+            message += String("\n  ") + functions.incompleteBodies.get(i);
+        }
+        reportIoError(sink, message);
+        return;
+    }
+    String verifyError;
+    if !options.disableVerifier && unit.module.verify(verifyError) {
+        reportIoError(sink, "The IR of the module is invalid: " + verifyError);
+        return;
+    }
+    inputs.progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+    jobResult.irGeneratorMicros = cast<unsigned long>(inputs.clock.getMicros() - irGeneratorStart);
+    if options.dump.dumpIR {
+        if !outputDump(options, sink, String("Unoptimized IR Code"), getIrDumpFileName(modulePath, String("ir-code.ll")), unit.printIR()) {
+            return;
+        }
+        // legacy: source-file.spice:1827-1838 (dumpOutput). The flag ends the compilation after the unoptimized IR at -O0 only. With optimization on, the optimized IR is dumped as well
+        if options.dump.abortAfterDump && options.optLevel == OptLevel::O0 {
+            jobResult.aborted = true;
+            return;
+        }
+    }
+    // legacy: source-file.spice:563-595 (runDefaultIROptimizer): the pipelines run at -O0 as well, for the sanitizer and the coverage passes
+    IrOptimizer optimizer = IrOptimizer(&target, &settings);
+    String optimizeError;
+    const long irOptimizerStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::IR_OPTIMIZER);
+    const bool optimized = optimizer.optimizeDefault(unit.module, optimizeError);
+    if !optimized {
+        reportIoError(sink, "The optimizer failed: " + optimizeError);
+        return;
+    }
+    inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+    jobResult.irOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - irOptimizerStart);
+    if options.dump.dumpIR {
+        // legacy: source-file.spice:587-588. The file is named after the ordinal of the level: `ir-code-O4.ll` for `-Os`, `ir-code-O5.ll` for `-Oz`
+        const String optimizedFileName = "ir-code-O" + toString(cast<int>(options.optLevel)) + ".ll";
+        if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(modulePath, optimizedFileName), unit.printIR()) {
+            return;
+        }
+        if options.dump.abortAfterDump {
+            jobResult.aborted = true;
+            return;
+        }
+    }
+    const long objectEmitterStart = inputs.clock.getMicros();
+    inputs.progress.startBackEndStage(BackEndStage::OBJECT_EMITTER);
+    const bool silenceWarnings = graph.get(module).isPackageFile || graph.get(module).ignoreWarnings;
+    jobResult.emitted = emitObject(inputs, modulePath, objectPath, silenceWarnings, unit, target, jobResult);
+    jobResult.objectEmitterMicros = cast<unsigned long>(inputs.clock.getMicros() - objectEmitterStart);
+    if jobResult.emitted {
+        inputs.progress.finishBackEndStage(BackEndStage::OBJECT_EMITTER);
+        // legacy: op-rule-conversion-manager.spice:376-380 (libm)
+        jobResult.requestsLibMath = unit.requestsLibMath;
+    }
+}
+
+/**
+ * Emit the object file of the module, and dump its assembly with `--dump-assembly`
+ *
+ * @param inputs The inputs that all jobs share
+ * @param modulePath Path of the source file of the module
+ * @param objectPath Where the object file goes
+ * @param silenceWarnings Whether the warnings of the back end stay unprinted (package files, ignored warnings)
+ * @param unit The code generation unit of the module, after the optimizer ran
+ * @param target The target machine
+ * @param jobResult Receives the warnings, the counters and the error
+ * @return Whether the object file was emitted. If not, the error is in the jobResult
+ */
+// legacy: source-file.spice:692-760 (runObjectEmitter)
+f<bool> emitObject(const BackEndInputs& inputs, const String& modulePath, const FilePath& objectPath, bool silenceWarnings, CodegenUnit& unit, TargetInfo& target,
+    BackEndResult& jobResult) {
+    const ResolvedOptions& options = *inputs.options;
+    IDiagnosticSink* sink = &jobResult;
+    if !options.dump.statsFile.isEmpty() {
+        jobResult.irFunctions = unit.module.getDefinedFunctionCount();
+        jobResult.irInstructions = unit.module.getInstructionCount();
+    }
+    // Pick the back end. The driver only accepts the TPDE backend, if the compiler is backed by TPDE
+    LlvmObjectEmitter llvmEmitter = LlvmObjectEmitter(&unit.context, &unit.module, &target);
+    TpdeObjectEmitter tpdeEmitter = TpdeObjectEmitter(&unit.module);
+    IObjectEmitter* emitter = &llvmEmitter;
+    if options.backend == Backend::TPDE {
+        emitter = &tpdeEmitter;
+    }
+    EmitResult emitResult;
+    bool emitted = emitter.emit(String(objectPath.toString()), emitResult);
+    String assembly;
+    if emitted && options.dump.dumpAssembly && options.isNativeTarget {
+        emitted = emitter.getAssembly(assembly, emitResult);
+    }
+    if !silenceWarnings {
+        foreach const String& warning : emitResult.warnings {
+            jobResult.warnings.pushBack(makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::BACKEND_WARNING), Span(), warning));
+        }
+    }
+    if !emitted {
+        sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(emitResult.errorType), Span(), emitResult.error));
+        return false;
+    }
+    if options.dump.dumpAssembly {
+        if !outputDump(options, sink, String("Assembly code"), getIrDumpFileName(modulePath, String("assembly-code.s")), assembly) {
+            return false;
+        }
+        jobResult.aborted = options.dump.abortAfterDump;
+    }
+    return true;
+}

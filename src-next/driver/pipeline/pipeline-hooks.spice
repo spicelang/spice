@@ -5,12 +5,14 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
+import "@/codegen/target/target-info";
 import "@/diag/diagnostic";
 import "@/diag/codes";
 import "@/diag/diagnostic-engine";
 import "@/driver/observers/ast-dump";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
+import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/runtime-requests";
 import "@/driver/options/options-types";
 import "@/modules/fs/file-system";
@@ -40,6 +42,8 @@ import "@/sema/resolve/function-prepare";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-verifier";
+import "@/sema/types/target-layout";
+import "@/sema/types/type-kind";
 import "@/source/source-manager";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
@@ -49,6 +53,34 @@ import "@/syntax/ast/ast-node";
  * What the pipeline does where the front end of a module calls a hook: the AST dump behind the parser (legacy: `runASTVisualizer`) and the declaration
  * collector behind the imports and the dependencies (legacy: `runSymbolTableBuilder`, which ends in `checkForHardError`)
  */
+/**
+ * The layout of the scalars of the target for `sizeof`, `alignof` and `offsetof`. The target machine is made when the first layout is asked for, so a compilation
+ * that asks for none does not pay for it
+ */
+// legacy: type.spice:770-786 (the data layout of the target machine of the source file)
+type LazyTargetLayout struct : ITargetLayout {
+    TargetInfo info
+    const ResolvedOptions* options
+    bool ready
+}
+
+p LazyTargetLayout.ctor(const ResolvedOptions* options) {
+    this.options = options;
+    this.ready = false;
+}
+
+public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
+    if !this.ready {
+        initializeLLVMTargets(this.options.isNativeTarget);
+        String error;
+        if !this.info.init(createTargetSettings(*this.options), error) {
+            panic(Error((String("Selected target was not found: ") + error).getRaw()));
+        }
+        this.ready = true;
+    }
+    return this.info.getScalarLayout(kind);
+}
+
 public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
     public const DiagnosticEngine* engine // May be nil: the soft errors that the rounds of the bodies end with
@@ -71,6 +103,7 @@ public type PipelineHooks struct : IFrontEndHooks, IModulePreparer {
     RuntimeRequests* runtimeRequests
     LoaderDeclLocations declLocations // The locations that order the candidates of the calls, which the index asks for whenever it is built
     bool candidatesReady // The candidates of the calls are built, so a module that is loaded later adds its declarations
+    LazyTargetLayout targetLayout // The layout of the scalars of the target, made on the first use
 }
 
 public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const ResolvedOptions* options,
@@ -87,6 +120,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.runtimeHooks = nil<ITypeRuntimeHooks*>;
     this.runtimeRequests = nil<RuntimeRequests*>;
     this.candidatesReady = false;
+    this.targetLayout = LazyTargetLayout(options);
     this.calls.init(sema, *interner);
     this.members.init(sema, interner);
     this.members.setSink(sink);
@@ -316,6 +350,8 @@ p PipelineHooks.configureBuiltins() {
     builtins.errorReturnTracing = this.options.errorReturnTracing();
     builtins.targetTriple = String(this.options.targetTriple.value);
     builtins.buildVars = &this.options.buildVars;
+    ITargetLayout* layout = &this.targetLayout;
+    builtins.layout = layout;
 }
 
 // The preparation of the declarations of one module

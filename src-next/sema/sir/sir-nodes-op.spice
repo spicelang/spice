@@ -97,7 +97,9 @@ public type TernaryNode struct {
     public SirId thenExpr // EXPR
     public SirId elseExpr // EXPR
     public TernaryMode mode
-    public bool perSideCopies
+    public bool trueCopies
+    public bool falseCopies
+    public FunctionInstanceId copyCtor
 }
 
 public p TernaryNode.ctor() {
@@ -106,7 +108,9 @@ public p TernaryNode.ctor() {
     this.thenExpr = noSirId();
     this.elseExpr = noSirId();
     this.mode = TernaryMode::SELECT;
-    this.perSideCopies = false;
+    this.trueCopies = false;
+    this.falseCopies = false;
+    this.copyCtor = noFunctionInstanceId();
 }
 
 /**

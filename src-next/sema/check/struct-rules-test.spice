@@ -291,13 +291,13 @@ f<bool> testAssignThroughAReference() {
     return true;
 }
 
-// An overloaded `operator=` is looked up by the operator checks of 5b: until then the assignment is left out. A declaration never looks for it
+// An overloaded `operator=` replaces the assignment by a call of the overload. A declaration never looks for it
 #[test]
-f<bool> testOverloadedAssignOperatorIsLeftTo5b() {
+f<bool> testOverloadedAssignOperatorIsCalled() {
     BuiltinRunOptions options;
     const string overload = "type O struct {\n    int x\n}\n\np operator=(O& lhs, const O& rhs) {}\n\n";
     BuiltinRun assign = BuiltinRun((String(overload) + "p test(O a, O b) {\n    b = a;\n}\n").getRaw(), options);
-    assert assign.isClean() && assign.hasName("op.assign") && !assign.isComplete(1u);
+    assert assign.isClean() && assign.isComplete(1u) && countKind(assign, 1u, SirKind::OP_OVERLOAD_CALL) == 1ul;
     BuiltinRun decl = BuiltinRun((String(overload) + "p test(O a) {\n    O b = a;\n}\n").getRaw(), options);
     assert decl.isClean() && decl.isComplete(1u);
     return true;

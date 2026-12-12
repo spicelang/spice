@@ -1,0 +1,205 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "std/io/filepath";
+import "std/type/type-conversion";
+import "std/text/format";
+
+// Own imports
+import "@/driver/options/option-resolver";
+import "@/driver/options/options-types";
+import "@/modules/graph/module-graph";
+
+// Where the object file of each module goes. The main module keeps the place of legacy: the output file for `--output-container obj`, `<outputDir>/<name>.o` otherwise.
+// Every other module gets the path of its source file below its root in the output dir: `<outputDir>/a/util.o` for `a/util.spice` below the dir of the main source file,
+// `<outputDir>/std/text/print.o` for a module of the std. Legacy puts all object files into the output dir and numbers the names that occur twice (`util.o`, `util-2.o`,
+// `reserveObjectFileStem`). The new scheme needs no numbering, so the names do not depend on the order in which the modules were created, and it is deterministic and free of
+// races for the parallel back end (the directories are created before the first worker starts).
+
+const string STD_OBJECT_DIR = "std/";
+const string OUTSIDE_OBJECT_DIR = "__"; // Replaces a leading `..` component of a path that leaves its root
+
+/**
+ * @param strings Strings
+ * @param needle String to look for
+ * @return Whether the list holds the string
+ */
+f<bool> containsString(const Vector<String>& strings, const String& needle) {
+    foreach const String& entry : strings {
+        if entry == needle {
+            return true;
+        }
+    }
+    return false;
+}
+
+/**
+ * @param relative A relative path, as the contained of `lexicallyRelative`
+ * @return Whether the path leads below its base: it is neither empty, nor `.`, nor does it start with `..`
+ */
+f<bool> isBelowBase(const FilePath& relative) {
+    if relative.isEmpty() {
+        return false;
+    }
+    const String generic = String(relative.toGenericString());
+    return generic != "." && generic != ".." && !generic.startsWith("../");
+}
+
+/**
+ * Cut the extension from the last component of a generic path
+ *
+ * @param path Generic path
+ * @return The path without the extension
+ */
+f<String> removeExtension(const String& path) {
+    const unsigned long length = path.getLength();
+    unsigned long index = length;
+    while index > 0ul {
+        index--;
+        const char c = path.getRaw()[index];
+        if c == '/' {
+            return path;
+        }
+        if c == '.' {
+            return index == 0ul ? path : path.getSubstring(0ul, cast<long>(index));
+        }
+    }
+    return path;
+}
+
+/**
+ * Turn a path that is not below a base into a relative one. A leading `..` component becomes `__`, so that the object file stays below the output dir. The root of an
+ * absolute path is dropped, and the colon of a drive letter becomes an underscore
+ *
+ * @param path Generic path, relative to the base or absolute
+ * @return A relative path that stays below the output dir
+ */
+f<String> makeContained(const String& path) {
+    String contained;
+    unsigned long index = 0ul;
+    const unsigned long length = path.getLength();
+    // A root: `/` or `C:/`
+    while index < length && path.getRaw()[index] == '/' {
+        index++;
+    }
+    bool atStart = true;
+    while index < length {
+        // Find the end of the component
+        unsigned long end = index;
+        while end < length && path.getRaw()[end] != '/' {
+            end++;
+        }
+        String component = path.getSubstring(index, cast<long>(end - index));
+        if atStart && component == ".." {
+            component = String(OUTSIDE_OBJECT_DIR);
+        } else if component == ".." {
+            // A `..` in the middle cannot come out of `lexicallyRelative`; keep the path inside the output dir all the same
+            component = String(OUTSIDE_OBJECT_DIR);
+        }
+        if !contained.isEmpty() {
+            contained += "/";
+        }
+        component.replaceAll(':', '_');
+        contained += component;
+        atStart = false;
+        index = end;
+        while index < length && path.getRaw()[index] == '/' {
+            index++;
+        }
+    }
+    return contained;
+}
+
+/**
+ * Derive the name of the object file of a module, relative to the output dir and without the extension
+ *
+ * @param modulePath Canonical path of the source file
+ * @param mainDir Canonical dir of the main source file
+ * @param stdDir Canonical dir of the std, empty if there is none
+ * @param isStd Whether the module belongs to the std
+ * @return The name with generic separators, e.g. `a/util` or `std/text/print`
+ */
+public f<String> getObjectFileStem(const FilePath& modulePath, const FilePath& mainDir, const FilePath& stdDir, bool isStd) {
+    if isStd && !stdDir.isEmpty() {
+        const FilePath inStd = modulePath.lexicallyRelative(stdDir);
+        if isBelowBase(inStd) {
+            return removeExtension(String(STD_OBJECT_DIR) + String(inStd.toGenericString()));
+        }
+    }
+    const FilePath inMain = modulePath.lexicallyRelative(mainDir);
+    String relative = inMain.isEmpty() ? String(modulePath.toGenericString()) : String(inMain.toGenericString());
+    return removeExtension(makeContained(relative));
+}
+
+/**
+ * The object files of a compilation
+ */
+public type ObjectFilePlan struct {
+    public Vector<FilePath> paths // By module index. The path of a module that is not planned is empty
+    public Vector<String> directories // The directories that the object files need below the output dir, each once, in the order of the modules
+}
+
+public p ObjectFilePlan.ctor() {}
+
+/**
+ * @param options Resolved options
+ * @param rootPath Path of the main source file
+ * @return Where the object file of the main source file goes: the output path for an object file as output, the output dir otherwise
+ */
+// legacy: source-file.spice:1544-1550 (getObjectFilePath)
+public f<FilePath> getMainObjectFilePath(const ResolvedOptions& options, const String& rootPath) {
+    if options.outputContainer == OutputContainer::OBJECT_FILE {
+        return options.outputPath;
+    }
+    const String extension = String(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::OBJECT_FILE));
+    return options.outputDir / (FilePath(rootPath).getBaseName() + "." + extension);
+}
+
+/**
+ * Plan the object files of the modules of the back end. The names are compared case-insensitively, since the file systems of Windows and macOS are case-insensitive
+ * by default: a name that is taken already gets a numeric suffix (`-2`, `-3`), like in legacy
+ *
+ * @param options Resolved options
+ * @param graph The module graph
+ * @param worklist The modules of the back end, dependencies first
+ * @param mainDir Canonical dir of the main source file
+ * @param stdDir Canonical dir of the std, empty if there is none
+ * @return The plan
+ */
+// legacy: global-resource-manager.spice:266-284 (reserveObjectFileStem), source-file.spice:1544-1550 (getObjectFilePath). New: the path below the output dir
+public f<ObjectFilePlan> planObjectFiles(const ResolvedOptions& options, const ModuleGraph& graph, const Vector<ModuleId>& worklist, const FilePath& mainDir,
+    const FilePath& stdDir) {
+    ObjectFilePlan plan;
+    const ModuleId rootId = makeModuleId(0u);
+    const String extension = String(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::OBJECT_FILE));
+    Vector<String> usedNames; // Lower case, with the extension
+    foreach const ModuleId module : worklist {
+        while plan.paths.getSize() <= cast<unsigned long>(module.index) {
+            plan.paths.pushBack(FilePath());
+        }
+        const Module& entry = graph.get(module);
+        if module == rootId {
+            const FilePath mainPath = getMainObjectFilePath(options, entry.path);
+            plan.paths[cast<unsigned long>(module.index)] = mainPath;
+            usedNames.pushBack(toLower(String(mainPath.toGenericString())));
+            continue;
+        }
+        const String stem = getObjectFileStem(FilePath(entry.canonicalKey), mainDir, stdDir, entry.isStd);
+        String candidate = stem;
+        FilePath objectPath = options.outputDir / (candidate + "." + extension);
+        long suffix = 1l;
+        while containsString(usedNames, toLower(String(objectPath.toGenericString()))) {
+            suffix++;
+            candidate = stem + "-" + toString(suffix);
+            objectPath = options.outputDir / (candidate + "." + extension);
+        }
+        usedNames.pushBack(toLower(String(objectPath.toGenericString())));
+        plan.paths[cast<unsigned long>(module.index)] = objectPath;
+        const String directory = objectPath.getParentDir();
+        if !directory.isEmpty() && !containsString(plan.directories, directory) && directory != String(options.outputDir.toString()) {
+            plan.directories.pushBack(directory);
+        }
+    }
+    return plan;
+}

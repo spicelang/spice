@@ -109,14 +109,23 @@ public type StructAssignment struct {
     public bool isMove // The constructor is a move constructor
     public bool stealsTemporary // The value is a temporary that the target takes over
     public bool isReturnOptimized // The value is a local that a return passes on without a copy (the return value optimization)
+    public bool throughRef // The assignment writes the referent of a reference that is already bound: a copy that destructs nothing first (legacy: the `needsCopy` of the IR generator)
+    // The overload of `=`: the assignment asks for it if it names its target (`hasTarget`). The call replaces the assignment (`isOverloaded`)
+    public bool hasTarget
+    public TypedExpr target
+    public bool isOverloaded
+    public TypedExpr overloadCall
 }
 
 public p StructAssignment.ctor() {
+    this.hasTarget = false;
+    this.isOverloaded = false;
     this.isStruct = false;
     this.ctor = noFunctionInstanceId();
     this.isMove = false;
     this.stealsTemporary = false;
     this.isReturnOptimized = false;
+    this.throughRef = false;
 }
 
 /**

@@ -1,0 +1,190 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/base/interner";
+import "@/diag/codes";
+import "@/modules/graph/module-graph";
+import "@/sema/check/call-args";
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/manifestation";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/ops-enums";
+import "@/sema/model/signatures";
+import "@/sema/model/triviality";
+import "@/sema/overload/function-matcher";
+import "@/sema/overload/overload-types";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-printer";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+/**
+ * The lookup of an overloaded operator (plan section 5.10). Every operator that can be overloaded asks it before the rule table: a function `operator+(a, b)` of
+ * any module of the compilation, that matches the types of the operands, replaces the operator. The SIR of such an operator is an `OpOverloadCall` of its
+ * operands, which are passed by reference or by value like the parameters ask. The result is the value of the function, a `bool` for a procedure.
+ *
+ * Legacy looks into the source files in the order of their creation, and the first one that has a match wins. The modules of the compilation are in that order.
+ * A module that declares no function of the name is skipped before the match, like legacy skips a source file without a registry entry of the name.
+ *
+ * A function with a by-value parameter that owns its argument (a struct with a copy constructor) is left to a later work package: the operand needs the copy that
+ * `buildArgNodes` makes for a call, and the code generation of the operator call does not know it yet.
+ */
+// legacy: typechecker/op-rule-manager.spice:1350-1441 (isOperatorOverloadingFctAvailable)
+public type OpOverloads struct {
+    FnCheckContext* ctx
+    SemaContext* sema
+    FunctionMatcher* matcher
+    TypePrinter* printer
+    Interner* interner
+    ModuleGraph* graph // The modules of the compilation. Nil where there is no loader: the module of the body is the only one
+    ModuleId module // The module of the body
+    MemberQueries* queries // The triviality of the structs
+}
+
+public p OpOverloads.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMatcher* matcher, TypePrinter* printer, Interner* interner, ModuleGraph* graph,
+    ModuleId module, MemberQueries* queries) {
+    this.ctx = ctx;
+    this.sema = sema;
+    this.matcher = matcher;
+    this.printer = printer;
+    this.interner = interner;
+    this.graph = graph;
+    this.module = module;
+    this.queries = queries;
+}
+
+/**
+ * The outcome of the lookup
+ */
+public type OpOverloadVerdict enum {
+    NONE, // No function matches: the operator is the one of the rule table
+    FOUND, // `OpOverloads.result` holds the call
+    FAILED // An error was reported or the body is incomplete: `OpOverloads.result` is unresolved
+}
+
+/**
+ * @param node The node of the operator
+ * @param name The name of the overload function, e.g. `op.plus`
+ * @param operands The one or two operands
+ * @param result Receives the call, or the unresolved expression after an error
+ * @return Whether an overload was found
+ */
+// legacy: typechecker/op-rule-manager.spice:1350-1441 (isOperatorOverloadingFctAvailable)
+public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vector<TypedExpr>& operands, TypedExpr& out) {
+    assert operands.getSize() == 1ul || operands.getSize() == 2ul;
+    TypeStore& store = *this.ctx.types;
+    const Symbol symbol = this.interner.intern(name);
+    OverloadRequest request;
+    request.name = symbol;
+    request.thisType = makeSimpleQualType(store, TypeKind::DYN);
+    request.matchGenerics = true;
+    request.span = this.ctx.getSpan(node);
+    for unsigned long i = 0ul; i < operands.getSize(); i++ {
+        request.args.pushBack(RequestedArg(operands.get(i).valueType, operands.get(i).isTemporary));
+    }
+    const unsigned long moduleCount = this.graph == nil<ModuleGraph*> ? 1ul : this.graph.size();
+    OverloadResult answer;
+    bool found = false;
+    for unsigned long i = 0ul; i < moduleCount && !found; i++ {
+        const ModuleId candidate = this.graph == nil<ModuleGraph*> ? this.module : makeModuleId(cast<unsigned int>(i));
+        if !this.matcher.hasModuleCandidates(candidate, symbol) {
+            continue;
+        }
+        request.module = candidate;
+        answer = this.matcher.match(request);
+        found = answer.isFound();
+    }
+    if !found {
+        return OpOverloadVerdict::NONE;
+    }
+    // Ambiguous matches are no error of the lookup: legacy takes the first one (`matchFunction` reports it as a hard error of its own)
+    if answer.isAmbiguous() {
+        this.ctx.hardError(SemanticErrorType::FUNCTION_AMBIGUITY, node, this.getAmbiguityMessage(symbol, answer));
+    }
+    this.markUsed(answer);
+    const OverloadMatch match = answer.matches.get(0ul);
+    out = makeUnresolvedExpr(store);
+    if !isFunctionInstanceId(match.instance) {
+        this.ctx.markUnsupported();
+        return OpOverloadVerdict::FAILED;
+    }
+    const FunctionInstance& instance = this.sema.instances.functions.get(match.instance);
+    // 5d: a manifestation that is not decided yet, and the by-value parameters that own their argument
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        const QualType& param = instance.paramTypes.get(i);
+        if is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
+            this.ctx.markUnsupported();
+            return OpOverloadVerdict::FAILED;
+        }
+    }
+    const bool isFunction = this.sema.decls.get(match.decl).kind == DeclKind::FUNCTION;
+    const ModuleId calleeModule = this.sema.decls.get(match.decl).module;
+    if calleeModule != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, calleeModule) && !this.sema.decls.get(match.decl).isPublic {
+        this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Overloaded operator '") +
+            getFunctionInstanceSignature(*this.printer, store, *this.interner, this.sema.decls.get(match.decl).name, instance) + "' has insufficient visibility");
+        return OpOverloadVerdict::FAILED;
+    }
+    QualType resultType = makeSimpleQualType(store, TypeKind::BOOL);
+    if isFunction {
+        resultType = instance.returnType;
+        resultType.quals.set(QUAL_PUBLIC, false);
+        if is(store, resultType, TypeKind::STRUCT) && !isDecided(*this.sema, store, resultType) {
+            this.ctx.markUnsupported();
+            return OpOverloadVerdict::FAILED;
+        }
+    }
+    Vector<SirId> operandIds;
+    for unsigned long i = 0ul; i < operands.getSize(); i++ {
+        operandIds.pushBack(operands.get(i).node);
+    }
+    OpOverloadCallNode call;
+    call.operands = this.ctx.sir.addChildren(operandIds);
+    call.fnInstance = match.instance;
+    // The operands of an operator are all visited before they are resolved, only those of the subscript one by one (legacy: callOperatorOverloadFct)
+    call.visitsFirst = name != "op.subscript";
+    out = makeTemporaryExpr(this.ctx.sir.addOpOverloadCall(call, resultType, this.ctx.getSpan(node)), resultType);
+    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: `insertAnonymous` with the index of the operator)
+    if isFunction && is(store, resultType, TypeKind::STRUCT) && !isTriviallyDestructible(*this.queries, resultType) {
+        out.temp = this.ctx.addTemp(node, resultType, out.node);
+    }
+    return OpOverloadVerdict::FOUND;
+}
+
+// All matching candidates are marked as used, also those that lose the tie-break
+// legacy: function-manager.spice:437-448
+p OpOverloads.markUsed(const OverloadResult& answer) {
+    for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
+        if isFunctionInstanceId(answer.considered.get(i).instance) {
+            this.sema.analysis.functionState(answer.considered.get(i).instance).used = true;
+        } else {
+            this.sema.analysis.markDeclUsed(answer.considered.get(i).decl);
+        }
+    }
+}
+
+// legacy: function-manager.spice:526-535
+f<String> OpOverloads.getAmbiguityMessage(Symbol name, const OverloadResult& answer) {
+    String message = String("The function/procedure '") + this.interner.get(name) + "' is ambiguous. All of the following match the requested criteria:";
+    for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
+        const OverloadMatch& match = answer.matches.get(i);
+        if isFunctionInstanceId(match.instance) {
+            message += String("\n  ") + getFunctionInstanceSignature(*this.printer, *this.ctx.types, *this.interner, this.sema.decls.get(match.decl).name,
+                this.sema.instances.functions.get(match.instance));
+        }
+    }
+    return message;
+}

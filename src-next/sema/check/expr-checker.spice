@@ -24,6 +24,7 @@ import "@/sema/check/lambda-escape";
 import "@/sema/check/return-escape";
 import "@/sema/check/member-checker";
 import "@/sema/check/op-checker";
+import "@/sema/check/op-overload";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/scope-cleanup";
 import "@/sema/check/struct-assign";
@@ -64,6 +65,7 @@ public type ExprChecker struct : IExprChecker {
     RuntimeNeeds needs
     OpChecker ops
     StructAssign structs
+    OpOverloads overloads
     CleanupPlanner cleanup
     AssignRules assign
     BinaryChecker binary
@@ -103,13 +105,15 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.needs = RuntimeNeeds(resolver, options);
     this.ops = OpChecker(ctx, printer, table, sema, interner);
     this.structs = StructAssign(ctx, sema, printer, interner, module, graph, env);
+    this.overloads = OpOverloads(ctx, sema, matcher, printer, interner, graph, module, &this.structs.queries);
+    this.structs.overloads = &this.overloads;
     this.cleanup = CleanupPlanner(ctx, sema, &this.structs, &this.needs);
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);
-    this.binary = BinaryChecker(ctx, &this.ops, &this.assign, &this.structs, printer, &this.needs);
+    this.binary = BinaryChecker(ctx, &this.ops, &this.overloads, &this.assign, &this.structs, printer, &this.needs);
     this.escape = LambdaEscape(ctx, printer);
     this.returnEscape = ReturnEscape(ctx, interner);
     this.errs = ErrPropagationChecker(ctx, sema, matcher, printer, interner, graph, module, interner.intern("Result"));
-    this.unary = UnaryChecker(ctx, &this.ops, printer, env, &this.errs);
+    this.unary = UnaryChecker(ctx, &this.ops, &this.overloads, printer, env, &this.errs);
     this.members = MemberChecker(ctx, sema, printer, interner, module, graph, &this.needs);
     this.atomic = AtomicChecker(ctx, sema, sources, interner, printer, module);
     this.inits = InitChecker(ctx, sema, &this.assign, &this.structs, printer, interner, module, graph);

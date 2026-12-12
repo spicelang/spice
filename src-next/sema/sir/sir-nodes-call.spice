@@ -128,12 +128,14 @@ public type OpOverloadCallNode struct {
     public SirHeader header
     public SirRange operands // EXPR
     public FunctionInstanceId fnInstance
+    public bool visitsFirst
 }
 
 public p OpOverloadCallNode.ctor() {
     this.header = SirHeader(SirKind::OP_OVERLOAD_CALL);
     this.operands = SirRange();
     this.fnInstance = noFunctionInstanceId();
+    this.visitsFirst = false;
 }
 
 /**

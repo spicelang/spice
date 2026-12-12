@@ -46,6 +46,7 @@ public type ModuleEmitter struct {
     VTableEmitter vtables
     public TestMainEmitter* testMain // Set for the main module of a test build: emits the test main
     public const Vector<TestSuiteSpec>* testSuites // The tests that the test main calls
+    public Vector<String> incompleteBodies // The signatures of the functions whose body the checker could not finish (a construct of a later work package)
 }
 
 public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, const InstanceTable* instances,
@@ -139,6 +140,10 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
             spec.declSpan = header.span;
             spec.debugName = String("main");
             spec.debugLinkageName = String("_Z4mainv");
+            if this.bodies.getConst(mainBody).hasErrors {
+                this.incompleteBodies.pushBack(String("main"));
+                return;
+            }
             this.functions.emit(spec, this.bodies.getConst(mainBody));
         }
         return;
@@ -184,6 +189,7 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.redZoneAttrSet = function.flags.redZoneSet;
     spec.redZoneAttrValue = function.flags.redZone;
     spec.isImplicit = isImplicit;
+    spec.isCtor = !isImplicit && function.isMethod() && this.model.getDeclName(instance.decl) == "ctor";
     // The debug info attributes an implicit member to the struct that it belongs to
     const DeclHeader& declHeader = this.decls.get(instance.decl);
     spec.declSpan = isImplicit ? this.decls.get(function.owner).span : declHeader.span;
@@ -192,6 +198,11 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.manifestationIndex = manifestationIndex;
     if this.unit.settings.errorReturnTracing && !isImplicit {
         spec.signature = this.model.getFunctionSignature(id);
+    }
+    // The check could not finish the body: nothing of it is emitted, the driver reports the function
+    if this.bodies.getConst(instance.body).hasErrors {
+        this.incompleteBodies.pushBack(this.model.getFunctionSignature(id));
+        return;
     }
     this.functions.emit(spec, this.bodies.getConst(instance.body));
 }

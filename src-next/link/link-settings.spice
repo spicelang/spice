@@ -87,6 +87,7 @@ public type LinkRequest struct {
     public Vector<FilePath> linkedFiles // In the order of registration. An additional source stands for its object file
     public Vector<FilePath> additionalSources // The sources, that are compiled to object files first
     public Vector<FilePath> emittedObjectFiles // The object files that the compiler emitted itself. Only these are intermediary
+    public Vector<FilePath> createdDirectories // The directories below the output dir that the compiler made for the emitted object files. The cleanup removes them if they are empty
     public Vector<String> linkerFlags
     public bool linkLibMath = false // The code uses a function of libm, e.g. fmod
 }
@@ -123,6 +124,20 @@ public p LinkRequest.addEmittedObjectFile(const FilePath& path) {
         }
     }
     this.emittedObjectFiles.pushBack(path);
+}
+
+/**
+ * Add a directory that the compiler made for the emitted object files
+ *
+ * @param path Path of the directory
+ */
+public p LinkRequest.addCreatedDirectory(const FilePath& path) {
+    foreach const FilePath& directory : this.createdDirectories {
+        if directory == path {
+            return;
+        }
+    }
+    this.createdDirectories.pushBack(path);
 }
 
 /**

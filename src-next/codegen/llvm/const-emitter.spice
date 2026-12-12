@@ -61,6 +61,8 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
         case TypeKind::STRING: { return unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text, line); }
         // The only constant of a pointer is nil
         case TypeKind::PTR: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
+        // The only constant of a function or procedure is nil: the null fat pointer
+        case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return llvm::getNullValue(unit.types.getFatPtrType()); }
         default: {
             // legacy: a compiler panic, the checker folds nothing else
             assert false;

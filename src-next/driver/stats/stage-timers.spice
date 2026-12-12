@@ -11,7 +11,7 @@ import "std/time/time";
  * Source of the time in microseconds
  */
 public type IMicroClock interface {
-    f<long> getMicros();
+    public f<long> getMicros();
 }
 
 /**

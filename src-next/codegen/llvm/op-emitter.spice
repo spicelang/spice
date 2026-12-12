@@ -375,6 +375,10 @@ public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& ori
     if (dstKind == TypeKind::PTR || dstKind == TypeKind::STRING) && srcKind == TypeKind::LONG {
         return makeValueResult(builder.createIntToPtr(resolveValue(ctx, operand, srcType), dstLlvm));
     }
+    // A function that is cast to a pointer is the pointer to its code: the first element of the fat pointer
+    if dstKind == TypeKind::PTR && (srcKind == TypeKind::FUNCTION || srcKind == TypeKind::PROCEDURE) {
+        return makeValueResult(builder.createLoad(resolveAddress(ctx, operand), llvm::getPtrTy(ctx.unit.context)));
+    }
     // legacy: "Operator fallthrough: (cast)"
     assert false;
     return ExprResult();

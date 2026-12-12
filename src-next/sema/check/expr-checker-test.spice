@@ -398,14 +398,13 @@ f<bool> testCastOfAVariableIsNoTemporary() {
     return true;
 }
 
-// An operator that has no row in the table is no error if a function of its overload name is declared somewhere: the lookup of the overload is not ported yet, so
-// the body is left incomplete. Without such a function the operands are wrong
+// An operator that has no row in the table is looked up as an overloaded function. An overload of other operand types does not apply, so the operands are wrong
 #[test]
-f<bool> testOperatorWithADeclaredOverloadLeavesTheBodyIncomplete() {
+f<bool> testOperatorWithAnOverloadOfOtherTypesIsAnError() {
     ExprRun plain = ExprRun("p test() {\n    string a = \"a\";\n    string b = a * a;\n}\n");
     assert plain.reported("Cannot apply '*' operator on types string and string");
     ExprRun overloaded = ExprRun("type S struct {\n    int v\n}\n\nf<S> operator*(const S& a, const S& b) {\n    return S{a.v * b.v};\n}\n\np test() {\n    string a = \"a\";\n    string b = a * a;\n}\n");
-    assert overloaded.isClean();
+    assert overloaded.reported("Cannot apply '*' operator on types string and string");
     return true;
 }
 
