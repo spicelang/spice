@@ -91,6 +91,7 @@ public type TypeResolver struct {
     FileId file
     public TypePrinter printer
     public bool errorReported
+    public bool preparing // The declarations of the module are prepared right now. A generic type that is declared behind its use has no type yet then
     public bool fatal // An error that ends the compilation at once
     Vector<DeclId> aliasesInProgress // The aliases that are resolved right now, so a cycle of aliases ends
 }
@@ -119,6 +120,7 @@ public p TypeResolver.ctor(const AstStore* store, SemaContext* sema, Interner* i
     this.file = file;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
     this.errorReported = false;
+    this.preparing = false;
     this.fatal = false;
 }
 
@@ -596,8 +598,9 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
         kindName = String("Union");
     }
 
-    // A generic type that is declared behind its use has no type yet, legacy does not forward declare it (`assignDeferredOpaqueType` skips template types)
-    if requiredCount > 0ul && header.module == this.module && this.getSpan(header.node).isAfter(span) {
+    // A generic type that is declared behind its use has no type yet while the declarations are prepared, legacy does not forward declare it
+    // (`assignDeferredOpaqueType` skips template types). The bodies are checked behind the preparation of all declarations
+    if this.preparing && requiredCount > 0ul && header.module == this.module && this.getSpan(header.node).isAfter(span) {
         return this.softError(SemanticErrorType::EXPECTED_TYPE, span, String("Used type before declared"));
     }
 

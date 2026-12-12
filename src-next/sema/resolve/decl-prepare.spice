@@ -104,9 +104,11 @@ public p DeclPreparer.setInstantiator(IAggregateInstantiator* instantiator) {
 // legacy: typechecker/type-checker.spice:166-207 (visitEntry), source-file.spice:390-416 (runTypeCheckerPre)
 public f<bool> DeclPreparer.prepare(NodeId entry) {
     const EntryNode& entryNode = this.store.getEntry(entry);
+    this.resolver.preparing = true;
     for unsigned int i = 0u; i < entryNode.topLevelDefs.count && !this.resolver.fatal && !this.aborted; i++ {
         this.prepareTopLevelDef(this.store.getChild(entryNode.topLevelDefs, i));
     }
+    this.resolver.preparing = false;
     return !this.resolver.errorReported;
 }
 
