@@ -31,6 +31,7 @@ import "@/sema/model/ops-rules";
 import "@/sema/sir/sir-body-table";
 import "@/sema/types/target-layout";
 import "@/source/source-manager";
+import "@/source/span";
 
 // The observer that dumps the unoptimized IR (`--dump-ir`): to the console, or to files with `--dump-to-files`. The code generation emits the global variables and the
 // functions of the main file in the order of legacy, so this is what the dump shows for now. The other modules follow with the calls into them (the bodies of the std). Legacy dumps after the code generation of each file, the new pipeline dumps behind the front end like the other dumps.
@@ -90,12 +91,13 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
  * @param bodies The checked bodies
  * @param consts The constants of the bodies
  * @param ops The rules of the operators
+ * @param rootSpan The span of the ENTRY node of the main source file, which starts at its first token
  * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
  * @return Whether the dump went through. If not, the error went to the sink
  */
 // legacy: source-file.spice:526-558 (runIRGenerator), 1775-1810 (dumpOutput)
 public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
-    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, bool& aborted) {
+    const ModuleGraph& graph, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops, const Span& rootSpan, bool& aborted) {
     const ModuleId rootId = makeModuleId(0u);
     const String rootPath = graph.get(rootId).path;
     initializeLLVMTargets(options.isNativeTarget);
@@ -131,6 +133,7 @@ public f<bool> runIrDump(const ResolvedOptions& options, IDiagnosticSink* sink, 
     functions.isRttiRuntime = graph.get(rootId).isStd && FilePath(rootPath).getFileName() == String("rtti_rt.spice");
     // legacy: ir-generator.spice:305-308 (the test main of the main source file)
     TestMainEmitter testMain = TestMainEmitter(&unit);
+    testMain.rootLine = model.getLine(rootSpan);
     Vector<TestSuiteSpec> testSuites;
     if options.generateTestMain {
         testSuites = collectTestSuites(sema.special.testFunctions, sema.decls, model, graph, interner);

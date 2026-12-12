@@ -110,7 +110,7 @@ public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceI
 // legacy: ir-generator.spice:7113-7270 (generateTestMain)
 public type TestMainEmitter struct {
     CodegenUnit* unit
-    public unsigned int rootLine // The line that the debug info of the fixed messages refers to: the one of the root of the main source file. Legacy takes the code location of the root scope, which is the start of the file even if the first token is further down (checked with `-g --test` on a file that starts with a comment)
+    public unsigned int rootLine // The line that the debug info of the fixed messages refers to: the one of the code location of the root scope in legacy, which is the first token of the main source file (a leading comment is skipped). Set by the caller
 }
 
 public p TestMainEmitter.ctor(CodegenUnit* unit) {

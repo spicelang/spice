@@ -29,6 +29,7 @@ import "@/modules/loader/module-loader";
 import "@/sema/warnings/unused-warnings";
 import "@/source/source-file";
 import "@/source/span";
+import "@/syntax/ast/ast-children";
 import "@/tools/viz/dependency-graph";
 
 // The scheduler runs the stages of a compilation over the modules in the order of legacy (`compileProject` in main.spice and the `run*` methods of
@@ -198,8 +199,10 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         // Legacy dumps the IR in the code generation. The global variables and the main function of the main file are emitted so far, so it runs behind the front end
         IDiagnosticSink* irSink = &this.context.engine;
         bool irAborted = false;
+        const ModuleSyntax& rootSyntax = loader.syntax.get(ROOT_MODULE_INDEX);
+        const Span rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
         if !runIrDump(options, irSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
-            &pipelineHooks.ops, irAborted) {
+            &pipelineHooks.ops, rootSpan, irAborted) {
             return this.failWithStop();
         }
         if irAborted {
