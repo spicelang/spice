@@ -148,8 +148,9 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
     FunctionEmitter emitter = FunctionEmitter(&unit, &sema.types, inputs.consts, &interner, inputs.ops, inputs.sourceManager, &model);
     emitter.bodies = inputs.bodies;
     ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, inputs.bodies,
-        isMain && options.generateTestMain);
+        options.generateTestMain);
     // The runtime of the type information has no vtable of `TypeInfo` to point to
+    functions.isLibcRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("libc_rt_freestanding.spice");
     // legacy: source-file.spice (isRttiRT)
     functions.isRttiRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("rtti_rt.spice");
     // legacy: ir-generator.spice:305-308 (the test main of the main source file)
