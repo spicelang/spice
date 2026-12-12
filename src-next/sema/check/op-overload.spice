@@ -11,6 +11,7 @@ import "@/sema/check/call-args";
 import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/manifestation";
+import "@/sema/check/name-teaching";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -145,6 +146,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     if isFunction {
         resultType = instance.returnType;
         resultType.quals.set(QUAL_PUBLIC, false);
+        teachReturnedStruct(*this.sema, store, this.module, resultType);
         if is(store, resultType, TypeKind::STRUCT) && !isDecided(*this.sema, store, resultType) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;

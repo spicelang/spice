@@ -1,0 +1,34 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/modules/graph/module-graph";
+import "@/sema/collect/sema-context";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/names/name-tables";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+/**
+ * A struct that a call returns from a module that the caller does not import is made known to the caller by its name, so the caller can name the type
+ * (`LinkedList<int> list = set.toLinkedList()` with an import of `std/data/set` only)
+ *
+ * @param sema Semantic model
+ * @param store Type store
+ * @param module Module of the caller
+ * @param returnType Type that the call returns
+ */
+// legacy: type-checker.spice:5318-5321 and op-rule-manager.spice:1439 (the callers of mapImportedScopeTypeToLocalType, TC:408-446)
+public p teachReturnedStruct(SemaContext& sema, TypeStore& store, ModuleId module, const QualType& returnType) {
+    const QualType base = getBase(store, returnType);
+    if !is(store, base, TypeKind::STRUCT) {
+        return;
+    }
+    const DeclId decl = sema.decls.findByCustomTypeId(store.get(base.id).typeId, store.get(base.id).name, DeclKind::STRUCT);
+    if !isDeclId(decl) {
+        return;
+    }
+    sema.names.teachDecl(module, store.get(base.id).name, decl, sema.decls.get(decl).module);
+}

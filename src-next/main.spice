@@ -150,6 +150,7 @@ import "@/sema/check/lambda-factory";
 import "@/sema/check/lifetime-temps-test";
 import "@/sema/check/member-checker";
 import "@/sema/check/member-checker-test";
+import "@/sema/check/name-teaching";
 import "@/sema/check/module-rounds";
 import "@/sema/check/module-rounds-test";
 import "@/sema/check/return-escape";

@@ -22,6 +22,7 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/fn-ptr-call";
 import "@/sema/check/manifestation";
 import "@/sema/check/member-checker";
+import "@/sema/check/name-teaching";
 import "@/sema/check/runtime-needs";
 import "@/sema/check/struct-assign";
 import "@/sema/check/trace-origin";
@@ -1159,6 +1160,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
         return this.unresolved();
     }
     const QualType returnType = this.getReturnType(match);
+    teachReturnedStruct(*this.sema, *this.ctx.types, this.module, returnType);
     // 5d: the manifestation of a generic struct as result
     if is(store, returnType, TypeKind::STRUCT) && !this.isDecided(returnType) {
         return this.unsupported();

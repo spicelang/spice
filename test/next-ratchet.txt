@@ -430,6 +430,7 @@ StdTests.data_queueOwningElements
 StdTests.data_queueSmoke
 StdTests.data_queueStress
 StdTests.data_setSmoke
+StdTests.data_setStress
 StdTests.data_stackSmoke
 StdTests.data_stackStress
 StdTests.data_trieSmoke
@@ -441,11 +442,15 @@ StdTests.data_unorderedMapComplexValue
 StdTests.data_unorderedMapSmoke
 StdTests.data_unorderedMapStress
 StdTests.data_unorderedSetSmoke
+StdTests.data_unorderedSetStress
 StdTests.data_vectorRemoveAt
 StdTests.data_vectorSmoke
 StdTests.data_vectorStress
 StdTests.io_cliParserCallbacks
+StdTests.io_cliParserEqualsSyntax
 StdTests.io_cliParserFlags
+StdTests.io_cliParserHelp
+StdTests.io_cliParserMultipleValues
 StdTests.io_cliParserOptionTypes
 StdTests.io_cliParserPositional
 StdTests.io_cliParserSubcommands
@@ -549,6 +554,8 @@ StdTests.text_jsonSerializer
 StdTests.text_printColumn
 StdTests.text_printFunctions
 StdTests.text_regexErrors
+StdTests.text_regexMatchingSmoke
+StdTests.text_regexReplaceSplit
 StdTests.text_stringstream
 StdTests.text_tomlParser
 StdTests.text_tomlSerializer
