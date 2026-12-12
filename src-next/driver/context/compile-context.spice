@@ -3,7 +3,6 @@
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic-engine";
-import "@/driver/context/object-file-stems";
 import "@/driver/options/options-types";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/stage-timers";
@@ -31,7 +30,6 @@ public type CompileContext struct {
     public WallTimer backEndTimer
     public WallTimer linkerTimer
     public CompileProgress progress
-    public ObjectFileStems objectFileStems
     public SemaContext sema
 }
 

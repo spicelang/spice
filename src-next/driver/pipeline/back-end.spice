@@ -4,9 +4,12 @@
 import "std/data/vector";
 import "std/io/dir";
 import "std/io/filepath";
+import "std/os/system";
+import "std/os/thread-pool";
 import "std/text/print";
 
 // Own imports
+import "@/base/concurrency";
 import "@/base/system";
 import "@/codegen/target/target-info";
 import "@/diag/diagnostic";
@@ -25,7 +28,7 @@ import "@/source/source-file";
 import "@/source/source-manager";
 
 // The back end of the compilation: it runs the back end job of every module in the order of legacy (`SourceFile.runBackEnd`), hands the object files to the link step and
-// sums the statistics. The jobs of the modules run one after the other here. The merge of the results is always done on the main thread in the order of the modules, so
+// sums the statistics. The jobs of the modules run one after the other, or on a pool of worker threads (`shouldRunBackEndInParallel`). The merge of the results is always done on the main thread in the order of the modules, so
 // the linker inputs, the warnings and the error that stops the compilation do not depend on which job was faster.
 
 const int DIRECTORY_MODE = 0o0000777;
@@ -43,6 +46,64 @@ public f<bool> shouldRunBackEndInParallel(const ResolvedOptions& options, unsign
     const bool dumpRequested = dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles;
     const unsigned long jobs = jobCount < moduleCount ? jobCount : moduleCount;
     return jobs > 1ul && !options.useLTO && !dumpRequested;
+}
+
+/**
+ * One job per module for `runJobs`. `run` gets the index of the job in the worklist. A job writes only into the slot of its own index, which is what makes the jobs
+ * independent of each other
+ */
+public type IBackEndJobs interface {
+    public p run(unsigned long index);
+}
+
+/**
+ * The jobs of the back end of the compilation: `run(i)` runs the back end of the i-th module of the worklist into the i-th result
+ */
+type ModuleJobs struct : IBackEndJobs {
+    const BackEndInputs* inputs
+    const Vector<ModuleId>* worklist
+    const ObjectFilePlan* plan
+    Vector<BackEndResult>* results
+}
+
+p ModuleJobs.ctor(const BackEndInputs* inputs, const Vector<ModuleId>* worklist, const ObjectFilePlan* plan, Vector<BackEndResult>* results) {
+    this.inputs = inputs;
+    this.worklist = worklist;
+    this.plan = plan;
+    this.results = results;
+}
+
+p ModuleJobs.run(unsigned long index) {
+    const ModuleId module = this.worklist.get(index);
+    runModuleBackEnd(*this.inputs, module, this.plan.paths.get(cast<unsigned long>(module.index)), this.results.get(index));
+}
+
+/**
+ * Run `count` jobs on `jobCount` worker threads. The jobs start in the order of their index. All of them run, a failing job does not stop the others: what a job did
+ * is in its result slot, and the caller merges the slots in the order of the jobs
+ *
+ * @param jobs The jobs
+ * @param count Number of jobs
+ * @param jobCount Number of worker threads
+ * @return Whether the jobs ran. If the worker threads could not be started, none of the jobs ran, and the caller runs them one after the other
+ */
+// legacy: source-file.spice:995-1011
+public f<bool> runJobsInParallel(IBackEndJobs* jobs, unsigned long count, unsigned long jobCount) {
+    ThreadPool threadPool = ThreadPool(cast<unsigned short>(jobCount));
+    for unsigned long i = 0ul; i < count; i++ {
+        const unsigned long index = i;
+        threadPool.enqueue(p() {
+            jobs.run(index);
+        });
+    }
+    // Enter the parallel section before the worker threads start and leave it only after all of them were joined
+    ParallelSection _;
+    Result<bool> started = threadPool.start();
+    if started.isErr() {
+        return false;
+    }
+    threadPool.join();
+    return true;
 }
 
 /**
@@ -104,6 +165,23 @@ f<bool> mergeResult(ModuleId module, const BackEndResult& jobResult, const Sourc
 }
 
 /**
+ * Take over the results of all jobs in the order of the worklist. It ends at the first failing module, like the serial run
+ *
+ * @param worklist The modules, dependencies first
+ * @param results The result of the job of every module, in the order of the worklist
+ * @return Whether all jobs went through. If not, the error of the first failing module went to the sink
+ */
+public f<bool> mergeResults(const Vector<ModuleId>& worklist, const Vector<BackEndResult>& results, const SourceManager& sourceManager, IDiagnosticSink* sink,
+    StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
+    for unsigned long i = 0ul; i < worklist.getSize(); i++ {
+        if !mergeResult(worklist.get(i), results.get(i), sourceManager, sink, timers, counters, linkRequest, aborted) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
  * The back end of the compilation: the object files of all modules, dependencies first
  *
  * @param inputs The inputs that all jobs share
@@ -129,6 +207,21 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
         return false;
     }
     initializeLLVMTargets(options.isNativeTarget);
+    const unsigned long jobCount = getCompileJobCount(options, getCPUCoreCount());
+    const unsigned long jobs = jobCount < worklist.getSize() ? jobCount : worklist.getSize();
+    if shouldRunBackEndInParallel(options, jobCount, worklist.getSize()) {
+        Vector<BackEndResult> results;
+        results.reserve(worklist.getSize());
+        foreach const ModuleId module : worklist {
+            results.pushBack(BackEndResult());
+        }
+        ModuleJobs moduleJobs = ModuleJobs(&inputs, &worklist, &plan, &results);
+        if runJobsInParallel(&moduleJobs, worklist.getSize(), jobs) {
+            // Merge in the order of the modules, not in the order in which the jobs finished: the first failing module is the one that is reported
+            return mergeResults(worklist, results, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
+        }
+        // The worker threads did not start, so no job ran: run them one after the other
+    }
     foreach const ModuleId module : worklist {
         BackEndResult jobResult;
         runModuleBackEnd(inputs, module, plan.paths.get(cast<unsigned long>(module.index)), jobResult);
