@@ -253,6 +253,25 @@ f<bool> testTheObjectFileOfTheMainModuleIsTheOutputForAnObjectContainer() {
 }
 
 #[test]
+f<bool> testADependencyDoesNotTakeTheRequestedObjectPathOfTheMainModule() {
+    Vector<ModuleId> modules;
+    const ModuleGraph graph = makeGraph(modules);
+    ResolvedOptions options = makeOptions();
+    options.outputContainer = OutputContainer::OBJECT_FILE;
+    options.outputPath = FilePath("out/a/util.o");
+    // The main module is last in the worklist of the production back end
+    Vector<ModuleId> dependenciesFirst;
+    for unsigned long i = 1ul; i < modules.getSize(); i++ {
+        dependenciesFirst.pushBack(modules.get(i));
+    }
+    dependenciesFirst.pushBack(modules.get(0ul));
+    const ObjectFilePlan plan = planObjectFiles(options, graph, dependenciesFirst, FilePath("/p"), FilePath("/std"));
+    assert plan.paths.get(0ul).toGenericString() == "out/a/util.o";
+    assert plan.paths.get(1ul).toGenericString() == "out/a/util-2.o";
+    return true;
+}
+
+#[test]
 f<bool> testObjectFileNamesDifferingInCaseOnlyAreNumbered() {
     ModuleGraph graph;
     Vector<ModuleId> modules;

@@ -150,11 +150,14 @@ def check_case(compiler: Path, spec: str, timeout: int) -> Outcome:
             return Outcome(spec, False, f"Timed out after {timeout}s: {shlex.join(args)}")
         output = result.stdout.decode("utf-8", errors="replace")
         dump = Path(tmp) / ("source-ir-code.ll" if level is None else f"source-ir-code-O{LEVELS.index(level)}.ll")
-        if result.returncode != 0 or not dump.exists():
+        if not dump.exists():
             return Outcome(spec, False, f"The compiler exited with code {result.returncode} and wrote no IR:\n{output.strip()[:2000]}")
         actual = erase_type_hashes(erase_dso_local_markers(dump.read_text(encoding="utf-8", errors="surrogateescape")))
     expected = erase_type_hashes(erase_dso_local_markers(ref.read_text(encoding="utf-8", errors="surrogateescape")))
     if actual == expected:
+        if result.returncode != 0:
+            # The dump matches, a later stage of the back end failed
+            return Outcome(spec, False, f"The IR is identical, but the compiler exited with code {result.returncode}:\n{output.strip()[:2000]}")
         return Outcome(spec, True)
     diff = "".join(list(difflib.unified_diff(expected.splitlines(keepends=True), actual.splitlines(keepends=True), str(ref), "spice-next", n=2))[:60])
     return Outcome(spec, False, f"The IR differs from {ref.name}:\n{diff}")

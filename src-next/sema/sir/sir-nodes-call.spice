@@ -129,6 +129,7 @@ public type OpOverloadCallNode struct {
     public SirRange operands // EXPR
     public FunctionInstanceId fnInstance
     public bool visitsFirst
+    public bool rhsFirst
 }
 
 public p OpOverloadCallNode.ctor() {
@@ -136,6 +137,7 @@ public p OpOverloadCallNode.ctor() {
     this.operands = SirRange();
     this.fnInstance = noFunctionInstanceId();
     this.visitsFirst = false;
+    this.rhsFirst = false;
 }
 
 /**

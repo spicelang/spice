@@ -81,10 +81,11 @@ public type OpOverloadVerdict enum {
  * @param name The name of the overload function, e.g. `op.plus`
  * @param operands The one or two operands
  * @param result Receives the call, or the unresolved expression after an error
+ * @param isAssignment Whether the operator is an assignment: the right side is visited before the left one
  * @return Whether an overload was found
  */
 // legacy: typechecker/op-rule-manager.spice:1350-1441 (isOperatorOverloadingFctAvailable)
-public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vector<TypedExpr>& operands, TypedExpr& out) {
+public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vector<TypedExpr>& operands, TypedExpr& out, bool isAssignment = false) {
     assert operands.getSize() == 1ul || operands.getSize() == 2ul;
     TypeStore& store = *this.ctx.types;
     const Symbol symbol = this.interner.intern(name);
@@ -126,7 +127,9 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     // 5d: a manifestation that is not decided yet, and the by-value parameters that own their argument
     for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
         const QualType& param = instance.paramTypes.get(i);
-        if is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
+        // A sized array parameter decays to the address of a writable array: not lowered yet (6c)
+        if isDecayedArray(store, param) ||
+            is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;
         }
@@ -156,6 +159,8 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     call.fnInstance = match.instance;
     // The operands of an operator are all visited before they are resolved, only those of the subscript one by one (legacy: callOperatorOverloadFct)
     call.visitsFirst = name != "op.subscript";
+    // legacy: an assignment visits the right side before the left one (doAssignment, visitAssignExpr)
+    call.rhsFirst = isAssignment;
     out = makeTemporaryExpr(this.ctx.sir.addOpOverloadCall(call, resultType, this.ctx.getSpan(node)), resultType);
     // A struct that needs a destructor is a temporary with an anonymous entry (legacy: `insertAnonymous` with the index of the operator)
     if isFunction && is(store, resultType, TypeKind::STRUCT) && !isTriviallyDestructible(*this.queries, resultType) {

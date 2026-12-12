@@ -84,7 +84,7 @@ f<TypedExpr> BinaryChecker.unresolved() {
  * @param out Receives the call, or the unresolved expression if the lookup failed
  */
 // legacy: OR:1002-1030, 1053-1085, 1112-1150 (the call of isOperatorOverloadingFctAvailable of each binary operator)
-f<OpOverloadVerdict> BinaryChecker.tryOverload(NodeId node, OpKind op, const TypedExpr& lhs, const TypedExpr& rhs, TypedExpr& out) {
+f<OpOverloadVerdict> BinaryChecker.tryOverload(NodeId node, OpKind op, const TypedExpr& lhs, const TypedExpr& rhs, TypedExpr& out, bool isAssignment = false) {
     const string name = getOpInfo(op).overloadName;
     if String(name).isEmpty() {
         return OpOverloadVerdict::NONE;
@@ -92,7 +92,7 @@ f<OpOverloadVerdict> BinaryChecker.tryOverload(NodeId node, OpKind op, const Typ
     Vector<TypedExpr> operands;
     operands.pushBack(lhs);
     operands.pushBack(rhs);
-    return this.overloads.find(node, name, operands, out);
+    return this.overloads.find(node, name, operands, out, isAssignment);
 }
 
 // Whether the value is a struct, without its reference
@@ -508,7 +508,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
             }
             valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
         }
-    } else if this.tryOverload(id, op, lhs, rhs, overloaded) != OpOverloadVerdict::NONE {
+    } else if this.tryOverload(id, op, lhs, rhs, overloaded, true) != OpOverloadVerdict::NONE {
         // The overloaded compound operator does the whole work: its call is the value of the expression and nothing is stored (legacy: callOperatorOverloadFct)
         valueNode = overloaded.node;
         rhsType = overloaded.valueType;

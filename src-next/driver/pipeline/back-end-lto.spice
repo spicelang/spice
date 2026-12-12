@@ -246,6 +246,9 @@ f<bool> linkAndEmitLtoModule(BackEndInputs& inputs, const ModuleGraph& graph, co
     BackEndResult jobResult;
     jobResult.objectPath = plan.paths.get(0ul);
     jobResult.requestsLibMath = requestsLibMath;
+    // The merge replaces the times of the root: keep what the per-module merge recorded for the root
+    jobResult.irGeneratorMicros = timers.getStageTime(0ul, StageKind::IR_GENERATOR);
+    jobResult.irOptimizerMicros = timers.getStageTime(0ul, StageKind::IR_OPTIMIZER);
     // The bitcode linker and the post-link optimizer form one stage for the whole program
     inputs.progress.startBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
     const long bitcodeLinkerStart = inputs.clock.getMicros();

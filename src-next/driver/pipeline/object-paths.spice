@@ -174,6 +174,10 @@ public f<ObjectFilePlan> planObjectFiles(const ResolvedOptions& options, const M
     const ModuleId rootId = makeModuleId(0u);
     const String extension = String(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::OBJECT_FILE));
     Vector<String> usedNames; // Lower case, with the extension
+    // The path of the main module is fixed (`--output` for an object file as output): a dependency, which comes first in the worklist, must not take it
+    if graph.size() > 0ul {
+        usedNames.pushBack(toLower(String(getMainObjectFilePath(options, graph.get(rootId).path).toGenericString())));
+    }
     foreach const ModuleId module : worklist {
         while plan.paths.getSize() <= cast<unsigned long>(module.index) {
             plan.paths.pushBack(FilePath());
@@ -182,7 +186,6 @@ public f<ObjectFilePlan> planObjectFiles(const ResolvedOptions& options, const M
         if module == rootId {
             const FilePath mainPath = getMainObjectFilePath(options, entry.path);
             plan.paths[cast<unsigned long>(module.index)] = mainPath;
-            usedNames.pushBack(toLower(String(mainPath.toGenericString())));
             continue;
         }
         const String stem = getObjectFileStem(FilePath(entry.canonicalKey), mainDir, stdDir, entry.isStd);

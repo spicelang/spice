@@ -1136,9 +1136,18 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     // the right side, a constant is stored after the load of the left side. The operands of the subscript are visited and resolved one by one
     // legacy: op-rule-conversion-manager.spice:1126-1226 (callOperatorOverloadFct)
     Vector<ExprResult> results;
-    for unsigned int i = 0u; i < node.operands.count; i++ {
-        if node.visitsFirst || i == 0u {
-            results.pushBack(this.emit(ctx.body.store.getChild(node.operands, i)));
+    if node.rhsFirst {
+        // legacy: an assignment visits the right side first
+        assert node.visitsFirst && node.operands.count == 2u;
+        const ExprResult right = this.emit(ctx.body.store.getChild(node.operands, 1u));
+        const ExprResult left = this.emit(ctx.body.store.getChild(node.operands, 0u));
+        results.pushBack(left);
+        results.pushBack(right);
+    } else {
+        for unsigned int i = 0u; i < node.operands.count; i++ {
+            if node.visitsFirst || i == 0u {
+                results.pushBack(this.emit(ctx.body.store.getChild(node.operands, i)));
+            }
         }
     }
     for unsigned int i = 0u; i < node.operands.count; i++ {

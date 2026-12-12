@@ -212,7 +212,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         operands.pushBack(outcome.target);
         operands.pushBack(value);
         TypedExpr call;
-        const OpOverloadVerdict verdict = this.overloads.find(node, "op.assign", operands, call);
+        const OpOverloadVerdict verdict = this.overloads.find(node, "op.assign", operands, call, true);
         if verdict != OpOverloadVerdict::NONE {
             outcome.isOverloaded = true;
             outcome.overloadCall = call;

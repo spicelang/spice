@@ -189,6 +189,7 @@ node OP_OVERLOAD_CALL call
   list operands: EXPR
   field fnInstance: FunctionInstanceId
   field visitsFirst: bool
+  field rhsFirst: bool
 
 node BUILTIN call
   list args: EXPR

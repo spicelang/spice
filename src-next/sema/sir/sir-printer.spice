@@ -420,6 +420,8 @@ p writeOpOverloadCall(StringStream& out, const SirStore& store, SirId id) {
     writeSirIndex(out, node.fnInstance.index);
     out << ", visitsFirst=";
     writeSirBool(out, node.visitsFirst);
+    out << ", rhsFirst=";
+    writeSirBool(out, node.rhsFirst);
     out << ")";
 }
 

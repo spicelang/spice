@@ -12,6 +12,7 @@ import "@/codegen/llvm/expr-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/fn-emit-context";
+import "@/codegen/llvm/fn-ptr-emitter";
 import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/interface-emitter";
 import "@/codegen/llvm/builtin-emitter";
@@ -303,7 +304,11 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     if defaultConst == noConstId() {
         // The value names a global: its load is stored
         this.ctx.setLocation(node.header.span);
-        const llvm::Value globalValue = this.ctx.unit.builder.createLoad(this.exprs.getGlobalAddress(defaultGlobal, placeType), this.ctx.lower(placeType));
+        // A function that is used as a value is a fat pointer (legacy: ir-generator.spice:4339-4356)
+        const DeclKind globalKind = this.ctx.model.decls.get(defaultGlobal).kind;
+        const bool isFunction = globalKind == DeclKind::FUNCTION || globalKind == DeclKind::PROCEDURE;
+        const llvm::Value globalAddress = isFunction ? emitFunctionPointer(*this.ctx, defaultGlobal) : this.exprs.getGlobalAddress(defaultGlobal, placeType);
+        const llvm::Value globalValue = this.ctx.unit.builder.createLoad(globalAddress, this.ctx.lower(placeType));
         this.ctx.unit.builder.createStore(globalValue, address);
         return;
     }

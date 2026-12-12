@@ -118,11 +118,20 @@ public f<bool> runJobsInParallel(IBackEndJobs* jobs, unsigned long count, unsign
  */
 f<bool> createObjectDirectories(const ObjectFilePlan& plan, IDiagnosticSink* sink, LinkRequest& linkRequest) {
     foreach const String& directory : plan.directories {
+        // Only the directories that this build makes are removed again: the missing ones, from the outermost to the innermost
+        Vector<String> missing;
+        String current = directory;
+        while !current.isEmpty() && !dirExists(current.getRaw()) {
+            missing.pushBack(current);
+            current = FilePath(current).getParentDir();
+        }
         if mkDirs(directory.getRaw(), MODE_ALL_RWX) != 0 {
             reportIoError(sink, "Could not create directory '" + directory + "'");
             return false;
         }
-        linkRequest.addCreatedDirectory(FilePath(directory));
+        for unsigned long i = missing.getSize(); i > 0ul; i-- {
+            linkRequest.addCreatedDirectory(FilePath(missing.get(i - 1ul)));
+        }
     }
     return true;
 }
@@ -158,7 +167,11 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
         return runLtoBackEnd(inputs, graph, worklist, plan, sink, timers, counters, linkRequest, aborted);
     }
     const unsigned long jobCount = getCompileJobCount(options, getCPUCoreCount());
-    const unsigned long jobs = jobCount < worklist.getSize() ? jobCount : worklist.getSize();
+    unsigned long jobs = jobCount < worklist.getSize() ? jobCount : worklist.getSize();
+    // The thread pool takes an unsigned short: 0 would mean automatic, a larger count would wrap around
+    if jobs > 65535ul {
+        jobs = 65535ul;
+    }
     if shouldRunBackEndInParallel(options, jobCount, worklist.getSize()) {
         Vector<BackEndResult> results;
         results.reserve(worklist.getSize());
