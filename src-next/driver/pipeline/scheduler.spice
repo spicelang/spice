@@ -18,6 +18,7 @@ import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/ir-dump";
+import "@/driver/pipeline/link-step";
 import "@/driver/pipeline/pipeline-hooks";
 import "@/driver/progress/compile-progress";
 import "@/driver/stats/compile-stats";
@@ -115,7 +116,6 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     const ResolvedOptions& options = *this.context.options;
     this.context.totalTimer.start();
     if shouldShowCompileProgress(options, this.stdoutIsTerminal) {
-        // The back end and the linker are not there yet, so the steps of the front end and the type checker are the ones that count
         const bool runBackEnd = !options.lintOnly;
         const bool link = runBackEnd && options.outputContainer != OutputContainer::OBJECT_FILE;
         this.context.progress.enable(runBackEnd, link, options.optLevel != OptLevel::O0, options.useLTO, getCompileJobCount(options, getCPUCoreCount()));
@@ -197,15 +197,28 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         }
     }
     const bool backEndRuns = needsBackEnd(options);
+    // The object file of the build is the whole output with `--output-container obj`, otherwise the object files are linked or archived
+    const bool link = backEndRuns && options.outputContainer != OutputContainer::OBJECT_FILE;
+    LinkStep linkStep;
+    IDiagnosticSink* linkSink = &this.context.engine;
+    if link {
+        linkStep.init(this.context);
+        linkStep.takeInputs(this.context.sema.linkInputs);
+        // Compile the additional C and C++ sources in the background, while the back end is running
+        if !linkStep.startAdditionalSourceCompilation(linkSink) {
+            this.context.progress.clear();
+            return this.failWithStop();
+        }
+    }
+    bool backEndAborted = false;
     if backEndRuns {
         // Legacy runs the back end per module behind the middle end. The main module is the only one so far, so it runs behind the front end
         IDiagnosticSink* backEndSink = &this.context.engine;
-        bool backEndAborted = false;
         this.context.backEndTimer.start();
         const ModuleSyntax& rootSyntax = loader.syntax.get(ROOT_MODULE_INDEX);
         const Span rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
         if !runBackEnd(options, backEndSink, this.context.sema, this.context.interner, this.context.sourceManager, loader.graph, &pipelineHooks.bodies, &pipelineHooks.consts,
-            &pipelineHooks.ops, rootSpan, this.context.stageTimers, this.backEndCounters, backEndAborted) {
+            &pipelineHooks.ops, rootSpan, this.context.stageTimers, this.backEndCounters, linkStep.request, backEndAborted) {
             this.context.backEndTimer.stop();
             return this.failWithStop();
         }
@@ -213,6 +226,13 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         if backEndAborted {
             aborted = true;
             return EXIT_CODE_SUCCESS;
+        }
+    }
+    // Link the target executable or library, or archive the object files
+    if link {
+        if !linkStep.run(linkSink) {
+            this.context.progress.clear();
+            return this.failWithStop();
         }
     }
     // Lint-only mode reports lint findings instead of the warnings of the compiler
@@ -225,8 +245,8 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             return statsExitCode;
         }
     }
-    // An object file is the whole output of the build: nothing is linked. Anything else needs the linker, which is not there yet
-    if backEndRuns && options.outputContainer == OutputContainer::OBJECT_FILE && !options.execute {
+    // The output is written: the build is done. Running the output is not there yet
+    if backEndRuns && !options.execute {
         aborted = true;
     }
     return EXIT_CODE_SUCCESS;

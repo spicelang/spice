@@ -33,6 +33,8 @@ public type LinkerRunner struct {
     UnorderedMap<String, Vector<String>> expandedLinkerFlags
 }
 
+public p LinkerRunner.ctor() {}
+
 public p LinkerRunner.ctor(const LinkSettings* settings, LinkRequest* request, const ToolLocator* locator, IToolRunner* runner, ILinkConsole* console) {
     this.settings = settings;
     this.request = request;

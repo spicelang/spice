@@ -1,0 +1,22 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+import "@/spice_packages/llvm/llvm" as llvm;
+
+/**
+ * Link the modules of all source files into the LTO module. The modules are consumed: LLVM moves their contents into the LTO module
+ *
+ * @param ltoModule The module that receives the others
+ * @param modules The modules in the order of their creation: the link order shows in the LTO module, so it must not depend on the hash of a map
+ * @return Whether all modules were linked in
+ */
+// legacy: linker/bitcode-linker.spice:22-28 (BitcodeLinker.link)
+public f<bool> linkBitcodeModules(llvm::Module& ltoModule, const Vector<llvm::Module*>& modules) {
+    foreach llvm::Module* module : modules {
+        if ltoModule.linkInModule(*module) {
+            return false;
+        }
+    }
+    return true;
+}

@@ -36,6 +36,7 @@ public type CodegenUnit struct {
     public ABIInfo abi // How the return values are passed on the target
     public const TargetInfo* target
     public const TargetSettings* settings
+    public bool requestsLibMath = false // The module needs libm: LLVM turns a double `%` into a call to fmod on Linux. The driver passes it on to the link step
     UnorderedMap<unsigned int, llvm::Value> globals // The global variables of the module by the `DeclId` of their declaration
     UnorderedMap<unsigned int, llvm::Value> globalInitializers // The initial values of the global variables, by the `DeclId`: the compile-time values of the `case` labels
 }

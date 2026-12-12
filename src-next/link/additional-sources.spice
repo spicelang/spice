@@ -39,6 +39,8 @@ public type AdditionalSourceCompiler struct {
     Vector<Thread> threads
 }
 
+public p AdditionalSourceCompiler.ctor() {}
+
 /**
  * @param runner Runs the compiler. It has to be thread-safe if the compilations run on threads
  */
