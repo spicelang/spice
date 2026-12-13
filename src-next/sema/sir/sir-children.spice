@@ -2,7 +2,6 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 import "std/data/vector";
-import "@/sema/model/body-ids";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-node";

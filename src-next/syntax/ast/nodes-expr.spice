@@ -4,7 +4,6 @@
 import "std/data/vector";
 import "@/base/small-vec";
 import "@/base/interner";
-import "@/source/span";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 
