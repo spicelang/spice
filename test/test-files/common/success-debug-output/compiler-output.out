@@ -1,0 +1,10 @@
+[Parser] for source.spice: N ms
+[Import Collector] for source.spice: N ms
+[Symbol Table Builder] for source.spice: N ms
+[IR Generator] for source.spice: N ms
+[IR Optimizer] for source.spice: N ms
+[Object Emitter] for source.spice: N ms
+
+Successfully compiled 1 source file(s) or 5 lines in total.
+Total compile time: N ms (frontend: N ms, middle end: N ms, backend: N ms)
+

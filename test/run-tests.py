@@ -65,6 +65,7 @@ REF_NAME_EXECUTION_OUTPUT = "cout.out"
 REF_NAME_GDB_OUTPUT = "debug.out"
 REF_NAME_ERROR_OUTPUT = "exception.out"
 REF_NAME_WARNING_OUTPUT = "warning.out"
+REF_NAME_COMPILER_OUTPUT = "compiler-output.out"
 REF_NAME_LINT_OUTPUT = "lint.out"
 REF_NAME_FORMAT_OUTPUT = "format.out"
 REF_NAME_EXIT_CODE = "exit-code.out"
@@ -777,6 +778,9 @@ def exec_test_case(result: TestResult, test_case: TestCase) -> None:
 
     # Check warnings
     check_ref_match(result, test_case.file(REF_NAME_WARNING_OUTPUT), lambda: extract_warnings(output))
+
+    # Check the console output of the compiler, e.g. of '--debug-output'. The durations are not reproducible
+    check_ref_match(result, test_case.file(REF_NAME_COMPILER_OUTPUT), lambda: re.sub(r"\b\d+ ms\b", "N ms", output))
 
     # Check type registry and cache stats output
     check_ref_match(result, test_case.file(REF_NAME_TYPE_REGISTRY), lambda: read_dump(dump_dir, "type-registry.out"))
