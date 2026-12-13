@@ -4,8 +4,8 @@ version = 1
 [[package]]
 name = "llvm"
 source = "registry"
-version = "0.1.0"
-checksum = "sha256-tree:beb5015b7118cc74c42c18f5310168fc2c303ef86f85a371320c0ee537ec7fc2"
+version = "0.1.2"
+checksum = "sha256-tree:ba6090a64edae74b268ee41630e16549974e024af60934dea0ab7a91c48bf6dd"
 dependencies = []
 
 [[package]]
@@ -25,6 +25,6 @@ dependencies = []
 [[package]]
 name = "tpde"
 source = "registry"
-version = "0.1.0"
-checksum = "sha256-tree:3c0fbd4babfe0fa231c2706f49db5dda0483ce851418a68b3555aa3b423f4682"
+version = "0.1.1"
+checksum = "sha256-tree:410de38c93a953b51b7669a5fa2c1943ddd63d40d697ab9f2025d6da4359e03a"
 dependencies = ["llvm"]
