@@ -384,6 +384,36 @@ f<bool> testForeachIteratorEndsItsLifetimeInTheOuterBlockOnly() {
     return true;
 }
 
+// An error propagation in the initializer of the item of a foreach loop leaves the scope of the body: it destructs the temporaries that exist at the jump, and
+// ends no lifetime of the item, which is not constructed yet
+const string ITEM_INIT_RESULT_HELPERS = "type U dyn;\n\ntype Error struct {\n    int code\n}\n\ntype Result<T> struct {\n    T value\n    bool failed\n}\n\nf<bool> Result.isErr() {\n    return this.failed;\n}\n\nf<T> Result.unwrap() {\n    return this.value;\n}\n\nf<Error> Result.getErr() {\n    Error error;\n    return error;\n}\n\nf<Result<U>> err<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
+
+#[test]
+f<bool> testErrPropagationInForeachItemInitializerDestructsTheTemporaries() {
+    CallRun run = CallRun(String(DROP_TYPES) + String(ITERATOR_TYPES) + String(ITEM_INIT_RESULT_HELPERS) + "f<int> take(const D& d, int v) {\n    return v;\n}\n\nf<Result<int>> test(Result<int> input) {\n    Numbers<int> numbers;\n    foreach int item = take(make(), input!) : numbers {\n        bool ok = check(make());\n    }\n    Result<int> out;\n    return out;\n}\n", true);
+    assert run.isClean();
+    elaborateDrops(run.sema, run.bodies);
+    SirId propagate = noSirId();
+    unsigned int bodyIndex = 0u;
+    for unsigned long i = 0ul; i < run.bodies.getCount() && !isSirId(propagate); i++ {
+        const SirBody& candidate = run.bodies.getConst(Id<SirBodyTag>(cast<unsigned int>(i)));
+        propagate = findNode(candidate, SirKind::ERR_PROPAGATE, 0u);
+        bodyIndex = cast<unsigned int>(i);
+    }
+    assert isSirId(propagate);
+    const SirBody& body = run.bodies.getConst(Id<SirBodyTag>(bodyIndex));
+    const SirId loop = findNode(body, SirKind::FOREACH, 0u);
+    const LocalId item = body.store.getForeach(loop).itemBinding;
+    const SirRange cleanups = body.store.getErrPropagate(propagate).cleanups;
+    // The temporary of `make()` that is made before the jump, but not the one of the body
+    assert countTempDrops(body, cleanups) == 1u;
+    for unsigned int i = 0u; i < cleanups.count; i++ {
+        const SirId node = body.store.getChild(cleanups, i);
+        assert !(body.store.getKind(node) == SirKind::LIFETIME_END && body.store.getLifetimeEnd(node).local == item);
+    }
+    return true;
+}
+
 // legacy: ir-generator.spice:5733-5735 (visitBuiltinPanicCall): the panic cleans up the statement list that it is in, not the ones around it
 #[test]
 f<bool> testPanicCleansUpTheInnermostBlockOnly() {
