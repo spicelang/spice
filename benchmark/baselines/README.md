@@ -30,7 +30,7 @@ python benchmark/run-benchmarks.py run --compiler legacy=build/spice --compiler 
 python benchmark/run-benchmarks.py compare build/benchmark-next.json --baseline legacy --candidate next
 ```
 
-Result of 7.6 (commit `0275fb8`, same machine as below, no regression of a gated measure): the self-compile at `-O0`
+Result of 7.6 (commit `0275fb8`, 4 vCPUs of an Intel Xeon @ 2.30 GHz, LLVM 23.1.8, no regression of a gated measure): the self-compile at `-O0`
 (`self-compile/o0`) needs 22,443 M instructions instead of 30,435 M (−26.3 %) and 176 MiB instead of 349 MiB peak memory,
 the compile benchmarks −26 % to +0.3 % instructions, the runtime benchmarks run the same instructions in executables of the
 same size (±0.2 %). The numbers are in the row 7.6 of `media/specs/compiler-reimplementation.md`.
