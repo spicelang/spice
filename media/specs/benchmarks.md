@@ -192,6 +192,11 @@ are separate.
   `max-rss`, `wall-time`, `stage-*`, `count-*`, `file-size` of the stage1 compiler; `instructions` only in the `full`
   suite, because of the cachegrind slowdown. A commit that changes the compiler sources changes the input as well, the
   counters (`count-lines`, `count-ir-instructions`) show that.
+- **`self-compile/<opt level>`** (`opt-levels` in the `[self-compile]` table, `self-compile/o0` in the registry): the same
+  compilation with a plain optimization level instead of the flags of the Release build type, without a stage1 variant.
+  The performance budget of the compiler re-implementation counts the instructions at `-O0`
+  (`media/specs/compiler-reimplementation.md`, section 6.5). Measures like `self-compile`, the `file-size` is the one of the
+  executable that the compilation emits.
 - **`self-compile-stage1`**: the same compilation, but done by the stage1 compiler of the `self-compile` benchmark. The
   compiler under test is built by the stage0 compiler, so changes to the code generation do not show in its own
   performance. The stage1 compiler shows them on a large real-world program.
@@ -257,6 +262,7 @@ thresholds = { max-rss = 10.0 } # Optional override
 
 [self-compile]
 build-type = "Release"
+opt-levels = ["O0"] # Optional: more self-compiles at a plain optimization level
 runs = 5
 warmup = 0
 ```
@@ -336,7 +342,7 @@ minimum p for 3 vs. 3 samples is 0.1).
 ## Nightly check (`.github/workflows/benchmark.yml`)
 
 ```
-on: schedule (02:00 UTC), workflow_dispatch (mode 'nightly' with an optional baseline, or mode 'noise')
+on: schedule (02:00 UTC), workflow_dispatch (mode 'nightly' with an optional baseline, mode 'noise', or mode 'next')
 ```
 
 The benchmarks run nightly instead of per pull request: the pre-merge check (PR #1704) added about 30 minutes to the
@@ -395,6 +401,15 @@ Time budget: the job timeout is 6 hours, the limit of GitHub-hosted runners. The
 compilers, including the builds (PR #1704). The `full` suite additionally counts the instructions of the four
 self-compilations under cachegrind. In the first nightly run, it took 62 minutes for two compilers (the `run` step), the
 whole job 71.5 minutes, of which about 9 minutes are the setup and the builds.
+
+### Compiler re-implementation (mode `next`)
+
+The manual run in the mode `next` builds the legacy compiler (`src/`) and `spice-next` (`python build.py --sources src-next
+--output-name spice-next`, the same release flags) from the selected commit, runs the `full` suite with both and compares
+`next` against `legacy`. Both compilers live in the same checkout, so that they compile the same sources (`src/`) with
+the same std, and the paths that they embed are equal. The comparison fails the run if a gated measure of `next` regressed
+beyond its threshold. This is the performance budget of `media/specs/compiler-reimplementation.md`, section 6.5. The
+artifact is named `benchmark-next`, it never moves the baseline of the nightly runs.
 
 ### A/A noise measurement
 
