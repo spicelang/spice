@@ -3,6 +3,7 @@
 // Std imports
 import "std/data/map";
 import "std/data/optional";
+import "std/data/vector";
 import "std/io/filepath";
 import "std/text/format";
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -232,6 +233,7 @@ public type ResolvedOptions struct {
     public bool useNativeFeatures = false
     public String cpuFeatures // Comma-separated list of CPU features to enable (+) or disable (-), e.g. "+avx2,-sse4.1"
     public bool execute = false
+    public Vector<String> programArgs // The arguments after "--", that the executed program gets (run and test)
     public FilePath outputDir // Where the object files go. "./" per default
     public FilePath outputPath // Where the output binary goes
     public BuildMode buildMode = BuildMode::DEBUG
@@ -264,6 +266,9 @@ public type ResolvedOptions struct {
     public bool freestanding = false // No hosted libc, crt0 or OS. Implied by a target triple without OS
     public bool targetHasOs = true // False for targets like x86_64-unknown-none
     public FilePath linkerScript // Passed to the linker with '-T', if set
+    public String linkerInvoker // The linker invoker to use (a name or a path), instead of the first of clang and gcc that is found. #1832
+    public String linker // The linker to use (a name or a path), instead of the first supported one that is found. #1832
+    public String archiver // The archiver to use (a name or a path), instead of the first supported one that is found. #1832
 }
 
 // legacy: driver.spice:196-201. The compiler does not apply field defaults that call a constructor, so they are set here

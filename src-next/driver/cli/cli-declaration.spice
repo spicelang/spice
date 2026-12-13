@@ -409,6 +409,10 @@ p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
     // --jobs
     CliOption<int>& jobsOption = subCmd.addOption("--jobs", this.raw.options.compileJobCount, "Number of source files to compile in parallel in the back end (0 = auto)");
     jobsOption.addAlias("-j");
+    // --linker-invoker, --linker and --archiver (#1832)
+    subCmd.addOption("--linker-invoker", this.raw.options.linkerInvoker, "Program that invokes the linker: clang or gcc, or the path of one. Default: the first of clang and gcc that is found");
+    subCmd.addOption("--linker", this.raw.options.linker, "Linker to use, e.g. mold, or the path of one. Default: the first supported linker that is found");
+    subCmd.addOption("--archiver", this.raw.options.archiver, "Archiver to use for static libraries, e.g. llvm-ar, or the path of one. Default: the first supported archiver that is found");
     // --use-lifetime-markers
     subCmd.addFlag("--use-lifetime-markers", this.raw.options.useLifetimeMarkers, "Generate lifetime markers to enhance optimizations");
     // --use-tbaa-metadata

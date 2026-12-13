@@ -484,6 +484,73 @@ f<bool> testCpuFeatures() {
 }
 
 #[test]
+f<bool> testToolOverrideOptions() {
+    // deviation: #1832
+    CliRun none;
+    string[3] noneArgs = ["spice", "build", "main-file.spice"];
+    assert none.run(3, noneArgs);
+    assert none.options.linkerInvoker.isEmpty() && none.options.linker.isEmpty() && none.options.archiver.isEmpty();
+
+    CliRun overrides;
+    string[7] overrideArgs = ["spice", "build", "--linker-invoker=gcc-13", "--linker", "/opt/ld/mold", "--archiver=llvm-ar", "main-file.spice"];
+    assert overrides.run(7, overrideArgs);
+    assert overrides.options.linkerInvoker == "gcc-13";
+    assert overrides.options.linker == "/opt/ld/mold";
+    assert overrides.options.archiver == "llvm-ar";
+
+    // The commands that execute take them, too
+    CliRun runCmd;
+    string[4] runArgs = ["spice", "run", "--linker=lld", "main-file.spice"];
+    assert runCmd.run(4, runArgs);
+    assert runCmd.options.linker == "lld";
+    return true;
+}
+
+#[test]
+f<bool> testArgumentsAfterTheDoubleDash() {
+    // deviation: #1833. Everything after the first -- is for the program, even a second -- and arguments that look like options
+    CliRun withArgs;
+    string[9] args = ["spice", "run", "--debug-output", "main-file.spice", "--", "foo", "--bar=1", "--", "-O3"];
+    assert withArgs.run(9, args);
+    assert withArgs.options.execute;
+    assert withArgs.options.printDebugOutput;
+    assert withArgs.options.mainSourceFile.toString() == "main-file.spice";
+    assert withArgs.options.programArgs.getSize() == 4ul;
+    assert withArgs.options.programArgs.get(0) == "foo";
+    assert withArgs.options.programArgs.get(1) == "--bar=1";
+    assert withArgs.options.programArgs.get(2) == "--";
+    assert withArgs.options.programArgs.get(3) == "-O3";
+
+    // An empty list of arguments is fine
+    CliRun empty;
+    string[5] emptyArgs = ["spice", "run", "-O1", "main-file.spice", "--"];
+    assert empty.run(5, emptyArgs);
+    assert empty.options.programArgs.isEmpty();
+
+    // The test command passes them on to the test executable
+    CliRun testCmd;
+    string[5] testArgs = ["spice", "test", "main-file.spice", "--", "filter"];
+    assert testCmd.run(5, testArgs);
+    assert testCmd.options.programArgs.getSize() == 1ul;
+
+    // Without --, there are none
+    CliRun none;
+    string[3] noneArgs = ["spice", "run", "main-file.spice"];
+    assert none.run(3, noneArgs);
+    assert none.options.programArgs.isEmpty();
+
+    // A command that does not execute rejects them, and the required source file is still required
+    CliRun build;
+    string[5] buildArgs = ["spice", "build", "main-file.spice", "--", "foo"];
+    assert !build.run(5, buildArgs);
+    assert build.exitCode == 1;
+    CliRun missing;
+    string[4] missingArgs = ["spice", "run", "--", "foo"];
+    assert !missing.run(4, missingArgs);
+    return true;
+}
+
+#[test]
 f<bool> testAliasesAndMultipleBuildVars() {
     // The aliases of the target flag, the short forms of the flags and one occurrence of -b with several values
     CliRun aliases;

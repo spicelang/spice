@@ -28,7 +28,11 @@ f<bool> testLinkSettingsFollowTheOptions() {
     options.instrumentation.sanitizer = Sanitizer::MEMORY;
     options.instrumentation.codeCoverage = true;
     options.linkerScript = FilePath("link.ld");
+    options.linkerInvoker = String("gcc-13");
+    options.linker = String("/opt/ld/mold");
+    options.archiver = String("llvm-ar");
     const LinkSettings settings = createLinkSettings(options);
+    assert settings.linkerInvoker == "gcc-13" && settings.linker == "/opt/ld/mold" && settings.archiver == "llvm-ar"; // deviation: #1832
     assert settings.kind == LinkKind::EXECUTABLE;
     assert settings.positionIndependent && settings.staticLinking && settings.stripSymbols && settings.codeCoverage;
     assert settings.sanitizer == TargetSanitizer::MEMORY;

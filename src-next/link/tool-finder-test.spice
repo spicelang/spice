@@ -2,7 +2,9 @@
 
 // Std imports
 import "std/data/vector";
+import "std/io/file";
 import "std/io/filepath";
+import "std/os/env";
 import "std/os/os";
 import "std/os/process";
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -82,16 +84,15 @@ f<bool> testFindLinker() {
     createTools(dir, names);
     // wild only works with clang as the linker invoker and for the Linux targets it supports
     assert findLinker(locator, settings, false, tool, failure) && tool.name == "wild";
-    assert findLinker(locator, settings, true, tool, failure) && tool.name == "gold";
+    // GCC cannot select a linker by path, so it gets its default ld
+    assert findLinker(locator, settings, true, tool, failure) && tool.name == "ld";
     settings.triple = llvm::Triple("riscv32-unknown-linux-gnu");
     assert findLinker(locator, settings, false, tool, failure) && tool.name == "gold";
-    // A freestanding cross build needs lld, a WebAssembly build wasm-ld. Both are looked up on the PATH after the directories, so the error only shows without them
+    // A freestanding cross build needs lld, a WebAssembly build wasm-ld
     settings.freestanding = true;
     settings.isNativeTarget = false;
-    if findProgram(String("ld.lld")).isEmpty() {
-        assert !findLinker(locator, settings, false, tool, failure);
-        assert failure.message == "Freestanding builds for other targets than the host require the lld linker, but it was not found on the system";
-    }
+    assert !findLinker(locator, settings, false, tool, failure);
+    assert failure.message == "Freestanding builds for other targets than the host require the lld linker, but it was not found on the system";
     Vector<string> lld;
     lld.pushBack("ld.lld");
     createTools(dir, lld);
@@ -99,10 +100,8 @@ f<bool> testFindLinker() {
     settings.triple = llvm::Triple("wasm32-unknown-unknown");
     settings.freestanding = false;
     settings.isNativeTarget = true;
-    if findProgram(String("wasm-ld")).isEmpty() {
-        assert !findLinker(locator, settings, false, tool, failure);
-        assert failure.message == "WebAssembly builds require the wasm-ld linker of lld, but it was not found on the system";
-    }
+    assert !findLinker(locator, settings, false, tool, failure);
+    assert failure.message == "WebAssembly builds require the wasm-ld linker of lld, but it was not found on the system";
     Vector<string> wasm;
     wasm.pushBack("wasm-ld");
     createTools(dir, wasm);
@@ -143,5 +142,149 @@ f<bool> testIsWildSupportedTarget() {
     assert !isWildSupportedTarget(llvm::Triple("riscv32-unknown-linux-gnu"));
     assert !isWildSupportedTarget(llvm::Triple("x86_64-pc-windows-msvc"));
     assert !isWildSupportedTarget(llvm::Triple("arm64-apple-macosx14.0.0"));
+    return true;
+}
+
+// #1832: the tools are looked up on the PATH behind the directories, and the user can choose them
+
+#[test]
+f<bool> testLocatorSearchesThePath() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-path");
+    Vector<String> noDirs;
+    String path;
+    // Without the PATH, the directories are all there is
+    assert !ToolLocator(noDirs, false).find("sh", path);
+    // With it, the shell is found there, wherever the system puts it
+    assert ToolLocator(noDirs, true).find("sh", path);
+    assert path.endsWith("/sh") && fileExists(path.getRaw());
+    // The directories come first
+    Vector<string> names;
+    names.pushBack("sh");
+    createTools(dir, names);
+    Vector<String> searchDirs;
+    searchDirs.pushBack(String(dir.toString()) + "/");
+    assert ToolLocator(searchDirs, true).find("sh", path);
+    assert path == String(dir.toString()) + "/sh";
+    // A tool that is nowhere is not found
+    assert !ToolLocator(searchDirs, true).find("spice-next-no-such-tool", path);
+    // The locator of the compiler searches the PATH
+    assert ToolLocator().searchPath;
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testFindToolsOnThePath() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    // A toolchain of an own prefix (NixOS, conda, Homebrew): found on the PATH, in the order of preference of the names
+    const FilePath dir = makeUniqueTestDir("spice-next-link-prefix");
+    Vector<string> names;
+    names.pushBack("gcc");
+    names.pushBack("gold");
+    names.pushBack("ld");
+    names.pushBack("llvm-ar");
+    foreach const string name : names {
+        writeTestFile(dir / name, "");
+        assert changeFilePermissions((dir / name).toString(), cast<short>(0755));
+    }
+    Result<string> oldPath = getEnv("PATH");
+    assert setEnv("PATH", dir.toString());
+    Vector<String> noDirs;
+    const ToolLocator locator = ToolLocator(noDirs, true);
+    ToolPath tool;
+    LinkFailure failure;
+    const String root = String(dir.toString()) + "/";
+    const bool foundInvoker = findLinkerInvoker(locator, tool, failure);
+    const String invokerName = tool.name;
+    const String invokerPath = tool.path;
+    LinkSettings settings;
+    settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
+    const bool foundLinker = findLinker(locator, settings, true, tool, failure);
+    const String linkerName = tool.name;
+    const String linkerPath = tool.path;
+    const bool foundArchiver = findArchiver(locator, tool, failure);
+    const String archiverName = tool.name;
+    const String archiverPath = tool.path;
+    // Without the PATH, the tools are not found
+    const bool foundWithoutPath = findLinkerInvoker(ToolLocator(noDirs, false), tool, failure);
+    // Restore the environment before the assertions, so that a failure does not leave the PATH behind
+    assert setEnv("PATH", oldPath.isOk() ? oldPath.unwrap() : "");
+    removeTestDir(dir);
+    assert foundInvoker && invokerName == "gcc" && invokerPath == root + "gcc";
+    assert foundLinker && linkerName == "ld" && linkerPath == root + "ld"; // gcc is the invoker, so gold is not chosen
+    assert foundArchiver && archiverName == "llvm-ar" && archiverPath == root + "llvm-ar";
+    assert !foundWithoutPath;
+    return true;
+}
+
+#[test]
+f<bool> testGetToolFlavor() {
+    // Version suffixes and the prefix of the target do not change what a tool is
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("clang")) == "clang";
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("clang-21")) == "clang";
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("gcc-14.2")) == "gcc";
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("x86_64-linux-gnu-gcc-13")) == "gcc";
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("aarch64-none-elf-gcc.exe")) == "gcc";
+    assert getToolFlavor(ToolKind::LINKER, String("ld.lld-21")) == "ld.lld";
+    assert getToolFlavor(ToolKind::LINKER, String("mold")) == "mold";
+    assert getToolFlavor(ToolKind::LINKER, String("x86_64-linux-gnu-ld")) == "ld";
+    assert getToolFlavor(ToolKind::LINKER, String("ld64.lld")) == "ld64.lld";
+    // The longest known name wins
+    assert getToolFlavor(ToolKind::ARCHIVER, String("x86_64-linux-gnu-gcc-ar")) == "gcc-ar";
+    assert getToolFlavor(ToolKind::ARCHIVER, String("llvm-ar-21")) == "llvm-ar";
+    assert getToolFlavor(ToolKind::ARCHIVER, String("llvm-lib")) == "llvm-lib";
+    // A tool that is not known keeps its name, without the version
+    assert getToolFlavor(ToolKind::LINKER, String("my-linker")) == "my-linker";
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("zig-0.14")) == "zig";
+    // A dash at the start or the end is no version
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("-1")) == "-1";
+    assert getToolFlavor(ToolKind::LINKER_INVOKER, String("cc-")) == "cc-";
+    return true;
+}
+
+#[test]
+f<bool> testResolveToolOption() {
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-option");
+    Vector<string> names;
+    names.pushBack("clang-21");
+    names.pushBack("mold");
+    names.pushBack("ld.lld");
+    createTools(dir, names);
+    const ToolLocator locator = locatorFor(dir);
+    const String root = String(dir.toString()) + "/";
+    ToolPath tool;
+    LinkFailure failure;
+    // A path is taken as it is, and what it is called gives the flavor
+    assert resolveToolOption(locator, ToolKind::LINKER_INVOKER, root + "clang-21", tool, failure);
+    assert tool.name == "clang" && tool.path == root + "clang-21";
+    // A name is looked up like the tools that the link step chooses
+    assert resolveToolOption(locator, ToolKind::LINKER, String("mold"), tool, failure);
+    assert tool.name == "mold" && tool.path == root + "mold";
+    // The generic lld driver cannot be invoked, so the name stands for its ELF flavor
+    assert resolveToolOption(locator, ToolKind::LINKER, String("lld"), tool, failure);
+    assert tool.name == "ld.lld" && tool.path == root + "ld.lld";
+    // A relative path is made absolute, but not canonical: the name of the tool decides about its flavor
+    const FilePath relativeDir = dir.relative();
+    assert resolveToolOption(locator, ToolKind::LINKER, String((relativeDir / "mold").toString()), tool, failure);
+    assert FilePath(tool.path).isAbsolute() && fileExists(tool.path.getRaw()) && tool.name == "mold";
+    // A path that does not exist, and a name that is nowhere, are errors of the kind of the tool
+    assert !resolveToolOption(locator, ToolKind::LINKER_INVOKER, root + "gcc", tool, failure);
+    assert failure.family == DiagnosticFamily::LINKER && failure.code == cast<unsigned int>(LinkerErrorType::LINKER_INVOKER_NOT_FOUND);
+    assert failure.message == "The tool '" + root + "gcc' of the option --linker-invoker was not found";
+    assert !resolveToolOption(locator, ToolKind::LINKER, String("wild"), tool, failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::LINKER_NOT_FOUND);
+    assert failure.message == "The tool 'wild' of the option --linker was not found";
+    assert !resolveToolOption(locator, ToolKind::ARCHIVER, String("llvm-ar"), tool, failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::ARCHIVER_NOT_FOUND);
+    assert failure.message == "The tool 'llvm-ar' of the option --archiver was not found";
+    removeTestDir(dir);
     return true;
 }

@@ -133,6 +133,110 @@ f<bool> testLinkExecutable() {
 }
 
 #[test]
+f<bool> testLinkWithOverriddenTools() {
+    // deviation: #1832. The options pick the tools, a bare name is searched in the locator, a path is used as is
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-override");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld");
+    tools.pushBack("gcc-13");
+    tools.pushBack("mold");
+    tools.pushBack("llvm-ar");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    const String root = String(dir.toString()) + "/";
+    LinkSettings settings = hostedSettings();
+    settings.linkerInvoker = String("clang");
+    settings.linker = root + "mold";
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.prepare();
+    LinkFailure failure;
+    assert runner.run(failure);
+    assert toolRunner.commands.getSize() == 1ul;
+    assert toolRunner.commands.get(0ul) == root + "clang -fuse-ld=" + root + "mold --target=x86_64-unknown-linux-gnu -o out/app out/main.o -Wl,-z,relro -Wl,-z,now -pie";
+
+    // GCC cannot select a linker by path, so an explicit linker is refused instead of being ignored. The invoker may be chosen alone
+    LinkSettings gccSettings = hostedSettings();
+    gccSettings.linkerInvoker = String("gcc-13");
+    gccSettings.linker = root + "mold";
+    LinkerRunner gcc = LinkerRunner(&gccSettings, &request, &locator, &toolRunner, &console);
+    assert !gcc.run(failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::LINKER_ERROR);
+    assert failure.message == "The linker invoker gcc cannot select the linker '" + root + "mold' of the option --linker. Use --linker-invoker=clang for it";
+    assert toolRunner.commands.getSize() == 1ul;
+
+    // The targets that need lld cannot be linked by GCC either, also without the option for the linker
+    LinkSettings wasmGccSettings = hostedSettings();
+    wasmGccSettings.triple = llvm::Triple("wasm32-unknown-unknown");
+    wasmGccSettings.linkerInvoker = String("gcc-13");
+    Vector<string> wasmTools;
+    wasmTools.pushBack("gcc-13");
+    wasmTools.pushBack("wasm-ld");
+    const ToolLocator wasmLocator = toolchainIn(dir, wasmTools);
+    LinkerRunner wasmGcc = LinkerRunner(&wasmGccSettings, &request, &wasmLocator, &toolRunner, &console);
+    assert !wasmGcc.run(failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::LINKER_ERROR);
+    assert failure.message == "The linker invoker gcc cannot select the linker 'wasm-ld', which this target requires. Use --linker-invoker=clang for it";
+    assert toolRunner.commands.getSize() == 1ul;
+
+    // A tool that does not exist is reported with the option
+    LinkSettings missingSettings = hostedSettings();
+    missingSettings.linkerInvoker = String("no-such-invoker");
+    LinkerRunner missing = LinkerRunner(&missingSettings, &request, &locator, &toolRunner, &console);
+    assert !missing.run(failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::LINKER_INVOKER_NOT_FOUND);
+    assert failure.message == "The tool 'no-such-invoker' of the option --linker-invoker was not found";
+
+    // The archiver
+    LinkSettings archiveSettings = hostedSettings();
+    archiveSettings.kind = LinkKind::STATIC_LIBRARY;
+    archiveSettings.outputPath = FilePath("out/libapp.a");
+    archiveSettings.archiver = String("llvm-ar");
+    LinkerRunner archiver = LinkerRunner(&archiveSettings, &request, &locator, &toolRunner, &console);
+    archiver.prepare();
+    assert archiver.run(failure);
+    assert toolRunner.commands.get(1ul) == root + "llvm-ar rcs out/libapp.a out/main.o";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
+f<bool> testExplicitLldIsTheWebAssemblyLinkerForWebAssembly() {
+    // deviation: #1832. The generic lld driver cannot be invoked, and WebAssembly is linked by wasm-ld, like in the automatic choice
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-wasm-lld");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld.lld");
+    tools.pushBack("wasm-ld");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    LinkSettings settings = hostedSettings();
+    settings.triple = llvm::Triple("wasm32-unknown-unknown");
+    settings.linker = String("lld");
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.prepare();
+    LinkFailure failure;
+    assert runner.run(failure);
+    const String root = String(dir.toString()) + "/";
+    assert toolRunner.commands.getSize() == 1ul;
+    assert toolRunner.commands.get(0ul).find(("-fuse-ld=" + root + "wasm-ld ").getRaw()) != -1l;
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
 f<bool> testLinkFailureAndOutput() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
