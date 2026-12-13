@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-      - docs/**
-      - feature/**
-      - fix/**
     paths:
       - docs/**
       - std/**
