@@ -342,3 +342,13 @@ f<bool> testResolvePlatformSpecificSourceFile() {
     assert fromDefault == "foo.spice";
     return true;
 }
+
+#[test]
+f<bool> testRenderResponseFileContent() {
+    Vector<String> args;
+    args.pushBack(String("-o"));
+    args.pushBack(String("C:\\out dir\\a.exe"));
+    args.pushBack(String("-DX=\"y\""));
+    assert renderResponseFileContent(args) == String("\"-o\"\n\"C:/out dir/a.exe\"\n\"-DX=\\\"y\\\"\"\n");
+    return true;
+}

@@ -6,6 +6,7 @@ import "std/data/vector";
 import "std/io/dir";
 import "std/io/file";
 import "std/io/filepath";
+import "std/os/os";
 
 // Own imports
 import "@/base/system";
@@ -16,6 +17,9 @@ import "@/link/command-builders";
 import "@/link/link-settings";
 import "@/link/tool-finder";
 import "@/link/tool-runner";
+
+// From this length of the command line on, the linker arguments are passed via a response file. The limit of CreateProcess on Windows is 32,767 characters
+const unsigned long MAX_COMMAND_LINE_LENGTH = 24000l;
 
 /**
  * Runs the link step: finds the toolchain, expands the linker flags, builds the commands and runs them. The step never prints by itself, it reports to the console of the
@@ -293,7 +297,20 @@ f<bool> LinkerRunner.link(LinkFailure& failure) {
             this.settings.outputPath.toString() + "\n");
     }
 
-    // Call the linker
+    // Call the linker. A command line, that exceeds the limit of CreateProcess on Windows (32,767 characters), is passed via a response file
+    if isWindows() && getCommandLineLength(invoker.path, args) > MAX_COMMAND_LINE_LENGTH {
+        const String responseFilePath = String(this.settings.outputPath.toString()) + ".rsp";
+        const Result<bool> writeResult = writeFile(responseFilePath.getRaw(), renderResponseFileContent(args).getRaw());
+        if writeResult.isErr() {
+            failure.setIoError("Failed to write the response file '" + responseFilePath + "'");
+            return false;
+        }
+        Vector<String> responseArgs;
+        responseArgs.pushBack("@" + responseFilePath);
+        const bool linked = this.runTool(invoker.path, responseArgs, "Linker", "Linking", failure);
+        deleteFile(responseFilePath.getRaw());
+        return linked;
+    }
     return this.runTool(invoker.path, args, "Linker", "Linking", failure);
 }
 

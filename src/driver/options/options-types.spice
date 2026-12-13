@@ -251,6 +251,7 @@ public type ResolvedOptions struct {
     public Backend backend = Backend::LLVM
     public bool noEntryFct = false
     public bool generateTestMain = false
+    public bool discoverTests = false // Load all source files below the dir of the main source file as well, to find their tests (`spice test`)
     public bool staticLinking = false
     public InstrumentationSettings instrumentation
     public bool disableVerifier = !__get_build_var<bool>("spice.is_debug") // The default depends on the build of the compiler, like in legacy

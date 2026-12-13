@@ -84,6 +84,48 @@ public f<String> renderCommandForDisplay(const String& program, const Vector<Str
 }
 
 /**
+ * Render arguments as the content of a response file ('@file'), that clang and GCC read the arguments from. Every argument is put in double quotes and
+ * written on its own line. Backslashes become forward slashes, which Windows accepts in paths and which the quoting rules of both the GNU and the Windows
+ * response file parsers leave untouched. Double quotes are escaped.
+ *
+ * @param args The arguments
+ * @return Content of the response file
+ */
+public f<String> renderResponseFileContent(const Vector<String>& args) {
+    StringStream content;
+    foreach const String& arg : args {
+        content << '"';
+        for unsigned long i = 0l; i < arg.getLength(); i++ {
+            const char c = arg[i];
+            if c == '\\' {
+                content << '/';
+            } else if c == '"' {
+                content << '\\' << '"';
+            } else {
+                content << c;
+            }
+        }
+        content << '"' << '\n';
+    }
+    return content.str();
+}
+
+/**
+ * Get the length of the command line, that renders the program and the arguments, including the separating spaces
+ *
+ * @param program The program
+ * @param args The arguments
+ * @return Length in characters
+ */
+public f<unsigned long> getCommandLineLength(const String& program, const Vector<String>& args) {
+    unsigned long length = program.getLength();
+    foreach const String& arg : args {
+        length += arg.getLength() + 3l; // Space and the quotes, that may be added around the argument
+    }
+    return length;
+}
+
+/**
  * Expand a linker flag that may contain environment-variable references ('$VAR' on Unix, '%VAR%' on Windows) or a
  * backtick-quoted command substitution (e.g. "`pkg-config --cflags --libs libcurl`"), mirroring what a shell would have
  * done for these flags. Bindings rely on both forms (see e.g. the linker flags of the llvm package and

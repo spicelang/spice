@@ -248,6 +248,7 @@ public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& opt
     if options.buildMode == BuildMode::TEST {
         options.noEntryFct = true;
         options.generateTestMain = true;
+        options.discoverTests = true; // The tests of files, that nobody imports, are found as well
     }
 
     if !this.resolveInstrumentation(raw, options) {

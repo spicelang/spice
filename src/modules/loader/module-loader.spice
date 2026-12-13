@@ -4,6 +4,7 @@
 import "std/data/map";
 import "std/data/vector";
 import "std/io/filepath";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -40,6 +41,7 @@ const int STAGE_FAILED = 4; // The hook reported an error: the module is incompl
 public type LoaderOptions struct {
     public ImportRoots roots
     public bool freestanding
+    public Vector<FilePath> extraFiles // Files, that are loaded as dependencies of the main file, even if nobody imports them (to find their tests)
 }
 
 /**
@@ -395,6 +397,28 @@ p ModuleLoader.collectImports(ModuleId id) {
     }
     for unsigned int i = 0u; i < entry.importDefs.count && !this.fatalError; i++ {
         this.visitImportDef(id, this.syntax.get(id.index).store.getChild(entry.importDefs, i));
+    }
+    if id == this.root {
+        this.addExtraFiles(id);
+    }
+}
+
+/**
+ * Add the extra files of the options as dependencies of the main file. A file that the main file imports itself keeps its import name. The others get a
+ * generated name with the prefix `__`, like the runtime modules, because no import in the source code can refer to them
+ */
+p ModuleLoader.addExtraFiles(ModuleId id) {
+    unsigned int index = 0u;
+    foreach const FilePath& path : this.options.extraFiles {
+        ResolvedImport resolved;
+        resolved.path = path;
+        resolved.canonicalKey = this.getKey(path);
+        if this.modulesByKey.contains(resolved.canonicalKey) {
+            continue;
+        }
+        const String name = "__test_file_" + toString(index++);
+        const ModuleId extra = this.createModule(name, resolved, id);
+        this.graph.addDependency(id, extra, name);
     }
 }
 
