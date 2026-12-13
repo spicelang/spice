@@ -9,6 +9,7 @@ import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 
 ext f<byte*> memset(byte*, int, unsigned long);
+ext p LLVMDisposeMessage(string);
 
 /**
  * Initialize the LLVM targets that a compilation needs. Call it once, before the first `TargetInfo` is initialized
@@ -94,6 +95,7 @@ public f<bool> TargetInfo.init(const TargetSettings& settings, String& error) {
     const llvm::Target target = llvm::getTargetFromTriple(settings.triple, &message);
     if message != nil<string> {
         error = String(message);
+        LLVMDisposeMessage(message); // The message of the LLVM C API is allocated by LLVM
         return false;
     }
     this.triple = settings.triple;

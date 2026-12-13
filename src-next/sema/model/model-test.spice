@@ -305,3 +305,21 @@ f<bool> testRemoveFromListKeepsTheTableAndTheOrder() {
     assert instances.getInstanceCount(decl) == 2ul && instances.getInstanceCount(makeDeclId(100u)) == 0ul;
     return true;
 }
+
+// A copy of a complete instance is a new instance of the declaration, with all of its parts
+#[test]
+f<bool> testAddFunctionCopyKeepsAllParts() {
+    InstanceTable instances;
+    const DeclId decl = makeDeclId(2u);
+    const FunctionInstanceId original = instances.addFunction(decl, Vector<QualType>(), 1ul);
+    FunctionInstance signature = instances.functions.get(original);
+    signature.paramTypes.pushBack(QualType());
+    signature.paramTypes.pushBack(QualType());
+    signature.templateTypes.pushBack(QualType());
+    const FunctionInstanceId copy = instances.addFunctionCopy(signature);
+    assert copy.index != original.index && instances.functions.size() == 2ul;
+    assert instances.functions.get(copy).decl.index == decl.index && instances.functions.get(copy).arity == 1ul;
+    assert instances.functions.get(copy).paramTypes.getSize() == 2ul && instances.functions.get(copy).templateTypes.getSize() == 1ul;
+    assert instances.getInstanceCount(decl) == 2ul && instances.getInstanceIndex(decl, 1ul) == copy.index;
+    return true;
+}

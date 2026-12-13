@@ -249,8 +249,19 @@ public f<FunctionInstanceId> InstanceTable.addFunction(DeclId decl, const Vector
     instance.decl = decl;
     instance.templateTypes = templateTypes;
     instance.arity = arity;
+    return this.addFunctionCopy(instance);
+}
+
+/**
+ * Add a copy of a complete instance to the table and to the list of its declaration. Use it instead of `addFunction` and an assignment to the new
+ * instance: assigning to a reference does not destruct the old value with the stage0 compiler (legacy semantics) and leaks the old template types
+ *
+ * @param instance The instance to copy
+ * @return Id of the new instance
+ */
+public f<FunctionInstanceId> InstanceTable.addFunctionCopy(const FunctionInstance& instance) {
     const FunctionInstanceId id = this.functions.push(instance);
-    this.getList(decl).indices.pushBack(id.index);
+    this.getList(instance.decl).indices.pushBack(id.index);
     return id;
 }
 

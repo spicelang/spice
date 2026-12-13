@@ -142,24 +142,31 @@ public p UnusedWarnings.collect(IDiagnosticSink* sink) {
     }
     this.checkImports();
     this.checkLocals();
-    this.sortFound();
-    for unsigned long i = 0ul; i < this.found.getSize(); i++ {
-        const WarningCandidate& candidate = this.found.get(i);
+    const Vector<unsigned long> order = this.sortedOrder();
+    for unsigned long i = 0ul; i < order.getSize(); i++ {
+        const WarningCandidate& candidate = this.found.get(order.get(i));
         sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(candidate.warningType), candidate.span, candidate.message));
     }
 }
 
-// An insertion sort: the number of warnings of a module is small, and the order of equal keys is the one of the collection
-p UnusedWarnings.sortFound() {
-    for unsigned long i = 1ul; i < this.found.getSize(); i++ {
-        const WarningCandidate current = this.found.get(i);
+// The indices of the candidates in the order of the report: an insertion sort, as the number of warnings of a module is small, and the order of equal keys is
+// the one of the collection. It moves indices and not candidates: assigning a candidate to an item of the vector copy-constructs over the old one and leaks it
+// with the stage0 compiler (legacy semantics)
+f<Vector<unsigned long>> UnusedWarnings.sortedOrder() {
+    Vector<unsigned long> order;
+    for unsigned long i = 0ul; i < this.found.getSize(); i++ {
+        order.pushBack(i);
+    }
+    for unsigned long i = 1ul; i < order.getSize(); i++ {
+        const unsigned long current = order.get(i);
         unsigned long j = i;
-        while j > 0ul && this.isBefore(current, this.found.get(j - 1ul)) {
-            this.found[j] = this.found.get(j - 1ul);
+        while j > 0ul && this.isBefore(this.found.get(current), this.found.get(order.get(j - 1ul))) {
+            order[j] = order.get(j - 1ul);
             j--;
         }
-        this.found[j] = current;
+        order[j] = current;
     }
+    return order;
 }
 
 f<bool> UnusedWarnings.isBefore(const WarningCandidate& a, const WarningCandidate& b) {
