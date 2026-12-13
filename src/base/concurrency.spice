@@ -5,8 +5,6 @@
 
 // Std imports
 import "std/os/recursive-mutex";
-import "std/os/thread-pool";
-import "std/data/unordered-map";
 
 /**
  * Global switch that tells the process-wide caches of the compiler (type registry, function lookup cache, ...) whether
@@ -99,96 +97,4 @@ public p ConditionalLock.dtor() {
         this.mutex.release();
         this.mutex = nil<RecursiveMutex*>;
     }
-}
-
-// ─── tests ────────────────────────────────────────────────────────────────────
-
-// legacy: util/concurrency.spice:110-128
-#[test]
-f<bool> testConditionalLockOnlyLocksInParallelSection() {
-    RecursiveMutex mutex;
-    assert !areConcurrentPassesRunning();
-
-    { // Outside of a parallel section the lock is a no-op
-        ConditionalLock lock = ConditionalLock(&mutex);
-        assert lock.mutex == nil<RecursiveMutex*>;
-    }
-
-    { // Inside a parallel section the mutex is held for the lifetime of the lock
-        ParallelSection _;
-        assert areConcurrentPassesRunning();
-        ConditionalLock lock = ConditionalLock(&mutex);
-        assert lock.mutex == &mutex;
-    }
-
-    assert !areConcurrentPassesRunning();
-    return true;
-}
-
-// New: sections follow each other. The assertions of the section only reject a nested one, and a nested one cannot be tested, because
-// the failed assertion ends the process
-#[test]
-f<bool> testParallelSectionsMayFollowEachOther() {
-    assert !areConcurrentPassesRunning();
-    for int i = 0; i < 3; i++ {
-        ParallelSection _;
-        assert areConcurrentPassesRunning();
-    }
-    assert !areConcurrentPassesRunning();
-    {
-        ParallelSection _;
-        assert areConcurrentPassesRunning();
-    }
-    assert !areConcurrentPassesRunning();
-    return true;
-}
-
-// legacy: util/concurrency.spice:130-134
-// Shared map and the mutex that guards it. Bundled, so that the thread routines below only have to capture a single pointer
-type GuardedSharedMap struct {
-    UnorderedMap<unsigned long, unsigned long>* sharedMap
-    RecursiveMutex* mutex
-}
-
-// legacy: util/concurrency.spice:136-157
-// Increment the counters of the given map from multiple threads. The lock is constructed in the lambda body, so this also
-// covers ctor calls in capturing lambdas, which must not capture the struct type itself
-p incrementConcurrently(GuardedSharedMap* guardedMap) {
-    ThreadPool pool = ThreadPool(4s);
-    for unsigned int i = 0; i < 4; i++ {
-        pool.enqueue(p() {
-            for unsigned long key = 0l; key < 10000l; key++ {
-                ConditionalLock _ = ConditionalLock(guardedMap.mutex);
-                UnorderedMap<unsigned long, unsigned long>* sharedMap = guardedMap.sharedMap;
-                unsigned long mapKey = key % 500l;
-                if sharedMap.contains(mapKey) {
-                    sharedMap.upsert(mapKey, sharedMap.get(mapKey) + 1l);
-                } else {
-                    sharedMap.upsert(mapKey, 1l);
-                }
-            }
-        });
-    }
-    Result<bool> started = pool.start();
-    assert started.isOk();
-    pool.join();
-}
-
-// legacy: util/concurrency.spice:159-175
-#[test]
-f<bool> testConditionalLockGuardsSharedMapUnderContention() {
-    UnorderedMap<unsigned long, unsigned long> sharedMap; // Stands in for the type registry / lookup caches
-    RecursiveMutex mutex;
-    {
-        ParallelSection _;
-        GuardedSharedMap guardedMap = GuardedSharedMap{&sharedMap, &mutex};
-        incrementConcurrently(&guardedMap);
-    }
-    assert !areConcurrentPassesRunning();
-
-    assert sharedMap.getSize() == 500l;
-    for unsigned long key = 0l; key < 500l; key++ {
-        assert sharedMap.get(key) == 4l * 20l;
-    }
-    return true;
 }

@@ -1,0 +1,36 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/id";
+import "@/base/id-map";
+
+#[test]
+f<bool> testIdMapInsertLookupAndRemove() {
+    IdMap<int, int> map;
+    assert map.isEmpty();
+    map.upsert(Id<int>(7u), 70);
+    map.upsert(Id<int>(8u), 80);
+    assert map.getSize() == 2l && map.contains(Id<int>(7u)) && !map.contains(Id<int>(9u));
+    assert map.get(Id<int>(7u)) == 70 && map.get(Id<int>(8u)) == 80;
+    map.upsert(Id<int>(7u), 71);
+    assert map.getSize() == 2l && map.get(Id<int>(7u)) == 71;
+    assert map.getSafe(Id<int>(8u)).isOk() && !map.getSafe(Id<int>(9u)).isOk();
+    map.remove(Id<int>(7u));
+    assert map.getSize() == 1l && !map.contains(Id<int>(7u)) && map.contains(Id<int>(8u));
+    map.clear();
+    assert map.isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testIdMapGrowth() {
+    IdMap<long, long> map;
+    for unsigned int i = 0u; i < 5000u; i++ {
+        map.upsert(Id<long>(i), cast<long>(i) * 3l);
+    }
+    assert map.getSize() == 5000l;
+    for unsigned int i = 0u; i < 5000u; i++ {
+        assert map.get(Id<long>(i)) == cast<long>(i) * 3l;
+    }
+    return true;
+}

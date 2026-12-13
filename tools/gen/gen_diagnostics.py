@@ -15,6 +15,7 @@ from templating import render  # noqa: E402
 NAME = "diagnostics"
 DEF_PATH = "src/diag/diagnostics.def"
 OUT_PATH = "src/diag/codes.spice"
+TEST_OUT_PATH = "src/diag/codes-test.spice"
 GENERATOR = "tools/gen/gen_diagnostics.py"
 
 
@@ -65,4 +66,7 @@ def generate(root: Path) -> dict[str, str]:
         {"family": family, "enum": enum, "members": [{"name": name, "prefix": prefix} for name, prefix in members]}
         for family, enum, members in families
     ]
-    return {OUT_PATH: render("diagnostics-codes.spice.j2", GENERATOR, DEF_PATH, families=context)}
+    return {
+        OUT_PATH: render("diagnostics-codes.spice.j2", GENERATOR, DEF_PATH, families=context),
+        TEST_OUT_PATH: render("diagnostics-codes-test.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/codes"'], families=context),
+    }

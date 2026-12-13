@@ -1,0 +1,24 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/small-vec";
+
+#[test]
+f<bool> testSmallVecInlineAndOverflow() {
+    SmallVec<int> values;
+    assert values.isEmpty();
+    for int i = 0; i < 4; i++ {
+        values.pushBack(i * 3);
+    }
+    assert values.size() == 4u && values.isInline();
+    for int i = 4; i < 20; i++ {
+        values.pushBack(i * 3);
+    }
+    assert values.size() == 20u && !values.isInline();
+    for unsigned int i = 0u; i < 20u; i++ {
+        assert values.get(i) == cast<int>(i) * 3;
+    }
+    values.clear();
+    assert values.isEmpty() && values.isInline();
+    return true;
+}

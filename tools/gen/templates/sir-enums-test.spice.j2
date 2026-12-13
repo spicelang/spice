@@ -1,0 +1,10 @@
+{% include "_file-start.j2" %}
+#[test]
+f<bool> testSirKinds() {
+    assert getSirKindCount() == {{ kinds | length }}u;
+    assert cast<unsigned int>(SirKind::{{ kinds[-1] }}) == {{ kinds | length }}u;
+    assert String(getSirKindName(SirKind::{{ kinds[0] }})) == "{{ nodes[0].name }}";
+    assert String(getSirKindName(SirKind::{{ kinds[-1] }})) == "{{ nodes[-1].name }}";
+    assert String(get{{ enums[0].name }}Name({{ enums[0].name }}::{{ enums[0].members[-1] }})) == "{{ enums[0].members[-1] }}";
+    return true;
+}

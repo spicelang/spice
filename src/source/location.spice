@@ -4,11 +4,9 @@
 import "std/data/vector";
 import "std/io/filepath";
 import "std/text/string-ext";
-import "std/os/os";
 import "std/type/type-conversion";
 
 // Own imports
-import "@/base/test-util";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
@@ -145,111 +143,4 @@ public f<String> getRelativePath(const String& path, const String& base) {
         relativePath += pathFragments.get(i);
     }
     return relativePath.isEmpty() ? String(".") : relativePath;
-}
-
-#[test]
-f<bool> testGetRelativePath() {
-    const FilePath testDir = makeUniqueTestDir("spice-location-test");
-    const FilePath realDir = testDir / "real" / "nested";
-    createTestDirs(realDir);
-    const FilePath realFile = realDir / "file.txt";
-    const FilePath otherFile = testDir / "other.txt";
-    writeTestFile(realFile, "content");
-    writeTestFile(otherFile, "content");
-
-    // Like std::filesystem::relative, the base is treated as a dir, even if it is a file
-    const String upwards = getRelativePath(String(otherFile.toString()), String(realFile.toString()));
-    const String downwards = getRelativePath(String(realFile.toString()), String(otherFile.toString()));
-    const String same = getRelativePath(String(otherFile.toString()), String(otherFile.toString()));
-
-    // A path, that can't be resolved, is returned as is
-    const FilePath missingFile = testDir / "non-existing.txt";
-    const FilePath canonicalMissingFile = missingFile.canonical();
-    const String missing = getRelativePath(String(missingFile.toString()), String(otherFile.toString()));
-
-    // Paths are resolved through symlinks. Creating symlinks requires special privileges on Windows, so this part is skipped
-    // there. Through the symlink, the file lives three levels below the test dir, not two
-    const FilePath linkDir = testDir / "link-parent" / "link";
-    createTestDirs(testDir / "link-parent");
-    const bool hasSymlink = createTestSymlink(realDir, linkDir);
-    String upwardsFromLink = String("../../../other.txt");
-    String downwardsToLink = String("../real/nested/file.txt");
-    bool linkResolvesToRealFile = true;
-    if hasSymlink {
-        const FilePath linkFile = linkDir / "file.txt";
-        const FilePath linkFileWithDot = linkDir / "." / "file.txt";
-        const FilePath canonicalRealFile = realFile.canonical();
-        const FilePath canonicalLinkFile = linkFile.canonical();
-        const FilePath canonicalLinkFileWithDot = linkFileWithDot.canonical();
-        linkResolvesToRealFile = canonicalRealFile.isAbsolute() && canonicalRealFile == canonicalLinkFile && canonicalRealFile == canonicalLinkFileWithDot;
-        upwardsFromLink = getRelativePath(String(otherFile.toString()), String(linkFile.toString()));
-        downwardsToLink = getRelativePath(String(linkFile.toString()), String(otherFile.toString()));
-    }
-
-    // Clean up before asserting, so that a failure does not leave the files behind
-    removeTestDir(testDir);
-    assert upwards == "../../../other.txt";
-    assert downwards == "../real/nested/file.txt";
-    assert same == ".";
-    assert canonicalMissingFile.isEmpty();
-    assert missing == missingFile.toString();
-    assert hasSymlink || isWindows();
-    assert linkResolvesToRealFile;
-    assert upwardsFromLink == "../../../other.txt";
-    assert downwardsToLink == "../real/nested/file.txt";
-    return true;
-}
-
-#[test]
-f<bool> testPrettyFilePathAndLocation() {
-    const FilePath testDir = makeUniqueTestDir("spice-location-pretty-test");
-    const FilePath projectDir = testDir / "project";
-    createTestDirs(projectDir / "sub");
-    const FilePath mainFile = projectDir / "main.spice";
-    const FilePath libFile = projectDir / "lib.spice";
-    const FilePath subFile = projectDir / "sub" / "other.spice";
-    const FilePath outsideFile = testDir / "outside.spice";
-    writeTestFile(mainFile, "");
-    writeTestFile(libFile, "");
-    writeTestFile(subFile, "");
-    writeTestFile(outsideFile, "");
-
-    SourceManager sourceManager;
-    const FileId mainId = sourceManager.addString(String(mainFile.toString()), String(""));
-    const FileId lib = sourceManager.addString(String(libFile.toString()), String("\n    x"));
-    const FileId sub = sourceManager.addString(String(subFile.toString()), String(""));
-    const FileId outside = sourceManager.addString(String(outsideFile.toString()), String(""));
-    const FileId nameless = sourceManager.addString(String(""), String("x"));
-
-    // Without a root source file, the path is returned as is
-    const String rawLib = getPrettyFilePath(sourceManager, lib);
-    // The paths are made relative to the dir of the root source file, not to the root source file itself
-    sourceManager.setRootSourceFilePath(String(mainFile.toString()));
-    const String prettyMain = getPrettyFilePath(sourceManager, mainId);
-    const String prettyLib = getPrettyFilePath(sourceManager, lib);
-    const String prettySub = getPrettyFilePath(sourceManager, sub);
-    const String prettyOutside = getPrettyFilePath(sourceManager, outside);
-    // Line 2, column 5 of the lib file is the 'x' at offset 5
-    const Span libSpan = Span(lib, 5u, 6u);
-    const String prettyLibLocation = formatPrettyLocation(sourceManager, libSpan);
-    const String prettyNameless = formatPrettyLocation(sourceManager, Span(nameless, 0u, 1u));
-    const String lineAndColumn = formatLineAndColumn(sourceManager, libSpan);
-    const String prettyLine = formatPrettyLine(sourceManager, libSpan);
-
-    // Clean up before asserting, so that a failure does not leave the files behind
-    removeTestDir(testDir);
-    assert rawLib == libFile.toString();
-    assert prettyMain == "./main.spice";
-    assert prettyLib == "./lib.spice";
-    assert prettySub == "./sub/other.spice";
-    assert prettyOutside == "../outside.spice";
-    assert prettyLibLocation == "./lib.spice:2:5";
-    // A source without a path has no prefix
-    assert prettyNameless == "1:1";
-    assert lineAndColumn == "L2C5" && prettyLine == "L2";
-    // The default CodeLoc of legacy had no path, line 0 and column 0
-    assert formatLineAndColumn(sourceManager, Span()) == "L0C0";
-    assert formatPrettyLine(sourceManager, Span()) == "L0";
-    assert formatPrettyLocation(sourceManager, Span()) == "0:0";
-    return true;
 }

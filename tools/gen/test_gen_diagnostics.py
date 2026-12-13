@@ -23,12 +23,12 @@ INVALID_SANITIZER = Invalid sanitizer
 """
 
 
-def generate(definition: str) -> str:
+def generate(definition: str, out_path: str = gen.OUT_PATH) -> str:
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / gen.DEF_PATH
         path.parent.mkdir(parents=True)
         path.write_text(definition, encoding="utf-8")
-        return gen.generate(Path(tmp))[gen.OUT_PATH]
+        return gen.generate(Path(tmp))[out_path]
 
 
 class ParseTest(unittest.TestCase):
@@ -60,7 +60,8 @@ class GenerateTest(unittest.TestCase):
         self.assertIn("public type CliErrorType enum {\n    INCOMPATIBLE_OPTIONS,\n    INVALID_SANITIZER\n}", out)
         self.assertIn('case CliErrorType::INVALID_SANITIZER: { return "Invalid sanitizer"; }', out)
         self.assertIn("public f<unsigned int> getCliErrorTypeCount() {\n    return 2u;", out)
-        self.assertIn("f<bool> testLexerErrorTypeCodes()", out)
+        self.assertNotIn("#[test]", out)
+        self.assertIn("f<bool> testLexerErrorTypeCodes()", generate(GOOD, gen.TEST_OUT_PATH))
 
     def test_generation_is_deterministic(self):
         self.assertEqual(generate(GOOD), generate(GOOD))

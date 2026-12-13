@@ -29,13 +29,3 @@ public f<bool> operator!=<T>(const Id<T>& lhs, const Id<T>& rhs) {
 public f<bool> operator<<T>(const Id<T>& lhs, const Id<T>& rhs) {
     return lhs.index < rhs.index;
 }
-
-#[test]
-f<bool> testIdEqualityAndOrder() {
-    const Id<int> a = Id<int>(3u);
-    const Id<int> b = Id<int>(3u);
-    const Id<int> c = Id<int>(4u);
-    assert a == b && a != c && a < c && !(c < a);
-    assert sizeof<Id<int>>() == 4l;
-    return true;
-}

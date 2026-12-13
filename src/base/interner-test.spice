@@ -1,0 +1,193 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/time/time";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/id";
+import "@/base/interner";
+
+// Address of a string view. Comparing two strings with == compares their contents, not their addresses
+f<unsigned long> addressOf(string view) {
+    unsafe {
+        return cast<unsigned long>(view);
+    }
+}
+
+f<String> makeName(unsigned long i) {
+    return String("name-") + toString(i) + "-suffix";
+}
+
+#[test]
+f<bool> testInternerDeduplicatesAndReturnsStrings() {
+    Interner interner;
+    const Symbol a = interner.intern("alpha");
+    const Symbol b = interner.intern("beta");
+    const Symbol a2 = interner.intern(String("alpha"));
+    assert a == a2 && a != b;
+    assert a.index == 0u && b.index == 1u && interner.getSize() == 2l;
+    assert String(interner.get(a)) == "alpha" && String(interner.get(b)) == "beta";
+    assert interner.getLength(a) == 5l && interner.getLength(b) == 4l;
+    // A prefix is another string
+    assert interner.intern("alph") != a && interner.intern("alphas") != a;
+    return true;
+}
+
+#[test]
+f<bool> testInternerEmptyString() {
+    Interner interner;
+    const Symbol empty = interner.intern("");
+    assert interner.intern("") == empty && interner.getLength(empty) == 0l;
+    assert String(interner.get(empty)) == "";
+    assert interner.intern("x") != empty;
+    return true;
+}
+
+#[test]
+f<bool> testInternerViewsStayStableWhileGrowing() {
+    Interner interner;
+    const unsigned long count = 30000l;
+    // Remember the views of the first strings. The table grows many times and the storage needs several blocks meanwhile
+    Vector<unsigned long> viewAddresses;
+    for unsigned long i = 0l; i < count; i++ {
+        const Symbol symbol = interner.intern(makeName(i));
+        assert symbol.index == cast<unsigned int>(i);
+        // Views from many blocks: 30,000 names of about 20 bytes need several 64 KiB blocks
+        if i % 1000l == 0l {
+            viewAddresses.pushBack(addressOf(interner.get(symbol)));
+        }
+    }
+    assert interner.getSize() == count;
+    for unsigned long i = 0l; i < viewAddresses.getSize(); i++ {
+        const string view = interner.get(Id<InternedString>(cast<unsigned int>(i * 1000l)));
+        assert addressOf(view) == viewAddresses.get(i);
+        assert String(view) == makeName(i * 1000l);
+    }
+    // Interning the strings again finds the same symbols, and creates none
+    for unsigned long i = 0l; i < count; i++ {
+        assert interner.intern(makeName(i)).index == cast<unsigned int>(i);
+    }
+    assert interner.getSize() == count;
+    return true;
+}
+
+#[test]
+f<bool> testInternerStringLongerThanABlock() {
+    Interner interner;
+    String longString = String("");
+    for unsigned long i = 0l; i < STRING_BLOCK_SIZE + 100l; i++ {
+        longString += "x";
+    }
+    const Symbol small = interner.intern("small");
+    const Symbol big = interner.intern(longString);
+    const Symbol after = interner.intern("after");
+    assert interner.getLength(big) == STRING_BLOCK_SIZE + 100l;
+    assert String(interner.get(big)) == longString;
+    assert String(interner.get(small)) == "small" && String(interner.get(after)) == "after";
+    assert interner.intern(longString) == big;
+    return true;
+}
+
+#[test]
+f<bool> testInternerStringsAtTheBlockBoundaries() {
+    Interner interner;
+    // size == block size: the string and its terminator fill the first block exactly
+    String exactFit = String("");
+    for unsigned long i = 0l; i < STRING_BLOCK_SIZE - 1l; i++ {
+        exactFit += "a";
+    }
+    // length == block size: it does not fit with its terminator, so it gets a block of its own
+    String ownBlock = String("");
+    for unsigned long i = 0l; i < STRING_BLOCK_SIZE; i++ {
+        ownBlock += "b";
+    }
+    const Symbol first = interner.intern(exactFit);
+    const Symbol second = interner.intern(ownBlock);
+    const Symbol third = interner.intern("c");
+    assert interner.getLength(first) == STRING_BLOCK_SIZE - 1l && String(interner.get(first)) == exactFit;
+    assert interner.getLength(second) == STRING_BLOCK_SIZE && String(interner.get(second)) == ownBlock;
+    assert String(interner.get(third)) == "c";
+    assert interner.intern(exactFit) == first && interner.intern(ownBlock) == second;
+    return true;
+}
+
+#[test]
+f<bool> testInternerCopyKeepsSymbolsAndOwnsItsStrings() {
+    Interner original;
+    const Symbol a = original.intern("alpha");
+    const Symbol b = original.intern("beta");
+    {
+        Interner copy = original;
+        assert copy.getSize() == 2l && String(copy.get(a)) == "alpha" && String(copy.get(b)) == "beta";
+        assert addressOf(copy.get(a)) != addressOf(original.get(a));
+        assert copy.intern("beta") == b && copy.intern("gamma").index == 2u;
+        assert original.getSize() == 2l;
+    }
+    // The original is intact after the copy is gone
+    assert String(original.get(a)) == "alpha" && original.intern("alpha") == a;
+    return true;
+}
+
+// One run of the benchmark workload on a fresh interner. Returns the elapsed microseconds, the sum of the symbols is a checksum
+f<unsigned long> benchmarkInterner(const Vector<String>& names, unsigned long passes, unsigned long& checksum) {
+    Interner interner;
+    checksum = 0l;
+    const unsigned long start = getCurrentMicros();
+    for unsigned long pass = 0l; pass < passes; pass++ {
+        for unsigned long i = 0l; i < names.getSize(); i++ {
+            checksum += interner.intern(names.get(i)).index;
+        }
+    }
+    return getCurrentMicros() - start;
+}
+
+// The same workload on a fresh UnorderedMap<String, unsigned int>, with one lookup per name on a hit like the interner
+f<unsigned long> benchmarkUnorderedMap(const Vector<String>& names, unsigned long passes, unsigned long& checksum) {
+    UnorderedMap<String, unsigned int> map;
+    checksum = 0l;
+    const unsigned long start = getCurrentMicros();
+    for unsigned long pass = 0l; pass < passes; pass++ {
+        for unsigned long i = 0l; i < names.getSize(); i++ {
+            const Result<unsigned int> found = map.getSafe(names.get(i));
+            if found.isOk() {
+                checksum += found.unwrap();
+            } else {
+                const unsigned int index = cast<unsigned int>(map.getSize());
+                map.upsert(names.get(i), index);
+                checksum += index;
+            }
+        }
+    }
+    return getCurrentMicros() - start;
+}
+
+// Micro-benchmark of the gate of phase 1: the interner has to be at least as fast as the UnorderedMap<String, …>, that the
+// legacy compiler uses to deduplicate names. The workload is the one of a lexer: many lookups of few distinct names. The best of
+// three runs is printed, and only meaningful in a release build (spice test -O2 src/main.spice)
+#[test]
+f<bool> testInternerBenchmarkAgainstUnorderedMap() {
+    const unsigned long distinct = 20000l;
+    const unsigned long passes = 20l;
+    Vector<String> names;
+    for unsigned long i = 0l; i < distinct; i++ {
+        names.pushBack(makeName(i));
+    }
+
+    unsigned long internerBest = 0l;
+    unsigned long mapBest = 0l;
+    for int run = 0; run < 3; run++ {
+        unsigned long internerSum = 0l;
+        unsigned long mapSum = 0l;
+        const unsigned long internerMicros = benchmarkInterner(names, passes, internerSum);
+        const unsigned long mapMicros = benchmarkUnorderedMap(names, passes, mapSum);
+        assert internerSum == mapSum;
+        internerBest = run == 0 || internerMicros < internerBest ? internerMicros : internerBest;
+        mapBest = run == 0 || mapMicros < mapBest ? mapMicros : mapBest;
+    }
+    printf("Interner: %lu us, UnorderedMap<String, unsigned int>: %lu us (best of 3, %lu lookups)\n", internerBest, mapBest,
+           distinct * passes);
+    return true;
+}
