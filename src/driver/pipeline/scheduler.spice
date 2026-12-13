@@ -12,6 +12,7 @@ import "@/base/system";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/diag/render";
+import "@/tools/format/format-files";
 import "@/tools/lint/lint-command";
 import "@/tools/lint/lint-config";
 import "@/spice_packages/manifest/manifest-file";
@@ -141,6 +142,51 @@ f<int> Scheduler.failMiddleEnd() {
 }
 
 /**
+ * Collect the source files below the dir of the main source file, apart from the main source file itself, so that the tests in files that nobody imports
+ * are found, too. Hidden dirs and the dirs of installed packages are left out
+ *
+ * @param dir Dir of the main source file
+ * @param files Receives the paths of the source files
+ * @return Whether all dirs could be read. If not, the error was printed
+ */
+f<bool> Scheduler.collectTestFiles(const FilePath& dir, Vector<FilePath>& files) {
+    Vector<FilePath> found;
+    String unreadablePath;
+    // The main source file is in the working dir if its path has no parent
+    const FilePath searchDir = dir.isEmpty() ? FilePath(".") : dir;
+    if !collectSourceFiles(searchDir, found, unreadablePath) {
+        printf("Cannot search for tests: '%s' cannot be read\n", unreadablePath.getRaw());
+        return false;
+    }
+    const ResolvedOptions& options = *this.context.options;
+    const String mainKey = String(options.mainSourceFile.lexicallyNormal().toGenericString());
+    foreach const FilePath& file : found {
+        if String(file.lexicallyNormal().toGenericString()) != mainKey {
+            files.pushBack(file);
+        }
+    }
+    return true;
+}
+
+/**
+ * Resolve the options of the module loader: the roots of the imports, the target of the files with a platform suffix and, for the test build, the files
+ * with tests that nobody imports
+ *
+ * @param loaderOptions Receives the options
+ * @return Whether the options could be resolved. If not, the error was printed
+ */
+f<bool> Scheduler.resolveLoaderOptions(LoaderOptions& loaderOptions) {
+    const ResolvedOptions& options = *this.context.options;
+    loaderOptions.roots.stdDir = findStdDir();
+    loaderOptions.roots.mainSourceDir = FilePath(options.mainSourceFile.getParentDir());
+    loaderOptions.roots.osName = options.freestanding ? String(OS_SUFFIX_FREESTANDING) : options.targetTriple.getOSTypeName();
+    loaderOptions.roots.archName = options.targetTriple.getArchTypeName();
+    loaderOptions.roots.comparableOutput = options.comparableOutput;
+    loaderOptions.freestanding = options.freestanding;
+    return !options.discoverTests || this.collectTestFiles(loaderOptions.roots.mainSourceDir, loaderOptions.extraFiles);
+}
+
+/**
  * Run the front end of the compilation: load the main file and everything it imports, and dump the ASTs that were asked for. A fatal or hard error
  * is the last output (like `abortWithError` of legacy), and the statistics are written if they were asked for and the front end went through.
  *
@@ -161,14 +207,10 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         this.context.progress.enable(runBackEnd, link, options.optLevel != OptLevel::O0, options.useLTO, getCompileJobCount(options, getCPUCoreCount()));
     }
 
-    // The roots of the imports and the target of the files with a platform suffix
     LoaderOptions loaderOptions;
-    loaderOptions.roots.stdDir = findStdDir();
-    loaderOptions.roots.mainSourceDir = FilePath(options.mainSourceFile.getParentDir());
-    loaderOptions.roots.osName = options.freestanding ? String(OS_SUFFIX_FREESTANDING) : options.targetTriple.getOSTypeName();
-    loaderOptions.roots.archName = options.targetTriple.getArchTypeName();
-    loaderOptions.roots.comparableOutput = options.comparableOutput;
-    loaderOptions.freestanding = options.freestanding;
+    if !this.resolveLoaderOptions(loaderOptions) {
+        return EXIT_CODE_ERROR;
+    }
 
     IDiagnosticSink* sink = &this.context.engine;
     AstDumpHooks dumpHooks = AstDumpHooks(nil<ModuleLoader*>, &this.context.sourceManager, &options, sink);

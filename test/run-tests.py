@@ -890,10 +890,11 @@ def build_compiler_sources(compiler: Path, output_dir: Path, executable_name: st
 def exec_builtin_tests(result: TestResult) -> None:
     """
     Build the compiler sources in test build mode and run their builtin tests (#[test] functions, e.g. in src/driver/cli/cli-test.spice),
-    with the same instrumentation as the compiler under test. They are built by the compiler, that built the compiler under
-    test, or by the compiler under test itself, if it was built elsewhere.
+    with the same instrumentation as the compiler under test. They are built by the compiler under test itself, which
+    finds the tests in all source files of the source root, without them being imported by main.spice.
     """
-    compiler = OPTS.build_compiler or OPTS.compiler
+    # The compiler under test finds the tests in all source files itself, which the released stage0 compiler cannot
+    compiler = OPTS.compiler
     try:
         # The directory name is short on purpose: stage0 links with all object paths on the command line, and with the
         # ~480 objects of the compiler the CreateProcess limit of 32,767 characters is close on Windows (long CI checkout path)

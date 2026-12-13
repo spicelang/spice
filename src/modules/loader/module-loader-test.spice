@@ -84,6 +84,7 @@ type LoadRun struct {
     RecordingObserver observer
     ModuleLoader loader
     bool noStdDir // Start without a std dir
+    Vector<FilePath> extraFiles // Files, that are loaded without an import
     bool ok
 }
 
@@ -100,6 +101,7 @@ p LoadRun.start(bool freestanding) {
     options.roots.archName = String("x86_64");
     options.roots.comparableOutput = true;
     options.freestanding = freestanding;
+    options.extraFiles = this.extraFiles;
     IFileSystem* fileSystem = &this.fs;
     IDiagnosticSink* sink = &this.engine;
     IFrontEndHooks* hooks = &this.hooks;
@@ -522,5 +524,24 @@ f<bool> testObserverStopsTheParserAlsoIfItFails() {
     run.start(false);
     assert !run.ok;
     assert run.observer.events == String("c0 +0@0 -0@0 ");
+    return true;
+}
+
+#[test]
+f<bool> testLoadsExtraFilesWithoutImport() {
+    LoadRun run;
+    run.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\n\nf<int> main() {}\n");
+    run.fs.addFile("/proj/source1.spice", "");
+    run.fs.addFile("/proj/lonely-test.spice", "#[test]\nf<bool> testLonely() { return true; }\n");
+    run.fs.addFile("/proj/sub/deep-test.spice", "");
+    run.extraFiles.pushBack(FilePath("/proj/source1.spice")); // Imported anyway: loaded once
+    run.extraFiles.pushBack(FilePath("/proj/lonely-test.spice"));
+    run.extraFiles.pushBack(FilePath("/proj/sub/deep-test.spice"));
+    run.start(false);
+    assert run.ok;
+    assert run.loader.graph.size() == 4ul;
+    const ModuleId lonely = run.find("__test_file_0");
+    const ModuleId deep = run.find("__test_file_1");
+    assert !run.loader.graph.get(lonely).isMainFile && !run.loader.graph.get(deep).isMainFile;
     return true;
 }

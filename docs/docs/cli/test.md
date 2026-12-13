@@ -19,6 +19,11 @@ The `test` subcommand can be used to run individual tests or the whole test suit
     $ spice t [options] <test-source-file>
     ```
 
+## Test discovery
+Besides the files that the main source file imports, `spice test` loads all `.spice` files in the directory of the main source file and its
+subdirectories. So the tests in a file are found, even if no other file imports it. Hidden directories and the `spice_packages` directory are left
+out.
+
 ## Arguments for the test executable
 Everything after `--` is passed to the executable of the tests as its command line arguments:
 ```sh
