@@ -290,6 +290,11 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
         const llvm::Value fieldAddress = this.getPreamblePlaceAddress(node.place);
         this.fnCtx.setLocation(node.header.span);
         ExprResult res = this.exprs.emit(node.value);
+        if this.fnCtx.store.get(placeType.id).kind == TypeKind::REF {
+            // A reference field holds the address of its referent, not the value
+            this.fnCtx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, res), placeType, this.exprs.getType(node.value)), fieldAddress);
+            return;
+        }
         this.fnCtx.unit.builder.createStore(resolveValue(*this.fnCtx, res, this.exprs.getType(node.value)), fieldAddress);
         return;
     }
