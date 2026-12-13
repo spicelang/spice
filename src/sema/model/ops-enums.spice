@@ -211,7 +211,6 @@ public f<OpInfo> getOpInfo(OpKind op) {
         case OpKind::POSTFIX_MINUS_MINUS: { return OpInfo("--", "op.minusminus.post", true, false, SignPolicy::LHS); }
         case OpKind::CAST: { return OpInfo("(cast)", "", false, true, SignPolicy::NONE); }
     }
-    panic(Error("Unknown operator kind"));
 }
 
 public f<string> getOpKindName(OpKind value) {
@@ -254,7 +253,6 @@ public f<string> getOpKindName(OpKind value) {
         case OpKind::POSTFIX_MINUS_MINUS: { return "POSTFIX_MINUS_MINUS"; }
         case OpKind::CAST: { return "CAST"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public f<string> getLoweringKindName(LoweringKind value) {
@@ -312,7 +310,6 @@ public f<string> getLoweringKindName(LoweringKind value) {
         case LoweringKind::PTR_INC: { return "PTR_INC"; }
         case LoweringKind::PTR_DEC: { return "PTR_DEC"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public f<string> getOperandPrepName(OperandPrep value) {
@@ -327,5 +324,4 @@ public f<string> getOperandPrepName(OperandPrep value) {
         case OperandPrep::LHS_TO_I64: { return "LHS_TO_I64"; }
         case OperandPrep::LHS_TO_INT: { return "LHS_TO_INT"; }
     }
-    panic(Error("Unknown enum value"));
 }

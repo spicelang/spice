@@ -350,6 +350,7 @@ public p DeclTable.setSpan(DeclId id, const Span& span) {
  * Add a function, procedure or method. For a method, register the owning struct or interface first and set `decl.owner` to its id: `addFunction` then
  * appends the method to the method list of the owner
  */
+#[ignoreUnusedReturnValue]
 public f<DeclId> DeclTable.addFunction(Symbol name, ModuleId module, NodeId node, bool isPublic, const FunctionDecl& decl) {
     // Read what is needed before the push: the argument may be an element of `functions`, which a growing push moves
     const bool isProcedure = decl.isProcedure();

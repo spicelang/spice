@@ -115,7 +115,6 @@ f<bool> testRevisitRequestsAreTakenOnceAndReadableWhenFrozen() {
  * @param name Name of the variable
  * @return The message of legacy
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice:81-96 (updateState)
 f<String> getLifecycleErrorMessage(LifecycleError error, const String& name) {
     if error == LifecycleError::DESTROY_UNINITIALIZED {
         return String("Cannot destroy uninitialized variable '") + name + "'";

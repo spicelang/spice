@@ -45,7 +45,7 @@ p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
 }
 
 {% for n in nodes %}
-p write{{ n.name }}(StringStream& out, const SirStore& store, SirId id) {
+p write{{ n.name }}(StringStream& out, const SirStore& {{ "store" if n.members else "_store" }}, SirId {{ "id" if n.members else "_id" }}) {
 {% if n.members %}
     const {{ n.struct }}& node = store.get{{ n.name }}(id);
 {% endif %}

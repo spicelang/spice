@@ -98,6 +98,7 @@ public p DeclPreparer.setInstantiator(IAggregateInstantiator* instantiator) {
  * @param entry The `ENTRY` node of the module
  * @return Whether no error was reported. The errors went to the sink
  */
+#[ignoreUnusedReturnValue]
 public f<bool> DeclPreparer.prepare(NodeId entry) {
     const EntryNode& entryNode = this.store.getEntry(entry);
     this.resolver.preparing = true;

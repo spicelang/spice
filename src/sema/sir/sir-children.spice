@@ -25,16 +25,6 @@ p pushChildRange(const SirStore& store, Vector<SirId>& out, const SirRange& rang
     }
 }
 
-p collectLocalRefChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectGlobalRefChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectCaptureRefChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectThisChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectTempRefChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
 p collectFieldAccessChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const FieldAccessNode& node = store.getFieldAccess(id);
     pushChild(out, node.base);
@@ -60,12 +50,6 @@ p collectIndexChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     pushChild(out, node.base);
     pushChild(out, node.index);
 }
-
-p collectConstChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectStringLitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectNilChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
 
 p collectArrayLitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const ArrayLitNode& node = store.getArrayLit(id);
@@ -221,10 +205,6 @@ p collectFreeChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     pushChild(out, node.heapPlace);
 }
 
-p collectLifetimeStartChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
-p collectLifetimeEndChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
-
 p collectExprScopeChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const ExprScopeNode& node = store.getExprScope(id);
     pushChild(out, node.expr);
@@ -317,8 +297,6 @@ p collectAssertChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const AssertNode& node = store.getAssert(id);
     pushChild(out, node.cond);
 }
-
-p collectUnreachableChildren(const SirStore& store, SirId id, Vector<SirId>& out) {}
 
 p collectVtableStoreChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const VtableStoreNode& node = store.getVtableStore(id);
@@ -723,19 +701,11 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
  */
 public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     switch store.getKind(id) {
-        case SirKind::LOCAL_REF: { collectLocalRefChildren(store, id, out); }
-        case SirKind::GLOBAL_REF: { collectGlobalRefChildren(store, id, out); }
-        case SirKind::CAPTURE_REF: { collectCaptureRefChildren(store, id, out); }
-        case SirKind::THIS: { collectThisChildren(store, id, out); }
-        case SirKind::TEMP_REF: { collectTempRefChildren(store, id, out); }
         case SirKind::FIELD_ACCESS: { collectFieldAccessChildren(store, id, out); }
         case SirKind::UNION_FIELD_ACCESS: { collectUnionFieldAccessChildren(store, id, out); }
         case SirKind::DEREF: { collectDerefChildren(store, id, out); }
         case SirKind::ADDR_OF: { collectAddrOfChildren(store, id, out); }
         case SirKind::INDEX: { collectIndexChildren(store, id, out); }
-        case SirKind::CONST: { collectConstChildren(store, id, out); }
-        case SirKind::STRING_LIT: { collectStringLitChildren(store, id, out); }
-        case SirKind::NIL: { collectNilChildren(store, id, out); }
         case SirKind::ARRAY_LIT: { collectArrayLitChildren(store, id, out); }
         case SirKind::FIELD_INIT: { collectFieldInitChildren(store, id, out); }
         case SirKind::STRUCT_LIT: { collectStructLitChildren(store, id, out); }
@@ -764,8 +734,6 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::TEMP: { collectTempChildren(store, id, out); }
         case SirKind::DROP: { collectDropChildren(store, id, out); }
         case SirKind::FREE: { collectFreeChildren(store, id, out); }
-        case SirKind::LIFETIME_START: { collectLifetimeStartChildren(store, id, out); }
-        case SirKind::LIFETIME_END: { collectLifetimeEndChildren(store, id, out); }
         case SirKind::EXPR_SCOPE: { collectExprScopeChildren(store, id, out); }
         case SirKind::BLOCK: { collectBlockChildren(store, id, out); }
         case SirKind::EXPR_STMT: { collectExprStmtChildren(store, id, out); }
@@ -781,7 +749,6 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::FALLTHROUGH: { collectFallthroughChildren(store, id, out); }
         case SirKind::RETURN: { collectReturnChildren(store, id, out); }
         case SirKind::ASSERT: { collectAssertChildren(store, id, out); }
-        case SirKind::UNREACHABLE: { collectUnreachableChildren(store, id, out); }
         case SirKind::VTABLE_STORE: { collectVtableStoreChildren(store, id, out); }
         case SirKind::ZERO_INIT: { collectZeroInitChildren(store, id, out); }
         case SirKind::DEFAULT_VALUE_INIT: { collectDefaultValueInitChildren(store, id, out); }

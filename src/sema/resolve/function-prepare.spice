@@ -424,7 +424,7 @@ p FunctionPreparer.addMethodToOwner(DeclId owner, FunctionInstanceId instance) {
  *
  * @return Whether the signature is new. The hard error ended the compilation otherwise
  */
-f<bool> FunctionPreparer.checkNotDeclaredTwice(NodeId def, DeclId decl, Symbol name, DeclId owner, const FunctionInstance& instance, bool isFunction) {
+f<bool> FunctionPreparer.checkNotDeclaredTwice(NodeId def, DeclId _decl, Symbol name, DeclId owner, const FunctionInstance& instance, bool isFunction) {
     const String text = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, name, instance, true, true, false, true);
     for unsigned long i = 0ul; i < this.signatures.getSize(); i++ {
         const PreparedSignature& other = this.signatures.get(i);
@@ -502,6 +502,7 @@ p FunctionPreparer.checkAttributes(NodeId def, DeclId decl, NodeId paramLst, Nod
 /**
  * The panic handler: a procedure `p(string message, string file, unsigned int line)` that does not return, once per program, in freestanding mode
  */
+#[ignoreUnusedReturnValue]
 f<bool> FunctionPreparer.registerPanicHandler(NodeId def, DeclId decl, FunctionInstanceId first, bool isFunction) {
     const FunctionInstance& instance = this.sema.instances.functions.get(first);
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
@@ -538,6 +539,7 @@ f<bool> FunctionPreparer.registerPanicHandler(NodeId def, DeclId decl, FunctionI
 /**
  * An allocator function of a freestanding program: `alloc`, `realloc` or `dealloc`, once per program
  */
+#[ignoreUnusedReturnValue]
 f<bool> FunctionPreparer.registerAllocatorFunction(NodeId def, DeclId decl, FunctionInstanceId first, bool isFunction) {
     const FunctionInstance& instance = this.sema.instances.functions.get(first);
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);

@@ -87,6 +87,7 @@ public type ModuleDependency struct {
  * @param value Value of the attribute
  * @return False if the name is no module attribute
  */
+#[ignoreUnusedReturnValue]
 public f<bool> Module.setAttribute(const String& attrName, bool value) {
     if attrName == ATTR_ALWAYS_KEEP_ON_NAME_COLLISION {
         this.alwaysKeepSymbolsOnNameCollision = value;

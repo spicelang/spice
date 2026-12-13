@@ -76,6 +76,7 @@ public f<QualType> getReferencedType(FnEmitContext& ctx, const QualType& qualTyp
  * @param res The result of an expression
  * @param qualType The type of the expression
  */
+#[ignoreUnusedReturnValue]
 public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const QualType& qualType) {
     if !res.value.isNull() {
         return res.value;
@@ -95,6 +96,7 @@ public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const Qu
  * @param ctx The context of the function
  * @param res The result of an expression
  */
+#[ignoreUnusedReturnValue]
 public f<llvm::Value> resolveAddress(FnEmitContext& ctx, ExprResult& res) {
     if !res.ptr.isNull() {
         return res.ptr;

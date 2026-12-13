@@ -30,8 +30,6 @@ p collectEntryChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     pushChildRange(store, out, node.topLevelDefs);
 }
 
-p collectConstantChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
-
 p collectAttrChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const AttrNode& node = store.getAttr(id);
     pushChild(out, node.constant);
@@ -41,8 +39,6 @@ p collectAttrLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
     const AttrLstNode& node = store.getAttrLst(id);
     pushChildRange(store, out, node.attributes);
 }
-
-p collectQualifierChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
 
 p collectQualifierLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const QualifierLstNode& node = store.getQualifierLst(id);
@@ -77,8 +73,6 @@ p collectMainFctDefChildren(const AstStore& store, NodeId id, Vector<NodeId>& ou
     pushChild(out, node.paramLst);
     pushChild(out, node.body);
 }
-
-p collectFctNameChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
 
 p collectFctDefChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const FctDefNode& node = store.getFctDef(id);
@@ -155,8 +149,6 @@ p collectExtDeclChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
     pushChild(out, node.returnType);
     pushChild(out, node.argTypeLst);
 }
-
-p collectImportDefChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
 
 p collectUnsafeBlockChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const UnsafeBlockNode& node = store.getUnsafeBlock(id);
@@ -258,8 +250,6 @@ p collectArgLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     pushChildRange(store, out, node.args);
 }
 
-p collectEnumItemChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
-
 p collectEnumItemLstChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const EnumItemLstNode& node = store.getEnumItemLst(id);
     pushChildRange(store, out, node.items);
@@ -309,12 +299,6 @@ p collectReturnStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& ou
     const ReturnStmtNode& node = store.getReturnStmt(id);
     pushChild(out, node.assignExpr);
 }
-
-p collectBreakStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
-
-p collectContinueStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
-
-p collectFallthroughStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
 
 p collectAssertStmtChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     const AssertStmtNode& node = store.getAssertStmt(id);
@@ -575,17 +559,14 @@ public p setParent(AstStore& store, NodeId child, NodeId parent) {
 public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     switch store.getKind(id) {
         case AstNodeKind::ENTRY: { collectEntryChildren(store, id, out); }
-        case AstNodeKind::CONSTANT: { collectConstantChildren(store, id, out); }
         case AstNodeKind::ATTR: { collectAttrChildren(store, id, out); }
         case AstNodeKind::ATTR_LST: { collectAttrLstChildren(store, id, out); }
-        case AstNodeKind::QUALIFIER: { collectQualifierChildren(store, id, out); }
         case AstNodeKind::QUALIFIER_LST: { collectQualifierLstChildren(store, id, out); }
         case AstNodeKind::CUSTOM_DATA_TYPE: { collectCustomDataTypeChildren(store, id, out); }
         case AstNodeKind::BASE_DATA_TYPE: { collectBaseDataTypeChildren(store, id, out); }
         case AstNodeKind::DATA_TYPE: { collectDataTypeChildren(store, id, out); }
         case AstNodeKind::TYPE_LST: { collectTypeLstChildren(store, id, out); }
         case AstNodeKind::MAIN_FCT_DEF: { collectMainFctDefChildren(store, id, out); }
-        case AstNodeKind::FCT_NAME: { collectFctNameChildren(store, id, out); }
         case AstNodeKind::FCT_DEF: { collectFctDefChildren(store, id, out); }
         case AstNodeKind::PROC_DEF: { collectProcDefChildren(store, id, out); }
         case AstNodeKind::STRUCT_DEF: { collectStructDefChildren(store, id, out); }
@@ -596,7 +577,6 @@ public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
         case AstNodeKind::ALIAS_DEF: { collectAliasDefChildren(store, id, out); }
         case AstNodeKind::GLOBAL_VAR_DEF: { collectGlobalVarDefChildren(store, id, out); }
         case AstNodeKind::EXT_DECL: { collectExtDeclChildren(store, id, out); }
-        case AstNodeKind::IMPORT_DEF: { collectImportDefChildren(store, id, out); }
         case AstNodeKind::UNSAFE_BLOCK: { collectUnsafeBlockChildren(store, id, out); }
         case AstNodeKind::FOR_LOOP: { collectForLoopChildren(store, id, out); }
         case AstNodeKind::FOREACH_LOOP: { collectForeachLoopChildren(store, id, out); }
@@ -614,7 +594,6 @@ public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
         case AstNodeKind::DECL_STMT: { collectDeclStmtChildren(store, id, out); }
         case AstNodeKind::PARAM_LST: { collectParamLstChildren(store, id, out); }
         case AstNodeKind::ARG_LST: { collectArgLstChildren(store, id, out); }
-        case AstNodeKind::ENUM_ITEM: { collectEnumItemChildren(store, id, out); }
         case AstNodeKind::ENUM_ITEM_LST: { collectEnumItemLstChildren(store, id, out); }
         case AstNodeKind::FIELD: { collectFieldChildren(store, id, out); }
         case AstNodeKind::SIGNATURE: { collectSignatureChildren(store, id, out); }
@@ -624,9 +603,6 @@ public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) 
         case AstNodeKind::LAMBDA_ATTR: { collectLambdaAttrChildren(store, id, out); }
         case AstNodeKind::CASE_CONSTANT: { collectCaseConstantChildren(store, id, out); }
         case AstNodeKind::RETURN_STMT: { collectReturnStmtChildren(store, id, out); }
-        case AstNodeKind::BREAK_STMT: { collectBreakStmtChildren(store, id, out); }
-        case AstNodeKind::CONTINUE_STMT: { collectContinueStmtChildren(store, id, out); }
-        case AstNodeKind::FALLTHROUGH_STMT: { collectFallthroughStmtChildren(store, id, out); }
         case AstNodeKind::ASSERT_STMT: { collectAssertStmtChildren(store, id, out); }
         case AstNodeKind::ASSIGN_EXPR: { collectAssignExprChildren(store, id, out); }
         case AstNodeKind::TERNARY_EXPR: { collectTernaryExprChildren(store, id, out); }

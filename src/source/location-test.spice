@@ -126,7 +126,6 @@ f<bool> testPrettyFilePathAndLocation() {
  * @param span Span. An invalid span formats like the default CodeLoc of legacy
  * @return Line string
  */
-// legacy: reader/code-loc.spice:141-143
 f<String> formatPrettyLine(const SourceManager& sourceManager, const Span& span) {
     if !span.isValid() {
         return String("L0");

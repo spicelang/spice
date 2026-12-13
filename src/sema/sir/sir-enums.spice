@@ -31,7 +31,6 @@ public f<string> getConvKindName(ConvKind value) {
         case ConvKind::STRING_TO_CHAR_PTR: { return "STRING_TO_CHAR_PTR"; }
         case ConvKind::CHAR_PTR_TO_STRING: { return "CHAR_PTR_TO_STRING"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type CaptureMode enum {
@@ -44,7 +43,6 @@ public f<string> getCaptureModeName(CaptureMode value) {
         case CaptureMode::BY_VALUE: { return "BY_VALUE"; }
         case CaptureMode::BY_REFERENCE: { return "BY_REFERENCE"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type AssignKind enum {
@@ -67,7 +65,6 @@ public f<string> getAssignKindName(AssignKind value) {
         case AssignKind::STEAL_TEMPORARY: { return "STEAL_TEMPORARY"; }
         case AssignKind::MEMCPY: { return "MEMCPY"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type InitKind enum {
@@ -88,7 +85,6 @@ public f<string> getInitKindName(InitKind value) {
         case InitKind::MOVE: { return "MOVE"; }
         case InitKind::CTOR: { return "CTOR"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type ArgPassing enum {
@@ -105,7 +101,6 @@ public f<string> getArgPassingName(ArgPassing value) {
         case ArgPassing::BY_COPY: { return "BY_COPY"; }
         case ArgPassing::BY_MOVE: { return "BY_MOVE"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type TernaryMode enum {
@@ -118,7 +113,6 @@ public f<string> getTernaryModeName(TernaryMode value) {
         case TernaryMode::SELECT: { return "SELECT"; }
         case TernaryMode::BRANCH: { return "BRANCH"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type ReturnMode enum {
@@ -133,7 +127,6 @@ public f<string> getReturnModeName(ReturnMode value) {
         case ReturnMode::SRET: { return "SRET"; }
         case ReturnMode::COPY_TO_SRET: { return "COPY_TO_SRET"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type FoldedBranch enum {
@@ -148,7 +141,6 @@ public f<string> getFoldedBranchName(FoldedBranch value) {
         case FoldedBranch::THEN: { return "THEN"; }
         case FoldedBranch::ELSE: { return "ELSE"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 public type BuiltinKind enum {
@@ -213,7 +205,6 @@ public f<string> getBuiltinKindName(BuiltinKind value) {
         case BuiltinKind::VOLATILE_LOAD: { return "VOLATILE_LOAD"; }
         case BuiltinKind::VOLATILE_STORE: { return "VOLATILE_STORE"; }
     }
-    panic(Error("Unknown enum value"));
 }
 
 /**
@@ -366,5 +357,4 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::DEFAULT_VALUE_INIT: { return "DefaultValueInit"; }
         case SirKind::HEAP_TRANSFER: { return "HeapTransfer"; }
     }
-    panic(Error("Unknown SIR node kind"));
 }

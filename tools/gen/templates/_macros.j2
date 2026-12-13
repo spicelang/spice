@@ -24,7 +24,6 @@ public f<string> get{{ name }}Name({{ name }} value) {
         case {{ name }}::{{ m }}: { return "{{ m }}"; }
 {% endfor %}
     }
-    panic(Error("Unknown enum value"));
 }
 
 {% endmacro %}

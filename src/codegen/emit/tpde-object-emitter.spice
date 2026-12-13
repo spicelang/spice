@@ -27,7 +27,7 @@ public p TpdeObjectEmitter.ctor(llvm::Module* module) {
     this.module = module;
 }
 
-public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& _emitResult) {
+public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult) {
     // Create a TPDE compiler for the target triple of the module
     const String tripleString = this.module.getTargetTripleString();
     const llvm::Triple triple = llvm::Triple(tripleString.getRaw());

@@ -353,9 +353,9 @@ public f<llvm::Value> FnEmitContext.insertLoad(const QualType& qualType, llvm::V
  * @param isVolatile Whether the store is volatile
  */
 public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const QualType& qualType, bool isVolatile = false) {
-    const llvm::Value store = this.unit.builder.createStore(value, ptr, isVolatile);
+    const llvm::Value storeInst = this.unit.builder.createStore(value, ptr, isVolatile);
     if this.unit.settings.useTBAAMetadata {
-        this.unit.metadata.attachTBAA(store, this.model.getTypeName(qualType));
+        this.unit.metadata.attachTBAA(storeInst, this.model.getTypeName(qualType));
     }
 }
 
@@ -452,6 +452,7 @@ public p FnEmitContext.insertJump(llvm::BasicBlock target) {
  *
  * @return The branch, `Value()` if the block ended already
  */
+#[ignoreUnusedReturnValue]
 public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::BasicBlock trueBlock, llvm::BasicBlock falseBlock,
     Likelihood likelihood = Likelihood::UNSPECIFIED) {
     if this.blockTerminated {

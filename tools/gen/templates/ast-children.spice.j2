@@ -24,9 +24,6 @@ p collect{{ n.name }}Children(const AstStore& store, NodeId id, Vector<NodeId>& 
 {% endfor %}
 }
 
-{% else %}
-p collect{{ n.name }}Children(const AstStore& store, NodeId id, Vector<NodeId>& out) {}
-
 {% endif %}
 {% endfor %}
 /**
@@ -64,7 +61,9 @@ public p setParent(AstStore& store, NodeId child, NodeId parent) {
 public p collectChildren(const AstStore& store, NodeId id, Vector<NodeId>& out) {
     switch store.getKind(id) {
 {% for n in nodes %}
+{% if n.pushes %}
         case AstNodeKind::{{ n.kind }}: { collect{{ n.name }}Children(store, id, out); }
+{% endif %}
 {% endfor %}
         default: {}
     }

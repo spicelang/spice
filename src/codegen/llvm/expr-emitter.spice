@@ -49,7 +49,7 @@ import "@/source/span";
  * operator loads its right operand first
  */
 public type ExprEmitter struct {
-    public FnEmitContext* ctx
+    public FnEmitContext* fnCtx
     public ILambdaEmitter* lambdas // Emits the function of a lambda, `nil` where no lambda occurs
     OpEmitter opEmitter
 }
@@ -85,6 +85,7 @@ f<bool> setsLocation(SirKind kind) {
  * @param id The expression
  * @return Its value or its address
  */
+#[ignoreUnusedReturnValue]
 public f<ExprResult> ExprEmitter.emit(SirId id) {
     const SirStore& sir = this.fnCtx.body.store;
     const SirKind kind = sir.getKind(id);

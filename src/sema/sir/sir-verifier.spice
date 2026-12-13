@@ -64,6 +64,7 @@ f<bool> SirVerifier.makesValue(SirKind kind) {
  * @param root The block of the body
  * @return Whether the body is clean. The problems are in `problems`
  */
+#[ignoreUnusedReturnValue]
 public f<bool> SirVerifier.verify(SirId root) {
     if !isSirId(root) {
         return true;

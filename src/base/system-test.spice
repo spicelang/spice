@@ -357,7 +357,6 @@ f<bool> testRenderResponseFileContent() {
  * @param stdDir Std directory
  * @return Value for the TPDE_FLAGS env var, or an empty string
  */
-// legacy: util/system-util.spice:477-496
 f<String> getStdTPDEFlags(const FilePath& stdDir) {
     const FilePath tpdeDir = stdDir / "bindings" / "tpde";
     const FilePath includeDir = tpdeDir / "include";

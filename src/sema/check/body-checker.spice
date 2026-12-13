@@ -164,6 +164,7 @@ public p BodyChecker.visitModule(NodeId entry, bool first) {
 }
 
 // One pass over the definitions of the module. The structs and the main function are checked in the first pass only
+#[ignoreUnusedReturnValue]
 f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
     bool progress = false;
     const ChildRange defs = this.ast.getEntry(entry).topLevelDefs;
@@ -312,6 +313,7 @@ f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, con
  * constant or the global that the value folds to
  * @param expression Receives the expression in the target store
  */
+#[ignoreUnusedReturnValue]
 f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded, SirStore* target, SirId& expression) {
     ConstId defaultConst = noConstId();
     SirBody checked;
@@ -664,7 +666,7 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     }
     const bool isFunction = kind == AstNodeKind::FCT_DEF || kind == AstNodeKind::MAIN_FCT_DEF;
     if isFunction {
-        const LocalId resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
+        const LocalId _resultLocal = ctx.declareResult(this.interner.intern("result"), returnType);
     }
     Vector<OmittedParam> omittedParams;
     this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator, omittedParams);
