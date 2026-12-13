@@ -127,7 +127,7 @@ f<bool> testLinkExecutable() {
     assert toolRunner.commands.getSize() == 1ul;
     assert toolRunner.commands.get(0ul) == root + "clang -fuse-ld=" + root + "ld --target=x86_64-unknown-linux-gnu -o out/app out/main.o -lz -Wl,-z,relro -Wl,-z,now -pie -lm";
     // The debug output of legacy
-    assert console.printed == "\nLinking with: clang (invoker) / ld (linker)\nLinker command: " + toolRunner.commands.get(0ul) + "\nEmitting executable to path: out/app\n";
+    assert console.printed == "Linking with: clang (invoker) / ld (linker)\nLinker command: " + toolRunner.commands.get(0ul) + "\nEmitting executable to path: out/app\n";
     removeTestDir(dir);
     return true;
 }

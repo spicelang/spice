@@ -42,7 +42,15 @@ parser.add_argument(
     default=None,
     help="Path of the built compiler (default: build/<output-name>[.exe])",
 )
+parser.add_argument(
+    "compiler_args",
+    nargs=argparse.REMAINDER,
+    metavar="-- COMPILER_ARGS",
+    help="Options forwarded to the compiler after the ones of the build type, e.g. '-b Debug -- --backend=tpde' (TPDE does not support LTO, which the Release build type enables)",
+)
 args = parser.parse_args()
+if args.compiler_args and args.compiler_args[0] == "--":
+    args.compiler_args = args.compiler_args[1:]
 
 source_dir = (ROOT_DIR / args.sources).resolve()
 if not (source_dir / "main.spice").is_file():
@@ -81,7 +89,7 @@ if llvm_needed and "LLVM_INCLUDE_DIRS" not in os.environ:
 output = args.output.resolve()
 output.parent.mkdir(parents=True, exist_ok=True)
 bootstrap.log(f"Building {output} with {compiler} ...")
-cmd = [str(compiler), "build", *BUILD_FLAGS[args.build_type], "--output", str(output), str(source_dir / "main.spice")]
+cmd = [str(compiler), "build", *BUILD_FLAGS[args.build_type], *args.compiler_args, "--output", str(output), str(source_dir / "main.spice")]
 if subprocess.run(cmd, cwd=ROOT_DIR).returncode != 0:
     bootstrap.fail(f"Building the compiler failed: {' '.join(cmd)}")
 bootstrap.log("done.")

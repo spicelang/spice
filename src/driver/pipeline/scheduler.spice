@@ -62,6 +62,24 @@ f<StageKind> getStageKind(FrontEndStage stage) {
 }
 
 /**
+ * @param stage Stage of the timers
+ * @return The name of the stage in the output of `--debug-output`
+ */
+f<string> getStageDisplayName(StageKind stage) {
+    switch stage {
+        case StageKind::LEXER_AND_PARSER: { return "Parser"; }
+        case StageKind::IMPORT_COLLECTOR: { return "Import Collector"; }
+        case StageKind::SYMBOL_TABLE_BUILDER: { return "Symbol Table Builder"; }
+        case StageKind::IR_GENERATOR: { return "IR Generator"; }
+        case StageKind::IR_OPTIMIZER: { return "IR Optimizer"; }
+        case StageKind::BITCODE_LINKER: { return "Bitcode Linker"; }
+        case StageKind::LTO_OPTIMIZER: { return "LTO IR Optimizer"; }
+        case StageKind::OBJECT_EMITTER: { return "Object Emitter"; }
+        default: { return "Other"; }
+    }
+}
+
+/**
  * @param options Resolved options
  * @param stage Stage of the loader
  * @return Whether the stage is timed. Legacy times the AST visualizer only if it dumps (`dumpAST || testMode`)
@@ -109,6 +127,20 @@ public p Scheduler.onStageStop(ModuleId module, FrontEndStage stage) {
 }
 
 /**
+ * End the compilation after an error of the middle end
+ *
+ * @return The exit code
+ */
+f<int> Scheduler.failMiddleEnd() {
+    // The rounds of the bodies end with the soft errors, if no hard error was reported before (legacy: `checkForSoftErrors` behind the loop of a module)
+    if !this.context.engine.mustStop() {
+        this.context.engine.flushSoftErrors(this.context.sourceManager);
+    }
+    this.context.progress.clear();
+    return this.failWithStop();
+}
+
+/**
  * Run the front end of the compilation: load the main file and everything it imports, and dump the ASTs that were asked for. A fatal or hard error
  * is the last output (like `abortWithError` of legacy), and the statistics are written if they were asked for and the front end went through.
  *
@@ -146,6 +178,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     dumpHooks.loader = &loader;
     pipelineHooks.loader = &loader;
     pipelineHooks.engine = &this.context.engine;
+    pipelineHooks.progress = &this.context.progress;
     pipelineHooks.roots = loaderOptions.roots;
     IFrontEndObserver* observer = this;
     loader.observer = observer;
@@ -160,15 +193,17 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     }
     // Every module is collected now: merge the names, prepare the declarations and check the bodies, which ends with a hard error where legacy stops. A load that
     // was ended on request has not collected all modules
-    if !aborted && !pipelineHooks.runMiddleEnd(loader.root) {
-        // The rounds of the bodies end with the soft errors, if no hard error was reported before (legacy: `checkForSoftErrors` behind the loop of a module)
-        if !this.context.engine.mustStop() {
-            this.context.engine.flushSoftErrors(this.context.sourceManager);
-        }
-        this.context.progress.clear();
-        return this.failWithStop();
-    }
     this.context.frontEndTimer.stop();
+    this.context.middleEndTimer.start();
+    if !aborted {
+        this.context.progress.setPhase(COMPILE_PHASE_MIDDLE_END);
+    }
+    const bool middleEndOk = aborted || pipelineHooks.runMiddleEnd(loader.root);
+    this.context.middleEndTimer.stop();
+    if !middleEndOk {
+        return this.failMiddleEnd();
+    }
+    this.context.progress.finishMiddleEnd(); // Completes the steps of the modules that did not report them while they were checked
     // The soft errors of the declarations are reported together, once all modules are prepared
     this.context.engine.flushSoftErrors(this.context.sourceManager);
     if this.context.engine.mustStop() {
@@ -180,9 +215,11 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         this.context.progress.clear();
         return EXIT_CODE_SUCCESS;
     }
-    this.context.progress.clear();
     // All declarations are collected: the type names are ranked by their type ids from now on
     this.context.sema.typeNames.finalize();
+    if options.dump.dumpDependencyGraph || options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances || options.dump.dumpSir {
+        this.context.progress.clear(); // The dumps print to the console
+    }
     if options.dump.dumpDependencyGraph {
         // Legacy runs the visualizer at the end of the middle end. The type checker is not there, so it runs behind the front end
         if !this.dumpDependencyGraph(loader) {
@@ -223,6 +260,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         // Legacy runs the back end per module behind the middle end. The new pipeline runs the back end of all modules behind the front end
         IDiagnosticSink* backEndSink = &this.context.engine;
         this.context.backEndTimer.start();
+        this.context.progress.setPhase(COMPILE_PHASE_BACK_END);
         const ModuleSyntax& rootSyntax = loader.syntax.get(ROOT_MODULE_INDEX);
         BackEndInputs inputs;
         inputs.options = &options;
@@ -238,6 +276,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         inputs.progress = &this.context.progress;
         if !runBackEnd(inputs, loader.graph, backEndSink, this.context.stageTimers, this.backEndCounters, linkStep.request, backEndAborted) {
             this.context.backEndTimer.stop();
+            this.context.progress.clear(); // The error prints to the console
             return this.failWithStop();
         }
         this.context.backEndTimer.stop();
@@ -245,6 +284,9 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
             aborted = true;
             return EXIT_CODE_SUCCESS;
         }
+    }
+    if this.context.options.printDebugOutput {
+        this.printDebugSummary(loader);
     }
     // Link the target executable or library, or archive the object files
     if link {
@@ -267,6 +309,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
  */
 f<int> Scheduler.finish(ModuleLoader& loader, const LintConfig& lintConfig, bool backEndRuns, bool& aborted) {
     const ResolvedOptions& options = *this.context.options;
+    this.context.progress.clear(); // The warnings and findings print to the console
     // Lint-only mode reports lint findings instead of the warnings of the compiler
     unsigned long lintErrorCount = 0l;
     if options.lintOnly {
@@ -405,6 +448,48 @@ f<bool> Scheduler.dumpDependencyGraph(ModuleLoader& loader) {
 f<int> Scheduler.failWithStop() {
     printf("%s\n", this.context.engine.renderStop(this.context.sourceManager).getRaw());
     return EXIT_CODE_ERROR;
+}
+
+/**
+ * @return The stages, that `--debug-output` reports per module, in pipeline order
+ */
+f<Vector<StageKind>> getDebugStages() {
+    Vector<StageKind> stages;
+    stages.pushBack(StageKind::LEXER_AND_PARSER);
+    stages.pushBack(StageKind::IMPORT_COLLECTOR);
+    stages.pushBack(StageKind::SYMBOL_TABLE_BUILDER);
+    stages.pushBack(StageKind::IR_GENERATOR);
+    stages.pushBack(StageKind::IR_OPTIMIZER);
+    stages.pushBack(StageKind::BITCODE_LINKER);
+    stages.pushBack(StageKind::LTO_OPTIMIZER);
+    stages.pushBack(StageKind::OBJECT_EMITTER);
+    return stages;
+}
+
+/**
+ * Print the time of each stage of each module and the totals (`--debug-output`)
+ *
+ * @param loader Loader of the compilation, which knows the modules
+ */
+// legacy: source-file.spice:1854-1878 (startStageTimer/stopStageTimer output), main.spice:114-130
+p Scheduler.printDebugSummary(const ModuleLoader& loader) {
+    this.context.totalTimer.stop();
+    const unsigned long moduleCount = loader.graph.size();
+    for unsigned long module = 0ul; module < moduleCount; module++ {
+        const ModuleSyntax& syntax = loader.syntax.get(module);
+        const String name = FilePath(this.context.sourceManager.getFile(syntax.file).path).getFileName();
+        foreach const StageKind stage : getDebugStages() {
+            if !this.context.options.useLTO && (stage == StageKind::BITCODE_LINKER || stage == StageKind::LTO_OPTIMIZER) {
+                continue;
+            }
+            const unsigned long micros = this.context.stageTimers.getStageTime(module, stage);
+            printf("[%s] for %s: %lu ms\n", getStageDisplayName(stage), name.getRaw(), micros / 1000ul);
+        }
+    }
+    printf("\nSuccessfully compiled %lu source file(s) or %lu lines in total.\n", moduleCount, getTotalLineCount(this.context.sourceManager));
+    printf("Total compile time: %lu ms (frontend: %lu ms, middle end: %lu ms, backend: %lu ms)\n\n",
+        this.context.totalTimer.getMicros() / 1000ul, this.context.frontEndTimer.getMicros() / 1000ul,
+        this.context.middleEndTimer.getMicros() / 1000ul, this.context.backEndTimer.getMicros() / 1000ul);
 }
 
 /**

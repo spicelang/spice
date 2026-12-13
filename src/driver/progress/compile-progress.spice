@@ -78,6 +78,8 @@ public type CompileProgress struct {
     public unsigned long stepsLtoObjectEmitter = 0ul
     public unsigned long stepsLinking = 0ul
     public unsigned long moduleCount = 0ul
+    public unsigned long typeCheckerPreDone = 0ul // Modules, that reported the pre-run of the type checker
+    public unsigned long typeCheckerPostDone = 0ul
     public bool heartbeatRunning = false
     public Vector<Thread> heartbeatThreads // Holds the heartbeat thread while it runs
 }
@@ -156,6 +158,8 @@ public p CompileProgress.finishFrontEnd() {
  */
 // legacy: compile-progress.spice:156-158
 public p CompileProgress.finishTypeCheckerPre() {
+    if !this.enabled { return; }
+    this.typeCheckerPreDone++;
     this.advance(STEPS_TYPE_CHECKER_PRE);
 }
 
@@ -164,7 +168,22 @@ public p CompileProgress.finishTypeCheckerPre() {
  */
 // legacy: compile-progress.spice:163-165
 public p CompileProgress.finishTypeCheckerPost() {
+    if !this.enabled { return; }
+    this.typeCheckerPostDone++;
     this.advance(STEPS_TYPE_CHECKER_POST);
+}
+
+/**
+ * Complete the steps of the type checker for the modules, that did not report them (e.g. a module that no round visited)
+ */
+public p CompileProgress.finishMiddleEnd() {
+    if !this.enabled { return; }
+    while this.typeCheckerPreDone < this.moduleCount {
+        this.finishTypeCheckerPre();
+    }
+    while this.typeCheckerPostDone < this.moduleCount {
+        this.finishTypeCheckerPost();
+    }
 }
 
 /**
