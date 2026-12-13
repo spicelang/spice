@@ -84,7 +84,8 @@ f<bool> testFindLinker() {
     createTools(dir, names);
     // wild only works with clang as the linker invoker and for the Linux targets it supports
     assert findLinker(locator, settings, false, tool, failure) && tool.name == "wild";
-    assert findLinker(locator, settings, true, tool, failure) && tool.name == "gold";
+    // GCC cannot select a linker by path, so it gets its default ld
+    assert findLinker(locator, settings, true, tool, failure) && tool.name == "ld";
     settings.triple = llvm::Triple("riscv32-unknown-linux-gnu");
     assert findLinker(locator, settings, false, tool, failure) && tool.name == "gold";
     // A freestanding cross build needs lld, a WebAssembly build wasm-ld
@@ -185,6 +186,7 @@ f<bool> testFindToolsOnThePath() {
     Vector<string> names;
     names.pushBack("gcc");
     names.pushBack("gold");
+    names.pushBack("ld");
     names.pushBack("llvm-ar");
     foreach const string name : names {
         writeTestFile(dir / name, "");
@@ -214,7 +216,7 @@ f<bool> testFindToolsOnThePath() {
     assert setEnv("PATH", oldPath.isOk() ? oldPath.unwrap() : "");
     removeTestDir(dir);
     assert foundInvoker && invokerName == "gcc" && invokerPath == root + "gcc";
-    assert foundLinker && linkerName == "gold" && linkerPath == root + "gold";
+    assert foundLinker && linkerName == "ld" && linkerPath == root + "ld"; // gcc is the invoker, so gold is not chosen
     assert foundArchiver && archiverName == "llvm-ar" && archiverPath == root + "llvm-ar";
     assert !foundWithoutPath;
     return true;

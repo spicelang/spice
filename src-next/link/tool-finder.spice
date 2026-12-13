@@ -147,6 +147,10 @@ public f<bool> findLinker(const ToolLocator& locator, const LinkSettings& settin
             if linkerName == "wasm-ld" && !isWasm {
                 continue;
             }
+            // deviation: #1832. GCC selects a linker by name and not by path ('-fuse-ld=' with a path is refused), so with GCC as linker invoker the linker is the default ld of GCC
+            if isGccInvoker && !requiresLLD && linkerName != "ld" {
+                continue;
+            }
             // wild does only support linking for a subset of the Linux targets. GCC does not accept the path of the linker in '-fuse-ld=', so wild is only used with clang as linker invoker
             if linkerName == "wild" && (isGccInvoker || !isWildSupportedTarget(settings.triple)) {
                 continue;
