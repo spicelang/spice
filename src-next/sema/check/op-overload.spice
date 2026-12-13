@@ -164,7 +164,8 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     for unsigned long i = 0ul; i < operands.getSize(); i++ {
         const TypedExpr& operand = operands.get(i);
         const QualType valueType = removeReferenceWrapper(store, operand.valueType);
-        if !isOwnedByValueParam(*this.queries, instance.paramTypes.get(i)) || !is(store, valueType, TypeKind::STRUCT) {
+        // The table of the instances can grow while the copy constructor is made: the parameter is read from it again, no reference is kept
+        if !isOwnedByValueParam(*this.queries, this.sema.instances.functions.get(match.instance).paramTypes.get(i)) || !is(store, valueType, TypeKind::STRUCT) {
             operandIds.pushBack(operand.node);
             continue;
         }

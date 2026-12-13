@@ -88,6 +88,10 @@ public p FunctionInstantiator.release(const OverloadMatch& match) {
         return;
     }
     FunctionInstanceState& state = this.sema.analysis.functionState(match.instance);
+    // Legacy visits the parameters of the instance, after the overloads are decided: an instance that lost the tie-break reports nothing
+    if state.isNewlyInserted && this.sema.instances.functions.get(match.instance).isSubstantiation {
+        this.checkRefPointers(match.decl, this.sema.instances.functions.get(match.instance).paramTypes);
+    }
     state.isNewlyInserted = false;
     // The module of the declaration visits its bodies again, if the instance is not checked yet: it can be a module that is done with its bodies
     if !state.alreadyTypeChecked {
@@ -190,7 +194,6 @@ f<FunctionInstanceId> FunctionInstantiator.insert(const OverloadMatch& match) {
     instance.paramTypes = match.paramTypes;
     instance.isSubstantiation = true;
     instance.body = noSirBodyId();
-    this.checkRefPointers(candidate.decl, match.paramTypes);
     FunctionInstanceState& state = this.sema.analysis.functionState(id);
     state.used = true;
     state.isNewlyInserted = true;

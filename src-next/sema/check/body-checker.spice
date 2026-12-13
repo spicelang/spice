@@ -254,7 +254,7 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
         }
         const QualType fieldType = this.sema.instances.structs.get(instanceId).fieldTypes.get(i);
         DeclId defaultGlobal = noDeclId();
-        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal);
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal, true);
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultConst = defaultConst;
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultGlobal = defaultGlobal;
     }
@@ -281,7 +281,7 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
         }
         const QualType fieldType = this.sema.instances.unions.get(instanceId).fieldTypes.get(i);
         DeclId defaultGlobal = noDeclId();
-        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal);
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal, false);
         this.sema.decls.getUnion(unionDecl).fields.get(i).defaultConst = defaultConst;
     }
 }
@@ -305,15 +305,16 @@ public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId struct
     }
     DeclId defaultGlobal = noDeclId();
     SirId value = noSirId();
-    this.checkFieldDefaultCore(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(fieldIndex)), fieldType, defaultGlobal, store, value);
+    this.checkFieldDefaultCore(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(fieldIndex)), fieldType, defaultGlobal, true, store, value);
     return value;
 }
 
-// The check of one default value, with the services of a body that has no function around it
+// The check of one default value, with the services of a body that has no function around it. The default of a struct field is evaluated by its constructors, so a
+// constant that legacy does not fold is dropped (`dropsUnfolded`); a union has no constructor, and its default has to stay the constant
 // legacy: TC:2390-2430 (visitField: the check of the default value against the field type)
-f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal) {
+f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded) {
     SirId unused = noSirId();
-    return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, nil<SirStore*>, unused);
+    return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, dropsUnfolded, nil<SirStore*>, unused);
 }
 
 /**
@@ -321,7 +322,7 @@ f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, con
  * constant or the global that the value folds to
  * @param expression Receives the expression in the target store
  */
-f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, SirStore* target, SirId& expression) {
+f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded, SirStore* target, SirId& expression) {
     ConstId defaultConst = noConstId();
     SirBody checked;
     SirStore* store = target != nil<SirStore*> ? target : &checked.store;
@@ -371,7 +372,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
         }
     }
     // legacy does not fold the logical operators and the increments: the constructor evaluates them
-    if defaultConst != noConstId() && containsLogicalOp(*this.ast, valueNode) {
+    if dropsUnfolded && defaultConst != noConstId() && containsLogicalOp(*this.ast, valueNode) {
         defaultConst = noConstId();
     }
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;

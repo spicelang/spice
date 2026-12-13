@@ -695,6 +695,17 @@ f<bool> testTypeIdOfStructsIgnoresTheQualifiers() {
     return true;
 }
 
+// The sizes of the arrays in the template types are part of the hash: `Any.get<Box<int[3]>>` must not accept a `Box<int[2]>`
+#[test]
+f<bool> testTypeIdOfManifestationsKeepsTheArraySizes() {
+    BuiltinRunOptions options;
+    BuiltinRun run = BuiltinRun("type T dyn;\n\ntype Box<T> struct {\n    int tag\n}\n\np test() {\n    long a = typeid<Box<int[2]>>();\n    long b = typeid<Box<int[3]>>();\n}\n", options);
+    assert run.isClean();
+    const Vector<long> hashes = run.constants(0u, ConstKind::LONG);
+    assert hashes.getSize() == 2ul && hashes.get(0ul) != hashes.get(1ul);
+    return true;
+}
+
 #[test]
 f<bool> testPrintfAcceptsPointersAndArraysForStringPlaceholders() {
     BuiltinRunOptions options;

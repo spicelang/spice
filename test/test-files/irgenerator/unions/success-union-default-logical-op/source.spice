@@ -1,0 +1,13 @@
+type Flags union {
+    bool enabled = true || false
+    int raw
+}
+
+f<int> main() {
+    Flags flags;
+    assert flags.enabled;
+    printf("enabled: %d\n", flags.enabled);
+    flags.raw = 3;
+    assert flags.raw == 3;
+    printf("raw: %d\n", flags.raw);
+}

@@ -352,6 +352,7 @@ IRGeneratorTests.unions_successDefaultFieldValue
 IRGeneratorTests.unions_successGenericManifestations
 IRGeneratorTests.unions_successPanicUnset
 IRGeneratorTests.unions_successPanicWrongField
+IRGeneratorTests.unions_successUnionDefaultLogicalOp
 IRGeneratorTests.unions_successWholeUnionCopy
 IRGeneratorTests.unsafe_successUnsafeOperations
 IRGeneratorTests.variables_successCopyAssignDtor
@@ -597,6 +598,7 @@ StdTests.time_datetime
 StdTests.time_highResTimer
 StdTests.time_timeSmoke
 StdTests.time_timerDurations
+StdTests.type_anyArrayExtents
 StdTests.type_anyNontrivial
 StdTests.type_anySmoke
 StdTests.type_boolTypeFunctions
