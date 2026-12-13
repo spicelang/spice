@@ -791,7 +791,12 @@ def exec_test_case(result: TestResult, test_case: TestCase) -> None:
     check_ref_match(result, test_case.file(REF_NAME_TYPE_REGISTRY), lambda: read_dump(dump_dir, "type-registry.out"))
     check_ref_match(result, test_case.file(REF_NAME_CACHE_STATS), lambda: read_dump(dump_dir, "cache-stats.out"))
     check_ref_match(result, test_case.file(REF_NAME_INSTANCES), lambda: read_dump(dump_dir, "instances.out"))
-    check_ref_match(result, test_case.file(REF_NAME_SIR), lambda: read_dump(dump_dir, "sir.out"))
+
+    def get_sir() -> str:
+        result.expect((dump_dir / "source-sir.out").exists(), "Compiler did not dump the SIR")
+        return read_dump(dump_dir, "sir.out")
+
+    check_ref_match(result, test_case.file(REF_NAME_SIR), get_sir)
 
     if needs_executable:
         check_execution(result, test_case, executable_path)

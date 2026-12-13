@@ -4,6 +4,7 @@
 import "std/data/vector";
 import "std/io/filepath";
 import "std/text/stringstream";
+import "std/type/impl/number-conversion";
 import "std/type/type-conversion";
 
 // Own imports
@@ -217,13 +218,14 @@ public f<String> SirDumper.getConstText(ConstId id) {
     const ConstValue& value = this.consts.get(id);
     switch value.kind {
         case ConstKind::BOOL: { return String(value.asBool() ? "true" : "false"); }
-        case ConstKind::DOUBLE: { return toString(value.asDouble()); }
+        case ConstKind::DOUBLE: { return formatSignificantDouble(value.asDouble(), 17); }
         case ConstKind::STRING: { return this.getStringText(value.asStringId()); }
         case ConstKind::CHAR: { return String("char(") + toString(value.asInt()) + ")"; }
         case ConstKind::BYTE: { return String("byte(") + toString(value.asInt()) + ")"; }
         case ConstKind::SHORT: { return String("short(") + toString(cast<int>(value.asShort())) + ")"; }
         case ConstKind::INT: { return String("int(") + toString(cast<long>(value.asInt())) + ")"; }
         case ConstKind::LONG: { return String("long(") + toString(value.asLong()) + ")"; }
+        default: { panic(Error("Unknown constant kind")); }
     }
 }
 
@@ -238,6 +240,10 @@ public f<String> SirDumper.getStringText(StringId id) {
         const char c = raw[i];
         if c == '\n' {
             quoted += "\\n";
+        } else if c == '\r' {
+            quoted += "\\r";
+        } else if c == '\0' {
+            quoted += "\\0";
         } else if c == '"' {
             quoted += "\\\"";
         } else if c == '\\' {
