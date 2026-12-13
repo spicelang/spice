@@ -12,7 +12,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 
 // Tests of the scheduler as the observer of the front end: it hands the stages of the loader to the timers and the progress bar, and it counts the
-// modules. The run of the whole front end, with the files and the output, is checked through the binary by the cases of the ratchet.
+// modules. The run of the whole front end, with the files and the output, is checked through the binary by the cases of the test suite.
 
 type TestClock struct : IMicroClock {
     long now = 0l

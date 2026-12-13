@@ -57,7 +57,7 @@ jobs:
         run: python test/run-tests.py --build-compiler build/stage0/spice --asan --is-github-actions
 
   # The compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md, WP 7.4): spice-next, built with ASAN by the stage0
-  # compiler, must not print a sanitizer report (including leaks) on any case of the ratchet
+  # compiler, must not print a sanitizer report (including leaks) on any case of the test suite
   asan-next-linux-x86:
     name: CI - spice-next on Linux/x86_64 with ASAN
     runs-on: ubuntu-26.04
@@ -90,11 +90,11 @@ jobs:
         # instrumented with ASAN
         run: python fetch-stage0.py
 
-      - name: Run the ratchet against spice-next with ASAN
-        # Builds spice-next from src-next/ with ASAN, then runs the cases of test/next-ratchet.txt against it. A test case fails, as
+      - name: Run the test suite against spice-next with ASAN
+        # Builds spice-next from src-next/ with ASAN, then runs the whole test suite against it. A test case fails, as
         # soon as the compiler prints a sanitizer report while compiling it. The leak check is off for now: spice-next leaks about
         # 1.3 KB in 124 allocations per run (copies of vectors and strings in the instance tables and the candidate index of
         # the overload resolution, measured in 7.4), which has to be fixed before the leak check is switched on
         env:
           ASAN_OPTIONS: detect_leaks=0
-        run: python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --ratchet --instrument asan --is-github-actions
+        run: python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --instrument asan --is-github-actions

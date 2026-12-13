@@ -15,7 +15,7 @@ test case with the first line of its failure message, grouped by a short cause:
 - other
 
 Usage:
-    python tools/triage_full_suite.py [--compiler build/spice-next] [--log <file>] [--ratchet test/next-ratchet.txt]
+    python tools/triage_full_suite.py [--compiler build/spice-next] [--log <file>]
 """
 
 from __future__ import annotations
@@ -73,15 +73,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--compiler", default="build/spice-next")
     parser.add_argument("--log", help="Read the log of an earlier run instead of running the suite")
-    parser.add_argument("--ratchet", default="test/next-ratchet.txt")
     args = parser.parse_args()
 
-    ratchet_path = ROOT_DIR / args.ratchet
-    if not ratchet_path.is_file():
-        # Without the ratchet, no regression could be detected and the script would report success
-        print(f"error: the ratchet file {ratchet_path} does not exist", file=sys.stderr)
-        return 2
-    ratcheted = {line.strip() for line in ratchet_path.read_text().splitlines() if line.strip() and not line.startswith("#")}
     if args.log:
         log = Path(args.log).read_text()
     else:
@@ -102,11 +95,10 @@ def main() -> int:
     for cause, names in sorted(groups.items()):
         print(f"== {cause} ({len(names)})")
         for name in names:
-            marker = " [RATCHETED, REGRESSION]" if name in ratcheted else ""
             first_line = next((line.strip() for line in failed[name].split("\n") if line.strip()), "")
-            print(f"  {name}{marker}" + (f": {first_line}" if first_line else ""))
+            print(f"  {name}" + (f": {first_line}" if first_line else ""))
     print(f"{len(failed)} failed cases")
-    return 0 if not any(name in ratcheted for name in failed) else 1
+    return 0 if not failed else 1
 
 
 if __name__ == "__main__":

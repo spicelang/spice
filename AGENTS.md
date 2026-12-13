@@ -76,9 +76,8 @@ The helper scripts are Python-based and cross-platform.
 - Update the refs of test cases with the actual output:
     - `python test/run-tests.py --compiler build/spice --filter '...' --update-refs`
 - Test the re-implementation: `--variant next` prefers the `<ref>-next.<ext>` variants of the reference files, runs the
-  `next-only` cases and lets `--update-refs` write `-next` variants only. `--ratchet` runs only the cases of
-  `test/next-ratchet.txt`:
-    - `python test/run-tests.py --compiler build/spice-next --variant next --ratchet`
+  `next-only` cases and lets `--update-refs` write `-next` variants only. All cases of the suite pass with `spice-next`:
+    - `python test/run-tests.py --compiler build/spice-next --variant next`
     - `python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --filter '...'`
 - Compare the legacy compiler and the re-implementation on a corpus (IR of every module, diagnostics, program output),
   with a classification of the differences (`tools/ir_normalize.py`). Unit tests: `python -m unittest tools/test_diff_tools.py`:

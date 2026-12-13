@@ -63,8 +63,8 @@ The plan fixes the five root causes like this:
 
 The migration builds the new compiler in `src-next/`, next to the legacy compiler in `src/`, which stays the production
 compiler until cutover. A **differential harness** compares both compilers on every test case, the whole std and the
-compiler sources. Each phase has an exit gate that is measured by the existing test suite. A **ratchet** prevents
-regressions of test cases that already pass.
+compiler sources. Each phase has an exit gate that is measured by the existing test suite. A **ratchet** prevented
+regressions of test cases that already passed, until the whole suite passed (8.2).
 
 Everything a user observes stays the same: program behavior, diagnostics, IR, assembly, formatter and linter output.
 Dumps of compiler internals (AST, symbol table, type registry, …) follow the new data model, and their refs change. The
@@ -1722,12 +1722,17 @@ Differences are found long before the tests that pin them would fail.
 
 ### 8.2 The ratchet
 
-`test/next-ratchet.txt` lists every test case (`Suite.Case`) that already passes with `build/spice-next`. A CI job runs
-the test suite against `spice-next` with the ratchet as filter. A ratcheted case that fails blocks the PR. A new
-passing case is added with `--update-ratchet`. Progress is visible per suite, and no phase can silently break the work
-of an earlier one. The ratchet job runs `run-tests.py --variant next`, which prefers the `-next` ref variants and also runs
-the `next-only` cases (see [8.8](#88-fixing-the-open-issues-in-the-new-compiler)). At cutover the ratchet contains all
-1,029 cases, the `next-only` cases and the builtin tests.
+`test/next-ratchet.txt` listed every test case (`Suite.Case`) that already passed with `build/spice-next`. A CI job ran
+the test suite against `spice-next` with the ratchet as filter. A ratcheted case that failed blocked the PR. Progress was
+visible per suite, and no phase could silently break the work of an earlier one.
+
+**The ratchet is removed.** Since WP 7.4b every case of the suite passes with `spice-next` (the cases that need TPDE or QEMU
+are skipped where the platform lacks them, and run in the jobs that have them), so the ratchet file held exactly the passing
+cases and filtered nothing. The `next-ratchet` job of `ci.yml` (the name stays, because required checks refer to it), the
+ASAN job and `tools/triage_full_suite.py` run or evaluate the full suite, and `run-tests.py --ratchet` and
+`test/next-ratchet.txt` are gone. Every failing case is a regression now. The job runs `run-tests.py --variant next`, which
+prefers the `-next` ref variants and also runs the `next-only` cases (see [8.8](#88-fixing-the-open-issues-in-the-new-compiler)).
+The history of the ratchet stays in the work package rows below.
 
 ### 8.3 Byte-identical IR
 
@@ -1833,14 +1838,14 @@ Until cutover, the legacy compiler keeps using the original refs. At cutover, th
 
 The legacy compiler keeps getting fixes and features during the migration:
 
-- Every legacy PR that adds or changes a test automatically extends the new compiler's backlog: the ratchet job shows
+- Every legacy PR that adds or changes a test automatically extends the new compiler's backlog: the next-ratchet job shows
   the case as failing for `spice-next`.
 - `media/specs/compiler-reimplementation-port-log.md` lists every legacy commit after the fork point that changes
   compiler behavior, with the new component it affects. A work package is not done until its port-log entries are
   ported.
 - Decision D4: during phases 5 and 6, new language features go into legacy only if they are small, or
   if they are implemented in both compilers in the same PR. Bug fixes are always welcome. They come with a test, which
-  the ratchet then enforces for the new compiler.
+  the full suite then enforces for the new compiler.
 
 ### 8.8 Fixing the open issues in the new compiler
 
@@ -2055,7 +2060,7 @@ Codegen can start with milestone 6a on the non-generic subset once 5c is done.
 | 7.6  | **Done, in one PR.** The full benchmark suite `legacy` vs. `next`, both release builds of the same commit (`python build.py` and `python build.py --sources src-next --output-name spice-next`, LLVM 23.1.8, 4 vCPUs of an Intel Xeon @ 2.30 GHz, `compare` reports no regression of a gated measure). **Instructions:** the self-compile of `src/` at `-O0` 30,435 M vs. 22,443 M (**−26.3 %**, target −20 %); the compile benchmarks (`O0`/`O2`) between −26.2 % (`many-instantiations/O0`) and +0.3 % (`hello-world/O0`, 10.7 M, the start-up of the process); `compile/large-function/O2` −0.5 %, `std-generics/O2` −4.7 %. **Peak RSS:** the self-compile −49 % (349 MiB vs. 176 MiB), the compile benchmarks −24 % to −3 %, `hello-world` +2.0 % (O0) and +3.1 % (O2), below the 10 % of the budget. **Emitted binaries:** the runtime benchmarks run the same instructions (`regex` −0.04 %), file sizes within ±0.2 % (`hash-map` +0.2 %), peak RSS and wall times unchanged within the noise; the self-compile at `-O0` emits an executable of +0.01 % (76.70 MiB vs. 76.71 MiB). The 0.2 % comes from dead copy constructors that the new compiler emits (deviations log: 46 more functions of 8,358 in the self-compile). **Test suite wall time:** 16.7 s (1,078 cases) vs. 24.3-25.5 s (1,060 cases) for the legacy compiler, **Per stage (`--dump-stats`, self-compile at `-O0`):** parse 93 ms vs. 277 ms, import collection 13 ms vs. 41 ms, symbol table 12 ms vs. 69 ms, sema (`typeCheckerPre` and `typeCheckerPost` of legacy, 2.88 s; `spice-next` has no such stage, its front end is 837 ms in all, of which about 720 ms are the sema), IR generation 480 ms vs. 1,133 ms, object emission 1.60 s vs. 1.55 s (LLVM, the same IR: the one stage that is not faster, +3.6 %, of the back end that is 2.2 s in all). No budget item is violated, so nothing in `src-next/` changed. **Tooling:** the self-compile at `-O0` is part of the suite (`self-compile/o0`, `opt-levels` of `[self-compile]` in `benchmarks.toml`: instructions, peak RSS, file size and stage times, without a stage1 variant), and the workflow `benchmark.yml` has the manual mode `next` (legacy and `spice-next` of the checkout, the `full` suite, `compare` fails the run on a regression). **Known gaps:** the TPDE benchmarks (`compile/*/O0-tpde`) are skipped here (no TPDE libraries in the container) and run in the mode `next` of the workflow, `count-types` and `count-type-checker-runs` are 0 in the stats of `spice-next` (no such counters: `compare` shows them as −100 %). `spice-next` compiled with `--native-features` (the default of `bootstrap.py`) cannot be counted under valgrind here (AVX-512), the benchmarks use the build of `build.py`. |
 | 7.7  | **Done, in one PR.** The two recorded deviations of 8.8. **[#1832](https://github.com/spicelang/spice/issues/1832):** `ToolLocator` falls back to the `PATH` after the usual directories for every tool name (the preference between the tools stays by name, no longer by location; before, only `lld` was looked up on the `PATH`); the new options `--linker-invoker=<name\|path>`, `--linker=<name\|path>` and `--archiver=<name\|path>` of `build`, `run`, `test` and `install` choose the tool (decided with the owner: options only, no environment variables). A name is looked up like the tools the link step chooses itself (`lld` stands for `ld.lld` on Unix), a value with a path separator is used as it is and has to exist, a relative path is made absolute, `lld` stands for `wasm-ld` for WebAssembly, an explicit `--linker` with a `gcc` invoker is a linker error (gcc selects a linker by name, not by path), the automatic linker with a `gcc` invoker is the default `ld`, a missing tool is the linker error of its kind with the option in the message; the kind of the tool downstream (`clang` or `gcc`, `lld`, `llvm-ar`, ...) comes from its file name without version (`x86_64-linux-gnu-gcc-13` is `gcc`). **[#1833](https://github.com/spicelang/spice/issues/1833):** `parseCommandLine` cuts the arguments at the first `--` before the parser sees them, `ResolvedOptions.programArgs` carries the rest to `runExecutable` (`run` and `test`); the other commands reject arguments after `--`. New unit tests in `tool-finder-test`, `linker-runner-test`, `link-step-test`, `cli-test` and `system` (the `run` helper). **Found on the way:** #2040 cut `src-next/main.spice` from 318 to 14 imports and with them the `-test.spice` files of the unit tests (`CompilerTests.BuiltinTests` ran 109 instead of 1,440 tests); the test imports are restored in this PR. |
 
-**Exit gate.** The ratchet holds all 1,029 cases, all `next-only` cases and at least 67 builtin tests. Bootstrap, ASAN, docs examples and the
+**Exit gate.** The suite passes with all 1,029 cases, all `next-only` cases and at least 67 builtin tests. Bootstrap, ASAN, docs examples and the
 performance budget are green.
 
 ### 9.10 Phase 8: cutover (S)
@@ -2120,13 +2125,12 @@ Port-log entries: <legacy commits to include>
 - Do not modify the legacy compiler, except for read-only debug dump flags agreed in this plan (`--dump-instances`).
 - No global state, no `Any` on hot paths, no string keys on hot paths, no cross-layer pointers. A function that grows
   beyond ~150 lines is split.
-- One WP is one PR. It changes at most ~1,500 lines, excluding generated code. It adds the newly passing cases to the
-  ratchet, and it keeps the branch naming and commit conventions of the `spice-contribute` skill.
+- One WP is one PR. It changes at most ~1,500 lines, excluding generated code. It adds its tests to the suite, and it keeps the branch naming and commit conventions of the `spice-contribute` skill.
 - A WP that needs a design decision not covered here stops and asks. The decision is then added to this document.
 
 ### 10.3 Definition of done for a WP
 
-- [ ] The acceptance commands pass, the ratchet is updated, and no ratcheted case regresses.
+- [ ] The acceptance commands pass, the whole suite passes (no case regresses).
 - [ ] The differential harness shows no new differences in the WP's scope.
 - [ ] There are unit tests for new logic, and the layering check and size budgets are green.
 - [ ] Its port-log entries are ported.
