@@ -303,6 +303,22 @@ f<bool> testOverloadedAssignOperatorIsCalled() {
     return true;
 }
 
+// A by-value parameter that owns its argument takes a copy of the operand of an operator: the operand is wrapped into an `Arg` with the copy constructor, also if
+// it is a temporary. A reference parameter takes the operand itself
+#[test]
+f<bool> testOperatorOperandsOfOwnedByValueParamsAreCopied() {
+    BuiltinRunOptions options;
+    const string byValue = "f<int> operator+(C lhs, C rhs) {\n    return 1;\n}\n\n";
+    BuiltinRun copies = BuiltinRun((String(COPYABLE) + byValue + "f<int> test(C a, C b) {\n    return a + b;\n}\n").getRaw(), options);
+    assert copies.isClean() && copies.isComplete(copies.getLastBody());
+    assert countKind(copies, copies.getLastBody(), SirKind::OP_OVERLOAD_CALL) == 1ul && countKind(copies, copies.getLastBody(), SirKind::ARG) == 2ul;
+    const string byRef = "f<int> operator-(const C& lhs, const C& rhs) {\n    return 1;\n}\n\n";
+    BuiltinRun refs = BuiltinRun((String(COPYABLE) + byRef + "f<int> test(C a, C b) {\n    return a - b;\n}\n").getRaw(), options);
+    assert refs.isClean() && refs.isComplete(refs.getLastBody());
+    assert countKind(refs, refs.getLastBody(), SirKind::OP_OVERLOAD_CALL) == 1ul && countKind(refs, refs.getLastBody(), SirKind::ARG) == 0ul;
+    return true;
+}
+
 // A return that passes on a local is not copied (return value optimization). A value that belongs to someone else is copied with the copy constructor
 #[test]
 f<bool> testReturnOfStructs() {

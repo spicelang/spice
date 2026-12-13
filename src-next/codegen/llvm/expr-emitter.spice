@@ -1128,6 +1128,15 @@ f<ExprResult> ExprEmitter.emitErrPropagate(SirId id) {
 }
 
 /**
+ * @param operand An operand of an overloaded operator
+ * @return The expression of the operand, which an `Arg` wraps if the function takes a copy of it
+ */
+f<SirId> ExprEmitter.operandExpr(SirId operand) {
+    const SirStore& store = this.ctx.body.store;
+    return store.getKind(operand) == SirKind::ARG ? store.getArg(operand).expr : operand;
+}
+
+/**
  * A call of the function of an overloaded operator. A reference parameter takes the address of the operand, any other parameter its value. The call carries no
  * attributes of its arguments, like in legacy
  */
@@ -1145,14 +1154,14 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     if node.rhsFirst {
         // legacy: an assignment visits the right side first
         assert node.visitsFirst && node.operands.count == 2u;
-        const ExprResult right = this.emit(ctx.body.store.getChild(node.operands, 1u));
-        const ExprResult left = this.emit(ctx.body.store.getChild(node.operands, 0u));
+        const ExprResult right = this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, 1u)));
+        const ExprResult left = this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, 0u)));
         results.pushBack(left);
         results.pushBack(right);
     } else {
         for unsigned int i = 0u; i < node.operands.count; i++ {
             if node.visitsFirst || i == 0u {
-                results.pushBack(this.emit(ctx.body.store.getChild(node.operands, i)));
+                results.pushBack(this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, i))));
             }
         }
     }
@@ -1160,20 +1169,27 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     // reference)
     const String fnName = ctx.model.getDeclName(instance.decl);
     if fnName == "op.plusplus.post" || fnName == "op.minusminus.post" {
-        resolveValue(ctx, results.get(0u), this.getType(ctx.body.store.getChild(node.operands, 0u)));
+        resolveValue(ctx, results.get(0u), this.getType(this.operandExpr(ctx.body.store.getChild(node.operands, 0u))));
     }
     for unsigned int i = 0u; i < node.operands.count; i++ {
         const SirId operand = ctx.body.store.getChild(node.operands, i);
         const QualType& paramType = instance.paramTypes.get(i);
-        // legacy: a by-value parameter that owns its argument gets a copy of it (6c)
-        assert !isOwnedByValueParam(*ctx.model.queries, paramType);
+        const SirId expr = this.operandExpr(operand);
         if !node.visitsFirst && i > 0u {
-            results.pushBack(this.emit(operand));
+            results.pushBack(this.emit(expr));
         }
         ExprResult& res = results.get(i);
+        // legacy: a by-value parameter that owns its argument gets a copy of it, which the called function destructs (generateOwnedArgValue)
+        if expr != operand {
+            const ArgNode& arg = ctx.body.store.getArg(operand);
+            const llvm::Type valueType = lowerReferenced(ctx, this.getType(expr));
+            const llvm::Value copyPtr = emitArgCopy(ctx, resolveAddress(ctx, res), valueType, arg.ctorFn);
+            args.pushBack(ctx.unit.builder.createLoad(copyPtr, valueType));
+            continue;
+        }
         // References and decayed arrays are passed as address, everything else as value
         const bool passAsAddress = is(*ctx.store, paramType, TypeKind::REF) || isDecayedArray(*ctx.store, paramType);
-        args.pushBack(passAsAddress ? resolveAddress(ctx, res) : resolveValue(ctx, res, this.getType(operand)));
+        args.pushBack(passAsAddress ? resolveAddress(ctx, res) : resolveValue(ctx, res, this.getType(expr)));
     }
     // A decayed array parameter expects the address of a writable array, which the resolvers above do not guarantee
     for unsigned int i = 0u; i < node.operands.count; i++ {

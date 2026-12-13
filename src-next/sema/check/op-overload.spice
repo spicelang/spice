@@ -12,6 +12,7 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/manifestation";
 import "@/sema/check/name-teaching";
+import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -41,8 +42,8 @@ import "@/syntax/ast/ast-node";
  * Legacy looks into the source files in the order of their creation, and the first one that has a match wins. The modules of the compilation are in that order.
  * A module that declares no function of the name is skipped before the match, like legacy skips a source file without a registry entry of the name.
  *
- * A function with a by-value parameter that owns its argument (a struct with a copy constructor) is left to a later work package: the operand needs the copy that
- * `buildArgNodes` makes for a call, and the code generation of the operator call does not know it yet.
+ * An operand that goes to a by-value parameter that owns its argument (a struct with a copy constructor) is wrapped into an `Arg` that holds the copy
+ * constructor: the operator call copies the operand, the function destructs the copy. Legacy copies a temporary too, unlike a call of a function by name.
  */
 // legacy: typechecker/op-rule-manager.spice:1350-1441 (isOperatorOverloadingFctAvailable)
 public type OpOverloads struct {
@@ -54,10 +55,11 @@ public type OpOverloads struct {
     ModuleGraph* graph // The modules of the compilation. Nil where there is no loader: the module of the body is the only one
     ModuleId module // The module of the body
     MemberQueries* queries // The triviality of the structs
+    StructAssign* structs // The copy constructors of the operands
 }
 
 public p OpOverloads.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMatcher* matcher, TypePrinter* printer, Interner* interner, ModuleGraph* graph,
-    ModuleId module, MemberQueries* queries) {
+    ModuleId module, MemberQueries* queries, StructAssign* structs) {
     this.ctx = ctx;
     this.sema = sema;
     this.matcher = matcher;
@@ -66,6 +68,7 @@ public p OpOverloads.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMatche
     this.graph = graph;
     this.module = module;
     this.queries = queries;
+    this.structs = structs;
 }
 
 /**
@@ -131,10 +134,10 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         return OpOverloadVerdict::FAILED;
     }
     const FunctionInstance& instance = this.sema.instances.functions.get(match.instance);
-    // 5d: a manifestation that is not decided yet, and the by-value parameters that own their argument
+    // 5d: a manifestation that is not decided yet
     for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
         const QualType& param = instance.paramTypes.get(i);
-        if is(store, param, TypeKind::STRUCT) && (!isDecided(*this.sema, store, param) || isOwnedByValueParam(*this.queries, param)) {
+        if is(store, param, TypeKind::STRUCT) && !isDecided(*this.sema, store, param) {
             this.ctx.markUnsupported();
             return OpOverloadVerdict::FAILED;
         }
@@ -159,7 +162,22 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     }
     Vector<SirId> operandIds;
     for unsigned long i = 0ul; i < operands.getSize(); i++ {
-        operandIds.pushBack(operands.get(i).node);
+        const TypedExpr& operand = operands.get(i);
+        const QualType valueType = removeReferenceWrapper(store, operand.valueType);
+        if !isOwnedByValueParam(*this.queries, instance.paramTypes.get(i)) || !is(store, valueType, TypeKind::STRUCT) {
+            operandIds.pushBack(operand.node);
+            continue;
+        }
+        // legacy: op-rule-conversion-manager.spice:1146-1150 (generateOwnedArgValue looks up the copy constructor)
+        ArgNode arg;
+        arg.expr = operand.node;
+        arg.ctorFn = this.structs.implicitCopyCtor(valueType, node);
+        if !isFunctionInstanceId(arg.ctorFn) {
+            this.ctx.markUnsupported();
+            return OpOverloadVerdict::FAILED;
+        }
+        arg.passing = ArgPassing::BY_COPY;
+        operandIds.pushBack(this.ctx.sir.addArg(arg, operand.valueType, this.ctx.getSpan(node)));
     }
     OpOverloadCallNode call;
     call.operands = this.ctx.sir.addChildren(operandIds);
