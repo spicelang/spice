@@ -680,6 +680,21 @@ f<bool> testTypeIdOfStructsHashesTheName() {
     return true;
 }
 
+// The qualifiers of a type are no part of its hash: the `public` of a struct that another module declares is dropped in the instances of a generic function, so the
+// hash must not depend on it (`Any.set<T>` and `Any.get<T>` would disagree)
+#[test]
+f<bool> testTypeIdOfStructsIgnoresTheQualifiers() {
+    BuiltinRunOptions options;
+    const string body = "p test() {\n    long a = typeid<S>();\n}\n";
+    BuiltinRun open = BuiltinRun((String("type S struct {\n    int x\n}\n\n") + body).getRaw(), options);
+    BuiltinRun exported = BuiltinRun((String("public type S struct {\n    int x\n}\n\n") + body).getRaw(), options);
+    assert open.isClean() && exported.isClean();
+    const Vector<long> openHashes = open.constants(0u, ConstKind::LONG);
+    const Vector<long> exportedHashes = exported.constants(0u, ConstKind::LONG);
+    assert openHashes.getSize() == 1ul && exportedHashes.getSize() == 1ul && openHashes.get(0ul) == exportedHashes.get(0ul);
+    return true;
+}
+
 #[test]
 f<bool> testPrintfAcceptsPointersAndArraysForStringPlaceholders() {
     BuiltinRunOptions options;

@@ -8,6 +8,7 @@ import "std/type/types";
 import "@/base/interner";
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
@@ -31,6 +32,20 @@ import "@/source/span";
 import "@/syntax/ast/ast-node";
 
 /**
+ * The check of the expression of a field default in a constructor. The lowering has no expression checker of its own: the driver provides one, which checks the
+ * expression in the module of the struct, like legacy resolves it in each constructor (`generateCtorBodyPreamble`)
+ */
+public type IFieldDefaultChecker interface {
+    /**
+     * @param body The body of the constructor, whose store receives the expression
+     * @param instance The struct of the constructor
+     * @param fieldIndex The position of the field among the fields of the struct
+     * @return The expression, or no id if the check did not make one that the code generation can emit (an error, a construct that is not supported, temporaries)
+     */
+    public f<SirId> checkFieldDefault(SirBody& body, StructInstanceId instance, unsigned int fieldIndex);
+}
+
+/**
  * Lowers the implicit members of the structs to SIR bodies, and puts the preamble in front of the constructors that the source declares (plan section 5.11, step 2).
  * It replaces the two copies of legacy, the preparation of the preambles in the type checker and the generation of the bodies in the IR generator.
  *
@@ -44,7 +59,8 @@ import "@/syntax/ast/ast-node";
  * The members of the struct are the implicit fields of its interfaces first and then its fields. The element index of a member in the LLVM struct is shifted by
  * one if the struct has a synthesized vtable pointer. A constructor that starts with a call of another constructor of its struct does not get the preamble.
  *
- * Left to later work packages: the expression of a field default (`DefaultValueInit` names the field, the checker makes no SIR for the expression yet), a
+ * The expression of a field default that is no constant is checked by the `IFieldDefaultChecker` of the driver, in each constructor, and becomes the `value`
+ * of the `DefaultValueInit` (7.4b). Left to later work packages: a
  * lifetime state check of the heap fields of a destructor that the source declares (already done by the checker) and the callees of a manifestation of a generic struct that
  * nothing substantiated: the implicit members of `Box<int>` name the substantiation of a constructor or destructor of `Inner<int>` if the checker made one, else
  * the declared one of the preset, because the lookups of the member decisions do not record what they found (5d.6b).
@@ -56,6 +72,7 @@ public type ImplicitMemberLowering struct {
     SirBodyTable* bodies
     MemberQueries queries
     bool zeroFields // Store the default value of the fields without a default value (the debug and test builds)
+    IFieldDefaultChecker* defaults // Nil where there is no checker: a default that is no constant is left without its expression
     Symbol thisName
     Symbol otherName
     // The body that is built
@@ -66,7 +83,8 @@ public type ImplicitMemberLowering struct {
     LocalId otherLocal
 }
 
-public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, Interner* interner, bool zeroFields) {
+public p ImplicitMemberLowering.ctor(SemaContext* sema, SirBodyTable* bodies, Interner* interner, bool zeroFields, IFieldDefaultChecker* defaults = nil<IFieldDefaultChecker*>) {
+    this.defaults = defaults;
     this.sema = sema;
     this.bodies = bodies;
     this.queries = MemberQueries(&sema.types, &sema.decls, &sema.instances, interner);
@@ -191,13 +209,12 @@ p ImplicitMemberLowering.addVtableStores(Vector<SirId>& out) {
 // legacy: irgenerator/ir-generator.spice:6743-6827 (generateCtorBodyPreamble), typechecker/type-checker.spice:7731-7778 (createCtorBodyPreamble)
 p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
     this.addVtableStores(out);
-    const StructDecl& structDecl = this.sema.decls.getStruct(this.instance.decl);
     const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
     for unsigned long k = 0ul; k < this.instance.fieldTypes.getSize(); k++ {
         const QualType fieldType = this.instance.fieldTypes.get(k);
         const unsigned long member = interfaceCount + k;
         // A field with a manual lifetime is left as the memory holds it: no constructor call, no default value, no zero-initialization
-        if structDecl.fields.get(k).isManual {
+        if this.sema.decls.getStruct(this.instance.decl).fields.get(k).isManual {
             continue;
         }
         StructInstanceId fieldStruct;
@@ -211,11 +228,18 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
             }
             continue;
         }
-        if isNodeId(structDecl.fields.get(k).defaultValue) {
+        if isNodeId(this.sema.decls.getStruct(this.instance.decl).fields.get(k).defaultValue) {
             DefaultValueInitNode node;
             node.place = this.memberPlace(this.thisLocal, member);
             node.fieldIndex = cast<unsigned int>(k);
-            out.pushBack(this.body.store.addDefaultValueInit(node, QualType(), structDecl.fields.get(k).defaultSpan));
+            // A default that is no constant and names no global is an expression that the constructor evaluates
+            // A copy: the check of the expression can make instances and declarations, which grow the tables
+            const FieldDecl declared = this.sema.decls.getStruct(this.instance.decl).fields.get(k);
+            if this.defaults != nil<IFieldDefaultChecker*> && declared.defaultConst == noConstId() && !isDeclId(declared.defaultGlobal) {
+                node.value = this.defaults.checkFieldDefault(*this.body, this.instanceId, cast<unsigned int>(k));
+                this.instance = &this.sema.instances.structs.get(this.instanceId);
+            }
+            out.pushBack(this.body.store.addDefaultValueInit(node, QualType(), this.sema.decls.getStruct(this.instance.decl).fields.get(k).defaultSpan));
         } else if this.zeroFields {
             ZeroInitNode node;
             node.place = this.memberPlace(this.thisLocal, member);
@@ -475,9 +499,10 @@ p ImplicitMemberLowering.lowerUserCtor(FunctionInstanceId member) {
  * @param bodies The bodies of the compilation, which receive the bodies of the implicit members
  * @param interner The names
  * @param zeroFields Whether a field without a default value gets the default value of its type (the debug and test builds)
+ * @param defaults The check of the expressions of the field defaults that are no constants, nil if there is none
  */
-public p lowerImplicitMembers(SemaContext& sema, SirBodyTable& bodies, Interner& interner, bool zeroFields) {
-    ImplicitMemberLowering lowering = ImplicitMemberLowering(&sema, &bodies, &interner, zeroFields);
+public p lowerImplicitMembers(SemaContext& sema, SirBodyTable& bodies, Interner& interner, bool zeroFields, IFieldDefaultChecker* defaults = nil<IFieldDefaultChecker*>) {
+    ImplicitMemberLowering lowering = ImplicitMemberLowering(&sema, &bodies, &interner, zeroFields, defaults);
     const unsigned long count = sema.instances.structs.size();
     for unsigned long i = 0ul; i < count; i++ {
         lowering.lowerStruct(Id<StructInstance>(cast<unsigned int>(i)));

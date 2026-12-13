@@ -281,7 +281,7 @@ f<llvm::Value> StmtEmitter.getPreamblePlaceAddress(SirId place) {
 }
 
 /**
- * Store the default value of a field to its place: the constant that the check of the struct folded. A default value that is no constant is not emitted yet
+ * Store the default value of a field to its place: the constant or global that the check of the struct recorded, else the expression that the checker made in the constructor
  */
 // legacy: ir-generator.spice:6797-6826 (generateCtorBodyPreamble, the default values of the fields)
 p StmtEmitter.emitDefaultValueInit(SirId id) {
@@ -296,11 +296,21 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     const StructDecl& structDecl = this.ctx.model.decls.structs.get(this.ctx.model.decls.get(instance.decl).slot);
     const ConstId defaultConst = structDecl.fields.get(node.fieldIndex).defaultConst;
     const DeclId defaultGlobal = structDecl.fields.get(node.fieldIndex).defaultGlobal;
+    const QualType placeType = this.exprs.getType(node.place);
+    if isSirId(node.value) {
+        // The expression that the checker made in this constructor: the field address comes first, then the value
+        // legacy: ir-generator.spice:6812-6826 (generateCtorBodyPreamble)
+        const llvm::Value fieldAddress = this.getPreamblePlaceAddress(node.place);
+        this.ctx.setLocation(node.header.span);
+        ExprResult res = this.exprs.emit(node.value);
+        this.ctx.unit.builder.createStore(resolveValue(*this.ctx, res, this.exprs.getType(node.value)), fieldAddress);
+        return;
+    }
     if defaultConst == noConstId() && !isDeclId(defaultGlobal) {
         panic(Error("The default value of a field that is no constant is not emitted yet"));
     }
-    const QualType placeType = this.exprs.getType(node.place);
     const llvm::Value address = this.getPreamblePlaceAddress(node.place);
+
     if defaultConst == noConstId() {
         // The value names a global: its load is stored
         this.ctx.setLocation(node.header.span);

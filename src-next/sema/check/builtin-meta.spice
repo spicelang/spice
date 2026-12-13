@@ -78,7 +78,8 @@ public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
     if !env.isBeyondPrimitives(qualType) {
         typeHash = getTypeHash(store, qualType.id);
     } else {
-        const QualType baseType = getBase(store, qualType);
+        // The name has no qualifiers: `public` and `const` are no part of the type that the hash identifies
+        const QualType baseType = QualType(getBaseType(store, qualType.id), Qualifiers(0u));
         if !isNominalKind(getKind(store, baseType.id)) {
             return env.unsupported();
         }

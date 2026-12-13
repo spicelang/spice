@@ -521,6 +521,9 @@ p replaceDefaultValueInitChild(SirStore& store, SirId id, SirId oldChild, SirId 
     if node.place == oldChild {
         node.place = newChild;
     }
+    if node.value == oldChild {
+        node.value = newChild;
+    }
 }
 
 p replaceHeapTransferChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {

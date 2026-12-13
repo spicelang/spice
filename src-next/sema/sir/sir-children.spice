@@ -335,6 +335,7 @@ p collectZeroInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
 p collectDefaultValueInitChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const DefaultValueInitNode& node = store.getDefaultValueInit(id);
     pushChild(out, node.place);
+    pushChild(out, node.value);
 }
 
 p collectHeapTransferChildren(const SirStore& store, SirId id, Vector<SirId>& out) {

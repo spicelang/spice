@@ -1,0 +1,76 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/diag/diagnostic";
+import "@/modules/graph/module-graph";
+import "@/modules/loader/module-loader";
+import "@/sema/check/body-checker";
+import "@/sema/check/call-services";
+import "@/sema/collect/sema-context";
+import "@/sema/lower/implicit-members";
+import "@/sema/model/const-pool";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/model/ops-rules";
+import "@/sema/resolve/type-resolver";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-ids";
+import "@/source/source-file";
+import "@/source/source-manager";
+
+/**
+ * A sink that drops what it is given: the check of a field default in a constructor repeats the check of the struct, which reported what is wrong
+ */
+type DiscardSink struct : IDiagnosticSink {}
+
+public p DiscardSink.report(FileId file, const Diagnostic& diagnostic) {}
+
+/**
+ * The check of the expression of a field default in a constructor (7.4b). The lowering of the implicit members runs when the bodies are checked, so it asks for the
+ * expression: the service checks it with the services of the module that declares the struct, into the store of the constructor. Legacy resolves it there too,
+ * for every constructor of every manifestation of the struct
+ */
+// legacy: irgenerator/ir-generator.spice:6797-6826 (generateCtorBodyPreamble)
+public type FieldDefaultService struct : IFieldDefaultChecker {
+    ModuleLoader* loader
+    SemaContext* sema
+    Interner* interner
+    const SourceManager* sourceManager
+    const OpRuleTable* ops
+    SirBodyTable* bodies
+    ConstPool* consts
+    CallServices* calls
+    ITypeRuntimeHooks* runtimeHooks
+    DiscardSink sink
+}
+
+public p FieldDefaultService.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, const SourceManager* sourceManager, const OpRuleTable* ops,
+    SirBodyTable* bodies, ConstPool* consts, CallServices* calls, ITypeRuntimeHooks* runtimeHooks) {
+    this.loader = loader;
+    this.sema = sema;
+    this.interner = interner;
+    this.sourceManager = sourceManager;
+    this.ops = ops;
+    this.bodies = bodies;
+    this.consts = consts;
+    this.calls = calls;
+    this.runtimeHooks = runtimeHooks;
+}
+
+/**
+ * @inheritDoc
+ */
+public f<SirId> FieldDefaultService.checkFieldDefault(SirBody& body, StructInstanceId instance, unsigned int fieldIndex) {
+    const DeclId decl = this.sema.instances.structs.get(instance).decl;
+    // A copy: the check makes instances, which grow the tables
+    const QualType fieldType = this.sema.instances.structs.get(instance).fieldTypes.get(fieldIndex);
+    const ModuleId module = this.sema.decls.get(decl).module;
+    const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
+    IDiagnosticSink* sinkPtr = &this.sink;
+    BodyChecker checker = BodyChecker(&syntax.store, this.sema, this.interner, sinkPtr, this.sourceManager, module, syntax.file, this.ops, this.bodies, this.consts,
+        this.calls);
+    checker.setRuntimeHooks(this.runtimeHooks);
+    checker.isStdFile = this.loader.graph.get(module).isStd;
+    return checker.checkFieldDefaultInto(&body.store, decl, cast<unsigned long>(fieldIndex), fieldType);
+}

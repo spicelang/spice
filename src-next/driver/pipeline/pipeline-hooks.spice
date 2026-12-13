@@ -14,6 +14,7 @@ import "@/driver/observers/dot-dump";
 import "@/driver/pipeline/body-visitor";
 import "@/driver/pipeline/decl-locations";
 import "@/driver/pipeline/export-collisions";
+import "@/driver/pipeline/field-default-service";
 import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/runtime-requests";
 import "@/driver/options/options-types";
@@ -211,7 +212,10 @@ public f<bool> PipelineHooks.runMiddleEnd(ModuleId mainModule) {
     }
     if ok {
         elaborateDrops(*this.sema, this.bodies);
-        lowerImplicitMembers(*this.sema, this.bodies, *this.interner, this.options.buildMode != BuildMode::RELEASE);
+        FieldDefaultService fieldDefaults = FieldDefaultService(this.loader, this.sema, this.interner, this.sourceManager, &this.ops, &this.bodies, &this.consts,
+            &this.calls, this.runtimeHooks);
+        IFieldDefaultChecker* fieldDefaultsPtr = &fieldDefaults;
+        lowerImplicitMembers(*this.sema, this.bodies, *this.interner, this.options.buildMode != BuildMode::RELEASE, fieldDefaultsPtr);
         ok = this.verifyBodies(mainModule);
     }
     this.sema.manifestations = nil<IManifestationHooks*>;

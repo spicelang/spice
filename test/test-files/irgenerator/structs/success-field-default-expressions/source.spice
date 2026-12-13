@@ -1,0 +1,37 @@
+const unsigned int BASE = 40u;
+const long LIMIT = 255l;
+
+f<int> twice(int x) {
+    return x * 2;
+}
+
+type Config struct {
+    int calls = twice(21)
+    unsigned int sum = BASE + 2u
+    long wide = LIMIT + 1l
+    bool release = !__get_build_var<bool>("spice.is_debug")
+    bool either = BASE > 50u || LIMIT == 255l
+    unsigned long casted = cast<unsigned long>(LIMIT)
+    int plain = 5
+}
+
+type Wrapper struct {
+    Config inner
+    int extra = twice(2)
+}
+
+p Wrapper.ctor() {}
+
+p Wrapper.ctor(int extra) {
+    this.extra = extra;
+}
+
+f<int> main() {
+    Config config;
+    printf("calls=%d sum=%u wide=%ld either=%d cast=%lu plain=%d\n", config.calls, config.sum, config.wide, config.either, config.casted, config.plain);
+    assert config.release == !__get_build_var<bool>("spice.is_debug");
+    Wrapper wrapper;
+    Wrapper custom = Wrapper(7);
+    printf("inner=%d extra=%d custom=%d\n", wrapper.inner.calls, wrapper.extra, custom.extra);
+    printf("custom inner=%d\n", custom.inner.calls);
+}
