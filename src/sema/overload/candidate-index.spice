@@ -42,8 +42,8 @@ public type ICandidateSource interface {
 public f<int> compareText(const String& lhs, const String& rhs) {
     const unsigned long common = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
     for unsigned long i = 0ul; i < common; i++ {
-        const unsigned int a = cast<unsigned int>(cast<unsigned char>(lhs[i]));
-        const unsigned int b = cast<unsigned int>(cast<unsigned char>(rhs[i]));
+        const unsigned int a = cast<unsigned int>(lhs[i]);
+        const unsigned int b = cast<unsigned int>(rhs[i]);
         if a != b {
             return a < b ? -1 : 1;
         }

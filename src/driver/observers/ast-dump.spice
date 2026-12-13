@@ -71,7 +71,7 @@ public f<ParseHookResult> AstDumpHooks.afterParse(ModuleId module) {
     return this.options.dump.abortAfterDump ? ParseHookResult::ABORT : ParseHookResult::CONTINUE;
 }
 
-public f<bool> AstDumpHooks.afterFrontEnd(ModuleId module) {
+public f<bool> AstDumpHooks.afterFrontEnd(ModuleId _module) {
     return true;
 }
 

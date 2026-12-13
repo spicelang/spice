@@ -166,28 +166,28 @@ public f<TypedExpr> ExprChecker.checkExpr(NodeId expr) {
         case AstNodeKind::RELATIONAL_EXPR: { return this.checkRelational(expr); }
         case AstNodeKind::SHIFT_EXPR: {
             const ShiftExprNode& node = ast.getShiftExpr(expr);
-            Vector<OpKind> ops;
+            Vector<OpKind> opKinds;
             for unsigned int i = 0u; i < node.opQueue.size(); i++ {
-                ops.pushBack(node.opQueue.get(i) == ShiftOp::OP_SHIFT_LEFT ? OpKind::SHIFT_LEFT : OpKind::SHIFT_RIGHT);
+                opKinds.pushBack(node.opQueue.get(i) == ShiftOp::OP_SHIFT_LEFT ? OpKind::SHIFT_LEFT : OpKind::SHIFT_RIGHT);
             }
-            return this.binary.checkChain(expr, node.operands, ops, false);
+            return this.binary.checkChain(expr, node.operands, opKinds, false);
         }
         case AstNodeKind::ADDITIVE_EXPR: {
             const AdditiveExprNode& node = ast.getAdditiveExpr(expr);
-            Vector<OpKind> ops;
+            Vector<OpKind> opKinds;
             for unsigned int i = 0u; i < node.opQueue.size(); i++ {
-                ops.pushBack(node.opQueue.get(i) == AdditiveOp::OP_PLUS ? OpKind::PLUS : OpKind::MINUS);
+                opKinds.pushBack(node.opQueue.get(i) == AdditiveOp::OP_PLUS ? OpKind::PLUS : OpKind::MINUS);
             }
-            return this.binary.checkChain(expr, node.operands, ops, false);
+            return this.binary.checkChain(expr, node.operands, opKinds, false);
         }
         case AstNodeKind::MULTIPLICATIVE_EXPR: {
             const MultiplicativeExprNode& node = ast.getMultiplicativeExpr(expr);
-            Vector<OpKind> ops;
+            Vector<OpKind> opKinds;
             for unsigned int i = 0u; i < node.opQueue.size(); i++ {
                 const MultiplicativeOp op = node.opQueue.get(i);
-                ops.pushBack(op == MultiplicativeOp::OP_MUL ? OpKind::MUL : (op == MultiplicativeOp::OP_DIV ? OpKind::DIV : OpKind::REM));
+                opKinds.pushBack(op == MultiplicativeOp::OP_MUL ? OpKind::MUL : (op == MultiplicativeOp::OP_DIV ? OpKind::DIV : OpKind::REM));
             }
-            return this.binary.checkChain(expr, node.operands, ops, false);
+            return this.binary.checkChain(expr, node.operands, opKinds, false);
         }
         case AstNodeKind::CAST_EXPR: { return this.unary.checkCast(expr); }
         case AstNodeKind::PREFIX_UNARY_EXPR: {
@@ -292,7 +292,7 @@ f<TypedExpr> ExprChecker.checkLambda(NodeId lambda) {
  * is a local, a capture of this body if it is the body of a lambda too, or a global variable
  */
 f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<LambdaCapture>& captures) {
-    Vector<SirId> inits;
+    Vector<SirId> captureInits;
     const Span span = this.ctx.getSpan(lambda);
     for unsigned long i = 0ul; i < captures.getSize(); i++ {
         const LambdaCapture& capture = captures.get(i);
@@ -317,9 +317,9 @@ f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<Lambda
         CaptureInitNode init;
         init.source = source;
         init.mode = capture.mode;
-        inits.pushBack(this.ctx.sir.addCaptureInit(init, capture.valueType, span));
+        captureInits.pushBack(this.ctx.sir.addCaptureInit(init, capture.valueType, span));
     }
-    return inits;
+    return captureInits;
 }
 
 /**

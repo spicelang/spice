@@ -16,11 +16,6 @@ import "@/sema/types/type-store";
 // of manifestations. Legacy needs the type mapping to print a template type, here the instance holds the concrete types, so the texts need none. The
 // printing of the types is the one of `TypePrinter`.
 
-// The scope prefixes of the models
-public const string STRUCT_SCOPE_PREFIX = "struct:"; // legacy: model/struct.spice:19
-public const string INTERFACE_SCOPE_PREFIX = "interface:"; // legacy: model/interface.spice:18
-public const string UNION_SCOPE_PREFIX = "union:"; // legacy: model/union.spice:18
-
 // `<t1,t2>` for the template types of a name, nothing for none. The types print like template arguments, without `public`
 f<String> getTemplateArgList(TypePrinter& printer, const Vector<QualType>& templateTypes, bool withSize, bool ignorePublic, bool withTypeAliases) {
     String text;
@@ -108,44 +103,8 @@ public f<String> getFunctionInstanceSignature(TypePrinter& printer, const TypeSt
 }
 
 /**
- * The name of the scope of a function instance, where its members and its body lived in legacy. Without the type of `this`, with the template types, the
- * aliases as they are not and the array sizes. Here it only names the instance in dumps and diagnostics
- */
-public f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance) {
-    return getFunctionInstanceSignature(printer, store, interner, name, instance, false, true, false, true);
-}
-
-/**
  * The signature of a struct, interface or union from its name and its concrete template types: the last fragment of the name and `<t1,t2>`, e.g. `Pair<int,double>`
  */
 public f<String> getStructSignature(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
     return getLastFragment(String(interner.get(name)), SCOPE_ACCESS_TOKEN) + getTemplateArgList(printer, templateTypes, false, true, true);
-}
-
-/**
- * The name of the scope of a struct, from its name and concrete template types. Legacy needs it to find the scope in the symbol table builder, before a model
- * exists. The new collector needs no scope, the text is for dumps
- */
-public f<String> getStructScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
-    return String(STRUCT_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
-}
-
-public f<String> getInterfaceScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
-    return String(INTERFACE_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
-}
-
-public f<String> getUnionScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
-    return String(UNION_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
-}
-
-/**
- * The name of the scope of a struct, interface or union instance. The instance of generic types is named by its signature (with the template types), the
- * preset of a declaration without template types by its full name, like legacy does (`this.name`, not the last fragment)
- *
- * @param prefix `STRUCT_SCOPE_PREFIX` and the like
- * @param isManifestation Whether the instance has template types that were substituted: legacy `isGenericSubstantiation`
- */
-public f<String> getNominalScopeName(TypePrinter& printer, const Interner& interner, const string prefix, Symbol name, const Vector<QualType>& templateTypes,
-    bool isManifestation) {
-    return String(prefix) + (isManifestation ? getStructSignature(printer, interner, name, templateTypes) : String(interner.get(name)));
 }

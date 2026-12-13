@@ -181,10 +181,10 @@ public f<bool> ModuleLoader.load(const FilePath& mainPath) {
     // The pretty path of a diagnostic is relative to the dir of the first source file without a parent (createSourceFile)
     this.sourceManager.setRootSourceFilePath(String(mainPath.toString()));
     const String mainKey = this.getKey(mainPath);
-    const ModuleId root = this.graph.addRoot(String(MAIN_MODULE_NAME), String(mainPath.toString()), mainKey);
-    this.root = root;
-    this.registerModule(root, mainKey);
-    return this.runFrontEnd(root);
+    const ModuleId rootId = this.graph.addRoot(String(MAIN_MODULE_NAME), String(mainPath.toString()), mainKey);
+    this.root = rootId;
+    this.registerModule(rootId, mainKey);
+    return this.runFrontEnd(rootId);
 }
 
 /**
@@ -364,12 +364,12 @@ f<bool> ModuleLoader.parseModule(ModuleId id) {
         this.sink.report(noFileId(), makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), "Source file at path '" + module.path + "' cannot be opened."));
         return false;
     }
-    ModuleSyntax& syntax = this.syntax.get(id.index);
-    syntax.file = this.sourceManager.addString(module.path, text.unwrap());
-    TokenStream stream = lex(*this.sourceManager, syntax.file, *this.sink);
+    ModuleSyntax& moduleSyntax = this.syntax.get(id.index);
+    moduleSyntax.file = this.sourceManager.addString(module.path, text.unwrap());
+    TokenStream stream = lex(*this.sourceManager, moduleSyntax.file, *this.sink);
     // The reserved type names are rejected everywhere but in std files
-    syntax.entry = parse(*this.sourceManager, stream, *this.interner, syntax.store, *this.sink, !module.isStd);
-    return isNodeId(syntax.entry);
+    moduleSyntax.entry = parse(*this.sourceManager, stream, *this.interner, moduleSyntax.store, *this.sink, !module.isStd);
+    return isNodeId(moduleSyntax.entry);
 }
 
 /**

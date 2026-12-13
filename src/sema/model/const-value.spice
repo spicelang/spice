@@ -59,10 +59,6 @@ public f<ConstValue> makeConstLong(long value) {
     return ConstValue(ConstKind::LONG, value);
 }
 
-public f<ConstValue> makeConstByte(byte value) {
-    return ConstValue(ConstKind::BYTE, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
-}
-
 public f<ConstValue> makeConstChar(char value) {
     return ConstValue(ConstKind::CHAR, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
 }

@@ -121,28 +121,28 @@ public p TestMainEmitter.ctor(CodegenUnit* unit) {
  */
 public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
     llvm::IRBuilder& builder = this.unit.builder;
-    CodegenUnit& unit = *this.unit;
+    CodegenUnit& cgUnit = *this.unit;
 
     const llvm::Function printfFct = RuntimeDecls(this.unit).getPrintf();
-    const llvm::Value allStartMsg = unit.createGlobalStringConst(String("allStartMsg"), String(TEST_ALL_START_MSG), this.rootLine);
-    const llvm::Value allEndMsg = unit.createGlobalStringConst(String("allEndMsg"), String(TEST_ALL_END_MSG), this.rootLine);
-    const llvm::Value fileStartMsg = unit.createGlobalStringConst(String("fileStartMsg"), String(TEST_FILE_START_MSG), this.rootLine);
-    const llvm::Value fileEndMsg = unit.createGlobalStringConst(String("fileEndMsg"), String(TEST_FILE_END_MSG), this.rootLine);
-    const llvm::Value runMsg = unit.createGlobalStringConst(String("runMsg"), String(TEST_CASE_RUN_MSG), this.rootLine);
-    const llvm::Value successMsg = unit.createGlobalStringConst(String("successMsg"), String(TEST_CASE_SUCCESS_MSG), this.rootLine);
-    const llvm::Value errorMsg = unit.createGlobalStringConst(String("errorMsg"), String(TEST_CASE_FAILED_MSG), this.rootLine);
-    const llvm::Value skippedMsg = unit.createGlobalStringConst(String("skippedMsg"), String(TEST_CASE_SKIPPED_MSG), this.rootLine);
+    const llvm::Value allStartMsg = cgUnit.createGlobalStringConst(String("allStartMsg"), String(TEST_ALL_START_MSG), this.rootLine);
+    const llvm::Value allEndMsg = cgUnit.createGlobalStringConst(String("allEndMsg"), String(TEST_ALL_END_MSG), this.rootLine);
+    const llvm::Value fileStartMsg = cgUnit.createGlobalStringConst(String("fileStartMsg"), String(TEST_FILE_START_MSG), this.rootLine);
+    const llvm::Value fileEndMsg = cgUnit.createGlobalStringConst(String("fileEndMsg"), String(TEST_FILE_END_MSG), this.rootLine);
+    const llvm::Value runMsg = cgUnit.createGlobalStringConst(String("runMsg"), String(TEST_CASE_RUN_MSG), this.rootLine);
+    const llvm::Value successMsg = cgUnit.createGlobalStringConst(String("successMsg"), String(TEST_CASE_SUCCESS_MSG), this.rootLine);
+    const llvm::Value errorMsg = cgUnit.createGlobalStringConst(String("errorMsg"), String(TEST_CASE_FAILED_MSG), this.rootLine);
+    const llvm::Value skippedMsg = cgUnit.createGlobalStringConst(String("skippedMsg"), String(TEST_CASE_SKIPPED_MSG), this.rootLine);
 
     // The function: public, without parameters, returns an int
     const Vector<llvm::Type> noParamTypes;
-    const llvm::Type fctType = llvm::getFunctionType(llvm::getInt32Ty(*unit.context), noParamTypes, false);
-    unit.module.getOrInsertFunction("main", fctType);
-    llvm::Function fct = unit.module.getFunction("main");
+    const llvm::Type fctType = llvm::getFunctionType(llvm::getInt32Ty(*cgUnit.context), noParamTypes, false);
+    cgUnit.module.getOrInsertFunction("main", fctType);
+    llvm::Function fct = cgUnit.module.getFunction("main");
     assert fct.isEmpty();
     fct.setLinkage(llvm::LLVMLinkage::ExternalLinkage);
     fct.addFnAttr("mustprogress");
-    addCommonFctAttrs(*unit.settings, fct);
-    const llvm::BasicBlock entry = llvm::BasicBlock(*unit.context, "");
+    addCommonFctAttrs(*cgUnit.settings, fct);
+    const llvm::BasicBlock entry = llvm::BasicBlock(*cgUnit.context, "");
     fct.pushBack(entry);
     builder.setInsertPoint(entry);
 
@@ -165,7 +165,7 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
     for unsigned long s = 0ul; s < suites.getSize(); s++ {
         const TestSuiteSpec& suite = suites.get(s);
         const llvm::Value testCount = builder.getInt32(cast<long>(suite.tests.getSize()));
-        const llvm::Value fileNameValue = unit.createGlobalStringConst(String("fileName"), suite.fileName, suite.tests.get(0ul).line);
+        const llvm::Value fileNameValue = cgUnit.createGlobalStringConst(String("fileName"), suite.fileName, suite.tests.get(0ul).line);
         Vector<llvm::Value> fileStartArgs;
         fileStartArgs.pushBack(fileStartMsg);
         fileStartArgs.pushBack(testCount);
@@ -176,7 +176,7 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
             const TestCaseSpec& test = suite.tests.get(t);
 
             // Print the test case run message
-            const llvm::Value testNameValue = unit.createGlobalStringConst(String("testName"), test.name, test.line);
+            const llvm::Value testNameValue = cgUnit.createGlobalStringConst(String("testName"), test.name, test.line);
             Vector<llvm::Value> runArgs;
             runArgs.pushBack(runMsg);
             runArgs.pushBack(testNameValue);
@@ -192,14 +192,14 @@ public p TestMainEmitter.emit(const Vector<TestSuiteSpec>& suites) {
 
             // A test function that is not defined in this module is declared
             const String& mangledName = test.mangledName;
-            if unit.module.getFunction(mangledName.getRaw()).isNull() {
-                const llvm::Type testFctType = llvm::getFunctionType(llvm::getInt1Ty(*unit.context), noParamTypes, false);
-                unit.module.getOrInsertFunction(mangledName.getRaw(), testFctType);
+            if cgUnit.module.getFunction(mangledName.getRaw()).isNull() {
+                const llvm::Type testFctType = llvm::getFunctionType(llvm::getInt1Ty(*cgUnit.context), noParamTypes, false);
+                cgUnit.module.getOrInsertFunction(mangledName.getRaw(), testFctType);
             }
 
             // Call the test function and print the result
             const Vector<llvm::Value> noArgs;
-            const llvm::Value testCaseResult = builder.createCall(unit.module.getFunction(mangledName.getRaw()), noArgs);
+            const llvm::Value testCaseResult = builder.createCall(cgUnit.module.getFunction(mangledName.getRaw()), noArgs);
             testCaseResults.pushBack(testCaseResult);
             const llvm::Value message = builder.createSelect(testCaseResult, successMsg, errorMsg);
             Vector<llvm::Value> resultArgs;

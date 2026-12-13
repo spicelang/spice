@@ -40,12 +40,12 @@ import "@/source/span";
  * enclosing statements is needed, like legacy keeps in `breakTargets` and `continueTargets`
  */
 public type StmtEmitter struct {
-    public FnEmitContext* ctx
+    public FnEmitContext* fnCtx
     public ExprEmitter* exprs
 }
 
 public p StmtEmitter.ctor(FnEmitContext* ctx, ExprEmitter* exprs) {
-    this.ctx = ctx;
+    this.fnCtx = ctx;
     this.exprs = exprs;
 }
 
@@ -55,10 +55,10 @@ public p StmtEmitter.ctor(FnEmitContext* ctx, ExprEmitter* exprs) {
  * @param id A statement of the body
  */
 public p StmtEmitter.emit(SirId id) {
-    const SirKind kind = this.ctx.body.store.getKind(id);
+    const SirKind kind = this.fnCtx.body.store.getKind(id);
     // The statements of a preamble share the this pointer that they load. Any other statement ends the run. The body of a generated member is one preamble
-    if !this.ctx.elideFieldGeps && kind != SirKind::ZERO_INIT && kind != SirKind::DEFAULT_VALUE_INIT && kind != SirKind::VTABLE_STORE && !this.isPreambleCall(id) {
-        this.ctx.preambleThis = llvm::Value();
+    if !this.fnCtx.elideFieldGeps && kind != SirKind::ZERO_INIT && kind != SirKind::DEFAULT_VALUE_INIT && kind != SirKind::VTABLE_STORE && !this.isPreambleCall(id) {
+        this.fnCtx.preambleThis = llvm::Value();
     }
     switch kind {
         case SirKind::BLOCK: { this.emitBlock(id); }
@@ -90,7 +90,7 @@ public p StmtEmitter.emit(SirId id) {
  * The statements of a block in order, until one of them ends the block, then the cleanups of the scope
  */
 public p StmtEmitter.emitBlock(SirId id) {
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     const BlockNode& node = sir.getBlock(id);
     // The body of an unsafe block, an anonymous block and an else branch is a scope of its own
     const bool ownsScope = node.scopeSpan.isValid();
@@ -99,19 +99,19 @@ public p StmtEmitter.emitBlock(SirId id) {
     }
     for unsigned int i = 0u; i < node.statements.count; i++ {
         // The code behind a terminator is unreachable
-        if this.ctx.blockTerminated {
+        if this.fnCtx.blockTerminated {
             break;
         }
         const SirId statement = sir.getChild(node.statements, i);
         // The initialization of a field with a default value sets it itself, between the address of the field and the store
         if sir.getKind(statement) != SirKind::DEFAULT_VALUE_INIT {
-            this.ctx.setLocation(getSirHeader(sir, statement).span);
+            this.fnCtx.setLocation(getSirHeader(sir, statement).span);
         }
         this.emit(statement);
     }
     // A scope that ends in a terminator has cleaned up before: the jump did it
-    this.ctx.setLocation(node.closingBrace);
-    if !this.ctx.blockTerminated {
+    this.fnCtx.setLocation(node.closingBrace);
+    if !this.fnCtx.blockTerminated {
         this.emitCleanups(node.exitCleanups);
     }
     if ownsScope {
@@ -123,29 +123,29 @@ public p StmtEmitter.emitBlock(SirId id) {
  * Open a lexical block of the debug info at the position, like the `ScopeHandle` of legacy does. The block ends with popScope()
  */
 p StmtEmitter.pushScope(const Span& span) {
-    if !this.ctx.unit.debug.full {
+    if !this.fnCtx.unit.debug.full {
         return;
     }
-    const LineAndColumn position = this.ctx.sources.getLineAndColumn(span);
-    this.ctx.unit.debug.pushLexicalBlock(cast<unsigned int>(position.line), cast<unsigned int>(position.col));
+    const LineAndColumn position = this.fnCtx.sources.getLineAndColumn(span);
+    this.fnCtx.unit.debug.pushLexicalBlock(cast<unsigned int>(position.line), cast<unsigned int>(position.col));
 }
 
 p StmtEmitter.popScope() {
-    this.ctx.unit.debug.popLexicalBlock();
+    this.fnCtx.unit.debug.popLexicalBlock();
 }
 
 // legacy: ir-generator.spice:visitExprStmt (the expression is visited, its value is dropped)
 p StmtEmitter.emitExprStmt(SirId id) {
-    const ExprStmtNode& node = this.ctx.body.store.getExprStmt(id);
+    const ExprStmtNode& node = this.fnCtx.body.store.getExprStmt(id);
     // The constructor call of a field in the preamble of a constructor shares the this pointer of the preamble. The checker adds it, so it has no span
-    this.ctx.inPreamble = this.isPreambleCall(id);
+    this.fnCtx.inPreamble = this.isPreambleCall(id);
     this.exprs.emit(node.expr);
-    this.ctx.inPreamble = false;
+    this.fnCtx.inPreamble = false;
 }
 
 // Whether the statement is the default constructor call of a field that the checker adds to the preamble of a constructor
 f<bool> StmtEmitter.isPreambleCall(SirId id) {
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     return sir.getKind(id) == SirKind::EXPR_STMT && !sir.getExprStmt(id).header.span.isValid() && sir.getKind(sir.getExprStmt(id).expr) == SirKind::CTOR_CALL;
 }
 
@@ -154,84 +154,84 @@ f<bool> StmtEmitter.isPreambleCall(SirId id) {
  * initializer is set to the default value of its type
  */
 p StmtEmitter.emitDecl(SirId id) {
-    const DeclNode& node = this.ctx.body.store.getDecl(id);
-    const LocalRecord& local = this.ctx.body.locals.get(node.local.index);
+    const DeclNode& node = this.fnCtx.body.store.getDecl(id);
+    const LocalRecord& local = this.fnCtx.body.locals.get(node.local.index);
     const QualType localType = local.valueType;
     llvm::Value address;
     switch node.kind {
         case InitKind::DIRECT: {
             ExprResult rhs = this.exprs.emit(node.init);
-            if this.ctx.store.get(localType.id).kind == TypeKind::STRUCT {
+            if this.fnCtx.store.get(localType.id).kind == TypeKind::STRUCT {
                 // The variable takes the storage of a temporary over, unless the address is a phi that merges two independent temporaries (a ternary): its lifetime
                 // markers need a real alloca. Any other struct is trivially copyable and is copied bit by bit
-                if this.ctx.body.store.getKind(node.init) == SirKind::TERNARY && rhs.ptr.isNull() && rhs.refPtr.isNull() && !rhs.value.isNull() {
+                if this.fnCtx.body.store.getKind(node.init) == SirKind::TERNARY && rhs.ptr.isNull() && rhs.refPtr.isNull() && !rhs.value.isNull() {
                     // The struct of a ternary that is a phi of two values is stored into the variable (legacy: the value of the result)
-                    address = this.ctx.insertAlloca(localType);
-                    this.ctx.setLocalAddr(node.local, address);
-                    this.ctx.declareLocal(node.local, address);
-                    this.ctx.unit.builder.createStore(rhs.value, address);
+                    address = this.fnCtx.insertAlloca(localType);
+                    this.fnCtx.setLocalAddr(node.local, address);
+                    this.fnCtx.declareLocal(node.local, address);
+                    this.fnCtx.unit.builder.createStore(rhs.value, address);
                     if local.name != noSymbol() {
-                        address.setName(this.ctx.interner.get(local.name));
+                        address.setName(this.fnCtx.interner.get(local.name));
                     }
                     return;
                 }
-                const llvm::Value rhsAddress = resolveAddress(*this.ctx, rhs);
+                const llvm::Value rhsAddress = resolveAddress(*this.fnCtx, rhs);
                 // A call that returns a reference yields the address of its referent, which stays alive and must be copied
-                const bool initIsRef = this.ctx.store.get(this.exprs.getType(node.init).id).kind == TypeKind::REF;
+                const bool initIsRef = this.fnCtx.store.get(this.exprs.getType(node.init).id).kind == TypeKind::REF;
                 if this.exprs.isTemporaryNode(node.init) && !initIsRef && !rhsAddress.isPHINode() {
                     address = rhsAddress;
-                    this.ctx.setLocalAddr(node.local, address);
-                    this.ctx.declareLocal(node.local, address);
+                    this.fnCtx.setLocalAddr(node.local, address);
+                    this.fnCtx.declareLocal(node.local, address);
                 } else {
-                    address = this.ctx.insertAlloca(localType);
-                    this.ctx.setLocalAddr(node.local, address);
-                    this.ctx.declareLocal(node.local, address);
-                    emitShallowCopy(*this.ctx, rhsAddress, this.ctx.lower(localType), address);
+                    address = this.fnCtx.insertAlloca(localType);
+                    this.fnCtx.setLocalAddr(node.local, address);
+                    this.fnCtx.declareLocal(node.local, address);
+                    emitShallowCopy(*this.fnCtx, rhsAddress, this.fnCtx.lower(localType), address);
                 }
-            } else if this.ctx.store.get(localType.id).kind == TypeKind::REF {
+            } else if this.fnCtx.store.get(localType.id).kind == TypeKind::REF {
                 // A reference variable holds the address of its referent
-                address = this.ctx.insertAlloca(llvm::getPtrTy(*this.ctx.unit.context));
-                this.ctx.setLocalAddr(node.local, address);
-                this.ctx.declareLocal(node.local, address);
+                address = this.fnCtx.insertAlloca(llvm::getPtrTy(*this.fnCtx.unit.context));
+                this.fnCtx.setLocalAddr(node.local, address);
+                this.fnCtx.declareLocal(node.local, address);
                 // A reference to a struct might be bound to a reference to an interface, which the struct implements
-                this.ctx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.ctx, resolveAddress(*this.ctx, rhs), localType, this.exprs.getType(node.init)), address);
+                this.fnCtx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, rhs), localType, this.exprs.getType(node.init)), address);
             } else {
-                address = this.ctx.insertAlloca(localType);
-                this.ctx.setLocalAddr(node.local, address);
-                this.ctx.declareLocal(node.local, address);
-                const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), isPointerType(*this.ctx.store, localType));
+                address = this.fnCtx.insertAlloca(localType);
+                this.fnCtx.setLocalAddr(node.local, address);
+                this.fnCtx.declareLocal(node.local, address);
+                const llvm::Value rhsValue = this.exprs.resolveValueAs(rhs, this.exprs.getType(node.init), isPointerType(*this.fnCtx.store, localType));
                 // A pointer to a struct might be stored as pointer to an interface, which the struct implements
-                this.exprs.storeAssigned(convertToInterfacePtrIfRequired(*this.ctx, rhsValue, localType, this.exprs.getType(node.init)), address, this.exprs.getType(node.init),
-                    isPointerType(*this.ctx.store, localType));
+                this.exprs.storeAssigned(convertToInterfacePtrIfRequired(*this.fnCtx, rhsValue, localType, this.exprs.getType(node.init)), address, this.exprs.getType(node.init),
+                    isPointerType(*this.fnCtx.store, localType));
             }
         }
         case InitKind::ZERO: {
             // A variable without initializer. Legacy stores the default value in the debug and test builds
-            address = this.ctx.insertAlloca(this.ctx.lower(localType));
-            this.ctx.setLocalAddr(node.local, address);
-            this.ctx.declareLocal(node.local, address);
+            address = this.fnCtx.insertAlloca(this.fnCtx.lower(localType));
+            this.fnCtx.setLocalAddr(node.local, address);
+            this.fnCtx.declareLocal(node.local, address);
             // A union stores its default in every build mode
-            if this.ctx.storeDefaults || this.ctx.store.get(localType.id).kind == TypeKind::UNION {
-                this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, localType), address);
+            if this.fnCtx.storeDefaults || this.fnCtx.store.get(localType.id).kind == TypeKind::UNION {
+                this.fnCtx.unit.builder.createStore(emitDefaultValue(*this.fnCtx, localType), address);
             }
         }
         case InitKind::COPY, InitKind::MOVE: {
             // The copy or move constructor builds the variable from the address of the right side
-            address = this.ctx.insertAlloca(this.ctx.lower(localType));
-            this.ctx.setLocalAddr(node.local, address);
-            this.ctx.declareLocal(node.local, address);
+            address = this.fnCtx.insertAlloca(this.fnCtx.lower(localType));
+            this.fnCtx.setLocalAddr(node.local, address);
+            this.fnCtx.declareLocal(node.local, address);
             const llvm::Value rhsAddress = this.exprs.resolveAddress(node.init);
             Vector<llvm::Value> ctorArgs;
             ctorArgs.pushBack(rhsAddress);
-            emitCtorOrDtorCall(*this.ctx, address, node.ctorFn, ctorArgs);
+            emitCtorOrDtorCall(*this.fnCtx, address, node.ctorFn, ctorArgs);
         }
         case InitKind::DEFAULT: {
             // The constructor without arguments
-            address = this.ctx.insertAlloca(this.ctx.lower(localType));
-            this.ctx.setLocalAddr(node.local, address);
-            this.ctx.declareLocal(node.local, address);
+            address = this.fnCtx.insertAlloca(this.fnCtx.lower(localType));
+            this.fnCtx.setLocalAddr(node.local, address);
+            this.fnCtx.declareLocal(node.local, address);
             const Vector<llvm::Value> noArgs;
-            emitCtorOrDtorCall(*this.ctx, address, node.ctorFn, noArgs);
+            emitCtorOrDtorCall(*this.fnCtx, address, node.ctorFn, noArgs);
         }
         default: {
             assert false;
@@ -240,7 +240,7 @@ p StmtEmitter.emitDecl(SirId id) {
     // The variable name goes to the stack slot at the end, like legacy does, so LLVM numbers equal names in the order of the declarations
     // The iterator of a `foreach` is an anonymous variable
     if local.name != noSymbol() {
-        address.setName(this.ctx.interner.get(local.name));
+        address.setName(this.fnCtx.interner.get(local.name));
     }
 }
 
@@ -248,13 +248,13 @@ p StmtEmitter.emitDecl(SirId id) {
  * Store the default value of the type to the place. A release build does not store the defaults
  */
 p StmtEmitter.emitZeroInit(SirId id) {
-    const ZeroInitNode& node = this.ctx.body.store.getZeroInit(id);
-    if !this.ctx.storeDefaults {
+    const ZeroInitNode& node = this.fnCtx.body.store.getZeroInit(id);
+    if !this.fnCtx.storeDefaults {
         return;
     }
     const QualType placeType = this.exprs.getType(node.place);
     const llvm::Value address = this.getPreamblePlaceAddress(node.place);
-    this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, placeType), address);
+    this.fnCtx.unit.builder.createStore(emitDefaultValue(*this.fnCtx, placeType), address);
 }
 
 /**
@@ -262,10 +262,10 @@ p StmtEmitter.emitZeroInit(SirId id) {
  * @return Its address. The slot of a reference field is meant, not the referent: a reference starts as a null pointer
  */
 f<llvm::Value> StmtEmitter.getPreamblePlaceAddress(SirId place) {
-    this.ctx.inPreamble = true;
+    this.fnCtx.inPreamble = true;
     ExprResult res = this.exprs.emit(place);
-    const llvm::Value address = res.ptr.isNull() && !res.refPtr.isNull() ? res.refPtr : resolveAddress(*this.ctx, res);
-    this.ctx.inPreamble = false;
+    const llvm::Value address = res.ptr.isNull() && !res.refPtr.isNull() ? res.refPtr : resolveAddress(*this.fnCtx, res);
+    this.fnCtx.inPreamble = false;
     return address;
 }
 
@@ -273,24 +273,24 @@ f<llvm::Value> StmtEmitter.getPreamblePlaceAddress(SirId place) {
  * Store the default value of a field to its place: the constant or global that the check of the struct recorded, else the expression that the checker made in the constructor
  */
 p StmtEmitter.emitDefaultValueInit(SirId id) {
-    const DefaultValueInitNode& node = this.ctx.body.store.getDefaultValueInit(id);
-    const LocalRecord& thisRecord = this.ctx.body.locals.get(this.ctx.body.thisLocal.index);
-    const TypeNode& thisNode = this.ctx.store.get(thisRecord.valueType.id);
+    const DefaultValueInitNode& node = this.fnCtx.body.store.getDefaultValueInit(id);
+    const LocalRecord& thisRecord = this.fnCtx.body.locals.get(this.fnCtx.body.thisLocal.index);
+    const TypeNode& thisNode = this.fnCtx.store.get(thisRecord.valueType.id);
     const TypeId structTypeId = thisNode.kind == TypeKind::PTR || thisNode.kind == TypeKind::REF ? thisNode.inner : thisRecord.valueType.id;
     StructInstanceId instanceId;
-    const bool found = this.ctx.model.instances.findStruct(structTypeId, instanceId);
+    const bool found = this.fnCtx.model.instances.findStruct(structTypeId, instanceId);
     assert found;
-    const StructInstance& instance = this.ctx.model.instances.structs.get(instanceId);
-    const StructDecl& structDecl = this.ctx.model.decls.structs.get(this.ctx.model.decls.get(instance.decl).slot);
+    const StructInstance& instance = this.fnCtx.model.instances.structs.get(instanceId);
+    const StructDecl& structDecl = this.fnCtx.model.decls.structs.get(this.fnCtx.model.decls.get(instance.decl).slot);
     const ConstId defaultConst = structDecl.fields.get(node.fieldIndex).defaultConst;
     const DeclId defaultGlobal = structDecl.fields.get(node.fieldIndex).defaultGlobal;
     const QualType placeType = this.exprs.getType(node.place);
     if isSirId(node.value) {
         // The expression that the checker made in this constructor: the field address comes first, then the value
         const llvm::Value fieldAddress = this.getPreamblePlaceAddress(node.place);
-        this.ctx.setLocation(node.header.span);
+        this.fnCtx.setLocation(node.header.span);
         ExprResult res = this.exprs.emit(node.value);
-        this.ctx.unit.builder.createStore(resolveValue(*this.ctx, res, this.exprs.getType(node.value)), fieldAddress);
+        this.fnCtx.unit.builder.createStore(resolveValue(*this.fnCtx, res, this.exprs.getType(node.value)), fieldAddress);
         return;
     }
     if defaultConst == noConstId() && !isDeclId(defaultGlobal) {
@@ -300,25 +300,25 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
 
     if defaultConst == noConstId() {
         // The value names a global: its load is stored
-        this.ctx.setLocation(node.header.span);
+        this.fnCtx.setLocation(node.header.span);
         // A function that is used as a value is a fat pointer (legacy: ir-generator.spice:4339-4356)
-        const DeclKind globalKind = this.ctx.model.decls.get(defaultGlobal).kind;
+        const DeclKind globalKind = this.fnCtx.model.decls.get(defaultGlobal).kind;
         const bool isFunction = globalKind == DeclKind::FUNCTION || globalKind == DeclKind::PROCEDURE;
         llvm::Value globalAddress;
         if isFunction {
-            globalAddress = emitFunctionPointer(*this.ctx, defaultGlobal);
+            globalAddress = emitFunctionPointer(*this.fnCtx, defaultGlobal);
         } else if globalKind == DeclKind::EXT { // An external function is declared on demand
-            globalAddress = emitExtFunctionPointer(*this.ctx, defaultGlobal);
+            globalAddress = emitExtFunctionPointer(*this.fnCtx, defaultGlobal);
         } else {
             globalAddress = this.exprs.getGlobalAddress(defaultGlobal, placeType);
         }
-        const llvm::Value globalValue = this.ctx.unit.builder.createLoad(globalAddress, this.ctx.lower(placeType));
-        this.ctx.unit.builder.createStore(globalValue, address);
+        const llvm::Value globalValue = this.fnCtx.unit.builder.createLoad(globalAddress, this.fnCtx.lower(placeType));
+        this.fnCtx.unit.builder.createStore(globalValue, address);
         return;
     }
     // legacy: the visit of the value of the field sets the location
-    this.ctx.setLocation(node.header.span);
-    this.ctx.unit.builder.createStore(emitConstValue(*this.ctx, placeType, this.ctx.consts.get(defaultConst), node.header.span), address);
+    this.fnCtx.setLocation(node.header.span);
+    this.fnCtx.unit.builder.createStore(emitConstValue(*this.fnCtx, placeType, this.fnCtx.consts.get(defaultConst), node.header.span), address);
 }
 
 /**
@@ -326,44 +326,44 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
  * if it has no interface, else the implicit field of the interface
  */
 p StmtEmitter.emitVtableStore(SirId id) {
-    const VtableStoreNode& node = this.ctx.body.store.getVtableStore(id);
-    const StructInstance& instance = this.ctx.model.instances.structs.get(node.structInstance);
+    const VtableStoreNode& node = this.fnCtx.body.store.getVtableStore(id);
+    const StructInstance& instance = this.fnCtx.model.instances.structs.get(node.structInstance);
     TypeId structTypeId;
-    this.ctx.inPreamble = true;
+    this.fnCtx.inPreamble = true;
     llvm::Value address;
-    if is(*this.ctx.store, this.exprs.getType(node.target), TypeKind::PTR) {
+    if is(*this.fnCtx.store, this.exprs.getType(node.target), TypeKind::PTR) {
         address = this.exprs.emitStructAddress(node.target, true, structTypeId);
     } else {
         address = this.exprs.resolveAddress(node.target);
     }
-    this.ctx.inPreamble = false;
+    this.fnCtx.inPreamble = false;
     llvm::Value vtablePtr;
     if isSirId(node.source) {
         // The vtable pointer of the original is the first element of the struct
         const llvm::Value sourceAddress = this.exprs.emitStructAddress(node.source, false, structTypeId);
-        vtablePtr = this.ctx.unit.builder.createLoad(sourceAddress, llvm::getPtrTy(*this.ctx.unit.context));
+        vtablePtr = this.fnCtx.unit.builder.createLoad(sourceAddress, llvm::getPtrTy(*this.fnCtx.unit.context));
     } else {
-        vtablePtr = getVTableAddressPoint(*this.ctx.unit, *this.ctx.model, instance.typeId, node.segment);
+        vtablePtr = getVTableAddressPoint(*this.fnCtx.unit, *this.fnCtx.model, instance.typeId, node.segment);
     }
-    this.ctx.unit.builder.createStore(vtablePtr, address);
+    this.fnCtx.unit.builder.createStore(vtablePtr, address);
 }
 
 /**
  * The heap field of a copy or move constructor: the storage is copied into new memory, or taken over from the original
  */
 p StmtEmitter.emitHeapTransferStmt(SirId id) {
-    const HeapTransferNode& node = this.ctx.body.store.getHeapTransfer(id);
+    const HeapTransferNode& node = this.fnCtx.body.store.getHeapTransfer(id);
     const QualType dstType = this.exprs.getType(node.dst);
     const llvm::Value srcAddress = this.exprs.resolveAddress(node.src);
     const llvm::Value dstAddress = this.exprs.resolveAddress(node.dst);
-    emitHeapTransfer(*this.ctx, srcAddress, dstAddress, this.ctx.unit.types.lower(this.ctx.store.get(dstType.id).inner), node.move);
+    emitHeapTransfer(*this.fnCtx, srcAddress, dstAddress, this.fnCtx.unit.types.lower(this.fnCtx.store.get(dstType.id).inner), node.move);
 }
 
 /**
  * Return from the function: the value of the expression, or the value of `result`, or nothing. The cleanups of the scopes up to the function come first
  */
 p StmtEmitter.emitReturn(SirId id) {
-    const ReturnNode& node = this.ctx.body.store.getReturn(id);
+    const ReturnNode& node = this.fnCtx.body.store.getReturn(id);
     // The checker decides between DIRECT and COPY_TO_SRET, a plain SRET is not made
     assert node.mode == ReturnMode::DIRECT || node.mode == ReturnMode::COPY_TO_SRET;
     llvm::Value returnValue;
@@ -372,36 +372,36 @@ p StmtEmitter.emitReturn(SirId id) {
         const QualType operandType = this.exprs.getType(node.value);
         if node.mode == ReturnMode::COPY_TO_SRET {
             // The copy constructor builds the value in the memory of the caller, or in a new slot that is loaded if the value is not returned via memory
-            const llvm::Value originalAddress = resolveAddress(*this.ctx, operand);
-            const llvm::Value sretArg = getSRetArg(this.ctx.fct);
-            const llvm::Type returnTy = this.ctx.lower(this.ctx.returnType);
-            const llvm::Value newAddress = sretArg.isNull() ? this.ctx.insertAlloca(returnTy) : sretArg;
+            const llvm::Value originalAddress = resolveAddress(*this.fnCtx, operand);
+            const llvm::Value sretArg = getSRetArg(this.fnCtx.fct);
+            const llvm::Type returnTy = this.fnCtx.lower(this.fnCtx.returnType);
+            const llvm::Value newAddress = sretArg.isNull() ? this.fnCtx.insertAlloca(returnTy) : sretArg;
             Vector<llvm::Value> ctorArgs;
             ctorArgs.pushBack(originalAddress);
-            emitCtorOrDtorCall(*this.ctx, newAddress, node.ctorFn, ctorArgs);
+            emitCtorOrDtorCall(*this.fnCtx, newAddress, node.ctorFn, ctorArgs);
             if sretArg.isNull() {
-                returnValue = this.ctx.unit.builder.createLoad(newAddress, returnTy);
+                returnValue = this.fnCtx.unit.builder.createLoad(newAddress, returnTy);
             }
-        } else if this.ctx.returnsReference {
+        } else if this.fnCtx.returnsReference {
             // A reference is returned as the address of its referent
-            returnValue = convertToInterfaceRefIfRequired(*this.ctx, resolveAddress(*this.ctx, operand), this.ctx.returnType, operandType);
-        } else if this.ctx.returnsPointer {
-            returnValue = convertToInterfacePtrIfRequired(*this.ctx, this.exprs.resolveValueAs(operand, operandType, true), this.ctx.returnType, operandType);
+            returnValue = convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, operand), this.fnCtx.returnType, operandType);
+        } else if this.fnCtx.returnsPointer {
+            returnValue = convertToInterfacePtrIfRequired(*this.fnCtx, this.exprs.resolveValueAs(operand, operandType, true), this.fnCtx.returnType, operandType);
         } else {
-            returnValue = resolveValue(*this.ctx, operand, operandType);
+            returnValue = resolveValue(*this.fnCtx, operand, operandType);
         }
-    } else if this.ctx.resultLocal != noLocalId() {
-        const llvm::Value resultAddress = this.ctx.getLocalAddr(this.ctx.resultLocal);
+    } else if this.fnCtx.resultLocal != noLocalId() {
+        const llvm::Value resultAddress = this.fnCtx.getLocalAddr(this.fnCtx.resultLocal);
         // The result variable of a function that returns via memory already lives in the memory of the caller
-        if !resultAddress.isNull() && !resultAddress.isSameAs(getSRetArg(this.ctx.fct)) {
-            const QualType resultType = this.ctx.body.locals.get(this.ctx.resultLocal.index).valueType;
-            returnValue = this.ctx.unit.builder.createLoad(resultAddress, this.ctx.lower(resultType));
+        if !resultAddress.isNull() && !resultAddress.isSameAs(getSRetArg(this.fnCtx.fct)) {
+            const QualType resultType = this.fnCtx.body.locals.get(this.fnCtx.resultLocal.index).valueType;
+            returnValue = this.fnCtx.unit.builder.createLoad(resultAddress, this.fnCtx.lower(resultType));
         }
     }
     this.emitCleanups(node.cleanups);
     // The cleanup code is attributed to the closing braces of the scopes, the return to this statement
-    this.ctx.setLocation(node.header.span);
-    this.ctx.blockTerminated = true;
+    this.fnCtx.setLocation(node.header.span);
+    this.fnCtx.blockTerminated = true;
     this.insertReturn(returnValue);
 }
 
@@ -411,7 +411,7 @@ p StmtEmitter.emitReturn(SirId id) {
  * @param returnValue The value, `Value()` for a procedure
  */
 public p StmtEmitter.insertReturn(llvm::Value returnValue) {
-    insertReturn(*this.ctx, returnValue);
+    insertReturn(*this.fnCtx, returnValue);
 }
 
 /**
@@ -426,7 +426,7 @@ public p StmtEmitter.emitCleanups(const SirRange& cleanups) {
  * @return The line of the statement, e.g. `L13`, which ends the names of its blocks
  */
 f<String> StmtEmitter.getLine(SirId id) {
-    return this.ctx.getLineName(getSirHeader(this.ctx.body.store, id).span);
+    return this.fnCtx.getLineName(getSirHeader(this.fnCtx.body.store, id).span);
 }
 
 /**
@@ -435,19 +435,19 @@ f<String> StmtEmitter.getLine(SirId id) {
 // legacy: ir-generator.spice:resolveValueInExprScope (the temporaries of the condition follow with the calls)
 f<llvm::Value> StmtEmitter.emitCondition(SirId cond) {
     ExprResult res = this.exprs.emit(cond);
-    return resolveValue(*this.ctx, res, this.exprs.getType(cond));
+    return resolveValue(*this.fnCtx, res, this.exprs.getType(cond));
 }
 
 /**
  * The value of a `case` label: a literal, or the compile-time value of a constant that the label names (no load)
  */
 f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     if sir.getKind(constant) == SirKind::GLOBAL_REF {
         const GlobalRefNode& ref = sir.getGlobalRef(constant);
         // A constant of another module follows with the emission of several modules (6b)
-        assert this.ctx.unit.hasGlobal(ref.global);
-        return this.ctx.unit.getGlobalInitializer(ref.global);
+        assert this.fnCtx.unit.hasGlobal(ref.global);
+        return this.fnCtx.unit.getGlobalInitializer(ref.global);
     }
     return this.emitCondition(constant);
 }
@@ -457,8 +457,8 @@ f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
  * own for an `else if`
  */
 p StmtEmitter.emitIf(SirId id) {
-    const IfNode& node = this.ctx.body.store.getIf(id);
-    const Span ifSpan = getSirHeader(this.ctx.body.store, id).span;
+    const IfNode& node = this.fnCtx.body.store.getIf(id);
+    const Span ifSpan = getSirHeader(this.fnCtx.body.store, id).span;
     if node.foldedBranch == FoldedBranch::THEN {
         this.pushScope(ifSpan);
         this.emit(node.thenBody);
@@ -473,53 +473,53 @@ p StmtEmitter.emitIf(SirId id) {
     }
     const String line = this.getLine(id);
     const bool hasElse = isSirId(node.elseBody);
-    const llvm::BasicBlock bThen = this.ctx.createBlock(String("if.then.") + line);
+    const llvm::BasicBlock bThen = this.fnCtx.createBlock(String("if.then.") + line);
     llvm::BasicBlock bElse;
     if hasElse {
-        bElse = this.ctx.createBlock(String("if.else.") + line);
+        bElse = this.fnCtx.createBlock(String("if.else.") + line);
     }
-    const llvm::BasicBlock bExit = this.ctx.createBlock(String("if.exit.") + line);
+    const llvm::BasicBlock bExit = this.fnCtx.createBlock(String("if.exit.") + line);
 
     this.pushScope(ifSpan);
     const llvm::Value condValue = this.emitCondition(node.cond);
-    this.ctx.insertCondJump(condValue, bThen, hasElse ? bElse : bExit);
+    this.fnCtx.insertCondJump(condValue, bThen, hasElse ? bElse : bExit);
 
-    this.ctx.switchToBlock(bThen);
+    this.fnCtx.switchToBlock(bThen);
     this.emit(node.thenBody);
-    this.ctx.insertJump(bExit);
+    this.fnCtx.insertJump(bExit);
     this.popScope();
 
     if hasElse {
-        this.ctx.switchToBlock(bElse);
+        this.fnCtx.switchToBlock(bElse);
         this.emit(node.elseBody);
-        this.ctx.insertJump(bExit);
+        this.fnCtx.insertJump(bExit);
     }
-    this.ctx.switchToBlock(bExit);
+    this.fnCtx.switchToBlock(bExit);
 }
 
 /**
  * A `while` loop: the head evaluates the condition, the body jumps back to it. `break` leaves to the exit block, `continue` goes to the head
  */
 p StmtEmitter.emitWhile(SirId id) {
-    const WhileNode& node = this.ctx.body.store.getWhile(id);
+    const WhileNode& node = this.fnCtx.body.store.getWhile(id);
     const String line = this.getLine(id);
-    const llvm::BasicBlock bHead = this.ctx.createBlock(String("while.head.") + line);
-    const llvm::BasicBlock bBody = this.ctx.createBlock(String("while.body.") + line);
-    const llvm::BasicBlock bExit = this.ctx.createBlock(String("while.exit.") + line);
-    this.ctx.breakBlocks.upsert(id.index, bExit);
-    this.ctx.continueBlocks.upsert(id.index, bHead);
+    const llvm::BasicBlock bHead = this.fnCtx.createBlock(String("while.head.") + line);
+    const llvm::BasicBlock bBody = this.fnCtx.createBlock(String("while.body.") + line);
+    const llvm::BasicBlock bExit = this.fnCtx.createBlock(String("while.exit.") + line);
+    this.fnCtx.breakBlocks.upsert(id.index, bExit);
+    this.fnCtx.continueBlocks.upsert(id.index, bHead);
 
-    this.pushScope(getSirHeader(this.ctx.body.store, id).span);
-    this.ctx.insertJump(bHead);
-    this.ctx.switchToBlock(bHead);
+    this.pushScope(getSirHeader(this.fnCtx.body.store, id).span);
+    this.fnCtx.insertJump(bHead);
+    this.fnCtx.switchToBlock(bHead);
     const llvm::Value condValue = this.emitCondition(node.cond);
-    this.ctx.insertCondJump(condValue, bBody, bExit);
+    this.fnCtx.insertCondJump(condValue, bBody, bExit);
 
-    this.ctx.switchToBlock(bBody);
+    this.fnCtx.switchToBlock(bBody);
     this.emit(node.body);
-    this.ctx.insertJump(bHead);
+    this.fnCtx.insertJump(bHead);
 
-    this.ctx.switchToBlock(bExit);
+    this.fnCtx.switchToBlock(bExit);
     this.popScope();
 }
 
@@ -527,25 +527,25 @@ p StmtEmitter.emitWhile(SirId id) {
  * A `do-while` loop: the body runs first, the foot evaluates the condition. `continue` goes to the foot
  */
 p StmtEmitter.emitDoWhile(SirId id) {
-    const DoWhileNode& node = this.ctx.body.store.getDoWhile(id);
+    const DoWhileNode& node = this.fnCtx.body.store.getDoWhile(id);
     const String line = this.getLine(id);
-    const llvm::BasicBlock bBody = this.ctx.createBlock(String("dowhile.body.") + line);
-    const llvm::BasicBlock bFoot = this.ctx.createBlock(String("dowhile.foot.") + line);
-    const llvm::BasicBlock bExit = this.ctx.createBlock(String("dowhile.exit.") + line);
-    this.ctx.breakBlocks.upsert(id.index, bExit);
-    this.ctx.continueBlocks.upsert(id.index, bFoot);
+    const llvm::BasicBlock bBody = this.fnCtx.createBlock(String("dowhile.body.") + line);
+    const llvm::BasicBlock bFoot = this.fnCtx.createBlock(String("dowhile.foot.") + line);
+    const llvm::BasicBlock bExit = this.fnCtx.createBlock(String("dowhile.exit.") + line);
+    this.fnCtx.breakBlocks.upsert(id.index, bExit);
+    this.fnCtx.continueBlocks.upsert(id.index, bFoot);
 
-    this.pushScope(getSirHeader(this.ctx.body.store, id).span);
-    this.ctx.insertJump(bBody);
-    this.ctx.switchToBlock(bBody);
+    this.pushScope(getSirHeader(this.fnCtx.body.store, id).span);
+    this.fnCtx.insertJump(bBody);
+    this.fnCtx.switchToBlock(bBody);
     this.emit(node.body);
-    this.ctx.insertJump(bFoot);
+    this.fnCtx.insertJump(bFoot);
 
-    this.ctx.switchToBlock(bFoot);
+    this.fnCtx.switchToBlock(bFoot);
     const llvm::Value condValue = this.emitCondition(node.cond);
-    this.ctx.insertCondJump(condValue, bBody, bExit);
+    this.fnCtx.insertCondJump(condValue, bBody, bExit);
 
-    this.ctx.switchToBlock(bExit);
+    this.fnCtx.switchToBlock(bExit);
     this.popScope();
 }
 
@@ -554,36 +554,36 @@ p StmtEmitter.emitDoWhile(SirId id) {
  * where every way out of the loop meets
  */
 p StmtEmitter.emitFor(SirId id) {
-    const ForNode& node = this.ctx.body.store.getFor(id);
+    const ForNode& node = this.fnCtx.body.store.getFor(id);
     const String line = this.getLine(id);
-    const llvm::BasicBlock bHead = this.ctx.createBlock(String("for.head.") + line);
-    const llvm::BasicBlock bBody = this.ctx.createBlock(String("for.body.") + line);
-    const llvm::BasicBlock bTail = this.ctx.createBlock(String("for.tail.") + line);
-    const llvm::BasicBlock bExit = this.ctx.createBlock(String("for.exit.") + line);
-    this.ctx.breakBlocks.upsert(id.index, bExit);
-    this.ctx.continueBlocks.upsert(id.index, bTail);
+    const llvm::BasicBlock bHead = this.fnCtx.createBlock(String("for.head.") + line);
+    const llvm::BasicBlock bBody = this.fnCtx.createBlock(String("for.body.") + line);
+    const llvm::BasicBlock bTail = this.fnCtx.createBlock(String("for.tail.") + line);
+    const llvm::BasicBlock bExit = this.fnCtx.createBlock(String("for.exit.") + line);
+    this.fnCtx.breakBlocks.upsert(id.index, bExit);
+    this.fnCtx.continueBlocks.upsert(id.index, bTail);
 
-    this.pushScope(getSirHeader(this.ctx.body.store, id).span);
+    this.pushScope(getSirHeader(this.fnCtx.body.store, id).span);
     if isSirId(node.init) {
         this.emit(node.init);
     }
-    this.ctx.insertJump(bHead);
+    this.fnCtx.insertJump(bHead);
 
-    this.ctx.switchToBlock(bHead);
+    this.fnCtx.switchToBlock(bHead);
     const llvm::Value condValue = this.emitCondition(node.cond);
-    this.ctx.insertCondJump(condValue, bBody, bExit);
+    this.fnCtx.insertCondJump(condValue, bBody, bExit);
 
-    this.ctx.switchToBlock(bBody);
+    this.fnCtx.switchToBlock(bBody);
     this.emit(node.body);
-    this.ctx.insertJump(bTail);
+    this.fnCtx.insertJump(bTail);
 
-    this.ctx.switchToBlock(bTail);
+    this.fnCtx.switchToBlock(bTail);
     if isSirId(node.step) {
         this.exprs.emit(node.step);
     }
-    this.ctx.insertJump(bHead);
+    this.fnCtx.insertJump(bHead);
 
-    this.ctx.switchToBlock(bExit);
+    this.fnCtx.switchToBlock(bExit);
     this.emitCleanups(node.headCleanups);
     this.popScope();
 }
@@ -593,7 +593,7 @@ p StmtEmitter.emitFor(SirId id) {
  * to) and the tail calls `next`. The variables of the head (the index) are cleaned up in the exit block, where every way out of the loop meets
  */
 p StmtEmitter.emitForeach(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const ForeachNode& node = ctx.body.store.getForeach(id);
     const String line = this.getLine(id);
     const llvm::BasicBlock bHead = ctx.createBlock(String("foreach.head.") + line);
@@ -643,7 +643,7 @@ p StmtEmitter.emitForeach(SirId id) {
  * @param node The loop
  */
 f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const SirStore& sir = ctx.body.store;
     const DeclNode& decl = sir.getDecl(node.iteratorInit);
     if !node.iterableCall {
@@ -680,7 +680,7 @@ f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
  * if the checker found one, else it is copied like any variable. A reference variable holds the address of the item
  */
 p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector<llvm::Value>& iteratorArgs, llvm::Value idxAddress) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     const LocalRecord& item = ctx.body.locals.get(node.itemBinding.index);
     llvm::Value itemAddress;
@@ -740,77 +740,77 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
  * unless it is left by `break`, `return` or `fallthrough`, which jumps to the next case
  */
 p StmtEmitter.emitSwitch(SirId id) {
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     const SwitchNode& node = sir.getSwitch(id);
     Vector<llvm::BasicBlock> bCases;
     for unsigned int i = 0u; i < node.cases.count; i++ {
-        bCases.pushBack(this.ctx.createBlock(String("switch.case.") + this.getLine(sir.getChild(node.cases, i))));
+        bCases.pushBack(this.fnCtx.createBlock(String("switch.case.") + this.getLine(sir.getChild(node.cases, i))));
     }
     const bool hasDefault = isSirId(node.defaultBody);
     llvm::BasicBlock bDefault;
     if hasDefault {
-        bDefault = this.ctx.createBlock(String("switch.default.") + this.getLine(node.defaultBody));
+        bDefault = this.fnCtx.createBlock(String("switch.default.") + this.getLine(node.defaultBody));
     }
-    const llvm::BasicBlock bExit = this.ctx.createBlock(String("switch.exit.") + this.getLine(id));
+    const llvm::BasicBlock bExit = this.fnCtx.createBlock(String("switch.exit.") + this.getLine(id));
     // A `break` leaves the switch. A `fallthrough` names the case, the default body or the switch that it falls into
-    this.ctx.breakBlocks.upsert(id.index, bExit);
+    this.fnCtx.breakBlocks.upsert(id.index, bExit);
     for unsigned int i = 0u; i < node.cases.count; i++ {
-        this.ctx.fallthroughBlocks.upsert(sir.getChild(node.cases, i).index, bCases.get(i));
+        this.fnCtx.fallthroughBlocks.upsert(sir.getChild(node.cases, i).index, bCases.get(i));
     }
     if hasDefault {
-        this.ctx.fallthroughBlocks.upsert(node.defaultBody.index, bDefault);
+        this.fnCtx.fallthroughBlocks.upsert(node.defaultBody.index, bDefault);
     }
-    this.ctx.fallthroughBlocks.upsert(id.index, bExit);
+    this.fnCtx.fallthroughBlocks.upsert(id.index, bExit);
 
     const llvm::Value exprValue = this.emitCondition(node.expr);
-    llvm::Value switchInst = this.ctx.unit.builder.createSwitch(exprValue, hasDefault ? bDefault : bExit, node.cases.count);
+    llvm::Value switchInst = this.fnCtx.unit.builder.createSwitch(exprValue, hasDefault ? bDefault : bExit, node.cases.count);
     for unsigned int i = 0u; i < node.cases.count; i++ {
         const SirId caseId = sir.getChild(node.cases, i);
         const CaseNode& caseNode = sir.getCase(caseId);
-        this.ctx.switchToBlock(bCases.get(i));
+        this.fnCtx.switchToBlock(bCases.get(i));
         this.emit(caseNode.body);
-        this.ctx.insertJump(bExit);
+        this.fnCtx.insertJump(bExit);
         for unsigned int j = 0u; j < caseNode.values.count; j++ {
             const SirId constant = sir.getChild(caseNode.values, j);
             switchInst.addCase(this.emitCaseValue(constant), bCases.get(i));
         }
     }
     if hasDefault {
-        this.ctx.switchToBlock(bDefault);
+        this.fnCtx.switchToBlock(bDefault);
         this.emit(node.defaultBody);
-        this.ctx.insertJump(bExit);
+        this.fnCtx.insertJump(bExit);
     }
-    this.ctx.switchToBlock(bExit);
+    this.fnCtx.switchToBlock(bExit);
 }
 
 /**
  * `break`: the cleanups of the scopes that the jump leaves, then the jump to the exit block of the loop or switch
  */
 p StmtEmitter.emitBreak(SirId id) {
-    const BreakNode& node = this.ctx.body.store.getBreak(id);
+    const BreakNode& node = this.fnCtx.body.store.getBreak(id);
     this.emitCleanups(node.cleanups);
-    this.ctx.setLocation(node.header.span);
-    this.ctx.insertJump(this.ctx.breakBlocks.get(node.target.index));
+    this.fnCtx.setLocation(node.header.span);
+    this.fnCtx.insertJump(this.fnCtx.breakBlocks.get(node.target.index));
 }
 
 /**
  * `continue`: the cleanups, then the jump to the head, the tail or the foot of the loop
  */
 p StmtEmitter.emitContinue(SirId id) {
-    const ContinueNode& node = this.ctx.body.store.getContinue(id);
+    const ContinueNode& node = this.fnCtx.body.store.getContinue(id);
     this.emitCleanups(node.cleanups);
-    this.ctx.setLocation(node.header.span);
-    this.ctx.insertJump(this.ctx.continueBlocks.get(node.target.index));
+    this.fnCtx.setLocation(node.header.span);
+    this.fnCtx.insertJump(this.fnCtx.continueBlocks.get(node.target.index));
 }
 
 /**
  * `fallthrough`: the cleanups, then the jump to the next case, the default body or the exit block of the switch
  */
 p StmtEmitter.emitFallthrough(SirId id) {
-    const FallthroughNode& node = this.ctx.body.store.getFallthrough(id);
+    const FallthroughNode& node = this.fnCtx.body.store.getFallthrough(id);
     this.emitCleanups(node.cleanups);
-    this.ctx.setLocation(node.header.span);
-    this.ctx.insertJump(this.ctx.fallthroughBlocks.get(node.target.index));
+    this.fnCtx.setLocation(node.header.span);
+    this.fnCtx.insertJump(this.fnCtx.fallthroughBlocks.get(node.target.index));
 }
 
 /**
@@ -818,27 +818,27 @@ p StmtEmitter.emitFallthrough(SirId id) {
  * compile time emits the failure only if it does not hold
  */
 p StmtEmitter.emitAssert(SirId id) {
-    if this.ctx.unit.settings.releaseBuild {
+    if this.fnCtx.unit.settings.releaseBuild {
         return;
     }
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     const AssertNode& node = sir.getAssert(id);
     if sir.getKind(node.cond) == SirKind::CONST {
-        if !this.ctx.consts.get(sir.getConst(node.cond).value).asBool() {
+        if !this.fnCtx.consts.get(sir.getConst(node.cond).value).asBool() {
             this.emitAssertFailure(node);
         }
         return;
     }
     const String line = this.getLine(id);
-    const llvm::BasicBlock bThen = this.ctx.createBlock(String("assert.then.") + line);
-    const llvm::BasicBlock bExit = this.ctx.createBlock(String("assert.exit.") + line);
+    const llvm::BasicBlock bThen = this.fnCtx.createBlock(String("assert.then.") + line);
+    const llvm::BasicBlock bExit = this.fnCtx.createBlock(String("assert.exit.") + line);
 
     const llvm::Value condValue = this.emitCondition(node.cond);
-    this.ctx.insertCondJump(condValue, bExit, bThen, Likelihood::LIKELY);
+    this.fnCtx.insertCondJump(condValue, bExit, bThen, Likelihood::LIKELY);
 
-    this.ctx.switchToBlock(bThen);
+    this.fnCtx.switchToBlock(bThen);
     this.emitAssertFailure(node);
-    this.ctx.switchToBlock(bExit);
+    this.fnCtx.switchToBlock(bExit);
 }
 
 /**
@@ -846,19 +846,19 @@ p StmtEmitter.emitAssert(SirId id) {
  */
 p StmtEmitter.emitAssertFailure(const AssertNode& node) {
     // Without stderr and exit(), the panic handler takes over in freestanding mode
-    if this.ctx.unit.settings.freestanding {
-        const String message = String("Assertion failed: Condition '") + this.ctx.consts.getString(node.message) + "' evaluated to false";
-        emitFreestandingPanic(*this.ctx, this.ctx.unit.createGlobalStringConst(String("assert.msg."), message, this.ctx.getLine(node.header.span)), node.header.span);
+    if this.fnCtx.unit.settings.freestanding {
+        const String message = String("Assertion failed: Condition '") + this.fnCtx.consts.getString(node.message) + "' evaluated to false";
+        emitFreestandingPanic(*this.fnCtx, this.fnCtx.unit.createGlobalStringConst(String("assert.msg."), message, this.fnCtx.getLine(node.header.span)), node.header.span);
         return;
     }
     // The message is the format string of the call, so the `%` of the condition must not be taken for a conversion
-    String expressionString = this.ctx.consts.getString(node.message);
+    String expressionString = this.fnCtx.consts.getString(node.message);
     expressionString.replaceAll("%", "%%");
     const String errorMsg = String("Assertion failed: Condition '") + expressionString + "' evaluated to false.\n";
-    const llvm::Value globalString = this.ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), errorMsg);
+    const llvm::Value globalString = this.fnCtx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), errorMsg);
 
-    RuntimeDecls stdFunctions = RuntimeDecls(this.ctx.unit);
-    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    RuntimeDecls stdFunctions = RuntimeDecls(this.fnCtx.unit);
+    llvm::IRBuilder& builder = this.fnCtx.unit.builder;
     // legacy declares `fprintf` before it loads `stderr`
     const llvm::Function fprintfFct = stdFunctions.getFPrintf();
     Vector<llvm::Value> fprintfArgs;
@@ -866,11 +866,11 @@ p StmtEmitter.emitAssertFailure(const AssertNode& node) {
     fprintfArgs.pushBack(globalString);
     builder.createCall(fprintfFct, fprintfArgs);
     // Print the stack trace of the failed assertion
-    if this.ctx.unit.settings.printsStackTraceOnAbort() {
+    if this.fnCtx.unit.settings.printsStackTraceOnAbort() {
         Vector<llvm::Value> dumpArgs;
         dumpArgs.pushBack(builder.getTrue());
         dumpArgs.pushBack(builder.getFalse());
         builder.createCall(stdFunctions.getDumpStacktrace(), dumpArgs);
     }
-    emitPanicExit(*this.ctx);
+    emitPanicExit(*this.fnCtx);
 }

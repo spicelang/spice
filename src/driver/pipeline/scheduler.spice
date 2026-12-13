@@ -58,8 +58,6 @@ f<StageKind> getStageKind(FrontEndStage stage) {
         case FrontEndStage::IMPORT_COLLECTOR: { return StageKind::IMPORT_COLLECTOR; }
         case FrontEndStage::SYMBOL_TABLE_BUILDER: { return StageKind::SYMBOL_TABLE_BUILDER; }
     }
-    assert false; // A new stage of the loader needs its timer
-    return StageKind::SYMBOL_TABLE_BUILDER;
 }
 
 /**

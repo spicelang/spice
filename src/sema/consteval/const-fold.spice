@@ -185,5 +185,4 @@ public f<ConstValue> foldUnary(FoldUnaryOp op, const ConstValue& operand) {
         case FoldUnaryOp::NOT: { return makeConstBool(!operand.asBool()); }
         case FoldUnaryOp::BITWISE_NOT: { return makeConstLong(~a); }
     }
-    panic(Error("Unknown fold operator"));
 }

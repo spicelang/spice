@@ -51,12 +51,3 @@ public type DeclKind enum {
     GENERIC_PARAM,
     IMPORT
 }
-
-/**
- * @param kind Kind of a declaration
- * @return Whether the declaration defines a type: a struct, an interface, a union, an enum, a generic parameter or an alias
- */
-public f<bool> isTypeDefinition(DeclKind kind) {
-    return kind == DeclKind::STRUCT || kind == DeclKind::INTERFACE || kind == DeclKind::UNION || kind == DeclKind::ENUM ||
-        kind == DeclKind::GENERIC_PARAM || kind == DeclKind::ALIAS;
-}

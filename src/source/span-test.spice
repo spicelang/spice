@@ -30,3 +30,17 @@ f<bool> testSpanThatEndsBeforeItsStartIsEmpty() {
     assert span.start == 7u && span.stop == 7u && span.length() == 0u;
     return true;
 }
+
+/**
+ * Smallest span that covers both spans of the same file
+ *
+ * @param first First span
+ * @param second Second span
+ * @return Covering span
+ */
+f<Span> mergeSpans(const Span& first, const Span& second) {
+    assert first.file == second.file;
+    const unsigned int start = first.start < second.start ? first.start : second.start;
+    const unsigned int stop = first.stop > second.stop ? first.stop : second.stop;
+    return Span(first.file, start, stop);
+}

@@ -56,7 +56,7 @@ public f<QualType> FunctionInstantiator.substitute(const QualType& qualType, con
 /**
  * @inheritDoc
  */
-public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& span) {
+public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& _span) {
     // An external function has no instance
     if !isFunctionInstanceId(match.instance) {
         return;

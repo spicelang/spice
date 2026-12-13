@@ -172,9 +172,9 @@ public p FnCheckContext.leaveScope() {
     assert !this.frameKinds.isEmpty();
     const unsigned long start = this.frameStarts.back();
     while this.visible.getSize() > start {
-        const LocalId dropped = this.visible.popBack();
+        const LocalId _dropped = this.visible.popBack();
     }
-    const unsigned long droppedStart = this.frameStarts.popBack();
+    const unsigned long _droppedStart = this.frameStarts.popBack();
     const unsigned int droppedId = this.frameIds.popBack();
     this.dropPending(droppedId);
     const ScopeKind droppedKind = this.frameKinds.popBack();

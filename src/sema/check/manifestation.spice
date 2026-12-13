@@ -29,7 +29,7 @@ public f<bool> hasStructInstance(const SemaContext& sema, const QualType& struct
  * Whether the members that a struct type needs when it is copied, moved or destructed are decided: the struct has an instance, and its implicit members are
  * decided. A struct that waits for a struct of one of its fields (a circular import) is not. No legacy counterpart
  */
-public f<bool> isDecided(const SemaContext& sema, TypeStore& store, const QualType& structType) {
+public f<bool> isDecided(const SemaContext& sema, TypeStore& _store, const QualType& structType) {
     StructInstanceId id;
     return sema.instances.findStruct(structType.id, id) && sema.analysis.getStructState(id).implicitDefaultMembersDecided;
 }

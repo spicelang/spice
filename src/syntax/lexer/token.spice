@@ -128,7 +128,7 @@ public type TokenType enum {
  * @return Whether the token is a word keyword (`int`, `p`, `alias`, ...): the keyword tokens come first in `TokenType`, up to `FALSE`
  */
 public f<bool> isKeywordToken(TokenType t) {
-    return cast<int>(t) >= cast<int>(TokenType::TYPE_DOUBLE) && cast<int>(t) <= cast<int>(TokenType::FALSE);
+    return t >= TokenType::TYPE_DOUBLE && t <= TokenType::FALSE;
 }
 
 /**

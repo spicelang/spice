@@ -35,9 +35,9 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
         settings.cpuFeatures = String(llvm::getHostCPUFeatures());
     }
     settings.addCpuFeatures(options.cpuFeatures);
-    settings.optLevel = cast<TargetOptLevel>(cast<int>(options.optLevel));
-    settings.relocModel = cast<TargetReloc>(cast<int>(options.relocModel));
-    settings.codeModel = cast<TargetCodeModel>(cast<int>(options.codeModel));
+    settings.optLevel = cast<TargetOptLevel>(options.optLevel);
+    settings.relocModel = cast<TargetReloc>(options.relocModel);
+    settings.codeModel = cast<TargetCodeModel>(options.codeModel);
     settings.isNativeTarget = options.isNativeTarget;
     settings.freestanding = options.freestanding;
     settings.keepFramePointers = options.keepFramePointers;
@@ -47,7 +47,7 @@ public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     settings.comparableOutput = options.comparableOutput;
     settings.namesForIRValues = options.namesForIRValues || options.dump.dumpIR;
     settings.releaseBuild = options.buildMode == BuildMode::RELEASE;
-    settings.sanitizer = cast<TargetSanitizer>(cast<int>(options.instrumentation.sanitizer));
+    settings.sanitizer = cast<TargetSanitizer>(options.instrumentation.sanitizer);
     settings.codeCoverage = options.instrumentation.codeCoverage;
     settings.useLifetimeMarkers = options.useLifetimeMarkers;
     settings.verifyEachPass = options.testMode;

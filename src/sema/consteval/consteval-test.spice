@@ -247,3 +247,7 @@ f<bool> testArithmeticWrapsWithoutSignedOverflow() {
     assert foldUnary(FoldUnaryOp::DECREMENT, makeConstLong(MIN_VALUE)).asLong() == MAX_VALUE;
     return true;
 }
+
+f<ConstValue> makeConstByte(byte value) {
+    return ConstValue(ConstKind::BYTE, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
+}

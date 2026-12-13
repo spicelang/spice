@@ -49,7 +49,7 @@ public const unsigned long STAGE_COUNT = 12ul;
  * @return The slot of the stage in the times of a module
  */
 public inline f<unsigned long> getStageSlot(StageKind stage) {
-    return cast<unsigned long>(cast<int>(stage));
+    return cast<unsigned long>(stage);
 }
 
 /**

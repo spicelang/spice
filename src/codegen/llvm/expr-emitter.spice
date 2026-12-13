@@ -55,7 +55,7 @@ public type ExprEmitter struct {
 }
 
 public p ExprEmitter.ctor(FnEmitContext* ctx) {
-    this.ctx = ctx;
+    this.fnCtx = ctx;
     this.lambdas = nil<ILambdaEmitter*>;
     this.opEmitter = OpEmitter(ctx);
 }
@@ -65,7 +65,7 @@ public p ExprEmitter.ctor(FnEmitContext* ctx) {
  * @return The type of its value
  */
 public f<QualType> ExprEmitter.getType(SirId id) {
-    return getSirHeader(this.ctx.body.store, id).valueType;
+    return getSirHeader(this.fnCtx.body.store, id).valueType;
 }
 
 /**
@@ -86,15 +86,15 @@ f<bool> setsLocation(SirKind kind) {
  * @return Its value or its address
  */
 public f<ExprResult> ExprEmitter.emit(SirId id) {
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     const SirKind kind = sir.getKind(id);
     if setsLocation(kind) {
-        this.ctx.setLocation(getSirHeader(sir, id).span);
+        this.fnCtx.setLocation(getSirHeader(sir, id).span);
     }
     switch kind {
         case SirKind::CONST: { return this.emitConst(id); }
         case SirKind::STRING_LIT: { return this.emitStringLit(id); }
-        case SirKind::NIL: { return makeConstantResult(llvm::getNullValue(this.ctx.lower(this.getType(id)))); }
+        case SirKind::NIL: { return makeConstantResult(llvm::getNullValue(this.fnCtx.lower(this.getType(id)))); }
         case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
         case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
         case SirKind::THIS: { return this.emitThis(); }
@@ -137,7 +137,7 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
  */
 public f<llvm::Value> ExprEmitter.resolveValue(SirId id) {
     ExprResult res = this.emit(id);
-    return resolveValue(*this.ctx, res, this.getType(id));
+    return resolveValue(*this.fnCtx, res, this.getType(id));
 }
 
 /**
@@ -145,7 +145,7 @@ public f<llvm::Value> ExprEmitter.resolveValue(SirId id) {
  */
 public f<llvm::Value> ExprEmitter.resolveAddress(SirId id) {
     ExprResult res = this.emit(id);
-    return resolveAddress(*this.ctx, res);
+    return resolveAddress(*this.fnCtx, res);
 }
 
 /**
@@ -157,7 +157,7 @@ public f<llvm::Value> ExprEmitter.resolveAddress(SirId id) {
  * @param destIsPointer Whether the value is stored to or returned as a pointer
  */
 public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType& srcType, bool destIsPointer) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     if destIsPointer && isDecayedArray(*ctx.store, srcType) {
         const llvm::Value arrayAddress = resolveAddress(ctx, res);
         Vector<llvm::Value> indices;
@@ -178,23 +178,23 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
  * @param destIsPointer Whether the value is stored to a pointer
  */
 public p ExprEmitter.storeAssigned(llvm::Value value, llvm::Value address, const QualType& srcType, bool destIsPointer) {
-    if destIsPointer && isDecayedArray(*this.ctx.store, srcType) {
-        this.ctx.unit.builder.createStore(value, address);
+    if destIsPointer && isDecayedArray(*this.fnCtx.store, srcType) {
+        this.fnCtx.unit.builder.createStore(value, address);
         return;
     }
-    this.ctx.insertStore(value, address, srcType);
+    this.fnCtx.insertStore(value, address, srcType);
 }
 
 f<ExprResult> ExprEmitter.emitConst(SirId id) {
-    const ConstNode& node = this.ctx.body.store.getConst(id);
-    return makeConstantResult(emitConstValue(*this.ctx, node.header.valueType, this.ctx.consts.get(node.value), node.header.span));
+    const ConstNode& node = this.fnCtx.body.store.getConst(id);
+    return makeConstantResult(emitConstValue(*this.fnCtx, node.header.valueType, this.fnCtx.consts.get(node.value), node.header.span));
 }
 
 /**
  * `[a, b, c]`: the items are visited in order, then the array is built
  */
 f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const ArrayLitNode& node = ctx.body.store.getArrayLit(id);
     Vector<ExprResult> items;
     Vector<QualType> itemTypes;
@@ -210,7 +210,7 @@ f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
  * `Struct{a, b}`: without values it is the default value of the struct. The field values are visited in order, then the struct is built
  */
 f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const StructLitNode& node = ctx.body.store.getStructLit(id);
     const QualType structType = node.header.valueType;
     if node.fieldInits.count == 0u {
@@ -233,41 +233,41 @@ f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
 }
 
 f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
-    const StringLitNode& node = this.ctx.body.store.getStringLit(id);
-    return makeConstantResult(emitStringLiteral(*this.ctx, this.ctx.consts.getString(node.stringId), node.header.span));
+    const StringLitNode& node = this.fnCtx.body.store.getStringLit(id);
+    return makeConstantResult(emitStringLiteral(*this.fnCtx, this.fnCtx.consts.getString(node.stringId), node.header.span));
 }
 
 /**
  * The address of a variable. A reference variable holds the address of its referent, so its address is the address of an address
  */
 f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
-    const LocalRefNode& node = this.ctx.body.store.getLocalRef(id);
+    const LocalRefNode& node = this.fnCtx.body.store.getLocalRef(id);
     // The reference parameter of a generated member is bound to the referenced object itself (see `FunctionEmitter.bindParam`)
-    if this.ctx.elideFieldGeps && node.local != this.ctx.body.thisLocal && this.ctx.body.locals.get(node.local.index).isParam &&
-        this.ctx.store.get(node.header.valueType.id).kind == TypeKind::REF {
+    if this.fnCtx.elideFieldGeps && node.local != this.fnCtx.body.thisLocal && this.fnCtx.body.locals.get(node.local.index).isParam &&
+        this.fnCtx.store.get(node.header.valueType.id).kind == TypeKind::REF {
         ExprResult res;
-        res.ptr = this.ctx.getLocalAddr(node.local);
+        res.ptr = this.fnCtx.getLocalAddr(node.local);
         return res;
     }
-    return this.makeVariableResult(this.ctx.getLocalAddr(node.local), node.header.valueType);
+    return this.makeVariableResult(this.fnCtx.getLocalAddr(node.local), node.header.valueType);
 }
 
 /**
  * A global variable of the module: the place is the global
  */
 f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
-    const GlobalRefNode& node = this.ctx.body.store.getGlobalRef(id);
+    const GlobalRefNode& node = this.fnCtx.body.store.getGlobalRef(id);
     // A function that is used as a value is a fat pointer
-    const DeclKind kind = this.ctx.model.decls.get(node.global).kind;
+    const DeclKind kind = this.fnCtx.model.decls.get(node.global).kind;
     if kind == DeclKind::FUNCTION || kind == DeclKind::PROCEDURE {
         ExprResult res;
-        res.ptr = emitFunctionPointer(*this.ctx, node.global);
+        res.ptr = emitFunctionPointer(*this.fnCtx, node.global);
         return res;
     }
     // An external function that is used as a value is declared on demand
     if kind == DeclKind::EXT {
         ExprResult res;
-        res.ptr = emitExtFunctionPointer(*this.ctx, node.global);
+        res.ptr = emitExtFunctionPointer(*this.fnCtx, node.global);
         return res;
     }
     return this.makeVariableResult(this.getGlobalAddress(node.global, node.header.valueType), node.header.valueType);
@@ -277,11 +277,11 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
  * The address of a global. A global of another module is declared in this module on its first use
  */
 public f<llvm::Value> ExprEmitter.getGlobalAddress(DeclId global, const QualType& valueType) {
-    if !this.ctx.unit.hasGlobal(global) {
-        const string name = this.ctx.interner.get(this.ctx.model.decls.get(global).name);
-        this.ctx.unit.setGlobal(global, this.ctx.unit.module.getOrInsertGlobal(name, this.ctx.lower(valueType)));
+    if !this.fnCtx.unit.hasGlobal(global) {
+        const string name = this.fnCtx.interner.get(this.fnCtx.model.decls.get(global).name);
+        this.fnCtx.unit.setGlobal(global, this.fnCtx.unit.module.getOrInsertGlobal(name, this.fnCtx.lower(valueType)));
     }
-    return this.ctx.unit.getGlobal(global);
+    return this.fnCtx.unit.getGlobal(global);
 }
 
 /**
@@ -296,10 +296,10 @@ f<llvm::Value> ExprEmitter.emitTernarySide(SirId side, bool byAddress, bool copi
     if !copies {
         return original;
     }
-    const llvm::Value copy = this.ctx.insertAlloca(node.header.valueType);
+    const llvm::Value copy = this.fnCtx.insertAlloca(node.header.valueType);
     Vector<llvm::Value> ctorArgs;
     ctorArgs.pushBack(original);
-    emitCtorOrDtorCall(*this.ctx, copy, node.copyCtor, ctorArgs);
+    emitCtorOrDtorCall(*this.fnCtx, copy, node.copyCtor, ctorArgs);
     return copy;
 }
 
@@ -308,7 +308,7 @@ f<llvm::Value> ExprEmitter.emitTernarySide(SirId side, bool byAddress, bool copi
  * statements of a preamble share the loaded this pointer
  */
 f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const FieldAccessNode& node = ctx.body.store.getFieldAccess(id);
     TypeId structTypeId;
     const llvm::Value structAddress = this.emitStructAddress(node.base, true, structTypeId);
@@ -330,15 +330,15 @@ f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
 }
 
 f<ExprResult> ExprEmitter.emitUnionFieldAccess(SirId id) {
-    const UnionFieldAccessNode& node = this.ctx.body.store.getUnionFieldAccess(id);
+    const UnionFieldAccessNode& node = this.fnCtx.body.store.getUnionFieldAccess(id);
     TypeId unionTypeId;
     const llvm::Value unionAddress = this.emitStructAddress(node.base, false, unionTypeId);
-    return this.makeVariableResult(emitUnionFieldAddress(*this.ctx, unionTypeId, unionAddress, node), node.header.valueType);
+    return this.makeVariableResult(emitUnionFieldAddress(*this.fnCtx, unionTypeId, unionAddress, node), node.header.valueType);
 }
 
 // The indices of a field path: the struct, then the field of each step
 f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     Vector<llvm::Value> indices;
     indices.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul));
     for unsigned int i = 0u; i < path.count; i++ {
@@ -355,7 +355,7 @@ f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
  * @param structTypeId The type of the struct that the address points to
  */
 public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId& structTypeId) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const QualType baseType = this.getType(base);
     const TypeNode& baseNode = ctx.store.get(baseType.id);
     llvm::Value address;
@@ -397,14 +397,14 @@ public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, 
 }
 
 f<ExprResult> ExprEmitter.emitThis() {
-    const LocalRecord& thisRecord = this.ctx.body.locals.get(this.ctx.body.thisLocal.index);
-    return this.makeVariableResult(this.ctx.getLocalAddr(this.ctx.body.thisLocal), thisRecord.valueType);
+    const LocalRecord& thisRecord = this.fnCtx.body.locals.get(this.fnCtx.body.thisLocal.index);
+    return this.makeVariableResult(this.fnCtx.getLocalAddr(this.fnCtx.body.thisLocal), thisRecord.valueType);
 }
 
 f<ExprResult> ExprEmitter.makeVariableResult(llvm::Value address, const QualType& variableType) {
     assert !address.isNull();
     ExprResult res;
-    if this.ctx.store.get(variableType.id).kind == TypeKind::REF {
+    if this.fnCtx.store.get(variableType.id).kind == TypeKind::REF {
         res.refPtr = address;
     } else {
         res.ptr = address;
@@ -416,12 +416,12 @@ f<ExprResult> ExprEmitter.makeVariableResult(llvm::Value address, const QualType
  * `*p`: the place that the pointer points to. The pointer is not loaded here, only its address is kept, so the load happens when the place is used
  */
 f<ExprResult> ExprEmitter.emitDeref(SirId id) {
-    const DerefNode& node = this.ctx.body.store.getDeref(id);
+    const DerefNode& node = this.fnCtx.body.store.getDeref(id);
     ExprResult operand = this.emit(node.ptr);
     // If only the address of the address is known, the pointer has to be loaded
     const bool onlyRefPtrIsFilled = operand.value.isNull() && operand.ptr.isNull();
     ExprResult res;
-    res.refPtr = onlyRefPtrIsFilled ? resolveValue(*this.ctx, operand, this.getType(node.ptr)) : operand.ptr;
+    res.refPtr = onlyRefPtrIsFilled ? resolveValue(*this.fnCtx, operand, this.getType(node.ptr)) : operand.ptr;
     res.ptr = operand.value;
     return res;
 }
@@ -430,12 +430,12 @@ f<ExprResult> ExprEmitter.emitDeref(SirId id) {
  * `&place`: the address of the place as a value
  */
 f<ExprResult> ExprEmitter.emitAddrOf(SirId id) {
-    const AddrOfNode& node = this.ctx.body.store.getAddrOf(id);
+    const AddrOfNode& node = this.fnCtx.body.store.getAddrOf(id);
     ExprResult operand = this.emit(node.place);
     // A value that has no address gets a stack slot
     const bool onlyValueIsFilled = operand.ptr.isNull() && operand.refPtr.isNull();
     ExprResult res;
-    res.value = onlyValueIsFilled ? resolveAddress(*this.ctx, operand) : operand.ptr;
+    res.value = onlyValueIsFilled ? resolveAddress(*this.fnCtx, operand) : operand.ptr;
     res.ptr = operand.refPtr;
     return res;
 }
@@ -445,7 +445,7 @@ f<ExprResult> ExprEmitter.emitAddrOf(SirId id) {
  * `[index]` of the loaded pointer. The result is a place
  */
 f<ExprResult> ExprEmitter.emitIndex(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const IndexNode& node = ctx.body.store.getIndex(id);
     ExprResult base = this.emit(node.base);
     const llvm::Value indexValue = this.resolveValue(node.index);
@@ -471,24 +471,24 @@ f<ExprResult> ExprEmitter.emitIndex(SirId id) {
 }
 
 f<ExprResult> ExprEmitter.emitPrimBinary(SirId id) {
-    const PrimBinaryNode& node = this.ctx.body.store.getPrimBinary(id);
+    const PrimBinaryNode& node = this.fnCtx.body.store.getPrimBinary(id);
     // legacy: the lhs is visited before the rhs, the loads follow the order of the rule
     ExprResult lhs = this.emit(node.lhs);
     ExprResult rhs = this.emit(node.rhs);
-    return this.opEmitter.emitBinary(this.ctx.ops.get(node.opRule), lhs, this.getType(node.lhs), rhs, this.getType(node.rhs));
+    return this.opEmitter.emitBinary(this.fnCtx.ops.get(node.opRule), lhs, this.getType(node.lhs), rhs, this.getType(node.rhs));
 }
 
 /**
  * `-`, `!` and `~`. The minus cannot work in place, so its result gets a stack slot
  */
 f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
-    const PrimUnaryNode& node = this.ctx.body.store.getPrimUnary(id);
+    const PrimUnaryNode& node = this.fnCtx.body.store.getPrimUnary(id);
     ExprResult operand = this.emit(node.operand);
-    const OpRule& rule = this.ctx.ops.get(node.opRule);
+    const OpRule& rule = this.fnCtx.ops.get(node.opRule);
     ExprResult res = this.opEmitter.emitUnary(rule, operand, this.getType(node.operand));
     if rule.op == OpKind::PREFIX_MINUS {
-        res.ptr = this.ctx.insertAlloca(res.value.getType());
-        this.ctx.unit.builder.createStore(res.value, res.ptr);
+        res.ptr = this.fnCtx.insertAlloca(res.value.getType());
+        this.fnCtx.unit.builder.createStore(res.value, res.ptr);
     }
     return res;
 }
@@ -497,7 +497,7 @@ f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
  * `++` and `--`. A prefix operator yields the new value and the place, a postfix operator yields the old value
  */
 f<ExprResult> ExprEmitter.emitIncDec(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const IncDecNode& node = ctx.body.store.getIncDec(id);
     const OpRule& rule = ctx.ops.get(node.opRule);
     ExprResult place = this.emit(node.place);
@@ -519,7 +519,7 @@ f<ExprResult> ExprEmitter.emitIncDec(SirId id) {
 }
 
 f<ExprResult> ExprEmitter.emitCast(SirId id) {
-    const CastNode& node = this.ctx.body.store.getCast(id);
+    const CastNode& node = this.fnCtx.body.store.getCast(id);
     ExprResult operand = this.emit(node.expr);
     return this.opEmitter.emitCast(operand, node.header.valueType, this.getType(node.expr));
 }
@@ -529,7 +529,7 @@ f<ExprResult> ExprEmitter.emitCast(SirId id) {
  * are nested nodes with the span of the chain, and they make one chain, like in legacy. An operand in parentheses has a span of its own and starts a new one
  */
 f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const SirStore& sir = ctx.body.store;
     const SirKind kind = sir.getKind(id);
     const Span span = getSirHeader(sir, id).span;
@@ -584,7 +584,7 @@ f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
  * `cond ? a : b`. If both sides are constants, a `select` picks one. Otherwise each side has a block and a phi in the exit block collects the value
  */
 f<ExprResult> ExprEmitter.emitTernary(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const TernaryNode& node = ctx.body.store.getTernary(id);
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Value condValue = this.resolveValue(node.cond);
@@ -652,7 +652,7 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
  * Store the right side to the place of the left side. The value of the assignment is the stored value
  */
 f<ExprResult> ExprEmitter.emitAssign(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const AssignNode& node = ctx.body.store.getAssign(id);
     // The kinds that the lowering of the checker leaves unused are not produced
     assert node.kind != AssignKind::DTOR_THEN_COPY && node.kind != AssignKind::SELF_ASSIGN_GUARDED;
@@ -718,14 +718,14 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
 
 // Whether the node is the implicit `result` variable
 f<bool> ExprEmitter.isResultVariable(SirId id) {
-    const SirStore& sir = this.ctx.body.store;
-    return sir.getKind(id) == SirKind::LOCAL_REF && this.ctx.body.locals.get(sir.getLocalRef(id).local.index).isResult;
+    const SirStore& sir = this.fnCtx.body.store;
+    return sir.getKind(id) == SirKind::LOCAL_REF && this.fnCtx.body.locals.get(sir.getLocalRef(id).local.index).isResult;
 }
 
 // Whether the node is a variable or a field of a reference type, which holds the address of its referent
 f<bool> ExprEmitter.isReferenceVariable(SirId id) {
-    const SirKind kind = this.ctx.body.store.getKind(id);
-    return (kind == SirKind::LOCAL_REF || kind == SirKind::THIS || kind == SirKind::FIELD_ACCESS) && this.ctx.store.get(this.getType(id).id).kind == TypeKind::REF;
+    const SirKind kind = this.fnCtx.body.store.getKind(id);
+    return (kind == SirKind::LOCAL_REF || kind == SirKind::THIS || kind == SirKind::FIELD_ACCESS) && this.fnCtx.store.get(this.getType(id).id).kind == TypeKind::REF;
 }
 
 /**
@@ -734,23 +734,23 @@ f<bool> ExprEmitter.isReferenceVariable(SirId id) {
  *         assignment writes through the reference
  */
 f<bool> ExprEmitter.isInitialFieldRefAssign(const AssignNode& node) {
-    const SirStore& sir = this.ctx.body.store;
-    if !this.ctx.inCtorBody || sir.getKind(node.lhs) != SirKind::FIELD_ACCESS {
+    const SirStore& sir = this.fnCtx.body.store;
+    if !this.fnCtx.inCtorBody || sir.getKind(node.lhs) != SirKind::FIELD_ACCESS {
         return false;
     }
     const FieldAccessNode& field = sir.getFieldAccess(node.lhs);
     const bool baseIsThis = sir.getKind(field.base) == SirKind::THIS
-        || (sir.getKind(field.base) == SirKind::LOCAL_REF && sir.getLocalRef(field.base).local.index == this.ctx.body.thisLocal.index);
+        || (sir.getKind(field.base) == SirKind::LOCAL_REF && sir.getLocalRef(field.base).local.index == this.fnCtx.body.thisLocal.index);
     if !baseIsThis {
         return false;
     }
     // The right side is a reference with an entry: a variable or a field
     const SirKind rhsKind = sir.getKind(node.rhs);
-    return this.ctx.store.get(this.getType(node.rhs).id).kind == TypeKind::REF && (rhsKind == SirKind::LOCAL_REF || rhsKind == SirKind::THIS || rhsKind == SirKind::FIELD_ACCESS);
+    return this.fnCtx.store.get(this.getType(node.rhs).id).kind == TypeKind::REF && (rhsKind == SirKind::LOCAL_REF || rhsKind == SirKind::THIS || rhsKind == SirKind::FIELD_ACCESS);
 }
 
 f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const PrimBinaryNode& operation = ctx.body.store.getPrimBinary(node.rhs);
     ExprResult rhs = this.emit(operation.rhs);
     ExprResult lhs = this.emit(node.lhs);
@@ -768,7 +768,7 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
  */
 // legacy: llvm-expr-result.spice (isTemporary), the place category of the SIR (5a.5 decision)
 public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
-    const SirKind kind = this.ctx.body.store.getKind(id);
+    const SirKind kind = this.fnCtx.body.store.getKind(id);
     return kind == SirKind::CALL || kind == SirKind::FN_PTR_CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::STRUCT_LIT;
 }
 
@@ -780,7 +780,7 @@ public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
  * @param paramType The type of the parameter
  */
 f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const ArgNode& arg = ctx.body.store.getArg(argId);
     switch arg.passing {
         case ArgPassing::BY_COPY, ArgPassing::BY_MOVE: {
@@ -813,7 +813,7 @@ f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
 p ExprEmitter.emitArgs(const SirRange& args, const Vector<QualType>& paramTypes, Vector<llvm::Value>& out) {
     assert args.count == paramTypes.getSize();
     for unsigned int i = 0u; i < args.count; i++ {
-        out.pushBack(this.emitArg(this.ctx.body.store.getChild(args, i), paramTypes.get(i)));
+        out.pushBack(this.emitArg(this.fnCtx.body.store.getChild(args, i), paramTypes.get(i)));
     }
 }
 
@@ -826,7 +826,7 @@ p ExprEmitter.emitArgs(const SirRange& args, const Vector<QualType>& paramTypes,
  * @param outcome The call instruction and the address of a result in memory
  */
 f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualType& returnType, const CallOutcome& outcome) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     ExprResult res;
     llvm::Value resultPtr;
     // Attach the address to the temporary to keep track of de-allocation
@@ -858,7 +858,7 @@ f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualTy
  * A call of a function, a procedure or a method. The receiver comes first, then the arguments
  */
 f<ExprResult> ExprEmitter.emitCall(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const CallNode& node = ctx.body.store.getCall(id);
     // The callee of an external function is no instance
     if !isFunctionInstanceId(node.callee) {
@@ -895,7 +895,7 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
  * A call of an external function. It has no receiver, and no instance: the declaration says what the parameters are
  */
 f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const ExtSignature sig = getExtSignature(ctx, node.calleeDecl);
     Vector<llvm::Value> args;
     Vector<QualType> callParamTypes;
@@ -926,7 +926,7 @@ f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
  * @param calleeType The type of the callee, receives the type of the fat pointer
  */
 f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType& calleeType) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     TypeNode calleeNode = ctx.store.get(calleeType.id);
     llvm::Value fatPtr;
     if calleeNode.kind == TypeKind::REF && calleeResult.ptr.isNull() && !calleeResult.refPtr.isNull() {
@@ -952,7 +952,7 @@ f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType
  * A call through a function pointer. The callee is evaluated to the address of the fat pointer before the arguments
  */
 f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
     // A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
     const SirKind calleeKind = ctx.body.store.getKind(node.callee);
@@ -996,7 +996,7 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
  * A call of a constructor, on the target place or on the temporary that it constructs. The result is the address of the struct
  */
 f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const CtorCallNode& node = ctx.body.store.getCtorCall(id);
     const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
     Vector<llvm::Value> args;
@@ -1044,7 +1044,7 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
  * A lambda: the function of the lambda is emitted first, then the fat pointer is built from the addresses of the captured variables
  */
 f<ExprResult> ExprEmitter.emitLambda(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const LambdaNode& node = ctx.body.store.getLambda(id);
     assert this.lambdas != nil<ILambdaEmitter*>;
     const CaptureLayout layout = buildCaptureLayout(ctx, node);
@@ -1064,10 +1064,10 @@ f<ExprResult> ExprEmitter.emitLambda(SirId id) {
  * A captured variable in the body of a lambda. A variable that is captured by reference is behind a pointer, like a reference variable
  */
 f<ExprResult> ExprEmitter.emitCaptureRef(SirId id) {
-    const CaptureRefNode& node = this.ctx.body.store.getCaptureRef(id);
-    const llvm::Value address = this.ctx.captureAddrs.get(node.index);
+    const CaptureRefNode& node = this.fnCtx.body.store.getCaptureRef(id);
+    const llvm::Value address = this.fnCtx.captureAddrs.get(node.index);
     ExprResult res;
-    if this.ctx.captureLayout.modes.get(node.index) == CaptureMode::BY_REFERENCE || this.ctx.store.get(node.header.valueType.id).kind == TypeKind::REF {
+    if this.fnCtx.captureLayout.modes.get(node.index) == CaptureMode::BY_REFERENCE || this.fnCtx.store.get(node.header.valueType.id).kind == TypeKind::REF {
         res.refPtr = address;
     } else {
         res.ptr = address;
@@ -1079,12 +1079,12 @@ f<ExprResult> ExprEmitter.emitCaptureRef(SirId id) {
  * `value!`: the error of a `Result<T>` is returned from the function around, which returns a `Result<U>`, and the payload is the value of the expression
  */
 f<ExprResult> ExprEmitter.emitErrPropagate(SirId id) {
-    const ErrPropagateNode& node = this.ctx.body.store.getErrPropagate(id);
+    const ErrPropagateNode& node = this.fnCtx.body.store.getErrPropagate(id);
     const llvm::Value operandPtr = this.resolveAddress(node.expr);
-    const ErrPropagation propagation = beginErrPropagation(*this.ctx, node, operandPtr);
+    const ErrPropagation propagation = beginErrPropagation(*this.fnCtx, node, operandPtr);
     // The scopes between here and the function are left
     this.emitCleanups(node.cleanups);
-    return endErrPropagation(*this.ctx, node, operandPtr, propagation);
+    return endErrPropagation(*this.fnCtx, node, operandPtr, propagation);
 }
 
 /**
@@ -1092,7 +1092,7 @@ f<ExprResult> ExprEmitter.emitErrPropagate(SirId id) {
  * @return The expression of the operand, which an `Arg` wraps if the function takes a copy of it
  */
 f<SirId> ExprEmitter.operandExpr(SirId operand) {
-    const SirStore& store = this.ctx.body.store;
+    const SirStore& store = this.fnCtx.body.store;
     return store.getKind(operand) == SirKind::ARG ? store.getArg(operand).expr : operand;
 }
 
@@ -1101,7 +1101,7 @@ f<SirId> ExprEmitter.operandExpr(SirId operand) {
  * attributes of its arguments, like in legacy
  */
 f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const OpOverloadCallNode& node = ctx.body.store.getOpOverloadCall(id);
     const FunctionInstance& instance = ctx.model.getInstance(node.fnInstance);
     assert !isMethodInstance(instance) && node.operands.count == instance.paramTypes.getSize();
@@ -1169,8 +1169,8 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
  * The value of a temporary that an earlier node made, found by its address
  */
 f<ExprResult> ExprEmitter.emitTempRef(SirId id) {
-    const TempRefNode& node = this.ctx.body.store.getTempRef(id);
-    const llvm::Value address = this.ctx.getTempAddr(node.temp);
+    const TempRefNode& node = this.fnCtx.body.store.getTempRef(id);
+    const llvm::Value address = this.fnCtx.getTempAddr(node.temp);
     assert !address.isNull();
     return makePlaceResult(address);
 }
@@ -1181,7 +1181,7 @@ f<ExprResult> ExprEmitter.emitTempRef(SirId id) {
  */
 // legacy: ir-generator.spice:6271-6400 (generateScopeCleanup), the expression scopes of the checker
 f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const ExprScopeNode& node = ctx.body.store.getExprScope(id);
     ExprResult res = this.emit(node.expr);
     const TypeKind kind = ctx.store.get(this.getType(node.expr).id).kind;
@@ -1201,7 +1201,7 @@ f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
  * that the checker chose, or it is stored: the argument, or the default value of the type
  */
 f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const NewCallNode& node = ctx.body.store.getNewCall(id);
     const TypeId pointeeId = ctx.store.get(node.header.valueType.id).inner;
     llvm::Value targetPtr;
@@ -1231,10 +1231,10 @@ f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
  * The cleanups of a scope: the destructor calls of the locals and temporaries
  */
 public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
-    const SirStore& sir = this.ctx.body.store;
+    const SirStore& sir = this.fnCtx.body.store;
     for unsigned int i = 0u; i < cleanups.count; i++ {
         const SirId cleanup = sir.getChild(cleanups, i);
-        this.ctx.setLocation(getSirHeader(sir, cleanup).span);
+        this.fnCtx.setLocation(getSirHeader(sir, cleanup).span);
         assert sir.getKind(cleanup) == SirKind::DROP || sir.getKind(cleanup) == SirKind::FREE || sir.getKind(cleanup) == SirKind::LIFETIME_END;
         if sir.getKind(cleanup) == SirKind::DROP {
             this.emitDrop(cleanup);
@@ -1242,13 +1242,13 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
             const SirId heapPlace = sir.getFree(cleanup).heapPlace;
             // The scope end of a destructor of the source looks the address of a field up in the address map, which has none, so
             // the memory of its heap fields is not freed there. The frees of a generated destructor are emitted by its own body
-            if sir.getKind(heapPlace) == SirKind::FIELD_ACCESS && !this.ctx.elideFieldGeps {
+            if sir.getKind(heapPlace) == SirKind::FIELD_ACCESS && !this.fnCtx.elideFieldGeps {
                 continue;
             }
             // An entry that has no address yet owns no memory
-            emitHeapDealloc(*this.ctx, this.getPlaceAddressOrNull(heapPlace));
-        } else if this.ctx.unit.settings.useLifetimeMarkers {
-            this.ctx.emitLifetimeEnds(cleanups, i);
+            emitHeapDealloc(*this.fnCtx, this.getPlaceAddressOrNull(heapPlace));
+        } else if this.fnCtx.unit.settings.useLifetimeMarkers {
+            this.fnCtx.emitLifetimeEnds(cleanups, i);
         }
     }
 }
@@ -1257,7 +1257,7 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
  * The address of a variable or temporary that a cleanup works on. A variable that has no address yet is not constructed, so there is nothing to clean up
  */
 f<llvm::Value> ExprEmitter.getPlaceAddressOrNull(SirId place) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const SirKind placeKind = ctx.body.store.getKind(place);
     if placeKind == SirKind::TEMP_REF {
         return ctx.getTempAddr(ctx.body.store.getTempRef(place).temp);
@@ -1271,7 +1271,7 @@ f<llvm::Value> ExprEmitter.getPlaceAddressOrNull(SirId place) {
  * Call the destructor on the place of the drop. A variable that has no address yet is not constructed, so there is nothing to destruct
  */
 p ExprEmitter.emitDrop(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const DropNode& node = ctx.body.store.getDrop(id);
     // legacy: ir-generator.spice:7077-7085 (generateDtorBodyPreamble): the destructor of a field loads the this pointer on its own
     ctx.privateThis = ctx.elideFieldGeps;
@@ -1296,7 +1296,7 @@ p ExprEmitter.emitDrop(SirId id) {
  * A builtin call that has to run: the compile-time builtins arrive as constants. The arguments are visited left to right
  */
 f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const BuiltinNode& node = ctx.body.store.getBuiltin(id);
     switch node.kind {
         case BuiltinKind::PRINTF: { return this.emitPrintf(node); }
@@ -1342,7 +1342,7 @@ f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
  * extended to 32 bit with the signedness of the type
  */
 f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     Vector<llvm::Value> printfArgs;
     printfArgs.pushBack(emitPrintfTemplate(ctx, getConstStringArg(ctx, ctx.body.store.getChild(node.args, 0u)), node.header.span));
@@ -1377,7 +1377,7 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
  * On a hosted target, the statement list of the panic is cleaned up before the exit. Without `stderr` and `exit()` in freestanding mode, the panic handler takes over: it does not return, so the scope is not cleaned up
  */
 f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     const bool freestanding = ctx.unit.settings.freestanding;
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     llvm::Value stdErr;
@@ -1409,7 +1409,7 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
  * `__syscall(number, args...)`: the inline asm of the syscall ABI of the target with one operand per argument. Each argument is converted to the register type
  */
 f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     // At least one argument is provided: the syscall number
     const unsigned int requiredRegs = node.args.count;
@@ -1430,7 +1430,7 @@ f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
  * `asm(template, constraints, operands...)`: the direct output is the result of the call, the indirect outputs and the inputs are its arguments
  */
 f<ExprResult> ExprEmitter.emitAsm(SirId id) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     const InlineAsmNode& node = ctx.body.store.getInlineAsm(id);
     const String& asmString = ctx.consts.getString(node.asmTemplate);

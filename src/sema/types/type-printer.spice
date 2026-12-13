@@ -40,7 +40,7 @@ public p NameDisambiguator.ctor() {}
  * @param typeId The custom type id of the type
  */
 public p NameDisambiguator.claim(Symbol name, unsigned long typeId) {
-    ConditionalLock lock = ConditionalLock(&this.mutex);
+    ConditionalLock _lock = ConditionalLock(&this.mutex);
     if !this.claimed.contains(name.index) {
         this.claimed.upsert(name.index, Vector<unsigned long>());
         this.names.pushBack(name.index);
@@ -56,7 +56,7 @@ public p NameDisambiguator.claim(Symbol name, unsigned long typeId) {
  * Rank the claims of every name by type id. Call it after all declarations are collected, before the first diagnostic prints a name
  */
 public p NameDisambiguator.finalize() {
-    ConditionalLock lock = ConditionalLock(&this.mutex);
+    ConditionalLock _lock = ConditionalLock(&this.mutex);
     for unsigned long n = 0ul; n < this.names.getSize(); n++ {
         Vector<unsigned long>& ids = this.claimed.get(this.names.get(n));
         // Insertion sort: there are few claims per name
@@ -79,7 +79,7 @@ public p NameDisambiguator.finalize() {
  */
 public f<String> NameDisambiguator.getSuffix(Symbol name, unsigned long typeId) {
     this.claim(name, typeId);
-    ConditionalLock lock = ConditionalLock(&this.mutex);
+    ConditionalLock _lock = ConditionalLock(&this.mutex);
     const Vector<unsigned long>& ids = this.claimed.get(name.index);
     for unsigned long i = 0ul; i < ids.getSize(); i++ {
         if ids.get(i) == typeId {
