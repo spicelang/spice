@@ -4,6 +4,7 @@
 import "std/data/vector";
 
 // Own imports
+import "@/sema/types/type-store";
 import "@/base/interner";
 import "@/codegen/target/target-info";
 import "@/diag/diagnostic";

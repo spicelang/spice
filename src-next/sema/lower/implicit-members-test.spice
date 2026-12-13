@@ -4,6 +4,8 @@
 import "std/data/vector";
 
 // Own imports
+import "@/source/span";
+import "@/sema/types/type-store";
 import "@/base/id";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/lower/drop-elaboration";

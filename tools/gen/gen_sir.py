@@ -231,7 +231,7 @@ def emit_nodes(d: Definition, group: str) -> str:
 
 
 def emit_store(d: Definition) -> str:
-    imports = ['"std/data/vector"', '"@/base/id-vec"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() \
+    imports = ['"std/data/vector"', '"@/base/id"', '"@/base/id-vec"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() \
         + ['"@/sema/types/type-store"', '"@/source/span"']
     id_lists = [{"type": ty, "ctor": ctor} for ty, ctor in ID_LISTS.items()]
     return render("sir-store.spice.j2", GENERATOR, DEF_PATH, imports=imports, id_lists=id_lists, **views(d))

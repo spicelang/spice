@@ -306,3 +306,16 @@ jobs:
         # are written for Linux/x86_64
         if: matrix.platform == 'linux-x64'
         run: python tools/check_ir_gate.py --compiler build/spice-next
+
+      - name: Bootstrap spice-next until fixed point
+        # Stage 1 is src-next/ built by the stage0 compiler, every following stage is src-next/ built by the stage before. Two consecutive self-compiled
+        # stages have to be bit-identical (WP 7.5)
+        run: python bootstrap.py --sources src-next --stage0-compiler build/stage0/spice${{ matrix.exe }}
+
+      - name: Upload bootstrap stage executables
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: next-bootstrap-stages-${{ matrix.platform }}
+          path: build/bootstrap
+          retention-days: 7

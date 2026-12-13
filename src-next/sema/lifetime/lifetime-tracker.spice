@@ -4,6 +4,7 @@
 import "std/data/vector";
 
 // Own imports
+import "@/base/id";
 import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/place-entry";

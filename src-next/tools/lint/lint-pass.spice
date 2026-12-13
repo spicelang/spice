@@ -4,6 +4,7 @@
 import "std/data/vector";
 
 // Own imports
+import "@/source/span";
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/syntax/ast/ast-children";

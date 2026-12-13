@@ -5,6 +5,7 @@ import "std/data/vector";
 import "std/type/type-conversion";
 
 // Own imports
+import "@/base/id";
 import "@/sema/check/call-checker-test";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-value";

@@ -4,6 +4,7 @@
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
+import "@/base/id";
 import "@/base/interner";
 import "@/codegen/llvm/codegen-unit";
 import "@/source/span";
