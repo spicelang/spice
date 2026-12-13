@@ -19,6 +19,22 @@ PY
 python benchmark/run-benchmarks.py compare build/benchmark-merged.json --baseline legacy --candidate next
 ```
 
+## `spice-next` against the legacy compiler (WP 7.6)
+
+The budget of section 6.5 is checked with the manual mode `next` of the `Benchmark` workflow, or locally with two release
+builds of the same checkout (`python build.py` and `python build.py --sources src-next --output-name spice-next`; not with
+`--native-features`, valgrind cannot run AVX-512 code):
+
+```sh
+python benchmark/run-benchmarks.py run --compiler legacy=build/spice --compiler next=build/spice-next --suite full -o build/benchmark-next.json
+python benchmark/run-benchmarks.py compare build/benchmark-next.json --baseline legacy --candidate next
+```
+
+Result of 7.6 (commit `0275fb8`, same machine as below, no regression of a gated measure): the self-compile at `-O0`
+(`self-compile/o0`) needs 22,443 M instructions instead of 30,435 M (−26.3 %) and 176 MiB instead of 349 MiB peak memory,
+the compile benchmarks −26 % to +0.3 % instructions, the runtime benchmarks run the same instructions in executables of the
+same size (±0.2 %). The numbers are in the row 7.6 of `media/specs/compiler-reimplementation.md`.
+
 ## How it was recorded
 
 ```sh
@@ -35,7 +51,7 @@ python benchmark/run-benchmarks.py run --compiler legacy=build/spice --suite ful
   To re-record the baseline on another machine, write it to its own file (`-o build/benchmark-local-legacy.json`) and
   merge that file instead of the checked-in one in the recipe above. The checked-in file stays the historical reference. The numbers below are the reference for orders of magnitude and for the ratios.
 - The self-compile benchmarks build the compiler sources with the release settings of `build.py`. The `-O0` self-compile
-  of the budget table in section 6.5 is not part of the suite yet.
+  of the budget table in section 6.5 is `self-compile/o0` (added in 7.6, so the recorded baseline above does not have it).
 
 ## Summary
 

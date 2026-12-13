@@ -148,7 +148,7 @@ def compiler_metadata(compiler: Compiler) -> dict:
 @dataclass
 class Benchmark:
     id: str
-    kind: str  # compile, runtime, self-compile, self-compile-stage1
+    kind: str  # compile, runtime, self-compile, self-compile-stage1, self-compile-opt
     flags: list[str]
     source: Path | None = None  # Fixed source (compile/runtime). The self-compile takes the sources of each compiler
     generator: str | None = None
@@ -212,6 +212,14 @@ def load_registry(path: Path) -> tuple[list[Benchmark], dict]:
         for kind in ("self-compile", "self-compile-stage1"):
             benchmarks.append(Benchmark(
                 id=f"{kind}/{build_type.lower()}", kind=kind, flags=list(bootstrap.BUILD_TYPE_FLAGS[build_type]),
+                runs=self_compile.get("runs", default_runs), warmup=self_compile.get("warmup", 0),
+                thresholds={**default_thresholds, **self_compile.get("thresholds", {})}))
+        # Further self-compiles with a plain optimization level (the budget of the compiler re-implementation counts the
+        # instructions of the self-compile at -O0). They do not build the compiler for the stage1 benchmark
+        for opt_level in self_compile.get("opt-levels", []):
+            flags, _ = config_flags(f"{opt_level}-llvm")
+            benchmarks.append(Benchmark(
+                id=f"self-compile/{opt_level.lower()}", kind="self-compile-opt", flags=flags[:1],
                 runs=self_compile.get("runs", default_runs), warmup=self_compile.get("warmup", 0),
                 thresholds={**default_thresholds, **self_compile.get("thresholds", {})}))
 
@@ -380,7 +388,7 @@ class BenchmarkRunner:
         self.stage1_compilers: dict[str, Path] = {}  # Compiler name -> compiler built by its self-compile
 
     def source_of(self, benchmark: Benchmark, compiler: Compiler) -> Path:
-        if benchmark.kind in ("self-compile", "self-compile-stage1"):
+        if benchmark.kind.startswith("self-compile"):
             return compiler.root / "src" / "main.spice"
         # Each compiler compiles a copy in its own work dir, so that the relative paths are the same (see parse_compilers)
         if benchmark.generator is None:
@@ -434,7 +442,7 @@ class BenchmarkRunner:
         if samples is not None:
             samples.add("wall-time", result.wall_time_ns)
             add_compile_stats(samples, stats_file)
-            if benchmark.kind == "self-compile":
+            if benchmark.kind in ("self-compile", "self-compile-opt"):
                 samples.add("file-size", output.stat().st_size)
 
     def prepare(self, benchmark: Benchmark, compiler: Compiler) -> None:

@@ -8,7 +8,9 @@ name: Benchmark
 #
 # Manual runs: the mode 'nightly' benchmarks the selected branch in the same way, optionally against a given baseline
 # commit (e.g. the merge base of a PR branch). The mode 'noise' measures the A/A noise of the gated measures on the runner
-# (the same compiler benchmarked repeatedly), which the thresholds in benchmark/benchmarks.toml have to cover.
+# (the same compiler benchmarked repeatedly), which the thresholds in benchmark/benchmarks.toml have to cover. The mode
+# 'next' benchmarks the compiler re-implementation (src-next/) of the selected branch against the legacy compiler (src/)
+# of the same commit: the performance budget of media/specs/compiler-reimplementation.md, section 6.5.
 #
 # The scheduled runs upload the results of the head compiler to the Bencher project 'spice' (job 'history'), which draws
 # the trend graphs (https://bencher.dev/perf/spice). It needs the repository secret BENCHER_API_KEY (a project API key)
@@ -21,9 +23,9 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'nightly: compare against a baseline commit, noise: A/A noise measurement'
+        description: 'nightly: compare against a baseline commit, noise: A/A noise measurement, next: spice-next against the legacy compiler'
         type: choice
-        options: [nightly, noise]
+        options: [nightly, noise, next]
         default: nightly
       baseline:
         description: 'Baseline commit of the nightly mode. Default: the commit of the previous nightly run'
@@ -187,6 +189,25 @@ jobs:
           python fetch-stage0.py
           python build.py
 
+      - name: Build compiler (spice-next)
+        if: env.MODE == 'next'
+        # The release flags of build.py, like the legacy compiler. Both compilers sit in the checkout 'head', so that they
+        # compile the same sources (src/) with the same std
+        working-directory: head
+        run: python build.py --sources src-next --output-name spice-next
+
+      - name: Run benchmarks (spice-next)
+        if: env.MODE == 'next'
+        run: >-
+          python head/benchmark/run-benchmarks.py run --suite full
+          --compiler legacy=head/build/spice --compiler next=head/build/spice-next --output results/results.json
+
+      - name: Compare results (spice-next)
+        if: env.MODE == 'next'
+        run: |
+          python head/benchmark/run-benchmarks.py compare results/results.json --baseline legacy --candidate next \
+            --markdown results/report.md
+
       - name: Run benchmarks
         if: env.MODE == 'nightly'
         run: >-
@@ -231,7 +252,7 @@ jobs:
           # other names, since their commit range can differ from the one since the previous nightly run
           name: >-
             ${{ github.event_name == 'schedule' && 'benchmark-nightly'
-            || env.MODE == 'nightly' && 'benchmark-manual' || 'benchmark-noise' }}
+            || env.MODE == 'nightly' && 'benchmark-manual' || env.MODE == 'next' && 'benchmark-next' || 'benchmark-noise' }}
           path: results/
           retention-days: 90
 
