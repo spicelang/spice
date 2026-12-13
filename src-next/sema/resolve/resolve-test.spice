@@ -22,6 +22,7 @@ import "@/sema/model/instances";
 import "@/sema/model/resolved";
 import "@/sema/names/module-scope";
 import "@/sema/resolve/decl-prepare";
+import "@/sema/resolve/function-prepare";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -59,6 +60,14 @@ p ResolveRun.ctor(const string text) {
 }
 
 p ResolveRun.ctor(const String& text) {
+    this.ctor(text, FunctionPrepareOptions());
+}
+
+p ResolveRun.ctor(const string text, const FunctionPrepareOptions& options) {
+    this.ctor(String(text), options);
+}
+
+p ResolveRun.ctor(const String& text, const FunctionPrepareOptions& options) {
     this.sourceManager.setRootSourceFilePath(String("./source.spice"));
     this.file = this.sourceManager.addString(String("./source.spice"), text);
     this.stream = lex(this.sourceManager, this.file, this.engine);
@@ -78,6 +87,7 @@ p ResolveRun.ctor(const String& text) {
     this.ok = collector.collect();
     assert this.ok;
     DeclPreparer preparer = DeclPreparer(&this.store, &this.sema, &this.interner, &this.engine, &this.sourceManager, this.module, this.file);
+    preparer.setFunctionOptions(options);
     this.ok = preparer.prepare(this.root);
     this.fatal = preparer.isFatal();
     this.engine.flushSoftErrors(this.sourceManager);
@@ -574,5 +584,17 @@ f<bool> testExtDeclTakesPartInTheDuplicateCheck() {
     assert ResolveRun("f<int> abs(int x) {\n    return x;\n}\next f<int> abs(int);\n").hasError("./source.spice:4:1:", "'f<int> abs(int)' is declared twice");
     assert ResolveRun("p exit(int code) {}\next p exit(int);\n").hasError("./source.spice:2:1:", "'p exit(int)' is declared twice");
     assert ResolveRun("ext f<int> abs(int);\nf<int> abs(long x) {\n    return 1;\n}\n").ok;
+    return true;
+}
+
+// The TPDE backend cannot disable the red zone on x86_64. The error is at the attributes, not at the `#[` and `]` around them, like in legacy
+#[test]
+f<bool> testRedZoneAttributeIsRejectedByTpde() {
+    FunctionPrepareOptions options;
+    options.tpdeBackend = true;
+    options.targetIsX86_64 = true;
+    const string text = "#[core.compiler.redZone = false]\nf<int> addUp() {\n    return 1;\n}\n";
+    assert ResolveRun(text, options).hasError("./source.spice:1:3:", "The TPDE backend does not support disabling the red zone on x86_64");
+    assert ResolveRun(text).ok;
     return true;
 }

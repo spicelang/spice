@@ -467,6 +467,14 @@ f<bool> FunctionPreparer.isSizeParam(const FunctionInstance& instance, unsigned 
 }
 
 /**
+ * @param attrs The `TOP_LEVEL_DEF_ATTR` node
+ * @return The span of its attribute list, which does not cover the `#[` and the `]` (legacy reports at the list)
+ */
+f<Span> FunctionPreparer.getAttrListSpan(NodeId attrs) {
+    return this.getSpan(this.store.getTopLevelDefAttr(attrs).attrLst);
+}
+
+/**
  * The checks of the attributes that need the types, and the registration of the functions that the program has once
  */
 // legacy: typechecker/type-checker.spice:1437-1503
@@ -482,7 +490,7 @@ p FunctionPreparer.checkAttributes(NodeId def, DeclId decl, NodeId paramLst, Nod
         this.registerAllocatorFunction(def, decl, first, isFunction);
     }
     if !flags.redZone && this.options.tpdeBackend && this.options.targetIsX86_64 {
-        this.resolver.abortWithError(SemanticErrorType::UNSUPPORTED_ATTR_VALUE, this.getSpan(attrs),
+        this.resolver.abortWithError(SemanticErrorType::UNSUPPORTED_ATTR_VALUE, this.getAttrListSpan(attrs),
             String("The TPDE backend does not support disabling the red zone on x86_64"));
         return;
     }
