@@ -1303,7 +1303,7 @@ apply:
 | [#1832](https://github.com/spicelang/spice/issues/1832) | Find the linker toolchain on `PATH` and allow overriding it                                   | `link` (program lookup, command builders), `driver/cli` (options)                                                              | 7.7, after 7.1                | None. New unit tests for the lookup.                                                                                     |
 | [#1833](https://github.com/spicelang/spice/issues/1833) | Pass the arguments after `--` to the program in `spice run`                                  | `driver/cli`, `driver/commands/run`                                                                                            | 7.7, after 7.3                | None. New tests.                                                                                                         |
 | [#1901](https://github.com/spicelang/spice/issues/1901) | Assigning to `*this` does not destruct the old value                                         | `sema/check` (`StructAssign.decideTargetDtor`: the object of a method holds a value)                                           | Follow-up of 7.7, before cutover | Output of cases with `*this = other` in a method: none in the corpus. The `math_bigInt` test program and the `manifest` builtin tests stop leaking. |
-| [#1830](https://github.com/spicelang/spice/issues/1830) | Signed integer overflow: document it and trap in debug builds                                | `sema/ops` (a `LoweringKind` with overflow check), `codegen/llvm/op-emitter` (the `llvm.sadd.with.overflow` family)            | Phase 9, the first change after cutover | The IR of every debug-build case with signed arithmetic: 66 of the O0 IR refs today. Done before cutover, it would need 66 `-next` IR variants and blur the IR oracle while codegen is ported. The docs part does not depend on the compiler and can be done any time. |
+| [#1830](https://github.com/spicelang/spice/issues/1830) | Signed integer overflow: document it. Done as wrapping (no `nsw`), not as a trap in debug builds | `sema/ops` (a `LoweringKind` with overflow check), `codegen/llvm/op-emitter` (the `llvm.sadd.with.overflow` family)            | Phase 9, the first change after cutover | The IR of every debug-build case with signed arithmetic: 66 of the O0 IR refs today. Done before cutover, it would need 66 `-next` IR variants and blur the IR oracle while codegen is ported. The docs part does not depend on the compiler and can be done any time. |
 
 Not part of the migration:
 
@@ -1512,7 +1512,7 @@ platforms now) and the `next` mode of the benchmark workflow.
 
 ### 9.11 Phase 9: improvements enabled by the architecture (after cutover, optional)
 
-- Fix [#1830](https://github.com/spicelang/spice/issues/1830) (trap on signed overflow in debug builds) as the first change after cutover (8.8).
+- Fix [#1830](https://github.com/spicelang/spice/issues/1830) as the first change after cutover (8.8). Done: signed overflow wraps (no `nsw` flag) instead of trapping in debug builds, and is documented.
 - Let `Result` and `Optional` manage their payload with the manual field lifetime (D8) once stage0 supports it, and
   close [#1812](https://github.com/spicelang/spice/issues/1812).
 - Parallel front end (6.3). Error recovery and a collect-all diagnostic policy behind a flag.

@@ -1,0 +1,37 @@
+// TEST: -O2
+// Signed overflow wraps around (two's complement). The arithmetic instructions carry no 'no signed wrap' flag, so the optimizer must not assume
+// that an overflow never happens and fold the checks below. The values depend on argc, so they are unknown at compile time
+
+f<bool> willOverflowInt(int a) {
+    return a + 1 < a;
+}
+
+f<bool> willOverflowLong(long a) {
+    return a + 1l < a;
+}
+
+f<int> main(int argc, string[] argv) {
+    const int max = 2147483646 + argc;  // INT_MAX
+    const int min = -2147483647 - argc; // INT_MIN
+    const long longMax = 9223372036854775806l + cast<long>(argc); // LONG_MAX
+
+    assert willOverflowInt(max);
+    assert willOverflowLong(longMax);
+    assert min - 1 > min;
+    assert max * 2 == -2;
+    assert -min == min;
+
+    int inc = max;
+    inc++;
+    assert inc == min;
+
+    int dec = min;
+    dec--;
+    assert dec == max;
+
+    int sum = max;
+    sum += 1;
+    assert sum == min;
+
+    printf("All assertions passed!\n");
+}

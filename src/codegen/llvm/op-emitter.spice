@@ -163,7 +163,6 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
     llvm::IRBuilder& builder = this.ctx.unit.builder;
     // The compound `/=` and `%=` take the signedness of the lhs (legacy passes the type of the lhs twice)
     const QualType signRhsType = rule.hasFlag(OPF_SIGN_FROM_LHS) ? lhsType : rhsType;
-    const bool nsw = lhsType.quals.isSigned() && rhsType.quals.isSigned();
     llvm::Value res;
     switch rule.lowering {
         case LoweringKind::FADD: { res = builder.createFAdd(lhsV, rhsV); }
@@ -178,9 +177,9 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
             }
             res = builder.createFRem(lhsV, rhsV);
         }
-        case LoweringKind::IADD: { res = nsw ? builder.createNSWAdd(lhsV, rhsV) : builder.createAdd(lhsV, rhsV); }
-        case LoweringKind::ISUB: { res = nsw ? builder.createNSWSub(lhsV, rhsV) : builder.createSub(lhsV, rhsV); }
-        case LoweringKind::IMUL: { res = nsw ? builder.createNSWMul(lhsV, rhsV) : builder.createMul(lhsV, rhsV); }
+        case LoweringKind::IADD: { res = builder.createAdd(lhsV, rhsV); }
+        case LoweringKind::ISUB: { res = builder.createSub(lhsV, rhsV); }
+        case LoweringKind::IMUL: { res = builder.createMul(lhsV, rhsV); }
         case LoweringKind::IDIV: { res = this.isSignedOperation(lhsType, signRhsType) ? builder.createSDiv(lhsV, rhsV) : builder.createUDiv(lhsV, rhsV); }
         case LoweringKind::IREM: { res = this.isSignedOperation(lhsType, signRhsType) ? builder.createSRem(lhsV, rhsV) : builder.createURem(lhsV, rhsV); }
         case LoweringKind::SHL: { res = builder.createShl(lhsV, rhsV); }
@@ -288,14 +287,10 @@ public f<ExprResult> OpEmitter.emitUnary(const OpRule& rule, ExprResult& operand
 // legacy: op-rule-conversion-manager.spice:935-967 (getIncDecInst)
 public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value, const QualType& operandType) {
     llvm::IRBuilder& builder = this.ctx.unit.builder;
-    const bool isSigned = operandType.quals.isSigned();
     switch rule.lowering {
         case LoweringKind::INC, LoweringKind::DEC: {
             const llvm::Value one = llvm::getConstInt(lowerReferenced(*this.ctx, operandType), 1ul);
-            if rule.lowering == LoweringKind::INC {
-                return isSigned ? builder.createNSWAdd(value, one) : builder.createAdd(value, one);
-            }
-            return isSigned ? builder.createNSWSub(value, one) : builder.createSub(value, one);
+            return rule.lowering == LoweringKind::INC ? builder.createAdd(value, one) : builder.createSub(value, one);
         }
         case LoweringKind::PTR_INC, LoweringKind::PTR_DEC: {
             const unsigned long offset = rule.lowering == LoweringKind::PTR_INC ? 1ul : cast<unsigned long>(-1l);

@@ -66,8 +66,8 @@ public p FoldResult.ctor() {
     this.divisionByZero = false;
 }
 
-// Signed `+`, `-` and `*` of Spice lower to `add nsw`, `sub nsw` and `mul nsw` (legacy: OpRuleConversionManager.isNSW), so a signed overflow
-// is poison. The fold wraps, so it computes on `unsigned long`, whose operations have no such flag, and casts back.
+// Signed `+`, `-` and `*` of Spice wrap on overflow (two's complement, the instructions carry no `nsw` flag). The fold computes on `unsigned long`
+// and casts back, so that the compiler itself does not rely on signed overflow.
 f<long> wrapAdd(long a, long b) {
     return cast<long>(cast<unsigned long>(a) + cast<unsigned long>(b));
 }
