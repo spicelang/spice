@@ -61,12 +61,12 @@ public f<Result<ExecResult>> exec(const String& program, const Vector<String>& a
  * so the program behaves as if invoked from the terminal.
  *
  * @param executablePath Path to the executable to run
+ * @param args Arguments for the executable (without the program itself)
  * @return Termination status (exit code and terminating signal) of the executed binary, or an error if it could not be started
  */
 // legacy: util/system-util.spice:66-75
-public f<Result<ProcessStatus>> run(const String& executablePath) {
-    const Vector<String> noArgs;
-    return runProcessWithStatus(executablePath, noArgs);
+public f<Result<ProcessStatus>> run(const String& executablePath, const Vector<String>& args) { // deviation: #1833 (the arguments)
+    return runProcessWithStatus(executablePath, args);
 }
 
 /**
@@ -416,9 +416,19 @@ f<bool> testRunInheritsStreamsAndReportsStatus() {
     if isWindows() {
         return true; // The commands of the test only exist on Unix
     }
-    const Result<ProcessStatus> status = run(String("true"));
+    const Vector<String> noArgs;
+    const Result<ProcessStatus> status = run(String("true"), noArgs);
     assert status.isOk() && status.unwrap().exitCode == 0;
-    assert run(String("non-existing-command")).isErr();
+    assert run(String("non-existing-command"), noArgs).isErr();
+    // deviation: #1833. The arguments reach the program: test(1) exits with 0 for a non-empty string and 1 for an empty one
+    Vector<String> nonEmpty;
+    nonEmpty.pushBack(String("-n"));
+    nonEmpty.pushBack(String("x"));
+    assert run(String("test"), nonEmpty).unwrap().exitCode == 0;
+    Vector<String> empty;
+    empty.pushBack(String("-n"));
+    empty.pushBack(String(""));
+    assert run(String("test"), empty).unwrap().exitCode == 1;
     return true;
 }
 

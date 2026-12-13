@@ -133,6 +133,56 @@ f<bool> testLinkExecutable() {
 }
 
 #[test]
+f<bool> testLinkWithOverriddenTools() {
+    // deviation: #1832. The options pick the tools, a bare name is searched in the locator, a path is used as is
+    if !isUnixBased() {
+        return true; // LCOV_EXCL_LINE - coverage runs on Linux
+    }
+    const FilePath dir = makeUniqueTestDir("spice-next-link-override");
+    Vector<string> tools;
+    tools.pushBack("clang");
+    tools.pushBack("ld");
+    tools.pushBack("gcc-13");
+    tools.pushBack("mold");
+    tools.pushBack("llvm-ar");
+    const ToolLocator locator = toolchainIn(dir, tools);
+    const String root = String(dir.toString()) + "/";
+    LinkSettings settings = hostedSettings();
+    settings.linkerInvoker = String("gcc-13");
+    settings.linker = root + "mold";
+    LinkRequest request;
+    request.addEmittedObjectFile(FilePath("out/main.o"));
+    FakeToolRunner toolRunner;
+    FakeConsole console;
+    LinkerRunner runner = LinkerRunner(&settings, &request, &locator, &toolRunner, &console);
+    runner.prepare();
+    LinkFailure failure;
+    assert runner.run(failure);
+    assert toolRunner.commands.getSize() == 1ul;
+    assert toolRunner.commands.get(0ul) == root + "gcc-13 -fuse-ld=" + root + "mold -o out/app out/main.o -Wl,-z,relro -Wl,-z,now -pie";
+
+    // A tool that does not exist is reported with the option
+    LinkSettings missingSettings = hostedSettings();
+    missingSettings.linkerInvoker = String("no-such-invoker");
+    LinkerRunner missing = LinkerRunner(&missingSettings, &request, &locator, &toolRunner, &console);
+    assert !missing.run(failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::LINKER_INVOKER_NOT_FOUND);
+    assert failure.message == "The tool 'no-such-invoker' of the option --linker-invoker was not found";
+
+    // The archiver
+    LinkSettings archiveSettings = hostedSettings();
+    archiveSettings.kind = LinkKind::STATIC_LIBRARY;
+    archiveSettings.outputPath = FilePath("out/libapp.a");
+    archiveSettings.archiver = String("llvm-ar");
+    LinkerRunner archiver = LinkerRunner(&archiveSettings, &request, &locator, &toolRunner, &console);
+    archiver.prepare();
+    assert archiver.run(failure);
+    assert toolRunner.commands.get(1ul) == root + "llvm-ar rcs out/libapp.a out/main.o";
+    removeTestDir(dir);
+    return true;
+}
+
+#[test]
 f<bool> testLinkFailureAndOutput() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux

@@ -19,11 +19,18 @@ The `test` subcommand can be used to run individual tests or the whole test suit
     $ spice t [options] <test-source-file>
     ```
 
+## Arguments for the test executable
+Everything after `--` is passed to the executable of the tests as its command line arguments:
+```sh
+$ spice test main.spice -- foo
+```
+
 ## Options
 You can apply following options to the `test` subcommand:
 
 | Option                    | Short        | Description                                                                                                                                                                                                                                                                                                         |
 |---------------------------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `--archiver`              | -            | Archiver for static libraries, e.g. `llvm-ar`, or the path of one. A name is looked up in the usual directories, then on the `PATH`. Default: the first supported archiver that is found                                                                                                                            |
 | `--build-var`             | `-b`         | Add build variable to parametrize the compiled program (e.g. -v key=value)                                                                                                                                                                                                                                          |
 | `--code-model`            | -            | Code model. <br> Valid values: `default` (`small`), `tiny` (AArch64 ELF), `small`, `kernel` (x86_64), `medium` (x86_64), `large`                                                                                                                                                                                    |
 | `--coverage`              | -            | Instrument code for coverage analysis (gcov-compatible `.gcno`/`.gcda` output). Implies `--debug-info=line-only` if no debug info level was requested explicitly, rejects an explicit `--debug-info=none`, and is incompatible with `-lto`.                                                                         |
@@ -43,6 +50,8 @@ You can apply following options to the `test` subcommand:
 | `--dump-types`            | -            | Dump all used types                                                                                                                                                                                                                                                                                                 |
 | `--jobs <n>`              | `-j <n>`     | Set number of jobs to parallelize compilation (default is auto)                                                                                                                                                                                                                                                     |
 | `--keep-frame-pointers`   | -            | Set up a frame pointer in every function, so profilers can walk the stack                                                                                                                                                                                                                                           |
+| `--linker`                | -            | Linker, e.g. `mold`, `lld` or `gold`, or the path of one. A name is looked up in the usual directories, then on the `PATH`. Default: the first supported linker that is found                                                                                                                                       |
+| `--linker-invoker`        | -            | Program that invokes the linker: `clang` or `gcc`, or the path of one (e.g. `/usr/bin/gcc-13`). A name is looked up in the usual directories, then on the `PATH`. The kind of the program is taken from its name. Default: the first of `clang` and `gcc` that is found                                             |
 | `--native-features`       | -            | Tune the output for the CPU of the compiling machine. The output might not run on other machines                                                                                                                                                                                                                    |
 | `--no-red-zone`           | -            | Do not use the red zone below the stack pointer (x86_64), e.g. for kernel code                                                                                                                                                                                                                                      |
 | -                         | `-O<x>`      | Set optimization level. <br> Valid options: `-O0` (default), `-O1`, `-O2`, `-O3`, `-Os`, `-Oz`                                                                                                                                                                                                                      |

@@ -69,6 +69,9 @@ public f<LinkSettings> createLinkSettings(const ResolvedOptions& options) {
     settings.sanitizer = cast<TargetSanitizer>(cast<int>(options.instrumentation.sanitizer));
     settings.codeCoverage = options.instrumentation.codeCoverage;
     settings.linkerScript = options.linkerScript;
+    settings.linkerInvoker = options.linkerInvoker;
+    settings.linker = options.linker;
+    settings.archiver = options.archiver;
     settings.outputPath = options.outputPath;
     settings.outputDir = options.outputDir;
     settings.objectExtension = String(getOutputFileExtension(String(options.targetTriple.value), OutputContainer::OBJECT_FILE));

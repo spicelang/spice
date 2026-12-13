@@ -152,8 +152,14 @@ f<bool> LinkerRunner.expandLinkerFlags(Vector<String>& expandedFlags, LinkFailur
  * @return Whether both were found
  */
 f<bool> LinkerRunner.findToolchain(ToolPath& invoker, ToolPath& linker, LinkFailure& failure) {
-    if !findLinkerInvoker(*this.locator, invoker, failure) {
+    // deviation: #1832 (the user can choose the tools)
+    const bool foundInvoker = this.settings.linkerInvoker.isEmpty() ? findLinkerInvoker(*this.locator, invoker, failure) :
+        resolveToolOption(*this.locator, ToolKind::LINKER_INVOKER, this.settings.linkerInvoker, invoker, failure);
+    if !foundInvoker {
         return false;
+    }
+    if !this.settings.linker.isEmpty() {
+        return resolveToolOption(*this.locator, ToolKind::LINKER, this.settings.linker, linker, failure);
     }
     return findLinker(*this.locator, *this.settings, invoker.name == "gcc", linker, failure);
 }
@@ -314,7 +320,10 @@ f<bool> LinkerRunner.archive(LinkFailure& failure) {
 
     // Find the archiver
     ToolPath archiver;
-    if !findArchiver(*this.locator, archiver, failure) {
+    // deviation: #1832 (the user can choose the archiver)
+    const bool foundArchiver = this.settings.archiver.isEmpty() ? findArchiver(*this.locator, archiver, failure) :
+        resolveToolOption(*this.locator, ToolKind::ARCHIVER, this.settings.archiver, archiver, failure);
+    if !foundArchiver {
         return false;
     }
 

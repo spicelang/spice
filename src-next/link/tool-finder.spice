@@ -3,6 +3,7 @@
 // Std imports
 import "std/data/vector";
 import "std/io/file";
+import "std/io/filepath";
 import "std/iterator/array-iterator";
 import "std/os/os";
 import "std/os/process";
@@ -29,11 +30,13 @@ public p ToolPath.ctor(const String& name, const String& path) {
 }
 
 /**
- * Looks the tools up in a list of directories. The list is a field, so that tests can search a directory of their own
+ * Looks the tools up in a list of directories, and then on the PATH. The list is a field, so that tests can search a directory of their own
  */
-// legacy: util/system-util.spice:249-373 (the directories are spelled out in each of the finders)
+// legacy: util/system-util.spice:249-373 (the directories are spelled out in each of the finders, and only the lld flavors are looked up on the PATH)
+// deviation: #1832 (every tool is looked up on the PATH behind the directories)
 public type ToolLocator struct {
     public Vector<String> searchDirs
+    public bool searchPath = true // Whether a tool, that is in none of the directories, is looked up on the PATH
 }
 
 public p ToolLocator.ctor() {
@@ -44,21 +47,30 @@ public p ToolLocator.ctor() {
 
 /**
  * @param searchDirs The directories to search, in order. Each ends with a slash
+ * @param searchPath Whether to look the tools up on the PATH behind the directories. Tests search their directory only
  */
-public p ToolLocator.ctor(const Vector<String>& searchDirs) {
+public p ToolLocator.ctor(const Vector<String>& searchDirs, bool searchPath = false) {
     this.searchDirs = searchDirs;
+    this.searchPath = searchPath;
 }
 
 /**
  * @param name Name of the tool
- * @param path Receives the path of the first directory with a file of that name
+ * @param path Receives the path of the first directory with a file of that name, or of the first directory of the PATH
  * @return Whether the tool was found
  */
-f<bool> ToolLocator.find(string name, String& path) {
+public f<bool> ToolLocator.find(string name, String& path) {
     foreach const String& dir : this.searchDirs {
         const String candidate = dir + name;
         if fileExists(candidate.getRaw()) {
             path = candidate;
+            return true;
+        }
+    }
+    if this.searchPath {
+        const String onPath = findProgram(String(name));
+        if !onPath.isEmpty() {
+            path = onPath;
             return true;
         }
     }
@@ -148,14 +160,6 @@ public f<bool> findLinker(const ToolLocator& locator, const LinkSettings& settin
                 return true;
             }
         }
-        // The required lld flavor may also be installed elsewhere, e.g. by Homebrew to /opt/homebrew/bin
-        if requiresLLD {
-            const String lldPath = findProgram(String(requiredLLD));
-            if !lldPath.isEmpty() {
-                tool = ToolPath(String(requiredLLD), lldPath);
-                return true;
-            }
-        }
     } else if isWindows() {                                                   // LCOV_EXCL_LINE - coverage runs on Linux
         foreach const string linkerName : ["lld", "ld"] {                     // LCOV_EXCL_LINE - coverage runs on Linux
             if isCommandAvailable(linkerName) {                               // LCOV_EXCL_LINE - coverage runs on Linux
@@ -202,4 +206,112 @@ public f<bool> findArchiver(const ToolLocator& locator, ToolPath& tool, LinkFail
     }
     failure.setLinkerError(LinkerErrorType::ARCHIVER_NOT_FOUND, String("No supported archiver was found on the system. Supported are: llvm-ar and ar"));
     return false;
+}
+
+/**
+ * The tools that the user can choose with an option of the command line
+ */
+// deviation: #1832
+public type ToolKind enum {
+    LINKER_INVOKER = 0,
+    LINKER = 1,
+    ARCHIVER = 2
+}
+
+/**
+ * @return The names of the tools of the kind that the link step knows, e.g. to tell a GCC from a Clang invoker
+ */
+f<Vector<String>> getKnownToolNames(ToolKind kind) {
+    Vector<String> names;
+    switch kind {
+        case ToolKind::LINKER_INVOKER: {
+            names.pushBack(String("clang"));
+            names.pushBack(String("gcc"));
+        }
+        case ToolKind::LINKER: {
+            foreach const string name : ["wild", "mold", "ld.lld", "ld64.lld", "wasm-ld", "gold", "ld", "lld"] {
+                names.pushBack(String(name));
+            }
+        }
+        default: {
+            foreach const string name : ["llvm-ar", "gcc-ar", "ar", "llvm-lib", "lib"] {
+                names.pushBack(String(name));
+            }
+        }
+    }
+    return names;
+}
+
+/**
+ * Get the name that the link step knows a tool by, from the file name of the tool: `clang-21` and `x86_64-linux-gnu-gcc-14` are `clang` and `gcc`. The link step
+ * decides what to pass to a tool by this name. A tool that it does not know keeps its file name (without a version suffix), and is treated like a tool of no
+ * special flavor
+ *
+ * @param kind Kind of the tool, which decides which names are known
+ * @param fileName File name of the tool, with or without the extension of an executable
+ * @return The name of the flavor
+ */
+// deviation: #1832
+public f<String> getToolFlavor(ToolKind kind, const String& fileName) {
+    String name = fileName;
+    if name.endsWith(".exe") {
+        name = name.getSubstring(0l, name.getLength() - 4l);
+    }
+    // A version suffix: `clang-21`, `ld.lld-21`, `gcc-14.2`
+    const long dash = name.rfind('-');
+    if dash > 0l && dash + 1l < name.getLength() {
+        bool isVersion = true;
+        for long i = dash + 1l; i < name.getLength(); i++ {
+            const char c = name[i];
+            if (c < '0' || c > '9') && c != '.' {
+                isVersion = false;
+                break;
+            }
+        }
+        if isVersion {
+            name = name.getSubstring(0l, dash);
+        }
+    }
+    // Take the longest known name that the file name is, or ends in behind the prefix of a target (`aarch64-linux-gnu-gcc`)
+    String best;
+    foreach const String& known : getKnownToolNames(kind) {
+        const bool matches = name == known || name.endsWith((String("-") + known).getRaw());
+        if matches && known.getLength() > best.getLength() {
+            best = known;
+        }
+    }
+    return best.isEmpty() ? name : best;
+}
+
+/**
+ * Resolve a tool that the user chose with an option: `--linker-invoker`, `--linker` or `--archiver`. A value with a path separator is the path of the tool and has
+ * to exist, any other value is the name of a tool, which is looked up like the tools that the link step chooses itself
+ *
+ * @param locator Where to look for a tool that is given by its name
+ * @param kind Kind of the tool
+ * @param value The value of the option
+ * @param tool Receives the tool
+ * @param failure Receives the error if there is none
+ * @return Whether the tool was found
+ */
+// deviation: #1832
+public f<bool> resolveToolOption(const ToolLocator& locator, ToolKind kind, const String& value, ToolPath& tool, LinkFailure& failure) {
+    const bool isPath = value.find('/') != -1l || value.find('\\') != -1l;
+    String path = value;
+    // The generic 'lld' driver refuses to be invoked directly on Unix, so the name of the lld linker is the one of its ELF flavor
+    const String lookupName = kind == ToolKind::LINKER && value == "lld" && isUnixBased() ? String("ld.lld") : value;
+    if !isPath && !locator.find(lookupName.getRaw(), path) {
+        path = String();
+    }
+    if path.isEmpty() || (isPath && !fileExists(path.getRaw())) {
+        const bool isInvoker = kind == ToolKind::LINKER_INVOKER;
+        const string optionName = isInvoker ? "--linker-invoker" : (kind == ToolKind::LINKER ? "--linker" : "--archiver");
+        const String message = String("The tool '") + value + "' of the option " + optionName + " was not found";
+        const LinkerErrorType code = isInvoker ? LinkerErrorType::LINKER_INVOKER_NOT_FOUND : (kind == ToolKind::LINKER ? LinkerErrorType::LINKER_NOT_FOUND : LinkerErrorType::ARCHIVER_NOT_FOUND);
+        failure.setLinkerError(code, message);
+        return false;
+    }
+    FilePath filePath = FilePath(path.getRaw());
+    tool = ToolPath(getToolFlavor(kind, filePath.getFileName()), path);
+    return true;
 }

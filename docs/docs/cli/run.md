@@ -19,6 +19,15 @@ The `run` subcommand can be used to compile your Spice project to an executable 
     $ spice r [options] <main-source-file>
     ```
 
+## Arguments for the program
+Everything after `--` is passed to the program as its command line arguments, so `spice run` can be used for programs
+that read `argv`:
+```sh
+$ spice run main.spice -- foo --bar=1
+```
+The compiler does not interpret anything after the first `--`, so the program also gets arguments that look like options
+of the compiler, and further `--`. Without `--`, the program gets no arguments.
+
 ## Exit code
 `spice run` exits with the exit code of the program, so scripts can check it like for the program itself. If the program
 exits with a non-zero exit code, the compiler reports it, e.g.:
@@ -39,6 +48,7 @@ You can apply following options to the `run` subcommand:
 
 | Option                    | Short        | Description                                                                                                                                                                                                                                                                                                         |
 |---------------------------|--------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| `--archiver`              | -            | Archiver for static libraries, e.g. `llvm-ar`, or the path of one. A name is looked up in the usual directories, then on the `PATH`. Default: the first supported archiver that is found                                                                                                                            |
 | `--build-mode`            | `-m`         | Controls the build mode. <br> Valid values: `debug` (default) and `release`                                                                                                                                                                                                                                         |
 | `--build-var`             | `-b`         | Add build variable to parametrize the compiled program (e.g. -v key=value)                                                                                                                                                                                                                                          |
 | `--code-model`            | -            | Code model. <br> Valid values: `default` (`small`), `tiny` (AArch64 ELF), `small`, `kernel` (x86_64), `medium` (x86_64), `large`                                                                                                                                                                                    |
@@ -60,6 +70,8 @@ You can apply following options to the `run` subcommand:
 | `--freestanding`          | -            | Compile for an environment without hosted libc, crt0 and OS. See the [freestanding how-to](../how-to/freestanding.md)                                                                                                                                                                                               |
 | `--jobs <n>`              | `-j <n>`     | Set number of jobs to parallelize compilation (default is auto)                                                                                                                                                                                                                                                     |
 | `--keep-frame-pointers`   | -            | Set up a frame pointer in every function, so profilers can walk the stack                                                                                                                                                                                                                                           |
+| `--linker`                | -            | Linker, e.g. `mold`, `lld` or `gold`, or the path of one. A name is looked up in the usual directories, then on the `PATH`. Default: the first supported linker that is found                                                                                                                                       |
+| `--linker-invoker`        | -            | Program that invokes the linker: `clang` or `gcc`, or the path of one (e.g. `/usr/bin/gcc-13`). A name is looked up in the usual directories, then on the `PATH`. The kind of the program is taken from its name. Default: the first of `clang` and `gcc` that is found                                             |
 | `--native-features`       | -            | Tune the output for the CPU of the compiling machine. The output might not run on other machines                                                                                                                                                                                                                    |
 | `--no-red-zone`           | -            | Do not use the red zone below the stack pointer (x86_64), e.g. for kernel code                                                                                                                                                                                                                                      |
 | -                         | `-O<x>`      | Set optimization level. <br> Valid options: `-O0` (default in `debug` mode), `-O1`, `-O2` (default in `release` mode), `-O3`, `-Os`, `-Oz`                                                                                                                                                                          |

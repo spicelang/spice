@@ -24,9 +24,26 @@ import "@/driver/options/options-types";
  */
 // legacy: driver.spice:311-328 (Driver.parse)
 public f<int> parseCommandLine(CliDeclaration& declaration, OptionResolver& resolver, IHostEnvironment* host, ResolvedOptions& options, ResolvePlan& plan, int argc, string[] argv) {
-    const int exitCode = declaration.parse(argc, argv);
+    // deviation: #1833. The arguments after the first "--" are for the executed program. The parser never sees them
+    int parsedArgc = argc;
+    for int argNo = 1; argNo < argc; argNo++ {
+        if String(argv[argNo]) == "--" {
+            parsedArgc = argNo;
+            break;
+        }
+    }
+    const int exitCode = declaration.parse(parsedArgc, argv);
     if exitCode != 0 {
         return exitCode;
+    }
+    const bool hasProgramArgs = parsedArgc < argc;
+    if hasProgramArgs {
+        const RawOptions& parsed = declaration.raw;
+        if !parsed.shouldExecute && (parsed.shouldCompile || parsed.shouldInstall || parsed.shouldUninstall || parsed.shouldFormat) {
+            printf("Arguments after '--' are only supported by the commands 'run' and 'test'.\n");
+            printf("Run with --help for more information.\n");
+            return 1;
+        }
     }
 
     // The main source file has to exist. In --test-mode, a missing file is reported by the pipeline instead, so the compile path
@@ -40,6 +57,9 @@ public f<int> parseCommandLine(CliDeclaration& declaration, OptionResolver& reso
     }
 
     options = raw.options;
+    for int argNo = parsedArgc + 1; argNo < argc; argNo++ {
+        options.programArgs.pushBack(String(argv[argNo]));
+    }
     resolver.finalizeOptions(raw, options, plan);
     return 0;
 }

@@ -37,6 +37,9 @@ public type LinkSettings struct {
     public TargetSanitizer sanitizer = TargetSanitizer::NONE
     public bool codeCoverage = false
     public FilePath linkerScript // Passed to the linker with '-T', if set
+    public String linkerInvoker // The linker invoker the user chose, a name or a path. Empty to search for one. #1832
+    public String linker // The linker the user chose, a name or a path. Empty to search for one. #1832
+    public String archiver // The archiver the user chose, a name or a path. Empty to search for one. #1832
     public FilePath outputPath
     public FilePath outputDir // Where the object files of additional sources go
     public String objectExtension // The extension of an object file of the target, without the dot

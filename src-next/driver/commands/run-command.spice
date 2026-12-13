@@ -73,7 +73,7 @@ public f<int> runExecutable(const ResolvedOptions& options) {
     FilePath executablePath = options.outputPath;
     executablePath.makeNative();
     const String pathString = String(executablePath.toString());
-    Result<ProcessStatus> runResult = run(pathString);
+    Result<ProcessStatus> runResult = run(pathString, options.programArgs); // deviation: #1833
     if runResult.isErr() {
         const SourceManager sourceManager;
         const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::COMPILER, cast<unsigned int>(CompilerErrorType::IO_ERROR), Span(), "Failed to execute: " + pathString);
