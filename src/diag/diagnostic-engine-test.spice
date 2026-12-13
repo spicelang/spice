@@ -1,0 +1,162 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/diag/diagnostic-engine";
+import "@/diag/render";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+
+// A semantic error of the given kind at the given span of a file
+f<Diagnostic> makeTestError(FileId file, unsigned int start, unsigned int stop, const string message, bool soft) {
+    Diagnostic error = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::DUPLICATE_SYMBOL), Span(file, start, stop), String(message));
+    error.soft = soft;
+    return error;
+}
+
+#[test]
+f<bool> testFatalErrorsKeepTheFirst() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("source.spice"), String("abc\ndef\n"));
+    DiagnosticEngine engine;
+    assert !engine.mustStop() && engine.renderStop(sourceManager).isEmpty();
+    // A hard semantic error stops the pipeline at the next checkpoint. The first one wins
+    engine.report(file, makeTestError(file, 0u, 3u, "first", false));
+    engine.report(file, makeTestError(file, 4u, 7u, "second", false));
+    assert engine.mustStop();
+    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: first\n\n1  abc\n   ^^^";
+    // A fatal error that comes later beats the hard error, because legacy printed it right away
+    engine.report(file, makeDiagnostic(DiagnosticFamily::PARSER, 0u, Span(file, 4u, 5u), String("one")));
+    engine.report(file, makeDiagnostic(DiagnosticFamily::LEXER, 0u, Span(file, 0u, 1u), String("two")));
+    assert engine.renderStop(sourceManager) == "[Error|Parser] source.spice:2:1: Parsing failed: one";
+    return true;
+}
+
+#[test]
+f<bool> testSoftErrorsAreCollectedForAllModules() {
+    SourceManager sourceManager;
+    const FileId first = sourceManager.addString(String("source.spice"), String("aaa\nbbb\nccc\n"));
+    const FileId second = sourceManager.addString(String("source1.spice"), String("xxx\n"));
+    DiagnosticEngine engine;
+    engine.report(first, makeTestError(first, 0u, 3u, "one", true));
+    // The same position, another message and end: dropped
+    engine.report(first, makeTestError(first, 0u, 2u, "dropped", true));
+    engine.report(first, makeTestError(first, 8u, 11u, "two", true));
+    // The same offset in another file is another position
+    engine.report(second, makeTestError(second, 0u, 3u, "other module", true));
+    assert !engine.mustStop() && engine.hasSoftErrors();
+    // Legacy has one ErrorManager: the checkpoint of the second module prints the soft errors of the first one as well
+    engine.flushSoftErrors(sourceManager);
+    assert engine.mustStop();
+    assert engine.renderStop(sourceManager) == "[Error|Compiler]:\nUnresolved soft errors: There are unresolved errors. Please fix them and recompile.\n\n" +
+        "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: one\n\n1  aaa\n   ^^^\n\n" +
+        "[Error|Semantic] source.spice:3:1:\nDuplicate symbol: two\n\n3  ccc\n   ^^^\n\n" +
+        "[Error|Semantic] source1.spice:1:1:\nDuplicate symbol: other module\n\n1  xxx\n   ^^^";
+    return true;
+}
+
+#[test]
+f<bool> testFlushWithoutSoftErrorsDoesNotStop() {
+    SourceManager sourceManager;
+    DiagnosticEngine engine;
+    engine.flushSoftErrors(sourceManager);
+    assert !engine.mustStop() && !engine.hasSoftErrors();
+    return true;
+}
+
+#[test]
+f<bool> testSoftErrorsWinOverAHardErrorAtAFlush() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\n"));
+    DiagnosticEngine engine;
+    engine.report(file, makeTestError(file, 0u, 3u, "soft", true));
+    engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
+    // Without a checkpoint for the hard error in between, legacy aborted with the soft errors (type-checker.spice:1804)
+    engine.flushSoftErrors(sourceManager);
+    assert engine.renderStop(sourceManager).startsWith("[Error|Compiler]:\nUnresolved soft errors:");
+    return true;
+}
+
+#[test]
+f<bool> testHardErrorBeatsSoftErrorsIfTheCheckpointComesFirst() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\n"));
+    DiagnosticEngine engine;
+    engine.report(file, makeTestError(file, 0u, 3u, "soft", true));
+    engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
+    // The scheduler stops at mustStop() and does not flush, as checkForHardError comes before checkForSoftErrors
+    assert engine.mustStop();
+    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: hard\n\n1  aaa\n   ^^^";
+    return true;
+}
+
+#[test]
+f<bool> testFatalErrorBeforeAFlushStays() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\n"));
+    DiagnosticEngine engine;
+    engine.report(file, makeTestError(file, 0u, 3u, "soft", true));
+    engine.report(file, makeDiagnostic(DiagnosticFamily::CLI, 0u, Span(), String("fatal")));
+    engine.flushSoftErrors(sourceManager);
+    assert engine.renderStop(sourceManager) == "[Error|CLI] Incompatible options: fatal";
+    return true;
+}
+
+#[test]
+f<bool> testImmediateSemanticErrorIsFatal() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("source.spice"), String("aaa\nbbb\n"));
+    DiagnosticEngine engine;
+    engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
+    // legacy abortWithSemanticError prints right away, so it wins over the hard error that was recorded before
+    Diagnostic immediate = makeTestError(file, 4u, 7u, "immediate", false);
+    immediate.immediate = true;
+    engine.report(file, immediate);
+    engine.report(file, makeTestError(file, 0u, 3u, "later", false));
+    assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:2:1:\nDuplicate symbol: immediate\n\n2  bbb\n   ^^^";
+    return true;
+}
+
+#[test]
+f<bool> testWarningsAreDeduplicatedPerModule() {
+    SourceManager sourceManager;
+    const FileId first = sourceManager.addString(String("source.spice"), String("aaa\nbbb\n"));
+    const FileId second = sourceManager.addString(String("source1.spice"), String("aaa\n"));
+    DiagnosticEngine engine;
+    const unsigned int unusedImport = cast<unsigned int>(CompilerWarningType::UNUSED_IMPORT);
+    const Diagnostic a = makeDiagnostic(DiagnosticFamily::WARNING, unusedImport, Span(first, 0u, 3u), String("a"));
+    const Diagnostic b = makeDiagnostic(DiagnosticFamily::WARNING, unusedImport, Span(first, 4u, 7u), String("b"));
+    engine.report(first, a);
+    engine.report(first, b);
+    engine.report(first, a);
+    engine.report(second, makeDiagnostic(DiagnosticFamily::WARNING, unusedImport, Span(second, 0u, 3u), String("a")));
+    // Warnings never stop the pipeline
+    assert !engine.mustStop();
+    const Vector<Diagnostic> warnings = engine.collectWarnings(sourceManager, first);
+    assert warnings.getSize() == 2l;
+    assert renderDiagnosticLine(sourceManager, warnings.get(0l)) == "\033[33m[Warning] source.spice:1:1: Unused import: a\033[0m\n";
+    assert renderDiagnosticLine(sourceManager, warnings.get(1l)) == "\033[33m[Warning] source.spice:2:1: Unused import: b\033[0m\n";
+    // Same message text in another module is another text
+    assert engine.collectWarnings(sourceManager, second).getSize() == 1l;
+    return true;
+}
+
+#[test]
+f<bool> testLintFindingsAreCountedBySeverity() {
+    DiagnosticEngine engine;
+    const FileId file = makeFileId(0u);
+    engine.report(file, makeLintFinding(Severity::ERROR, String("rule"), Span(), String("x")));
+    engine.report(file, makeLintFinding(Severity::ERROR, String("rule"), Span(), String("x")));
+    engine.report(file, makeLintFinding(Severity::WARNING, String("rule"), Span(), String("y")));
+    // Findings are not deduplicated and do not stop the pipeline
+    assert engine.getLintErrorCount() == 2u;
+    assert !engine.mustStop();
+    assert engine.collectLintFindings(file).getSize() == 3l;
+    assert engine.collectLintFindings(makeFileId(1u)).isEmpty();
+    return true;
+}

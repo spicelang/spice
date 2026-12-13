@@ -1,0 +1,103 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/source/snippet";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+
+// Build a manager with one in-memory file and the span of the first occurrence of `needle` in it
+f<Span> spanOf(SourceManager& sourceManager, const String& text, const string needle) {
+    const FileId file = sourceManager.addString(String("source.spice"), text);
+    const long start = text.find(needle);
+    assert start >= 0l;
+    return Span(file, cast<unsigned int>(start), cast<unsigned int>(start) + cast<unsigned int>(len(needle)));
+}
+
+#[test]
+f<bool> testSnippetOfAWordInALine() {
+    SourceManager sourceManager;
+    const String text = String("f<int> main() {\n    int a = 1;\n    dyn* dynPointer = &s;\n}\n");
+    const Span span = spanOf(sourceManager, text, "dyn*");
+    // Leading spaces are trimmed, and the marker sits below the span
+    assert getSnippet(sourceManager, span) == "3  dyn* dynPointer = &s;\n   ^^^^";
+    return true;
+}
+
+// The expected snippet was produced by the legacy compiler for this source (an undefined variable at 'anotherLongIdentifierName')
+#[test]
+f<bool> testSnippetKeepsContextAndDoesNotCutIdentifiers() {
+    SourceManager sourceManager;
+    const String text = String("f<int> main() {\n    int aVeryLongIdentifierNameThatNeedsContext = 1 + 2 + 3 + anotherLongIdentifierName + argument + andSomethingElseAtTheEnd;\n    return 0;\n}\n");
+    const Span span = spanOf(sourceManager, text, "anotherLongIdentifierName");
+    const String snippet = getSnippet(sourceManager, span);
+    assert snippet == "2  aVeryLongIdentifierNameThatNeedsContext = 1 + 2 + 3 + anotherLongIdentifierName + argument + andSomethingElseAtTheEnd\n" +
+        "                                                         ^^^^^^^^^^^^^^^^^^^^^^^^^";
+    return true;
+}
+
+#[test]
+f<bool> testSnippetOfAMultiLineSpanShowsTheFirstLine() {
+    SourceManager sourceManager;
+    const String text = String("if x {\n    foo();\n}\n");
+    const FileId file = sourceManager.addString(String("source.spice"), text);
+    const Span span = Span(file, 0u, cast<unsigned int>(text.getLength()) - 1u);
+    assert getSnippet(sourceManager, span) == "1  if x {\n   ^^^^^^";
+    return true;
+}
+
+#[test]
+f<bool> testSnippetOfAnInvalidSpanIsEmpty() {
+    SourceManager sourceManager;
+    assert getSnippet(sourceManager, Span()).isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testSnippetAtTheStartOfTheFile() {
+    SourceManager sourceManager;
+    const Span span = spanOf(sourceManager, String("foo bar\nnext\n"), "foo");
+    assert getSnippet(sourceManager, span) == "1  foo bar\n   ^^^";
+    return true;
+}
+
+#[test]
+f<bool> testSnippetOnTheLastLineWithoutTrailingNewline() {
+    SourceManager sourceManager;
+    const Span span = spanOf(sourceManager, String("a\nlet x = 1"), "x");
+    assert getSnippet(sourceManager, span) == "2  let x = 1\n       ^";
+    return true;
+}
+
+#[test]
+f<bool> testSnippetTrimsTrailingSpaces() {
+    SourceManager sourceManager;
+    const Span span = spanOf(sourceManager, String("x = 1;   \ny"), "1");
+    assert getSnippet(sourceManager, span) == "1  x = 1;\n       ^";
+    return true;
+}
+
+#[test]
+f<bool> testSnippetOfASpanAtTheEndOfTheFileHasNoMarker() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("source.spice"), String("ab"));
+    assert getSnippet(sourceManager, Span(file, 2u, 2u)) == "1  ab\n     ";
+    return true;
+}
+
+// The offsets are bytes, so the marker below a line with a multibyte character is one column too far right, like in legacy
+#[test]
+f<bool> testSnippetMarkerIsMisalignedBelowMultibyteCharacters() {
+    SourceManager sourceManager;
+    const Span span = spanOf(sourceManager, String("é = x;\n"), "x");
+    assert getSnippet(sourceManager, span) == "1  é = x;\n        ^";
+    return true;
+}
+
+#[test]
+f<bool> testSnippetOfASourceWithoutPathIsEmpty() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String(""), String("x"));
+    assert getSnippet(sourceManager, Span(file, 0u, 1u)).isEmpty();
+    return true;
+}

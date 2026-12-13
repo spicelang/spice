@@ -1,0 +1,37 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/diag/codes";
+import "@/diag/diagnostic";
+import "@/source/source-file";
+import "@/source/span";
+
+#[test]
+f<bool> testDiagnosticDefaults() {
+    const Span span = Span(makeFileId(0u), 3u, 5u);
+    const Diagnostic semantic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::DUPLICATE_SYMBOL), span, String("x"));
+    assert semantic.severity == Severity::ERROR;
+    assert semantic.withSnippet && !semantic.soft;
+    const Diagnostic parser = makeDiagnostic(DiagnosticFamily::PARSER, 0u, span, String("x"));
+    assert !parser.withSnippet;
+    const Diagnostic warning = makeDiagnostic(DiagnosticFamily::WARNING, 0u, Span(), String("x"));
+    assert warning.severity == Severity::WARNING && !warning.span.isValid();
+    const Diagnostic lint = makeLintFinding(Severity::INFO, String("naming-convention"), span, String("x"));
+    assert lint.family == DiagnosticFamily::LINT && getPrefix(lint) == "naming-convention";
+    assert getPrefix(semantic) == "Duplicate symbol";
+    return true;
+}
+
+#[test]
+f<bool> testCodeCounts() {
+    // The numbers of the legacy enums
+    assert getCodeCount(DiagnosticFamily::LEXER) == 1u;
+    assert getCodeCount(DiagnosticFamily::PARSER) == 9u;
+    assert getCodeCount(DiagnosticFamily::SEMANTIC) == 132u;
+    assert getCodeCount(DiagnosticFamily::COMPILER) == 13u;
+    assert getCodeCount(DiagnosticFamily::LINKER) == 5u;
+    assert getCodeCount(DiagnosticFamily::CLI) == 13u;
+    assert getCodeCount(DiagnosticFamily::WARNING) == 23u;
+    assert getCodeCount(DiagnosticFamily::LINT) == 0u;
+    return true;
+}

@@ -1,0 +1,9 @@
+{% include "_file-start.j2" %}
+#[test]
+f<bool> testAstNodeKinds() {
+    assert getAstNodeKindCount() == {{ kinds | length }}u;
+    assert cast<unsigned int>(AstNodeKind::{{ kinds[-1] }}) == {{ kinds | length }}u;
+    assert String(getAstNodeKindName(AstNodeKind::{{ kinds[0] }})) == "{{ nodes[0].struct }}";
+    assert String(getAstNodeKindName(AstNodeKind::{{ kinds[-1] }})) == "{{ nodes[-1].struct }}";
+    return true;
+}

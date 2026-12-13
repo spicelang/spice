@@ -5,7 +5,6 @@ import "std/type/types";
 
 // Own imports
 import "@/base/id";
-import "@/base/interner";
 import "@/source/span";
 import "@/syntax/ast/ast-enums";
 
@@ -97,15 +96,4 @@ public p AstHeader.ctor(AstNodeKind kind) {
     this.kind = kind;
     this.id = noNodeId();
     this.parent = noNodeId();
-}
-
-#[test]
-f<bool> testNodeIdsAndRanges() {
-    assert sizeof<NodeId>() == 4l && sizeof<Symbol>() == 4l;
-    assert !isNodeId(noNodeId()) && isNodeId(makeNodeId(0u));
-    const ChildRange range = ChildRange(3u, 2u);
-    assert range.start == 3u && range.count == 2u;
-    const AstHeader header = AstHeader(AstNodeKind::ENTRY);
-    assert header.kind == AstNodeKind::ENTRY && !isNodeId(header.id) && !isNodeId(header.parent);
-    return true;
 }

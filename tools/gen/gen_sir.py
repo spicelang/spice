@@ -3,6 +3,7 @@
 Reads src/sema/sir/sir.def (the format is described in its header) and writes, below src/sema/sir/:
   sir-enums.spice       the enums of the fields, SirKind and the kind names
   sir-nodes-<group>.spice the node structs: a header, typed child fields (SirId), list fields and value fields
+  sir-enums-test.spice  a test of the kind count and names
   sir-store.spice       SirStore: one IdVec per kind, the node table, the child and id arrays, add<Kind> and get<Kind>
   sir-store-test.spice  a test that adds and reads back a node of every kind
   sir-children.spice    getSirHeader and collectSirChildren, a switch over the kinds
@@ -225,6 +226,11 @@ def emit_enums(d: Definition) -> str:
     return render("sir-enums.spice.j2", GENERATOR, DEF_PATH, enums=enums, **views(d))
 
 
+def emit_enums_test(d: Definition) -> str:
+    enums = [{"name": name, "members": members} for name, members in d.enums]
+    return render("sir-enums-test.spice.j2", GENERATOR, DEF_PATH, imports=[own("sir-enums")], enums=enums, **views(d))
+
+
 def emit_nodes(d: Definition, group: str) -> str:
     group_nodes = [n for n in d.nodes if n.group == group]
     return render("sir-nodes.spice.j2", GENERATOR, DEF_PATH, imports=node_imports(group_nodes), nodes=[node_view(d, n) for n in group_nodes])
@@ -264,7 +270,7 @@ def emit_printer(d: Definition) -> str:
 
 def generate(root: Path) -> dict[str, str]:
     d = parse((root / DEF_PATH).read_text(encoding="utf-8"))
-    files = {OUT_DIR + "sir-enums.spice": emit_enums(d)}
+    files = {OUT_DIR + "sir-enums.spice": emit_enums(d), OUT_DIR + "sir-enums-test.spice": emit_enums_test(d)}
     for g in GROUPS:
         files[OUT_DIR + f"sir-nodes-{g}.spice"] = emit_nodes(d, g)
     files[OUT_DIR + "sir-store.spice"] = emit_store(d)

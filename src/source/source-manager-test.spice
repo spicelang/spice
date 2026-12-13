@@ -1,0 +1,127 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/filepath";
+
+// Own imports
+import "@/base/test-util";
+import "@/source/source-file";
+import "@/source/source-manager";
+import "@/source/span";
+
+#[test]
+f<bool> testSourceManagerReadsFileContent() {
+    const FilePath testDir = makeUniqueTestDir("spice-source-manager-test");
+    createTestDirs(testDir);
+    const FilePath sourceFile = testDir / "source.spice";
+    const string content = "This is some test content\nLine 2\n\nLine 4";
+    writeTestFile(sourceFile, content);
+
+    SourceManager sourceManager;
+    const Result<FileId> added = sourceManager.addFile(String(sourceFile.toString()));
+    removeTestDir(testDir);
+    assert added.isOk();
+    const FileId file = added.unwrap();
+    const String text = sourceManager.getFile(file).text;
+    assert text == content;
+    // The position of the first characters, and of the end of the file
+    const LineAndColumn first = sourceManager.getLineAndColumn(file, 0u);
+    const LineAndColumn second = sourceManager.getLineAndColumn(file, 1u);
+    const LineAndColumn end = sourceManager.getLineAndColumn(file, cast<unsigned int>(text.getLength()));
+    assert first.line == 1l && first.col == 1l;
+    assert second.line == 1l && second.col == 2l;
+    assert end.line == 4l;
+    assert sourceManager.getText(Span(file, 0u, 4u)) == "This";
+    return true;
+}
+
+#[test]
+f<bool> testSourceManagerReadsMemoryContent() {
+    SourceManager sourceManager;
+    const FileId file = sourceManager.addString(String("memory.spice"), String("Line 1\nLine 2"));
+    const SourceFile& source = sourceManager.getFile(file);
+    assert source.path == "memory.spice" && source.text == "Line 1\nLine 2";
+    assert sourceManager.getLineAndColumn(file, 0u).col == 1l;
+    assert sourceManager.getLineAndColumn(file, 13u).line == 2l;
+    assert sourceManager.getText(Span(file, 7u, 13u)) == "Line 2";
+    // A stop behind the end is cut
+    assert sourceManager.getText(Span(file, 7u, 99u)) == "Line 2";
+    // An empty input has the end of the file at its first position
+    const FileId empty = sourceManager.addString(String("empty.spice"), String(""));
+    const LineAndColumn emptyEnd = sourceManager.getLineAndColumn(empty, 0u);
+    assert emptyEnd.line == 1l && emptyEnd.col == 1l;
+    assert sourceManager.getText(Span(empty, 0u, 0u)).isEmpty();
+    return true;
+}
+
+#[test]
+f<bool> testLineAndColumnOfNewlinesAndMultibyteCharacters() {
+    SourceManager sourceManager;
+    // 'é' has two bytes: 0xC3 0xA9. Offsets:  a0 b1 \n2 c3 é4,5 \n6 x7 EOF8
+    const FileId file = sourceManager.addString(String("utf8.spice"), String("ab\ncé\nx"));
+    assert sourceManager.getLineAndColumn(file, 0u).col == 1l;
+    assert sourceManager.getLineAndColumn(file, 1u).col == 2l;
+    // The newline belongs to the next line, at column 0
+    const LineAndColumn newline = sourceManager.getLineAndColumn(file, 2u);
+    assert newline.line == 2l && newline.col == 0l;
+    const LineAndColumn c = sourceManager.getLineAndColumn(file, 3u);
+    assert c.line == 2l && c.col == 1l;
+    // Only the lead byte of a multibyte character counts as a column
+    const LineAndColumn lead = sourceManager.getLineAndColumn(file, 4u);
+    const LineAndColumn continuation = sourceManager.getLineAndColumn(file, 5u);
+    assert lead.line == 2l && lead.col == 2l && continuation.line == 2l && continuation.col == 2l;
+    const LineAndColumn secondNewline = sourceManager.getLineAndColumn(file, 6u);
+    assert secondNewline.line == 3l && secondNewline.col == 0l;
+    const LineAndColumn x = sourceManager.getLineAndColumn(file, 7u);
+    assert x.line == 3l && x.col == 1l;
+    // The end of the file counts as a column, as the '\0' of the Reader did
+    const LineAndColumn end = sourceManager.getLineAndColumn(file, 8u);
+    assert end.line == 3l && end.col == 2l;
+    // A text that ends with a newline: the end of the file is the first column of an extra line
+    const FileId trailing = sourceManager.addString(String("trailing.spice"), String("a\n"));
+    const LineAndColumn trailingEnd = sourceManager.getLineAndColumn(trailing, 2u);
+    assert trailingEnd.line == 2l && trailingEnd.col == 1l;
+    return true;
+}
+
+#[test]
+f<bool> testAddFileReusesIdsAndReportsUnreadableFiles() {
+    const FilePath testDir = makeUniqueTestDir("spice-source-manager-reuse-test");
+    createTestDirs(testDir);
+    const FilePath sourceFile = testDir / "source.spice";
+    writeTestFile(sourceFile, "x");
+
+    SourceManager sourceManager;
+    const Result<FileId> first = sourceManager.addFile(String(sourceFile.toString()));
+    const Result<FileId> second = sourceManager.addFile(String(sourceFile.toString()));
+    const Result<FileId> missing = sourceManager.addFile(String((testDir / "missing.spice").toString()));
+    removeTestDir(testDir);
+    assert first.isOk() && second.isOk() && first.unwrap() == second.unwrap();
+    assert !missing.isOk();
+    assert sourceManager.getFileCount() == 1l;
+    // Strings are never looked up by their path
+    const FileId stringA = sourceManager.addString(String("memory.spice"), String("a"));
+    const FileId stringB = sourceManager.addString(String("memory.spice"), String("b"));
+    assert stringA != stringB && sourceManager.getFileCount() == 3l;
+    // Neither is a string found by addFile, so the path is read from disk
+    const Result<FileId> notFound = sourceManager.addFile(String("memory.spice"));
+    assert !notFound.isOk();
+    assert sourceManager.getRootSourceFilePath().isEmpty();
+    sourceManager.setRootSourceFilePath(String("main.spice"));
+    assert sourceManager.getRootSourceFilePath() == "main.spice";
+    return true;
+}
+
+#[test]
+f<bool> testCarriageReturnAndTabCountAsOneColumn() {
+    SourceManager sourceManager;
+    // Offsets: a0 \r1 \n2 \t3 b4
+    const FileId file = sourceManager.addString(String("crlf.spice"), String("a\r\n\tb"));
+    assert sourceManager.getLineAndColumn(file, 1u).col == 2l;
+    const LineAndColumn newline = sourceManager.getLineAndColumn(file, 2u);
+    assert newline.line == 2l && newline.col == 0l;
+    const LineAndColumn tab = sourceManager.getLineAndColumn(file, 3u);
+    const LineAndColumn b = sourceManager.getLineAndColumn(file, 4u);
+    assert tab.line == 2l && tab.col == 1l && b.col == 2l;
+    return true;
+}

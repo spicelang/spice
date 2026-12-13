@@ -24,15 +24,4 @@ public f<string> get{{ f.enum }}Prefix(const {{ f.enum }} code) {
     }
 }
 
-#[test]
-f<bool> test{{ f.enum }}Codes() {
-    assert get{{ f.enum }}Count() == {{ f.members | length }}u;
-    for unsigned int i = 0u; i < get{{ f.enum }}Count(); i++ {
-        assert len(get{{ f.enum }}Prefix(cast<{{ f.enum }}>(i))) > 0l;
-    }
-    assert String(get{{ f.enum }}Prefix({{ f.enum }}::{{ f.members[0].name }})) == "{{ f.members[0].prefix }}";
-    assert String(get{{ f.enum }}Prefix({{ f.enum }}::{{ f.members[-1].name }})) == "{{ f.members[-1].prefix }}";
-    return true;
-}
-
 {% endfor %}

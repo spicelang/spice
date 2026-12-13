@@ -1,0 +1,21 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/id";
+import "@/base/id-vec";
+
+#[test]
+f<bool> testIdVecPushGetAndReallocation() {
+    IdVec<Probe> probes;
+    Id<Probe> first = probes.push(Probe(1));
+    for int i = 2; i < 100; i++ {
+        const Id<Probe> _ = probes.push(Probe(i));
+    }
+    Id<Probe> last = Id<Probe>(99u - 1u);
+    assert first.index == 0u;
+    assert probes.size() == 99ul;
+    assert probes.get(first).tag == 1 && *probes.get(first).payload == 10;
+    assert probes.get(last).tag == 99 && *probes.get(last).payload == 990;
+    assert probes.contains(last) && !probes.contains(Id<Probe>(99u));
+    return true;
+}

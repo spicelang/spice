@@ -4,6 +4,7 @@ Reads src/syntax/ast/ast.def (the format is described in its header) and writes,
   ast-enums.spice     the syntactic enums, TypeModifier, AstNodeKind and the kind names (the labels of the dot output)
   nodes-<group>.spice the node structs: a header, typed child fields (NodeId), list fields (ChildRange) and syntactic fields
   ast-store.spice     AstStore: one IdVec per kind, the node table, the child array, add<Kind> and get<Kind>
+  ast-enums-test.spice  a test of the kind count and names
   ast-store-test.spice  a test that adds and reads back a node of every kind
   ast-children.spice  getHeader, setParent and collectChildren, a switch over the kinds
   ast-visitor.spice   IAstVisitor with a default traversal per kind, and acceptAstNode, the dispatch switch
@@ -200,6 +201,10 @@ def emit_enums(d: Definition) -> str:
     return render("ast-enums.spice.j2", GENERATOR, DEF_PATH, imports=used_imports(d.imports, [t for _, fields in d.structs for t, _ in fields]), enums=enums, structs=structs, **views(d))
 
 
+def emit_enums_test(d: Definition) -> str:
+    return render("ast-enums-test.spice.j2", GENERATOR, DEF_PATH, imports=[own("ast-enums")], **views(d))
+
+
 def emit_nodes(d: Definition, group: str) -> str:
     nodes = [node_view(d, n) for n in d.nodes if n.group == group]
     return render("ast-nodes.spice.j2", GENERATOR, DEF_PATH, imports=used_imports(d.imports, [m["type"] for n in nodes for m in n["members"]]) + [own("ast-enums"), own("ast-node")], nodes=nodes)
@@ -230,7 +235,7 @@ def emit_visitor(d: Definition) -> str:
 
 def generate(root: Path) -> dict[str, str]:
     d = parse((root / DEF_PATH).read_text(encoding="utf-8"))
-    files = {OUT_DIR + "ast-enums.spice": emit_enums(d)}
+    files = {OUT_DIR + "ast-enums.spice": emit_enums(d), OUT_DIR + "ast-enums-test.spice": emit_enums_test(d)}
     for g in GROUPS:
         files[OUT_DIR + f"nodes-{g}.spice"] = emit_nodes(d, g)
     files[OUT_DIR + "ast-store.spice"] = emit_store(d)

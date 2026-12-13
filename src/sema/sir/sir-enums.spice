@@ -368,13 +368,3 @@ public f<string> getSirKindName(SirKind kind) {
     }
     panic(Error("Unknown SIR node kind"));
 }
-
-#[test]
-f<bool> testSirKinds() {
-    assert getSirKindCount() == 63u;
-    assert cast<unsigned int>(SirKind::HEAP_TRANSFER) == 63u;
-    assert String(getSirKindName(SirKind::LOCAL_REF)) == "LocalRef";
-    assert String(getSirKindName(SirKind::HEAP_TRANSFER)) == "HeapTransfer";
-    assert String(getConvKindName(ConvKind::CHAR_PTR_TO_STRING)) == "CHAR_PTR_TO_STRING";
-    return true;
-}

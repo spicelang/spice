@@ -1,0 +1,17 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/base/interner";
+import "@/syntax/ast/ast-enums";
+import "@/syntax/ast/ast-node";
+
+#[test]
+f<bool> testNodeIdsAndRanges() {
+    assert sizeof<NodeId>() == 4l && sizeof<Symbol>() == 4l;
+    assert !isNodeId(noNodeId()) && isNodeId(makeNodeId(0u));
+    const ChildRange range = ChildRange(3u, 2u);
+    assert range.start == 3u && range.count == 2u;
+    const AstHeader header = AstHeader(AstNodeKind::ENTRY);
+    assert header.kind == AstNodeKind::ENTRY && !isNodeId(header.id) && !isNodeId(header.parent);
+    return true;
+}
