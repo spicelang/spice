@@ -15,13 +15,10 @@ import "@/sema/model/place-entry";
 import "@/sema/model/temps";
 import "@/sema/model/triviality";
 import "@/sema/sir/sir-ids";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
-import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
-import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 
 /**

@@ -8,8 +8,6 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/base/interner";
-import "@/codegen/target/target-info";
-import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";

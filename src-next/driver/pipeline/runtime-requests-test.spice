@@ -6,7 +6,6 @@ import "std/io/filepath";
 
 // Own imports
 import "@/base/interner";
-import "@/base/system";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/driver/pipeline/runtime-requests";
@@ -14,7 +13,6 @@ import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
-import "@/modules/resolve/import-resolver";
 import "@/modules/runtime/runtime-catalog";
 import "@/modules/runtime/runtime-module-manager";
 import "@/sema/names/name-tables";

@@ -4,12 +4,7 @@
 import "std/data/vector";
 
 // Own imports
-import "@/modules/graph/module-graph";
-import "@/sema/model/decl-id";
-import "@/sema/model/decls";
-import "@/sema/model/generic-params";
 import "@/sema/model/model-env";
-import "@/sema/model/resolved";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";

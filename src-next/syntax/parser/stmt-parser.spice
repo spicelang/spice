@@ -5,10 +5,7 @@ import "std/data/vector";
 import "std/type/type-conversion";
 
 // Own imports
-import "@/base/small-vec";
 import "@/syntax/ast/ast-node";
-import "@/syntax/ast/ast-store";
-import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-stmt";
 import "@/syntax/lexer/token";

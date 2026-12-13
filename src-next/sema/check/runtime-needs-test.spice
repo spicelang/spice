@@ -12,7 +12,6 @@ import "@/sema/check/call-checker-test";
 import "@/sema/resolve/type-resolver";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-store";
 
 /**

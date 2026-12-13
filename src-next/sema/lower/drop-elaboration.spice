@@ -8,7 +8,6 @@ import "std/type/types";
 // Own imports
 import "@/sema/collect/sema-context";
 import "@/sema/model/body-ids";
-import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/model/temps";
@@ -18,7 +17,6 @@ import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-node";
-import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-temp";

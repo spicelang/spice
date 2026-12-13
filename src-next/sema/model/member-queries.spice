@@ -8,8 +8,6 @@ import "@/base/interner";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
-import "@/sema/types/qualifiers";
-import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";

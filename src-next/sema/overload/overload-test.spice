@@ -15,7 +15,6 @@ import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/model/resolved";
-import "@/sema/overload/arg-matcher";
 import "@/sema/overload/candidate-index";
 import "@/sema/overload/function-matcher";
 import "@/sema/overload/overload-types";

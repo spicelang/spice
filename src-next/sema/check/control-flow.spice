@@ -4,12 +4,8 @@
 import "@/sema/model/const-pool";
 import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
-import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-nodes-call";
-import "@/sema/sir/sir-nodes-op";
-import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-store";
 

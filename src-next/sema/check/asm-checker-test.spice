@@ -1,15 +1,11 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
-import "std/text/print";
 
 // Own imports
 import "@/base/id";
-import "@/sema/check/asm-checker";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/model/instances";
-import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";

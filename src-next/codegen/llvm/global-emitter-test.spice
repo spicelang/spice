@@ -5,14 +5,12 @@ import "std/data/vector";
 
 // Own imports
 import "@/codegen/llvm/codegen-test-builder";
-import "@/codegen/llvm/function-emitter";
 import "@/modules/graph/module-graph";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/ops-enums";
 import "@/sema/model/resolved";
-import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";

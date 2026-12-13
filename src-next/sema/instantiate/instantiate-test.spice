@@ -1,12 +1,9 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
-import "std/text/print";
 
 // Own imports
 import "@/base/interner";
-import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
@@ -15,12 +12,10 @@ import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/model/decl-id";
-import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/names/module-scope";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/decl-prepare";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";

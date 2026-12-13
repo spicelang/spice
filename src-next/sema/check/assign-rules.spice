@@ -6,7 +6,6 @@ import "@/sema/check/fn-check-context";
 import "@/sema/check/op-checker";
 import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
-import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";

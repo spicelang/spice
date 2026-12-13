@@ -6,18 +6,15 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/base/interner";
-import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/debug-type-emitter";
 import "@/source/span";
 import "@/codegen/llvm/fn-emit-context";
-import "@/sema/model/decls";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
-import "@/sema/types/type-store";
 
 // The captures of a lambda: the lambda is a function that takes the pointer to its captures as the last parameter, and a fat pointer holds the function and that
 // pointer. The captures live in a struct on the stack of the function that holds the lambda, or, for a single capture that is a pointer, in the slot of the fat

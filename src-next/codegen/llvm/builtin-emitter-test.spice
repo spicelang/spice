@@ -2,13 +2,10 @@
 
 // Std imports
 import "std/data/vector";
-import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/codegen/llvm/codegen-test-builder";
-import "@/codegen/llvm/function-emitter";
 import "@/sema/model/body-ids";
-import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";

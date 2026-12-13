@@ -14,7 +14,6 @@ import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
-import "@/modules/resolve/import-resolver";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-node";
 

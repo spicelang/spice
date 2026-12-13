@@ -6,7 +6,6 @@ import "std/data/vector";
 // Own imports
 import "@/diag/codes";
 import "@/syntax/ast/ast-node";
-import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/lexer/token";
 import "@/syntax/parser/expr-parser";

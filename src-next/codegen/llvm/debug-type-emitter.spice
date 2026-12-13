@@ -2,17 +2,14 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/debug-info-emitter";
 import "@/codegen/llvm/model-view";
-import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 import "@/source/source-manager";

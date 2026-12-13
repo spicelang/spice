@@ -4,14 +4,12 @@
 import "std/data/vector";
 
 // Own imports
-import "@/base/id";
 import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
-import "@/sema/model/decls";
 import "@/sema/model/resolved";
 import "@/sema/resolve/aggregate-hooks";
 import "@/sema/resolve/aggregate-prepare";
@@ -33,7 +31,6 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
-import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-type";
 

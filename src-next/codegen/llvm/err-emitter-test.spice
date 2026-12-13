@@ -8,7 +8,6 @@ import "@/codegen/llvm/codegen-test-builder";
 import "@/codegen/llvm/function-emitter";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-ids";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 

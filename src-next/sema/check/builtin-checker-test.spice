@@ -3,9 +3,7 @@
 // Std imports
 import "std/data/map";
 import "std/data/vector";
-import "std/text/print";
 import "std/type/type-conversion";
-import "std/type/types";
 
 // Own imports
 import "@/base/interner";
@@ -15,9 +13,6 @@ import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/sema/check/body-checker";
-import "@/sema/check/builtin-checker";
-import "@/sema/check/builtin-data";
-import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
 import "@/sema/check/interface-conformance";
 import "@/sema/check/struct-checker";
@@ -40,11 +35,9 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
-import "@/source/location";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
-import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";

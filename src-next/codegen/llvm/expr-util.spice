@@ -1,18 +1,15 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
 
 // Own imports
 import "@/codegen/llvm/fn-emit-context";
-import "@/sema/model/const-pool";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/types/type-store";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-store";
 import "@/source/span";
 

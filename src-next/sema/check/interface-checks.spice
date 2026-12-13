@@ -9,22 +9,17 @@ import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/sema/collect/sema-context";
 import "@/sema/members/default-methods";
-import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/signatures";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-printer";
-import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
-import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-misc";
-import "@/syntax/ast/nodes-type";
 
 // The prefix of a parameter that the method does not use
 const string UNUSED_PARAM_PREFIX = "_";

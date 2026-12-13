@@ -15,7 +15,6 @@ import "@/sema/overload/overload-types";
 import "@/sema/resolve/type-resolver";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
-import "@/syntax/ast/ast-node";
 
 const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spice:29 (RESULTOBJ_NAME)
 const string ERROR_NAME = "Error"; // legacy: symboltablebuilder/qual-type.spice:28 (ERROBJ_NAME)

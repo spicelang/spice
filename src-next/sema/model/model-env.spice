@@ -9,7 +9,6 @@ import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
-import "@/sema/types/qualifiers";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-relations";

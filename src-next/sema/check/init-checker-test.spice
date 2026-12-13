@@ -1,7 +1,6 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
 
 // Own imports
 import "@/base/id";
@@ -10,7 +9,6 @@ import "@/sema/check/struct-rules-test";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-store";
 
 // Tests of the struct instantiation `Struct{...}` (legacy TC:5644-5805). The expectations are the diagnostics of legacy and the cases

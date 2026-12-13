@@ -2,16 +2,12 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/types";
 
 // Own imports
-import "@/base/id";
-import "@/base/id-vec";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/names/import-table";
-import "@/sema/names/module-scope";
 
 // The name registry (plan section 4.4, 'Names'). Legacy finds an imported name only through the `exportedNameRegistry` of the file. It holds the names of the
 // file itself and the names of its imports. A name that two imports expose becomes ambiguous and is recorded for the message.

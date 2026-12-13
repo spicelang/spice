@@ -8,7 +8,6 @@ import "@/base/id";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/model/analysis";
 import "@/sema/model/instances";
-import "@/sema/model/place-entry";
 import "@/sema/model/temps";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-nodes-op";

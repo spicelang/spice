@@ -2,14 +2,12 @@
 
 // Std imports
 import "std/data/vector";
-import "std/text/print";
 import "std/type/types";
 
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
-import "@/diag/render";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";

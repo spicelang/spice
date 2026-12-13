@@ -6,7 +6,6 @@ import "std/data/vector";
 import "std/io/dir";
 import "std/io/file";
 import "std/io/filepath";
-import "std/text/string-ext";
 
 // Own imports
 import "@/base/system";

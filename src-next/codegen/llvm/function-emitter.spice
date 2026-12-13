@@ -20,7 +20,6 @@ import "@/sema/sir/sir-enums";
 import "@/codegen/llvm/lambda-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/stmt-emitter";
-import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/model/const-pool";
 import "@/sema/model/decl-id";

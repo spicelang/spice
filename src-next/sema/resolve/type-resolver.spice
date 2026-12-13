@@ -3,7 +3,6 @@
 // Std imports
 import "std/data/vector";
 import "std/type/type-conversion";
-import "std/type/types";
 
 // Own imports
 import "@/base/id";
@@ -33,7 +32,6 @@ import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
-import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-type";
 import "@/sema/resolve/resolve-util";

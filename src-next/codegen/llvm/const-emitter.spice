@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/type-conversion";
 import "std/type/types";
 import "@/spice_packages/llvm/llvm" as llvm;
 

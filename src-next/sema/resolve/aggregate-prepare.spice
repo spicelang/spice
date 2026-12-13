@@ -5,7 +5,6 @@ import "std/data/vector";
 import "std/type/types";
 
 // Own imports
-import "@/base/id";
 import "@/base/interner";
 import "@/diag/codes";
 import "@/diag/diagnostic";
@@ -16,7 +15,6 @@ import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/member-queries";
-import "@/sema/model/resolved";
 import "@/sema/model/signatures";
 import "@/sema/model/triviality";
 import "@/sema/resolve/constant-type";
@@ -26,7 +24,6 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
-import "@/source/source-file";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";

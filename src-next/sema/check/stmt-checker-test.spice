@@ -16,7 +16,6 @@ import "@/sema/check/typed-expr";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
-import "@/sema/model/analysis";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/sir/scope-records";

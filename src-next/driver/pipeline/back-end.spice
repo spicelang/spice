@@ -6,28 +6,23 @@ import "std/io/dir";
 import "std/io/filepath";
 import "std/os/system";
 import "std/os/thread-pool";
-import "std/text/print";
 
 // Own imports
 import "@/base/concurrency";
 import "@/base/system";
 import "@/codegen/target/target-info";
 import "@/diag/diagnostic";
-import "@/diag/render";
 import "@/driver/observers/dot-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end-job";
 import "@/driver/pipeline/back-end-lto";
 import "@/driver/pipeline/back-end-merge";
-import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/object-paths";
 import "@/driver/stats/compile-stats";
 import "@/driver/stats/stage-timers";
 import "@/link/link-settings";
 import "@/modules/graph/module-graph";
 import "@/modules/graph/module-graph-orders";
-import "@/source/source-file";
-import "@/source/source-manager";
 
 // The back end of the compilation: it runs the back end job of every module in the order of legacy (`SourceFile.runBackEnd`), hands the object files to the link step and
 // sums the statistics. The jobs of the modules run one after the other, or on a pool of worker threads (`shouldRunBackEndInParallel`). The merge of the results is always done on the main thread in the order of the modules, so
