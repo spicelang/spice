@@ -172,12 +172,20 @@ p CliDeclaration.addBuildSubcommand() {
     CliOption<string>& targetOption = subCmd.addOption("--target", targetCallback, "Target triple for the emitted executable (for cross-compiling)");
     targetOption.addAlias("--target-triple");
     targetOption.addAlias("-t");
-    // --target-arch
-    subCmd.addOption("--target-arch", this.raw.options.targetArch, "Target arch for emitted executable (for cross-compiling)");
-    // --target-vendor
-    subCmd.addOption("--target-vendor", this.raw.options.targetVendor, "Target vendor for emitted executable (for cross-compiling)");
-    // --target-os
-    subCmd.addOption("--target-os", this.raw.options.targetOs, "Target os for emitted executable (for cross-compiling)");
+    // --target-arch, --target-vendor and --target-os
+    // Callbacks assign the parts: the option would copy-construct the value over the default (`unknown`) with the stage0 compiler (legacy semantics) and leak it
+    const p(const string&) targetArchCallback = p(const string& arch) {
+        this.raw.options.targetArch = String(arch);
+    };
+    subCmd.addOption("--target-arch", targetArchCallback, "Target arch for emitted executable (for cross-compiling)");
+    const p(const string&) targetVendorCallback = p(const string& vendor) {
+        this.raw.options.targetVendor = String(vendor);
+    };
+    subCmd.addOption("--target-vendor", targetVendorCallback, "Target vendor for emitted executable (for cross-compiling)");
+    const p(const string&) targetOsCallback = p(const string& os) {
+        this.raw.options.targetOs = String(os);
+    };
+    subCmd.addOption("--target-os", targetOsCallback, "Target os for emitted executable (for cross-compiling)");
     // --output
     CliOption<FilePath>& outputOption = subCmd.addOption("--output", this.raw.options.outputPath, "Set the output file path");
     outputOption.addAlias("-o");

@@ -92,11 +92,10 @@ jobs:
 
       - name: Run the test suite against spice-next with ASAN
         # Builds spice-next from src-next/ with ASAN, then runs the whole test suite against it. A test case fails, as
-        # soon as the compiler prints a sanitizer report while compiling it. The leak check is off for now: spice-next leaks about
-        # 1.3 KB in 124 allocations per run (copies of vectors and strings in the instance tables and the candidate index of
-        # the overload resolution, measured in 7.4), which has to be fixed before the leak check is switched on
+        # soon as the compiler prints a sanitizer report while compiling it, and the leak check is on, like in the legacy job. The
+        # one suppression is a leak of the manifest package, caused by a bug of the stage0 compiler (see the file)
         env:
-          ASAN_OPTIONS: detect_leaks=0
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/.github/scripts/lsan-next.supp
         run: python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --instrument asan --is-github-actions
 
       - name: Run the test suite with ASAN-instrumented test programs against spice-next

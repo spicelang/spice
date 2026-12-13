@@ -611,9 +611,7 @@ f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId d
     this.sema.analysis.interfaceState(id).used = true;
     Vector<FunctionInstanceId> methods;
     for unsigned long i = 0ul; i < signatures.getSize(); i++ {
-        const FunctionInstanceId methodId = this.sema.instances.addFunction(signatures.get(i).decl, signatures.get(i).templateTypes, signatures.get(i).arity);
-        FunctionInstance& target = this.sema.instances.functions.get(methodId);
-        target = signatures.get(i);
+        const FunctionInstanceId methodId = this.sema.instances.addFunctionCopy(signatures.get(i));
         this.sema.analysis.functionState(methodId).used = true;
         methods.pushBack(methodId);
     }

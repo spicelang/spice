@@ -130,23 +130,32 @@ public p CandidateIndex.build(const DeclTable& decls, IDeclLocations* locations)
     }
 }
 
-// A stable insertion sort of the overloads of one name by the text of their location. The lists are short
+// A stable insertion sort of the overloads of one name by the text of their location. The lists are short.
+// The sort moves positions (unsigned long) instead of the texts: assigning a String to a vector item with a
+// lvalue source copy-constructs over the old item and leaks it with the stage0 compiler (legacy semantics).
 p CandidateIndex.sortByLocation(CandidateList& list, IDeclLocations* locations) {
+    const unsigned long size = list.decls.getSize();
     Vector<String> texts;
-    for unsigned long i = 0ul; i < list.decls.getSize(); i++ {
+    Vector<unsigned long> order;
+    for unsigned long i = 0ul; i < size; i++ {
         texts.pushBack(locations.getLocation(list.decls.get(i)));
+        order.pushBack(i);
     }
-    for unsigned long i = 1ul; i < list.decls.getSize(); i++ {
+    for unsigned long i = 1ul; i < size; i++ {
         unsigned long j = i;
-        while j > 0ul && compareText(texts.get(j - 1ul), texts.get(j)) > 0 {
-            const DeclId declAbove = list.decls.get(j - 1ul);
-            list.decls[j - 1ul] = list.decls.get(j);
-            list.decls[j] = declAbove;
-            const String textAbove = texts.get(j - 1ul);
-            texts[j - 1ul] = texts.get(j);
-            texts[j] = textAbove;
+        while j > 0ul && compareText(texts.get(order.get(j - 1ul)), texts.get(order.get(j))) > 0 {
+            const unsigned long above = order.get(j - 1ul);
+            order[j - 1ul] = order.get(j);
+            order[j] = above;
             j--;
         }
+    }
+    Vector<DeclId> sorted;
+    for unsigned long i = 0ul; i < size; i++ {
+        sorted.pushBack(list.decls.get(order.get(i)));
+    }
+    for unsigned long i = 0ul; i < size; i++ {
+        list.decls[i] = sorted.get(i);
     }
 }
 
