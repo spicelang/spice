@@ -57,12 +57,12 @@ Object Emitter. Front-end and middle-end stage times are exclusive (a nested sta
 the enclosing one) and accumulate over repeated runs. The summary reports BlockAllocator bytes/allocations, the total
 type count, and **Total compile time** split into front end, middle end and back end.
 
-For machine-readable numbers, `--dump-stats <file.json>` writes the stage times summed over all files (µs), the wall
+For machine-readable numbers, `--dump-stats <file.json>` writes the stage times summed over all modules (µs), the wall
 times incl. the linker, the peak memory usage of the compiler and counters (source files, types, IR instructions, ...).
 Pass `-j 1` for comparable runs. Format: `media/specs/benchmarks.md`.
 
 This tells you *which stage* dominates before you reach for a sampling profiler. Pair with `--dump-cache-stats` to see the
-function/struct/interface lookup-cache hit rates (a low hit rate points at redundant resolution work). A good
+counters of the compiler-internal lookup caches (a low hit rate points at redundant resolution work). A good
 representative input is the compiler itself: `$SPICE build -d -O0 src/main.spice` (with the env vars above).
 
 ## 2. Sampling-profile the compiler (perf)
@@ -77,7 +77,7 @@ perf report            # interactive; or: perf report --stdio | head -50
   ```sh
   perf script | stackcollapse-perf.pl | flamegraph.pl > spice.svg
   ```
-- The back end runs one pipeline per source file on a thread pool (`-j`); profile with `-j 1` to get a serial picture.
+- The back end runs one job per module on a thread pool (`-j`); profile with `-j 1` to get a serial picture.
 
 ### valgrind / callgrind (instruction-exact)
 

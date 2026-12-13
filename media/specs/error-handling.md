@@ -30,7 +30,7 @@ One alternative on `postfixUnaryExpr` (`Spice.g4:78`): `postfixUnaryExpr NOT`. F
 `Result<T>`:
 
 - The enclosing function/procedure must itself return `Result<U>`, or it's a compile error
-  (`TypeChecker.visitPostfixUnaryExpr`, `src/typechecker/type-checker.spice`).
+  (`src/sema/check/err-propagation.spice`).
 - At runtime: if `isErr()`, the enclosing function returns `err<U>(operand.getErr())` immediately (same
   early-return-with-scope-cleanup shape `panic`'s `exit` path uses, minus the `exit` call). Otherwise the
   expression evaluates to `unwrap()`'s result.
@@ -68,7 +68,7 @@ Config cfg2 = loadConfig(path).unwrapOr(Config.default());
 ## Mandatory handling
 
 A bare, receiver-less call statement whose type is `Result<T>` is a hard error (`DISCARDED_RESULT_VALUE`,
-`src/typechecker/type-checker.spice`) instead of the generic `UNUSED_RETURN_VALUE` warning, and is **not** suppressible
+`src/sema/check/call-args.spice`) instead of the generic `UNUSED_RETURN_VALUE` warning, and is **not** suppressible
 by `#[core.compiler.ignoreUnusedReturnValue]` (which keeps its weaker meaning for ordinary return values).
 
 The escape hatch is Spice's existing intentionally-unused-binding convention: a leading underscore.

@@ -123,7 +123,7 @@ The measurement takes 57 minutes on the CI runner (the noise step, without the b
 
 The option `--dump-stats <file>` of `build`, `run`, `test`, `lint` and `install` writes the statistics of the
 compilation as JSON file, after the compilation and the linker have finished. Implemented in
-`src/global/compile-stats.spice`.
+`src/driver/stats/compile-stats.spice`.
 
 ```json
 {
@@ -143,12 +143,12 @@ compilation as JSON file, after the compilation and the linker have finished. Im
 }
 ```
 
-- All times are in µs. `wallTime` is measured by the global timers of the `GlobalResourceManager` and by a timer around
-  the whole compilation (`total`, from the start of `compileProject` until the statistics are written).
-- `stages` are the sums of the per-file stage times (`TimerOutput` in `src/source-file.spice`) over all source files.
+- All times are in µs. `wallTime` is measured by the `WallTimer`s of `src/driver/stats/stage-timers.spice` and by a timer
+  around the whole compilation (`total`, from the start of the compilation until the statistics are written).
+- `stages` are the sums of the per-module stage times (`StageTimers` in `src/driver/stats/stage-timers.spice`) over all modules.
 - The front-end and middle-end stages nest: the import collector runs the front ends of the imported files, and the type
-  checker loads runtime modules, which runs their front end and type checker. `SourceFile.startStageTimer` pauses the
-  timer of the enclosing stage, while a nested stage runs (stack of running timers in the `GlobalResourceManager`), so
+  checker loads runtime modules, which runs their front end and type checker. `StageTimers.start` pauses the
+  timer of the enclosing stage, while a nested stage runs (stack of running timers in the `StageTimers`), so
   each stage is measured exclusively and the stage times add up to at most the wall time. A stage time accumulates over
   repeated runs of the stage (e.g. type checker revisits). The back-end stages do not nest and run in parallel, so with
   `-j > 1` they add up to more than `wallTime.backEnd`.
@@ -342,7 +342,7 @@ minimum p for 3 vs. 3 samples is 0.1).
 ## Nightly check (`.github/workflows/benchmark.yml`)
 
 ```
-on: schedule (02:00 UTC), workflow_dispatch (mode 'nightly' with an optional baseline, mode 'noise', or mode 'next')
+on: schedule (02:00 UTC), workflow_dispatch (mode 'nightly' with an optional baseline, or mode 'noise')
 ```
 
 The benchmarks run nightly instead of per pull request: the pre-merge check (PR #1704) added about 30 minutes to the
@@ -401,15 +401,6 @@ Time budget: the job timeout is 6 hours, the limit of GitHub-hosted runners. The
 compilers, including the builds (PR #1704). The `full` suite additionally counts the instructions of the four
 self-compilations under cachegrind. In the first nightly run, it took 62 minutes for two compilers (the `run` step), the
 whole job 71.5 minutes, of which about 9 minutes are the setup and the builds.
-
-### Compiler re-implementation (mode `next`)
-
-The manual run in the mode `next` builds the legacy compiler (`src/`) and `spice-next` (`python build.py --sources src-next
---output-name spice-next`, the same release flags) from the selected commit, runs the `full` suite with both and compares
-`next` against `legacy`. Both compilers live in the same checkout, so that they compile the same sources (`src/`) with
-the same std, and the paths that they embed are equal. The comparison fails the run if a gated measure of `next` regressed
-beyond its threshold. This is the performance budget of `media/specs/compiler-reimplementation.md`, section 6.5. The
-artifact is named `benchmark-next`, it never moves the baseline of the nightly runs.
 
 ### A/A noise measurement
 

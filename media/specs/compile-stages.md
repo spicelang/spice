@@ -1,148 +1,166 @@
 # Compile stages design document
 
-In order to achieve "separation of concerns" the plan is, to re-organize the compiler structure. We want to separate
-such things like semantic analysis and type checker.
+The compiler is organized in stages with one artifact each. A stage reads the artifacts of the earlier stages and produces
+its own. It never writes into an earlier artifact. Every semantic decision is made once, in the semantic analysis, and
+the later stages consume it. The design rationale and the layering rules are in
+[compiler-reimplementation.md](./compiler-reimplementation.md) (sections 4 and 5).
 
 ## Overview
 
 ```mermaid
 graph TD;
-    Lexer-->
-    Parser-->
-    ASTVisualizer-->
-    ImportCollector-->
-    SymbolTableBuilder-->
-    TypeChecker-->
-    PostTypeCheckingVerifier-->
-    DepGraphVisualizer-->
-    IRGenerator-->
-    DefaultIROptimizer-->
-    ObjectEmitter-->
+    CLI-->
+    Loader["Loader (lexer, parser, import discovery)"]-->
+    ModuleGraph-->
+    Collect["Declaration collector"]-->
+    Names["Name merge"]-->
+    Prepare["Declaration preparer (signatures, layouts)"]-->
+    Check["Body checker (SIR)"]-->
+    Finalize["Warnings, export check"]-->
+    Lower["Lowering (drop elaboration, implicit members)"]-->
+    Verify["SIR verifier (debug builds)"]-->
+    Codegen["Code generator (SIR to LLVM IR)"]-->
+    Optimizer["IR optimizer"]-->
+    Emitter["Object emitter"]-->
     Linker;
-    
-    IRGenerator-->
-    PreLinkOptimizer-->
-    BitcodeLinker-->
-    PostLinkOptimizer-->
-    ObjectEmitter;
+
+    Codegen-->
+    PreLink["Pre-link optimizer"]-->
+    BitcodeLinker["Bitcode linker"]-->
+    PostLink["Post-link optimizer"]-->
+    Emitter;
+
+    Check-->Runtime{"Runtime module needed?"}
+    Runtime-- yes -->Loader
 ```
+
+The AST dump, the symbol table, type registry, instance and SIR dumps, the dependency graph and the stage timers are
+**observers** of the artifacts. They are not part of the stages.
 
 ## Compile stages in detail
 
 1.  **Lexer** <br>
-    Input/Output: Text input -> Tokens <br>
-    Note: Splits the source input into tokens (hand-written, `src/lexer/`)
+    Input/Output: Source text -> Tokens <br>
+    Note: Splits the source input into tokens (hand-written, `src/syntax/lexer/`). Positions are `Span`s (file id plus
+    byte offsets). Line and column are computed on demand from the line table of the `SourceManager`.
 
 2.  **Parser** <br>
     Input/Output: Tokens -> AST <br>
-    Note: Parses the tokens to an Abstract Syntax Tree (hand-written recursive descent parser, `src/parser/`), enriches it
-    and executes concluding syntax checks.
+    Note: Hand-written recursive descent parser (`src/syntax/parser/`). It creates the nodes of the module in an
+    `AstStore` (`src/syntax/ast/`, generated from `ast.def`) and keeps only syntactic facts. Literal values, types and
+    scopes are not part of the AST.
 
-3.  **AST Visualizer** <br>
-    Input/Output: AST -> AST <br>
-    Note: Prints the AST as Dot code.
+3.  **Module loader** <br>
+    Input/Output: Root file -> modules (AST per module) and the `ModuleGraph` <br>
+    Note: Resolves the imports of every module (`src/modules/resolve/`), loads the imported modules from a worklist and
+    processes module attributes. Cyclic imports are allowed. The `ModuleGraph` knows the strongly connected components and
+    provides the orders (post-order for the back end). Runtime modules, which the body checker requests on demand, enter the
+    loader in the same way.
 
-4.  **Import Collector** <br>
-    Input/Output: AST -> AST <br>
-    Note: Checks which other source files are imported by the current one (recursively, allowing import cycles) and
-    processes module attributes. External symbols are merged into each file's name registry in a separate pass once
-    every reachable file has built its own symbol table - see [imports design](./better-imports.md).
+4.  **Declaration collector** <br>
+    Input/Output: AST -> declarations <br>
+    Note: Per module, once its AST exists. Creates the declarations (functions, structs, interfaces, enums, aliases,
+    globals, generic parameters) and the module scope (`src/sema/collect/`), without types.
 
-5.  **Symbol Table Builder** <br>
-    Input/Output: AST -> AST <br>
-    Note: Creates the symbol table without types and lifetimes
+5.  **Name merge** <br>
+    Input/Output: Module scopes -> export tables merged into the scopes <br>
+    Note: Once every reachable module is collected, the exported names of the imports are merged into each module, so a file
+    in an import cycle sees the names of its cycle peers. A file's own names take precedence over imported names of the
+    same name. See [imports design](./better-imports.md).
 
-6.  **Type Checker** <br>
-    Input/Output: AST -> AST <br>
-    Note: Checks if all types match, performs type inference, fill types in symbol table
+6.  **Declaration preparer** <br>
+    Input/Output: Declarations -> signatures, struct layouts, implicit members <br>
+    Note: Resolves type expressions, function signatures and struct layouts in the order of the strongly connected
+    components (`src/sema/resolve/`, `src/sema/members/`). A struct that is referenced across a cycle before it was prepared
+    is given its type on demand.
 
-7.  **Post-TypeChecker Annotation Verifier** *(debug builds only)* <br>
-    Input/Output: AST -> AST <br>
-    Note: Asserts that the TypeChecker has fully annotated the AST before codegen begins — entry pointers are non-null,
-    per-manifestation vectors are correctly sized, and every non-function-pointer call has a resolved callee. Compiled
-    out in release builds (`NDEBUG`).
+7.  **Body checker** <br>
+    Input/Output: AST + declarations -> SIR per function instance <br>
+    Note: Checks the bodies (`src/sema/check/`) in rounds over a worklist of function and struct instances (generics are
+    monomorphized here, `src/sema/instantiate/`). It does overload resolution (`src/sema/overload/`), constant
+    evaluation (`src/sema/consteval/`) and the lifetime checks (`src/sema/lifetime/`). The result is the typed,
+    explicit SIR (`src/sema/sir/`): conversions, copies, moves and the chosen callee are nodes of the SIR, so the code
+    generator makes no decisions. A strongly connected component is iterated to a fixpoint.
 
-8.  **Dependency Graph Visualizer** <br>
-    Input/Output: AST -> AST <br>
-    Note: Prints the compile unit dependency graph as Dot code (the graph may contain cycles when source files import
-    each other)
+8.  **Finalization** <br>
+    Input/Output: Declarations + SIR -> warnings, export check <br>
+    Note: Reports the soft errors and the unused-symbol warnings (`src/sema/warnings/`) and checks that no two definitions
+    of the program are exported under one linker name.
 
-9.  **IR Generator** <br>
-    Input/Output: AST -> IR <br>
-    Additional used resources: Symbol Table <br>
-    Note: Uses several helper modules to generate IR from the information of AST and Symbol Table.
+9.  **Lowering** <br>
+    Input/Output: SIR -> SIR <br>
+    Note: Elaborates the drops (destructor calls for the end of scopes and temporaries) and generates the bodies of the
+    implicit members (`src/sema/lower/`).
 
-10. **IR Optimizer** <br>
+10. **SIR Verifier** *(debug builds only)* <br>
+    Input/Output: SIR -> SIR <br>
+    Note: Asserts that the lowered SIR is complete before the code generation begins: no gaps in the child nodes and a
+    resolved callee for every call. A problem is reported as an internal compiler error. Compiled out in release builds.
+
+11. **Code generator** <br>
+    Input/Output: SIR -> LLVM IR (one module per source module) <br>
+    Note: Emits the IR of a module (`src/codegen/llvm/`) from the SIR, the type store and the declarations. It does no
+    lookups: it only reads what the semantic analysis decided. References to symbols of other modules are emitted as
+    declarations.
+
+12. **IR Optimizer** <br>
     Input/Output: IR -> IR <br>
-    Note: Uses the stated optimization level to call the LLVM optimizer. In case of -O0, the IR Optimizer is not invoked.
+    Note: Uses the stated optimization level to call the LLVM optimizer (`src/codegen/opt/`). In case of -O0, the IR
+    Optimizer is not invoked. With LTO, the pre-link optimizer, the bitcode linker and the post-link optimizer run
+    instead.
 
-11. **Object Emitter** <br>
+13. **Object Emitter** <br>
     Input/Output: IR -> Object file <br>
-    Note: Calls LLVM to emit an object file from the generated IR.
+    Note: Calls LLVM or TPDE to emit an object file from the generated IR (`src/codegen/emit/`).
 
-These stages are organized in classes, inheriting from the `CompilerPass` class. This class is responsible for holding
-general information like references to the current source file, or the global resource manager.
+14. **Linker** <br>
+    Input/Output: Object files -> executable, library or archive <br>
+    Note: Builds the command line of the external linker or archiver per platform and runs it (`src/link/`).
 
-When the compilation of a source file is triggered, it calls the stages one after another.
+The `Scheduler` (`src/driver/pipeline/scheduler.spice`) runs these stages for a compilation and owns the checkpoints
+where the diagnostics stop the pipeline. The `DiagnosticEngine` (`src/diag/`) collects the diagnostics of all stages and
+decides when the compilation has to stop: lexer, parser and fatal semantic errors stop at once, hard semantic errors stop
+at the next checkpoint, and soft errors are collected and reported together at the end of the preparation of the
+declarations and of the body checks. A stage never prints or exits.
 
 ## Order of execution for multiple source files
 
 Source file A imports B and C.
 
-1. Lexer for A
-2. Parser for A
-3. AST Visualizer for A
-4. Import Collector for A
-   1. Trigger compilation of B
-      1. Lexer for B
-      2. Parser for B
-      3. AST Visualizer for B
-      4. Import Collector for B
-   2. Trigger compilation of C
-       1. Lexer for C
-       2. Parser for C
-       3. AST Visualizer for C
-       4. Import Collector for C
-5. Symbol Table Builder for B
-6. Symbol Table Builder for C
-7. Symbol Table Builder for A
-8. Type Checker for B (prepare)
-9. Type Checker for C (prepare)
-10. Type Checker for A (prepare)
-11. Type Checker for A (check)
-12. Type Checker for B (check)
-13. Type Checker for C (check)
-14. Post-TypeChecker Annotation Verifier for A *(debug only)*
-15. Post-TypeChecker Annotation Verifier for B *(debug only)*
-16. Post-TypeChecker Annotation Verifier for C *(debug only)*
-17. IR Generator for B
-18. IR Optimizer for B
-19. Object Emitter for B
-20. IR Generator for C
-21. IR Optimizer for C 
-22. Object Emitter for C 
-23. IR Generator for A 
-24. IR Optimizer for A 
-25. Object Emitter for A
+1. Lexer and parser for A
+2. Import discovery for A. B and C are loaded from the worklist:
+   1. Lexer and parser for B
+   2. Lexer and parser for C
+3. The declaration collector runs for every module once its AST exists (A, B and C)
+4. Once all modules are collected, the name merge runs over the module graph
+5. The declaration preparer runs for B, C and A, in the order of the strongly connected components
+6. The body checker runs the rounds over the instances of all modules, B and C before A. A request for a runtime module
+   loads and prepares it in the middle of this stage
+7. Finalization (warnings, export check), lowering and the SIR verifier (debug only) run for all modules
+8. The code generator, the IR optimizer and the object emitter run for B, then C, then A (post-order of the module
+   graph, dependencies first). The jobs can run on a thread pool, see [parallel-backend.md](./parallel-backend.md)
+9. The linker runs once for the object files of all modules, in the order of the post-order
+
+The dumps hook in behind the stage that produces their data: `--dump-ast` behind the parser, `--dump-dependency-graph`,
+`--dump-symtab`, `--dump-types`, `--dump-instances` and `--dump-sir` behind the semantic analysis, `--dump-ir`,
+`--dump-assembly` and `--dump-object-file` in the back end. `--abort-after-dump` ends the compilation after the first dump.
 
 ## Circular imports
 
-The dependency graph may contain cycles, because two source files are allowed to import each other (directly or
-transitively). To support this without infinite recursion, the per-file pipeline drivers guard against re-entering a
-file that is already being processed in the same stage, and two stages are decoupled from the strict
-bottom-up/top-down ordering that a DAG would otherwise allow:
+The module graph may contain cycles, because two source files are allowed to import each other (directly or
+transitively). The stages are built for that:
 
-- The external name registries are merged in a dedicated pass after the whole front-end has run, so a file in a cycle
-  sees the fully-built registry of its cycle peers (a dependency's own symbols are guaranteed to be registered by then).
-  A file's own symbols still take precedence over imported symbols of the same name.
-- A struct or interface that is referenced across a cycle before it has been prepared is given its opaque type on
-  demand (an implicit forward declaration); the full definition - body scope, fields and manifestations - is filled in
-  when that type is prepared.
-- The type checker treats a strongly connected component of the dependency graph as a unit: a file does not wait for
-  cycle peers before being type-checked, and the component is iterated to a fixpoint via the existing re-visit
-  mechanism instead of relying on a strict topological order.
+- The loader loads every module once, from a worklist, so a cycle needs no special handling there.
+- The names of the imports are merged in a dedicated pass after every module is collected, so a file in a cycle sees the
+  fully built exports of its cycle peers. A file's own symbols still take precedence over imported symbols of the same name.
+- A struct or interface that is referenced across a cycle before it has been prepared is given its type on demand (an
+  implicit forward declaration). The full definition, the fields and the instances are filled in when it is prepared.
+- The preparer and the body checker treat a strongly connected component of the module graph as a unit: a file does not
+  wait for its cycle peers, and the component is iterated to a fixpoint instead of relying on a strict topological order.
 
-## Note for parallelization:
+## Note for parallelization
 
-The last three steps (IR Generator, IR Optimizer, Object Emitter) are executed for every source file individually and
-can be parallelized.
+The last three steps (code generator, IR optimizer, object emitter) are executed for every module individually and
+independently of the other modules, so they run in parallel. See [parallel-backend.md](./parallel-backend.md) for the
+details, and section 6.3 of [compiler-reimplementation.md](./compiler-reimplementation.md) for what the architecture
+enables in the earlier stages.

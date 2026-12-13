@@ -31,13 +31,15 @@ reproduce those (e.g. `-O2 -ir` to compare against `ir-code-O2.ll`).
 | Flag | Aliases | Dumps |
 |------|---------|-------|
 | `--dump-ast` | `-ast` | Abstract syntax tree (serialized + SVG) |
-| `--dump-symtab` | | Serialized symbol tables |
-| `--dump-types` | | All used types |
+| `--dump-symtab` | | Serialized symbol tables (module scopes, member tables, lexical scopes) |
+| `--dump-types` | | All used types (the `TypeStore`) |
 | `--dump-ir` | `-ir` | LLVM IR |
 | `--dump-assembly` | `-asm`, `-s` | Assembly |
 | `--dump-object-file` | | Object files |
 | `--dump-dependency-graph` | | Compile-unit dependency graph |
-| `--dump-cache-stats` | | Internal lookup-cache stats |
+| `--dump-cache-stats` | | Counters of the compiler-internal lookup caches |
+| `--dump-instances` | | The emitted functions and structs in emission order (std library excluded) |
+| `--dump-sir` | | The SIR (the typed, explicit IR of the semantic analysis) of the checked and lowered function bodies |
 
 Control flags (build subcommand):
 
@@ -72,6 +74,9 @@ $SPICE build -ast --abort-after-dump $SRC
 # Symbol table and type registry
 $SPICE build --dump-symtab --dump-types --abort-after-dump $SRC
 
+# The SIR of the function bodies: what the semantic analysis decided, before the code generator runs
+$SPICE build --dump-sir --abort-after-dump $SRC
+
 # Cross-target assembly
 $SPICE build -O2 -s --target-arch aarch64 --target-os linux --abort-after-dump $SRC
 ```
@@ -81,7 +86,8 @@ $SPICE build -O2 -s --target-arch aarch64 --target-os linux --abort-after-dump $
 The dump filenames above correspond to reference files in
 `test/test-files/<group>/<case>/` (e.g. `ir-code.ll`, `ir-code-O2.ll`,
 `assembly-linux-amd64.asm`, `symbol-table.json`, `type-registry.out`,
-`syntax-tree.dot`). To regenerate those en masse after an intended compiler
+`syntax-tree.dot`, `instances.out`). `symbol-table.json`, `type-registry.out` and `cache-stats.out` serialize the
+data model of the compiler, so they change with it; review their diff. To regenerate those en masse after an intended compiler
 change, prefer `python test/run-tests.py --update-refs` (see the `spice-test` skill) rather
 than hand-copying dumps. Use the manual dumps here for ad-hoc inspection and
 debugging of a single file.
