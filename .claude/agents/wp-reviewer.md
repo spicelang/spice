@@ -1,6 +1,6 @@
 ---
 name: wp-reviewer
-description: Reviews the changes of a spice-next work package against the rules of the compiler re-implementation plan - layering, no global state, ids instead of pointers and strings, file and function size, faithful porting of legacy behavior, tests, ratchet and deviations log. Use it before opening the PR of a work package.
+description: Reviews the changes of a spice-next work package against the rules of the compiler re-implementation plan - layering, no global state, ids instead of pointers and strings, file and function size, faithful porting of legacy behavior, tests, the full suite and deviations log. Use it before opening the PR of a work package.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 effort: high
@@ -25,7 +25,7 @@ Check:
    one responsibility per file, files up to about 1,200 lines and functions up to about 150 lines.
 4. **Faithful port:** the order of checks, the bail-out points, the diagnostics and the IR recipe match the legacy code
    the WP ports (compare with the `// legacy:` reference comments). Report every place where they could differ.
-5. **Tests:** new logic has `#[test]` unit tests. Newly passing cases are in `test/next-ratchet.txt`. Fixes of issues have
+5. **Tests:** new logic has `#[test]` unit tests. The whole suite passes with `--variant next`. Fixes of issues have
    `next-only` tests and entries in the deviations log.
 6. **Generated code:** `python tools/gen/generate.py --check` passes, if the generator exists.
 

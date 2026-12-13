@@ -27,7 +27,6 @@ from pathlib import Path
 from typing import Callable
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-RATCHET_FILE = ROOT_DIR / "test" / "next-ratchet.txt"
 TEST_DIR = ROOT_DIR / "test"
 
 # Reuse the environment detection of the bootstrap script, without leaving a __pycache__ dir in the repo root
@@ -416,15 +415,6 @@ def erase_gdb_header(gdb_output: str) -> str:
     if pos != -1:
         gdb_output = gdb_output[:pos]
     return gdb_output
-
-
-# -------------------- Ratchet --------------------
-
-
-def read_ratchet(path: Path) -> set[str]:
-    """Names of the test cases in the ratchet file, one 'Suite.Case' per line. Empty lines and '#' comments are ignored"""
-    lines = (line.split("#", 1)[0].strip() for line in read_file(path).splitlines())
-    return {line for line in lines if line}
 
 
 # -------------------- Reference files --------------------
@@ -1053,9 +1043,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--variant", choices=["legacy", "next"], default="legacy",
                         help="next: prefer the -next variants of the reference files, run the next-only test cases, and let "
                              "--update-refs write -next variants only, instead of changing the base refs (default: legacy)")
-    parser.add_argument("--ratchet", nargs="?", type=Path, const=RATCHET_FILE, default=None,
-                        help="Only run the test cases listed in the given ratchet file, relative to the repo root (default: "
-                             f"{RATCHET_FILE.relative_to(ROOT_DIR)}). With an empty ratchet, no test runs")
     parser.add_argument("--build-only", action="store_true",
                         help="Only build the compiler under test into <work-dir>/compiler, without running any test")
     parser.add_argument("--instrument", choices=["coverage", "asan"], default=None,
@@ -1105,10 +1092,6 @@ def parse_args() -> argparse.Namespace:
                          "('python fetch-stage0.py'), or pass --build-compiler or --compiler")
     if not (ROOT_DIR / args.sources / "main.spice").is_file():
         parser.error(f"No main.spice found in the source root: {args.sources}")
-    if args.ratchet is not None:
-        args.ratchet = ROOT_DIR / args.ratchet
-        if not args.ratchet.is_file():
-            parser.error(f"Ratchet file not found: {args.ratchet}")
     for path in (args.compiler, args.build_compiler):
         if path is not None and not path.is_file():
             parser.error(f"Compiler not found: {path}")
@@ -1138,17 +1121,11 @@ def main() -> None:
         variant=args.variant,
     )
     prepare_work_dir()
-    ratchet = read_ratchet(args.ratchet) if args.ratchet is not None else None
 
     # Collect the selected test cases. None stands for the builtin tests of the compiler sources
     test_cases: list[TestCase | None] = [None] if matches_filter(BUILTIN_TESTS_NAME, args.filter) else []
     for suite in SUITES:
         test_cases += [tc for tc in collect_test_cases(suite) if matches_filter(tc.full_name, args.filter)]
-    if ratchet is not None:
-        known = {BUILTIN_TESTS_NAME} | {tc.full_name for suite in SUITES for tc in collect_test_cases(suite)}
-        if unknown := sorted(ratchet - known):
-            bootstrap.fail("The ratchet lists test cases, that do not exist:\n  " + "\n  ".join(unknown))
-        test_cases = [tc for tc in test_cases if (tc.full_name if tc else BUILTIN_TESTS_NAME) in ratchet]
     if args.list:
         for test_case in test_cases:
             print(test_case.full_name if test_case else BUILTIN_TESTS_NAME)
@@ -1171,12 +1148,8 @@ def main() -> None:
         bootstrap.log(f"Built {OPTS.compiler} in {time.monotonic() - start:.1f}s.")
         if args.build_only:
             return
-    if not test_cases and ratchet is not None and not ratchet:
-        bootstrap.log("The ratchet is empty, so there is no test case to run.")
-        return
     if not test_cases:
-        bootstrap.fail(f"No test case matches the filter '{args.filter}'" +
-                       (" and the ratchet" if ratchet is not None else ""))
+        bootstrap.fail(f"No test case matches the filter '{args.filter}'")
 
     # Run the test cases in parallel. The builtin tests take the longest, so they are started first
     bootstrap.log(f"Running {len(test_cases)} test cases against {OPTS.compiler} with {args.jobs} jobs ...")

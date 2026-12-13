@@ -1,6 +1,6 @@
 ---
 name: spice-next-migration
-description: Workflow for one work package (WP) of the compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md) - branch naming, reading the legacy code, porting behavior faithfully, the acceptance commands, the ratchet, -next ref variants, the deviations and port logs, model and effort choice, and the handover between sessions or accounts. Use it whenever you work on src-next/, the differential harness or the migration tooling.
+description: Workflow for one work package (WP) of the compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md) - branch naming, reading the legacy code, porting behavior faithfully, the acceptance commands, the full suite, -next ref variants, the deviations and port logs, model and effort choice, and the handover between sessions or accounts. Use it whenever you work on src-next/, the differential harness or the migration tooling.
 ---
 
 # spice-next migration workflow
@@ -43,8 +43,8 @@ python tools/gen/generate.py --check
 ```
 
 The `diff-triager` agent runs the harness and groups the differences. Before the PR, let the `wp-reviewer` agent
-review the diff. Then the definition of done of section 10.3 applies: the ratchet (`test/next-ratchet.txt`) is
-updated, no ratcheted case regresses, unit tests exist, the port log and the deviations log are up to date.
+review the diff. Then the definition of done of section 10.3 applies: the whole suite (`python test/run-tests.py --compiler build/spice-next --variant next`)
+passes, unit tests exist, the port log and the deviations log are up to date.
 
 ## 4. Models and effort
 
@@ -60,7 +60,7 @@ Avoid `max` effort, fast mode and agent teams. They use up the plan limits quick
 ## 5. Sessions, limits and handover
 
 - One WP per session. Run `/clear` before the next WP. Long sessions resend the whole context with every request.
-- All state lives in the repository and on GitHub, not in the conversation: the plan, the WP issue, the PR, the ratchet,
+- All state lives in the repository and on GitHub, not in the conversation: the plan, the WP issue, the PR,
   the port log and the deviations log. That way any session, on any account, can continue.
 - Before a session ends, or when a usage limit is close, write a handover comment on the WP issue: what is done, what
   is next, the exact commands, and open questions. Commit and push the work in progress first.

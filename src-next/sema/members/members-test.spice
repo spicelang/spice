@@ -33,7 +33,7 @@ import "@/syntax/parser/parser";
 
 // Tests of the decisions about the implicit members of the structs and of the triviality queries. The legacy compiler has no builtin tests for them: the expectations
 // come from its code (type-checker.spice, `createDefault*IfRequired`, and qual-type.spice, `isTrivially*`) and from the cases of test/test-files/irgenerator/structs,
-// that the ratchet runs through the binary.
+// that the test suite runs through the binary.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation, and whose structs are decided. It is built in place

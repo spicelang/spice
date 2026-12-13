@@ -23,7 +23,7 @@ import "@/syntax/parser/parser-state";
 
 // Tests of the parser. The expectations come from the legacy parser (src/parser/parser.spice): every text of these tests was run
 // through both compilers and gave the same tree or the same message. The ParserTests suite runs in-process here, because the new
-// binary has no command that parses a file yet. The suite joins the ratchet once the binary has `--dump-ast` (WP 2.5).
+// binary has no command that parses a file yet. The cases joined the test suite once the binary has `--dump-ast` (WP 2.5).
 
 /**
  * Everything a test needs to parse a text

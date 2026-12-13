@@ -198,10 +198,10 @@ jobs:
           key: ${{ steps.toolchain.outputs.ccache-key }}
 
   # The compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md, section 8.2): the whole test suite must pass with
-  # build/spice-next, on all platforms of the legacy build (test/next-ratchet.txt lists the cases that passed at the last measurement). The TPDE backend
+  # build/spice-next, on all platforms of the legacy build (the job was called next-ratchet until the ratchet was removed). The TPDE backend
   # runs on Linux/x86_64
-  next-ratchet:
-    name: Next ratchet ${{ matrix.name }}
+  next-full-suite:
+    name: Next full suite ${{ matrix.name }}
     runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read
@@ -298,7 +298,7 @@ jobs:
 
       - name: Run the full test suite
         # The -next variants of the refs win, and the next-only cases run. Since WP 7.4b every case of the suite passes with spice-next (the skipped ones
-        # excepted), so the job runs all of them instead of the list of test/next-ratchet.txt
+        # excepted), so the job runs all of them
         run: python test/run-tests.py --compiler build/spice-next${{ matrix.exe }} --variant next --is-github-actions
 
       - name: Run the IR gate

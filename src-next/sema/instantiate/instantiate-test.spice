@@ -29,7 +29,7 @@ import "@/syntax/parser/parser";
 
 // Tests of the instantiation of structs, interfaces and unions (WP 5d.2). The legacy compiler has no builtin tests for it: the expectations come from `matchStruct`,
 // `matchInterface` and `matchUnion` (struct-manager.spice, interface-manager.spice, union-manager.spice) and from the cases of test/test-files/typechecker/generics,
-// that the ratchet runs through the binary. The instances come from the types of fields, which the preparation resolves.
+// that the test suite runs through the binary. The instances come from the types of fields, which the preparation resolves.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation, with the instantiation switched on. It is built in place

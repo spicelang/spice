@@ -33,7 +33,7 @@ import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
 // Tests of the type resolver and the preparation of the declarations. The legacy compiler has no builtin tests for them: the expectations come from its code
-// (type-checker.spice, `visitDataType` and the `Prepare` visitors) and from the cases of test/test-files/typechecker, that the ratchet runs through the binary.
+// (type-checker.spice, `visitDataType` and the `Prepare` visitors) and from the cases of test/test-files/typechecker, that the test suite runs through the binary.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation. It is built in place, the passes point into it

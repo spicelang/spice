@@ -36,7 +36,7 @@ import "@/syntax/parser/parser";
 
 // Tests of the implicit members of the manifestations of generic structs (WP 5d.6a). The legacy compiler has no builtin tests for them: the expectations come from
 // `matchStruct` (struct-manager.spice:249-262) and the decisions of `createImplicitDefaultMembers` (type-checker.spice:7084-7700), applied to the concrete fields of the
-// manifestation, and from the cases of test/test-files/irgenerator/generics, that the ratchet runs through the binary.
+// manifestation, and from the cases of test/test-files/irgenerator/generics, that the test suite runs through the binary.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation with the instantiation switched on, so the manifestations that it names are
