@@ -2,7 +2,7 @@
 """Bootstrap the Spice compiler until it reaches a fixed point.
 
 Stage 0 is the compiler, that the bootstrapping starts from: usually the released compiler, that fetch-stage0.py downloads.
-Every following stage n is the compiler from src/ built by stage n-1.
+Every following stage n is the compiler from the source root (src/ by default, or src-next/ with --sources) built by stage n-1.
 Stage 1 and stage 2 naturally differ, because they come from different compilers. From stage 3 on, every stage is built by
 a compiler that was built from the very same sources, so stage n and stage n-1 have to be bit-identical. The script
 succeeds as soon as two consecutive stages have the same hash (the fixed point) and fails if this does not happen within
@@ -256,12 +256,13 @@ def print_stage_diff(previous: Path, current: Path, max_ranges: int = 10) -> Non
     print(f"  {range_count} differing ranges, {diff_bytes} differing bytes in total", file=sys.stderr)
 
 
-def build_stage(compiler: Path, stage: int, work_dir: Path, build_flags: list[str], timeout: int, verbose: bool) -> Path:
+def build_stage(compiler: Path, stage: int, work_dir: Path, build_flags: list[str], timeout: int, verbose: bool,
+                source_dir: Path) -> Path:
     stage_dir = work_dir / f"stage{stage}"
     shutil.rmtree(stage_dir, ignore_errors=True)
     stage_dir.mkdir(parents=True)
     output = stage_dir / EXE_NAME
-    cmd = [str(compiler), "build", *build_flags, "--output", str(output), str(ROOT_DIR / "src" / "main.spice")]
+    cmd = [str(compiler), "build", *build_flags, "--output", str(output), str(source_dir / "main.spice")]
 
     log(f"[Stage {stage}] Building with {compiler} ...")
     start = time.monotonic()
@@ -292,6 +293,8 @@ def main() -> None:
                         help=f"Flags passed to every 'spice build' invocation (default: '{' '.join(DEFAULT_BUILD_FLAGS)}'). "
                              "With '--backend=tpde', the TPDE libraries are taken from the std (see 'setup-deps.py --tpde'), "
                              "unless TPDE_FLAGS is set")
+    parser.add_argument("--sources", type=Path, default=Path("src"),
+                        help="Source root of the compiler to bootstrap, relative to the repo root, e.g. src-next (default: src)")
     parser.add_argument("--stage-timeout", type=int, default=1800,
                         help="Timeout in seconds for building a single stage (default: 1800)")
     parser.add_argument("--output", type=Path, default=None,
@@ -309,20 +312,26 @@ def main() -> None:
     if args.max_iterations < 2:
         fail("At least two iterations are required to compare two self-compiled stages")
 
+    source_dir = (ROOT_DIR / args.sources).resolve()
+    if not (source_dir / "main.spice").is_file():
+        fail(f"No main.spice found in the source root {source_dir}")
+
     stage0_compiler = args.stage0_compiler or find_stage0_compiler()
     if stage0_compiler is None or not stage0_compiler.is_file():
         fail("Stage0 compiler not found. Download it first ('python fetch-stage0.py') or pass --stage0-compiler")
     stage0_compiler = stage0_compiler.resolve()
 
     # Environment, the stage compilers need to compile the compiler sources
-    install_packages()
+    if (source_dir / "spice.lock").is_file():
+        install_packages(source_dir=source_dir)
     os.environ.setdefault("SPICE_STD_DIR", str(ROOT_DIR / "std"))
-    if "LLVM_LIB_DIR" not in os.environ:
+    llvm_needed = sources_need_llvm(source_dir)
+    if llvm_needed and "LLVM_LIB_DIR" not in os.environ:
         llvm_lib_dir = find_llvm_lib_dir()
         if llvm_lib_dir is None:
             fail("LLVM library directory not found. Set LLVM_LIB_DIR or LLVM_DIR, or put llvm-config on the PATH")
         os.environ["LLVM_LIB_DIR"] = llvm_lib_dir
-    if "LLVM_INCLUDE_DIRS" not in os.environ:
+    if llvm_needed and "LLVM_INCLUDE_DIRS" not in os.environ:
         llvm_include_dirs = find_llvm_include_dirs()
         if llvm_include_dirs is None:
             fail("LLVM include directories not found. Set LLVM_INCLUDE_DIRS (e.g. '-I<dir1> -I<dir2>') or LLVM_DIR, or put "
@@ -343,13 +352,13 @@ def main() -> None:
                  "(e.g. '-I<tpde-include-dir> <libtpde_llvm.a> <libtpde.a> ...')")
 
     # Stage 1: built by the stage0 compiler
-    compiler = build_stage(stage0_compiler, 1, work_dir, build_flags, args.stage_timeout, args.verbose)
+    compiler = build_stage(stage0_compiler, 1, work_dir, build_flags, args.stage_timeout, args.verbose, source_dir)
     hashes = [sha256(compiler)]
     print(f"  sha256: {hashes[0]}")
 
     # Stage 2..n: built by the previous stage, until two consecutive self-compiled stages are identical
     for stage in range(2, args.max_iterations + 2):
-        compiler = build_stage(compiler, stage, work_dir, build_flags, args.stage_timeout, args.verbose)
+        compiler = build_stage(compiler, stage, work_dir, build_flags, args.stage_timeout, args.verbose, source_dir)
         hashes.append(sha256(compiler))
         print(f"  sha256: {hashes[-1]}")
         if stage >= 3 and hashes[-1] == hashes[-2]:

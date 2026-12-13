@@ -4,6 +4,7 @@
 import "std/data/vector";
 
 // Own imports
+import "@/base/id";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/check/struct-rules-test";
 import "@/sema/model/instances";
