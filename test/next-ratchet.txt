@@ -1,5 +1,5 @@
-# Test cases (Suite.Case, one per line), that pass with build/spice-next. The next-ratchet CI job runs exactly these with
-# 'python test/run-tests.py --compiler build/spice-next --variant next --ratchet'. A listed case, that fails, blocks the PR.
+# Test cases (Suite.Case, one per line), that pass with build/spice-next. Since WP 7.4b the next-ratchet CI job runs the whole suite, which is this list plus the
+# skipped cases. 'python test/run-tests.py --compiler build/spice-next --variant next --ratchet' runs exactly these. A listed case, that fails, blocks the PR.
 # See media/specs/compiler-reimplementation.md, section 8.2.
 BenchmarkTests.benchmark_successAckermann
 BenchmarkTests.benchmark_successFaculty
@@ -38,6 +38,7 @@ CommonTests.common_successCrossCompileWasm32
 CommonTests.common_successCrossCompileWindowsX86
 CommonTests.common_successLinkWasm32
 CommonTests.common_successLinkWasm32Dylib
+CompilerTests.BuiltinTests
 ExampleTests.examples_dijkstra
 ExampleTests.examples_gameOfLife
 ExampleTests.examples_graphColoring
@@ -307,6 +308,8 @@ IRGeneratorTests.structs_successExternalNestedStruct
 IRGeneratorTests.structs_successExternalStructs
 IRGeneratorTests.structs_successFctFieldDefaultValue
 IRGeneratorTests.structs_successFieldAssignFromRefCall
+IRGeneratorTests.structs_successFieldDefaultExpressions
+IRGeneratorTests.structs_successFieldDefaultValueFolding
 IRGeneratorTests.structs_successInstantiationFieldCopy
 IRGeneratorTests.structs_successLiteralFieldFromRefParam
 IRGeneratorTests.structs_successLiteralFieldFromRefWithAssignOp

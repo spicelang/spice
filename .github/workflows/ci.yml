@@ -197,8 +197,9 @@ jobs:
           path: ~/Library/Caches/ccache
           key: ${{ steps.toolchain.outputs.ccache-key }}
 
-  # The compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md, section 8.2): every test case in
-  # test/next-ratchet.txt must keep passing with build/spice-next, on all platforms of the legacy build. The TPDE backend runs on Linux/x86_64
+  # The compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md, section 8.2): the whole test suite must pass with
+  # build/spice-next, on all platforms of the legacy build (test/next-ratchet.txt lists the cases that passed at the last measurement). The TPDE backend
+  # runs on Linux/x86_64
   next-ratchet:
     name: Next ratchet ${{ matrix.name }}
     runs-on: ${{ matrix.runs-on }}
@@ -295,9 +296,10 @@ jobs:
         # The #[test] functions of src-next, built with the stage0 compiler (like the compiler sources in the other jobs)
         run: python test/run-tests.py --build-compiler build/stage0/spice${{ matrix.exe }} --sources src-next --variant next --filter 'CompilerTests.BuiltinTests' --is-github-actions
 
-      - name: Run the ratchet
-        # The -next variants of the refs win, and the next-only cases run. An empty ratchet runs no test case
-        run: python test/run-tests.py --compiler build/spice-next${{ matrix.exe }} --variant next --ratchet --is-github-actions
+      - name: Run the full test suite
+        # The -next variants of the refs win, and the next-only cases run. Since WP 7.4b every case of the suite passes with spice-next (the skipped ones
+        # excepted), so the job runs all of them instead of the list of test/next-ratchet.txt
+        run: python test/run-tests.py --compiler build/spice-next${{ matrix.exe }} --variant next --is-github-actions
 
       - name: Run the IR gate
         # The unoptimized IR that spice-next dumps for the cases of test/next-ir-gate.txt is byte-identical to their references, which
