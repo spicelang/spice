@@ -6,6 +6,10 @@ import "std/type/types";
 import "std/type/type-conversion";
 import "@/sema/types/type-store";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-names";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
@@ -32,13 +36,32 @@ p writeSirIndex(StringStream& out, unsigned int index) {
     }
 }
 
-// The type and the qualifier bits of a QualType
-p writeSirQualType(StringStream& out, const QualType& qualType) {
+// A child, or a node that is no child: `#<id>`, and `*` in the stable text form. The nodes of a body are listed below their parent in the dump, and their ids depend on
+// the order in which the checker creates them
+p writeSirChild(StringStream& out, ISirNames* names, unsigned int index) {
+    if names != nil<ISirNames*> {
+        out << (index == UINT_MAX_VALUE ? "-" : "*");
+    } else {
+        writeSirIndex(out, index);
+    }
+}
+
+// The type and the qualifier bits of a QualType, a name in the stable text form
+p writeSirQualType(StringStream& out, ISirNames* names, const QualType& qualType) {
+    if names != nil<ISirNames*> {
+        out << names.getTypeText(qualType);
+        return;
+    }
     writeSirIndex(out, qualType.id.index);
     out << "/" << toString(cast<long>(qualType.quals.bits));
 }
 
-p writeSirChildren(StringStream& out, const SirStore& store, const SirRange& range) {
+// The children of a list: their ids, and their number in the stable text form
+p writeSirChildren(StringStream& out, ISirNames* names, const SirStore& store, const SirRange& range) {
+    if names != nil<ISirNames*> {
+        out << "[" << toString(cast<long>(range.count)) << "]";
+        return;
+    }
     out << "[";
     for unsigned int i = 0u; i < range.count; i++ {
         if i > 0u {
@@ -47,6 +70,78 @@ p writeSirChildren(StringStream& out, const SirStore& store, const SirRange& ran
         writeSirIndex(out, store.getChild(range, i).index);
     }
     out << "]";
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirFunction(StringStream& out, ISirNames* names, FunctionInstanceId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getFunctionName(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirStruct(StringStream& out, ISirNames* names, StructInstanceId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getStructName(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirInterface(StringStream& out, ISirNames* names, InterfaceInstanceId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getInterfaceName(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirDecl(StringStream& out, ISirNames* names, DeclId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getDeclName(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirOpRule(StringStream& out, ISirNames* names, OpRuleId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getOpRuleName(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirConst(StringStream& out, ISirNames* names, ConstId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getConstText(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirString(StringStream& out, ISirNames* names, StringId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getStringText(id);
+    }
+}
+
+// An id into a table of the compilation: `#<id>`, and the name in the stable text form
+p writeSirBody(StringStream& out, ISirNames* names, SirBodyId id) {
+    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
+        writeSirIndex(out, id.index);
+    } else {
+        out << names.getBodyName(id);
+    }
 }
 
 p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
@@ -60,7 +155,7 @@ p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
     out << "]";
 }
 
-p writeLocalRef(StringStream& out, const SirStore& store, SirId id) {
+p writeLocalRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const LocalRefNode& node = store.getLocalRef(id);
     out << "LocalRef(";
     out << "local=";
@@ -68,15 +163,15 @@ p writeLocalRef(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeGlobalRef(StringStream& out, const SirStore& store, SirId id) {
+p writeGlobalRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const GlobalRefNode& node = store.getGlobalRef(id);
     out << "GlobalRef(";
     out << "global=";
-    writeSirIndex(out, node.global.index);
+    writeSirDecl(out, names, node.global);
     out << ")";
 }
 
-p writeCaptureRef(StringStream& out, const SirStore& store, SirId id) {
+p writeCaptureRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const CaptureRefNode& node = store.getCaptureRef(id);
     out << "CaptureRef(";
     out << "index=";
@@ -84,12 +179,12 @@ p writeCaptureRef(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeThis(StringStream& out, const SirStore& _store, SirId _id) {
+p writeThis(StringStream& out, ISirNames* _names, const SirStore& _store, SirId _id) {
     out << "This(";
     out << ")";
 }
 
-p writeTempRef(StringStream& out, const SirStore& store, SirId id) {
+p writeTempRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const TempRefNode& node = store.getTempRef(id);
     out << "TempRef(";
     out << "temp=";
@@ -97,21 +192,21 @@ p writeTempRef(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeFieldAccess(StringStream& out, const SirStore& store, SirId id) {
+p writeFieldAccess(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const FieldAccessNode& node = store.getFieldAccess(id);
     out << "FieldAccess(";
     out << "base=";
-    writeSirIndex(out, node.base.index);
+    writeSirChild(out, names, node.base.index);
     out << ", fieldPath=";
     writeSirIds(out, store, node.fieldPath);
     out << ")";
 }
 
-p writeUnionFieldAccess(StringStream& out, const SirStore& store, SirId id) {
+p writeUnionFieldAccess(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const UnionFieldAccessNode& node = store.getUnionFieldAccess(id);
     out << "UnionFieldAccess(";
     out << "base=";
-    writeSirIndex(out, node.base.index);
+    writeSirChild(out, names, node.base.index);
     out << ", fieldIndex=";
     writeSirIndex(out, node.fieldIndex.index);
     out << ", tagCheck=";
@@ -119,152 +214,152 @@ p writeUnionFieldAccess(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeDeref(StringStream& out, const SirStore& store, SirId id) {
+p writeDeref(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const DerefNode& node = store.getDeref(id);
     out << "Deref(";
     out << "ptr=";
-    writeSirIndex(out, node.ptr.index);
+    writeSirChild(out, names, node.ptr.index);
     out << ")";
 }
 
-p writeAddrOf(StringStream& out, const SirStore& store, SirId id) {
+p writeAddrOf(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const AddrOfNode& node = store.getAddrOf(id);
     out << "AddrOf(";
     out << "place=";
-    writeSirIndex(out, node.place.index);
+    writeSirChild(out, names, node.place.index);
     out << ")";
 }
 
-p writeIndex(StringStream& out, const SirStore& store, SirId id) {
+p writeIndex(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const IndexNode& node = store.getIndex(id);
     out << "Index(";
     out << "base=";
-    writeSirIndex(out, node.base.index);
+    writeSirChild(out, names, node.base.index);
     out << ", index=";
-    writeSirIndex(out, node.index.index);
+    writeSirChild(out, names, node.index.index);
     out << ", boundsCheck=";
     writeSirBool(out, node.boundsCheck);
     out << ")";
 }
 
-p writeConst(StringStream& out, const SirStore& store, SirId id) {
+p writeConst(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ConstNode& node = store.getConst(id);
     out << "Const(";
     out << "value=";
-    writeSirIndex(out, node.value.index);
+    writeSirConst(out, names, node.value);
     out << ")";
 }
 
-p writeStringLit(StringStream& out, const SirStore& store, SirId id) {
+p writeStringLit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const StringLitNode& node = store.getStringLit(id);
     out << "StringLit(";
     out << "stringId=";
-    writeSirIndex(out, node.stringId.index);
+    writeSirString(out, names, node.stringId);
     out << ")";
 }
 
-p writeNil(StringStream& out, const SirStore& _store, SirId _id) {
+p writeNil(StringStream& out, ISirNames* _names, const SirStore& _store, SirId _id) {
     out << "Nil(";
     out << ")";
 }
 
-p writeArrayLit(StringStream& out, const SirStore& store, SirId id) {
+p writeArrayLit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ArrayLitNode& node = store.getArrayLit(id);
     out << "ArrayLit(";
     out << "elements=";
-    writeSirChildren(out, store, node.elements);
+    writeSirChildren(out, names, store, node.elements);
     out << ", actualSize=";
     out << toString(cast<long>(node.actualSize));
     out << ")";
 }
 
-p writeFieldInit(StringStream& out, const SirStore& store, SirId id) {
+p writeFieldInit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const FieldInitNode& node = store.getFieldInit(id);
     out << "FieldInit(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", fieldIndex=";
     writeSirIndex(out, node.fieldIndex.index);
     out << ", ctorFn=";
-    writeSirIndex(out, node.ctorFn.index);
+    writeSirFunction(out, names, node.ctorFn);
     out << ")";
 }
 
-p writeStructLit(StringStream& out, const SirStore& store, SirId id) {
+p writeStructLit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const StructLitNode& node = store.getStructLit(id);
     out << "StructLit(";
     out << "fieldInits=";
-    writeSirChildren(out, store, node.fieldInits);
+    writeSirChildren(out, names, store, node.fieldInits);
     out << ", structInstance=";
-    writeSirIndex(out, node.structInstance.index);
+    writeSirStruct(out, names, node.structInstance);
     out << ")";
 }
 
-p writePrimBinary(StringStream& out, const SirStore& store, SirId id) {
+p writePrimBinary(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const PrimBinaryNode& node = store.getPrimBinary(id);
     out << "PrimBinary(";
     out << "lhs=";
-    writeSirIndex(out, node.lhs.index);
+    writeSirChild(out, names, node.lhs.index);
     out << ", rhs=";
-    writeSirIndex(out, node.rhs.index);
+    writeSirChild(out, names, node.rhs.index);
     out << ", opRule=";
-    writeSirIndex(out, node.opRule.index);
+    writeSirOpRule(out, names, node.opRule);
     out << ", rhsFirst=";
     writeSirBool(out, node.rhsFirst);
     out << ")";
 }
 
-p writePrimUnary(StringStream& out, const SirStore& store, SirId id) {
+p writePrimUnary(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const PrimUnaryNode& node = store.getPrimUnary(id);
     out << "PrimUnary(";
     out << "operand=";
-    writeSirIndex(out, node.operand.index);
+    writeSirChild(out, names, node.operand.index);
     out << ", opRule=";
-    writeSirIndex(out, node.opRule.index);
+    writeSirOpRule(out, names, node.opRule);
     out << ")";
 }
 
-p writeIncDec(StringStream& out, const SirStore& store, SirId id) {
+p writeIncDec(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const IncDecNode& node = store.getIncDec(id);
     out << "IncDec(";
     out << "place=";
-    writeSirIndex(out, node.place.index);
+    writeSirChild(out, names, node.place.index);
     out << ", opRule=";
-    writeSirIndex(out, node.opRule.index);
+    writeSirOpRule(out, names, node.opRule);
     out << ", prefix=";
     writeSirBool(out, node.prefix);
     out << ")";
 }
 
-p writeLogicalAnd(StringStream& out, const SirStore& store, SirId id) {
+p writeLogicalAnd(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const LogicalAndNode& node = store.getLogicalAnd(id);
     out << "LogicalAnd(";
     out << "lhs=";
-    writeSirIndex(out, node.lhs.index);
+    writeSirChild(out, names, node.lhs.index);
     out << ", rhs=";
-    writeSirIndex(out, node.rhs.index);
+    writeSirChild(out, names, node.rhs.index);
     out << ")";
 }
 
-p writeLogicalOr(StringStream& out, const SirStore& store, SirId id) {
+p writeLogicalOr(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const LogicalOrNode& node = store.getLogicalOr(id);
     out << "LogicalOr(";
     out << "lhs=";
-    writeSirIndex(out, node.lhs.index);
+    writeSirChild(out, names, node.lhs.index);
     out << ", rhs=";
-    writeSirIndex(out, node.rhs.index);
+    writeSirChild(out, names, node.rhs.index);
     out << ")";
 }
 
-p writeTernary(StringStream& out, const SirStore& store, SirId id) {
+p writeTernary(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const TernaryNode& node = store.getTernary(id);
     out << "Ternary(";
     out << "cond=";
-    writeSirIndex(out, node.cond.index);
+    writeSirChild(out, names, node.cond.index);
     out << ", thenExpr=";
-    writeSirIndex(out, node.thenExpr.index);
+    writeSirChild(out, names, node.thenExpr.index);
     out << ", elseExpr=";
-    writeSirIndex(out, node.elseExpr.index);
+    writeSirChild(out, names, node.elseExpr.index);
     out << ", mode=";
     out << getTernaryModeName(node.mode);
     out << ", trueCopies=";
@@ -272,85 +367,85 @@ p writeTernary(StringStream& out, const SirStore& store, SirId id) {
     out << ", falseCopies=";
     writeSirBool(out, node.falseCopies);
     out << ", copyCtor=";
-    writeSirIndex(out, node.copyCtor.index);
+    writeSirFunction(out, names, node.copyCtor);
     out << ")";
 }
 
-p writeCast(StringStream& out, const SirStore& store, SirId id) {
+p writeCast(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const CastNode& node = store.getCast(id);
     out << "Cast(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", kind=";
     out << getConvKindName(node.kind);
     out << ")";
 }
 
-p writeConvert(StringStream& out, const SirStore& store, SirId id) {
+p writeConvert(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ConvertNode& node = store.getConvert(id);
     out << "Convert(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", kind=";
     out << getConvKindName(node.kind);
     out << ")";
 }
 
-p writeAssign(StringStream& out, const SirStore& store, SirId id) {
+p writeAssign(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const AssignNode& node = store.getAssign(id);
     out << "Assign(";
     out << "lhs=";
-    writeSirIndex(out, node.lhs.index);
+    writeSirChild(out, names, node.lhs.index);
     out << ", rhs=";
-    writeSirIndex(out, node.rhs.index);
+    writeSirChild(out, names, node.rhs.index);
     out << ", kind=";
     out << getAssignKindName(node.kind);
     out << ", fnInstance=";
-    writeSirIndex(out, node.fnInstance.index);
+    writeSirFunction(out, names, node.fnInstance);
     out << ", dtorFn=";
-    writeSirIndex(out, node.dtorFn.index);
+    writeSirFunction(out, names, node.dtorFn);
     out << ")";
 }
 
-p writeDecl(StringStream& out, const SirStore& store, SirId id) {
+p writeDecl(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const DeclNode& node = store.getDecl(id);
     out << "Decl(";
     out << "init=";
-    writeSirIndex(out, node.init.index);
+    writeSirChild(out, names, node.init.index);
     out << ", args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ", local=";
     writeSirIndex(out, node.local.index);
     out << ", kind=";
     out << getInitKindName(node.kind);
     out << ", ctorFn=";
-    writeSirIndex(out, node.ctorFn.index);
+    writeSirFunction(out, names, node.ctorFn);
     out << ")";
 }
 
-p writeArg(StringStream& out, const SirStore& store, SirId id) {
+p writeArg(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ArgNode& node = store.getArg(id);
     out << "Arg(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", passing=";
     out << getArgPassingName(node.passing);
     out << ", ctorFn=";
-    writeSirIndex(out, node.ctorFn.index);
+    writeSirFunction(out, names, node.ctorFn);
     out << ")";
 }
 
-p writeCall(StringStream& out, const SirStore& store, SirId id) {
+p writeCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const CallNode& node = store.getCall(id);
     out << "Call(";
     out << "receiver=";
-    writeSirIndex(out, node.receiver.index);
+    writeSirChild(out, names, node.receiver.index);
     out << ", args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ", callee=";
-    writeSirIndex(out, node.callee.index);
+    writeSirFunction(out, names, node.callee);
     out << ", calleeDecl=";
-    writeSirIndex(out, node.calleeDecl.index);
+    writeSirDecl(out, names, node.calleeDecl);
     out << ", sretTemp=";
     writeSirIndex(out, node.sretTemp.index);
     out << ", traceOrigin=";
@@ -358,63 +453,63 @@ p writeCall(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeVirtualCall(StringStream& out, const SirStore& store, SirId id) {
+p writeVirtualCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const VirtualCallNode& node = store.getVirtualCall(id);
     out << "VirtualCall(";
     out << "receiver=";
-    writeSirIndex(out, node.receiver.index);
+    writeSirChild(out, names, node.receiver.index);
     out << ", args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ", interfaceInstance=";
-    writeSirIndex(out, node.interfaceInstance.index);
+    writeSirInterface(out, names, node.interfaceInstance);
     out << ", slot=";
     out << toString(cast<long>(node.slot));
     out << ")";
 }
 
-p writeFnPtrCall(StringStream& out, const SirStore& store, SirId id) {
+p writeFnPtrCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const FnPtrCallNode& node = store.getFnPtrCall(id);
     out << "FnPtrCall(";
     out << "callee=";
-    writeSirIndex(out, node.callee.index);
+    writeSirChild(out, names, node.callee.index);
     out << ", args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ")";
 }
 
-p writeCtorCall(StringStream& out, const SirStore& store, SirId id) {
+p writeCtorCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const CtorCallNode& node = store.getCtorCall(id);
     out << "CtorCall(";
     out << "targetPlace=";
-    writeSirIndex(out, node.targetPlace.index);
+    writeSirChild(out, names, node.targetPlace.index);
     out << ", args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ", ctorFn=";
-    writeSirIndex(out, node.ctorFn.index);
+    writeSirFunction(out, names, node.ctorFn);
     out << ", traceOrigin=";
     writeSirBool(out, node.traceOrigin);
     out << ")";
 }
 
-p writeNewCall(StringStream& out, const SirStore& store, SirId id) {
+p writeNewCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const NewCallNode& node = store.getNewCall(id);
     out << "NewCall(";
     out << "placement=";
-    writeSirIndex(out, node.placement.index);
+    writeSirChild(out, names, node.placement.index);
     out << ", args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ", ctorFn=";
-    writeSirIndex(out, node.ctorFn.index);
+    writeSirFunction(out, names, node.ctorFn);
     out << ")";
 }
 
-p writeOpOverloadCall(StringStream& out, const SirStore& store, SirId id) {
+p writeOpOverloadCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const OpOverloadCallNode& node = store.getOpOverloadCall(id);
     out << "OpOverloadCall(";
     out << "operands=";
-    writeSirChildren(out, store, node.operands);
+    writeSirChildren(out, names, store, node.operands);
     out << ", fnInstance=";
-    writeSirIndex(out, node.fnInstance.index);
+    writeSirFunction(out, names, node.fnInstance);
     out << ", visitsFirst=";
     writeSirBool(out, node.visitsFirst);
     out << ", rhsFirst=";
@@ -422,101 +517,105 @@ p writeOpOverloadCall(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeBuiltin(StringStream& out, const SirStore& store, SirId id) {
+p writeBuiltin(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const BuiltinNode& node = store.getBuiltin(id);
     out << "Builtin(";
     out << "args=";
-    writeSirChildren(out, store, node.args);
+    writeSirChildren(out, names, store, node.args);
     out << ", cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ", kind=";
     out << getBuiltinKindName(node.kind);
     out << ")";
 }
 
-p writeInlineAsm(StringStream& out, const SirStore& store, SirId id) {
+p writeInlineAsm(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const InlineAsmNode& node = store.getInlineAsm(id);
     out << "InlineAsm(";
     out << "operands=";
-    writeSirChildren(out, store, node.operands);
+    writeSirChildren(out, names, store, node.operands);
     out << ", asmTemplate=";
-    writeSirIndex(out, node.asmTemplate.index);
+    writeSirString(out, names, node.asmTemplate);
     out << ", constraints=";
-    writeSirIndex(out, node.constraints.index);
+    writeSirString(out, names, node.constraints);
     out << ")";
 }
 
-p writeErrPropagate(StringStream& out, const SirStore& store, SirId id) {
+p writeErrPropagate(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ErrPropagateNode& node = store.getErrPropagate(id);
     out << "ErrPropagate(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ", resultType=";
-    writeSirQualType(out, node.resultType);
+    writeSirQualType(out, names, node.resultType);
     out << ", traceOrigin=";
-    out << toString(cast<long>(node.traceOrigin.start));
+    if names != nil<ISirNames*> {
+        out << "~";
+    } else {
+        out << toString(cast<long>(node.traceOrigin.start));
+    }
     out << ", isErrFn=";
-    writeSirIndex(out, node.isErrFn.index);
+    writeSirFunction(out, names, node.isErrFn);
     out << ", getErrFn=";
-    writeSirIndex(out, node.getErrFn.index);
+    writeSirFunction(out, names, node.getErrFn);
     out << ", unwrapFn=";
-    writeSirIndex(out, node.unwrapFn.index);
+    writeSirFunction(out, names, node.unwrapFn);
     out << ", errCtorFn=";
-    writeSirIndex(out, node.errCtorFn.index);
+    writeSirFunction(out, names, node.errCtorFn);
     out << ")";
 }
 
-p writeCaptureInit(StringStream& out, const SirStore& store, SirId id) {
+p writeCaptureInit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const CaptureInitNode& node = store.getCaptureInit(id);
     out << "CaptureInit(";
     out << "source=";
-    writeSirIndex(out, node.source.index);
+    writeSirChild(out, names, node.source.index);
     out << ", mode=";
     out << getCaptureModeName(node.mode);
     out << ")";
 }
 
-p writeLambda(StringStream& out, const SirStore& store, SirId id) {
+p writeLambda(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const LambdaNode& node = store.getLambda(id);
     out << "Lambda(";
     out << "captures=";
-    writeSirChildren(out, store, node.captures);
+    writeSirChildren(out, names, store, node.captures);
     out << ", body=";
-    writeSirIndex(out, node.body.index);
+    writeSirBody(out, names, node.body);
     out << ")";
 }
 
-p writeTemp(StringStream& out, const SirStore& store, SirId id) {
+p writeTemp(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const TempNode& node = store.getTemp(id);
     out << "Temp(";
     out << "init=";
-    writeSirIndex(out, node.init.index);
+    writeSirChild(out, names, node.init.index);
     out << ", temp=";
     writeSirIndex(out, node.temp.index);
     out << ")";
 }
 
-p writeDrop(StringStream& out, const SirStore& store, SirId id) {
+p writeDrop(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const DropNode& node = store.getDrop(id);
     out << "Drop(";
     out << "place=";
-    writeSirIndex(out, node.place.index);
+    writeSirChild(out, names, node.place.index);
     out << ", dtorFn=";
-    writeSirIndex(out, node.dtorFn.index);
+    writeSirFunction(out, names, node.dtorFn);
     out << ")";
 }
 
-p writeFree(StringStream& out, const SirStore& store, SirId id) {
+p writeFree(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const FreeNode& node = store.getFree(id);
     out << "Free(";
     out << "heapPlace=";
-    writeSirIndex(out, node.heapPlace.index);
+    writeSirChild(out, names, node.heapPlace.index);
     out << ")";
 }
 
-p writeLifetimeStart(StringStream& out, const SirStore& store, SirId id) {
+p writeLifetimeStart(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const LifetimeStartNode& node = store.getLifetimeStart(id);
     out << "LifetimeStart(";
     out << "local=";
@@ -524,7 +623,7 @@ p writeLifetimeStart(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeLifetimeEnd(StringStream& out, const SirStore& store, SirId id) {
+p writeLifetimeEnd(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const LifetimeEndNode& node = store.getLifetimeEnd(id);
     out << "LifetimeEnd(";
     out << "local=";
@@ -532,252 +631,260 @@ p writeLifetimeEnd(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeExprScope(StringStream& out, const SirStore& store, SirId id) {
+p writeExprScope(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ExprScopeNode& node = store.getExprScope(id);
     out << "ExprScope(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ")";
 }
 
-p writeBlock(StringStream& out, const SirStore& store, SirId id) {
+p writeBlock(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const BlockNode& node = store.getBlock(id);
     out << "Block(";
     out << "statements=";
-    writeSirChildren(out, store, node.statements);
+    writeSirChildren(out, names, store, node.statements);
     out << ", exitCleanups=";
-    writeSirChildren(out, store, node.exitCleanups);
+    writeSirChildren(out, names, store, node.exitCleanups);
     out << ", locals=";
     writeSirIds(out, store, node.locals);
     out << ", isUnsafe=";
     writeSirBool(out, node.isUnsafe);
     out << ", closingBrace=";
-    out << toString(cast<long>(node.closingBrace.start));
+    if names != nil<ISirNames*> {
+        out << "~";
+    } else {
+        out << toString(cast<long>(node.closingBrace.start));
+    }
     out << ", scopeSpan=";
-    out << toString(cast<long>(node.scopeSpan.start));
+    if names != nil<ISirNames*> {
+        out << "~";
+    } else {
+        out << toString(cast<long>(node.scopeSpan.start));
+    }
     out << ")";
 }
 
-p writeExprStmt(StringStream& out, const SirStore& store, SirId id) {
+p writeExprStmt(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ExprStmtNode& node = store.getExprStmt(id);
     out << "ExprStmt(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ")";
 }
 
-p writeIf(StringStream& out, const SirStore& store, SirId id) {
+p writeIf(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const IfNode& node = store.getIf(id);
     out << "If(";
     out << "cond=";
-    writeSirIndex(out, node.cond.index);
+    writeSirChild(out, names, node.cond.index);
     out << ", thenBody=";
-    writeSirIndex(out, node.thenBody.index);
+    writeSirChild(out, names, node.thenBody.index);
     out << ", elseBody=";
-    writeSirIndex(out, node.elseBody.index);
+    writeSirChild(out, names, node.elseBody.index);
     out << ", foldedBranch=";
     out << getFoldedBranchName(node.foldedBranch);
     out << ")";
 }
 
-p writeWhile(StringStream& out, const SirStore& store, SirId id) {
+p writeWhile(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const WhileNode& node = store.getWhile(id);
     out << "While(";
     out << "cond=";
-    writeSirIndex(out, node.cond.index);
+    writeSirChild(out, names, node.cond.index);
     out << ", body=";
-    writeSirIndex(out, node.body.index);
+    writeSirChild(out, names, node.body.index);
     out << ")";
 }
 
-p writeDoWhile(StringStream& out, const SirStore& store, SirId id) {
+p writeDoWhile(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const DoWhileNode& node = store.getDoWhile(id);
     out << "DoWhile(";
     out << "body=";
-    writeSirIndex(out, node.body.index);
+    writeSirChild(out, names, node.body.index);
     out << ", cond=";
-    writeSirIndex(out, node.cond.index);
+    writeSirChild(out, names, node.cond.index);
     out << ")";
 }
 
-p writeFor(StringStream& out, const SirStore& store, SirId id) {
+p writeFor(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ForNode& node = store.getFor(id);
     out << "For(";
     out << "init=";
-    writeSirIndex(out, node.init.index);
+    writeSirChild(out, names, node.init.index);
     out << ", cond=";
-    writeSirIndex(out, node.cond.index);
+    writeSirChild(out, names, node.cond.index);
     out << ", step=";
-    writeSirIndex(out, node.step.index);
+    writeSirChild(out, names, node.step.index);
     out << ", body=";
-    writeSirIndex(out, node.body.index);
+    writeSirChild(out, names, node.body.index);
     out << ", headCleanups=";
-    writeSirChildren(out, store, node.headCleanups);
+    writeSirChildren(out, names, store, node.headCleanups);
     out << ")";
 }
 
-p writeForeach(StringStream& out, const SirStore& store, SirId id) {
+p writeForeach(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ForeachNode& node = store.getForeach(id);
     out << "Foreach(";
     out << "iteratorInit=";
-    writeSirIndex(out, node.iteratorInit.index);
+    writeSirChild(out, names, node.iteratorInit.index);
     out << ", idxDecl=";
-    writeSirIndex(out, node.idxDecl.index);
+    writeSirChild(out, names, node.idxDecl.index);
     out << ", itemInit=";
-    writeSirIndex(out, node.itemInit.index);
+    writeSirChild(out, names, node.itemInit.index);
     out << ", body=";
-    writeSirIndex(out, node.body.index);
+    writeSirChild(out, names, node.body.index);
     out << ", headCleanups=";
-    writeSirChildren(out, store, node.headCleanups);
+    writeSirChildren(out, names, store, node.headCleanups);
     out << ", iterableCall=";
     writeSirBool(out, node.iterableCall);
     out << ", isValid=";
-    writeSirIndex(out, node.isValid.index);
+    writeSirFunction(out, names, node.isValid);
     out << ", get=";
-    writeSirIndex(out, node.get.index);
+    writeSirFunction(out, names, node.get);
     out << ", getIdx=";
-    writeSirIndex(out, node.getIdx.index);
+    writeSirFunction(out, names, node.getIdx);
     out << ", next=";
-    writeSirIndex(out, node.next.index);
+    writeSirFunction(out, names, node.next);
     out << ", itemBinding=";
     writeSirIndex(out, node.itemBinding.index);
     out << ", itemCtor=";
-    writeSirIndex(out, node.itemCtor.index);
+    writeSirFunction(out, names, node.itemCtor);
     out << ")";
 }
 
-p writeCase(StringStream& out, const SirStore& store, SirId id) {
+p writeCase(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const CaseNode& node = store.getCase(id);
     out << "Case(";
     out << "values=";
-    writeSirChildren(out, store, node.values);
+    writeSirChildren(out, names, store, node.values);
     out << ", body=";
-    writeSirIndex(out, node.body.index);
+    writeSirChild(out, names, node.body.index);
     out << ")";
 }
 
-p writeSwitch(StringStream& out, const SirStore& store, SirId id) {
+p writeSwitch(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const SwitchNode& node = store.getSwitch(id);
     out << "Switch(";
     out << "expr=";
-    writeSirIndex(out, node.expr.index);
+    writeSirChild(out, names, node.expr.index);
     out << ", cases=";
-    writeSirChildren(out, store, node.cases);
+    writeSirChildren(out, names, store, node.cases);
     out << ", defaultBody=";
-    writeSirIndex(out, node.defaultBody.index);
+    writeSirChild(out, names, node.defaultBody.index);
     out << ", coversAllEnumItems=";
     writeSirBool(out, node.coversAllEnumItems);
     out << ")";
 }
 
-p writeBreak(StringStream& out, const SirStore& store, SirId id) {
+p writeBreak(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const BreakNode& node = store.getBreak(id);
     out << "Break(";
     out << "cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ", times=";
     out << toString(cast<long>(node.times));
     out << ", target=";
-    writeSirIndex(out, node.target.index);
+    writeSirChild(out, names, node.target.index);
     out << ")";
 }
 
-p writeContinue(StringStream& out, const SirStore& store, SirId id) {
+p writeContinue(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ContinueNode& node = store.getContinue(id);
     out << "Continue(";
     out << "cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ", times=";
     out << toString(cast<long>(node.times));
     out << ", target=";
-    writeSirIndex(out, node.target.index);
+    writeSirChild(out, names, node.target.index);
     out << ")";
 }
 
-p writeFallthrough(StringStream& out, const SirStore& store, SirId id) {
+p writeFallthrough(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const FallthroughNode& node = store.getFallthrough(id);
     out << "Fallthrough(";
     out << "cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ", target=";
-    writeSirIndex(out, node.target.index);
+    writeSirChild(out, names, node.target.index);
     out << ")";
 }
 
-p writeReturn(StringStream& out, const SirStore& store, SirId id) {
+p writeReturn(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ReturnNode& node = store.getReturn(id);
     out << "Return(";
     out << "value=";
-    writeSirIndex(out, node.value.index);
+    writeSirChild(out, names, node.value.index);
     out << ", cleanups=";
-    writeSirChildren(out, store, node.cleanups);
+    writeSirChildren(out, names, store, node.cleanups);
     out << ", mode=";
     out << getReturnModeName(node.mode);
     out << ", ctorFn=";
-    writeSirIndex(out, node.ctorFn.index);
+    writeSirFunction(out, names, node.ctorFn);
     out << ", handedLocal=";
     writeSirIndex(out, node.handedLocal.index);
     out << ")";
 }
 
-p writeAssert(StringStream& out, const SirStore& store, SirId id) {
+p writeAssert(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const AssertNode& node = store.getAssert(id);
     out << "Assert(";
     out << "cond=";
-    writeSirIndex(out, node.cond.index);
+    writeSirChild(out, names, node.cond.index);
     out << ", message=";
-    writeSirIndex(out, node.message.index);
+    writeSirString(out, names, node.message);
     out << ")";
 }
 
-p writeUnreachable(StringStream& out, const SirStore& _store, SirId _id) {
+p writeUnreachable(StringStream& out, ISirNames* _names, const SirStore& _store, SirId _id) {
     out << "Unreachable(";
     out << ")";
 }
 
-p writeVtableStore(StringStream& out, const SirStore& store, SirId id) {
+p writeVtableStore(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const VtableStoreNode& node = store.getVtableStore(id);
     out << "VtableStore(";
     out << "target=";
-    writeSirIndex(out, node.target.index);
+    writeSirChild(out, names, node.target.index);
     out << ", source=";
-    writeSirIndex(out, node.source.index);
+    writeSirChild(out, names, node.source.index);
     out << ", structInstance=";
-    writeSirIndex(out, node.structInstance.index);
+    writeSirStruct(out, names, node.structInstance);
     out << ", segment=";
     out << toString(cast<long>(node.segment));
     out << ")";
 }
 
-p writeZeroInit(StringStream& out, const SirStore& store, SirId id) {
+p writeZeroInit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const ZeroInitNode& node = store.getZeroInit(id);
     out << "ZeroInit(";
     out << "place=";
-    writeSirIndex(out, node.place.index);
+    writeSirChild(out, names, node.place.index);
     out << ")";
 }
 
-p writeDefaultValueInit(StringStream& out, const SirStore& store, SirId id) {
+p writeDefaultValueInit(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const DefaultValueInitNode& node = store.getDefaultValueInit(id);
     out << "DefaultValueInit(";
     out << "place=";
-    writeSirIndex(out, node.place.index);
+    writeSirChild(out, names, node.place.index);
     out << ", value=";
-    writeSirIndex(out, node.value.index);
+    writeSirChild(out, names, node.value.index);
     out << ", fieldIndex=";
     out << toString(cast<long>(node.fieldIndex));
     out << ")";
 }
 
-p writeHeapTransfer(StringStream& out, const SirStore& store, SirId id) {
+p writeHeapTransfer(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const HeapTransferNode& node = store.getHeapTransfer(id);
     out << "HeapTransfer(";
     out << "dst=";
-    writeSirIndex(out, node.dst.index);
+    writeSirChild(out, names, node.dst.index);
     out << ", src=";
-    writeSirIndex(out, node.src.index);
+    writeSirChild(out, names, node.src.index);
     out << ", move=";
     writeSirBool(out, node.move);
     out << ")";
@@ -788,77 +895,89 @@ p writeHeapTransfer(StringStream& out, const SirStore& store, SirId id) {
  * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it, the dump of a body prints it next to
  * the node. The dump of a body writes all its nodes to one stream.
  *
+ * With names, the text form is stable: it does not depend on the order in which the compilation creates its entities. A child is written as `*` and a list of
+ * children as its length, because the dump lists the children below their parent. An id into a table of the compilation, a type and a constant are written as
+ * their name, and a position in the source is left out. The ids of the locals and the temporaries are numbers of the body and stay.
+ *
  * @param out Stream to write to
+ * @param names The names of the ids for the stable form, `nil` for the form with the ids
  * @param store Store of the node
  * @param id Id of the node
  */
-public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
+public p printSirNodeTo(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     switch store.getKind(id) {
-        case SirKind::LOCAL_REF: { writeLocalRef(out, store, id); }
-        case SirKind::GLOBAL_REF: { writeGlobalRef(out, store, id); }
-        case SirKind::CAPTURE_REF: { writeCaptureRef(out, store, id); }
-        case SirKind::THIS: { writeThis(out, store, id); }
-        case SirKind::TEMP_REF: { writeTempRef(out, store, id); }
-        case SirKind::FIELD_ACCESS: { writeFieldAccess(out, store, id); }
-        case SirKind::UNION_FIELD_ACCESS: { writeUnionFieldAccess(out, store, id); }
-        case SirKind::DEREF: { writeDeref(out, store, id); }
-        case SirKind::ADDR_OF: { writeAddrOf(out, store, id); }
-        case SirKind::INDEX: { writeIndex(out, store, id); }
-        case SirKind::CONST: { writeConst(out, store, id); }
-        case SirKind::STRING_LIT: { writeStringLit(out, store, id); }
-        case SirKind::NIL: { writeNil(out, store, id); }
-        case SirKind::ARRAY_LIT: { writeArrayLit(out, store, id); }
-        case SirKind::FIELD_INIT: { writeFieldInit(out, store, id); }
-        case SirKind::STRUCT_LIT: { writeStructLit(out, store, id); }
-        case SirKind::PRIM_BINARY: { writePrimBinary(out, store, id); }
-        case SirKind::PRIM_UNARY: { writePrimUnary(out, store, id); }
-        case SirKind::INC_DEC: { writeIncDec(out, store, id); }
-        case SirKind::LOGICAL_AND: { writeLogicalAnd(out, store, id); }
-        case SirKind::LOGICAL_OR: { writeLogicalOr(out, store, id); }
-        case SirKind::TERNARY: { writeTernary(out, store, id); }
-        case SirKind::CAST: { writeCast(out, store, id); }
-        case SirKind::CONVERT: { writeConvert(out, store, id); }
-        case SirKind::ASSIGN: { writeAssign(out, store, id); }
-        case SirKind::DECL: { writeDecl(out, store, id); }
-        case SirKind::ARG: { writeArg(out, store, id); }
-        case SirKind::CALL: { writeCall(out, store, id); }
-        case SirKind::VIRTUAL_CALL: { writeVirtualCall(out, store, id); }
-        case SirKind::FN_PTR_CALL: { writeFnPtrCall(out, store, id); }
-        case SirKind::CTOR_CALL: { writeCtorCall(out, store, id); }
-        case SirKind::NEW_CALL: { writeNewCall(out, store, id); }
-        case SirKind::OP_OVERLOAD_CALL: { writeOpOverloadCall(out, store, id); }
-        case SirKind::BUILTIN: { writeBuiltin(out, store, id); }
-        case SirKind::INLINE_ASM: { writeInlineAsm(out, store, id); }
-        case SirKind::ERR_PROPAGATE: { writeErrPropagate(out, store, id); }
-        case SirKind::CAPTURE_INIT: { writeCaptureInit(out, store, id); }
-        case SirKind::LAMBDA: { writeLambda(out, store, id); }
-        case SirKind::TEMP: { writeTemp(out, store, id); }
-        case SirKind::DROP: { writeDrop(out, store, id); }
-        case SirKind::FREE: { writeFree(out, store, id); }
-        case SirKind::LIFETIME_START: { writeLifetimeStart(out, store, id); }
-        case SirKind::LIFETIME_END: { writeLifetimeEnd(out, store, id); }
-        case SirKind::EXPR_SCOPE: { writeExprScope(out, store, id); }
-        case SirKind::BLOCK: { writeBlock(out, store, id); }
-        case SirKind::EXPR_STMT: { writeExprStmt(out, store, id); }
-        case SirKind::IF: { writeIf(out, store, id); }
-        case SirKind::WHILE: { writeWhile(out, store, id); }
-        case SirKind::DO_WHILE: { writeDoWhile(out, store, id); }
-        case SirKind::FOR: { writeFor(out, store, id); }
-        case SirKind::FOREACH: { writeForeach(out, store, id); }
-        case SirKind::CASE: { writeCase(out, store, id); }
-        case SirKind::SWITCH: { writeSwitch(out, store, id); }
-        case SirKind::BREAK: { writeBreak(out, store, id); }
-        case SirKind::CONTINUE: { writeContinue(out, store, id); }
-        case SirKind::FALLTHROUGH: { writeFallthrough(out, store, id); }
-        case SirKind::RETURN: { writeReturn(out, store, id); }
-        case SirKind::ASSERT: { writeAssert(out, store, id); }
-        case SirKind::UNREACHABLE: { writeUnreachable(out, store, id); }
-        case SirKind::VTABLE_STORE: { writeVtableStore(out, store, id); }
-        case SirKind::ZERO_INIT: { writeZeroInit(out, store, id); }
-        case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInit(out, store, id); }
-        case SirKind::HEAP_TRANSFER: { writeHeapTransfer(out, store, id); }
+        case SirKind::LOCAL_REF: { writeLocalRef(out, names, store, id); }
+        case SirKind::GLOBAL_REF: { writeGlobalRef(out, names, store, id); }
+        case SirKind::CAPTURE_REF: { writeCaptureRef(out, names, store, id); }
+        case SirKind::THIS: { writeThis(out, names, store, id); }
+        case SirKind::TEMP_REF: { writeTempRef(out, names, store, id); }
+        case SirKind::FIELD_ACCESS: { writeFieldAccess(out, names, store, id); }
+        case SirKind::UNION_FIELD_ACCESS: { writeUnionFieldAccess(out, names, store, id); }
+        case SirKind::DEREF: { writeDeref(out, names, store, id); }
+        case SirKind::ADDR_OF: { writeAddrOf(out, names, store, id); }
+        case SirKind::INDEX: { writeIndex(out, names, store, id); }
+        case SirKind::CONST: { writeConst(out, names, store, id); }
+        case SirKind::STRING_LIT: { writeStringLit(out, names, store, id); }
+        case SirKind::NIL: { writeNil(out, names, store, id); }
+        case SirKind::ARRAY_LIT: { writeArrayLit(out, names, store, id); }
+        case SirKind::FIELD_INIT: { writeFieldInit(out, names, store, id); }
+        case SirKind::STRUCT_LIT: { writeStructLit(out, names, store, id); }
+        case SirKind::PRIM_BINARY: { writePrimBinary(out, names, store, id); }
+        case SirKind::PRIM_UNARY: { writePrimUnary(out, names, store, id); }
+        case SirKind::INC_DEC: { writeIncDec(out, names, store, id); }
+        case SirKind::LOGICAL_AND: { writeLogicalAnd(out, names, store, id); }
+        case SirKind::LOGICAL_OR: { writeLogicalOr(out, names, store, id); }
+        case SirKind::TERNARY: { writeTernary(out, names, store, id); }
+        case SirKind::CAST: { writeCast(out, names, store, id); }
+        case SirKind::CONVERT: { writeConvert(out, names, store, id); }
+        case SirKind::ASSIGN: { writeAssign(out, names, store, id); }
+        case SirKind::DECL: { writeDecl(out, names, store, id); }
+        case SirKind::ARG: { writeArg(out, names, store, id); }
+        case SirKind::CALL: { writeCall(out, names, store, id); }
+        case SirKind::VIRTUAL_CALL: { writeVirtualCall(out, names, store, id); }
+        case SirKind::FN_PTR_CALL: { writeFnPtrCall(out, names, store, id); }
+        case SirKind::CTOR_CALL: { writeCtorCall(out, names, store, id); }
+        case SirKind::NEW_CALL: { writeNewCall(out, names, store, id); }
+        case SirKind::OP_OVERLOAD_CALL: { writeOpOverloadCall(out, names, store, id); }
+        case SirKind::BUILTIN: { writeBuiltin(out, names, store, id); }
+        case SirKind::INLINE_ASM: { writeInlineAsm(out, names, store, id); }
+        case SirKind::ERR_PROPAGATE: { writeErrPropagate(out, names, store, id); }
+        case SirKind::CAPTURE_INIT: { writeCaptureInit(out, names, store, id); }
+        case SirKind::LAMBDA: { writeLambda(out, names, store, id); }
+        case SirKind::TEMP: { writeTemp(out, names, store, id); }
+        case SirKind::DROP: { writeDrop(out, names, store, id); }
+        case SirKind::FREE: { writeFree(out, names, store, id); }
+        case SirKind::LIFETIME_START: { writeLifetimeStart(out, names, store, id); }
+        case SirKind::LIFETIME_END: { writeLifetimeEnd(out, names, store, id); }
+        case SirKind::EXPR_SCOPE: { writeExprScope(out, names, store, id); }
+        case SirKind::BLOCK: { writeBlock(out, names, store, id); }
+        case SirKind::EXPR_STMT: { writeExprStmt(out, names, store, id); }
+        case SirKind::IF: { writeIf(out, names, store, id); }
+        case SirKind::WHILE: { writeWhile(out, names, store, id); }
+        case SirKind::DO_WHILE: { writeDoWhile(out, names, store, id); }
+        case SirKind::FOR: { writeFor(out, names, store, id); }
+        case SirKind::FOREACH: { writeForeach(out, names, store, id); }
+        case SirKind::CASE: { writeCase(out, names, store, id); }
+        case SirKind::SWITCH: { writeSwitch(out, names, store, id); }
+        case SirKind::BREAK: { writeBreak(out, names, store, id); }
+        case SirKind::CONTINUE: { writeContinue(out, names, store, id); }
+        case SirKind::FALLTHROUGH: { writeFallthrough(out, names, store, id); }
+        case SirKind::RETURN: { writeReturn(out, names, store, id); }
+        case SirKind::ASSERT: { writeAssert(out, names, store, id); }
+        case SirKind::UNREACHABLE: { writeUnreachable(out, names, store, id); }
+        case SirKind::VTABLE_STORE: { writeVtableStore(out, names, store, id); }
+        case SirKind::ZERO_INIT: { writeZeroInit(out, names, store, id); }
+        case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInit(out, names, store, id); }
+        case SirKind::HEAP_TRANSFER: { writeHeapTransfer(out, names, store, id); }
         default: { panic(Error("Unknown SIR node kind")); }
     }
+}
+
+/**
+ * Write the text form with the ids of a node on one line to a stream, see the other `printSirNodeTo`
+ */
+public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
+    printSirNodeTo(out, nil<ISirNames*>, store, id);
 }
 
 /**

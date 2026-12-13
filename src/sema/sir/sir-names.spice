@@ -1,0 +1,62 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/instances";
+import "@/sema/types/type-store";
+
+/**
+ * The names that the stable text form of the SIR nodes (`printSirNodeTo` with names) writes for the ids that are an index into a table of the compilation, e.g. the
+ * function instance of a call. The ids depend on the order in which the compilation creates the entities, a name does not, so a dump of the SIR with names
+ * only changes if the SIR changes. The dump of the SIR implements it
+ */
+public type ISirNames interface {
+    /**
+     * @return The signature of the function instance, with the struct of a method
+     */
+    public f<String> getFunctionName(FunctionInstanceId id);
+
+    /**
+     * @return The signature of the struct instance
+     */
+    public f<String> getStructName(StructInstanceId id);
+
+    /**
+     * @return The signature of the interface instance
+     */
+    public f<String> getInterfaceName(InterfaceInstanceId id);
+
+    /**
+     * @return The name of the declaration
+     */
+    public f<String> getDeclName(DeclId id);
+
+    /**
+     * @return The operator and the operand kinds of the row of the operator table
+     */
+    public f<String> getOpRuleName(OpRuleId id);
+
+    /**
+     * @return The kind and the value of the constant
+     */
+    public f<String> getConstText(ConstId id);
+
+    /**
+     * @return The quoted and escaped text of the string literal
+     */
+    public f<String> getStringText(StringId id);
+
+    /**
+     * @return The name of the type with its qualifiers
+     */
+    public f<String> getTypeText(const QualType& qualType);
+
+    /**
+     * @return The position of the body in the order of the dump: the body of a lambda is named by the position among the lambdas of its function
+     */
+    public f<String> getBodyName(SirBodyId id);
+}

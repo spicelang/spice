@@ -18,3 +18,18 @@ f<bool> testDumpPrintsTheBodiesOfAModule() {
     assert text.contains("Return(");
     return true;
 }
+
+#[test]
+f<bool> testDumpIsStable() {
+    CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\nf<int> main() {\n    return add(1, 2);\n}\n");
+    SirDumper dumper = SirDumper(&run.sema, &run.interner, &run.bodies, &run.consts, &run.ops);
+    const String text = dumper.dumpModule(run.module, String("source.spice"));
+    // The entities are written by name, the children as `*` and the positions are left out
+    assert text.contains("callee=f<int> add(int,int)");
+    assert text.contains("Return(value=*");
+    assert !text.contains("callee=#");
+    assert text.contains("Const(value=int(1))");
+    assert !text.contains("value=#");
+    assert !text.contains("closingBrace=1");
+    return true;
+}

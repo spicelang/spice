@@ -1,0 +1,78 @@
+Module source.spice:
+function p Tracker.ctor(int):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : int
+        LocalRef(local=#0) : Tracker*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracker*
+        LocalRef(local=#1) : int
+function p Tracker.dtor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="Tracker %d destroyed\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracker*
+function p Box<int>.ctor<int>(const int&,int):
+  Block(statements=[3], exitCleanups=[0], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : int
+        LocalRef(local=#0) : Box<int>*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Box<int>*
+        LocalRef(local=#1) : const int&
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Tracker
+        FieldAccess(base=*, fieldPath=[1]) : Tracker
+          LocalRef(local=#0) : Box<int>*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p Tracker.ctor(int), traceOrigin=false) : Tracker
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+            LocalRef(local=#2) : int
+function f<Box<int>> makeBox(int):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      CtorCall(targetPlace=-, args=[2], ctorFn=p Box<int>.ctor<int>(const int&,int), traceOrigin=false) : Box<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(42)) : int
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          LocalRef(local=#1) : int
+function main:
+  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Block(statements=[2], exitCleanups=[2], locals=[1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+      Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Box<int>
+        Call(receiver=-, args=[1], callee=f<Box<int>> makeBox(int), calleeDecl=makeBox, sretTemp=-, traceOrigin=false) : Box<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+            Const(value=int(1)) : int
+      ExprStmt(expr=*)
+        Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+          StringLit(stringId="Value: %d\n") : string
+          FieldAccess(base=*, fieldPath=[0]) : int
+            LocalRef(local=#1) : Box<int>
+      Drop(place=*, dtorFn=p Box<int>.dtor<int>())
+        LocalRef(local=#1) : Box<int>
+      LifetimeEnd(local=#1)
+    Block(statements=[2], exitCleanups=[2], locals=[2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+      Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Box<int>
+        CtorCall(targetPlace=-, args=[2], ctorFn=p Box<int>.ctor<int>(const int&,int), traceOrigin=false) : Box<int>
+          Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+            Const(value=int(7)) : int
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+            Const(value=int(2)) : int
+      ExprStmt(expr=*)
+        Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+          StringLit(stringId="Value: %d\n") : string
+          FieldAccess(base=*, fieldPath=[0]) : int
+            LocalRef(local=#2) : Box<int>
+      Drop(place=*, dtorFn=p Box<int>.dtor<int>())
+        LocalRef(local=#2) : Box<int>
+      LifetimeEnd(local=#2)
+function p Box<int>.dtor<int>():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p Tracker.dtor())
+      FieldAccess(base=*, fieldPath=[1]) : Tracker
+        LocalRef(local=#0) : Box<int>*

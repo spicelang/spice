@@ -1,0 +1,78 @@
+Module source.spice:
+function p Owner.ctor(int):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : int
+        LocalRef(local=#0) : Owner*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Owner*
+        LocalRef(local=#1) : int
+function p Owner.dtor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="dtor\n") : string
+function f<int> Owner.consume(int):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      LocalRef(local=#2) : int
+function f<Result<int>> fallible():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> err<int>(string), calleeDecl=err, sretTemp=-, traceOrigin=true) : Result<int>
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="boom") : string
+function f<Result<int>> run():
+  Block(statements=[3], exitCleanups=[2], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : int[2]
+      ArrayLit(elements=[2], actualSize=2) : int[2]
+        Const(value=int(1)) : int
+        Const(value=int(2)) : int
+    Foreach(iteratorInit=*, idxDecl=-, itemInit=*, body=*, headCleanups=[0], iterableCall=true, isValid=f<bool> ArrayIterator<int>.isValid<int>(), get=f<int&> ArrayIterator<int>.get<int>(), getIdx=-, next=p ArrayIterator<int>.next<int>(), itemBinding=#3, itemCtor=-)
+      Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : ArrayIterator<int>
+        Call(receiver=-, args=[2], callee=f<ArrayIterator<int>> iterate<int>(int[],unsigned long), calleeDecl=iterate, sretTemp=-, traceOrigin=false) : ArrayIterator<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int[2]
+            LocalRef(local=#1) : int[2]
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : unsigned long
+            Const(value=long(2)) : unsigned long
+      Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : int
+        Call(receiver=*, args=[1], callee=f<int> Owner.consume(int), calleeDecl=consume, sretTemp=-, traceOrigin=false) : int
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Owner.ctor(int), traceOrigin=false) : Owner
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(3)) : int
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int&
+            ErrPropagate(expr=*, cleanups=[3], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+              Call(receiver=-, args=[0], callee=f<Result<int>> fallible(), calleeDecl=fallible, sretTemp=-, traceOrigin=false) : Result<int>
+              Drop(place=*, dtorFn=p Owner.dtor())
+                TempRef(temp=#0) : Owner
+              LifetimeEnd(local=#1)
+              LifetimeEnd(local=#2)
+      Block(statements=[1], exitCleanups=[2], locals=[3], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+            StringLit(stringId="%d\n") : string
+            LocalRef(local=#3) : int
+        Drop(place=*, dtorFn=p Owner.dtor())
+          TempRef(temp=#0) : Owner
+        LifetimeEnd(local=#3)
+    Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(0)) : int
+      LifetimeEnd(local=#1)
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+function main:
+  Block(statements=[3], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Result<int>
+      Call(receiver=-, args=[0], callee=f<Result<int>> run(), calleeDecl=run, sretTemp=-, traceOrigin=false) : Result<int>
+    Assert(cond=*, message="r.isErr()")
+      Call(receiver=*, args=[0], callee=f<bool> Result<int>.isErr<int>(), calleeDecl=isErr, sretTemp=-, traceOrigin=false) : bool
+        LocalRef(local=#1) : Result<int>
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Const(value=int(0)) : int
+      LifetimeEnd(local=#1)
+    LifetimeEnd(local=#1)

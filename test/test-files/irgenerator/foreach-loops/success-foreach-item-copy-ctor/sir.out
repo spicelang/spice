@@ -1,0 +1,121 @@
+Module source.spice:
+function p ExampleContainedType.ctor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    DefaultValueInit(place=*, value=-, fieldIndex=0)
+      FieldAccess(base=*, fieldPath=[0]) : bool
+        LocalRef(local=#0) : ExampleContainedType*
+function p ExampleContainedType.ctor(const ExampleContainedType&):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    DefaultValueInit(place=*, value=-, fieldIndex=0)
+      FieldAccess(base=*, fieldPath=[0]) : bool
+        LocalRef(local=#0) : ExampleContainedType*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : bool
+        FieldAccess(base=*, fieldPath=[0]) : bool
+          LocalRef(local=#0) : ExampleContainedType*
+        Const(value=true) : bool
+function f<ExampleContainedType&> ExampleTypeIterator<ExampleContainedType>.get<ExampleContainedType>():
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      FieldAccess(base=*, fieldPath=[1]) : ExampleContainedType
+        LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+function f<Pair<unsigned long,ExampleContainedType&>> ExampleTypeIterator<ExampleContainedType>.getIdx<ExampleContainedType>():
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      CtorCall(targetPlace=-, args=[2], ctorFn=p Pair<unsigned long,ExampleContainedType&>.ctor<unsigned long,ExampleContainedType&>(unsigned long,ExampleContainedType&), traceOrigin=false) : Pair<unsigned long,ExampleContainedType&>
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : unsigned long
+          Const(value=long(0)) : unsigned long
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : ExampleContainedType
+          FieldAccess(base=*, fieldPath=[1]) : ExampleContainedType
+            LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+function f<bool> ExampleTypeIterator<ExampleContainedType>.isValid<ExampleContainedType>():
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : bool
+        LocalRef(local=#1) : bool
+        FieldAccess(base=*, fieldPath=[2]) : bool
+          LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : bool
+        FieldAccess(base=*, fieldPath=[2]) : bool
+          LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+        Const(value=false) : bool
+function p ExampleTypeIterator<ExampleContainedType>.next<ExampleContainedType>():
+  Block(statements=[0], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+function f<ExampleTypeIterator<ExampleContainedType>> ExampleIterableType.getIterator():
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      CtorCall(targetPlace=-, args=[0], ctorFn=p ExampleTypeIterator<ExampleContainedType>.ctor<ExampleContainedType>(), traceOrigin=false) : ExampleTypeIterator<ExampleContainedType>
+function main:
+  Block(statements=[5], exitCleanups=[3], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=-, args=[0], local=#1, kind=DEFAULT, ctorFn=p ExampleIterableType.ctor()) : ExampleIterableType
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(0)) : int
+    Foreach(iteratorInit=*, idxDecl=-, itemInit=-, body=*, headCleanups=[0], iterableCall=true, isValid=f<bool> ExampleTypeIterator<ExampleContainedType>.isValid<ExampleContainedType>(), get=f<ExampleContainedType&> ExampleTypeIterator<ExampleContainedType>.get<ExampleContainedType>(), getIdx=-, next=p ExampleTypeIterator<ExampleContainedType>.next<ExampleContainedType>(), itemBinding=#4, itemCtor=p ExampleContainedType.ctor(const ExampleContainedType&))
+      Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : ExampleTypeIterator<ExampleContainedType>
+        Call(receiver=*, args=[0], callee=f<ExampleTypeIterator<ExampleContainedType>> ExampleIterableType.getIterator(), calleeDecl=getIterator, sretTemp=-, traceOrigin=false) : ExampleTypeIterator<ExampleContainedType>
+          LocalRef(local=#1) : ExampleIterableType
+      Block(statements=[2], exitCleanups=[1], locals=[4], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        Assert(cond=*, message="ct.copied")
+          FieldAccess(base=*, fieldPath=[0]) : bool
+            LocalRef(local=#4) : ExampleContainedType
+        ExprStmt(expr=*)
+          IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+            LocalRef(local=#2) : int
+        LifetimeEnd(local=#4)
+    Assert(cond=*, message="i == 1")
+      PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+        LocalRef(local=#2) : int
+        Const(value=int(1)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="All assertions passed!\n") : string
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+function p ExampleIterableType.ctor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    VtableStore(target=*, source=-, structInstance=ExampleIterableType, segment=0)
+      FieldAccess(base=*, fieldPath=[0]) : IIterable<ExampleContainedType>
+        LocalRef(local=#0) : ExampleIterableType*
+function p ExampleIterableType.ctor(const ExampleIterableType&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=MEMCPY, fnInstance=-, dtorFn=-) : IIterable<ExampleContainedType>
+        FieldAccess(base=*, fieldPath=[0]) : IIterable<ExampleContainedType>
+          LocalRef(local=#0) : ExampleIterableType*
+        FieldAccess(base=*, fieldPath=[0]) : IIterable<ExampleContainedType>
+          LocalRef(local=#1) : const ExampleIterableType&
+function p ExampleTypeIterator<ExampleContainedType>.ctor<ExampleContainedType>():
+  Block(statements=[3], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    VtableStore(target=*, source=-, structInstance=ExampleTypeIterator<ExampleContainedType>, segment=0)
+      FieldAccess(base=*, fieldPath=[0]) : IIterator<ExampleContainedType>
+        LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p ExampleContainedType.ctor(), traceOrigin=false) : ExampleContainedType
+        FieldAccess(base=*, fieldPath=[1]) : ExampleContainedType
+          LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+    DefaultValueInit(place=*, value=-, fieldIndex=1)
+      FieldAccess(base=*, fieldPath=[2]) : bool
+        LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+function p ExampleTypeIterator<ExampleContainedType>.ctor<ExampleContainedType>(const ExampleTypeIterator<ExampleContainedType>&):
+  Block(statements=[3], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=MEMCPY, fnInstance=-, dtorFn=-) : IIterator<ExampleContainedType>
+        FieldAccess(base=*, fieldPath=[0]) : IIterator<ExampleContainedType>
+          LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+        FieldAccess(base=*, fieldPath=[0]) : IIterator<ExampleContainedType>
+          LocalRef(local=#1) : const ExampleTypeIterator<ExampleContainedType>&
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p ExampleContainedType.ctor(const ExampleContainedType&), traceOrigin=false) : ExampleContainedType
+        FieldAccess(base=*, fieldPath=[1]) : ExampleContainedType
+          LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : ExampleContainedType
+          FieldAccess(base=*, fieldPath=[1]) : ExampleContainedType
+            LocalRef(local=#1) : const ExampleTypeIterator<ExampleContainedType>&
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=MEMCPY, fnInstance=-, dtorFn=-) : bool
+        FieldAccess(base=*, fieldPath=[2]) : bool
+          LocalRef(local=#0) : ExampleTypeIterator<ExampleContainedType>*
+        FieldAccess(base=*, fieldPath=[2]) : bool
+          LocalRef(local=#1) : const ExampleTypeIterator<ExampleContainedType>&

@@ -1,0 +1,198 @@
+Module source.spice:
+function p Box.ctor(int):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : heap int*
+        LocalRef(local=#0) : Box*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : heap int*
+        FieldAccess(base=*, fieldPath=[0]) : heap int*
+          LocalRef(local=#0) : Box*
+        NewCall(placement=-, args=[1], ctorFn=-) : heap int*
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+            LocalRef(local=#1) : int
+function p Box.ctor(const Box&):
+  Block(statements=[3], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : heap int*
+        LocalRef(local=#0) : Box*
+    Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=true, closingBrace=~, scopeSpan=~)
+      ExprStmt(expr=*)
+        Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : heap int*
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#0) : Box*
+          NewCall(placement=-, args=[1], ctorFn=-) : heap int*
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Cast(expr=*, kind=INT_SIGN) : int
+                Deref(ptr=*) : heap int
+                  FieldAccess(base=*, fieldPath=[0]) : heap int*
+                    LocalRef(local=#1) : const Box&
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="copy\n") : string
+function p Box.ctor(Box&&):
+  Block(statements=[4], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : heap int*
+        LocalRef(local=#0) : Box*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : heap int*
+        FieldAccess(base=*, fieldPath=[0]) : heap int*
+          LocalRef(local=#0) : Box*
+        FieldAccess(base=*, fieldPath=[0]) : heap int*
+          LocalRef(local=#1) : Box&
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : heap int*
+        FieldAccess(base=*, fieldPath=[0]) : heap int*
+          LocalRef(local=#1) : Box&
+        Nil() : heap int*
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="move\n") : string
+function f<Box&> getRef(Box&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      LocalRef(local=#1) : Box&
+function main:
+  Block(statements=[15], exitCleanups=[21], locals=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : bool
+      Const(value=true) : bool
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Box
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(1)) : int
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : Box
+      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=true, falseCopies=false, copyCtor=p Box.ctor(Box&&)) : Box
+        LocalRef(local=#1) : bool
+        Builtin(args=[1], cleanups=[0], kind=MOVE) : Box&&
+          LocalRef(local=#2) : Box
+        CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+            Const(value=int(2)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="moved or temporary: %d, a moved: %d\n") : string
+        Deref(ptr=*) : heap int
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#3) : Box
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#2) : Box
+          Nil() : heap int*
+    Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : Box
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(3)) : int
+    Decl(init=*, args=[0], local=#5, kind=DIRECT, ctorFn=-) : Box
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(4)) : int
+    Decl(init=*, args=[0], local=#6, kind=COPY, ctorFn=p Box.ctor(const Box&)) : Box
+      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=false, copyCtor=-) : Box&
+        PrimUnary(operand=*, opRule=PREFIX_NOT/NOT) : bool
+          LocalRef(local=#1) : bool
+        Builtin(args=[1], cleanups=[0], kind=MOVE) : Box&&
+          LocalRef(local=#5) : Box
+        LocalRef(local=#4) : Box
+    ExprStmt(expr=*)
+      Builtin(args=[4], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="moved or named: %d, b intact: %d, c intact: %d\n") : string
+        Deref(ptr=*) : heap int
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#6) : Box
+        PrimBinary(lhs=*, rhs=*, opRule=NOT_EQUAL/ICMP_NE, rhsFirst=true) : bool
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#4) : Box
+          Nil() : heap int*
+        PrimBinary(lhs=*, rhs=*, opRule=NOT_EQUAL/ICMP_NE, rhsFirst=true) : bool
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#5) : Box
+          Nil() : heap int*
+    Decl(init=*, args=[0], local=#7, kind=DIRECT, ctorFn=-) : Box
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(5)) : int
+    Decl(init=*, args=[0], local=#8, kind=DIRECT, ctorFn=-) : Box
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(6)) : int
+    Decl(init=*, args=[0], local=#9, kind=MOVE, ctorFn=p Box.ctor(Box&&)) : Box
+      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=false, copyCtor=-) : Box&&
+        LocalRef(local=#1) : bool
+        Builtin(args=[1], cleanups=[0], kind=MOVE) : Box&&
+          LocalRef(local=#7) : Box
+        Builtin(args=[1], cleanups=[0], kind=MOVE) : Box&&
+          LocalRef(local=#8) : Box
+    ExprStmt(expr=*)
+      Builtin(args=[4], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="moved or moved: %d, d moved: %d, e intact: %d\n") : string
+        Deref(ptr=*) : heap int
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#9) : Box
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#7) : Box
+          Nil() : heap int*
+        PrimBinary(lhs=*, rhs=*, opRule=NOT_EQUAL/ICMP_NE, rhsFirst=true) : bool
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#8) : Box
+          Nil() : heap int*
+    Decl(init=*, args=[0], local=#10, kind=DIRECT, ctorFn=-) : Box
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(7)) : int
+    Decl(init=*, args=[0], local=#11, kind=DIRECT, ctorFn=-) : Box
+      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=true, falseCopies=false, copyCtor=p Box.ctor(const Box&)) : Box
+        LocalRef(local=#1) : bool
+        Call(receiver=-, args=[1], callee=f<Box&> getRef(Box&), calleeDecl=getRef, sretTemp=-, traceOrigin=false) : Box&
+          Arg(expr=*, passing=BY_REF, ctorFn=-) : Box
+            LocalRef(local=#10) : Box
+        CtorCall(targetPlace=-, args=[1], ctorFn=p Box.ctor(int), traceOrigin=false) : Box
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+            Const(value=int(8)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="ref or temporary: %d, g intact: %d\n") : string
+        Deref(ptr=*) : heap int
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#11) : Box
+        PrimBinary(lhs=*, rhs=*, opRule=NOT_EQUAL/ICMP_NE, rhsFirst=true) : bool
+          FieldAccess(base=*, fieldPath=[0]) : heap int*
+            LocalRef(local=#10) : Box
+          Nil() : heap int*
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#11) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#10) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#9) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#8) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#7) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#6) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#5) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#4) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#3) : Box
+    Drop(place=*, dtorFn=p Box.dtor())
+      LocalRef(local=#2) : Box
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+    LifetimeEnd(local=#4)
+    LifetimeEnd(local=#5)
+    LifetimeEnd(local=#6)
+    LifetimeEnd(local=#7)
+    LifetimeEnd(local=#8)
+    LifetimeEnd(local=#9)
+    LifetimeEnd(local=#10)
+    LifetimeEnd(local=#11)
+function p Box.dtor():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Free(heapPlace=*)
+      FieldAccess(base=*, fieldPath=[0]) : heap int*
+        LocalRef(local=#0) : Box*
