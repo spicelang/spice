@@ -1,5 +1,5 @@
-# Test cases (Suite.Case, one per line), that pass with build/spice-next. The next-ratchet CI job runs exactly these with
-# 'python test/run-tests.py --compiler build/spice-next --variant next --ratchet'. A listed case, that fails, blocks the PR.
+# Test cases (Suite.Case, one per line), that pass with build/spice-next. Since WP 7.4b the next-ratchet CI job runs the whole suite, which is this list plus the
+# skipped cases. 'python test/run-tests.py --compiler build/spice-next --variant next --ratchet' runs exactly these. A listed case, that fails, blocks the PR.
 # See media/specs/compiler-reimplementation.md, section 8.2.
 BenchmarkTests.benchmark_successAckermann
 BenchmarkTests.benchmark_successFaculty
@@ -38,6 +38,7 @@ CommonTests.common_successCrossCompileWasm32
 CommonTests.common_successCrossCompileWindowsX86
 CommonTests.common_successLinkWasm32
 CommonTests.common_successLinkWasm32Dylib
+CompilerTests.BuiltinTests
 ExampleTests.examples_dijkstra
 ExampleTests.examples_gameOfLife
 ExampleTests.examples_graphColoring
@@ -129,6 +130,7 @@ IRGeneratorTests.functionPointers_successFctPtrDeclaredOnDemand
 IRGeneratorTests.functionPointers_successFctPtrFieldCall
 IRGeneratorTests.functionPointers_successIndirect
 IRGeneratorTests.functionPointers_successPassByNonValue
+IRGeneratorTests.functions_successByValueParamOwnership
 IRGeneratorTests.functions_successByValueParamTemporaries
 IRGeneratorTests.functions_successCrossModuleInlineStructArg
 IRGeneratorTests.functions_successDefaultArgValueExpressions
@@ -265,6 +267,7 @@ IRGeneratorTests.references_successRefAssign
 IRGeneratorTests.references_successRefParams
 IRGeneratorTests.references_successRefStructAssign
 IRGeneratorTests.references_successRefStructFields
+IRGeneratorTests.references_successRvalueRefContexts
 IRGeneratorTests.references_successRvalueRefParams
 IRGeneratorTests.references_successRvalueRefs
 IRGeneratorTests.returnAbi_successReturnAbiAarch64
@@ -305,6 +308,8 @@ IRGeneratorTests.structs_successExternalNestedStruct
 IRGeneratorTests.structs_successExternalStructs
 IRGeneratorTests.structs_successFctFieldDefaultValue
 IRGeneratorTests.structs_successFieldAssignFromRefCall
+IRGeneratorTests.structs_successFieldDefaultExpressions
+IRGeneratorTests.structs_successFieldDefaultValueFolding
 IRGeneratorTests.structs_successInstantiationFieldCopy
 IRGeneratorTests.structs_successLiteralFieldFromRefParam
 IRGeneratorTests.structs_successLiteralFieldFromRefWithAssignOp
@@ -332,6 +337,7 @@ IRGeneratorTests.ternary_successShortenedTernary
 IRGeneratorTests.ternary_successTernaryCondShortCircuiting
 IRGeneratorTests.ternary_successTernaryConstOperand
 IRGeneratorTests.ternary_successTernaryLvalueRef
+IRGeneratorTests.ternary_successTernaryMovedOperands
 IRGeneratorTests.ternary_successTernaryRefNonRef
 IRGeneratorTests.ternary_successTernaryShortCircuiting
 IRGeneratorTests.ternary_successTernaryStmt
@@ -346,6 +352,7 @@ IRGeneratorTests.unions_successDefaultFieldValue
 IRGeneratorTests.unions_successGenericManifestations
 IRGeneratorTests.unions_successPanicUnset
 IRGeneratorTests.unions_successPanicWrongField
+IRGeneratorTests.unions_successUnionDefaultLogicalOp
 IRGeneratorTests.unions_successWholeUnionCopy
 IRGeneratorTests.unsafe_successUnsafeOperations
 IRGeneratorTests.variables_successCopyAssignDtor
@@ -591,6 +598,9 @@ StdTests.time_datetime
 StdTests.time_highResTimer
 StdTests.time_timeSmoke
 StdTests.time_timerDurations
+StdTests.type_anyArrayExtents
+StdTests.type_anyNontrivial
+StdTests.type_anySmoke
 StdTests.type_boolTypeFunctions
 StdTests.type_byteTypeFunctions
 StdTests.type_charTypeFunctions
@@ -783,6 +793,7 @@ TypeCheckerTests.generics_errorNotInTemplate2
 TypeCheckerTests.generics_errorNotInTemplate3
 TypeCheckerTests.generics_errorNotInTemplate4
 TypeCheckerTests.generics_errorNotInTemplate5
+TypeCheckerTests.generics_errorRefPointerNotAllowed
 TypeCheckerTests.generics_errorStructInstantiationTemplateNotMatching
 TypeCheckerTests.generics_errorUnknownNestedGenericType
 TypeCheckerTests.generics_errorUnresolvedTemplateTypes

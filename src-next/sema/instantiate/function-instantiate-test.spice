@@ -435,6 +435,36 @@ f<bool> testTemplateHintsMakeTheInstance() {
     return true;
 }
 
+// A reference as template type of `T*` is a pointer to a reference, which the visit of the parameters of the instance reports at the type of the parameter
+// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
+#[test]
+f<bool> testReferenceTemplateTypeOfAPointerParameterIsAHardError() {
+    FnRun run = FnRun("type T dyn;\np foo<T>(T* ptr) {}\n");
+    assert run.ok;
+    DerivationError error;
+    OverloadRequest request = run.request("foo", args1(toPtr(run.sema.types, run.simple(TypeKind::INT), error)));
+    request.templateHints.pushBack(toRef(run.sema.types, run.simple(TypeKind::INT), false, error));
+    const OverloadResult answer = run.matcher.match(request);
+    assert answer.isFound();
+    assert run.engine.mustStop();
+    const String rendered = run.engine.renderStop(run.sourceManager);
+    assert rendered.contains("Pointers to references are not allowed. Use pointer instead") && rendered.contains("2:10");
+    return true;
+}
+
+// A pointer as template type is no error
+#[test]
+f<bool> testPointerTemplateTypeOfAPointerParameterIsNoError() {
+    FnRun run = FnRun("type T dyn;\np foo<T>(T* ptr) {}\n");
+    assert run.ok;
+    DerivationError error;
+    OverloadRequest request = run.request("foo", args1(toPtr(run.sema.types, run.simple(TypeKind::INT), error)));
+    request.templateHints.pushBack(run.simple(TypeKind::INT));
+    const OverloadResult answer = run.matcher.match(request);
+    assert answer.isFound() && !run.engine.mustStop();
+    return true;
+}
+
 // A generic instance that was made for a call and loses against an ordinary function is taken out of the list of its declaration again: nothing emits it
 // legacy: typechecker/function-manager.spice:765-770 (breakOverloadTie)
 #[test]

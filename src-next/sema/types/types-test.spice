@@ -224,6 +224,24 @@ f<bool> testDerivationErrors() {
 }
 
 #[test]
+f<bool> testPointsToReferenceFindsAPointerOverAReference() {
+    TypeStore store;
+    DerivationError error;
+    const QualType intType = makeSimpleQualType(store, TypeKind::INT);
+    const QualType intRef = toRef(store, intType, false, error);
+    const QualType generic = QualType(store.getNamed(TypeKind::GENERIC, Interner().intern("T")), getDefaultQualifiers(TypeKind::GENERIC));
+    // T* with T = int& is the chain [int, &, *]
+    const QualType ptrToRef = replaceBaseType(store, toPtr(store, generic, error), intRef);
+    assert pointsToReference(store, ptrToRef);
+    // A reference to a pointer, a pointer and a reference are fine
+    assert !pointsToReference(store, toRef(store, toPtr(store, intType, error), false, error));
+    assert !pointsToReference(store, toPtr(store, intType, error));
+    assert !pointsToReference(store, intRef);
+    assert !pointsToReference(store, intType);
+    return true;
+}
+
+#[test]
 f<bool> testReferenceKinds() {
     TypeStore store;
     DerivationError error;

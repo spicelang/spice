@@ -352,9 +352,11 @@ node ZERO_INIT stmt
   child place: EXPR
 
 # Store the default value of the field with the position `fieldIndex` among the fields of the struct: the expression of the declaration is evaluated in the
-# constructor. The checker does not produce SIR for the expression yet
+# constructor. `value` is the expression, checked in the constructor like legacy resolves it there (7.4b). It is unset if the default folded to a constant or
+# to a global, which the field records (`FieldDecl.defaultConst`, `defaultGlobal`)
 node DEFAULT_VALUE_INIT stmt
   child place: EXPR
+  child value?: EXPR
   field fieldIndex: unsigned int
 
 # The copy or move of a heap pointer field: a move stores the pointer and nils the source, a copy allocates the memory of the pointee, if the source is no nil,

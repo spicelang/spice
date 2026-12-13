@@ -293,12 +293,27 @@ public f<TypeId> TypeStore.getNamed(TypeKind kind, Symbol name) {
  */
 // legacy: global/type-registry.spice:222-286 (getTypeHash)
 public f<Hash> getTypeHash(const TypeStore& store, TypeId id) {
+    TypeId base = id;
+    while isContainerKind(store.get(base).kind) {
+        base = store.get(base).inner;
+    }
+    return getTypeHashOnBase(store, id, hashNode(store.get(base)));
+}
+
+/**
+ * @param store The type store
+ * @param id A type
+ * @param baseHash The hash of the base of the type, which a pointer, reference or array wraps. A type that has no keys that are independent of the order of the
+ * creation, a struct or an enum, is hashed by its name
+ * @return The hash of the type, like `getTypeHash`
+ */
+public f<Hash> getTypeHashOnBase(const TypeStore& store, TypeId id, Hash baseHash) {
     const TypeNode& node = store.get(id);
     if node.kind != TypeKind::PTR && node.kind != TypeKind::REF && node.kind != TypeKind::ARRAY {
-        return hashNode(node);
+        return baseHash;
     }
     Hash hash = hashMix(getKindOrdinal(node.kind));
-    hash = combineHashes(hash, getTypeHash(store, node.inner));
+    hash = combineHashes(hash, getTypeHashOnBase(store, node.inner, baseHash));
     hash = combineHashes(hash, hashMix(node.flag ? 1ul : 0ul));
     hash = combineHashes(hash, hashMix(node.arraySize));
     return hash;

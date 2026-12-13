@@ -318,12 +318,14 @@ public p ZeroInitNode.ctor() {
 public type DefaultValueInitNode struct {
     public SirHeader header
     public SirId place // EXPR
+    public SirId value // EXPR (optional)
     public unsigned int fieldIndex
 }
 
 public p DefaultValueInitNode.ctor() {
     this.header = SirHeader(SirKind::DEFAULT_VALUE_INIT);
     this.place = noSirId();
+    this.value = noSirId();
     this.fieldIndex = 0u;
 }
 

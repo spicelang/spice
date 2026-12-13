@@ -299,6 +299,21 @@ public f<QualType> replaceBaseType(TypeStore& store, const QualType& qt, const Q
 }
 
 /**
+ * @return Whether the type has a pointer that wraps a reference. Only the substitution of a reference for a template type builds one
+ */
+public f<bool> pointsToReference(const TypeStore& store, const QualType& qt) {
+    TypeId current = qt.id;
+    while isContainerKind(store.get(current).kind) {
+        const TypeNode& node = store.get(current);
+        if node.kind == TypeKind::PTR && store.get(node.inner).kind == TypeKind::REF {
+            return true;
+        }
+        current = node.inner;
+    }
+    return false;
+}
+
+/**
  * @param error Receives the reason if the type cannot be a pointer
  * @return A pointer to the type. If it fails, the type itself
  */

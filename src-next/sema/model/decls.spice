@@ -69,6 +69,7 @@ public p GenericParamDecl.ctor(Symbol name) {
 public type ParamDecl struct {
     public Symbol name
     public NodeId typeExpr
+    public Span typeSpan // The span of the type of the parameter: the position of the errors of the substituted type of an instance
     public bool isOptional // Has a default value. The arities of the function are instances (see `InstanceTable.addFunctionArities`)
     public NodeId defaultValue // Valid only if isOptional
 }

@@ -254,7 +254,7 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
         }
         const QualType fieldType = this.sema.instances.structs.get(instanceId).fieldTypes.get(i);
         DeclId defaultGlobal = noDeclId();
-        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal);
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal, true);
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultConst = defaultConst;
         this.sema.decls.getStruct(structDecl).fields.get(i).defaultGlobal = defaultGlobal;
     }
@@ -281,16 +281,51 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
         }
         const QualType fieldType = this.sema.instances.unions.get(instanceId).fieldTypes.get(i);
         DeclId defaultGlobal = noDeclId();
-        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal);
+        const ConstId defaultConst = this.checkFieldDefault(field.defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), fieldType, defaultGlobal, false);
         this.sema.decls.getUnion(unionDecl).fields.get(i).defaultConst = defaultConst;
     }
 }
 
-// The check of one default value, with the services of a body that has no function around it
+/**
+ * The default value of a field of a struct, checked into the store of a constructor: legacy resolves the expression in every constructor, with the manifestation of
+ * the struct (`generateCtorBodyPreamble`). The check reports to the sink of the checker, which the caller discards: the check of the struct reported what is wrong
+ *
+ * @param store The store of the body of the constructor
+ * @param structDecl The declaration of the struct
+ * @param fieldIndex The position of the field among the fields of the struct
+ * @param fieldType The type of the field in the instance of the struct
+ * @return The expression, or no id if there is none that the code generation can emit: an error, an unsupported construct, or temporaries that need cleanups
+ */
+// legacy: irgenerator/ir-generator.spice:6797-6826 (generateCtorBodyPreamble, the value of a field)
+public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId structDecl, unsigned long fieldIndex, const QualType& fieldType) {
+    const NodeId def = this.sema.decls.get(structDecl).node;
+    const FieldDecl field = this.sema.decls.getStruct(structDecl).fields.get(fieldIndex);
+    if !isNodeId(field.defaultValue) {
+        return noSirId();
+    }
+    DeclId defaultGlobal = noDeclId();
+    SirId value = noSirId();
+    this.checkFieldDefaultCore(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(fieldIndex)), fieldType, defaultGlobal, true, store, value);
+    return value;
+}
+
+// The check of one default value, with the services of a body that has no function around it. The default of a struct field is evaluated by its constructors, so a
+// constant that legacy does not fold is dropped (`dropsUnfolded`); a union has no constructor, and its default has to stay the constant
 // legacy: TC:2390-2430 (visitField: the check of the default value against the field type)
-f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal) {
+f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded) {
+    SirId unused = noSirId();
+    return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, dropsUnfolded, nil<SirStore*>, unused);
+}
+
+/**
+ * @param target The store that receives the expression of a constructor, nil for the check of the field itself, which looks into a store of its own and records the
+ * constant or the global that the value folds to
+ * @param expression Receives the expression in the target store
+ */
+f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded, SirStore* target, SirId& expression) {
     ConstId defaultConst = noConstId();
     SirBody checked;
+    SirStore* store = target != nil<SirStore*> ? target : &checked.store;
     SemaCallTargets targets = SemaCallTargets(this.sema);
     ICallTargets* targetsPtr = &targets;
     TypeResolver resolver = TypeResolver(this.ast, this.sema, this.interner, this.sink, this.sources, this.module, this.file);
@@ -304,7 +339,7 @@ f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, con
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     ModelEnv env = ModelEnv(&this.sema.types, &this.sema.decls, &this.sema.instances);
     IRelationsEnv* envPtr = &env;
-    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, &checked.store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
+    FnCheckContext ctx = FnCheckContext(&this.sema.types, this.ast, store, this.consts, this.sink, this.file, nil<IExprChecker*>, targetsPtr);
     ExprChecker exprs = ExprChecker(&ctx, this.sema, &resolver, this.sources, this.interner, &printer, this.module, this.ops, envPtr, &this.calls.matcher,
         &this.calls.builtins, &this.calls.runtime, &this.calls.options, this.calls.graph);
     IExprChecker* exprsPtr = &exprs;
@@ -314,26 +349,63 @@ f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, con
     ctx.hasPrepareSpan = true;
     ctx.prepareSpan = ctx.getSpan(fieldNode);
     const TypedExpr value = exprs.checkExpr(valueNode);
-    if !isUnresolvedExpr(this.sema.types, value) {
+    if target != nil<SirStore*> {
+        // The expression of a constructor: the temporaries of it would need the cleanups that the drop elaboration plans, which is over by now
+        if !isUnresolvedExpr(this.sema.types, value) && !ctx.unsupported && !ctx.incomplete && !ctx.errored && ctx.lifetime.getTemps().isEmpty() && ctx.cleanups.isEmpty() {
+            expression = value.node;
+        }
+    } else if !isUnresolvedExpr(this.sema.types, value) {
         // An atomic constant was compared with the field type by the preparation of the struct
         const bool isAtomic = isNodeId(getConstantOfExpr(*this.ast, valueNode));
         if !isAtomic && !matchesQual(this.sema.types, fieldType, value.valueType, false, true, true) {
             ctx.softError(SemanticErrorType::FIELD_TYPE_NOT_MATCHING, fieldNode, String("Type of the default values does not match the field type"));
         } else if value.isConstant {
             defaultConst = value.constant;
-        } else if checked.store.getKind(value.node) == SirKind::CONST {
-            defaultConst = checked.store.getConst(value.node).value;
-        } else if checked.store.getKind(value.node) == SirKind::STRING_LIT {
-            const StringId text = checked.store.getStringLit(value.node).stringId;
+        } else if store.getKind(value.node) == SirKind::CONST {
+            defaultConst = store.getConst(value.node).value;
+        } else if store.getKind(value.node) == SirKind::STRING_LIT {
+            const StringId text = store.getStringLit(value.node).stringId;
             defaultConst = this.consts.add(makeConstString(text));
-        } else if checked.store.getKind(value.node) == SirKind::GLOBAL_REF {
+        } else if store.getKind(value.node) == SirKind::GLOBAL_REF {
             // legacy visits the value in every constructor: the load of a global (`unsigned int x = UNUSED`) is no constant
-            defaultGlobal = checked.store.getGlobalRef(value.node).global;
+            defaultGlobal = store.getGlobalRef(value.node).global;
         }
+    }
+    // legacy does not fold the logical operators and the increments: the constructor evaluates them
+    if dropsUnfolded && defaultConst != noConstId() && containsLogicalOp(*this.ast, valueNode) {
+        defaultConst = noConstId();
     }
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     this.calls.matcher.setHooks(nil<IGenericHooks*>);
     return defaultConst;
+}
+
+// Whether the expression has a `||`, `&&`, `++` or `--` anywhere: legacy does not fold them, the IR generator evaluates them (structs/success-field-default-value-folding)
+f<bool> containsLogicalOp(const AstStore& ast, NodeId node) {
+    const AstNodeKind kind = ast.getKind(node);
+    if kind == AstNodeKind::LOGICAL_OR_EXPR || kind == AstNodeKind::LOGICAL_AND_EXPR {
+        return true;
+    }
+    if kind == AstNodeKind::PREFIX_UNARY_EXPR {
+        const PrefixUnaryOp op = ast.getPrefixUnaryExpr(node).op;
+        if op == PrefixUnaryOp::OP_PLUS_PLUS || op == PrefixUnaryOp::OP_MINUS_MINUS {
+            return true;
+        }
+    }
+    if kind == AstNodeKind::POSTFIX_UNARY_EXPR {
+        const PostfixUnaryOp op = ast.getPostfixUnaryExpr(node).op;
+        if op == PostfixUnaryOp::OP_PLUS_PLUS || op == PostfixUnaryOp::OP_MINUS_MINUS {
+            return true;
+        }
+    }
+    Vector<NodeId> children;
+    collectChildren(ast, node, children);
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        if containsLogicalOp(ast, children.get(i)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Whether the bodies of the methods of the owner are checked: those of a struct, generic or not, and the default methods of an interface

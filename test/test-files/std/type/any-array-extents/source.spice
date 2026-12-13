@@ -1,0 +1,14 @@
+import "std/type/any";
+
+type T dyn;
+type Box<T> struct {
+    int tag
+}
+
+f<int> main() {
+    Box<int[2]> small = Box<int[2]>{ 2 };
+    assert small.tag == 2;
+    Any any = Any(small);
+    printf("Box<int[2]>: %d\n", any.has<Box<int[2]>>());
+    printf("Box<int[3]>: %d\n", any.has<Box<int[3]>>());
+}

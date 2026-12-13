@@ -209,6 +209,7 @@ irgenerator/structs/success-destructors3
 irgenerator/structs/success-explicit-composed-base-cast
 irgenerator/structs/success-external-nested-struct
 irgenerator/structs/success-external-structs
+irgenerator/structs/success-field-default-value-folding
 irgenerator/structs/success-packed-struct
 irgenerator/structs/success-struct
 irgenerator/structs/success-struct-field-access

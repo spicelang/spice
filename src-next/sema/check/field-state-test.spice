@@ -11,8 +11,11 @@ import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/model/temps";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-nodes-op";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 // Tests of the state of the fields (plan 5.9, WP 5c.3d): the preamble of a constructor, the assignments, the destructor of a field that the assignment overwrites
@@ -147,6 +150,56 @@ f<bool> testAssignmentOfACastedSubscriptItemTakesTheBits() {
     assert item.sink.messages.getSize() == 1ul && item.sink.messages.get(0ul).contains("You cast from a type to itself") && item.isComplete(item.getLastBody());
     assert countAssigns(item, item.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
     assert countAssigns(item, item.getLastBody(), AssignKind::COPY_ASSIGN, false) == 0ul;
+    return true;
+}
+
+// The ternary of the last body of a run: its node and whether a constructor of the struct is called for a side
+f<TernaryNode> findTernary(BuiltinRun& run, unsigned int body) {
+    const SirStore& sir = run.bodies.get(Id<SirBodyTag>(body)).store;
+    for unsigned int i = 0u; i < sir.getNodeCount(); i++ {
+        const SirId id = makeSirId(i);
+        if sir.getKind(id) == SirKind::TERNARY {
+            return sir.getTernary(id);
+        }
+    }
+    assert false;
+    return TernaryNode();
+}
+
+// Whether the function instance is a move constructor: its parameter is an RValue reference
+f<bool> isMoveCtorInstance(BuiltinRun& run, FunctionInstanceId ctor) {
+    const FunctionInstance& instance = run.sema.instances.functions.get(ctor);
+    return instance.paramTypes.getSize() == 1ul && isRValueRef(run.sema.types, instance.paramTypes.get(0ul));
+}
+
+const string TERNARY_TYPES = "type Box struct {\n    int x\n}\n\np Box.ctor() {}\n\np Box.ctor(const Box& other) {}\n\np Box.ctor(Box&& other) {}\n\np Box.dtor() {}\n\n";
+
+// A moved side next to a temporary is moved into the result, a moved side next to a variable is treated as a reference to it, and two moved sides stay an RValue
+// reference. A variable next to a temporary is copied
+// legacy: TC:3993-4003, 4093-4097 (visitTernaryExpr: trueIsMoved, falseIsMoved, onlyMovedSides)
+#[test]
+f<bool> testTernaryOfMovedSides() {
+    BuiltinRunOptions options;
+    BuiltinRun movedOrTemporary = BuiltinRun((String(TERNARY_TYPES) + "p test(bool flag) {\n    Box a;\n    Box b = flag ? move(a) : Box();\n}\n").getRaw(), options);
+    assert movedOrTemporary.isComplete(movedOrTemporary.getLastBody());
+    const TernaryNode moved = findTernary(movedOrTemporary, movedOrTemporary.getLastBody());
+    assert moved.trueCopies && !moved.falseCopies && isMoveCtorInstance(movedOrTemporary, moved.copyCtor);
+
+    BuiltinRun movedOrNamed = BuiltinRun((String(TERNARY_TYPES) + "p test(bool flag) {\n    Box a;\n    Box b;\n    Box c = flag ? move(a) : b;\n}\n").getRaw(), options);
+    assert movedOrNamed.isComplete(movedOrNamed.getLastBody());
+    const TernaryNode named = findTernary(movedOrNamed, movedOrNamed.getLastBody());
+    assert !named.trueCopies && !named.falseCopies && !isFunctionInstanceId(named.copyCtor);
+    assert is(movedOrNamed.sema.types, named.header.valueType, TypeKind::REF) && !isRValueRef(movedOrNamed.sema.types, named.header.valueType);
+
+    BuiltinRun movedOrMoved = BuiltinRun((String(TERNARY_TYPES) + "p test(bool flag) {\n    Box a;\n    Box b;\n    Box c = flag ? move(a) : move(b);\n}\n").getRaw(), options);
+    assert movedOrMoved.isComplete(movedOrMoved.getLastBody());
+    const TernaryNode both = findTernary(movedOrMoved, movedOrMoved.getLastBody());
+    assert !both.trueCopies && !both.falseCopies && isRValueRef(movedOrMoved.sema.types, both.header.valueType);
+
+    BuiltinRun namedOrTemporary = BuiltinRun((String(TERNARY_TYPES) + "p test(bool flag) {\n    Box a;\n    Box b = flag ? a : Box();\n}\n").getRaw(), options);
+    assert namedOrTemporary.isComplete(namedOrTemporary.getLastBody());
+    const TernaryNode copied = findTernary(namedOrTemporary, namedOrTemporary.getLastBody());
+    assert copied.trueCopies && !isMoveCtorInstance(namedOrTemporary, copied.copyCtor);
     return true;
 }
 

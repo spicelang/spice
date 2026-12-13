@@ -88,6 +88,39 @@ f<bool> testDefaultCtorIsThePreamble() {
     return true;
 }
 
+// The check of the expression that a test of the lowering plugs in: it counts the fields that ask for an expression and answers with a local reference
+type StubDefaults struct : IFieldDefaultChecker {
+    unsigned long asked
+    unsigned int lastField
+}
+
+public f<SirId> StubDefaults.checkFieldDefault(SirBody& body, StructInstanceId instance, unsigned int fieldIndex) {
+    this.asked++;
+    this.lastField = fieldIndex;
+    return body.store.addLocalRef(LocalRefNode(), QualType(), Span());
+}
+
+// A field default that is no constant gets its expression from the checker of the field defaults: the `value` of the `DefaultValueInit`. A constant default and a
+// default without checker keep no expression
+#[test]
+f<bool> testFieldDefaultExpressionComesFromTheChecker() {
+    BuiltinRunOptions options;
+    const string types = "f<int> twice(int v) {\n    return v * 2;\n}\n\ntype W struct {\n    int a = 5\n    int b = twice(3)\n}\n\n";
+    BuiltinRun run = BuiltinRun((String(types) + "p test() {\n    W w;\n}\n").getRaw(), options);
+    StubDefaults stub;
+    IFieldDefaultChecker* stubPtr = &stub;
+    lowerImplicitMembers(run.sema, run.bodies, run.interner, false, stubPtr);
+    assert run.isClean();
+    assert stub.asked == 1ul && stub.lastField == 1u;
+    const SirBody* body = findImplicitBody(run, MemberKind::DEFAULT_CTOR);
+    assert body != nil<const SirBody*>;
+    const BlockNode& root = body.store.getBlock(body.root);
+    assert root.statements.count == 2u;
+    assert !isSirId(body.store.getDefaultValueInit(body.store.getChild(root.statements, 0u)).value);
+    assert isSirId(body.store.getDefaultValueInit(body.store.getChild(root.statements, 1u)).value);
+    return true;
+}
+
 // The preamble leaves out the fields with a manual lifetime: no constructor call, no default value and no zero-initialization, also in a debug build (issue #1812)
 #[test]
 f<bool> testPreambleSkipsManualFields() {

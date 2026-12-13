@@ -767,6 +767,8 @@ p writeDefaultValueInit(StringStream& out, const SirStore& store, SirId id) {
     out << "DefaultValueInit(";
     out << "place=";
     writeSirIndex(out, node.place.index);
+    out << ", value=";
+    writeSirIndex(out, node.value.index);
     out << ", fieldIndex=";
     out << toString(cast<long>(node.fieldIndex));
     out << ")";

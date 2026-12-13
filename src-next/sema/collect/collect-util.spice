@@ -6,6 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/sema/model/decls";
+import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
@@ -85,7 +86,11 @@ public f<Vector<ParamDecl>> collectParamDecls(const AstStore& store, NodeId para
     const ParamLstNode& list = store.getParamLst(paramLst);
     for unsigned int i = 0u; i < list.params.count; i++ {
         const DeclStmtNode& param = store.getDeclStmt(store.getChild(list.params, i));
-        params.pushBack(ParamDecl(param.varName, param.dataType, isNodeId(param.assignExpr), param.assignExpr));
+        ParamDecl decl = ParamDecl(param.varName, param.dataType, isNodeId(param.assignExpr), param.assignExpr);
+        if isNodeId(param.dataType) {
+            decl.typeSpan = getHeader(store, param.dataType).span;
+        }
+        params.pushBack(decl);
     }
     return params;
 }
@@ -104,7 +109,12 @@ public f<Vector<ParamDecl>> collectTypeLstParamDecls(const AstStore& store, Node
     const TypeLstNode& list = store.getTypeLst(typeLst);
     for unsigned int i = 0u; i < list.dataTypes.count; i++ {
         const Symbol name = i < list.paramNames.size() ? list.paramNames.get(i) : noSymbol();
-        params.pushBack(ParamDecl(name, store.getChild(list.dataTypes, i)));
+        const NodeId dataType = store.getChild(list.dataTypes, i);
+        ParamDecl decl = ParamDecl(name, dataType);
+        if isNodeId(dataType) {
+            decl.typeSpan = getHeader(store, dataType).span;
+        }
+        params.pushBack(decl);
     }
     return params;
 }

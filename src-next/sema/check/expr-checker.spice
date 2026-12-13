@@ -106,7 +106,7 @@ public p ExprChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResolver* 
     this.needs = RuntimeNeeds(resolver, options);
     this.ops = OpChecker(ctx, printer, table, sema, interner);
     this.structs = StructAssign(ctx, sema, printer, interner, module, graph, env);
-    this.overloads = OpOverloads(ctx, sema, matcher, printer, interner, graph, module, &this.structs.queries);
+    this.overloads = OpOverloads(ctx, sema, matcher, printer, interner, graph, module, &this.structs.queries, &this.structs);
     this.structs.overloads = &this.overloads;
     this.cleanup = CleanupPlanner(ctx, sema, &this.structs, &this.needs);
     this.assign = AssignRules(ctx, &this.ops, &this.structs, printer, env);

@@ -150,6 +150,17 @@ public f<bool> AggregateInstantiator.hasGenericParts(const Vector<QualType>& tem
 }
 
 /**
+ * The hard error of a derivation that legacy raises in `Type.toPtr` when it visits the substituted type of an instance: a pointer to a reference
+ */
+// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
+public p AggregateInstantiator.reportRefPointer(const Span& span) {
+    this.hardErrorReported = true;
+    Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED), span,
+        String(getDerivationErrorMessage(DerivationError::REF_POINTERS_ARE_NOT_ALLOWED)));
+    this.sink.report(this.file, diagnostic);
+}
+
+/**
  * The hard error for a nested type of a manifestation whose instance cannot be made
  */
 // legacy: typechecker/type-matcher.spice:285, 300 (substantiateTypeWithTypeMapping)

@@ -1,0 +1,3 @@
+calls=42 sum=42 wide=256 either=1 cast=255 plain=5
+inner=42 extra=4 custom=7
+custom inner=42

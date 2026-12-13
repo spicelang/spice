@@ -58,13 +58,13 @@ f<bool> testEnumItemsDoNotFold() {
     return true;
 }
 
-// A struct argument of a function is checked (5c.2e). A builtin with a struct argument is left to later packages, only `__offsetof` and `move` take structs
+// A struct argument of a function is checked (5c.2e). The hash of a struct value is the hash of its name (7.4b)
 #[test]
-f<bool> testStructArgumentsOfOtherBuiltinsAreStillLeftOut() {
+f<bool> testStructArgumentOfTypeIdIsChecked() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type S struct {\n    int a\n}\n\np take(S value) {}\n\np test(S s) {\n    take(s);\n}\n", options);
     assert run.isClean() && run.isComplete(1u);
     BuiltinRun builtin = BuiltinRun("type S struct {\n    int a\n}\n\np test(S s) {\n    dyn size = typeid(s);\n}\n", options);
-    assert builtin.isClean() && !builtin.isComplete(0u);
+    assert builtin.isClean() && builtin.isComplete(0u);
     return true;
 }
