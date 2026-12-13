@@ -27,7 +27,6 @@ public const f<bool> EmitResult.isOk() {
 /**
  * Turns the module of a compilation into an object file or into assembly text. Every back end (LLVM CodeGen, TPDE, ...) implements it
  */
-// legacy: objectemitter/abstract-object-emitter.spice
 public type IObjectEmitter interface {
     /**
      * Emit an object file for the module associated with this emitter
@@ -52,21 +51,18 @@ public type IObjectEmitter interface {
  * Emits the object file or the assembly code of a module with the LLVM code generation back end. The code generation opt level is the one of the target machine, which
  * is created with it: the LLVM C API cannot change it afterwards
  */
-// legacy: objectemitter/llvm-object-emitter.spice
 public type LlvmObjectEmitter struct : IObjectEmitter {
     llvm::LLVMContext* context
     llvm::Module* module
     TargetInfo* target
 }
 
-// legacy: objectemitter/llvm-object-emitter.spice:24-27
 public p LlvmObjectEmitter.ctor(llvm::LLVMContext* context, llvm::Module* module, TargetInfo* target) {
     this.context = context;
     this.module = module;
     this.target = target;
 }
 
-// legacy: objectemitter/llvm-object-emitter.spice:29-53
 public f<bool> LlvmObjectEmitter.emit(const String& path, EmitResult& emitResult) {
     // Collect the diagnostics of the back end (e.g. for invalid inline assembly), since the default diagnostic handler of LLVM would exit the process on errors
     llvm::DiagnosticCollector diagnostics;
@@ -90,7 +86,6 @@ public f<bool> LlvmObjectEmitter.emit(const String& path, EmitResult& emitResult
  *
  * @return Whether there was no error
  */
-// legacy: objectemitter/llvm-object-emitter.spice:55-73 (reportDiagnostics)
 f<bool> LlvmObjectEmitter.collect(const llvm::DiagnosticCollector& diagnostics, EmitResult& emitResult) {
     foreach const String& warning : diagnostics.warnings {
         emitResult.warnings.pushBack(warning);
@@ -110,7 +105,6 @@ f<bool> LlvmObjectEmitter.collect(const llvm::DiagnosticCollector& diagnostics, 
     return false;
 }
 
-// legacy: objectemitter/llvm-object-emitter.spice:75-80 (getASMString)
 public f<bool> LlvmObjectEmitter.getAssembly(String& output, EmitResult& emitResult) {
     if this.target.machine.emitToString(*this.module, llvm::LLVMCodeGenFileType::AssemblyFile, output) {
         emitResult.errorType = CompilerErrorType::WRONG_OUTPUT_TYPE;

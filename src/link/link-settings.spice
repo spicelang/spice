@@ -13,7 +13,6 @@ import "@/diag/diagnostic";
 /**
  * What the link step produces. An object file as output container needs no link step
  */
-// legacy: driver.spice (OutputContainer), linker/external-linker-interface.spice:150-165 (run)
 public type LinkKind enum {
     EXECUTABLE = 0,
     SHARED_LIBRARY = 1,
@@ -24,7 +23,6 @@ public type LinkKind enum {
  * Everything that the command builders need to know about the build, as plain data. The driver fills it from the resolved options, so that the link layer does
  * not import the driver
  */
-// legacy: linker/external-linker-interface.spice:26-47 (the CliOptions fields that the linker reads)
 public type LinkSettings struct {
     public LinkKind kind = LinkKind::EXECUTABLE
     public llvm::Triple triple // The target triple of the build, as the user gave it or the host default
@@ -53,7 +51,6 @@ public p LinkSettings.ctor() {}
 /**
  * The reason, why a link step failed. The driver turns it into a diagnostic of the linker family (or of the compiler family for an I/O error)
  */
-// legacy: exception/linker-error.spice, util/system-util.spice:47-56 (the I/O error of exec)
 public type LinkFailure struct {
     public DiagnosticFamily family = DiagnosticFamily::LINKER
     public unsigned int code = 0u // Index in the catalog of the family
@@ -85,7 +82,6 @@ public p LinkFailure.setIoError(const String& message) {
  * What the link step takes in: the files to link, the linker flags and the additional sources. The sources and the flags come from the attributes of the modules
  * and are registered while the front end runs, the object files after the back end
  */
-// legacy: linker/external-linker-interface.spice:38-47 (the public members), 720-762 (addFileToLinkage, addEmittedObjectFile, addLinkerFlag, addAdditionalSourcePath)
 public type LinkRequest struct {
     public Vector<FilePath> linkedFiles // In the order of registration. An additional source stands for its object file
     public Vector<FilePath> additionalSources // The sources, that are compiled to object files first
@@ -102,7 +98,6 @@ public p LinkRequest.ctor() {}
  *
  * @param path Path of the file
  */
-// legacy: linker/external-linker-interface.spice:667-674 (addFileToLinkage)
 public p LinkRequest.addFileToLinkage(const FilePath& path) {
     foreach const FilePath& linkedFile : this.linkedFiles {
         if linkedFile == path {
@@ -117,7 +112,6 @@ public p LinkRequest.addFileToLinkage(const FilePath& path) {
  *
  * @param path Path of the emitted object file
  */
-// legacy: linker/external-linker-interface.spice:682-692 (addEmittedObjectFile)
 public p LinkRequest.addEmittedObjectFile(const FilePath& path) {
     this.addFileToLinkage(path);
     // Source files with the same file name emit to the same object file path, which must only be deleted once
@@ -149,7 +143,6 @@ public p LinkRequest.addCreatedDirectory(const FilePath& path) {
  *
  * @param linkerFlag Linker flag
  */
-// legacy: linker/external-linker-interface.spice:707-720 (addLinkerFlag)
 public p LinkRequest.addLinkerFlag(const String& linkerFlag) {
     if linkerFlag != "-Wl,--start-group" && linkerFlag != "-Wl,--end-group" {
         foreach const String& existingFlag : this.linkerFlags {
@@ -166,7 +159,6 @@ public p LinkRequest.addLinkerFlag(const String& linkerFlag) {
  *
  * @param additionalSource Canonical path of the additional source
  */
-// legacy: linker/external-linker-interface.spice:728-742 (addAdditionalSourcePath)
 public p LinkRequest.addAdditionalSource(const FilePath& additionalSource) {
     this.addFileToLinkage(additionalSource);
     if !this.isAdditionalSource(additionalSource) {
@@ -178,7 +170,6 @@ public p LinkRequest.addAdditionalSource(const FilePath& additionalSource) {
  * @param path Path of a linked file
  * @return Whether the file is an additional source
  */
-// legacy: linker/external-linker-interface.spice:415-422 (isAdditionalSource)
 public f<bool> LinkRequest.isAdditionalSource(const FilePath& path) {
     foreach const FilePath& additionalSource : this.additionalSources {
         if additionalSource == path {

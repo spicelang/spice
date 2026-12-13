@@ -31,7 +31,6 @@ import "@/syntax/ast/ast-node";
  * The state of a field is not the one of a body: legacy keeps it in the entry of the field in the scope of the struct manifestation, so every body of the struct sees
  * what the bodies before it left, until the struct definition resets it. It lives in the `AnalysisTables` of the compilation, that `bindFields` hands over.
  */
-// legacy: symboltablebuilder/lifecycle.spice, symbol-table-entry.spice:81-96 (updateState)
 public type LifetimeTracker struct {
     Vector<Lifecycle> locals // By the index of the local, in the order of the declarations
     Vector<TempInfo> temps // By the index of the temporary, in the order in which the checkers made them
@@ -60,7 +59,6 @@ public f<LifecycleState> LifetimeTracker.getFieldState(TypeId owner, unsigned lo
 /**
  * The field has its value: the preamble of a constructor, an assignment, an increment or a decrement
  */
-// legacy: TC:3960, 4477, 4491, 4689, 4704 (updateState(INITIALIZED)), 7776 (createCtorBodyPreamble)
 public p LifetimeTracker.initializeField(TypeId owner, unsigned long orderIndex) {
     assert this.analysis != nil<AnalysisTables*>;
     this.analysis.setFieldState(owner, orderIndex, LifecycleState::INITIALIZED);
@@ -69,7 +67,6 @@ public p LifetimeTracker.initializeField(TypeId owner, unsigned long orderIndex)
 /**
  * @return Whether the field is declared or initialized: a field that holds a heap resource frees it in the destructor then
  */
-// legacy: lifecycle.spice:89 (isInOwningState)
 public f<bool> LifetimeTracker.isFieldInOwningState(TypeId owner, unsigned long orderIndex) {
     const LifecycleState state = this.getFieldState(owner, orderIndex);
     return state == LifecycleState::DECLARED || state == LifecycleState::INITIALIZED;
@@ -78,7 +75,6 @@ public f<bool> LifetimeTracker.isFieldInOwningState(TypeId owner, unsigned long 
 /**
  * @return Whether the local or field is declared or initialized: it owns its memory, which its scope frees
  */
-// legacy: lifecycle.spice:89 (isInOwningState)
 public f<bool> LifetimeTracker.isEntryInOwningState(const PlaceEntry& entry) {
     if entry.isLocal() {
         return this.isInOwningState(entry.local);
@@ -89,7 +85,6 @@ public f<bool> LifetimeTracker.isEntryInOwningState(const PlaceEntry& entry) {
 /**
  * @return Whether the entry has a value. An expression without an entry has no state, so it has none either
  */
-// legacy: symbol-table-entry.spice:121 (isInitialized)
 public f<bool> LifetimeTracker.isEntryInitialized(const PlaceEntry& entry) {
     if entry.isLocal() {
         return this.isInitialized(entry.local);
@@ -100,7 +95,6 @@ public f<bool> LifetimeTracker.isEntryInitialized(const PlaceEntry& entry) {
 /**
  * The place was written: a local, a field, and what the subscript or the dereference of them reaches. An expression without an entry changes nothing
  */
-// legacy: TC:3960, 4477, 4491, 4689, 4704 (updateState(INITIALIZED))
 public p LifetimeTracker.initializeEntry(const PlaceEntry& entry) {
     if entry.isLocal() {
         this.initialize(entry.local);
@@ -114,7 +108,6 @@ public p LifetimeTracker.initializeEntry(const PlaceEntry& entry) {
  *
  * @param local The next local of the body
  */
-// legacy: symboltablebuilder/symbol-table.spice:103 (insert: the entry is declared)
 public p LifetimeTracker.declare(LocalId local) {
     assert local.index == this.locals.getSize();
     Lifecycle lifecycle;
@@ -133,7 +126,6 @@ p LifetimeTracker.change(LocalId local, LifecycleState state) {
 /**
  * The local has its value: it is declared with one, assigned, incremented or decremented, or it is a parameter
  */
-// legacy: TC:2970, 3960, 4477, 4491, 4689, 4704 (updateState(INITIALIZED))
 public p LifetimeTracker.initialize(LocalId local) {
     this.change(local, LifecycleState::INITIALIZED);
 }
@@ -141,7 +133,6 @@ public p LifetimeTracker.initialize(LocalId local) {
 /**
  * The local was moved away: it can still be read, but does not own its memory anymore
  */
-// legacy: OR:676, 751 (updateState(MOVED))
 public p LifetimeTracker.markMoved(LocalId local) {
     this.change(local, LifecycleState::MOVED);
 }
@@ -154,7 +145,6 @@ public f<LifecycleState> LifetimeTracker.getState(LocalId local) {
 /**
  * @return Whether the local has a value. A moved one has none
  */
-// legacy: symbol-table-entry.spice:121 (isInitialized)
 public f<bool> LifetimeTracker.isInitialized(LocalId local) {
     return this.getState(local) == LifecycleState::INITIALIZED;
 }
@@ -162,7 +152,6 @@ public f<bool> LifetimeTracker.isInitialized(LocalId local) {
 /**
  * @return Whether the local is declared or initialized: it owns its memory, which its scope frees
  */
-// legacy: lifecycle.spice:89 (isInOwningState)
 public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
     return this.getState(local) == LifecycleState::DECLARED || this.getState(local) == LifecycleState::INITIALIZED;
 }
@@ -170,7 +159,6 @@ public f<bool> LifetimeTracker.isInOwningState(LocalId local) {
 /**
  * @return Whether assigning the value to the target hands the memory of a heap pointer over: both are heap pointers
  */
-// legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
 public f<bool> LifetimeTracker.isHeapPointerMove(TypeStore& store, const QualType& lhsType, const QualType& rhsType) {
     return isPtr(store, lhsType) && lhsType.quals.isHeap() && isPtr(store, removeReferenceWrapper(store, rhsType)) && rhsType.quals.isHeap();
 }
@@ -184,7 +172,6 @@ public f<bool> LifetimeTracker.isHeapPointerMove(TypeStore& store, const QualTyp
  * @param rhsEntry The entry that the value stands for, none for an expression without one. A field is moved from like a local: the state of a field is the one
  * of the field of the struct, for all instances
  */
-// legacy: OR:670-678 (getAssignResultType), 745-753 (getFieldAssignResultType)
 public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsType, const QualType& rhsType, const PlaceEntry& rhsEntry) {
     if rhsEntry.isNone() || !this.isHeapPointerMove(store, lhsType, rhsType) {
         return;
@@ -207,7 +194,6 @@ public p LifetimeTracker.moveHeapPointer(TypeStore& store, const QualType& lhsTy
  * @param producer The index of the SIR node that makes the value
  * @return The id of the temporary
  */
-// legacy: symboltablebuilder/symbol-table.spice:124-139 (insertAnonymous: the entry is initialized and used)
 public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix, const QualType& tempType, unsigned int scope, unsigned int producer) {
     TempInfo info;
     info.declNode = declNode;
@@ -228,7 +214,6 @@ public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix
  * @param scope The scope that the caller deletes in
  * @return Whether the temporary was removed
  */
-// legacy: symboltablebuilder/symbol-table.spice:338-342 (deleteAnonymous)
 public f<bool> LifetimeTracker.takeOverTemp(TempId temp, unsigned int scope) {
     assert temp.index < this.temps.getSize();
     TempInfo& info = this.temps.get(cast<unsigned long>(temp.index));
@@ -258,7 +243,6 @@ public f<bool> LifetimeTracker.isTempTracked(TempId temp) {
 /**
  * @return The temporaries of the scope that are still tracked, in the order in which they were inserted
  */
-// legacy: symboltablebuilder/scope.spice:652-690 (getVarsGoingOutOfScope, the anonymous entries of it)
 public f<Vector<TempId>> LifetimeTracker.getTrackedTemps(unsigned int scope) {
     Vector<TempId> tracked;
     for unsigned long i = 0ul; i < this.temps.getSize(); i++ {

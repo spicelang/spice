@@ -58,7 +58,6 @@ import "@/syntax/ast/nodes-expr";
  *
  * It holds pointers to its parts, so it must not be moved or copied after it is built.
  */
-// legacy: typechecker/type-checker.spice:143-146 (visitExpr), 8162-8170 (visitInExprScope), 2486 (getDataType)
 public type ExprChecker struct : IExprChecker {
     FnCheckContext* ctx
     TypeResolver* resolver
@@ -225,7 +224,6 @@ f<TypedExpr> ExprChecker.checkRelational(NodeId expr) {
     return this.binary.checkComparison(expr, node.operands, op);
 }
 
-// legacy: TC:4781-4902 (visitAtomicExpr)
 f<TypedExpr> ExprChecker.checkAtomic(NodeId expr) {
     const AtomicExprNode& node = this.ctx.ast.getAtomicExpr(expr);
     if isNodeId(node.constant) {
@@ -241,7 +239,6 @@ f<TypedExpr> ExprChecker.checkAtomic(NodeId expr) {
 }
 
 // The atomic node of legacy wraps a call, an instantiation and a parenthesis too: it is an always constructed lvalue by its type, whatever it holds inside
-// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
 f<TypedExpr> ExprChecker.markConstructedAtom(TypedExpr expr) {
     expr.alwaysConstructed = !isUnresolvedExpr(*this.ctx.types, expr) && this.atomic.isConstructedAtom(expr.valueType);
     return expr;
@@ -275,7 +272,6 @@ f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
  * A lambda: its body is checked in a context of its own, and the expression is a value of the function or procedure type, with a node that refers to the body.
  * The lambda is no variable and has no entry: it is a temporary value of a type that needs no destructor
  */
-// legacy: TC:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
 f<TypedExpr> ExprChecker.checkLambda(NodeId lambda) {
     if this.lambdas == nil<ILambdaBodies*> {
         this.ctx.markUnsupported();
@@ -295,7 +291,6 @@ f<TypedExpr> ExprChecker.checkLambda(NodeId lambda) {
  * The captures of a lambda, as the nodes that initialize them in the body that creates the lambda: each is initialized from the place of the variable there, which
  * is a local, a capture of this body if it is the body of a lambda too, or a global variable
  */
-// legacy: IRG (visitLambda: the capture struct is filled from the entries of the captured symbols)
 f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<LambdaCapture>& captures) {
     Vector<SirId> inits;
     const Span span = this.ctx.getSpan(lambda);
@@ -331,7 +326,6 @@ f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<Lambda
  * @param expr The condition of a statement, or an operand that has a scope of its own
  * @return The checked expression. The expression has a scope of its own, which its temporaries live in. The temporaries that nobody took over are destructed at its end
  */
-// legacy: TC:8162-8170 (visitInExprScope)
 public f<TypedExpr> ExprChecker.checkConditionExpr(NodeId expr) {
     this.ctx.enterScope(ScopeKind::EXPR_BODY);
     const unsigned int scope = this.ctx.getScopeId();
@@ -345,13 +339,11 @@ public f<TypedExpr> ExprChecker.checkConditionExpr(NodeId expr) {
 }
 
 // The end of a statement list or a loop head, see `CleanupPlanner.closeStatements`
-// legacy: typechecker/type-checker.spice:8088-8123 (doScopeCleanup)
 public p ExprChecker.closeStmtScope(NodeId errorNode, SirId node) {
     this.cleanup.closeStatements(errorNode, node);
 }
 
 // The end of an expression scope, see `CleanupPlanner.closeExpression`
-// legacy: typechecker/type-checker.spice:8131-8153 (doExprScopeCleanup)
 public p ExprChecker.closeExprScope(unsigned int scope, SirId node) {
     this.cleanup.closeExpression(scope, node);
 }
@@ -377,18 +369,15 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "", outcome);
     }
     // The item of a foreach loop is declared by the assignment from the item of the iterator
-    // legacy: TC:3296 (ERROR_FOREACH_ITEM, op-rule-manager.spice:30)
     if mode == AssignmentMode::FOREACH_ITEM {
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "Passed wrong data type to foreach item", outcome);
     }
     // A capturing lambda keeps its captures in the frame that is left by the return. The check comes before the rules of the assignment, like in legacy
-    // legacy: TC:3006-3015
     if !this.escape.checkReturn(node, value) {
         return this.ops.getUnresolved();
     }
     const QualType assigned = this.assign.getAssignResultType(node, target, false, noEntry(), value, false, true, "Passed wrong data type to return statement", outcome);
     // A reference to a local variable or its address would dangle, as soon as the function returns
-    // legacy: TC:3033-3036
     if !isUnresolvedType(*this.ctx.types, assigned) {
         this.checkReturnEscape(node, value, target);
     }
@@ -435,7 +424,6 @@ public p ExprChecker.requestAssertRuntime() {
  * @param node A node of the syntax
  * @return The source text of the node, like the failed assertion prints the condition
  */
-// legacy: parser.spice:1855-1865 (parseAssertStmt: `lexer.getSourceCode` of the condition)
 public f<String> ExprChecker.getSourceText(NodeId node) {
     return this.atomic.getSourceText(node);
 }

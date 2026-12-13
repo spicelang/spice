@@ -53,7 +53,6 @@ p CleanupCandidate.ctor() {
  * Left to later work packages: the request of the memory runtime module and the memory and string runtime modules that free nothing (5g), and the cleanups of
  * the foreach loop head (5g).
  */
-// legacy: typechecker/type-checker.spice:8015-8027 (implicitlyCallStructDtor), 8055-8153 (sortByReverseDeclarationOrder, doScopeCleanup, doExprScopeCleanup)
 public type CleanupPlanner struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -68,7 +67,6 @@ public p CleanupPlanner.ctor(FnCheckContext* ctx, SemaContext* sema, StructAssig
     this.needs = needs;
 }
 
-// legacy: scope.spice:652-691 (getVarsGoingOutOfScope, the locals of the scope without `this`, the implicit `result` and the parameters that own nothing)
 p CleanupPlanner.collectLocals(Vector<CleanupCandidate>& out) {
     const Vector<unsigned int> indices = this.ctx.getScopeLocals();
     const LocalId thisLocal = this.ctx.lookupThisVar();
@@ -91,7 +89,6 @@ p CleanupPlanner.collectLocals(Vector<CleanupCandidate>& out) {
 
 // The fields of the struct, behind its locals: a destructor that the source declares is the only body whose scope end cleans them up. The scope of the struct is
 // the parent of the scope of the destructor, and a field that is a function or procedure is left out
-// legacy: scope.spice:652-691 (getVarsGoingOutOfScope: the entries of the parent scope of a scope with `isDtorScope`)
 p CleanupPlanner.collectFields(Vector<CleanupCandidate>& out) {
     if !this.ctx.isDtorBody || !this.ctx.isFunctionScope() || !this.ctx.hasOwner() {
         return;
@@ -121,7 +118,6 @@ p CleanupPlanner.collectFields(Vector<CleanupCandidate>& out) {
     }
 }
 
-// legacy: scope.spice:652-691 (the anonymous entries of the scope are part of its variables)
 p CleanupPlanner.collectTemps(unsigned int scope, Vector<CleanupCandidate>& out) {
     const Vector<TempId> temps = this.ctx.lifetime.getTrackedTemps(scope);
     for unsigned long i = 0ul; i < temps.getSize(); i++ {
@@ -160,7 +156,6 @@ f<Vector<CleanupCandidate>> CleanupPlanner.sortByReverseDeclarationOrder(const V
 /**
  * @return Whether a local of this type is freed at the end of its scope
  */
-// legacy: type-checker.spice:8097 (`isHeap() && isOneOf([TY_PTR, TY_STRING, TY_FUNCTION, TY_PROCEDURE])`)
 f<bool> CleanupPlanner.isFreedType(const QualType& localType) {
     TypeStore& store = *this.ctx.types;
     if !localType.quals.isHeap() {
@@ -171,7 +166,6 @@ f<bool> CleanupPlanner.isFreedType(const QualType& localType) {
 
 // The decision for one local or field, in the order of legacy: the free of a heap type, then the destructor of a struct. A local needs to be initialized to be
 // destructed, a field does not: the scope of a struct is not asked for the state
-// legacy: type-checker.spice:8097-8123 (doScopeCleanup)
 p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
     TypeStore& store = *this.ctx.types;
     if this.isFreedType(candidate.valueType) {
@@ -195,7 +189,6 @@ p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, 
 }
 
 // The decision for one temporary. A statement list reports a destructor that is not visible, an expression scope does not
-// legacy: type-checker.spice:8114-8123 (doScopeCleanup), 8143-8151 (doExprScopeCleanup)
 p CleanupPlanner.planTemp(const CleanupCandidate& candidate, bool isStatementScope, NodeId errorNode, ScopeCleanup& plan) {
     const QualType tempType = this.ctx.lifetime.getTemps().get(cast<unsigned long>(candidate.temp.index)).valueType;
     if !is(*this.ctx.types, tempType, TypeKind::STRUCT) {
@@ -239,7 +232,6 @@ p CleanupPlanner.plan(const Vector<CleanupCandidate>& candidates, bool isStateme
  * @param errorNode The node that the error of a destructor that is not visible is reported at, if the variable has no declaration
  * @param node The SIR node of the construct
  */
-// legacy: type-checker.spice:8088-8123 (doScopeCleanup)
 public p CleanupPlanner.closeStatements(NodeId errorNode, SirId node) {
     Vector<CleanupCandidate> candidates;
     this.collectLocals(candidates);
@@ -254,7 +246,6 @@ public p CleanupPlanner.closeStatements(NodeId errorNode, SirId node) {
  * @param scope The serial number of the scope
  * @param node The SIR node of the expression
  */
-// legacy: type-checker.spice:8131-8153 (doExprScopeCleanup)
 public p CleanupPlanner.closeExpression(unsigned int scope, SirId node) {
     Vector<CleanupCandidate> candidates;
     this.collectTemps(scope, candidates);

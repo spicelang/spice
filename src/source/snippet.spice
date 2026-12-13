@@ -11,13 +11,12 @@ import "@/source/span";
 // Number of chars of context, that a snippet shows around the erroneous code
 const long SNIPPET_CONTEXT = 20l;
 
-// legacy: ast/ast-nodes.spice:305-307. Whether the given char can be part of an identifier or keyword. Bytes of multibyte UTF-8 characters are no identifier chars
+// Whether the given char can be part of an identifier or keyword. Bytes of multibyte UTF-8 characters are no identifier chars
 f<bool> isIdentifierChar(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
 // Get the text of the source code interval [start, stop] (both inclusive), clamped to the source code
-// legacy: ast/ast-nodes.spice:310-315
 f<String> getSourceText(const String& sourceCode, long start, long stop) {
     const long size = cast<long>(sourceCode.getLength());
     if stop >= size { stop = size - 1l; }
@@ -26,7 +25,6 @@ f<String> getSourceText(const String& sourceCode, long start, long stop) {
 }
 
 // Get the char at the given offset of the source code, or '\0' outside of it
-// legacy: ast/ast-nodes.spice:318-324
 f<char> getSourceChar(const String& sourceCode, long idx) {
     const long size = cast<long>(sourceCode.getLength());
     if idx < 0l || idx >= size { return '\0'; }
@@ -34,7 +32,6 @@ f<char> getSourceChar(const String& sourceCode, long idx) {
 }
 
 // Get the length of the interval [start, stop]
-// legacy: ast/ast-nodes.spice:327-329
 f<long> getIntervalLength(long start, long stop) {
     return stop < start ? 0l : stop - start + 1l;
 }
@@ -52,7 +49,6 @@ f<long> getIntervalLength(long start, long stop) {
  * @param span Span to show. Without a file, or in a source without a path, the snippet is empty
  * @return Snippet without a trailing newline, or an empty string for an invalid span
  */
-// legacy: ast/ast-nodes.spice:339-420
 public f<String> getSnippet(const SourceManager& sourceManager, const Span& span) {
     // Without a source interval (e.g. for nodes that were not created by the parser), there is no snippet to show
     if !span.isValid() {

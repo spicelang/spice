@@ -19,7 +19,6 @@ import "@/codegen/target/target-settings";
  *   - The interface vtable holder is not set (the C API has no replaceVTableHolder).
  * The line tables mode emits no type info at all: the subroutine types stay empty and no variable has debug info
  */
-// legacy: irgenerator/debug-info-generator.spice (DebugInfoGenerator)
 public type DebugInfoEmitter struct {
     llvm::LLVMContext* context
     llvm::Module* module
@@ -60,7 +59,6 @@ public p DebugInfoEmitter.ctor(llvm::LLVMContext* context, llvm::Module* module,
  *
  * @param settings The settings of the target: the level of the debug info, the optimization level and the source file
  */
-// legacy: debug-info-generator.spice:75-97 (initialize)
 public p DebugInfoEmitter.initialize(const TargetSettings& settings) {
     this.enabled = settings.debugInfo > 0;
     if !this.enabled {
@@ -108,7 +106,6 @@ public p DebugInfoEmitter.initialize(const TargetSettings& settings) {
  * @param argTypes The debug types of the return type and the parameters, empty for the line tables
  * @param scope The scope of the subprogram, `Metadata()` for the file of the unit
  */
-// legacy: debug-info-generator.spice:99-160 (generateFunctionDebugInfo)
 public p DebugInfoEmitter.generateFunctionDebugInfo(llvm::Function fct, const String& name, const String& linkageName, unsigned int line, bool isPublic,
     bool isLocalToUnit, const Vector<llvm::Metadata>& argTypes, llvm::Metadata scope = llvm::Metadata()) {
     if !this.enabled {
@@ -129,7 +126,6 @@ public p DebugInfoEmitter.generateFunctionDebugInfo(llvm::Function fct, const St
 /**
  * Leave the scope of the function
  */
-// legacy: debug-info-generator.spice:162-172 (concludeFunctionDebugInfo)
 public p DebugInfoEmitter.concludeFunctionDebugInfo() {
     if !this.enabled || this.scopes.isEmpty() {
         return;
@@ -143,7 +139,6 @@ public p DebugInfoEmitter.concludeFunctionDebugInfo() {
  * @param line The line of the statement
  * @param col The column of the statement
  */
-// legacy: debug-info-generator.spice:174-184 (pushLexicalBlock)
 public p DebugInfoEmitter.pushLexicalBlock(unsigned int line, unsigned int col) {
     if !this.full {
         return;
@@ -155,7 +150,6 @@ public p DebugInfoEmitter.pushLexicalBlock(unsigned int line, unsigned int col) 
 /**
  * Close the innermost lexical block
  */
-// legacy: debug-info-generator.spice:186-192 (popLexicalBlock)
 public p DebugInfoEmitter.popLexicalBlock() {
     if !this.full {
         return;
@@ -182,7 +176,6 @@ public f<llvm::Metadata> DebugInfoEmitter.getScope() {
  * @param argNumber The number of the argument (1-based) of a parameter, `ULONG_MAX` for a variable
  * @param addressOps The operations that lead from the address to the variable, e.g. through the pointer to the captures
  */
-// legacy: debug-info-generator.spice:268-300 (generateLocalVarDebugInfo)
 public p DebugInfoEmitter.generateLocalVarDebugInfo(const String& name, llvm::Value address, unsigned int line, llvm::Metadata diType,
     unsigned long argNumber = 18446744073709551615ul, const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
     if !this.full {
@@ -209,7 +202,6 @@ public p DebugInfoEmitter.generateLocalVarDebugInfo(const String& name, llvm::Va
  * @param diType The debug type of the variable
  * @param isLocal Whether the variable is not public
  */
-// legacy: debug-info-generator.spice:254-266 (generateGlobalVarDebugInfo)
 public p DebugInfoEmitter.generateGlobalVarDebugInfo(llvm::Value global, unsigned int line, llvm::Metadata diType, bool isLocal) {
     if !this.full {
         return;
@@ -226,7 +218,6 @@ public p DebugInfoEmitter.generateGlobalVarDebugInfo(llvm::Value global, unsigne
  * @param length The length of the string without the null terminator
  * @param line The line of the string in the source
  */
-// legacy: debug-info-generator.spice:287-299 (generateGlobalStringDebugInfo)
 public p DebugInfoEmitter.generateGlobalStringDebugInfo(llvm::Value global, unsigned long length, unsigned int line) {
     if !this.full {
         return;
@@ -241,7 +232,6 @@ public p DebugInfoEmitter.generateGlobalStringDebugInfo(llvm::Value global, unsi
 /**
  * Attribute the instructions that follow to the position, until the next call
  */
-// legacy: debug-info-generator.spice:326-335 (setSourceLocation)
 public p DebugInfoEmitter.setLocation(unsigned int line, unsigned int col) {
     if !this.enabled {
         return;
@@ -254,7 +244,6 @@ public p DebugInfoEmitter.setLocation(unsigned int line, unsigned int col) {
 /**
  * Finalize the debug info of the module
  */
-// legacy: debug-info-generator.spice:342-346 (finalize)
 public p DebugInfoEmitter.finalize() {
     if this.enabled {
         this.diBuilder.finalize();

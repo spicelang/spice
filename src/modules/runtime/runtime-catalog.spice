@@ -12,7 +12,6 @@ import "@/base/interner";
 /**
  * The runtime modules. The values are bits, so that a module can keep the set that it requested in one number.
  */
-// legacy: global/runtime-module-manager.spice:28-37
 public type RuntimeModule enum {
     STRING_RT = 1,
     RESULT_RT = 2,
@@ -50,7 +49,6 @@ public f<RuntimeModule> getRuntimeModuleAt(unsigned int index) {
  * @param module Runtime module
  * @return Its import name and file name
  */
-// legacy: global/runtime-module-manager.spice:17-24, 192-222 (resolveNamePair)
 public f<RuntimeModuleInfo> getRuntimeModuleInfo(RuntimeModule module) {
     RuntimeModuleInfo info;
     switch module {
@@ -78,7 +76,6 @@ public type RuntimeCatalog struct {
     Vector<RuntimeModule> functionModules
 }
 
-// legacy: global/runtime-module-manager.spice:39-84 (getRuntimeModuleForTypeName, getRuntimeModuleForFunctionName), symboltablebuilder/qual-type.spice:28-30
 public p RuntimeCatalog.ctor(Interner& interner) {
     this.addType(interner, "String", RuntimeModule::STRING_RT);
     this.addType(interner, "Result", RuntimeModule::RESULT_RT);

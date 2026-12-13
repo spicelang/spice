@@ -39,7 +39,6 @@ public f<bool> isDecided(const SemaContext& sema, TypeStore& store, const QualTy
  * the conditions of the parameters (`type T int|double;` and `Box<string>`). Legacy keeps the type and accepts it silently. A struct that is no generic one has
  * no template types, and the structs of the modules of a program are prepared before the modules that use them. No legacy counterpart: legacy has no such state
  */
-// legacy: typechecker/struct-manager.spice:270-272 (matchStruct finds no manifestation and returns nil)
 public f<bool> isUnmadeManifestation(const SemaContext& sema, TypeStore& store, const QualType& structType) {
     if !is(store, structType, TypeKind::STRUCT) {
         return false;
@@ -65,7 +64,6 @@ f<bool> findGenericStruct(const SemaContext& sema, const TypeNode& node, DeclId&
  * @param structType The struct type of the use
  * @return Whether the type was an unmade manifestation, and the error was reported
  */
-// legacy: typechecker/type-checker.spice:5430-5434 (the text of the constructor call), 2949 (isTriviallyConstructible asserts on the missing struct)
 public f<bool> reportUnmadeManifestation(SemaContext& sema, TypePrinter& printer, Interner& interner, FnCheckContext& ctx, NodeId node, const QualType& structType) {
     if !isUnmadeManifestation(sema, *ctx.types, structType) {
         return false;

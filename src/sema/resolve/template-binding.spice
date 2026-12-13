@@ -12,7 +12,6 @@ import "@/sema/types/type-store";
  * stands for the template type of the instance. Legacy mounts the `typeMapping` of the manifestation in the type checker for the same purpose, and the
  * `visitCustomDataType` of the body takes the mapped type for the name. There is no scope copy of the manifestation here, so the binding is all the body sees
  */
-// legacy: typechecker/type-checker.spice:850-851 (checkFctOrProcDef: the mounted typeMapping), 2655-2678 (visitCustomDataType)
 public type TemplateBinding struct {
     Vector<Symbol> names
     Vector<QualType> types

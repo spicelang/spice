@@ -19,7 +19,6 @@ public type SaveAndRestore<T> struct {
  * @param value Variable to guard. It has to outlive the guard
  * @param newValue Value to hold until the guard is destructed. May alias the variable
  */
-// legacy: util/save-and-restore.spice:16-21
 public p SaveAndRestore.ctor(T& value, const T& newValue) {
     this.value = value;
     this.oldValue = value;
@@ -31,7 +30,6 @@ public p SaveAndRestore.ctor(T& value, const T& newValue) {
 /**
  * Put the remembered value back
  */
-// legacy: util/save-and-restore.spice:23-25
 public p SaveAndRestore.dtor() {
     this.value = this.oldValue;
 }

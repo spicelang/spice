@@ -8,7 +8,7 @@ import "std/io/filepath";
 import "std/text/format";
 import "@/spice_packages/llvm/llvm" as llvm;
 
-// legacy: driver.spice:31-231 (the enums, DumpSettings, InstrumentationSettings and CliOptions). The compiler options are plain data
+// The compiler options are plain data
 // here: `RawOptions` is what the command line says, and `ResolvedOptions` is what the option resolver derives from it. The names
 // of the values, which the flags accept, live next to the enums, so that the cli and the resolver agree on the spelling.
 
@@ -81,7 +81,6 @@ public type CodeModel enum {
  * @param value Parsed value, if the input is valid
  * @return Whether the input is valid
  */
-// legacy: driver.spice:898-903
 public f<bool> parseBuildMode(const String& input, BuildMode& value) {
     const String name = toLower(input);
     if name == "debug" { value = BuildMode::DEBUG; return true; }
@@ -93,7 +92,6 @@ public f<bool> parseBuildMode(const String& input, BuildMode& value) {
 /**
  * Parse the value of the --output-container flag
  */
-// legacy: driver.spice:716-725
 public f<bool> parseOutputContainer(const String& input, OutputContainer& value) {
     const String name = toLower(input);
     if name == "exec" { value = OutputContainer::EXECUTABLE; return true; }
@@ -106,7 +104,6 @@ public f<bool> parseOutputContainer(const String& input, OutputContainer& value)
 /**
  * Parse the value of the --backend flag
  */
-// legacy: driver.spice:1050-1065
 public f<bool> parseBackend(const String& input, Backend& value) {
     const String name = toLower(input);
     if name == "llvm" { value = Backend::LLVM; return true; }
@@ -117,7 +114,6 @@ public f<bool> parseBackend(const String& input, Backend& value) {
 /**
  * Parse the value of the --relocation-model flag
  */
-// legacy: driver.spice:975-989
 public f<bool> parseRelocModel(const String& input, RelocModel& value) {
     const String name = toLower(input);
     if name == "default" { value = RelocModel::DEFAULT; return true; }
@@ -130,7 +126,6 @@ public f<bool> parseRelocModel(const String& input, RelocModel& value) {
 /**
  * Parse the value of the --code-model flag
  */
-// legacy: driver.spice:994-1009
 public f<bool> parseCodeModel(const String& input, CodeModel& value) {
     const String name = toLower(input);
     if name == "default" { value = CodeModel::DEFAULT; return true; }
@@ -145,7 +140,6 @@ public f<bool> parseCodeModel(const String& input, CodeModel& value) {
 /**
  * Parse the value of the --sanitizer flag
  */
-// legacy: driver.spice:1085-1095
 public f<bool> parseSanitizer(const String& input, Sanitizer& value) {
     const String name = toLower(input);
     if name == "none" { value = Sanitizer::NONE; return true; }
@@ -159,7 +153,6 @@ public f<bool> parseSanitizer(const String& input, Sanitizer& value) {
 /**
  * Parse the value of the --debug-info flag. Besides the names of the levels, 'true' means full and 'false' means none.
  */
-// legacy: driver.spice:1097-1109
 public f<bool> parseDebugInfoLevel(const String& input, DebugInfoLevel& value) {
     const String name = toLower(input);
     if name == "none" || name == "false" { value = DebugInfoLevel::NONE; return true; }
@@ -174,7 +167,6 @@ public f<bool> parseDebugInfoLevel(const String& input, DebugInfoLevel& value) {
  * @param codeModel Code model
  * @return Name of the code model
  */
-// legacy: driver.spice:572-581
 public f<string> getCodeModelName(const CodeModel codeModel) {
     switch codeModel {
         case CodeModel::TINY: { return "tiny"; }
@@ -272,7 +264,7 @@ public type ResolvedOptions struct {
     public String archiver // The archiver to use (a name or a path), instead of the first supported one that is found. #1832
 }
 
-// legacy: driver.spice:196-201. The compiler does not apply field defaults that call a constructor, so they are set here
+// The compiler does not apply field defaults that call a constructor, so they are set here
 public p ResolvedOptions.ctor() {
     this.targetArch = String(TARGET_UNKNOWN);
     this.targetVendor = String(TARGET_UNKNOWN);
@@ -283,7 +275,6 @@ public p ResolvedOptions.ctor() {
 /**
  * Set a build variable. An already existing value of the build variable is overwritten.
  */
-// legacy: driver.spice:209-211
 public p ResolvedOptions.setBuildVar(const String& key, const String& value) {
     this.buildVars.upsert(key, value);
 }
@@ -292,7 +283,6 @@ public p ResolvedOptions.setBuildVar(const String& key, const String& value) {
  * Whether a panic or failed assertion prints the stack trace of the failing call. Cross-compiling, comparable output and
  * freestanding builds leave it out.
  */
-// legacy: driver.spice:220-222
 public const f<bool> ResolvedOptions.printsStackTraceOnAbort() {
     return this.isNativeTarget && !this.comparableOutput && !this.freestanding;
 }
@@ -300,7 +290,6 @@ public const f<bool> ResolvedOptions.printsStackTraceOnAbort() {
 /**
  * Whether the calls that create an error start a fresh error return trace: not in release builds and not freestanding
  */
-// legacy: source-file.spice:244
 public const f<bool> ResolvedOptions.errorReturnTracing() {
     return this.buildMode != BuildMode::RELEASE && !this.freestanding;
 }
@@ -308,7 +297,6 @@ public const f<bool> ResolvedOptions.errorReturnTracing() {
 /**
  * Whether the code is generated position independent. Only meaningful after the option resolver ran.
  */
-// legacy: driver.spice:230-232
 public const f<bool> ResolvedOptions.isPositionIndependent() {
     return this.relocModel == RelocModel::PIC || this.relocModel == RelocModel::PIE;
 }

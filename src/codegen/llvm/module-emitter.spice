@@ -30,7 +30,6 @@ import "@/syntax/ast/ast-node";
  * creation, a struct with its implicit members at its definition. A function is emitted if it is fully substantiated and exported or used. The linkage is external
  * for an exported function, internal for any other
  */
-// legacy: ir-generator.spice:1862-2060 (visitFctOrProcDef), 2216-2292 (visitStructDef), 7645-7680 (isExportedFunction)
 public type ModuleEmitter struct {
     FunctionEmitter* functions
     CodegenUnit* unit
@@ -93,14 +92,11 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
         }
     }
     // The test main follows the functions of the main module
-    // legacy: ir-generator.spice:305-308 (visitEntry)
     if this.testMain != nil<TestMainEmitter*> {
         this.testMain.emit(*this.testSuites);
     }
     // The vtables point to the methods of the module, so their initializers come last
-    // legacy: ir-generator.spice:310-312 (visitEntry)
     this.vtables.emitInitializers();
-    // legacy: ir-generator.spice:316
     this.unit.debug.finalize();
 }
 
@@ -108,7 +104,6 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
  * Whether the function is emitted with external linkage: public, a default method of a public interface, the panic handler, an allocator function, or a test
  * function when there is a test main
  */
-// legacy: ir-generator.spice:7645-7680 (isPublicDefaultMethod, isExportedFunction)
 f<bool> ModuleEmitter.isExported(const DeclHeader& header, const FunctionDecl& function) {
     if header.isPublic || function.flags.isPanicHandler || function.flags.isAllocatorFunction {
         return true;
@@ -120,7 +115,6 @@ f<bool> ModuleEmitter.isExported(const DeclHeader& header, const FunctionDecl& f
 }
 
 // Whether none of the template types is a generic type
-// legacy: model/function.spice:293-295 (isFullySubstantiated), ir-generator.spice:1875
 f<bool> ModuleEmitter.isSubstantiatedFunction(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if is(*this.store, types.get(i), TypeKind::GENERIC) {
@@ -130,7 +124,6 @@ f<bool> ModuleEmitter.isSubstantiatedFunction(const Vector<QualType>& types) {
     return true;
 }
 
-// legacy: ir-generator.spice:1722-1850 (visitMainFctDef), 1862-2060 (visitFctOrProcDef)
 p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& header, bool emitsMain) {
     const FunctionDecl& function = this.decls.functions.get(header.slot);
     if function.isMain {
@@ -174,7 +167,6 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
  * @param isImplicit Whether the compiler added the function
  * @param manifestationIndex The index of the instance among the instances of its declaration
  */
-// legacy: ir-generator.spice:1862-2060 (visitFctOrProcDef), 6640-6680 (beginImplicitFunction)
 p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImplicit, unsigned long manifestationIndex = 0ul) {
     const FunctionInstance& instance = this.instances.functions.get(id);
     const FunctionDecl& function = this.model.getFunctionDecl(instance);
@@ -184,7 +176,6 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.isFunction = isFunctionInstance(instance);
     spec.returnType = instance.returnType;
     spec.linkage = isExported ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage;
-    // legacy: ir-generator.spice:1948-1950 (the C functions of the freestanding libc runtime are weak)
     if isExported && this.isLibcRuntime && this.decls.get(instance.decl).isPublic {
         spec.linkage = llvm::LLVMLinkage::WeakAnyLinkage;
     }
@@ -217,7 +208,6 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
  * The implicit members of the instances of a struct that are used, in the order of legacy: the constructor without parameters, the copy constructor, the move
  * constructor and the destructor
  */
-// legacy: ir-generator.spice:2216-2292 (visitStructDef)
 p ModuleEmitter.emitStruct(DeclId decl, const DeclHeader& header) {
     const unsigned long count = this.instances.getInstanceCount(decl);
     for unsigned long i = 0ul; i < count; i++ {
@@ -241,7 +231,6 @@ p ModuleEmitter.emitStruct(DeclId decl, const DeclHeader& header) {
 /**
  * The vtable of the instances of an interface that are used, or public
  */
-// legacy: ir-generator.spice:2300-2340 (visitInterfaceDef)
 p ModuleEmitter.emitInterface(DeclId decl, const DeclHeader& header) {
     const unsigned long count = this.instances.getInstanceCount(decl);
     for unsigned long i = 0ul; i < count; i++ {
@@ -255,7 +244,6 @@ p ModuleEmitter.emitInterface(DeclId decl, const DeclHeader& header) {
 }
 
 // Whether none of the template types has generic parts
-// legacy: ir-generator.spice:2235 (isFullySubstantiated of the struct)
 f<bool> ModuleEmitter.isSubstantiated(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if hasAnyGenericParts(*this.store, types.get(i)) {
@@ -268,7 +256,6 @@ f<bool> ModuleEmitter.isSubstantiated(const Vector<QualType>& types) {
 /**
  * @param shape 0 for the member without parameters, 1 for the copy constructor, 2 for the move constructor
  */
-// legacy: visualizer/instance-dumper.spice (findImplicitMember, findMoveCtor), typechecker/type-checker.spice:7297 (`Always public`)
 p ModuleEmitter.emitImplicitMember(const StructInstance& instance, Symbol name, unsigned int shape) {
     MemberQueries& queries = *this.model.queries;
     for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {

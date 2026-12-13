@@ -98,7 +98,6 @@ public f<bool> AggregateInstantiator.instantiate(DeclId decl, const Vector<QualT
  * @param out Receives the instance
  * @return Whether the instance exists or was made. False if the struct is not prepared or the template types do not fit
  */
-// legacy: symboltablebuilder/qual-type.spice:190-196 (getStruct)
 public f<bool> AggregateInstantiator.getStruct(const QualType& structType, const Span& span, StructInstanceId& out) {
     if this.sema.instances.findStruct(structType.id, out) {
         this.sema.analysis.structState(out).used = true;
@@ -152,7 +151,6 @@ public f<bool> AggregateInstantiator.hasGenericParts(const Vector<QualType>& tem
 /**
  * The hard error of a derivation that legacy raises in `Type.toPtr` when it visits the substituted type of an instance: a pointer to a reference
  */
-// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
 public p AggregateInstantiator.reportRefPointer(const Span& span) {
     this.hardErrorReported = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::REF_POINTERS_ARE_NOT_ALLOWED), span,
@@ -163,7 +161,6 @@ public p AggregateInstantiator.reportRefPointer(const Span& span) {
 /**
  * The hard error for a nested type of a manifestation whose instance cannot be made
  */
-// legacy: typechecker/type-matcher.spice:285, 300 (substantiateTypeWithTypeMapping)
 p AggregateInstantiator.reportNotFound(const String& kindName, Symbol name, const Vector<QualType>& templateTypes, const Span& span) {
     this.hardErrorReported = true;
     const String signature = getStructSignature(this.printer, *this.interner, name, templateTypes);
@@ -180,7 +177,6 @@ p AggregateInstantiator.reportNotFound(const String& kindName, Symbol name, cons
  * @param structType A type of the kind struct, that has generic parts
  * @param compareWith The type that is searched in the fields
  */
-// legacy: symboltablebuilder/qual-type.spice:765-787 (isSelfReferencingStructType)
 f<bool> AggregateInstantiator.isSelfReferencingStruct(const QualType& structType, const QualType& compareWith, unsigned int depth) {
     TypeStore& store = this.sema.types;
     if store.get(structType.id).kind != TypeKind::STRUCT || depth > 8u { // A struct holds no struct by value that contains it, the depth guards cyclic input
@@ -253,7 +249,6 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
  *
  * @param qualType A type with generic parts
  */
-// legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
 public f<QualType> AggregateInstantiator.substituteNested(const QualType& qualType, const TypeMapping& mapping, const Span& span) {
     TypeStore& store = this.sema.types;
     const QualType baseType = getBase(store, qualType);
@@ -283,7 +278,6 @@ public f<QualType> AggregateInstantiator.substituteNested(const QualType& qualTy
 /**
  * Substitute the generic types of every type of a list. A type without generic parts stays
  */
-// legacy: typechecker/type-matcher.spice:224-230 (substantiateTypesWithTypeMapping)
 f<Vector<QualType>> AggregateInstantiator.substituteList(const Vector<QualType>& qualTypes, const TypeMapping& mapping, const Span& span) {
     Vector<QualType> substituted;
     for unsigned long i = 0ul; i < qualTypes.getSize(); i++ {
@@ -321,7 +315,6 @@ p AggregateInstantiator.addAliasOfStruct(DeclId decl, TypeKind kind, const Vecto
  * @param out Receives the instance
  * @return Whether there is one. Nothing is made if the struct has no preset, or the template types do not fit
  */
-// legacy: typechecker/struct-manager.spice:102-288 (matchStruct)
 public f<bool> AggregateInstantiator.matchStruct(DeclId decl, const Vector<QualType>& requested, const Span& span, StructInstanceId& out) {
     if this.sema.instances.getInstanceCount(decl) == 0ul {
         return false;
@@ -378,7 +371,6 @@ p AggregateInstantiator.checkManualFields(DeclId decl, const Vector<QualType>& f
  * Make the manifestation of a struct: the fields are substituted (which makes the manifestations of the generic structs among them), the instance is added, then
  * the structs of the fields and the interfaces are made
  */
-// legacy: typechecker/struct-manager.spice:144, 172-247
 f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, const StructInstance& preset, TypeId manifestationType, const Vector<QualType>& concrete,
     const TypeMapping& mapping, const Span& span) {
     this.inProgress.pushBack(manifestationType);
@@ -447,7 +439,6 @@ p AggregateInstantiator.addAliasOfUnion(DeclId decl, const Vector<QualType>& req
 /**
  * The instance of a union type, see `getStruct`
  */
-// legacy: symboltablebuilder/qual-type.spice (getUnion)
 public f<bool> AggregateInstantiator.getUnion(const QualType& unionType, const Span& span, UnionInstanceId& out) {
     if this.sema.instances.findUnion(unionType.id, out) {
         this.sema.analysis.unionState(out).used = true;
@@ -465,7 +456,6 @@ public f<bool> AggregateInstantiator.getUnion(const QualType& unionType, const S
 /**
  * The instance of a union for the requested template types, see `matchStruct`
  */
-// legacy: typechecker/union-manager.spice:99-260 (matchUnion)
 public f<bool> AggregateInstantiator.matchUnion(DeclId decl, const Vector<QualType>& requested, const Span& span, UnionInstanceId& out) {
     if this.sema.instances.getInstanceCount(decl) == 0ul {
         return false;
@@ -500,7 +490,6 @@ public f<bool> AggregateInstantiator.matchUnion(DeclId decl, const Vector<QualTy
     return true;
 }
 
-// legacy: typechecker/union-manager.spice:144-230
 f<UnionInstanceId> AggregateInstantiator.makeUnionManifestation(DeclId decl, const UnionInstance& preset, TypeId manifestationType, const Vector<QualType>& concrete,
     const TypeMapping& mapping, const Span& span) {
     this.inProgress.pushBack(manifestationType);
@@ -544,7 +533,6 @@ p AggregateInstantiator.addAliasOfInterface(DeclId decl, const Vector<QualType>&
 /**
  * The instance of an interface for the requested template types, see `matchStruct`
  */
-// legacy: typechecker/interface-manager.spice:103-227 (matchInterface)
 public f<bool> AggregateInstantiator.matchInterface(DeclId decl, const Vector<QualType>& requested, const Span& span, InterfaceInstanceId& out) {
     if this.sema.instances.getInstanceCount(decl) == 0ul {
         return false;
@@ -583,7 +571,6 @@ public f<bool> AggregateInstantiator.matchInterface(DeclId decl, const Vector<Qu
  * The signatures of an interface manifestation: the instances of the signatures of the preset with the substituted types. A manifestation has instances of its
  * own, where legacy changes the ones of the preset in place and so serves only the first manifestation (a legacy bug, see the deviations log)
  */
-// legacy: typechecker/interface-manager.spice:145, 173-200, 267-287 (substantiateSignatures)
 f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId decl, const InterfaceInstance& preset, TypeId manifestationType,
     const Vector<QualType>& concrete, const TypeMapping& mapping, const Span& span) {
     TypeStore& store = this.sema.types;

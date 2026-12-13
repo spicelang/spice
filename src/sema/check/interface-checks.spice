@@ -28,7 +28,6 @@ const string UNUSED_PARAM_PREFIX = "_";
  * The checks of the methods that belong to an interface: a default method has to implement a signature of the interface, and a method that implements a
  * signature has to name its parameters like the signature does. They report to the file of the module that is checked
  */
-// legacy: typechecker/type-checker.spice:975-986 (checkDefaultMethodImplementsInterfaceMethod), 996-1028 (checkParamNamesMatchSignature)
 public type InterfaceMethodChecker struct {
     const AstStore* ast
     SemaContext* sema
@@ -60,7 +59,6 @@ f<Span> InterfaceMethodChecker.getSpan(NodeId node) {
  * @param def The `FCT_DEF` or `PROC_DEF` node of the default method
  * @param instanceId The instance of the default method
  */
-// legacy: typechecker/type-checker.spice:975-986 (checkDefaultMethodImplementsInterfaceMethod)
 public p InterfaceMethodChecker.checkDefaultMethod(NodeId def, FunctionInstanceId instanceId) {
     const FunctionInstance& instance = this.sema.instances.functions.get(instanceId);
     InterfaceInstanceId interfaceId;
@@ -94,7 +92,6 @@ public p InterfaceMethodChecker.checkDefaultMethod(NodeId def, FunctionInstanceI
  * @param signature The instance of the signature of the interface
  * @param methodDef The `FCT_DEF` or `PROC_DEF` node of the method that implements it
  */
-// legacy: typechecker/type-checker.spice:996-1028 (checkParamNamesMatchSignature)
 public p InterfaceMethodChecker.checkParamNamesMatchSignature(const FunctionInstance& signature, NodeId methodDef) {
     // Either all or none of the parameters of the signature are named, so the first one tells. The names are in the declaration of the signature, which can
     // belong to another module than the method (the syntax of that module is not at hand)

@@ -36,7 +36,7 @@ f<bool> testStateOfALocal() {
     return true;
 }
 
-// legacy: OR:670-678. A heap pointer that is assigned to a heap pointer is moved from. Only if the value is a local, and both sides are heap pointers
+// A heap pointer that is assigned to a heap pointer is moved from. Only if the value is a local, and both sides are heap pointers
 #[test]
 f<bool> testHeapPointerIsMoved() {
     TypeStore store;
@@ -69,7 +69,7 @@ f<bool> testHeapPointerIsMoved() {
     return true;
 }
 
-// legacy: symbol-table.spice:124-139, 338-342. A temporary is tracked in the scope that it was inserted in. Whoever takes it over deletes it by name in the current
+// A temporary is tracked in the scope that it was inserted in. Whoever takes it over deletes it by name in the current
 // scope, which does nothing if the entry lives in another scope or is gone already
 #[test]
 f<bool> testTemporaryIsTrackedUntilTakenOver() {
@@ -94,7 +94,7 @@ f<bool> testTemporaryIsTrackedUntilTakenOver() {
     return true;
 }
 
-// legacy: symbol-table-entry.spice:89-121. The entry of a field names the struct that declares it and its position. A field is declared until something writes it,
+// The entry of a field names the struct that declares it and its position. A field is declared until something writes it,
 // the state is kept per field of the owner, and an expression without an entry has no state
 #[test]
 f<bool> testStateOfAFieldEntry() {

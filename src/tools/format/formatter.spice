@@ -23,7 +23,6 @@ type FrameKind enum {
 /**
  * Open bracket pair, whose content is indented relative to the line of the opening bracket
  */
-// legacy: formatter/formatter.spice:31-42
 type Frame struct {
     FrameKind kind
     long openerIdx // Index of the opening token. -1 for the frame of the whole file
@@ -53,7 +52,6 @@ type Frame struct {
  * the comments, and uses the syntax tree to tell apart tokens with multiple meanings, e.g. '<' as generic bracket or as
  * comparison, '*' as pointer type modifier or as multiplication and '{' as block or as struct instantiation.
  */
-// legacy: formatter/formatter.spice:77-82
 public type SourceFormatter struct {
     FormatConfig config
     Vector<FmtToken> tokens // All tokens, except for the EOF token
@@ -68,7 +66,6 @@ public type SourceFormatter struct {
  * @param lexerTokens Tokens of the source code, including the comments and the terminating EOF token
  * @param config Formatter configuration, e.g. from the manifest
  */
-// legacy: formatter/formatter.spice:91-155
 public p SourceFormatter.ctor(const String& sourceCode, const Vector<Token>& lexerTokens, const FormatConfig& config) {
     this.config = config;
     // Walk through the source code once to compute the line and column of each token
@@ -145,7 +142,6 @@ public p SourceFormatter.ctor(const String& sourceCode, const Vector<Token>& lex
  * @param line Line to update
  * @param col Column to update
  */
-// legacy: formatter/formatter.spice:164-172
 p advancePosition(char c, unsigned long& line, unsigned long& col) {
     if c == '\n' {
         line++;
@@ -165,7 +161,7 @@ p advancePosition(char c, unsigned long& line, unsigned long& col) {
  * @param store Store of the syntax tree
  * @param id Root node of the syntax tree
  */
-// legacy: formatter/formatter.spice:224-251. The legacy interval stop is the last byte, the span stop is behind it
+// The legacy interval stop is the last byte, the span stop is behind it
 public p SourceFormatter.analyzeSyntaxTree(const AstStore& store, NodeId id) {
     const AstHeader* header = getHeader(store, id);
     const long start = cast<long>(header.span.start);
@@ -205,7 +201,6 @@ public p SourceFormatter.analyzeSyntaxTree(const AstStore& store, NodeId id) {
  * @param header Header of the node to check
  * @return Unit or not
  */
-// legacy: formatter/formatter.spice:259-267
 f<bool> isUnitNode(const AstStore& store, const AstHeader* header) {
     switch header.kind {
         case AstNodeKind::FIELD, AstNodeKind::SIGNATURE, AstNodeKind::ENUM_ITEM, AstNodeKind::CASE_BRANCH, AstNodeKind::DEFAULT_BRANCH: {
@@ -225,7 +220,6 @@ f<bool> isUnitNode(const AstStore& store, const AstHeader* header) {
  * @param offset Offset within the source code
  * @return Token index or -1 if there is none
  */
-// legacy: formatter/formatter.spice:275-287
 f<long> SourceFormatter.findFirstTokenAtOrAfter(unsigned long offset) {
     long low = 0l;
     long high = cast<long>(this.tokens.getSize());
@@ -246,7 +240,6 @@ f<long> SourceFormatter.findFirstTokenAtOrAfter(unsigned long offset) {
  * @param offset Offset within the source code
  * @return Token index or -1 if there is none
  */
-// legacy: formatter/formatter.spice:295-307
 f<long> SourceFormatter.findLastTokenAtOrBefore(unsigned long offset) {
     long low = 0l;
     long high = cast<long>(this.tokens.getSize());
@@ -267,7 +260,6 @@ f<long> SourceFormatter.findLastTokenAtOrBefore(unsigned long offset) {
  * @param idx Index of the token to start after
  * @return Token index or -1 if there is none
  */
-// legacy: formatter/formatter.spice:315-317
 f<long> SourceFormatter.findNextCodeToken(long idx) {
     return this.nextCodeIdx.get(cast<unsigned long>(idx));
 }
@@ -278,7 +270,6 @@ f<long> SourceFormatter.findNextCodeToken(long idx) {
  * @param idx Index of the token to start before
  * @return Token index or -1 if there is none
  */
-// legacy: formatter/formatter.spice:325-327
 f<long> SourceFormatter.findPrevCodeToken(long idx) {
     return this.prevCodeIdx.get(cast<unsigned long>(idx));
 }
@@ -290,7 +281,6 @@ f<long> SourceFormatter.findPrevCodeToken(long idx) {
  *
  * @return Formatted source code
  */
-// legacy: formatter/formatter.spice:336-339
 public f<String> SourceFormatter.format() {
     this.computeLineBreaks();
     return this.render();
@@ -299,7 +289,6 @@ public f<String> SourceFormatter.format() {
 /**
  * Compute the number of line breaks before each token. Most line breaks are kept as they are in the original source code
  */
-// legacy: formatter/formatter.spice:344-367
 p SourceFormatter.computeLineBreaks() {
     const unsigned long tokenCount = this.tokens.getSize();
     for unsigned long i = 1l; i < tokenCount; i++ {
@@ -332,7 +321,6 @@ p SourceFormatter.computeLineBreaks() {
  * @param idx Index of the token to check
  * @return Joined with the previous line or not
  */
-// legacy: formatter/formatter.spice:376-394
 f<bool> SourceFormatter.isJoinedWithPrevLine(unsigned long idx) {
     const FmtToken& prev = this.tokens.get(idx - 1l);
     const FmtToken& token = this.tokens.get(idx);
@@ -358,7 +346,6 @@ f<bool> SourceFormatter.isJoinedWithPrevLine(unsigned long idx) {
  *
  * @return Formatted source code
  */
-// legacy: formatter/formatter.spice:401-472
 f<String> SourceFormatter.render() {
     Vector<Frame> frames;
     const unsigned long indentWidth = this.config.indentWidth;
@@ -441,7 +428,6 @@ f<String> SourceFormatter.render() {
  * @param indentWidth Number of spaces per indentation level
  * @return Frame
  */
-// legacy: formatter/formatter.spice:483-494
 f<Frame> createFrame(FrameKind kind, long openerIdx, unsigned long closerCol, unsigned long indentWidth) {
     Frame frame;
     frame.kind = kind;
@@ -461,7 +447,6 @@ f<Frame> createFrame(FrameKind kind, long openerIdx, unsigned long closerCol, un
  * @param frame Bracket pair
  * @return Indentation
  */
-// legacy: formatter/formatter.spice:502-504
 f<unsigned long> getContentCol(const Frame& frame) {
     return frame.alignCol >= 0l && frame.isAligned ? cast<unsigned long>(frame.alignCol) : frame.baseCol;
 }
@@ -473,7 +458,6 @@ f<unsigned long> getContentCol(const Frame& frame) {
  * @param top Innermost open bracket pair
  * @return Indentation
  */
-// legacy: formatter/formatter.spice:513-552
 f<unsigned long> SourceFormatter.computeLineIndentCol(unsigned long idx, Frame& top) {
     const FmtToken& token = this.tokens.get(idx);
     const bool isCommentLine = isIgnoredTokenType(token.tokenType);
@@ -521,7 +505,6 @@ f<unsigned long> SourceFormatter.computeLineIndentCol(unsigned long idx, Frame& 
  * @param idx Index of the token
  * @return Index of the first token on the line
  */
-// legacy: formatter/formatter.spice:560-567
 f<unsigned long> SourceFormatter.findOrigLineStart(unsigned long idx) {
     const unsigned long line = this.tokens.get(idx).startLine;
     unsigned long startIdx = idx;
@@ -538,7 +521,6 @@ f<unsigned long> SourceFormatter.findOrigLineStart(unsigned long idx) {
  * @param top Innermost open bracket pair
  * @return Starts a unit or not
  */
-// legacy: formatter/formatter.spice:576-589
 f<bool> SourceFormatter.startsUnit(unsigned long idx, const Frame& top) {
     if this.tokens.get(idx).isUnitStart {
         return true;
@@ -562,7 +544,6 @@ f<bool> SourceFormatter.startsUnit(unsigned long idx, const Frame& top) {
  * @param text Text
  * @return Column after the text
  */
-// legacy: formatter/formatter.spice:599-611
 f<unsigned long> advanceColumn(unsigned long col, const String& text) {
     const unsigned long length = text.getLength();
     long lastLineBreak = -1l;
@@ -583,7 +564,6 @@ f<unsigned long> advanceColumn(unsigned long col, const String& text) {
  * @param output Output to append to
  * @param count Number of spaces
  */
-// legacy: formatter/formatter.spice:619-623
 p appendSpaces(String& output, unsigned long count) {
     for unsigned long i = 0l; i < count; i++ {
         output += ' ';
@@ -599,7 +579,6 @@ p appendSpaces(String& output, unsigned long count) {
  * @param startCol Column of the comment in the output
  * @return Column after the comment in the output
  */
-// legacy: formatter/formatter.spice:634-677
 f<unsigned long> appendMultiLineComment(String& output, const FmtToken& token, unsigned long startCol) {
     const long shift = cast<long>(startCol) - cast<long>(token.origStartCol);
     const String& text = token.text;
@@ -652,7 +631,6 @@ f<unsigned long> appendMultiLineComment(String& output, const FmtToken& token, u
  * @param col Column after the previous token in the output
  * @return Number of spaces
  */
-// legacy: formatter/formatter.spice:686-717
 f<unsigned long> SourceFormatter.getSpacesBefore(unsigned long idx, unsigned long col) {
     const FmtToken& prev = this.tokens.get(idx - 1l);
     const FmtToken& token = this.tokens.get(idx);

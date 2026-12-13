@@ -27,7 +27,6 @@ import "@/sema/types/type-store";
  * - every drop has a destructor, and every jump has a target,
  * - every local and temporary that a node names is one of the body.
  */
-// legacy: verifier/post-type-checking-verifier.spice
 public type SirVerifier struct {
     const SirStore* store
     unsigned long localCount

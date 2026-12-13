@@ -28,7 +28,6 @@ f<unsigned long> getChildCount(const AstStore& ast, NodeId node) {
  * @param ast Syntax of the module
  * @param call The call node
  */
-// legacy: ast/ast-nodes.spice:2294-2329 (ASTFctCallNode.hasReturnValueReceiver)
 public f<bool> hasReturnValueReceiver(const AstStore& ast, NodeId call) {
     NodeId current = getHeader(ast, call).parent;
     while isNodeId(current) && ast.getKind(current) != AstNodeKind::ASSIGN_EXPR {
@@ -74,7 +73,6 @@ public f<bool> hasReturnValueReceiver(const AstStore& ast, NodeId call) {
  * @param expr An expression node
  * @param thisName The symbol `this`
  */
-// legacy: ast/ast-nodes.spice:2495-2509 (isDirectFieldOfThis)
 public f<bool> isDirectFieldOfThis(const AstStore& ast, NodeId expr, Symbol thisName) {
     if ast.getKind(expr) != AstNodeKind::POSTFIX_UNARY_EXPR {
         return false;
@@ -93,7 +91,6 @@ public f<bool> isDirectFieldOfThis(const AstStore& ast, NodeId expr, Symbol this
  * @param thisName The symbol `this`
  * @param ctorName The symbol `ctor`
  */
-// legacy: ast/ast-nodes.spice:2541-2547 (isCtorCallOnThis)
 public f<bool> isCtorCallOnThis(const FctCallNode& node, Symbol thisName, Symbol ctorName) {
     if isNodeId(node.receiverExpr) || isNodeId(node.calleeExpr) {
         return false;
@@ -102,7 +99,6 @@ public f<bool> isCtorCallOnThis(const FctCallNode& node, Symbol thisName, Symbol
 }
 
 // Whether a node or one of its children names `this`: a variable `this` or a call whose name starts with it, like `this.get()`
-// legacy: ast/ast-nodes.spice:2517-2533 (accessesThis)
 f<bool> accessesThis(const AstStore& ast, NodeId node, Symbol thisName) {
     const AstNodeKind kind = ast.getKind(node);
     if kind == AstNodeKind::ATOMIC_EXPR && ast.getAtomicExpr(node).fqIdentifier == thisName {
@@ -131,7 +127,6 @@ f<bool> accessesThis(const AstStore& ast, NodeId node, Symbol thisName) {
  * @param node The call
  * @param thisName The symbol `this`
  */
-// legacy: ast/ast-nodes.spice:2555-2557 (argsAccessThis)
 public f<bool> argsAccessThis(const AstStore& ast, const FctCallNode& node, Symbol thisName) {
     return isNodeId(node.argLst) && accessesThis(ast, node.argLst, thisName);
 }
@@ -146,7 +141,6 @@ public f<bool> argsAccessThis(const AstStore& ast, const FctCallNode& node, Symb
  * @param ctorName The symbol `ctor`
  * @return The `FCT_CALL` node, or `noNodeId()` if the body does not start with such a call
  */
-// legacy: ast/ast-nodes.spice:2566-2598 (getLeadingCtorCall)
 public f<NodeId> getLeadingCtorCall(const AstStore& ast, NodeId body, Symbol thisName, Symbol ctorName) {
     const ChildRange statements = ast.getStmtLst(body).statements;
     if statements.count == 0u {
@@ -180,7 +174,6 @@ public f<NodeId> getLeadingCtorCall(const AstStore& ast, NodeId body, Symbol thi
  * @param node A node inside of the body of a procedure
  * @return The `PROC_DEF` around the node
  */
-// legacy: TC:4997-5001 (checkCtorDelegation: the search of the enclosing constructor)
 public f<NodeId> getEnclosingProcDef(const AstStore& ast, NodeId node) {
     NodeId current = getHeader(ast, node).parent;
     while ast.getKind(current) != AstNodeKind::PROC_DEF {

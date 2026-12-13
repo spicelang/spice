@@ -27,7 +27,6 @@ public p SpecialFunction.ctor() {
  * The functions of the program that the compiler treats on their own (plan section 5.7). Legacy keeps them in the `GlobalResourceManager`
  * (`panicHandler`, `allocFunction`, `reallocFunction`, `deallocFunction`) and in `SourceFile.testFunctions`
  */
-// legacy: global/global-resource-manager.spice (panicHandler, allocator functions), source-file.spice (testFunctions)
 public type SpecialFunctions struct {
     public SpecialFunction panicHandler
     public SpecialFunction allocFunction

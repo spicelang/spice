@@ -22,7 +22,6 @@ import "@/source/span";
  * Why a candidate was rejected although the types of its parameters matched: a value could not be bound to a parameter. The rejection becomes a hard error
  * only if no candidate matches at all
  */
-// legacy: typechecker/function-manager.spice:40-45 (BindingRejection)
 public type BindingRejection enum {
     NONE,
     TEMPORARY_TO_NON_CONST_REF,
@@ -33,7 +32,6 @@ public type BindingRejection enum {
 /**
  * @return The kind of the hard error that a rejection is reported with
  */
-// legacy: typechecker/function-manager.spice:506-519 (matchFunction)
 public f<SemanticErrorType> getBindingRejectionErrorType(BindingRejection rejection) {
     if rejection == BindingRejection::LVALUE_TO_RVALUE_REF {
         return SemanticErrorType::LVALUE_TO_RVALUE_REF;
@@ -44,7 +42,6 @@ public f<SemanticErrorType> getBindingRejectionErrorType(BindingRejection reject
 /**
  * @return The message of the hard error that a rejection is reported with. Empty for no rejection
  */
-// legacy: typechecker/function-manager.spice:506-519 (matchFunction)
 public f<string> getBindingRejectionMessage(BindingRejection rejection) {
     switch rejection {
         case BindingRejection::TEMPORARY_TO_NON_CONST_REF: { return "Temporary values can only be bound to const reference parameters"; }
@@ -57,7 +54,6 @@ public f<string> getBindingRejectionMessage(BindingRejection rejection) {
 /**
  * An argument of a call: its type, and whether the value is a temporary
  */
-// legacy: ast/ast-nodes.spice (ArgList: Pair<QualType, bool>)
 public type RequestedArg struct {
     public QualType valueType
     public bool isTemporary
@@ -78,7 +74,6 @@ public p RequestedArg.ctor(const QualType& valueType, bool isTemporary) {
  * The scope is the module that declares a free function, or the struct or interface that declares a method: legacy searches exactly the scope that the caller
  * names, and no scope above it. The template type hints of a call belong to the generic functions (5d)
  */
-// legacy: typechecker/function-manager.spice:366-372 (matchFunction parameters)
 public type OverloadRequest struct {
     public ModuleId module // The module of a free function, `noModuleId()` for a method
     public DeclId owner // The struct or interface of a method, `noDeclId()` for a free function
@@ -116,7 +111,7 @@ f<unsigned int> getKeyBitsOf(const QualType& valueType) {
  * Compare two requests completely. The cache of the matcher uses this, and not only the hash: a hash collision of legacy returns the function of another
  * request, and the key of legacy leaves out `strictQualifierMatching`
  */
-// legacy: typechecker/function-manager.spice:916-927 (getFunctionCacheKey). The key of legacy is a hash without comparison and misses the strictness
+// The key of legacy is a hash without comparison and misses the strictness
 public f<bool> isSameRequest(const OverloadRequest& lhs, const OverloadRequest& rhs) {
     if lhs.module != rhs.module || lhs.owner != rhs.owner || lhs.name != rhs.name || lhs.strict != rhs.strict || lhs.matchGenerics != rhs.matchGenerics {
         return false;
@@ -145,7 +140,6 @@ public f<bool> isSameRequest(const OverloadRequest& lhs, const OverloadRequest& 
 /**
  * @return The hash of the request, for the cache of the matcher
  */
-// legacy: typechecker/function-manager.spice:916-927 (getFunctionCacheKey)
 public f<Hash> hashRequest(const OverloadRequest& request) {
     Hash value = hashMix(cast<Hash>(request.module.index));
     value = combineHashes(value, hashMix(cast<Hash>(request.owner.index)));
@@ -195,7 +189,6 @@ public p OverloadMatch.ctor() {
  * - One match: the function
  * - More than one match: the call is ambiguous. The caller reports the hard error and goes on with the first one
  */
-// legacy: typechecker/function-manager.spice:366-546 (matchFunction: the result, `bindingRejection`)
 public type OverloadResult struct {
     public Vector<OverloadMatch> matches // After the tie-break
     public Vector<OverloadMatch> considered // Every candidate that matched, before the tie-break: legacy marks each of them as used

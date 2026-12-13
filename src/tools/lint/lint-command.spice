@@ -23,7 +23,6 @@ import "@/tools/lint/lint-pass";
  * @param config Configuration of the rules
  * @return Number of findings with the error severity
  */
-// legacy: source-file.spice:1585-1620 (the part of collectAndPrintLintFindings that is about one file)
 public f<unsigned long> printLintFindings(const AstStore& store, NodeId entry, const Interner& interner, const SourceManager& sourceManager, const LintConfig& config) {
     LintPass lintPass = LintPass(&store, &interner, &config);
     const Vector<Diagnostic> findings = lintPass.lint(entry);

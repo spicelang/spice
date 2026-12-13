@@ -28,7 +28,6 @@ import "@/sema/types/type-store";
  * @param considerRhs Whether the rhs counts as well
  * @return The result type, made unsigned if needed. A result of another kind is returned unchanged
  */
-// legacy: OR:1455-1468 (applyIntegerSignedness)
 public f<QualType> applyIntegerSignedness(const TypeStore& store, const QualType& resultType, const QualType& lhs, const QualType& rhs, bool considerRhs) {
     const TypeKind resultKind = getKind(store, resultType.id);
     if resultKind != TypeKind::INT && resultKind != TypeKind::SHORT && resultKind != TypeKind::LONG {
@@ -54,7 +53,6 @@ public f<QualType> applyIntegerSignedness(const TypeStore& store, const QualType
  * unsigned rhs, and a `POINTS_TO_CHAR` row a pointer operand to char. The legacy order of the special cases before the table does not matter, because
  * a pointer and a string never meet a row of the table
  */
-// legacy: OR:1028-1051, 1110-1157, 1179-1262 (the special cases before validateBinaryOperation), OR:1470-1494 (validate*Operation)
 public f<OpRuleId> lookupOpRule(TypeStore& store, const OpRuleTable& table, OpKind op, const QualType& lhs, const QualType& rhs) {
     const bool isUnary = getOpInfo(op).isUnary;
     const TypeKind lhsKind = getKind(store, lhs.id);
@@ -85,7 +83,6 @@ public f<OpRuleId> lookupOpRule(TypeStore& store, const OpRuleTable& table, OpKi
  * @return The result type of the operation: the type of an operand for a pointer row, or the type of the kind of the row with the default qualifiers (the
  * qualifiers of the lhs for the operators that preserve them), made unsigned as the sign policy of the operator says
  */
-// legacy: OR:1470-1494 (validate*Operation), OR:1455-1468
 public f<QualType> computeOpResult(TypeStore& store, const OpRuleTable& table, OpRuleId id, const QualType& lhs, const QualType& rhs) {
     const OpRule& rule = table.get(id);
     if rule.resultSel == ResultSel::LHS_TYPE {
@@ -108,7 +105,6 @@ public f<QualType> computeOpResult(TypeStore& store, const OpRuleTable& table, O
 /**
  * @return The message of a unary operator that does not apply to the type
  */
-// legacy: OR:1497-1499 (getUnaryErrorMessage)
 public f<String> getUnaryOpErrorMessage(TypePrinter& printer, string name, const QualType& lhs) {
     String text = String("Cannot apply '");
     text += name;
@@ -121,7 +117,6 @@ public f<String> getUnaryOpErrorMessage(TypePrinter& printer, string name, const
  * @param customPrefix The prefix of an assignment-like check (`Passed wrong data type to return statement`), or an empty string
  * @return The message of a binary operator that does not apply to the types
  */
-// legacy: OR:1502-1511 (getBinaryErrorMessage)
 public f<String> getBinaryOpErrorMessage(TypePrinter& printer, string name, const QualType& lhs, const QualType& rhs, string customPrefix) {
     String text;
     if customPrefix[0] != '\0' {
@@ -147,7 +142,6 @@ const string UNSAFE_OP_HINT = " as this is an unsafe operation. Please use unsaf
 /**
  * @return The message of a unary operator that needs an unsafe block
  */
-// legacy: OR:1513-1520 (ensureUnsafeAllowed)
 public f<String> getUnsafeUnaryOpMessage(TypePrinter& printer, string name, const QualType& lhs) {
     String text = String("Cannot apply '");
     text += name;
@@ -160,7 +154,6 @@ public f<String> getUnsafeUnaryOpMessage(TypePrinter& printer, string name, cons
 /**
  * @return The message of a binary operator that needs an unsafe block
  */
-// legacy: OR:1522-1532 (ensureUnsafeAllowed)
 public f<String> getUnsafeBinaryOpMessage(TypePrinter& printer, string name, const QualType& lhs, const QualType& rhs) {
     String text = String("Cannot apply '");
     text += name;
@@ -225,7 +218,6 @@ f<CastCheck> makeCastCheck(CastVerdict verdict, bool heapMismatch, const QualTyp
  * @return The verdict. The checker raises the unsafe soft error for `NEEDS_UNSAFE` and for the heap mismatch, and the hard error `Cannot apply '(cast)' operator
  * on types ...` for `REJECTED`
  */
-// legacy: OR:1272-1338 (getCastResultType)
 public f<CastCheck> checkCast(TypeStore& store, const OpRuleTable& table, IRelationsEnv* env, const QualType& origLhs, const QualType& origRhs) {
     const QualType lhs = removeReferenceWrapper(store, origLhs);
     const QualType rhs = removeReferenceWrapper(store, origRhs);

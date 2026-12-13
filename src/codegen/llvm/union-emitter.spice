@@ -25,7 +25,6 @@ import "@/source/span";
  * @param fieldName The name of the field
  * @param span The span of the access
  */
-// legacy: ir-generator.spice:4186-4217 (generateUnionFieldAccess, the panic block)
 p emitInactiveFieldPanic(FnEmitContext& ctx, const String& fieldName, const Span& span) {
     if ctx.unit.settings.freestanding {
         const String message = String("Active field mismatch on union field access '") + fieldName + "'";
@@ -59,7 +58,6 @@ p emitInactiveFieldPanic(FnEmitContext& ctx, const String& fieldName, const Span
  * @param node The access
  * @return The address of the payload
  */
-// legacy: ir-generator.spice:4147-4235 (generateUnionFieldAccess)
 public f<llvm::Value> emitUnionFieldAddress(FnEmitContext& ctx, TypeId unionTypeId, llvm::Value unionAddress, const UnionFieldAccessNode& node) {
     UnionInstanceId instanceId;
     const bool found = ctx.model.instances.findUnion(unionTypeId, instanceId);

@@ -166,7 +166,6 @@ f<bool> lambdaHasCaptures(CallRun& run, unsigned int body) {
 
 // A lambda that uses a variable of the body around it captures it: the body of the lambda reads it through a `CaptureRef`, the body around initializes the capture
 // from the variable, and the type of the lambda has the capture flag. A lambda without any use of an outer variable has no captures
-// legacy: SymbolTable.lookup (symbol-table.spice:181-210)
 #[test]
 f<bool> testCapturedVariableIsRecorded() {
     CallRun run = CallRun("p test() {\n    int base = 1;\n    f<int>(int) add = f<int>(int x) {\n        return base + x;\n    };\n}\n");
@@ -190,7 +189,6 @@ f<bool> testVariableIsCapturedOnce() {
 }
 
 // The mode of a capture: a struct is captured by reference, so is every capture that an assignment, `++` or `--` writes. The rest is captured by value
-// legacy: capture.spice:27-58 (the mode, setAccessType), TC:3953-3957, 4469-4492, 4681-4705
 #[test]
 f<bool> testModeOfACapture() {
     CallRun written = CallRun("p test() {\n    int i = 1;\n    int j = 2;\n    p() inc = p() {\n        i++;\n        i += j;\n    };\n}\n");
@@ -219,7 +217,6 @@ f<bool> testNestedLambdaCapturesThroughTheLambdaAround() {
 }
 
 // Legacy finds a global variable of the file in the scopes behind the bodies and captures it like a local, so the lambda that uses one has captures
-// legacy: SymbolTable.lookup (a symbol of the global scope is captured)
 #[test]
 f<bool> testGlobalVariableOfTheFileIsCaptured() {
     CallRun run = CallRun("const int LIMIT = 5;\n\np test() {\n    f<int>() limit = f<int>() {\n        return LIMIT;\n    };\n}\n");
@@ -240,7 +237,6 @@ f<bool> testCapturesAreInTheOrderOfTheirFirstUse() {
 }
 
 // The lambda in a lambda that writes a variable captures it by reference, the one around it by value: the write marks the capture of the innermost lambda only
-// legacy: SymbolTable.lookupCapture (symbol-table.spice:296-309)
 #[test]
 f<bool> testWriteInANestedLambdaMarksTheInnerCaptureOnly() {
     CallRun run = CallRun("p test() {\n    int base = 1;\n    p() outer = p() {\n        p() inner = p() {\n            base++;\n        };\n    };\n}\n");

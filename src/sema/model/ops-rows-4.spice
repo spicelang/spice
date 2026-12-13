@@ -13,7 +13,6 @@ import "@/sema/types/type-kind";
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:525-534, 1167; IR:878-913
 public p addRemRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::REM, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FREM, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::REM, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::IREM, OperandPrep::NONE));
@@ -32,7 +31,6 @@ public p addRemRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:525-534, 1167; IR:878-913
 public f<unsigned int> findRemRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -76,7 +74,6 @@ public f<unsigned int> findRemRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:537-540, 1171; IR:917-932
 public p addPrefixMinusRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PREFIX_MINUS, TypeKind::DOUBLE, TypeKind::INVALID, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::FNEG, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::PREFIX_MINUS, TypeKind::INT, TypeKind::INVALID, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::INEG, OperandPrep::NONE));
@@ -89,7 +86,6 @@ public p addPrefixMinusRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:537-540, 1171; IR:917-932
 public f<unsigned int> findPrefixMinusRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -127,7 +123,6 @@ public f<unsigned int> findPrefixMinusRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:543-545, 1179-1195; IR:935-975
 public p addPrefixPlusPlusRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PREFIX_PLUS_PLUS, TypeKind::INT, TypeKind::INVALID, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::INC, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::PREFIX_PLUS_PLUS, TypeKind::SHORT, TypeKind::INVALID, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::INC, OperandPrep::NONE));
@@ -140,7 +135,6 @@ public p addPrefixPlusPlusRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:543-545, 1179-1195; IR:935-975
 public f<unsigned int> findPrefixPlusPlusRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -178,7 +172,6 @@ public f<unsigned int> findPrefixPlusPlusRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:548-550, 1179-1199; IR:935-975
 public p addPrefixMinusMinusRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PREFIX_MINUS_MINUS, TypeKind::INT, TypeKind::INVALID, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::DEC, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::PREFIX_MINUS_MINUS, TypeKind::SHORT, TypeKind::INVALID, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::DEC, OperandPrep::NONE));
@@ -191,7 +184,6 @@ public p addPrefixMinusMinusRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:548-550, 1179-1199; IR:935-975
 public f<unsigned int> findPrefixMinusMinusRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -229,7 +221,6 @@ public f<unsigned int> findPrefixMinusMinusRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:553, 1203; IR:977-985
 public p addPrefixNotRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PREFIX_NOT, TypeKind::BOOL, TypeKind::INVALID, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::NOT, OperandPrep::NONE));
 }
@@ -239,7 +230,6 @@ public p addPrefixNotRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:553, 1203; IR:977-985
 public f<unsigned int> findPrefixNotRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::BOOL: {
@@ -259,7 +249,6 @@ public f<unsigned int> findPrefixNotRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:556-559, 1210; IR:987-1005
 public p addPrefixBitwiseNotRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::PREFIX_BITWISE_NOT, TypeKind::INT, TypeKind::INVALID, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::BIT_NOT, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::PREFIX_BITWISE_NOT, TypeKind::SHORT, TypeKind::INVALID, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::BIT_NOT, OperandPrep::NONE));
@@ -272,7 +261,6 @@ public p addPrefixBitwiseNotRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:556-559, 1210; IR:987-1005
 public f<unsigned int> findPrefixBitwiseNotRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -310,7 +298,6 @@ public f<unsigned int> findPrefixBitwiseNotRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:562-564, 1242-1264; IR:1007-1027
 public p addPostfixPlusPlusRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::POSTFIX_PLUS_PLUS, TypeKind::INT, TypeKind::INVALID, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::INC, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::POSTFIX_PLUS_PLUS, TypeKind::SHORT, TypeKind::INVALID, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::INC, OperandPrep::NONE));
@@ -323,7 +310,6 @@ public p addPostfixPlusPlusRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:562-564, 1242-1264; IR:1007-1027
 public f<unsigned int> findPostfixPlusPlusRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -361,7 +347,6 @@ public f<unsigned int> findPostfixPlusPlusRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:567-569, 1242-1268; IR:1007-1027
 public p addPostfixMinusMinusRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::POSTFIX_MINUS_MINUS, TypeKind::INT, TypeKind::INVALID, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::DEC, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::POSTFIX_MINUS_MINUS, TypeKind::SHORT, TypeKind::INVALID, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::DEC, OperandPrep::NONE));
@@ -374,7 +359,6 @@ public p addPostfixMinusMinusRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:567-569, 1242-1268; IR:1007-1027
 public f<unsigned int> findPostfixMinusMinusRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -412,7 +396,6 @@ public f<unsigned int> findPostfixMinusMinusRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:572-603, 1272-1338
 public p addCastRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::CAST, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::NONE, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::CAST, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::DOUBLE, 0u, LoweringKind::NONE, OperandPrep::NONE));
@@ -453,7 +436,6 @@ public p addCastRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:572-603, 1272-1338
 public f<unsigned int> findCastRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {

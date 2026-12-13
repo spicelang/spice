@@ -66,7 +66,6 @@ p LowerFrame.ctor() {
  *
  * Left to the code generation: the lifetime end of a temporary and of a parameter that the function owns, which `LIFETIME_END` cannot name.
  */
-// legacy: irgenerator/ir-generator.spice:6264-6330 (generateScopeCleanup), 6340-6438 (generateLoopHeadCleanup, generateScopeCleanupUpTo), 3110-3220 (the jumps)
 public type DropElaborator struct {
     SemaContext* sema
     SirBody* body
@@ -230,7 +229,7 @@ f<const Span&> DropElaborator.spanOf(SirId id) {
 
 // The cleanup of the end of a statement list: the plan, then the lifetime ends of the locals that it declared
 p DropElaborator.addBlockCleanups(SirId block, LocalId skipLocal, Vector<SirId>& out) {
-    // legacy: ir-generator.spice:6271-6272. The cleanup of a scope is attributed to its closing brace, for the debug info
+    // The cleanup of a scope is attributed to its closing brace, for the debug info
     const Span closingBrace = this.body.store.getBlock(block).closingBrace;
     const Span span = closingBrace.isValid() ? closingBrace : this.spanOf(block);
     this.addPlanNodes(block.index, skipLocal, span, out);
@@ -272,7 +271,6 @@ p DropElaborator.addHeadCleanups(SirId loop, LocalId skipLocal, Vector<SirId>& o
  * @param out Receives the drops, the frees and the lifetime ends
  * @return The target of the jump, `noSirId()` for a `return` and an error propagation
  */
-// legacy: irgenerator/ir-generator.spice:6399-6438 (generateScopeCleanupUpTo), 3173-3210 (visitBreakStmt, visitContinueStmt, visitFallthroughStmt)
 f<SirId> DropElaborator.cleanupJump(SirId jump, SirKind kind, unsigned int times, LocalId skipLocal, Vector<SirId>& out) {
     this.inJump = true;
     this.jumpIndex = jump.index;
@@ -322,7 +320,6 @@ f<SirId> DropElaborator.walkJump(SirKind kind, unsigned int times, LocalId skipL
 }
 
 // The local that a return statement hands over, which the checker decided: its value is the local itself, which the return does not copy
-// legacy: type-checker.spice:3039-3051 (returnedLocal)
 f<LocalId> DropElaborator.getReturnedLocal(SirId ret) {
     return this.body.store.getReturn(ret).handedLocal;
 }
@@ -369,7 +366,6 @@ p DropElaborator.lowerErrPropagate(SirId id) {
 }
 
 // A panic cleans up the innermost statement list only, before it exits the program: what is constructed at the panic, in the order of the scope
-// legacy: irgenerator/ir-generator.spice:5733-5735 (visitBuiltinPanicCall, terminateBlock of the next outer statement list)
 p DropElaborator.lowerPanic(SirId id) {
     Vector<SirId> exits;
     for long i = cast<long>(this.frames.getSize()) - 1l; i >= 0l; i-- {

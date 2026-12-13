@@ -48,7 +48,6 @@ public const string ATTR_IGNORE_UNUSED_RETURN_VALUE = "ignoreUnusedReturnValue";
  * The kinds of nodes that carry attributes. The values are the bits of legacy, because an attribute accepts a set of targets (see `getTargetMask`). The main
  * function has `INVALID`: it accepts no attribute
  */
-// legacy: ast/attributes.spice:34-43 (AttrTarget)
 public type AttrTarget enum {
     INVALID = 0,
     MODULE = 1,
@@ -69,7 +68,6 @@ public inline f<unsigned int> getTargetMask(AttrTarget target) {
     return cast<unsigned int>(target);
 }
 
-// legacy: ast/attributes.spice:45-50 (AttrType)
 public type AttrType enum {
     INVALID,
     STRING,
@@ -80,7 +78,6 @@ public type AttrType enum {
 /**
  * What an attribute accepts
  */
-// legacy: ast/attributes.spice:53-56 (AttrConfigValue)
 public type AttrConfig struct {
     public unsigned int targets // The set of the targets that accept the attribute, the OR of their masks
     public AttrType attrType
@@ -101,7 +98,6 @@ public p AttrConfig.ctor(unsigned int targets, AttrType attrType) {
  * @param out Receives its targets and its value type
  * @return Whether the attribute exists
  */
-// legacy: ast/attributes.spice:66-112 (getAttrConfig)
 public f<bool> getAttrConfig(const String& key, AttrConfig& out) {
     if key == ATTR_CORE_LINKER_FLAG || key == ATTR_CORE_LINUX_LINKER_FLAG || key == ATTR_CORE_DARWIN_LINKER_FLAG || key == ATTR_CORE_WINDOWS_LINKER_FLAG ||
         key == ATTR_CORE_LINKER_ADDITIONAL_SOURCE {
@@ -169,7 +165,6 @@ f<Vector<NodeId>> AttrReader.find(const string key) {
     return found;
 }
 
-// legacy: ast/ast-nodes.spice:631 (hasAttr)
 public f<bool> AttrReader.has(const string key) {
     return !this.find(key).isEmpty();
 }
@@ -182,7 +177,6 @@ f<String> AttrReader.rawText(NodeId attrId) {
 }
 
 // The number of a constant, narrowed to an int like legacy does. A suffix and a sign are not part of the text that `decodeInt` takes
-// legacy: parser/parser.spice:2720-2806 (parseNumeric)
 f<bool> AttrReader.decodeNumber(NodeId attrId, long& out) {
     const ConstantNode& constant = this.store.getConstant(this.store.getAttr(attrId).constant);
     if constant.primitiveValueType != PrimitiveValueType::TYPE_INT && constant.primitiveValueType != PrimitiveValueType::TYPE_SHORT &&
@@ -205,7 +199,6 @@ f<bool> AttrReader.decodeNumber(NodeId attrId, long& out) {
 }
 
 // The text of the value of a string constant: the escape sequences are resolved, the quotes are not part of it
-// legacy: parser/parser.spice:2839-2853 (parseString)
 f<String> AttrReader.valueText(NodeId attrId) {
     String text = this.rawText(attrId);
     if text.getLength() >= 2ul && text[0] == '"' {
@@ -220,7 +213,6 @@ f<String> AttrReader.valueText(NodeId attrId) {
  * @param defaultValue The value if no attribute has the name
  * @return The value of the last attribute with the name. No value is `true`, `true` is `true` and everything else reads as `false`
  */
-// legacy: ast/ast-nodes.spice:642-667 (getAttrValueByName)
 public f<bool> AttrReader.getBool(const string key, bool defaultValue = false) {
     const Vector<NodeId> found = this.find(key);
     if found.isEmpty() {
@@ -242,7 +234,6 @@ public f<bool> AttrReader.getBool(const string key, bool defaultValue = false) {
 /**
  * @return The string values of the attributes with the name, in source order. An attribute without a value is skipped (validation reports it)
  */
-// legacy: ast/ast-nodes.spice:642-660 (getAttrValuesByName)
 public f<Vector<String>> AttrReader.getStrings(const string key) {
     Vector<String> values;
     const Vector<NodeId> found = this.find(key);
@@ -257,7 +248,6 @@ public f<Vector<String>> AttrReader.getStrings(const string key) {
 /**
  * @return The value of the last attribute with the name as a string, or false if there is none or it has no value
  */
-// legacy: ast/ast-nodes.spice:663-667 (getAttrValueByName)
 public f<bool> AttrReader.getString(const string key, String& out) {
     const Vector<String> values = this.getStrings(key);
     if values.isEmpty() {
@@ -271,7 +261,6 @@ public f<bool> AttrReader.getString(const string key, String& out) {
  * @return The value of the last attribute with the name as a number (an int, with sign, base and the narrowing of legacy), or false if there is none, it
  * has no value or it is no integer
  */
-// legacy: parser/parser.spice:889-896 (applyFixedTypeId)
 public f<bool> AttrReader.getInt(const string key, unsigned long& out) {
     const Vector<NodeId> found = this.find(key);
     if found.isEmpty() || !isNodeId(this.store.getAttr(found.get(found.getSize() - 1ul)).constant) {

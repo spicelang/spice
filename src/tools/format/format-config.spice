@@ -18,7 +18,6 @@ const string TABLE_FORMAT = "format";
 /**
  * Configuration of the source formatter. It can be adjusted in the [format] table of the manifest (spice.toml)
  */
-// legacy: formatter/format-config.spice:1-14
 public type FormatConfig struct {
     public unsigned long indentWidth = 4l // Number of spaces per indentation level
     public unsigned long maxBlankLines = 1l // Maximum number of blank lines in a row
@@ -34,7 +33,6 @@ public type FormatConfig struct {
  *              INVALID_MANIFEST diagnostic. Empty, if the manifest is valid
  * @return Configuration of the source formatter. The default configuration, if there was an error
  */
-// legacy: util/manifest.spice:234-258
 public f<FormatConfig> readFormatConfig(const FilePath& manifestPath, const FilePath& displayBaseDir, String& error) {
     FormatConfig config;
     error = String("");

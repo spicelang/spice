@@ -48,7 +48,6 @@ public type IModuleVisitor interface {
  *   that check nothing are omitted.
  * - A module that the loader adds while the rounds run (a runtime module) is visited by the sweep like in legacy, the size of the graph is checked behind each sweep.
  */
-// legacy: source-file.spice:421-496 (runTypeCheckerPost), 843-865 (the sweep), 1675-1688 (haveAllDependantsBeenTypeChecked)
 public type ModuleRounds struct {
     ModuleGraph* graph
     AnalysisTables* analysis // Holds the requests for another visit
@@ -72,7 +71,6 @@ public p ModuleRounds.ctor(ModuleGraph* graph, AnalysisTables* analysis, IModule
  * @param root The main module
  * @return False if a visit reported a hard error
  */
-// legacy: source-file.spice:836-865 (runMiddleEnd: runTypeCheckerPost, the sweep)
 public f<bool> ModuleRounds.run(ModuleId root) {
     this.post(root);
     bool pending = !this.aborted;
@@ -113,7 +111,6 @@ p ModuleRounds.grow() {
  *
  * @return Whether the module was visited
  */
-// legacy: source-file.spice:421-496 (runTypeCheckerPost)
 f<bool> ModuleRounds.post(ModuleId module) {
     this.grow();
     const unsigned int index = module.index;
@@ -150,11 +147,9 @@ f<bool> ModuleRounds.post(ModuleId module) {
     }
     this.running[index] = false;
     this.completed[index] = true;
-    // legacy: source-file.spice:466 (checkForSoftErrors)
     if this.visitor.hasSoftErrors() {
         this.aborted = true;
     }
-    // legacy: source-file.spice:469 (ensureSuccessfulTypeInference)
     if !this.aborted && !this.visitor.ensureInferred(module) {
         this.aborted = true;
     }
@@ -162,7 +157,6 @@ f<bool> ModuleRounds.post(ModuleId module) {
 }
 
 // Whether every module that imports the module had its first visit. One that did not is fine if the module imports it too: they are in a cycle
-// legacy: source-file.spice:1675-1688 (haveAllDependantsBeenTypeChecked), 1757-1779 (dependsOn)
 f<bool> ModuleRounds.haveAllDependantsStarted(ModuleId module) {
     const Vector<ModuleId> dependants = this.graph.getDependants(module);
     for unsigned long i = 0ul; i < dependants.getSize(); i++ {

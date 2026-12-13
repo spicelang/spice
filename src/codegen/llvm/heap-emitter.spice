@@ -16,7 +16,6 @@ import "@/codegen/llvm/runtime-decls";
  * @param byteSize The number of bytes
  * @return The address of the memory
  */
-// legacy: ir-generator.spice:5906-5918 (visitBuiltinNewCall), 6908-6916 (generateCopyCtorBodyPreamble)
 public f<llvm::Value> emitHeapAlloc(FnEmitContext& ctx, unsigned long byteSize) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     Vector<llvm::Value> args;
@@ -30,7 +29,6 @@ public f<llvm::Value> emitHeapAlloc(FnEmitContext& ctx, unsigned long byteSize) 
  * @param ctx The context of the function
  * @param variableAddress The address of the heap pointer. Nothing is freed if there is none: the destructor that left its scope has freed the memory already
  */
-// legacy: ir-generator.spice:6591-6606 (generateDeallocCall)
 public p emitHeapDealloc(FnEmitContext& ctx, llvm::Value variableAddress) {
     if variableAddress.isNull() {
         return;
@@ -51,7 +49,6 @@ public p emitHeapDealloc(FnEmitContext& ctx, llvm::Value variableAddress) {
  * @param pointeeType The lowered type of the storage
  * @param isMove Whether the storage is taken over instead of copied
  */
-// legacy: ir-generator.spice:6899-6934 (generateCopyCtorBodyPreamble), 7025-7036 (generateMoveCtorBodyPreamble)
 public p emitHeapTransfer(FnEmitContext& ctx, llvm::Value srcAddress, llvm::Value dstAddress, llvm::Type pointeeType, bool isMove) {
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Type ptrType = llvm::getPtrTy(*ctx.unit.context);

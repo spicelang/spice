@@ -42,7 +42,7 @@ f<bool> testAddLoadsTheRhsFirstAndIsNswIfBothAreSigned() {
 
 #[test]
 f<bool> testDoubleRemainderRequestsLibMathOnLinux() {
-    // legacy: op-rule-conversion-manager.spice:376-380. LLVM turns the `frem` into a call to fmod on Linux, so the module needs libm
+    // LLVM turns the `frem` into a call to fmod on Linux, so the module needs libm
     TestBodyBuilder builder;
     Vector<SirId> statements;
     const QualType doubleType = builder.simple(TypeKind::DOUBLE);

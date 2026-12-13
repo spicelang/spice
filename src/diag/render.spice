@@ -81,7 +81,6 @@ public f<String> renderDiagnostic(const SourceManager& sourceManager, const Diag
  * @param diagnostic Diagnostic to render
  * @return Colored text with a trailing line break
  */
-// legacy: util/compiler-warning.spice:67-71 (print), linter/lint-finding.spice:43-51 (print), exception/fatal-error.spice (abortWithError)
 public f<String> renderDiagnosticLine(const SourceManager& sourceManager, const Diagnostic& diagnostic) {
     const String text = renderDiagnostic(sourceManager, diagnostic);
     if diagnostic.family == DiagnosticFamily::WARNING {

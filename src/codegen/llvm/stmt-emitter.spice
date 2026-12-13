@@ -39,7 +39,6 @@ import "@/source/span";
  * `continue` and `fallthrough`) and assertions. The jumps know their target from the SIR (drop elaboration names the loop or the switch), so no stack of
  * enclosing statements is needed, like legacy keeps in `breakTargets` and `continueTargets`
  */
-// legacy: ir-generator.spice (the visit methods of the statements)
 public type StmtEmitter struct {
     public FnEmitContext* ctx
     public ExprEmitter* exprs
@@ -90,7 +89,6 @@ public p StmtEmitter.emit(SirId id) {
 /**
  * The statements of a block in order, until one of them ends the block, then the cleanups of the scope
  */
-// legacy: ir-generator.spice:2999-3019 (visitStmtLst)
 public p StmtEmitter.emitBlock(SirId id) {
     const SirStore& sir = this.ctx.body.store;
     const BlockNode& node = sir.getBlock(id);
@@ -105,7 +103,6 @@ public p StmtEmitter.emitBlock(SirId id) {
             break;
         }
         const SirId statement = sir.getChild(node.statements, i);
-        // legacy: ir-generator.spice:3009 (the location of each statement of a list)
         // The initialization of a field with a default value sets it itself, between the address of the field and the store
         if sir.getKind(statement) != SirKind::DEFAULT_VALUE_INIT {
             this.ctx.setLocation(getSirHeader(sir, statement).span);
@@ -113,7 +110,6 @@ public p StmtEmitter.emitBlock(SirId id) {
         this.emit(statement);
     }
     // A scope that ends in a terminator has cleaned up before: the jump did it
-    // legacy: ir-generator.spice:3010-3018 (visitStmtLst), 6284-6285 (generateScopeCleanup sets the location, also behind a terminator)
     this.ctx.setLocation(node.closingBrace);
     if !this.ctx.blockTerminated {
         this.emitCleanups(node.exitCleanups);
@@ -126,7 +122,6 @@ public p StmtEmitter.emitBlock(SirId id) {
 /**
  * Open a lexical block of the debug info at the position, like the `ScopeHandle` of legacy does. The block ends with popScope()
  */
-// legacy: scope-handle.spice:42-52 (the constructor with the debug info), debug-info-generator.spice:206-216 (pushLexicalBlock)
 p StmtEmitter.pushScope(const Span& span) {
     if !this.ctx.unit.debug.full {
         return;
@@ -135,7 +130,6 @@ p StmtEmitter.pushScope(const Span& span) {
     this.ctx.unit.debug.pushLexicalBlock(cast<unsigned int>(position.line), cast<unsigned int>(position.col));
 }
 
-// legacy: scope-handle.spice:58-63 (leaveScope)
 p StmtEmitter.popScope() {
     this.ctx.unit.debug.popLexicalBlock();
 }
@@ -150,7 +144,6 @@ p StmtEmitter.emitExprStmt(SirId id) {
 }
 
 // Whether the statement is the default constructor call of a field that the checker adds to the preamble of a constructor
-// legacy: ir-generator.spice:6786-6797 (generateCtorBodyPreamble)
 f<bool> StmtEmitter.isPreambleCall(SirId id) {
     const SirStore& sir = this.ctx.body.store;
     return sir.getKind(id) == SirKind::EXPR_STMT && !sir.getExprStmt(id).header.span.isValid() && sir.getKind(sir.getExprStmt(id).expr) == SirKind::CTOR_CALL;
@@ -160,7 +153,6 @@ f<bool> StmtEmitter.isPreambleCall(SirId id) {
  * Declare a variable: the initializer is evaluated first, then the variable gets its stack slot, which is named like the variable at the end. A variable without
  * initializer is set to the default value of its type
  */
-// legacy: ir-generator.spice:3025-3098 (visitDeclStmt), 1000-1170 (doAssignment for a declaration)
 p StmtEmitter.emitDecl(SirId id) {
     const DeclNode& node = this.ctx.body.store.getDecl(id);
     const LocalRecord& local = this.ctx.body.locals.get(node.local.index);
@@ -218,7 +210,7 @@ p StmtEmitter.emitDecl(SirId id) {
             address = this.ctx.insertAlloca(this.ctx.lower(localType));
             this.ctx.setLocalAddr(node.local, address);
             this.ctx.declareLocal(node.local, address);
-            // legacy: ir-generator.spice:3073-3077. A union stores its default in every build mode
+            // A union stores its default in every build mode
             if this.ctx.storeDefaults || this.ctx.store.get(localType.id).kind == TypeKind::UNION {
                 this.ctx.unit.builder.createStore(emitDefaultValue(*this.ctx, localType), address);
             }
@@ -255,7 +247,6 @@ p StmtEmitter.emitDecl(SirId id) {
 /**
  * Store the default value of the type to the place. A release build does not store the defaults
  */
-// legacy: ir-generator.spice:6797-6826 (generateCtorBodyPreamble, the default values of the fields)
 p StmtEmitter.emitZeroInit(SirId id) {
     const ZeroInitNode& node = this.ctx.body.store.getZeroInit(id);
     if !this.ctx.storeDefaults {
@@ -270,7 +261,6 @@ p StmtEmitter.emitZeroInit(SirId id) {
  * @param place The field that the preamble initializes
  * @return Its address. The slot of a reference field is meant, not the referent: a reference starts as a null pointer
  */
-// legacy: ir-generator.spice:6797-6826 (generateCtorBodyPreamble)
 f<llvm::Value> StmtEmitter.getPreamblePlaceAddress(SirId place) {
     this.ctx.inPreamble = true;
     ExprResult res = this.exprs.emit(place);
@@ -282,7 +272,6 @@ f<llvm::Value> StmtEmitter.getPreamblePlaceAddress(SirId place) {
 /**
  * Store the default value of a field to its place: the constant or global that the check of the struct recorded, else the expression that the checker made in the constructor
  */
-// legacy: ir-generator.spice:6797-6826 (generateCtorBodyPreamble, the default values of the fields)
 p StmtEmitter.emitDefaultValueInit(SirId id) {
     const DefaultValueInitNode& node = this.ctx.body.store.getDefaultValueInit(id);
     const LocalRecord& thisRecord = this.ctx.body.locals.get(this.ctx.body.thisLocal.index);
@@ -298,7 +287,6 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     const QualType placeType = this.exprs.getType(node.place);
     if isSirId(node.value) {
         // The expression that the checker made in this constructor: the field address comes first, then the value
-        // legacy: ir-generator.spice:6812-6826 (generateCtorBodyPreamble)
         const llvm::Value fieldAddress = this.getPreamblePlaceAddress(node.place);
         this.ctx.setLocation(node.header.span);
         ExprResult res = this.exprs.emit(node.value);
@@ -337,7 +325,6 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
  * Store the vtable pointer: the address point of the segment of the vtable, or the pointer of the struct that is copied or moved. The target is the struct itself
  * if it has no interface, else the implicit field of the interface
  */
-// legacy: ir-generator.spice:6758-6775 (generateCtorBodyPreamble), 6861-6866, 6975-6980 (generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble)
 p StmtEmitter.emitVtableStore(SirId id) {
     const VtableStoreNode& node = this.ctx.body.store.getVtableStore(id);
     const StructInstance& instance = this.ctx.model.instances.structs.get(node.structInstance);
@@ -364,7 +351,6 @@ p StmtEmitter.emitVtableStore(SirId id) {
 /**
  * The heap field of a copy or move constructor: the storage is copied into new memory, or taken over from the original
  */
-// legacy: ir-generator.spice:6899-6934, 7025-7036 (generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble)
 p StmtEmitter.emitHeapTransferStmt(SirId id) {
     const HeapTransferNode& node = this.ctx.body.store.getHeapTransfer(id);
     const QualType dstType = this.exprs.getType(node.dst);
@@ -376,7 +362,6 @@ p StmtEmitter.emitHeapTransferStmt(SirId id) {
 /**
  * Return from the function: the value of the expression, or the value of `result`, or nothing. The cleanups of the scopes up to the function come first
  */
-// legacy: ir-generator.spice:3110-3170 (visitReturnStmt), 1603-1640 (insertReturn)
 p StmtEmitter.emitReturn(SirId id) {
     const ReturnNode& node = this.ctx.body.store.getReturn(id);
     // The checker decides between DIRECT and COPY_TO_SRET, a plain SRET is not made
@@ -414,7 +399,7 @@ p StmtEmitter.emitReturn(SirId id) {
         }
     }
     this.emitCleanups(node.cleanups);
-    // legacy: ir-generator.spice:3167. The cleanup code is attributed to the closing braces of the scopes, the return to this statement
+    // The cleanup code is attributed to the closing braces of the scopes, the return to this statement
     this.ctx.setLocation(node.header.span);
     this.ctx.blockTerminated = true;
     this.insertReturn(returnValue);
@@ -425,7 +410,6 @@ p StmtEmitter.emitReturn(SirId id) {
  *
  * @param returnValue The value, `Value()` for a procedure
  */
-// legacy: ir-generator.spice:1603-1640 (insertReturn)
 public p StmtEmitter.insertReturn(llvm::Value returnValue) {
     insertReturn(*this.ctx, returnValue);
 }
@@ -433,7 +417,6 @@ public p StmtEmitter.insertReturn(llvm::Value returnValue) {
 /**
  * The cleanups at the end of a scope or before an exit: the destructor calls of the variables and temporaries. The lifetime markers are off
  */
-// legacy: ir-generator.spice:6271-6400 (generateScopeCleanup)
 public p StmtEmitter.emitCleanups(const SirRange& cleanups) {
     this.exprs.emitCleanups(cleanups);
 }
@@ -458,7 +441,6 @@ f<llvm::Value> StmtEmitter.emitCondition(SirId cond) {
 /**
  * The value of a `case` label: a literal, or the compile-time value of a constant that the label names (no load)
  */
-// legacy: ir-generator.spice:3099-3107 (visitCaseConstant)
 f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
     const SirStore& sir = this.ctx.body.store;
     if sir.getKind(constant) == SirKind::GLOBAL_REF {
@@ -474,7 +456,6 @@ f<llvm::Value> StmtEmitter.emitCaseValue(SirId constant) {
  * An `if` statement. A condition that is known at compile time emits the branch that is taken, without blocks. The statement is the else branch, an `if` of its
  * own for an `else if`
  */
-// legacy: ir-generator.spice:2807-2878 (visitIfStmt), 2880-2890 (visitElseStmt)
 p StmtEmitter.emitIf(SirId id) {
     const IfNode& node = this.ctx.body.store.getIf(id);
     const Span ifSpan = getSirHeader(this.ctx.body.store, id).span;
@@ -519,7 +500,6 @@ p StmtEmitter.emitIf(SirId id) {
 /**
  * A `while` loop: the head evaluates the condition, the body jumps back to it. `break` leaves to the exit block, `continue` goes to the head
  */
-// legacy: ir-generator.spice:2725-2764 (visitWhileLoop)
 p StmtEmitter.emitWhile(SirId id) {
     const WhileNode& node = this.ctx.body.store.getWhile(id);
     const String line = this.getLine(id);
@@ -546,7 +526,6 @@ p StmtEmitter.emitWhile(SirId id) {
 /**
  * A `do-while` loop: the body runs first, the foot evaluates the condition. `continue` goes to the foot
  */
-// legacy: ir-generator.spice:2766-2805 (visitDoWhileLoop)
 p StmtEmitter.emitDoWhile(SirId id) {
     const DoWhileNode& node = this.ctx.body.store.getDoWhile(id);
     const String line = this.getLine(id);
@@ -574,7 +553,6 @@ p StmtEmitter.emitDoWhile(SirId id) {
  * A `for` loop: the initialization, the head with the condition, the body and the tail with the step. The variables of the head are cleaned up in the exit block,
  * where every way out of the loop meets
  */
-// legacy: ir-generator.spice:2460-2531 (visitForLoop)
 p StmtEmitter.emitFor(SirId id) {
     const ForNode& node = this.ctx.body.store.getFor(id);
     const String line = this.getLine(id);
@@ -614,7 +592,6 @@ p StmtEmitter.emitFor(SirId id) {
  * A `foreach` loop over the iterator protocol: the iterator is made first, the head asks `isValid`, the body binds the item (a copy of what `get` or `getIdx` refers
  * to) and the tail calls `next`. The variables of the head (the index) are cleaned up in the exit block, where every way out of the loop meets
  */
-// legacy: ir-generator.spice:2533-2735 (visitForeachLoop)
 p StmtEmitter.emitForeach(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const ForeachNode& node = ctx.body.store.getForeach(id);
@@ -665,7 +642,6 @@ p StmtEmitter.emitForeach(SirId id) {
  *
  * @param node The loop
  */
-// legacy: ir-generator.spice:2553-2600 (visitForeachLoop, resolving the iterator)
 f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
     FnEmitContext& ctx = *this.ctx;
     const SirStore& sir = ctx.body.store;
@@ -703,7 +679,6 @@ f<llvm::Value> StmtEmitter.emitForeachIterator(const ForeachNode& node) {
  * Bind the item of the current round: the index and the item variable come from `getIdx`, the item alone from `get`. The item is built by the copy constructor
  * if the checker found one, else it is copied like any variable. A reference variable holds the address of the item
  */
-// legacy: ir-generator.spice:2652-2711 (visitForeachLoop, the body block)
 p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector<llvm::Value>& iteratorArgs, llvm::Value idxAddress) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -764,7 +739,6 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
  * A `switch` statement: the blocks of all cases come first, then the value, the `switch` instruction and the bodies. A case ends with a jump to the exit block,
  * unless it is left by `break`, `return` or `fallthrough`, which jumps to the next case
  */
-// legacy: ir-generator.spice:2880-2983 (visitSwitchStmt), 2957-2983 (visitCaseBranch, visitDefaultBranch)
 p StmtEmitter.emitSwitch(SirId id) {
     const SirStore& sir = this.ctx.body.store;
     const SwitchNode& node = sir.getSwitch(id);
@@ -812,7 +786,6 @@ p StmtEmitter.emitSwitch(SirId id) {
 /**
  * `break`: the cleanups of the scopes that the jump leaves, then the jump to the exit block of the loop or switch
  */
-// legacy: ir-generator.spice:3173-3183 (visitBreakStmt)
 p StmtEmitter.emitBreak(SirId id) {
     const BreakNode& node = this.ctx.body.store.getBreak(id);
     this.emitCleanups(node.cleanups);
@@ -823,7 +796,6 @@ p StmtEmitter.emitBreak(SirId id) {
 /**
  * `continue`: the cleanups, then the jump to the head, the tail or the foot of the loop
  */
-// legacy: ir-generator.spice:3186-3196 (visitContinueStmt)
 p StmtEmitter.emitContinue(SirId id) {
     const ContinueNode& node = this.ctx.body.store.getContinue(id);
     this.emitCleanups(node.cleanups);
@@ -834,7 +806,6 @@ p StmtEmitter.emitContinue(SirId id) {
 /**
  * `fallthrough`: the cleanups, then the jump to the next case, the default body or the exit block of the switch
  */
-// legacy: ir-generator.spice:3199-3212 (visitFallthroughStmt)
 p StmtEmitter.emitFallthrough(SirId id) {
     const FallthroughNode& node = this.ctx.body.store.getFallthrough(id);
     this.emitCleanups(node.cleanups);
@@ -846,7 +817,6 @@ p StmtEmitter.emitFallthrough(SirId id) {
  * An assertion: the condition is checked, and a failure prints the message and ends the program. A release build emits nothing. A condition that is known at
  * compile time emits the failure only if it does not hold
  */
-// legacy: ir-generator.spice:3259-3290 (visitAssertStmt)
 p StmtEmitter.emitAssert(SirId id) {
     if this.ctx.unit.settings.releaseBuild {
         return;
@@ -874,7 +844,6 @@ p StmtEmitter.emitAssert(SirId id) {
 /**
  * The body of a failed assertion: print the message to `stderr`, exit with the failure code and end the block with `unreachable`
  */
-// legacy: ir-generator.spice:3217-3257 (generateAssertBody)
 p StmtEmitter.emitAssertFailure(const AssertNode& node) {
     // Without stderr and exit(), the panic handler takes over in freestanding mode
     if this.ctx.unit.settings.freestanding {

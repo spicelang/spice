@@ -12,7 +12,6 @@ import "@/codegen/target/target-settings";
  * The stage of the optimization. Without LTO the default pipeline runs once per module. With LTO, every module runs the pre-link pipeline, and the linked module of the whole program
  * the post-link pipeline
  */
-// legacy: source-file.spice:563-690 (runDefaultIROptimizer, runPreLinkIROptimizer, runPostLinkIROptimizer)
 public type PipelineStage enum {
     DEFAULT = 0,
     PRE_LINK = 1,
@@ -24,7 +23,6 @@ public type PipelineStage enum {
  * @return The opt level that the LLVM pass pipeline is built for. `Os` and `Oz` run the `O2` pipeline: the function attributes `optsize` and `minsize`, which the code generation
  *         sets, are what distinguishes them
  */
-// legacy: ir-optimizer.spice:124-139 (getLLVMOptLevelName)
 public f<String> getPipelineLevelName(TargetOptLevel level) {
     switch level {
         case TargetOptLevel::O1: { return String("O1"); }
@@ -40,7 +38,7 @@ public f<String> getPipelineLevelName(TargetOptLevel level) {
  * @param pipeline The pipeline, extended
  * @param sanitizer The sanitizer of the compilation
  */
-// legacy: ir-optimizer.spice:92-113 (addInstrumentationPassToPipeline), 115-121 (addCoveragePassToPipeline). The LLVM C API only runs textual pipelines, so the passes carry their options in the text
+// The LLVM C API only runs textual pipelines, so the passes carry their options in the text
 p addSanitizerPasses(Vector<String>& pipeline, TargetSanitizer sanitizer) {
     switch sanitizer {
         case TargetSanitizer::ADDRESS: {
@@ -70,7 +68,6 @@ p addSanitizerPasses(Vector<String>& pipeline, TargetSanitizer sanitizer) {
  * @param coverage Whether the code coverage instrumentation is on
  * @return The passes, e.g. `default<O2>`, `asan<use-after-scope>`
  */
-// legacy: ir-optimizer.spice:36-93 (optimizeDefault, optimizePreLink, optimizePostLink)
 public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, TargetSanitizer sanitizer, bool coverage) {
     Vector<String> pipeline;
     const String levelName = getPipelineLevelName(level);
@@ -98,7 +95,6 @@ public f<Vector<String>> getPipeline(PipelineStage stage, TargetOptLevel level, 
  * Runs the LLVM optimization pipelines on a module. The LLVM C API only runs a textual pass pipeline, which sets up the pass builder and its analysis managers internally, so
  * the pipelines are described textually, e.g. the one of `buildPerModuleDefaultPipeline(O2)` is `default<O2>`
  */
-// legacy: ir-optimizer.spice:20-34 (IROptimizer)
 public type IrOptimizer struct {
     const TargetInfo* target
     const TargetSettings* settings
@@ -123,7 +119,6 @@ public p IrOptimizer.ctor(const TargetInfo* target, const TargetSettings* settin
  * @param error Receives the message of LLVM, if a pass failed
  * @return Whether the pipeline ran through
  */
-// legacy: ir-optimizer.spice:83-90 (runPipeline)
 public f<bool> IrOptimizer.run(llvm::Module& module, PipelineStage stage, String& error) {
     llvm::PassBuilder passBuilder = llvm::PassBuilder(this.options);
     const Vector<String> pipeline = getPipeline(stage, this.settings.optLevel, this.settings.sanitizer, this.settings.codeCoverage);

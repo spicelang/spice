@@ -57,7 +57,6 @@ f<String> getTemplateArgList(TypePrinter& printer, const Vector<QualType>& templ
  * @param withTypeAliases Whether aliases print as they are, and are not decomposed
  * @param withSize Whether array sizes are printed
  */
-// legacy: model/function.spice:123-176 (getFunctionSignature)
 public f<String> getFunctionSignature(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const QualType& thisType,
     const QualType& returnType, const Vector<QualType>& paramTypes, const Vector<bool>& optionalParams, const Vector<QualType>& templateTypes,
     bool withReturnType = true, bool withThisType = true, bool ignorePublic = true, bool withTypeAliases = true, bool withSize = false) {
@@ -100,7 +99,6 @@ public f<String> getFunctionSignature(TypePrinter& printer, const TypeStore& sto
  *
  * @param name Name of the function declaration
  */
-// legacy: model/function.spice:90-106 (Function.getSignature)
 public f<String> getFunctionInstanceSignature(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance,
     bool withThisType = true, bool withTemplateTypes = true, bool withTypeAliases = true, bool withSize = false) {
     const Vector<bool> noOptionalParams;
@@ -113,7 +111,6 @@ public f<String> getFunctionInstanceSignature(TypePrinter& printer, const TypeSt
  * The name of the scope of a function instance, where its members and its body lived in legacy. Without the type of `this`, with the template types, the
  * aliases as they are not and the array sizes. Here it only names the instance in dumps and diagnostics
  */
-// legacy: model/function.spice:183-185 (Function.getScopeName)
 public f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance) {
     return getFunctionInstanceSignature(printer, store, interner, name, instance, false, true, false, true);
 }
@@ -121,7 +118,6 @@ public f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeSt
 /**
  * The signature of a struct, interface or union from its name and its concrete template types: the last fragment of the name and `<t1,t2>`, e.g. `Pair<int,double>`
  */
-// legacy: model/struct-base.spice:84-97 (getStructSignature)
 public f<String> getStructSignature(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
     return getLastFragment(String(interner.get(name)), SCOPE_ACCESS_TOKEN) + getTemplateArgList(printer, templateTypes, false, true, true);
 }
@@ -130,17 +126,14 @@ public f<String> getStructSignature(TypePrinter& printer, const Interner& intern
  * The name of the scope of a struct, from its name and concrete template types. Legacy needs it to find the scope in the symbol table builder, before a model
  * exists. The new collector needs no scope, the text is for dumps
  */
-// legacy: model/struct.spice:59-70 (getStructScopeName)
 public f<String> getStructScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
     return String(STRUCT_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
 }
 
-// legacy: model/interface.spice:50-61 (getInterfaceScopeName)
 public f<String> getInterfaceScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
     return String(INTERFACE_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
 }
 
-// legacy: model/union.spice:51-62 (getUnionScopeName)
 public f<String> getUnionScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
     return String(UNION_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
 }
@@ -152,7 +145,6 @@ public f<String> getUnionScopeName(TypePrinter& printer, const Interner& interne
  * @param prefix `STRUCT_SCOPE_PREFIX` and the like
  * @param isManifestation Whether the instance has template types that were substituted: legacy `isGenericSubstantiation`
  */
-// legacy: model/struct.spice:44-47, interface.spice:36-39, union.spice:37-40 (getScopeName)
 public f<String> getNominalScopeName(TypePrinter& printer, const Interner& interner, const string prefix, Symbol name, const Vector<QualType>& templateTypes,
     bool isManifestation) {
     return String(prefix) + (isManifestation ? getStructSignature(printer, interner, name, templateTypes) : String(interner.get(name)));

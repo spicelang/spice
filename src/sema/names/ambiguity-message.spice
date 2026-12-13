@@ -16,7 +16,6 @@ import "@/sema/names/name-tables";
  *
  * @param importName Import name
  */
-// legacy: source-file.spice:1256-1270 (isQualifiableImportName)
 public f<bool> isQualifiableImportName(const string importName) {
     const String name = String(importName);
     if name.isEmpty() {
@@ -42,7 +41,6 @@ public f<bool> isQualifiableImportName(const string importName) {
  * @param name The ambiguous name
  * @return Message, e.g. `'COUNTER' is exposed by both 'source1' and 'source2'. Please qualify it, e.g. 's1::COUNTER'`
  */
-// legacy: source-file.spice:1199-1248 (getAmbiguousNameMessage)
 public f<String> getAmbiguousNameMessage(NameTables& tables, const Interner& interner, ModuleId module, Symbol name) {
     NameRegistry& registry = tables.get(module).registry;
     assert registry.isAmbiguous(name);

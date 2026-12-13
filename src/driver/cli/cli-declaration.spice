@@ -50,7 +50,6 @@ public type FormatOptions struct {
  *
  * @return Version info string
  */
-// legacy: util/common-util.spice:30-44 (buildVersionInfo)
 public f<String> buildVersionInfo() {
     const string version = __get_build_var<string>("SPICE_VERSION", "dev");
     const string targetOs = __get_build_var<string>("SPICE_TARGET_OS", "dev");
@@ -91,7 +90,6 @@ public p CliDeclaration.ctor() {}
  *
  * @param target Queries of the host and of the compiler build, for the check of the TPDE backend
  */
-// legacy: driver.spice:287-302 (Driver.ctor)
 public p CliDeclaration.init(ITargetQueries* target) {
     this.target = target;
     this.parser = CliParser("Spice", "Spice Programming Language");
@@ -127,7 +125,6 @@ public f<int> CliDeclaration.parse(int argc, string[] argv) {
  * @param code Error code
  * @param message Text after the prefix
  */
-// legacy: exception/cli-error.spice (raiseCliError)
 public p CliDeclaration.raiseError(CliErrorType code, const String& message) {
     if !this.failure.failed {
         this.failure.failed = true;
@@ -143,7 +140,6 @@ public p CliDeclaration.raiseError(CliErrorType code, const String& message) {
 /**
  * Add build subcommand to cli interface
  */
-// legacy: driver.spice:700-768
 p CliDeclaration.addBuildSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("build", "Builds your Spice program and emits an executable");
@@ -216,7 +212,6 @@ p CliDeclaration.addBuildSubcommand() {
 /**
  * Add run subcommand to cli interface
  */
-// legacy: driver.spice:770-789
 p CliDeclaration.addRunSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("run", "Builds your Spice program and runs it immediately");
@@ -236,7 +231,6 @@ p CliDeclaration.addRunSubcommand() {
 /**
  * Add test subcommand to cli interface
  */
-// legacy: driver.spice:791-811
 p CliDeclaration.addTestSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("test", "Builds your Spice program and runs all enclosed tests");
@@ -259,7 +253,6 @@ p CliDeclaration.addTestSubcommand() {
 /**
  * Add lint subcommand to cli interface
  */
-// legacy: driver.spice:813-827
 p CliDeclaration.addLintSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("lint", "Checks your Spice program for style and best-practice issues");
@@ -276,7 +269,6 @@ p CliDeclaration.addLintSubcommand() {
 /**
  * Add format subcommand to cli interface
  */
-// legacy: driver.spice:829-846
 p CliDeclaration.addFormatSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("format", "Formats your Spice source files");
@@ -296,7 +288,6 @@ p CliDeclaration.addFormatSubcommand() {
 /**
  * Add install subcommand to cli interface
  */
-// legacy: driver.spice:848-862
 p CliDeclaration.addInstallSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("install", "Builds your Spice program and installs it to a directory in the PATH");
@@ -313,7 +304,6 @@ p CliDeclaration.addInstallSubcommand() {
 /**
  * Add uninstall subcommand to cli interface
  */
-// legacy: driver.spice:864-878
 p CliDeclaration.addUninstallSubcommand() {
     // Create sub-command itself
     CliSubcommand& subCmd = this.parser.addSubcommand("uninstall", "Uninstalls a Spice program from the system");
@@ -331,7 +321,6 @@ p CliDeclaration.addUninstallSubcommand() {
  * Add the options of the subcommands, that compile the program. These are the front-end options, which are shared with
  * the lint subcommand, and the options, that only affect the code generation
  */
-// legacy: driver.spice:880-886
 p CliDeclaration.addCompileSubcommandOptions(CliSubcommand& subCmd) {
     this.addFrontEndOptions(subCmd);
     this.addCodeGenOptions(subCmd);
@@ -341,7 +330,6 @@ p CliDeclaration.addCompileSubcommandOptions(CliSubcommand& subCmd) {
  * Add the options, that affect the front and middle end (parsing, symbol table building, type checking) or their output.
  * These are useful for every subcommand, that analyzes the program, including the lint subcommand
  */
-// legacy: driver.spice:888-956
 p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
     const p(const string&) buildModeCallback = p(const string& buildMode) {
         const String inputString = toLower(String(buildMode));
@@ -409,7 +397,6 @@ p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
 /**
  * Add the options, that only affect the back end, i.e. the code generation, optimization and the emitted output
  */
-// legacy: driver.spice:958-1078
 p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
     // --llvm-args
     CliOption<String>& llvmArgsOption = subCmd.addOption("--llvm-args", this.raw.options.llvmArgs, "Additional arguments for LLVM");
@@ -508,7 +495,6 @@ p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
     subCmd.addFlag("--dump-object-file", this.raw.options.dump.dumpObjectFiles, "Dump object files");
 }
 
-// legacy: driver.spice:1080-1124
 p CliDeclaration.addInstrumentationOptions(CliSubcommand& subCmd) {
     const p(const string&) sanitizerCallback = p(const string& sanitizer) {
         const String inputString = toLower(String(sanitizer));
@@ -545,7 +531,6 @@ p CliDeclaration.addInstrumentationOptions(CliSubcommand& subCmd) {
 /**
  * Set the debug info level, which was named explicitly by the user
  */
-// legacy: driver.spice:1126-1133
 p CliDeclaration.setDebugInfoLevel(const DebugInfoLevel level) {
     this.raw.options.instrumentation.debugInfoLevel = level;
     this.raw.debugInfoLevel = Optional<DebugInfoLevel>(level);
@@ -562,7 +547,6 @@ p CliDeclaration.setOptLevel(const OptLevel level) {
 /**
  * Ensure that the compiler is not running in a Docker container
  */
-// legacy: driver.spice:1148-1153
 p CliDeclaration.ensureNotDockerized() {
     const Result<string> envValue = getEnv(ENV_VAR_DOCKERIZED);
     if envValue.isOk() && envValue.unwrap() == "true" {

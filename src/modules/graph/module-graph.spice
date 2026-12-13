@@ -23,7 +23,6 @@ public const string ATTR_REQUIRES_OS = "core.compiler.requiresOs";
 /**
  * One module, i.e. one source file of the compilation
  */
-// legacy: source-file.spice:181-229 (the graph part of SourceFile)
 public type Module struct {
     public String name // The import name of the first importer, "root" for the main file
     public String path // As spelled, for diagnostics and dumps
@@ -88,7 +87,6 @@ public type ModuleDependency struct {
  * @param value Value of the attribute
  * @return False if the name is no module attribute
  */
-// legacy: importcollector/import-collector.spice:160-191 (visitModAttr)
 public f<bool> Module.setAttribute(const String& attrName, bool value) {
     if attrName == ATTR_ALWAYS_KEEP_ON_NAME_COLLISION {
         this.alwaysKeepSymbolsOnNameCollision = value;
@@ -129,7 +127,6 @@ public const f<Module&> ModuleGraph.get(ModuleId id) {
 /**
  * Create the root module, i.e. the main source file
  */
-// legacy: main.spice:52, global/global-resource-manager.spice:208-244
 public f<ModuleId> ModuleGraph.addRoot(const String& name, const String& path, const String& canonicalKey) {
     assert this.modules.isEmpty();
     return this.addModuleInternal(name, path, canonicalKey, noModuleId(), false, false);
@@ -163,7 +160,6 @@ f<ModuleId> ModuleGraph.addModuleInternal(const String& name, const String& path
  * import resolver rejects an import of the own file (issue #1923), so the loader never adds a self-edge, but the graph does not check it. An existing name is never overwritten, but the importer is added to the dependants either way, so a file that sits under two names
  * has two dependants entries.
  */
-// legacy: source-file.spice:1000-1015 (addDependency)
 public p ModuleGraph.addDependency(ModuleId importer, ModuleId imported, const String& name) {
     assert this.modules.contains(importer) && this.modules.contains(imported);
     Module& importedModule = this.modules.get(imported);
@@ -181,7 +177,6 @@ public p ModuleGraph.addDependency(ModuleId importer, ModuleId imported, const S
 /**
  * @return Whether the importer has a direct dependency on the module, under any name
  */
-// legacy: source-file.spice:1040-1047 (imports)
 public f<bool> ModuleGraph.imports(ModuleId importer, ModuleId imported) {
     foreach dyn dependency : this.modules.get(importer).dependencies {
         if dependency.getSecond() == imported {
@@ -212,7 +207,6 @@ public const f<Vector<ModuleId>&> ModuleGraph.getDependants(ModuleId id) {
 /**
  * The root of the module: the first module on the parent chain that is a main file
  */
-// legacy: source-file.spice:1581-1583 (getRootSourceFile)
 public f<ModuleId> ModuleGraph.getRoot(ModuleId id) {
     ModuleId current = id;
     while !this.modules.get(current).isMainFile {
@@ -225,7 +219,6 @@ public f<ModuleId> ModuleGraph.getRoot(ModuleId id) {
 /**
  * @return Whether the module reaches the other one through one or more edges. It is true for the module itself only if it is on a cycle
  */
-// legacy: source-file.spice:1715-1737 (dependsOn)
 public f<bool> ModuleGraph.dependsOn(ModuleId from, ModuleId other) {
     Vector<bool> visited = Vector<bool>(this.modules.size(), false);
     visited[from.index] = true;
@@ -252,7 +245,6 @@ public f<bool> ModuleGraph.dependsOn(ModuleId from, ModuleId other) {
  * Find the module among the module and its transitive dependencies, that requires an OS. The module itself comes first, then the dependencies in
  * order of their names, depth first
  */
-// legacy: source-file.spice:1366-1385 (findOsRequiringSourceFile)
 public f<Vector<ModuleId>> ModuleGraph.findOsRequiringModule(ModuleId start) {
     // The result is a list with zero or one entry
     Vector<ModuleId> found;

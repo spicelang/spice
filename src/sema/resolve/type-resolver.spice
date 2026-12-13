@@ -53,7 +53,6 @@ const string UNKNOWN_DATATYPE_PREFIX = "Unknown datatype '";
 /**
  * Receiver of the request for a runtime module that a type or function name needs: `String`, `Result` and `Error`, and functions like `ok`, live in runtime modules that load on demand
  */
-// legacy: global/runtime-module-manager.spice:41 (getRuntimeModuleForTypeName), typechecker/type-checker.spice:2652-2654 (ensureLoadedRuntimeForTypeName)
 public type ITypeRuntimeHooks interface {
     public p ensureLoadedForTypeName(ModuleId parent, Symbol typeName);
     public p ensureLoadedForFunctionName(ModuleId parent, Symbol functionName);
@@ -64,7 +63,6 @@ public type ITypeRuntimeHooks interface {
 /**
  * Receiver of the request for an alias of another module that is not prepared yet. The resolver needs the syntax of that module, which only the driver has
  */
-// legacy: typechecker/type-checker.spice:727-735 (assignDeferredOpaqueType: the alias is prepared in the context of the file that declares it)
 public type IAliasHooks interface {
     /**
      * Resolve the aliased type of an alias in the context of its module, which stores the type for the alias
@@ -149,7 +147,7 @@ public p TypeResolver.setBinding(const TemplateBinding* binding) {
  * is no bound generic type, or is bound to another kind of type, stays as it is. Like in legacy, the name is all that is taken over: the template types of a
  * manifestation are not
  */
-// legacy: typechecker/type-checker.spice:5396-5403 (visitOrdinaryFctCall). The same substitution of `visitStructInstantiation` (5658-5664) is not ported: `T{}` is a bail
+// The same substitution of `visitStructInstantiation` (5658-5664) is not ported: `T{}` is a bail
 public f<Symbol> TypeResolver.substituteStructName(Symbol name) {
     QualType bound;
     StructInstanceId id;
@@ -165,7 +163,6 @@ public f<Symbol> TypeResolver.substituteStructName(Symbol name) {
  * @param kind A runtime module
  * @return Whether the module is that runtime module. Without hooks, none is
  */
-// legacy: source-file.spice:1623-1631 (isRT)
 public f<bool> TypeResolver.isRuntimeModule(ModuleId module, RuntimeModule kind) {
     return this.runtimeHooks != nil<ITypeRuntimeHooks*> && this.runtimeHooks.isRuntimeModule(module, kind);
 }
@@ -186,7 +183,6 @@ public f<bool> TypeResolver.isRuntimeItself(RuntimeModule kind) {
  * @param out Receives the lvalue reference to the struct
  * @return Whether the module declares such a struct, and it has an instance
  */
-// legacy: typechecker/type-checker.spice:6914-6917 (visitBuiltinErrTraceBufferCall)
 public f<bool> TypeResolver.lookupStructReference(const string name, QualType& out) {
     NameEntry entry;
     if !this.sema.names.lookup(this.module, this.interner.intern(name), entry) || entry.kind != DeclKind::STRUCT {
@@ -223,7 +219,6 @@ public p TypeResolver.requestRuntimeModule(RuntimeModule module) {
  * Load the runtime module that a name of a call needs, if the name is one that a runtime module declares: a type (`String(...)`) or a function (`ok(...)`).
  * Nothing happens without hooks
  */
-// legacy: typechecker/type-checker.spice:454-472 (ensureLoadedRuntimeForTypeName, ensureLoadedRuntimeForFunctionName)
 public p TypeResolver.ensureLoadedForCallName(Symbol name) {
     if this.runtimeHooks != nil<ITypeRuntimeHooks*> {
         this.runtimeHooks.ensureLoadedForTypeName(this.module, name);
@@ -265,7 +260,6 @@ public f<QualType> TypeResolver.getSimpleType(TypeKind kind) {
  *
  * @return The unresolved type, which the caller returns
  */
-// legacy: typechecker/type-checker.spice:149 (softErrorQT)
 public f<QualType> TypeResolver.softError(SemanticErrorType code, const Span& span, const String& message) {
     this.errorReported = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);
@@ -303,7 +297,6 @@ public p TypeResolver.reportDerivationError(DerivationError error, const Span& s
  * @param dataType A `DATA_TYPE` node
  * @return The type, or the unresolved type if an error was reported
  */
-// legacy: typechecker/type-checker.spice:2486-2599 (visitDataType)
 public f<QualType> TypeResolver.resolveDataType(NodeId dataType) {
     const DataTypeNode& node = this.store.getDataType(dataType);
     const Span span = this.getSpan(dataType);
@@ -367,7 +360,6 @@ public f<QualType> TypeResolver.resolveDataType(NodeId dataType) {
  * @param size Receives the size
  * @return Whether the size was read. If not, an error was reported
  */
-// legacy: typechecker/type-checker.spice:2517-2536
 f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span, unsigned int& size) {
     ScopeEntry entry;
     if !this.sema.names.get(this.module).scope.lookupStrict(sizeVarName, entry) {
@@ -404,7 +396,6 @@ f<unsigned int> TypeResolver.readIntConstant(NodeId constant) {
 /**
  * Attach the qualifiers of a data type to its type. The first illegal qualifier is an error
  */
-// legacy: typechecker/type-checker.spice:2548-2595
 f<QualType> TypeResolver.applyQualifiers(const DataTypeNode& node, const QualType& typeIn) {
     QualType qualType = typeIn;
     const QualType baseType = getBase(this.sema.types, qualType);
@@ -429,7 +420,6 @@ f<QualType> TypeResolver.applyQualifiers(const DataTypeNode& node, const QualTyp
 /**
  * @param baseDataType A `BASE_DATA_TYPE` node
  */
-// legacy: typechecker/type-checker.spice:2601-2643 (visitBaseDataType)
 public f<QualType> TypeResolver.resolveBaseDataType(NodeId baseDataType) {
     const BaseDataTypeNode& node = this.store.getBaseDataType(baseDataType);
     QualType qualType = this.getSimpleType(TypeKind::DYN);
@@ -462,7 +452,6 @@ public f<QualType> TypeResolver.resolveBaseDataType(NodeId baseDataType) {
 /**
  * @param functionDataType A `FUNCTION_DATA_TYPE` node
  */
-// legacy: typechecker/type-checker.spice:2762-2793 (visitFunctionDataType)
 public f<QualType> TypeResolver.resolveFunctionDataType(NodeId functionDataType) {
     const FunctionDataTypeNode& node = this.store.getFunctionDataType(functionDataType);
     Vector<QualType> signature; // The return type, then the parameter types
@@ -501,7 +490,6 @@ public f<QualType> TypeResolver.resolveFunctionDataType(NodeId functionDataType)
  *
  * @param customDataType A `CUSTOM_DATA_TYPE` node
  */
-// legacy: typechecker/type-checker.spice:2645-2760 (visitCustomDataType)
 public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
     const CustomDataTypeNode& node = this.store.getCustomDataType(customDataType);
     const Span span = this.getSpan(customDataType);
@@ -519,7 +507,6 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
         QualType bound;
         if this.binding != nil<TemplateBinding*> && this.binding.find(firstFragment, bound) {
             // Legacy asks for the runtime module of the struct that the generic type stands for, by the name of the struct (`ensureLoadedRuntimeForTypeName`).
-            // legacy: typechecker/type-checker.spice:2672-2675
             if this.runtimeHooks != nil<ITypeRuntimeHooks*> && is(this.sema.types, bound, TypeKind::STRUCT) {
                 StructInstanceId structId;
                 if this.sema.instances.findStruct(bound.id, structId) {
@@ -562,7 +549,6 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
     return this.reportNotAType(entry, span);
 }
 
-// legacy: typechecker/type-checker.spice:2757-2760
 f<QualType> TypeResolver.reportNotAType(const NameEntry& entry, const Span& span) {
     if (entry.kind == DeclKind::GLOBAL_VAR || entry.kind == DeclKind::EXT) && this.sema.resolved.hasDeclType(entry.decl) {
         return this.softError(SemanticErrorType::EXPECTED_TYPE, span,
@@ -673,7 +659,6 @@ f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomData
  * @param value Receives the value of its literal, if it is a string
  * @return Whether the global starts with a literal, which is known at compile time
  */
-// legacy: ast/ast-nodes.spice:3680-3703 (getReferencedConstGlobalVar)
 public f<bool> TypeResolver.getConstGlobalString(DeclId global, String& value) {
     if !this.sema.resolved.hasGlobalInit(global) {
         return false;
@@ -682,7 +667,6 @@ public f<bool> TypeResolver.getConstGlobalString(DeclId global, String& value) {
     return true;
 }
 
-// legacy: typechecker/type-checker.spice:165-178 (getAliasWithTemplateListMessage)
 public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& aliased) {
     const TypeNode& base = this.sema.types.get(getBase(this.sema.types, aliased).id);
     if base.templateTypes.isEmpty() {
@@ -699,7 +683,6 @@ public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& al
  * @param out Receives the aliased type
  * @return Whether the alias has a type. A failed alias has the invalid type. It has none if it is in a cycle, or in a module that is not prepared yet
  */
-// legacy: typechecker/type-checker.spice:728-735 (assignDeferredOpaqueType for an alias), symboltablebuilder/qual-type.spice (getAliased)
 public f<bool> TypeResolver.getAliasedType(DeclId aliasDecl, QualType& out) {
     if this.sema.resolved.hasDeclType(aliasDecl) {
         out = this.sema.resolved.getDeclType(aliasDecl);

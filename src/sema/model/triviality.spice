@@ -19,7 +19,6 @@ import "@/syntax/ast/ast-node";
 // pointers of an array type. A struct that is on the way already adds nothing here: its answer is the one of the first visit.
 
 // Legacy looks through all wrappers of an array: the base of `Foo*[3]` is `Foo`
-// legacy: symboltablebuilder/qual-type.spice:515, 555, 597 (getBase)
 f<QualType> getTrivialityElement(const MemberQueries& queries, const QualType& qualType) {
     return getBase(*queries.store, qualType);
 }
@@ -78,7 +77,6 @@ f<bool> isTriviallyConstructibleOn(MemberQueries& queries, const QualType& qualT
  * @return Whether constructing a value of the type needs no call of a constructor. A reference needs one, a struct if it has a constructor that is neither a copy
  *         nor a move constructor, a vtable or a field with a default value, or if a field needs one
  */
-// legacy: symboltablebuilder/qual-type.spice:509-542 (isTriviallyConstructible)
 public f<bool> isTriviallyConstructible(MemberQueries& queries, const QualType& qualType) {
     Vector<TypeId> visiting;
     return isTriviallyConstructibleOn(queries, qualType, visiting);
@@ -112,7 +110,6 @@ f<bool> isTriviallyCopyableOn(MemberQueries& queries, const QualType& qualType, 
  * @return Whether a value of the type can be copied bit by bit: a struct needs a copy constructor, or a field that needs one. A reference, a pointer and a heap
  *         pointer are trivially copyable, the struct that holds a heap pointer is not, because it gets an implicit copy constructor
  */
-// legacy: symboltablebuilder/qual-type.spice:551-572 (isTriviallyCopyable)
 public f<bool> isTriviallyCopyable(MemberQueries& queries, const QualType& qualType) {
     Vector<TypeId> visiting;
     return isTriviallyCopyableOn(queries, qualType, visiting);
@@ -122,7 +119,6 @@ public f<bool> isTriviallyCopyable(MemberQueries& queries, const QualType& qualT
  * @param qualType A type
  * @return Whether a by-value parameter of the type is owned by the called function: the caller passes a copy that it does not destruct
  */
-// legacy: symboltablebuilder/qual-type.spice:583-585 (isOwnedByValueParam)
 public f<bool> isOwnedByValueParam(MemberQueries& queries, const QualType& qualType) {
     return is(*queries.store, qualType, TypeKind::STRUCT) && !isTriviallyCopyable(queries, qualType);
 }
@@ -154,7 +150,6 @@ f<bool> isTriviallyDestructibleOn(MemberQueries& queries, const QualType& qualTy
  * @param qualType A type
  * @return Whether destructing a value of the type needs no call of a destructor: a struct needs a destructor, or a field that needs one
  */
-// legacy: symboltablebuilder/qual-type.spice:594-613 (isTriviallyDestructible)
 public f<bool> isTriviallyDestructible(MemberQueries& queries, const QualType& qualType) {
     Vector<TypeId> visiting;
     return isTriviallyDestructibleOn(queries, qualType, visiting);

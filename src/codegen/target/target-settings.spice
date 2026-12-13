@@ -6,7 +6,6 @@ import "@/spice_packages/llvm/llvm" as llvm;
 /**
  * The optimization level that the target machine is created for. It only steers the machine code generation: the IR of the code generator does not depend on it
  */
-// legacy: source-file.spice:140-152 (getCodeGenOptLevel)
 public type TargetOptLevel enum {
     O0 = 0,
     O1 = 1,
@@ -19,7 +18,6 @@ public type TargetOptLevel enum {
 /**
  * The sanitizer that instruments the program: it marks the functions (`sanitize_*`) and runs a module pass after the code generation
  */
-// legacy: driver.spice (Sanitizer), ir-generator.spice:7838-7850 (enableFunctionInstrumentation), ir-optimizer.spice:97-122
 public type TargetSanitizer enum {
     NONE = 0,
     ADDRESS = 1,
@@ -31,7 +29,6 @@ public type TargetSanitizer enum {
 /**
  * The relocation model. `DEFAULT` is resolved to one of the others by the driver (the option resolver), `PIE` and `PIC` both use the PIC mode of LLVM
  */
-// legacy: driver.spice:975-989 (RelocModel), source-file.spice:154-165 (getLLVMRelocMode)
 public type TargetReloc enum {
     DEFAULT = 0,
     STATIC = 1,
@@ -39,7 +36,6 @@ public type TargetReloc enum {
     PIE = 3
 }
 
-// legacy: driver.spice (CodeModel), source-file.spice:167-182 (getLLVMCodeModel)
 public type TargetCodeModel enum {
     DEFAULT = 0,
     TINY = 1,
@@ -53,7 +49,6 @@ public type TargetCodeModel enum {
  * Everything that codegen needs to know about the target and the shape of the IR, as plain data. The driver fills it from the resolved options, so that codegen does
  * not import the driver
  */
-// legacy: driver.spice:357-562 (the resolution), global-resource-manager.spice:56-158 (cpuName, cpuFeatures)
 public type TargetSettings struct {
     public llvm::Triple triple // Normalized, e.g. x86_64-unknown-linux-gnu
     public String cpuName // "generic", or the name of the host CPU for a native target with native features
@@ -82,7 +77,6 @@ public type TargetSettings struct {
 /**
  * @return Whether a failed assertion or a panic prints the stack trace: a native target with a hosted runtime, and not in test mode
  */
-// legacy: driver.spice:220-222 (printsStackTraceOnAbort)
 public const f<bool> TargetSettings.printsStackTraceOnAbort() {
     return this.isNativeTarget && !this.comparableOutput && !this.freestanding;
 }
@@ -96,7 +90,6 @@ public p TargetSettings.ctor() {
  *
  * @param requested Comma-separated list of CPU features, may be empty
  */
-// legacy: global-resource-manager.spice:153-158
 public p TargetSettings.addCpuFeatures(const String& requested) {
     if requested.isEmpty() {
         return;

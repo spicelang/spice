@@ -177,7 +177,6 @@ public p ModuleLoader.ctor(SourceManager* sourceManager, Interner* interner, IDi
  * @param mainPath Path of the main source file
  * @return Whether the front end went through. If not, the first error was reported to the sink
  */
-// legacy: main.spice:50-60
 public f<bool> ModuleLoader.load(const FilePath& mainPath) {
     // The pretty path of a diagnostic is relative to the dir of the first source file without a parent (createSourceFile)
     this.sourceManager.setRootSourceFilePath(String(mainPath.toString()));
@@ -197,7 +196,6 @@ public f<bool> ModuleLoader.load(const FilePath& mainPath) {
  * @param path Path of the file of the runtime module
  * @return The module of the runtime module, or `noModuleId()` if its front end failed (the error was reported to the sink)
  */
-// legacy: global/runtime-module-manager.spice:170-190 (loadModule, the part before the type checker)
 public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String& importName, const FilePath& path) {
     ResolvedImport resolved;
     resolved.path = path;
@@ -217,7 +215,6 @@ public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String&
 /**
  * The key of a file: its canonical path, or its lexically normalized path if there is none
  */
-// legacy: global/global-resource-manager.spice:220-224
 f<String> ModuleLoader.getKey(const FilePath& path) {
     const FilePath canonicalPath = this.fs.canonical(path);
     if canonicalPath.isEmpty() {
@@ -254,7 +251,6 @@ p ModuleLoader.stopStage(ModuleId id, FrontEndStage stage) {
  * Create the module of an imported file, or find it: a file is created once, and the first creator decides its import name, parent and
  * whether it is a std file
  */
-// legacy: global/global-resource-manager.spice:208-244 (the registration of the runtime modules is computed by `RuntimeModuleManager.getRuntimeModuleOf`)
 f<ModuleId> ModuleLoader.createModule(const String& name, const ResolvedImport& resolved, ModuleId parent) {
     if this.modulesByKey.contains(resolved.canonicalKey) {
         return this.modulesByKey.get(resolved.canonicalKey);
@@ -267,7 +263,6 @@ f<ModuleId> ModuleLoader.createModule(const String& name, const ResolvedImport& 
 /**
  * Report a hard error. Like legacy, only the first one is kept
  */
-// legacy: exception/error-manager.spice:66-75 (addHardError)
 p ModuleLoader.reportHardError(ModuleId module, const Span& span, SemanticErrorType code, const String& message) {
     if this.errorReported {
         return;
@@ -280,7 +275,6 @@ p ModuleLoader.reportHardError(ModuleId module, const Span& span, SemanticErrorT
  * The front end of a module: parse, collect the imports, run the front ends of the dependencies in the order of their names, check for imports
  * that need an OS, and call the hook. A stage that a module reached is skipped, which is how a cycle ends.
  */
-// legacy: source-file.spice:792-812 (runFrontEnd), 339-366 (runImportCollector), 275-305 (runParser)
 f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
     if this.stages.get(id.index) == STAGE_FAILED {
         return false;
@@ -337,7 +331,6 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
  * The import collector of a module: collect the imports, run the front ends of the dependencies in the order of their names and check for imports
  * that need an OS. The front ends of the dependencies run inside, like in legacy
  */
-// legacy: source-file.spice:339-366 (runImportCollector)
 f<bool> ModuleLoader.runImportCollector(ModuleId id) {
     this.errorReported = false;
     this.collectImports(id);
@@ -359,7 +352,6 @@ f<bool> ModuleLoader.runImportCollector(ModuleId id) {
 /**
  * Read, lex and parse the file of a module
  */
-// legacy: source-file.spice:275-305
 f<bool> ModuleLoader.parseModule(ModuleId id) {
     const Module& module = this.graph.get(id);
     const FilePath path = FilePath(module.path);
@@ -384,7 +376,6 @@ f<bool> ModuleLoader.parseModule(ModuleId id) {
  * Collect the imports of a module: first its module attributes, then its imports in source order. A hard error ends the visit of an import
  * only: the next ones are visited, but only the first error is reported, like legacy.
  */
-// legacy: importcollector/import-collector.spice:36-54 (visitEntry)
 p ModuleLoader.collectImports(ModuleId id) {
     const NodeId entryId = this.syntax.get(id.index).entry;
     const EntryNode entry = this.syntax.get(id.index).store.getEntry(entryId);
@@ -428,7 +419,6 @@ p ModuleLoader.addExtraFiles(ModuleId id) {
  * value is true, a bool is its value, and every other value reads as false. Legacy reads the low byte of the storage of the value instead, so
  * `= 1` is true there. That is not reproduced yet (see the plan, results of WP 3.3c).
  */
-// legacy: importcollector/import-collector.spice:171-202 (visitModAttr), ast/ast-nodes.spice:663-667 (getAttrValueByName)
 p ModuleLoader.visitModAttr(ModuleId id, NodeId modAttrId) {
     const ModAttrNode modAttr = this.syntax.get(id.index).store.getModAttr(modAttrId);
     const Span modAttrSpan = modAttr.header.span;
@@ -463,7 +453,6 @@ p ModuleLoader.visitModAttr(ModuleId id, NodeId modAttrId) {
  * Resolve one import and add its module and its edge. The path checks are the ones of the resolver. The duplicate check of the import name comes
  * after the resolution, so a duplicate name of a file that does not exist reports the missing file.
  */
-// legacy: importcollector/import-collector.spice:56-169 (visitImportDef)
 p ModuleLoader.visitImportDef(ModuleId id, NodeId importDefId) {
     const ImportDefNode node = this.syntax.get(id.index).store.getImportDef(importDefId);
     const Span span = node.header.span;
@@ -500,7 +489,6 @@ p ModuleLoader.visitImportDef(ModuleId id, NodeId importDefId) {
  * In freestanding mode, a user file must not import a module that needs an operating system, directly or through its dependencies. The first
  * import in source order that does is the error. Std and package files are not checked: the user file that imports them reports it.
  */
-// legacy: source-file.spice:1335-1359 (checkForOsRequiringImports)
 p ModuleLoader.checkForOsRequiringImports(ModuleId id) {
     if !this.options.freestanding || this.graph.get(id).isStd || this.graph.get(id).isPackageFile {
         return;
@@ -533,7 +521,6 @@ p ModuleLoader.checkForOsRequiringImports(ModuleId id) {
  * The path of a module for error messages: std files relative to the std dir (with the 'std/' prefix and the extension), other files by their
  * file name for comparable output, and by their path otherwise
  */
-// legacy: source-file.spice:1394-1402 (getDisplayPath)
 public f<String> ModuleLoader.getDisplayPath(ModuleId id) {
     const FilePath path = FilePath(this.graph.get(id).path);
     const String stdPrefix = String(this.options.roots.stdDir.toGenericString()) + "/";

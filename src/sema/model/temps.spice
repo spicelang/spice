@@ -21,7 +21,6 @@ import "@/syntax/ast/ast-node";
  * what decides which scope end destructs the temporary. `producer` is the index of the SIR node that makes the value (`SirId.index`: the layers below the
  * checker do not know the SIR ids), and the node of an argument copy is the expression of the argument (the copy is made right after it).
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice (an entry with `anonymous`), symbol-table.spice:124-157 (insertAnonymous, the name of an anonymous entry)
 public type TempInfo struct {
     public NodeId declNode // The node that makes the temporary: a call, an instantiation or the argument of an argument copy
     public unsigned int suffix // Tells apart the temporaries of one node: 0 for the value of the node, `argCopySuffix()` for the copy of an argument
@@ -40,7 +39,6 @@ public p TempInfo.ctor() {
 }
 
 // The suffix of the copy that the caller makes of the argument of an external function. The function does not destruct its by-value parameters, so the caller has to
-// legacy: type-checker.spice:5283 (ULONG_MAX_VALUE)
 public inline f<unsigned int> argCopySuffix() {
     return UINT_MAX_VALUE;
 }
@@ -48,7 +46,6 @@ public inline f<unsigned int> argCopySuffix() {
 /**
  * What the end of a scope destructs: a local or a temporary of the scope, with the destructor that the checker looked up
  */
-// legacy: ast-nodes.spice:1173-1176 (ResourcesForManifestationToCleanup.dtorFunctionsToCall), scope.spice:83 (temporaryDtorsToCall)
 public type CleanupEntry struct {
     public bool isTemp // A temporary (`temp`), or a local or field (`place`)
     public PlaceEntry place // A local, or a field of the struct whose destructor it is
@@ -71,7 +68,6 @@ public p CleanupEntry.ctor() {
  * `scope` is the serial number of the scope (`FnCheckContext.getScopeId`) and `node` the index of the SIR node of the construct that the scope belongs to: the block
  * of a statement list, the loop of a head scope or the expression of an expression scope.
  */
-// legacy: ast-nodes.spice:1173-1176 (ResourcesForManifestationToCleanup), type-checker.spice:8088-8153 (doScopeCleanup, doExprScopeCleanup)
 public type ScopeCleanup struct {
     public unsigned int scope
     public unsigned int node

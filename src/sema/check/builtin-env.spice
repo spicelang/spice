@@ -118,7 +118,6 @@ public f<String> BuiltinEnv.typeName(const QualType& qualType, bool withSize = f
 /**
  * Report a soft error at a node and return the unresolved result
  */
-// legacy: TC:508-512 (softErrorER)
 public f<TypedExpr> BuiltinEnv.softError(SemanticErrorType errorType, NodeId node, const String& message) {
     this.ctx.softError(errorType, node, message);
     return makeUnresolvedExpr(*this.ctx.types);
@@ -144,7 +143,6 @@ public f<TypedExpr> BuiltinEnv.unresolved() {
  * @param resultType The type of the call
  * @param value The folded value
  */
-// legacy: TC:6080-6088 (builtinResult, setCompileTimeValue), IRG:5518-5523
 public f<TypedExpr> BuiltinEnv.constResult(const BuiltinCall& call, const QualType& resultType, const ConstValue& value) {
     ConstNode constNode;
     constNode.value = this.ctx.consts.add(value);
@@ -216,7 +214,6 @@ public f<Vector<unsigned long>> allArgs(const BuiltinCall& call) {
 /**
  * @return The type of the template type of the call, or the type of its first argument (`sizeof(int)` and `sizeof<int>()`)
  */
-// legacy: TC:6065-6071 (getTemplateTypeOrArgType)
 public f<QualType> getTemplateTypeOrArgType(const BuiltinCall& call) {
     if !call.templateTypes.isEmpty() {
         return call.templateTypes.get(0ul);

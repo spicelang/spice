@@ -261,7 +261,6 @@ f<bool> testPolymorphicSelfReferenceTerminates() {
 }
 
 // A nested type of a manifestation whose instance cannot be made is a hard error that does not stop the preparation. The type stays as it is
-// legacy: typechecker/type-matcher.spice:285 (substantiateTypeWithTypeMapping)
 #[test]
 f<bool> testUnmakeableNestedInstanceIsAHardError() {
     InstRun run = InstRun("type T dyn;\ntype N int|double;\ntype Inner<N> struct {\n    N v\n}\ntype Outer<T> struct {\n    Inner<T> inner\n}\ntype Use struct {\n    Outer<bool> outer\n}\n");

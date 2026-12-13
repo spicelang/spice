@@ -30,7 +30,6 @@ const string BACKUP_FILE_SUFFIX = ".format-backup";
  * @param unreadablePath Set to the path, that cannot be read, if the collection fails
  * @return Whether all directories could be read
  */
-// legacy: formatter/format-command.spice:150-202
 public f<bool> collectSourceFiles(const FilePath& dir, Vector<FilePath>& sourceFiles, String& unreadablePath) {
     Result<Vector<String>> entriesResult = listDirRecursive(dir.toString());
     if !entriesResult.isOk() || !isAccessible(dir.toString()) {
@@ -92,7 +91,6 @@ public f<bool> collectSourceFiles(const FilePath& dir, Vector<FilePath>& sourceF
  * @param path Path of the file or directory
  * @return Accessible or not
  */
-// legacy: formatter/format-command.spice:211-216
 f<bool> isAccessible(string path) {
     if !isFileReadable(path) {
         return false;
@@ -106,7 +104,6 @@ f<bool> isAccessible(string path) {
  * @param relativePath Path relative to the searched directory, with '/' as separator
  * @return Excluded or not
  */
-// legacy: formatter/format-command.spice:224-242
 public f<bool> isExcludedPath(const String& relativePath) {
     const unsigned long length = relativePath.getLength();
     unsigned long segmentStart = 0l;
@@ -139,7 +136,6 @@ public f<bool> isExcludedPath(const String& relativePath) {
  * @param error Receives the message of the I/O error, if the file was not written. Empty otherwise
  * @return Whether the file was written
  */
-// legacy: formatter/format-command.spice:287-304 (abortWithError is the error message)
 public f<bool> writeSourceFile(const FilePath& filePath, const String& originalCode, const String& formattedCode, String& error) {
     const String path = String(filePath.toString());
     const String backupPath = path + "." + toString(getPID()) + BACKUP_FILE_SUFFIX;
@@ -165,7 +161,6 @@ public f<bool> writeSourceFile(const FilePath& filePath, const String& originalC
  * @param text Text to write
  * @return Whether the text was written completely
  */
-// legacy: formatter/format-command.spice:313-320
 f<bool> writeTextFile(const String& path, const String& text) {
     Result<File> openResult = openFile(path, MODE_WRITE);
     if !openResult.isOk() {
@@ -184,7 +179,6 @@ f<bool> writeTextFile(const String& path, const String& text) {
  * @param originalCode Original code of the source file
  * @return Whether the backup was written completely
  */
-// legacy: formatter/format-command.spice:331-342
 public f<bool> writeBackupFile(const String& backupPath, const String& originalCode) {
     Result<File> openResult = openNewFile(backupPath, S_IRUSR | S_IWUSR);
     if !openResult.isOk() {
@@ -205,7 +199,6 @@ public f<bool> writeBackupFile(const String& backupPath, const String& originalC
  * @param text Text to write
  * @return Whether the text was written completely
  */
-// legacy: formatter/format-command.spice:351-356
 f<bool> writeAndCloseFile(File& file, const String& text) {
     const bool isWritten = file.write(text);
     // Closing flushes the buffered text, which can fail as well, e.g. on a full disk

@@ -48,7 +48,6 @@ import "@/source/span";
  * The order of the visits and the loads is the one of legacy: the operands are visited left to right, a place is loaded when its value is used, and a binary
  * operator loads its right operand first
  */
-// legacy: ir-generator.spice (visitExpr and the visit methods of the expressions)
 public type ExprEmitter struct {
     public FnEmitContext* ctx
     public ILambdaEmitter* lambdas // Emits the function of a lambda, `nil` where no lambda occurs
@@ -73,7 +72,6 @@ public f<QualType> ExprEmitter.getType(SirId id) {
  * @param kind The kind of an expression
  * @return Whether the visit of the node sets the source location before it visits the operands. The kinds without one are the ones that the checker adds
  */
-// legacy: ir-generator.spice:3303-4471 (the `setSourceLocation` calls of the visit methods of the expressions)
 f<bool> setsLocation(SirKind kind) {
     switch kind {
         case SirKind::TEMP_REF, SirKind::EXPR_SCOPE, SirKind::INLINE_ASM: { return false; }
@@ -158,7 +156,6 @@ public f<llvm::Value> ExprEmitter.resolveAddress(SirId id) {
  * @param srcType The type of the expression
  * @param destIsPointer Whether the value is stored to or returned as a pointer
  */
-// legacy: ir-generator.spice:3130-3139 (the decay of a returned array, the recipe of every decay)
 public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType& srcType, bool destIsPointer) {
     FnEmitContext& ctx = *this.ctx;
     if destIsPointer && isDecayedArray(*ctx.store, srcType) {
@@ -180,7 +177,6 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
  * @param srcType The type of the right side
  * @param destIsPointer Whether the value is stored to a pointer
  */
-// legacy: ir-generator.spice:1051-1066 (the decayed array of an assignment to a pointer), 1166 (the typed store)
 public p ExprEmitter.storeAssigned(llvm::Value value, llvm::Value address, const QualType& srcType, bool destIsPointer) {
     if destIsPointer && isDecayedArray(*this.ctx.store, srcType) {
         this.ctx.unit.builder.createStore(value, address);
@@ -197,7 +193,6 @@ f<ExprResult> ExprEmitter.emitConst(SirId id) {
 /**
  * `[a, b, c]`: the items are visited in order, then the array is built
  */
-// legacy: ir-generator.spice:4872-4941 (visitArrayInitialization)
 f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const ArrayLitNode& node = ctx.body.store.getArrayLit(id);
@@ -214,7 +209,6 @@ f<ExprResult> ExprEmitter.emitArrayLit(SirId id) {
 /**
  * `Struct{a, b}`: without values it is the default value of the struct. The field values are visited in order, then the struct is built
  */
-// legacy: ir-generator.spice:4943-5019 (visitStructInstantiation)
 f<ExprResult> ExprEmitter.emitStructLit(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const StructLitNode& node = ctx.body.store.getStructLit(id);
@@ -246,7 +240,6 @@ f<ExprResult> ExprEmitter.emitStringLit(SirId id) {
 /**
  * The address of a variable. A reference variable holds the address of its referent, so its address is the address of an address
  */
-// legacy: ir-generator.spice:4310-4388 (visitAtomicExpr, the access of a variable)
 f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
     const LocalRefNode& node = this.ctx.body.store.getLocalRef(id);
     // The reference parameter of a generated member is bound to the referenced object itself (see `FunctionEmitter.bindParam`)
@@ -262,10 +255,9 @@ f<ExprResult> ExprEmitter.emitLocalRef(SirId id) {
 /**
  * A global variable of the module: the place is the global
  */
-// legacy: ir-generator.spice:1439-1449 (getAddress of a global)
 f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
     const GlobalRefNode& node = this.ctx.body.store.getGlobalRef(id);
-    // legacy: ir-generator.spice:4339-4356. A function that is used as a value is a fat pointer
+    // A function that is used as a value is a fat pointer
     const DeclKind kind = this.ctx.model.decls.get(node.global).kind;
     if kind == DeclKind::FUNCTION || kind == DeclKind::PROCEDURE {
         ExprResult res;
@@ -284,7 +276,6 @@ f<ExprResult> ExprEmitter.emitGlobalRef(SirId id) {
 /**
  * The address of a global. A global of another module is declared in this module on its first use
  */
-// legacy: ir-generator.spice:4358-4363
 public f<llvm::Value> ExprEmitter.getGlobalAddress(DeclId global, const QualType& valueType) {
     if !this.ctx.unit.hasGlobal(global) {
         const string name = this.ctx.interner.get(this.ctx.model.decls.get(global).name);
@@ -297,7 +288,6 @@ public f<llvm::Value> ExprEmitter.getGlobalAddress(DeclId global, const QualType
  * One side of a ternary: its address or its value. A side that needs a copy gets one in a slot of the result type: the side may be a reference, which would size the
  * slot too small
  */
-// legacy: ir-generator.spice:3417-3454 (visitTernaryExpr)
 f<llvm::Value> ExprEmitter.emitTernarySide(SirId side, bool byAddress, bool copies, const TernaryNode& node) {
     if !byAddress {
         return this.resolveValue(side);
@@ -317,7 +307,6 @@ f<llvm::Value> ExprEmitter.emitTernarySide(SirId side, bool byAddress, bool copi
  * A field of a struct: the address of the element. The base is the struct, a reference to it or a pointer to it. The first element is the struct itself. The
  * statements of a preamble share the loaded this pointer
  */
-// legacy: ir-generator.spice:436-474 (insertStructGEP, insertFieldPathGEP), 6797-6826 (generateCtorBodyPreamble)
 f<ExprResult> ExprEmitter.emitFieldAccess(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const FieldAccessNode& node = ctx.body.store.getFieldAccess(id);
@@ -365,7 +354,6 @@ f<Vector<llvm::Value>> ExprEmitter.getFieldIndices(const IdRange& path) {
  * @param shareThis Whether the statements of a preamble share the loaded this pointer
  * @param structTypeId The type of the struct that the address points to
  */
-// legacy: ir-generator.spice:1234-1239 (autoDeReferencePtr)
 public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, TypeId& structTypeId) {
     FnEmitContext& ctx = *this.ctx;
     const QualType baseType = this.getType(base);
@@ -427,7 +415,6 @@ f<ExprResult> ExprEmitter.makeVariableResult(llvm::Value address, const QualType
 /**
  * `*p`: the place that the pointer points to. The pointer is not loaded here, only its address is kept, so the load happens when the place is used
  */
-// legacy: ir-generator.spice:3953-3964 (visitPrefixUnaryExpr, OP_DEREFERENCE)
 f<ExprResult> ExprEmitter.emitDeref(SirId id) {
     const DerefNode& node = this.ctx.body.store.getDeref(id);
     ExprResult operand = this.emit(node.ptr);
@@ -442,7 +429,6 @@ f<ExprResult> ExprEmitter.emitDeref(SirId id) {
 /**
  * `&place`: the address of the place as a value
  */
-// legacy: ir-generator.spice:3965-3976 (visitPrefixUnaryExpr, OP_ADDRESS_OF)
 f<ExprResult> ExprEmitter.emitAddrOf(SirId id) {
     const AddrOfNode& node = this.ctx.body.store.getAddrOf(id);
     ExprResult operand = this.emit(node.place);
@@ -458,7 +444,6 @@ f<ExprResult> ExprEmitter.emitAddrOf(SirId id) {
  * `base[index]`: the index is loaded first. The element of a sized array is at `[0, index]` of the array, the element of a pointer or of an unsized array is at
  * `[index]` of the loaded pointer. The result is a place
  */
-// legacy: ir-generator.spice:4000-4090 (visitPostfixUnaryExpr, OP_SUBSCRIPT)
 f<ExprResult> ExprEmitter.emitIndex(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const IndexNode& node = ctx.body.store.getIndex(id);
@@ -479,7 +464,6 @@ f<ExprResult> ExprEmitter.emitIndex(SirId id) {
     } else {
         const llvm::Value pointer = resolveValue(ctx, base, baseType);
         // The contained type of a string is a char
-        // legacy: type.spice (getContained of TY_STRING)
         const llvm::Type elementType = container.kind == TypeKind::STRING ? llvm::getInt8Ty(*ctx.unit.context) : ctx.unit.types.lower(container.inner);
         res.ptr = ctx.unit.builder.createInBoundsGEP(elementType, pointer, indexValue);
     }
@@ -497,7 +481,6 @@ f<ExprResult> ExprEmitter.emitPrimBinary(SirId id) {
 /**
  * `-`, `!` and `~`. The minus cannot work in place, so its result gets a stack slot
  */
-// legacy: ir-generator.spice:3909-3918 (visitPrefixUnaryExpr, OP_MINUS)
 f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
     const PrimUnaryNode& node = this.ctx.body.store.getPrimUnary(id);
     ExprResult operand = this.emit(node.operand);
@@ -513,7 +496,6 @@ f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
 /**
  * `++` and `--`. A prefix operator yields the new value and the place, a postfix operator yields the old value
  */
-// legacy: ir-generator.spice:3919-3944, 4092-4135 (visitPrefixUnaryExpr, visitPostfixUnaryExpr)
 f<ExprResult> ExprEmitter.emitIncDec(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const IncDecNode& node = ctx.body.store.getIncDec(id);
@@ -546,7 +528,6 @@ f<ExprResult> ExprEmitter.emitCast(SirId id) {
  * A chain of `&&` or `||`. The operands are in blocks, which jump to the exit as soon as the result is known, and a phi collects the values. The steps of a chain
  * are nested nodes with the span of the chain, and they make one chain, like in legacy. An operand in parentheses has a span of its own and starts a new one
  */
-// legacy: ir-generator.spice:3525-3609 (visitLogicalExpr)
 f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
     FnEmitContext& ctx = *this.ctx;
     const SirStore& sir = ctx.body.store;
@@ -602,7 +583,6 @@ f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
 /**
  * `cond ? a : b`. If both sides are constants, a `select` picks one. Otherwise each side has a block and a phi in the exit block collects the value
  */
-// legacy: ir-generator.spice:3373-3522 (visitTernaryExpr)
 f<ExprResult> ExprEmitter.emitTernary(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const TernaryNode& node = ctx.body.store.getTernary(id);
@@ -657,7 +637,6 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
         return makePlaceResult(resultPtr);
     }
     // A struct that needs a destructor lives in the slot of the temporary that keeps track of it. Somebody who took the temporary over (the return) needs none
-    // legacy: ir-generator.spice:3524-3534
     ExprResult res = makeValueResult(phi);
     if ctx.store.get(node.header.valueType.id).kind == TypeKind::STRUCT && ctx.valueTemps.contains(id.index) &&
         !ctx.body.temps.get(ctx.valueTemps.get(id.index)).taken {
@@ -672,7 +651,6 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
 /**
  * Store the right side to the place of the left side. The value of the assignment is the stored value
  */
-// legacy: ir-generator.spice:919-931, 1000-1170 (doAssignment, for the primitive types)
 f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const AssignNode& node = ctx.body.store.getAssign(id);
@@ -706,7 +684,6 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     ExprResult rhs = this.emit(node.rhs);
     if lhsIsReference && this.isResultVariable(node.lhs) {
         // The reference `result` is bound to the referent of the right side, not assigned through
-        // legacy: ir-generator.spice:990-1004
         const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
         ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
         ExprResult bound;
@@ -716,7 +693,6 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     }
     if lhsIsReference && this.isInitialFieldRefAssign(node) {
         // The constructor binds a reference field to the referent of the right side (the first assignment of the field)
-        // legacy: ir-generator.spice:986-1004
         const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
         ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
         ExprResult bound;
@@ -757,7 +733,6 @@ f<bool> ExprEmitter.isReferenceVariable(SirId id) {
  * @return Whether the assignment binds a reference field in a constructor: the left side is a direct field of `this`, and the right side is a named reference. Every other
  *         assignment writes through the reference
  */
-// legacy: ir-generator.spice:986-1004 (isInitialFieldRefAssign), ast-nodes.spice:2495 (isDirectFieldOfThis)
 f<bool> ExprEmitter.isInitialFieldRefAssign(const AssignNode& node) {
     const SirStore& sir = this.ctx.body.store;
     if !this.ctx.inCtorBody || sir.getKind(node.lhs) != SirKind::FIELD_ACCESS {
@@ -774,7 +749,6 @@ f<bool> ExprEmitter.isInitialFieldRefAssign(const AssignNode& node) {
     return this.ctx.store.get(this.getType(node.rhs).id).kind == TypeKind::REF && (rhsKind == SirKind::LOCAL_REF || rhsKind == SirKind::THIS || rhsKind == SirKind::FIELD_ACCESS);
 }
 
-// legacy: ir-generator.spice:3317-3355 (visitAssignExpr, compound assignment)
 f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
     FnEmitContext& ctx = *this.ctx;
     const PrimBinaryNode& operation = ctx.body.store.getPrimBinary(node.rhs);
@@ -805,7 +779,6 @@ public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
  * @param argId The `Arg` node
  * @param paramType The type of the parameter
  */
-// legacy: ir-generator.spice:4607-4680 (visitFctCall, the loop over the arguments)
 f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
     FnEmitContext& ctx = *this.ctx;
     const ArgNode& arg = ctx.body.store.getArg(argId);
@@ -828,12 +801,10 @@ f<llvm::Value> ExprEmitter.emitArg(SirId argId, const QualType& paramType) {
                 return materializeDecayedArrayArg(ctx, this.resolveAddress(arg.expr), paramType);
             }
             // A sized array that goes to a pointer parameter decays to the address of its first item
-            // legacy: ir-generator.spice:4648-4650, 6116-6121 (the implicit cast of the argument)
             if isDecayedArray(*ctx.store, argType) && isPointerLikeType(*ctx.store, paramType) {
                 return emitArrayToPointer(ctx, this.resolveAddress(arg.expr), ctx.lower(argType));
             }
             // A pointer to a struct goes to a pointer to an interface that the struct implements
-            // legacy: ir-generator.spice:4641-4652 (visitFctCall, convertToInterfacePtrIfRequired)
             return convertToInterfacePtrIfRequired(ctx, this.resolveValue(arg.expr), paramType, this.getType(arg.expr));
         }
     }
@@ -854,7 +825,6 @@ p ExprEmitter.emitArgs(const SirRange& args, const Vector<QualType>& paramTypes,
  * @param returnType The return type of the callee
  * @param outcome The call instruction and the address of a result in memory
  */
-// legacy: ir-generator.spice:4821-4870 (visitFctCall, the result)
 f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualType& returnType, const CallOutcome& outcome) {
     FnEmitContext& ctx = *this.ctx;
     ExprResult res;
@@ -887,7 +857,6 @@ f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualTy
 /**
  * A call of a function, a procedure or a method. The receiver comes first, then the arguments
  */
-// legacy: ir-generator.spice:4463-4870 (visitFctCall)
 f<ExprResult> ExprEmitter.emitCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const CallNode& node = ctx.body.store.getCall(id);
@@ -903,7 +872,7 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
     if isMethodInstance(instance) {
         assert isSirId(node.receiver);
         TypeId structTypeId;
-        // legacy: ir-generator.spice:4527-4546. The fields of a receiver that is a chain of names are reached by an unnamed GEP, which is left out for the first field
+        // The fields of a receiver that is a chain of names are reached by an unnamed GEP, which is left out for the first field
         ctx.unnamedFieldGeps = isNamePath(ctx.body.store, node.receiver);
         thisPtr = this.emitStructAddress(node.receiver, false, structTypeId);
         ctx.unnamedFieldGeps = false;
@@ -925,7 +894,6 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
 /**
  * A call of an external function. It has no receiver, and no instance: the declaration says what the parameters are
  */
-// legacy: ir-generator.spice:4463-4870 (visitFctCall, an external function)
 f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
     FnEmitContext& ctx = *this.ctx;
     const ExtSignature sig = getExtSignature(ctx, node.calleeDecl);
@@ -957,7 +925,6 @@ f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
  * @param calleeResult The result of the callee
  * @param calleeType The type of the callee, receives the type of the fat pointer
  */
-// legacy: ir-generator.spice:4592-4600 (the address of the callee expression, autoDeReferencePtr)
 f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType& calleeType) {
     FnEmitContext& ctx = *this.ctx;
     TypeNode calleeNode = ctx.store.get(calleeType.id);
@@ -984,11 +951,10 @@ f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType
 /**
  * A call through a function pointer. The callee is evaluated to the address of the fat pointer before the arguments
  */
-// legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
 f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const FnPtrCallNode& node = ctx.body.store.getFnPtrCall(id);
-    // legacy: ir-generator.spice:4588-4670. A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
+    // A callee that is a plain symbol is loaded after the arguments, only an expression is evaluated before them
     const SirKind calleeKind = ctx.body.store.getKind(node.callee);
     const bool symbolCallee = calleeKind == SirKind::LOCAL_REF || calleeKind == SirKind::GLOBAL_REF;
     QualType calleeType = this.getType(node.callee);
@@ -1029,14 +995,13 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
 /**
  * A call of a constructor, on the target place or on the temporary that it constructs. The result is the address of the struct
  */
-// legacy: ir-generator.spice:4463-4870 (visitFctCall, a constructor call)
 f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const CtorCallNode& node = ctx.body.store.getCtorCall(id);
     const FunctionInstance& instance = ctx.model.getInstance(node.ctorFn);
     Vector<llvm::Value> args;
     llvm::Value thisPtr;
-    // legacy: ir-generator.spice:6859-6890. A generated copy or move constructor takes the address of the original field first, and the call on a field loads the
+    // A generated copy or move constructor takes the address of the original field first, and the call on a field loads the
     // this pointer on its own
     const bool isFieldCopy = ctx.elideFieldGeps && node.args.count > 0u;
     Vector<llvm::Value> argValues;
@@ -1078,7 +1043,6 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
 /**
  * A lambda: the function of the lambda is emitted first, then the fat pointer is built from the addresses of the captured variables
  */
-// legacy: ir-generator.spice:5062-5290 (visitLambda)
 f<ExprResult> ExprEmitter.emitLambda(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const LambdaNode& node = ctx.body.store.getLambda(id);
@@ -1099,7 +1063,6 @@ f<ExprResult> ExprEmitter.emitLambda(SirId id) {
 /**
  * A captured variable in the body of a lambda. A variable that is captured by reference is behind a pointer, like a reference variable
  */
-// legacy: ir-generator.spice:4377-4385 (visitAtomicExpr, a capture), 5464-5497 (unpackCapturesToLocalVariables)
 f<ExprResult> ExprEmitter.emitCaptureRef(SirId id) {
     const CaptureRefNode& node = this.ctx.body.store.getCaptureRef(id);
     const llvm::Value address = this.ctx.captureAddrs.get(node.index);
@@ -1115,7 +1078,6 @@ f<ExprResult> ExprEmitter.emitCaptureRef(SirId id) {
 /**
  * `value!`: the error of a `Result<T>` is returned from the function around, which returns a `Result<U>`, and the payload is the value of the expression
  */
-// legacy: ir-generator.spice:4236-4288 (generateErrorPropagation)
 f<ExprResult> ExprEmitter.emitErrPropagate(SirId id) {
     const ErrPropagateNode& node = this.ctx.body.store.getErrPropagate(id);
     const llvm::Value operandPtr = this.resolveAddress(node.expr);
@@ -1138,7 +1100,6 @@ f<SirId> ExprEmitter.operandExpr(SirId operand) {
  * A call of the function of an overloaded operator. A reference parameter takes the address of the operand, any other parameter its value. The call carries no
  * attributes of its arguments, like in legacy
  */
-// legacy: op-rule-conversion-manager.spice:1126-1226 (callOperatorOverloadFct)
 f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const OpOverloadCallNode& node = ctx.body.store.getOpOverloadCall(id);
@@ -1147,7 +1108,6 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     Vector<llvm::Value> args;
     // The operands of an operator are all visited first, in the order of the source, and resolved afterwards: a reference variable is loaded after the code of
     // the right side, a constant is stored after the load of the left side. The operands of the subscript are visited and resolved one by one
-    // legacy: op-rule-conversion-manager.spice:1126-1226 (callOperatorOverloadFct)
     Vector<ExprResult> results;
     if node.rhsFirst {
         // legacy: an assignment visits the right side first
@@ -1240,7 +1200,6 @@ f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
  * `__new<T>(args)` allocates a `T` on the heap, `__placement_new<T>(ptr, args)` uses the memory behind the pointer. The value is constructed by the constructor
  * that the checker chose, or it is stored: the argument, or the default value of the type
  */
-// legacy: ir-generator.spice:5906-5956 (visitBuiltinNewCall), 5958-5997 (visitBuiltinPlacementNewCall)
 f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const NewCallNode& node = ctx.body.store.getNewCall(id);
@@ -1271,7 +1230,6 @@ f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
 /**
  * The cleanups of a scope: the destructor calls of the locals and temporaries
  */
-// legacy: ir-generator.spice:6271-6400 (generateScopeCleanup)
 public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
     const SirStore& sir = this.ctx.body.store;
     for unsigned int i = 0u; i < cleanups.count; i++ {
@@ -1282,7 +1240,7 @@ public p ExprEmitter.emitCleanups(const SirRange& cleanups) {
             this.emitDrop(cleanup);
         } else if sir.getKind(cleanup) == SirKind::FREE {
             const SirId heapPlace = sir.getFree(cleanup).heapPlace;
-            // legacy: ir-generator.spice:6301-6303. The scope end of a destructor of the source looks the address of a field up in the address map, which has none, so
+            // The scope end of a destructor of the source looks the address of a field up in the address map, which has none, so
             // the memory of its heap fields is not freed there. The frees of a generated destructor are emitted by its own body
             if sir.getKind(heapPlace) == SirKind::FIELD_ACCESS && !this.ctx.elideFieldGeps {
                 continue;
@@ -1312,7 +1270,6 @@ f<llvm::Value> ExprEmitter.getPlaceAddressOrNull(SirId place) {
 /**
  * Call the destructor on the place of the drop. A variable that has no address yet is not constructed, so there is nothing to destruct
  */
-// legacy: ir-generator.spice:6471-6500 (generateCtorOrDtorCall for an entry)
 p ExprEmitter.emitDrop(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const DropNode& node = ctx.body.store.getDrop(id);
@@ -1338,7 +1295,6 @@ p ExprEmitter.emitDrop(SirId id) {
 /**
  * A builtin call that has to run: the compile-time builtins arrive as constants. The arguments are visited left to right
  */
-// legacy: ir-generator.spice:5515-5535 (visitBuiltinCall)
 f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     const BuiltinNode& node = ctx.body.store.getBuiltin(id);
@@ -1385,7 +1341,6 @@ f<ExprResult> ExprEmitter.emitBuiltin(SirId id) {
  * `printf`: the template is a global, an array argument decays to the address of its first item, and the values of the types that are smaller than 32 bit are
  * extended to 32 bit with the signedness of the type
  */
-// legacy: ir-generator.spice:5543-5603 (visitBuiltinPrintfCall)
 f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -1405,7 +1360,7 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
             indices.pushBack(llvm::getConstInt(llvm::getInt32Ty(*ctx.unit.context), 0ul));
             argVal = builder.createInBoundsGEP(ctx.lower(argType), argValPtr, indices);
         } else {
-            // legacy: ir-generator.spice:5574-5578. The `String` object is the only struct that the checker lets pass: its first field is the pointer to the characters
+            // The `String` object is the only struct that the checker lets pass: its first field is the pointer to the characters
             argVal = argKind == TypeKind::STRUCT ? builder.createLoad(this.resolveAddress(arg), llvm::getPtrTy(*ctx.unit.context)) : this.resolveValue(arg);
         }
         // Extend all integer types lower than 32 bit to 32 bit
@@ -1421,7 +1376,6 @@ f<ExprResult> ExprEmitter.emitPrintf(const BuiltinNode& node) {
  * `panic(error)`: on a hosted target, `stderr` is loaded before the error is visited. The message of the error is the C string at field 1 of the error object.
  * On a hosted target, the statement list of the panic is cleaned up before the exit. Without `stderr` and `exit()` in freestanding mode, the panic handler takes over: it does not return, so the scope is not cleaned up
  */
-// legacy: ir-generator.spice:5605-5622 (getPanicErrorMessage), 5674-5780 (visitBuiltinPanicCall)
 f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     const bool freestanding = ctx.unit.settings.freestanding;
@@ -1444,7 +1398,7 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
         emitPanicReport(ctx, stdErr, globalString, errorMessage);
         // legacy: the statement list of the panic is cleaned up before the exit
         this.emitCleanups(node.cleanups);
-        // legacy: ir-generator.spice:5732. The cleanup code is attributed to the closing brace of the scope, the exit to the panic call
+        // The cleanup code is attributed to the closing brace of the scope, the exit to the panic call
         ctx.setLocation(node.header.span);
         emitPanicExit(ctx);
     }
@@ -1454,7 +1408,6 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
 /**
  * `__syscall(number, args...)`: the inline asm of the syscall ABI of the target with one operand per argument. Each argument is converted to the register type
  */
-// legacy: ir-generator.spice:5782-5833 (visitBuiltinSyscallCall)
 f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -1476,7 +1429,6 @@ f<ExprResult> ExprEmitter.emitSyscall(const BuiltinNode& node) {
 /**
  * `asm(template, constraints, operands...)`: the direct output is the result of the call, the indirect outputs and the inputs are its arguments
  */
-// legacy: ir-generator.spice:5853-5905 (visitBuiltinAsmCall)
 f<ExprResult> ExprEmitter.emitAsm(SirId id) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;

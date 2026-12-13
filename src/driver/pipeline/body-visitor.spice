@@ -27,7 +27,6 @@ import "@/syntax/ast/ast-children";
  * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
  * only the escape checks of the capturing lambdas and the lookup of the struct of the runtime without a module graph use the flag (legacy: `SourceFile.isStdFile`)
  */
-// legacy: source-file.spice:448-462 (the visit of the type checker in the loop of the post stage)
 public type BodyVisitor struct : IModuleVisitor {
     ModuleLoader* loader
     SemaContext* sema
@@ -83,7 +82,6 @@ public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
 /**
  * A variable that stayed `dyn` ends the compilation at its declaration
  */
-// legacy: scope.spice:248-265 (ensureSuccessfulTypeInference)
 public f<bool> BodyVisitor.ensureInferred(ModuleId module) {
     const Vector<UninferredVar>& uninferred = this.sema.analysis.uninferred;
     for unsigned long i = 0ul; i < uninferred.getSize(); i++ {

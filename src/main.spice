@@ -24,7 +24,6 @@ import "@/tools/format/format-command";
  * @param plan Plan of the option resolver
  * @return Whether all directories exist
  */
-// legacy: driver.spice:629-636 (createDirectories)
 f<bool> createPlannedDirectories(const ResolvePlan& plan) {
     foreach const String& directory : plan.directoriesToCreate {
         if mkDirs(directory.getRaw(), MODE_ALL_RWX) != 0 {
@@ -42,7 +41,6 @@ f<bool> createPlannedDirectories(const ResolvePlan& plan) {
  * @param argv Argument vector
  * @return Return code
  */
-// legacy: main.spice:119-153
 f<int> main(int argc, string[] argv) {
     RealEnvironment environment;
     ITargetQueries* target = &environment;

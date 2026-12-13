@@ -12,7 +12,6 @@ import "@/sema/sir/sir-store";
 /**
  * Which calls do not return. The checker answers it from the attributes of the callee (`core.compiler.noReturn`)
  */
-// legacy: model/function.spice (isNoReturn)
 public type ICallTargets interface {
     public f<bool> isNoReturn(DeclId calleeDecl);
 }
@@ -30,7 +29,6 @@ public type ICallTargets interface {
  * switch stops at the first case that does not return, an assignment to `result` ends the path and stops the marking for the rest of the body (the
  * sticky flag `resultAssigned`), and `assert(f())` returns if `f()` does.
  */
-// legacy: AST:3053-3214 (returnsOnAllControlPaths)
 public type ControlFlowAnalyzer struct {
     const SirStore* sir
     const ConstPool* consts
@@ -60,7 +58,7 @@ public f<bool> ControlFlowAnalyzer.hasResultAssignment() {
     return this.resultAssigned;
 }
 
-// legacy: AST:3217-3224 (isAlwaysTrue). A condition is constant if its node is a CONST node: the statement checker stores a folded loop condition as one
+// A condition is constant if its node is a CONST node: the statement checker stores a folded loop condition as one
 f<bool> ControlFlowAnalyzer.isAlwaysTrue(SirId cond) {
     if !isSirId(cond) || this.sir.getKind(cond) != SirKind::CONST {
         return false;
@@ -84,7 +82,7 @@ f<bool> ControlFlowAnalyzer.isResultPlace(SirId place) {
     return false;
 }
 
-// legacy: AST:3130-3153 (STMT_LST). Every statement is looked at, also after one that returns, because the flag can change
+// Every statement is looked at, also after one that returns, because the flag can change
 f<bool> ControlFlowAnalyzer.blockReturns(SirId node) {
     const BlockNode& block = this.sir.getBlock(node);
     bool returns = false;
@@ -96,7 +94,7 @@ f<bool> ControlFlowAnalyzer.blockReturns(SirId node) {
     return returns;
 }
 
-// legacy: AST:3086-3100 (IF_STMT). A folded condition decides by one branch. Otherwise the else branch is only looked at if the then branch returns
+// A folded condition decides by one branch. Otherwise the else branch is only looked at if the then branch returns
 f<bool> ControlFlowAnalyzer.ifReturns(SirId node) {
     const IfNode& ifNode = this.sir.getIf(node);
     const bool hasElse = isSirId(ifNode.elseBody);
@@ -109,7 +107,7 @@ f<bool> ControlFlowAnalyzer.ifReturns(SirId node) {
     return this.returnsOnAllPaths(ifNode.thenBody) && hasElse && this.returnsOnAllPaths(ifNode.elseBody);
 }
 
-// legacy: AST:3108-3121 (SWITCH_STMT). The cases are looked at up to the first one that does not return
+// The cases are looked at up to the first one that does not return
 f<bool> ControlFlowAnalyzer.switchReturns(SirId node) {
     const SwitchNode& switchNode = this.sir.getSwitch(node);
     for unsigned int i = 0u; i < switchNode.cases.count; i++ {
@@ -142,7 +140,6 @@ public f<bool> ControlFlowAnalyzer.leavesOnAllPaths(SirId node) {
  * @param node A SIR node, normally a statement
  * @return Whether every path through the node returns, calls a function that does not return, or assigns the result variable
  */
-// legacy: AST:3053-3214 (returnsOnAllControlPaths)
 public f<bool> ControlFlowAnalyzer.returnsOnAllPaths(SirId node) {
     if !isSirId(node) {
         return false;

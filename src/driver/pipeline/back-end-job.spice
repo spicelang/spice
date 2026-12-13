@@ -124,7 +124,6 @@ public f<TargetSettings> createModuleSettings(const BackEndInputs& inputs, const
  * @param jobResult Receives the error
  * @return Whether the module was generated. If not, the error is in the jobResult
  */
-// legacy: source-file.spice:526-560 (runIRGenerator), ir-generator.spice:305-308 (the test main of the main source file)
 public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, CodegenUnit& unit, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;
     SemaContext& sema = *inputs.sema;
@@ -150,9 +149,7 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
         options.generateTestMain);
     // The runtime of the type information has no vtable of `TypeInfo` to point to
     functions.isLibcRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("libc_rt_freestanding.spice");
-    // legacy: source-file.spice (isRttiRT)
     functions.isRttiRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("rtti_rt.spice");
-    // legacy: ir-generator.spice:305-308 (the test main of the main source file)
     TestMainEmitter testMain = TestMainEmitter(&unit);
     Vector<TestSuiteSpec> testSuites;
     if isMain && options.generateTestMain {
@@ -189,7 +186,6 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
  * @param objectPath Where its object file goes
  * @param jobResult Receives the outcome. A failure is in `jobResult.failure`, nothing else reaches the sink
  */
-// legacy: source-file.spice:526-760 (runIRGenerator, the optimizer, runObjectEmitter), 932-948 (runBackEndForThisFile), 1775-1810 (dumpOutput)
 public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const FilePath& objectPath, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;
     SemaContext& sema = *inputs.sema;
@@ -221,7 +217,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
         if !outputDump(options, sink, String("Unoptimized IR Code"), getIrDumpFileName(modulePath, String("ir-code.ll")), unit.printIR()) {
             return;
         }
-        // legacy: source-file.spice:1827-1838 (dumpOutput). The flag ends the compilation after the unoptimized IR at -O0 only. With optimization on, the optimized IR is dumped as well
+        // The flag ends the compilation after the unoptimized IR at -O0 only. With optimization on, the optimized IR is dumped as well
         if options.dump.abortAfterDump && options.optLevel == OptLevel::O0 {
             jobResult.aborted = true;
             return;
@@ -240,7 +236,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     inputs.progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
     jobResult.irOptimizerMicros = cast<unsigned long>(inputs.clock.getMicros() - irOptimizerStart);
     if options.dump.dumpIR {
-        // legacy: source-file.spice:587-588. The file is named after the ordinal of the level: `ir-code-O4.ll` for `-Os`, `ir-code-O5.ll` for `-Oz`
+        // The file is named after the ordinal of the level: `ir-code-O4.ll` for `-Os`, `ir-code-O5.ll` for `-Oz`
         const String optimizedFileName = "ir-code-O" + toString(cast<int>(options.optLevel)) + ".ll";
         if !outputDump(options, sink, String("Optimized IR Code"), getIrDumpFileName(modulePath, optimizedFileName), unit.printIR()) {
             return;
@@ -257,7 +253,6 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     jobResult.objectEmitterMicros = cast<unsigned long>(inputs.clock.getMicros() - objectEmitterStart);
     if jobResult.emitted {
         inputs.progress.finishBackEndStage(BackEndStage::OBJECT_EMITTER);
-        // legacy: op-rule-conversion-manager.spice:376-380 (libm)
         jobResult.requestsLibMath = unit.requestsLibMath;
     }
 }
@@ -275,7 +270,6 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
  * @param jobResult Receives the warnings, the counters and the error
  * @return Whether the object file was emitted. If not, the error is in the jobResult
  */
-// legacy: source-file.spice:692-760 (runObjectEmitter)
 public f<bool> emitObject(const BackEndInputs& inputs, const String& modulePath, const FilePath& objectPath, bool silenceWarnings, llvm::LLVMContext* context,
     llvm::Module& module, TargetInfo& target, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;

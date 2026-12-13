@@ -22,7 +22,6 @@ import "@/link/tool-finder";
  * @param settings Link settings
  * @param request Link request, which receives the flags
  */
-// legacy: linker/external-linker-interface.spice:70-152 (prepare)
 public p prepareLinkerFlags(const LinkSettings& settings, LinkRequest& request) {
     // Freestanding mode: no host crt files and no libc. Executables are linked statically, because there is no dynamic loader.
     // WebAssembly modules are always self-contained, so they need no '-static'
@@ -117,7 +116,6 @@ public p prepareLinkerFlags(const LinkSettings& settings, LinkRequest& request) 
  * @param settings Link settings
  * @return Target triple for the linker invoker
  */
-// legacy: linker/external-linker-interface.spice:309-321 (getInvokerTargetTriple)
 public f<String> getInvokerTargetTriple(const LinkSettings& settings) {
     const llvm::Triple& triple = settings.triple;
     if settings.targetHasOs || triple.isWasm() {
@@ -139,7 +137,6 @@ public f<String> getInvokerTargetTriple(const LinkSettings& settings) {
  * @param isGccInvoker Whether the linker invoker is GCC
  * @return Leading arguments
  */
-// legacy: linker/external-linker-interface.spice:282-297 (getInvokerArgs)
 public f<Vector<String>> getInvokerArgs(const LinkSettings& settings, const ToolPath& linker, bool isGccInvoker) {
     Vector<String> args;
     // GCC 16 dropped '-fuse-ld=ld'; skip when using GCC with the default BFD linker
@@ -160,7 +157,6 @@ public f<Vector<String>> getInvokerArgs(const LinkSettings& settings, const Tool
  * @param isClangInvoker Whether the linker invoker is clang
  * @return Query arguments
  */
-// legacy: linker/external-linker-interface.spice:353-365 (getBuiltinsLibraryQueryArgs)
 public f<Vector<String>> getBuiltinsLibraryQueryArgs(const LinkSettings& settings, bool isClangInvoker) {
     Vector<String> args;
     // GCC prints its libgcc. It has no '--target=' option and only links for the host anyway
@@ -179,7 +175,6 @@ public f<Vector<String>> getBuiltinsLibraryQueryArgs(const LinkSettings& setting
  * @param expandedFlags The linker flags, with the references to environment variables and the command substitutions expanded. A flag can expand to several entries
  * @return Trailing arguments
  */
-// legacy: linker/external-linker-interface.spice:373-404 (getTrailingArgs)
 public f<Vector<String>> getTrailingArgs(const LinkSettings& settings, const Vector<String>& expandedFlags) {
     Vector<String> args;
     // Append the std's own library search path, so the runtime modules can link against the static support libraries that ship with the std (currently
@@ -207,7 +202,6 @@ public f<Vector<String>> getTrailingArgs(const LinkSettings& settings, const Vec
  * @param builtinsLibrary The builtins library of the compiler runtime, or an empty string
  * @return Arguments
  */
-// legacy: linker/external-linker-interface.spice:203-263 (link)
 public f<Vector<String>> buildLinkCommand(const LinkSettings& settings, const Vector<String>& invokerArgs, const Vector<String>& objectFiles, const Vector<String>& trailingArgs,
     bool linkLibMath, const String& builtinsLibrary) {
     Vector<String> args = invokerArgs;
@@ -244,7 +238,6 @@ public f<Vector<String>> buildLinkCommand(const LinkSettings& settings, const Ve
  * @param files The files to put into the archive
  * @return Arguments
  */
-// legacy: linker/external-linker-interface.spice:605-619 (archive)
 public f<Vector<String>> buildArchiveCommand(const LinkSettings& settings, const ToolPath& archiver, const Vector<FilePath>& files) {
     Vector<String> args;
     if archiver.name == "llvm-lib" || archiver.name == "lib" {
@@ -266,7 +259,6 @@ public f<Vector<String>> buildArchiveCommand(const LinkSettings& settings, const
  * @param arg Linker invoker argument
  * @return Link only or not
  */
-// legacy: linker/external-linker-interface.spice:442-460 (isLinkOnlyArg)
 public f<bool> isLinkOnlyArg(const String& arg) {
     // Linker inputs, like archives, shared libraries or object files
     if !arg.startsWith("-") {
@@ -293,7 +285,6 @@ public f<bool> isLinkOnlyArg(const String& arg) {
  * @param compileArgs Compile arguments to append to
  * @param invokerArgs Linker invoker arguments
  */
-// legacy: linker/external-linker-interface.spice:421-436 (appendCompileArgs)
 public p appendCompileArgs(Vector<String>& compileArgs, const Vector<String>& invokerArgs) {
     bool skipNext = false;
     foreach const String& arg : invokerArgs {
@@ -323,7 +314,6 @@ public p appendCompileArgs(Vector<String>& compileArgs, const Vector<String>& in
  * @param objectFilePath Path of the object file to emit
  * @return Compile arguments
  */
-// legacy: linker/external-linker-interface.spice:407-431 (getAdditionalSourceCompileArgs)
 public f<Vector<String>> buildAdditionalSourceCompileArgs(const LinkSettings& settings, const Vector<String>& invokerArgs, const Vector<String>& trailingArgs,
     const FilePath& additionalSource, const FilePath& objectFilePath) {
     Vector<String> args;
@@ -349,7 +339,6 @@ public f<Vector<String>> buildAdditionalSourceCompileArgs(const LinkSettings& se
  * @param additionalSource Additional source file
  * @return Object file path
  */
-// legacy: linker/external-linker-interface.spice:469-481 (getAdditionalSourceObjectFilePath)
 public f<FilePath> getAdditionalSourceObjectFilePath(const LinkSettings& settings, const LinkRequest& request, const FilePath& additionalSource) {
     unsigned long index = 0l;
     while index < request.additionalSources.getSize() && request.additionalSources.get(index) != additionalSource {

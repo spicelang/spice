@@ -5,8 +5,8 @@
 > describes the migration: the new tree is `src/` now, the legacy compiler is the last release before the cutover (its
 > sources are in the git history at that release tag), and the tools of the differential harness (`tools/diff_compilers.py`,
 > `tools/ir_normalize.py`, `tools/check_ir_gate.py`, ...) and the `--variant next` mode of `test/run-tests.py` were
-> removed with the cutover. The `// legacy: <file>:<lines>` comments in the sources name the legacy code that a function
-> ports. The logs `compiler-reimplementation-port-log.md` and `compiler-reimplementation-deviations.md` stay as the record.
+> removed with the cutover. The `// legacy: <file>:<lines>` reference comments, that named the legacy code that a function
+> ports, were removed from the sources after the cutover (the generators no longer emit them either). The logs `compiler-reimplementation-port-log.md` and `compiler-reimplementation-deviations.md` stay as the record.
 
 This document plans a complete re-implementation of the Spice compiler (`src/`). The goal is a compiler that is easier to
 keep correct and to extend: clear components, one place for each semantic decision, and no hidden coupling between
@@ -1091,7 +1091,7 @@ timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 No idiom of the plan is unsupported, so no design change is needed before phase 2.
 
 **Results of the other work packages of phases 1 to 4.** The per-WP logs (what each work package ported, its tests and numbers) are
-not kept here: the code and its doc comments, the `legacy:` reference comments, the [port log](compiler-reimplementation-port-log.md),
+not kept here: the code and its doc comments, the [port log](compiler-reimplementation-port-log.md),
 the [deviations log](compiler-reimplementation-deviations.md), the work package issues and the pull requests hold them. The decisions
 that shape the design are in sections 4 and 5. In short:
 

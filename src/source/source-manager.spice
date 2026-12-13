@@ -29,7 +29,6 @@ public p LineAndColumn.ctor(unsigned long line, unsigned long col) {
  * reference to its SourceFile stay valid until the manager is destructed, if no file is added meanwhile (an added file may move
  * the storage of the others, so do not keep a reference across addFile).
  */
-// legacy: reader/reader.spice:12-266 (Reader), reader/code-loc.spice:15-24 (root source file path)
 public type SourceManager struct {
     IdVec<SourceFile> files
     // Path of the root source file of the compilation. The pretty file paths are relative to its directory. Legacy kept this
@@ -47,7 +46,6 @@ public type SourceManager struct {
  * @param path Path of the file
  * @return Id of the file, or an error if the file cannot be opened
  */
-// legacy: reader/reader.spice:30-45
 public f<Result<FileId>> SourceManager.addFile(const String& path) {
     const FileId existing = this.findFile(path);
     if isValid(existing) {
@@ -71,7 +69,6 @@ public f<Result<FileId>> SourceManager.addFile(const String& path) {
  * @param text Text of the source
  * @return Id of the file
  */
-// legacy: reader/reader.spice:53-61
 public f<FileId> SourceManager.addString(const String& path, const String& text) {
     SourceFile file;
     file.path = path;
@@ -115,7 +112,6 @@ public const f<unsigned long> SourceManager.getFileCount() {
  *
  * @param path Path of the root source file
  */
-// legacy: reader/code-loc.spice:22-24
 public p SourceManager.setRootSourceFilePath(const String& path) {
     this.rootSourceFilePath = path;
 }
@@ -133,7 +129,6 @@ public const f<String> SourceManager.getRootSourceFilePath() {
  * @param span Span of a valid file. A stop behind the end of the text is cut
  * @return Text of the span
  */
-// legacy: reader/reader.spice:176-179 (getSourceCode)
 public const f<String> SourceManager.getText(const Span& span) {
     assert span.isValid();
     const SourceFile& file = this.files.get(span.file);
@@ -160,7 +155,6 @@ public const f<String> SourceManager.getText(const Span& span) {
  * @param offset Byte offset, at most the length of the text
  * @return Line and column
  */
-// legacy: reader/reader.spice:127-147 (advance), reader/reader.spice:155-158 (isUtf8ContinuationByte)
 public const f<LineAndColumn> SourceManager.getLineAndColumn(FileId file, unsigned int offset) {
     const SourceFile& source = this.files.get(file);
     const unsigned long length = source.text.getLength();

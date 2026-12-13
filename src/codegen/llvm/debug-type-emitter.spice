@@ -19,7 +19,6 @@ import "@/source/span";
  * Builds the debug types of the full debug info: the types of the primitives are made once (`DebugInfoEmitter`), the wrappers (pointer, reference, array, `const`)
  * are made on the way, the structs, interfaces and unions are cached by their type. The views are cheap: make one where a type is needed
  */
-// legacy: irgenerator/debug-info-generator.spice:346-545 (getDITypeForQualType and its helpers)
 public type DebugTypes struct {
     CodegenUnit* unit
     const TypeStore* store
@@ -46,7 +45,6 @@ public f<unsigned int> DebugTypes.getLine(const Span& span) {
  * @param qt A type of the program
  * @return The debug type
  */
-// legacy: debug-info-generator.spice:346-398 (getDITypeForQualType)
 public f<llvm::Metadata> DebugTypes.getType(const QualType& qt) {
     DebugInfoEmitter& debug = this.unit.debug;
     const TypeNode& node = this.store.get(qt.id);
@@ -93,7 +91,6 @@ public f<llvm::Metadata> DebugTypes.getType(const QualType& qt) {
 /**
  * The struct `_lambda { fct, captures, captureSize }` that functions and procedures as values are
  */
-// legacy: debug-info-generator.spice:108-134 (initialize, the lambda fat pointer type)
 public f<llvm::Metadata> DebugTypes.getFatPtrType() {
     DebugInfoEmitter& debug = this.unit.debug;
     if !debug.fatPtrTy.isNull() {
@@ -135,7 +132,6 @@ public f<llvm::Metadata> DebugTypes.getFatPtrType() {
  * @param scope The scope that the lambda is defined in
  * @return The type
  */
-// legacy: debug-info-generator.spice:227-268 (generateCaptureStructDebugInfo)
 public f<llvm::Metadata> DebugTypes.getCaptureStructType(const Vector<String>& names, const Vector<QualType>& types, const Vector<bool>& byRef, unsigned int line,
     llvm::Metadata scope) {
     DebugInfoEmitter& debug = this.unit.debug;
@@ -165,7 +161,6 @@ public f<llvm::Metadata> DebugTypes.getCaptureStructType(const Vector<String>& n
     return structDi;
 }
 
-// legacy: debug-info-generator.spice:400-460 (getStructDIType)
 f<llvm::Metadata> DebugTypes.getStructType(TypeId typeId) {
     DebugInfoEmitter& debug = this.unit.debug;
     if debug.compositeTypes.contains(typeId.index) {
@@ -207,7 +202,6 @@ f<llvm::Metadata> DebugTypes.getStructType(TypeId typeId) {
     return structDi;
 }
 
-// legacy: debug-info-generator.spice:462-492 (getInterfaceDIType)
 f<llvm::Metadata> DebugTypes.getInterfaceType(TypeId typeId) {
     DebugInfoEmitter& debug = this.unit.debug;
     if debug.compositeTypes.contains(typeId.index) {
@@ -230,7 +224,6 @@ f<llvm::Metadata> DebugTypes.getInterfaceType(TypeId typeId) {
     return interfaceDi;
 }
 
-// legacy: debug-info-generator.spice:494-545 (getUnionDIType)
 f<llvm::Metadata> DebugTypes.getUnionType(TypeId typeId) {
     DebugInfoEmitter& debug = this.unit.debug;
     if debug.compositeTypes.contains(typeId.index) {

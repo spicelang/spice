@@ -84,7 +84,6 @@ const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spi
  * Calls of later work packages mark the body as incomplete instead of being checked: the builtins that need structs (see `BuiltinChecker`), the structs without
  * an instance (a module that is not prepared yet).
  */
-// legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall), 5386-5466 (visitOrdinaryFctCall), 5501-5567 (visitMethodCall)
 public type CallChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -144,7 +143,6 @@ f<String> CallChecker.text(Symbol symbol) {
 
 // Whether the call needs an instance of its own for the extra arguments of a vararg function (more parameter types than the arity), which is not checked yet. The
 // instance for a lambda with captures as argument is made by the matcher like the one of a generic call, and its body is checked with the types of the call
-// legacy: typechecker/function-manager.spice:651-656 (matchArgTypes)
 f<bool> CallChecker.hasVarargInstance(const OverloadMatch& match) {
     if !match.forceSubstantiation || !isFunctionInstanceId(match.instance) {
         return false;
@@ -175,7 +173,6 @@ f<TypedExpr> CallChecker.unsupported() {
  *
  * @param templateTypes The explicit template types of the call, the hints of the generic candidates
  */
-// legacy: TC:5462-5463, 5564 (matchFunction with the template types of the call)
 f<OverloadRequest> CallChecker.makeRequest(NodeId call, Symbol name, const Vector<TypedExpr>& args, const Vector<QualType>& templateTypes) {
     OverloadRequest request;
     request.name = name;
@@ -192,7 +189,6 @@ f<OverloadRequest> CallChecker.makeRequest(NodeId call, Symbol name, const Vecto
  * @param call The `FCT_CALL` node
  * @return The checked call. An unresolved expression if an error was reported, or the call belongs to a later work package
  */
-// legacy: typechecker/type-checker.spice:5015-5364 (visitFctCall)
 public f<TypedExpr> CallChecker.checkCall(NodeId call) {
     const astn::FctCallNode& node = this.ctx.ast.getFctCall(call);
     // The delegation to another constructor of the struct is checked before anything else
@@ -280,7 +276,6 @@ public f<TypedExpr> CallChecker.checkCall(NodeId call) {
  *
  * @return Whether the delegation is valid. An error was reported otherwise
  */
-// legacy: TC:4995-5013 (checkCtorDelegation)
 f<bool> CallChecker.checkCtorDelegation(NodeId call, const astn::FctCallNode& node) {
     const AstStore& ast = *this.ctx.ast;
     const NodeId ctorDef = getEnclosingProcDef(ast, call);
@@ -300,7 +295,6 @@ f<bool> CallChecker.checkCtorDelegation(NodeId call, const astn::FctCallNode& no
  * the body incomplete, but legacy resolves the argument and then loads the runtime module that declares the name, so it is loaded here at the same point. An
  * argument that ended with an error does not load anything, like in legacy
  */
-// legacy: TC:5040-5043, 5393-5394 (the unresolved argument ends the call, the name of an ordinary call asks for the runtime module)
 p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool applies) {
     if !applies || node.nameFragments.size() != 1u {
         return;
@@ -311,7 +305,6 @@ p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool
 // The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own. So does one that involves a struct, if the call
 // does not take struct arguments, and a struct without an instance (5d: the manifestation of a generic struct). Legacy maps the type of a struct argument to the
 // module of the callee (`mapLocalTypeToImportedScopeType`), which a type of the `TypeStore` does not need: it is the same in every module
-// legacy: TC:5034-5052
 f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& args, Vector<NodeId>& argNodes, bool allowStructs) {
     if !isNodeId(node.argLst) {
         return true;
@@ -334,7 +327,6 @@ f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& 
 }
 
 // The template types have to be concrete. They go to the builtin or, for any other call, to the generic call or the construction of a generic struct
-// legacy: TC:5055-5071
 f<bool> CallChecker.checkTemplateTypes(const astn::FctCallNode& node, Vector<QualType>& templateTypes, Vector<NodeId>& templateTypeNodes) {
     if !isNodeId(node.templateTypeLst) {
         return true;
@@ -373,7 +365,6 @@ f<bool> CallChecker.isRuntimeName(Symbol name) {
 /**
  * A method call on the value of an expression (`getS().method()`): the value has to be a struct or interface, or a pointer or reference to one
  */
-// legacy: TC:5133-5142
 f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode& node, const TypedExpr& receiver, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
@@ -389,7 +380,6 @@ f<TypedExpr> CallChecker.checkReceiverCall(NodeId call, const astn::FctCallNode&
 /**
  * A method call on a local variable (`s.method()`, `this.method()`, `s.field.method()`): the local is the receiver
  */
-// legacy: TC:5143-5144
 f<TypedExpr> CallChecker.checkLocalMethodCall(NodeId call, const astn::FctCallNode& node, const CallTarget& target, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypedExpr receiver;
@@ -417,7 +407,6 @@ f<SirId> CallChecker.makeTargetRef(NodeId call, const CallTarget& target) {
  * @param receiver The receiver, which is extended
  * @return Whether all fields were found. An error was reported, or the body was marked as incomplete, otherwise
  */
-// legacy: TC:5506-5537 (visitMethodCall: the fields on the way)
 f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, TypedExpr& receiver) {
     TypeStore& store = *this.ctx.types;
     for unsigned int i = 1u; i + 1u < node.nameFragments.size(); i++ {
@@ -468,7 +457,6 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
  * The call of a method on a receiver: the fields on the way, then the match among the methods of the struct, with the struct as type of `this`. A method that is
  * not found may be a field with a function pointer
  */
-// legacy: TC:5143-5156, 5501-5567 (visitMethodCall), 5188-5226 (the interface case is `checkInterfaceCall`)
 f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& node, const TypedExpr& receiver, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
@@ -567,7 +555,6 @@ f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const Qual
 /**
  * No method matches: a field of the name with a function pointer is called instead, otherwise the method is not found
  */
-// legacy: TC:5154-5156, 5188-5208
 f<TypedExpr> CallChecker.reportMethodNotFound(NodeId call, const OverloadRequest& request, const OverloadResult& answer, const TypedExpr& place,
     const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
     TypeStore& store = *this.ctx.types;
@@ -588,7 +575,6 @@ f<TypedExpr> CallChecker.reportMethodNotFound(NodeId call, const OverloadRequest
  * The call of a field of a struct with a function pointer (`holder.callback(1)`), also a field of a composed struct. The field has to be visible, and the call has
  * no template types. The field counts as used
  */
-// legacy: TC:5577-5616 (visitFctPtrFieldCall)
 f<TypedExpr> CallChecker.checkFctPtrFieldCall(NodeId call, const TypedExpr& place, const FieldRef& field, Symbol name, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes) {
     TypeStore& store = *this.ctx.types;
@@ -618,7 +604,6 @@ f<TypedExpr> CallChecker.checkFctPtrFieldCall(NodeId call, const TypedExpr& plac
 /**
  * The call through a local variable or a parameter of a function or procedure type (`callback(1)`)
  */
-// legacy: TC:5109-5111, 5168-5175
 f<TypedExpr> CallChecker.checkLocalFctPtrCall(NodeId call, const CallTarget& target, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
     const SirId callee = this.makeTargetRef(call, target);
     return this.fnPtrs.check(call, callee, getBase(*this.ctx.types, target.valueType), args, argNodes);
@@ -627,7 +612,6 @@ f<TypedExpr> CallChecker.checkLocalFctPtrCall(NodeId call, const CallTarget& tar
 /**
  * The call of the value of an expression (`getCallback()(1)`), which has to be a function or procedure, or a reference or pointer to one
  */
-// legacy: TC:5083-5086, 5160-5166
 f<TypedExpr> CallChecker.checkExprCall(NodeId call, const TypedExpr& callee, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
     TypeStore& store = *this.ctx.types;
     const QualType functionType = autoDereference(store, callee.valueType);
@@ -640,7 +624,6 @@ f<TypedExpr> CallChecker.checkExprCall(NodeId call, const TypedExpr& callee, con
 }
 
 // The message of a function that is not found, with the types of the arguments and the type of `this` of a method or constructor
-// legacy: TC:5180-5197
 f<TypedExpr> CallChecker.reportNotFound(NodeId call, Symbol name, const QualType& thisType, const Vector<TypedExpr>& args) {
     Vector<QualType> argTypes;
     for unsigned long i = 0ul; i < args.getSize(); i++ {
@@ -656,7 +639,6 @@ f<TypedExpr> CallChecker.reportNotFound(NodeId call, Symbol name, const QualType
  * A method of a struct of another module has to be public. Legacy asks whether the module of the struct is a direct import of the module of the body: a struct
  * that is reached through another module is not checked
  */
-// legacy: TC:5214-5226, scope.spice:528-530 (isImportedBy)
 f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const OverloadMatch& match) {
     const ModuleId structModule = this.sema.decls.get(structDecl).module;
     if this.graph == nil<ModuleGraph*> || !this.graph.imports(this.module, structModule) || this.sema.decls.get(match.decl).isPublic {
@@ -671,7 +653,6 @@ f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const Overlo
  * The call of a function or procedure by its name, up to the match and everything that follows it. A struct as target makes it a constructor call. An alias of
  * the module is replaced by the name of the struct that it names. An alias of another module is looked up as a function, like in legacy, which does not find it
  */
-// legacy: TC:5104-5129 (the alias), 5176-5364, 5386-5466 (visitOrdinaryFctCall, the substituted name of a generic type: 5396-5403)
 f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode& node, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
     Symbol targetName = node.fqFunctionName;
@@ -725,13 +706,11 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
  * @param templateTypes The template types of the alias, if it names a generic struct
  * @return Whether the call goes on. An error was reported, or the body was marked as incomplete, otherwise
  */
-// legacy: TC:5113-5125 (lookupWithAliasResolution)
 f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetName, Vector<QualType>& templateTypes) {
     ScopeEntry scopeEntry;
     if !this.sema.names.get(this.module).scope.lookupStrict(node.fqFunctionName, scopeEntry) || scopeEntry.kind != DeclKind::ALIAS {
         return true;
     }
-    // legacy: symbol-table.spice:283 (lookupWithAliasResolution marks the alias)
     this.sema.analysis.markDeclUsed(scopeEntry.decl);
     TypeStore& store = *this.ctx.types;
     QualType aliased;
@@ -752,7 +731,6 @@ f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetNa
  * The call of a constructor by the name of its struct (`S(1)`): the match among the constructors of the struct, with the struct as type of `this`. The value
  * is a temporary of the struct, without the public qualifier
  */
-// legacy: TC:5420-5440 (visitOrdinaryFctCall: the struct as target), 5176-5226, 5305-5331
 f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
@@ -826,7 +804,6 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
  * @param call The call, with its arguments and template type evaluated
  * @return The `NewCall`. An unresolved expression if an error was reported, or the struct has no instance (5d)
  */
-// legacy: TC:6808-6874 (visitBuiltinNewCall, visitBuiltinPlacementNewCall)
 f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
     if !this.builtinChecker.checkCounts(call) {
         return this.unresolved();
@@ -873,7 +850,6 @@ f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
  * @param argIds Receives the `Arg` nodes of the arguments of the constructor
  * @return Whether the struct can be constructed. An error was reported, or the struct belongs to a later package (the body is incomplete)
  */
-// legacy: TC:6784-6806 (checkBuiltinNewCtor)
 f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& structType, unsigned long first, FunctionInstanceId& ctor, Vector<SirId>& argIds) {
     BuiltinEnv& env = this.builtinChecker.env;
     StructInstanceId instanceId;
@@ -936,7 +912,6 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
  * @param argIds Receives the `Arg` nodes
  * @return Whether all arguments are built. The body was marked as incomplete otherwise (a struct without an instance as parameter, 5d)
  */
-// legacy: TC:342-349 (matchCopyCtorsForOwnedParams), IRG:5920-5936, 6581-6589 (the arguments of the constructor, generateOwnedArgValue)
 f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& match, unsigned long first, Vector<SirId>& argIds) {
     TypeStore& store = *this.ctx.types;
     const Vector<QualType> params = this.matcher.getParamTypes(match);
@@ -980,7 +955,6 @@ f<bool> CallChecker.buildNewArgs(const BuiltinCall& call, const OverloadMatch& m
  * @param ctor Receives the constructor, none if the struct has none or has no instance (5d, the body is incomplete then)
  * @return Whether the variable can be constructed. An error was reported otherwise
  */
-// legacy: TC:2944-2959 (visitDeclStmt: the default constructor)
 public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor) {
     ctor = noFunctionInstanceId();
     StructInstanceId instanceId;
@@ -1025,7 +999,6 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
  * What follows the overload resolution: the errors of a call without a match or with several, the visibility, the type of the call, the SIR and the use of the
  * returned value
  */
-// legacy: TC:5188-5364
 f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request, const NameEntry& entry, const OverloadResult& answer, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes) {
     if !answer.isFound() {
@@ -1051,7 +1024,6 @@ f<TypedExpr> CallChecker.finishCall(NodeId call, const OverloadRequest& request,
 }
 
 // All matching candidates are marked as used, also those that lose the tie-break
-// legacy: function-manager.spice:437-448
 p CallChecker.markUsed(const OverloadResult& answer) {
     for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
         if isFunctionInstanceId(answer.considered.get(i).instance) {
@@ -1062,7 +1034,6 @@ p CallChecker.markUsed(const OverloadResult& answer) {
     }
 }
 
-// legacy: function-manager.spice:526-535
 p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const OverloadResult& answer) {
     String message = String("The function/procedure '") + this.text(request.name) + "' is ambiguous. All of the following match the requested criteria:";
     for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
@@ -1072,7 +1043,6 @@ p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const
 }
 
 // The signature of a matched function, as legacy prints it in a message: with the return type, the type of `this` and the template types
-// legacy: model/function.spice:90-106 (Function.getSignature)
 f<String> CallChecker.getSignature(const OverloadMatch& match) {
     const Symbol name = this.sema.decls.get(match.decl).name;
     if isFunctionInstanceId(match.instance) {
@@ -1100,7 +1070,6 @@ f<bool> CallChecker.isExtFunction(DeclId decl) {
 /**
  * A function of another module has to be public
  */
-// legacy: TC:5214-5226
 f<bool> CallChecker.isVisible(NodeId call, const NameEntry& entry, const OverloadMatch& match) {
     if entry.owner == this.module || this.sema.decls.get(match.decl).isPublic {
         return true;
@@ -1111,7 +1080,6 @@ f<bool> CallChecker.isVisible(NodeId call, const NameEntry& entry, const Overloa
 }
 
 // The type of the call: the return type of a function, a dyn for a procedure
-// legacy: TC:5295-5331
 f<QualType> CallChecker.getReturnType(const OverloadMatch& match) {
     TypeStore& store = *this.ctx.types;
     if !this.isFunction(match.decl) {
@@ -1136,7 +1104,6 @@ f<QualType> CallChecker.getReturnType(const OverloadMatch& match) {
  * @param argIds Receives the `Arg` nodes
  * @return Whether all arguments are built. The body was marked as incomplete otherwise
  */
-// legacy: TC:5249-5292
 f<bool> CallChecker.buildArgs(NodeId call, const OverloadMatch& match, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes, Vector<SirId>& argIds) {
     const Vector<QualType> params = this.matcher.getParamTypes(match);
     const bool isExtCallee = this.sema.decls.get(match.decl).kind == DeclKind::EXT;
@@ -1149,7 +1116,6 @@ f<bool> CallChecker.buildArgs(NodeId call, const OverloadMatch& match, const Vec
  *
  * @param receiver The struct that a method is called on, `noSirId()` for a function or procedure
  */
-// legacy: TC:5249-5364
 f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes, SirId receiver) {
     TypeStore& store = *this.ctx.types;
     Vector<SirId> argIds;
@@ -1187,7 +1153,6 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
 }
 
 // The returned value of a function is not used. That is a warning, unless the function is marked to ignore it
-// legacy: TC:5334-5361
 p CallChecker.checkDiscardedResult(NodeId call, const OverloadMatch& match, const QualType& returnType) {
     const bool isFunction = this.isFunction(match.decl);
     bool ignored = false;

@@ -33,7 +33,6 @@ import "@/syntax/parser/type-parser";
  * @param checkReservedTypeNames Whether the reserved type names are rejected as type names (not in std files)
  * @return Id of the ENTRY node, or no node if the file has a lexer or parser error
  */
-// legacy: parser/parser.spice:543-559 (parse)
 public f<NodeId> parse(const SourceManager& sourceManager, TokenStream& stream, Interner& interner, AstStore& store, IDiagnosticSink& sink, bool checkReservedTypeNames) {
     if stream.failed {
         return noNodeId();
@@ -67,7 +66,6 @@ public f<NodeId> parse(const SourceManager& sourceManager, TokenStream& stream, 
  * @param store Store of the tree
  * @param root Id of the root node
  */
-// legacy: parser/parser.spice:66-94 (createNode attached the node to its parent while it was created)
 p linkParents(AstStore& store, NodeId root) {
     Vector<NodeId> pending;
     pending.pushBack(root);

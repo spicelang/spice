@@ -645,7 +645,6 @@ f<bool> testBreakOverloadTieKeepsTheBestInTheirOrder() {
 }
 
 // The matches that the secondary rule removes are given back, the ones that the penalty removes are not
-// legacy: typechecker/function-manager.spice:759-779 (breakOverloadTie)
 #[test]
 f<bool> testBreakOverloadTieGivesBackTheDroppedSubstantiations() {
     OverloadMatch penalized;

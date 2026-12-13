@@ -16,7 +16,6 @@ import "@/syntax/ast/ast-node";
  * legacy, which was returned through `Any`. The symbol table entry of legacy is not part of it: the locals are `local`, the anonymous entries of the temporaries
  * `temp`, and `sema/lifetime` follows their lifetimes.
  */
-// legacy: typechecker/expr-result.spice
 public type TypedExpr struct {
     public SirId node // The SIR node of the expression, `noSirId()` if it has none
     public QualType valueType // An unresolved type (`TypeKind::UNRESOLVED`) means a revisit or an error that was reported
@@ -93,7 +92,6 @@ public f<bool> isUnresolvedExpr(const TypeStore& store, const TypedExpr& expr) {
 /**
  * Where an assignment check comes from. A declaration and a return statement use the assignment rules with their own flags and error message prefix
  */
-// legacy: OR:631-734 (getAssignResultType: isDecl, isReturn, errMsgPrefix)
 public type AssignmentMode enum {
     DECLARATION,
     RETURN,
@@ -105,7 +103,6 @@ public type AssignmentMode enum {
  * with, or that the value is a temporary that the target takes over. A value that no struct rule looked at (no struct, or a `dyn` target that copies a
  * struct lvalue, like legacy) has no decision, `isStruct` is false then.
  */
-// legacy: OR:862-900 (performStructAssign: the `Pair<QualType, Function*>` that it returns)
 public type StructAssignment struct {
     public bool isStruct // A struct rule decided
     public FunctionInstanceId ctor // The copy or move constructor, `noFunctionInstanceId()` for a bit copy, a stolen temporary and the return value optimization
@@ -137,7 +134,6 @@ public p StructAssignment.ctor() {
  * What the check of a foreach loop finds out, step by step (WP 5g.4): the statement checker owns the scopes and the body, `IteratorChecker` the protocol. The
  * functions of the protocol are none until they are matched
  */
-// legacy: typechecker/type-checker.spice:3173-3306 (visitForeachLoop: `ForeachLoopData`)
 public type ForeachParts struct {
     public SirId iteratorInit // The DECL of the anonymous iterator local, in the enclosing scope
     public SirId idxDecl // The DECL of the index local, none without an index

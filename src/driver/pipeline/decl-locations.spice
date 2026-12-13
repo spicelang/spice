@@ -14,7 +14,6 @@ import "@/syntax/ast/ast-node";
  * The locations of the declarations, read from the syntax of the modules: the overload candidates of a name are tried in the order of the text of their locations,
  * like legacy orders its functions by `name:codeLoc`
  */
-// legacy: typechecker/function-manager.spice:81-111 (the function id `name:codeLoc`)
 public type LoaderDeclLocations struct : IDeclLocations {
     const ModuleLoader* loader
     const DeclTable* decls

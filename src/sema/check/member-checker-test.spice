@@ -168,7 +168,6 @@ f<bool> testFieldOfAGenericManifestationIsLeftToTheInstantiation() {
 
 // A struct field is copied into a variable of its type, whatever the qualifiers of the field are: `public` and the `const` of a const struct do not count. The
 // struct rules of the assignment decide the copy (5c.2c), so the body is complete
-// legacy: OR:698 (`matches(rhsType, false, true, true)`)
 #[test]
 f<bool> testStructFieldIsCopiedWhateverItsQualifiers() {
     BuiltinRunOptions options;
@@ -271,7 +270,6 @@ f<bool> isUnionFieldUsed(BuiltinRun& run, unsigned int unionIndex, unsigned long
 }
 
 // An access marks the field that it names, and no other one. The field of a composed struct is marked in the struct that declares it
-// legacy: TC:4624, 4664 (`memberEntry.used = true`)
 #[test]
 f<bool> testAccessMarksTheFieldAsUsed() {
     BuiltinRunOptions options;

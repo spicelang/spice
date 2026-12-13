@@ -21,7 +21,6 @@ public type CaptureSourceKind enum {
  * decides the position, which the `CaptureRef` nodes of the body hold. Legacy keeps the captures of a lambda in a map by name, and the layout of the captures
  * struct follows that order: the code generation sorts them by the name of their source.
  */
-// legacy: symboltablebuilder/capture.spice (Capture)
 public type LambdaCapture struct {
     public Symbol name
     public CaptureSourceKind sourceKind

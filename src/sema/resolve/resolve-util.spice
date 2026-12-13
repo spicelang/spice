@@ -12,7 +12,6 @@ import "@/syntax/literal/literal";
  * @param isNegative Whether the literal has a minus sign
  * @return The value as an unsigned int, 0 if the text is no valid literal
  */
-// legacy: parser/parser.spice:2720-2806 (parseNumeric)
 public f<unsigned int> decodeIntText(const String& literalText, bool isNegative) {
     String digits = literalText;
     if isNegative && digits.getLength() > 0ul && digits[0] == '-' {

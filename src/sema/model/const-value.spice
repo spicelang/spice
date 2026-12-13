@@ -91,7 +91,6 @@ public f<ConstValue> makeConstString(StringId id) {
     return ConstValue(ConstKind::STRING, cast<long>(id.index));
 }
 
-// legacy: AST:123-128 (getLongValue)
 public const f<long> ConstValue.asLong() {
     return this.bits;
 }
@@ -111,7 +110,6 @@ public const f<char> ConstValue.asChar() {
     return cast<char>(cast<int>(this.bits));
 }
 
-// legacy: AST:130-141 (a byte is stored as a char)
 public const f<byte> ConstValue.asByte() {
     return cast<byte>(cast<int>(this.bits));
 }
@@ -132,7 +130,6 @@ public const f<double> ConstValue.asDouble() {
     return value;
 }
 
-// legacy: AST:144-155 (getStringValueOffset)
 public const f<StringId> ConstValue.asStringId() {
     return Id<StringTag>(cast<unsigned int>(this.bits));
 }

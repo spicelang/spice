@@ -7,31 +7,26 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // How the values that a function returns are passed on the target (legacy: irgenerator/abi-info.spice). The classification works on LLVM types and
 // needs no model: whether a type is non-trivial is decided by the caller (`codegen/llvm/call-abi`).
 
-// legacy: irgenerator/abi-info.spice:7-11
 public type ReturnABIKind enum {
     DIRECT,   // Returned as is
     COERCED,  // Returned in registers as another type with the same memory representation
     INDIRECT  // Returned via a hidden sret pointer to caller-allocated memory, passed as first argument
 }
 
-// legacy: irgenerator/abi-info.spice:13-17
 public type ReturnABIInfo struct {
     public ReturnABIKind kind = ReturnABIKind::DIRECT
     public llvm::Type memoryType  // Type of the return value in memory
     public llvm::Type coercedType // Type, that is returned in registers (only set for COERCED)
 }
 
-// legacy: irgenerator/abi-info.spice:19-21 (ReturnABIInfo.isDirect)
 public f<bool> ReturnABIInfo.isDirect() {
     return this.kind == ReturnABIKind::DIRECT;
 }
 
-// legacy: irgenerator/abi-info.spice:23-25 (ReturnABIInfo.isCoerced)
 public f<bool> ReturnABIInfo.isCoerced() {
     return this.kind == ReturnABIKind::COERCED;
 }
 
-// legacy: irgenerator/abi-info.spice:27-29 (ReturnABIInfo.isIndirect)
 public f<bool> ReturnABIInfo.isIndirect() {
     return this.kind == ReturnABIKind::INDIRECT;
 }
@@ -50,7 +45,6 @@ type Scalar struct {
     unsigned long offset
 }
 
-// legacy: irgenerator/abi-info.spice:45-56 (mergeClasses)
 f<ArgClass> mergeClasses(ArgClass accumulated, ArgClass field) {
     if accumulated == field || field == ArgClass::NO_CLASS {
         return accumulated;
@@ -70,14 +64,12 @@ f<ArgClass> mergeClasses(ArgClass accumulated, ArgClass field) {
  * return registers. Types, that are non-trivial for the purpose of calls (custom copy ctor or dtor), are always returned
  * via an sret pointer, like in the Itanium C++ ABI.
  */
-// legacy: irgenerator/abi-info.spice:55-83 (ABIInfo, classifyReturnType and the classifiers of the targets)
 public type ABIInfo struct {
     llvm::Triple targetTriple
     llvm::Module* module
     llvm::LLVMContext* context
 }
 
-// legacy: irgenerator/abi-info.spice:70-74 (ABIInfo.ctor)
 public p ABIInfo.ctor(const llvm::Triple& targetTriple, llvm::Module* module, llvm::LLVMContext* context) {
     this.targetTriple = targetTriple;
     this.module = module;
@@ -91,7 +83,6 @@ public p ABIInfo.ctor(const llvm::Triple& targetTriple, llvm::Module* module, ll
  * @param isNonTrivial True if the type has a custom copy ctor or dtor (also transitively via its fields)
  * @return Return ABI info
  */
-// legacy: irgenerator/abi-info.spice:83-110 (ABIInfo.classifyReturnType)
 public f<ReturnABIInfo> ABIInfo.classifyReturnType(llvm::Type llvmType, bool isNonTrivial) {
     // Only aggregates are subject to lowering
     if !llvmType.isAggregateType() {
@@ -121,7 +112,6 @@ public f<ReturnABIInfo> ABIInfo.classifyReturnType(llvm::Type llvmType, bool isN
     return indirect(llvmType);
 }
 
-// legacy: irgenerator/abi-info.spice:112-169 (ABIInfo.classifyReturnTypeX86_64SysV)
 f<ReturnABIInfo> ABIInfo.classifyReturnTypeX86_64SysV(llvm::Type llvmType) {
     // Aggregates larger than two eightbytes are returned via memory
     const unsigned long size = this.module.getTypeAllocSize(llvmType);
@@ -181,7 +171,6 @@ f<ReturnABIInfo> ABIInfo.classifyReturnTypeX86_64SysV(llvm::Type llvmType) {
     return coerced(llvmType, llvm::getStructType(*this.context, elementTypes));
 }
 
-// legacy: irgenerator/abi-info.spice:171-176 (ABIInfo.getEightbyteType)
 f<llvm::Type> ABIInfo.getEightbyteType(llvm::Type llvmType, unsigned long offset, ArgClass argClass) {
     if argClass == ArgClass::SSE {
         return llvm::getDoubleTy(*this.context);
@@ -189,7 +178,6 @@ f<llvm::Type> ABIInfo.getEightbyteType(llvm::Type llvmType, unsigned long offset
     return this.getIntegerTypeAtOffset(llvmType, offset);
 }
 
-// legacy: irgenerator/abi-info.spice:178-185 (ABIInfo.classifyReturnTypeWin64)
 f<ReturnABIInfo> ABIInfo.classifyReturnTypeWin64(llvm::Type llvmType) {
     // Aggregates of size 1, 2, 4 or 8 bytes are returned in RAX, all others via memory
     const unsigned long size = this.module.getTypeAllocSize(llvmType);
@@ -199,7 +187,6 @@ f<ReturnABIInfo> ABIInfo.classifyReturnTypeWin64(llvm::Type llvmType) {
     return coerced(llvmType, llvm::getIntNTy(*this.context, cast<unsigned int>(size * 8l)));
 }
 
-// legacy: irgenerator/abi-info.spice:187-206 (ABIInfo.classifyReturnTypeAArch64)
 f<ReturnABIInfo> ABIInfo.classifyReturnTypeAArch64(llvm::Type llvmType) {
     // Homogeneous floating point aggregates with up to four members are returned in the floating point registers
     const unsigned long memberCount = this.getHomogeneousFPAggregateMemberCount(llvmType);
@@ -221,7 +208,6 @@ f<ReturnABIInfo> ABIInfo.classifyReturnTypeAArch64(llvm::Type llvmType) {
     return coerced(llvmType, llvm::getIntNTy(*this.context, 128));
 }
 
-// legacy: irgenerator/abi-info.spice:208-215 (ABIInfo.classifyReturnTypeWebAssembly)
 f<ReturnABIInfo> ABIInfo.classifyReturnTypeWebAssembly(llvm::Type llvmType) {
     // Structs with a single scalar element are returned as this element, all other aggregates via memory
     const llvm::Type elementType = this.getSingleElementType(llvmType);
@@ -234,7 +220,6 @@ f<ReturnABIInfo> ABIInfo.classifyReturnTypeWebAssembly(llvm::Type llvmType) {
 /**
  * Get the integer type for the eightbyte at the given offset in the given type, like Clang's GetINTEGERTypeAtOffset
  */
-// legacy: irgenerator/abi-info.spice:220-239 (ABIInfo.getIntegerTypeAtOffset)
 f<llvm::Type> ABIInfo.getIntegerTypeAtOffset(llvm::Type llvmType, unsigned long offset) {
     llvm::Type scalarType = this.getScalarTypeAtOffset(llvmType, offset);
     if !scalarType.isNull() {
@@ -261,7 +246,6 @@ f<llvm::Type> ABIInfo.getIntegerTypeAtOffset(llvm::Type llvmType, unsigned long 
  *
  * @return Scalar type or a null type, if there is none
  */
-// legacy: irgenerator/abi-info.spice:246-264 (ABIInfo.getScalarTypeAtOffset)
 f<llvm::Type> ABIInfo.getScalarTypeAtOffset(llvm::Type llvmType, unsigned long offset) {
     if llvmType.isStructTy() {
         if offset >= this.module.getTypeAllocSize(llvmType) {
@@ -285,7 +269,6 @@ f<llvm::Type> ABIInfo.getScalarTypeAtOffset(llvm::Type llvmType, unsigned long o
 /**
  * Check if none of the scalars in the given type overlaps the given bit range, like Clang's BitsContainNoUserData
  */
-// legacy: irgenerator/abi-info.spice:269-280 (ABIInfo.bitsContainNoUserData)
 f<bool> ABIInfo.bitsContainNoUserData(llvm::Type llvmType, unsigned long startBit, unsigned long endBit) {
     Vector<Scalar> scalars;
     this.collectScalars(llvmType, 0l, scalars);
@@ -302,7 +285,6 @@ f<bool> ABIInfo.bitsContainNoUserData(llvm::Type llvmType, unsigned long startBi
 /**
  * Collect all scalars in the given type, together with their offsets
  */
-// legacy: irgenerator/abi-info.spice:285-302 (ABIInfo.collectScalars)
 p ABIInfo.collectScalars(llvm::Type llvmType, unsigned long offset, Vector<Scalar>& scalars) {
     if llvmType.isStructTy() {
         const unsigned int elementCount = llvmType.getStructNumElements();
@@ -328,7 +310,6 @@ p ABIInfo.collectScalars(llvm::Type llvmType, unsigned long offset, Vector<Scala
  *
  * @return Number of members or 0, if the type is no homogeneous floating point aggregate
  */
-// legacy: irgenerator/abi-info.spice:310-324 (ABIInfo.getHomogeneousFPAggregateMemberCount)
 f<unsigned long> ABIInfo.getHomogeneousFPAggregateMemberCount(llvm::Type llvmType) {
     Vector<Scalar> scalars;
     this.collectScalars(llvmType, 0l, scalars);
@@ -350,7 +331,6 @@ f<unsigned long> ABIInfo.getHomogeneousFPAggregateMemberCount(llvm::Type llvmTyp
  *
  * @return Element type or a null type, if the type is no single element struct
  */
-// legacy: irgenerator/abi-info.spice:331-343 (ABIInfo.getSingleElementType)
 f<llvm::Type> ABIInfo.getSingleElementType(llvm::Type llvmType) {
     Vector<Scalar> scalars;
     this.collectScalars(llvmType, 0l, scalars);
@@ -365,17 +345,14 @@ f<llvm::Type> ABIInfo.getSingleElementType(llvm::Type llvmType) {
     return elementType;
 }
 
-// legacy: irgenerator/abi-info.spice:345-347 (direct)
 f<ReturnABIInfo> direct(llvm::Type llvmType) {
     return ReturnABIInfo{ReturnABIKind::DIRECT, llvmType, llvm::Type()};
 }
 
-// legacy: irgenerator/abi-info.spice:349-351 (coerced)
 f<ReturnABIInfo> coerced(llvm::Type llvmType, llvm::Type coercedType) {
     return ReturnABIInfo{ReturnABIKind::COERCED, llvmType, coercedType};
 }
 
-// legacy: irgenerator/abi-info.spice:353-355 (indirect)
 f<ReturnABIInfo> indirect(llvm::Type llvmType) {
     return ReturnABIInfo{ReturnABIKind::INDIRECT, llvmType, llvm::Type()};
 }

@@ -52,7 +52,6 @@ public p CallTarget.ctor() {
  *
  * @param target Receives the variable of a method call or of a call through a function pointer
  */
-// legacy: TC:5080-5130
 public f<CallKind> getCallKind(FnCheckContext* ctx, SemaContext* sema, FieldLookup& fields, const Interner* interner, ModuleId module, NodeId call,
     const astn::FctCallNode& node, CallTarget& target) {
     TypeStore& store = *ctx.types;

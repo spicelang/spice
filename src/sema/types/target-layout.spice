@@ -128,7 +128,6 @@ public f<AggregateLayout> layoutStruct(const Vector<ScalarLayout>& elements, boo
  * @param fields Layouts of the fields
  * @return The layout
  */
-// legacy: symboltablebuilder/type.spice:694-739 (toLLVMType, union case)
 public f<AggregateLayout> layoutUnion(const ScalarLayout& tag, const Vector<ScalarLayout>& fields) {
     unsigned long maxSize = 0ul;
     unsigned long maxAlign = 1ul;
@@ -169,7 +168,6 @@ public f<ScalarLayout> layoutArray(const ScalarLayout& element, unsigned long co
  * @param out Receives the size and the alignment
  * @return Whether the type has a layout. A dyn, generic, alias, invalid or unresolved type has none (legacy: "Cannot determine LLVM type")
  */
-// legacy: symboltablebuilder/type.spice:593-758 (toLLVMType), 770-786 (getTypeAllocSize, getABITypeAlign)
 public f<bool> getTypeLayout(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId id, ScalarLayout& out) {
     const TypeNode& node = store.get(id);
     switch node.kind {
@@ -218,7 +216,6 @@ public f<bool> getTypeLayout(ITargetLayout* target, IAggregateShapes* shapes, co
  *
  * @return Whether the layout could be computed
  */
-// legacy: symboltablebuilder/type.spice:660-754 (toLLVMType)
 public f<bool> getAggregateLayout(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId id, AggregateLayout& out) {
     const TypeKind kind = store.get(id).kind;
     const ScalarLayout pointer = target.getScalarLayout(TypeKind::PTR);
@@ -266,7 +263,6 @@ public f<bool> getAggregateLayout(ITargetLayout* target, IAggregateShapes* shape
  * @param out Receives the offset in bytes
  * @return Whether the path is valid
  */
-// legacy: symboltablebuilder/type.spice:796-806 (getFieldOffset)
 public f<bool> getFieldOffset(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId structType, const Vector<unsigned long>& indexPath, unsigned long& out) {
     out = 0ul;
     TypeId current = structType;

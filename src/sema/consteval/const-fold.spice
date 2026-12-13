@@ -19,7 +19,6 @@ import "@/sema/model/const-value";
  * neither is a nested division by zero (a hard error in legacy). `foldBinary` gets operands that exist already, so the caller has to ask
  * `shortCircuits` before it evaluates the next operand.
  */
-// legacy: AST:3404-3659 (getCompileTimeValue)
 
 public type FoldOp enum {
     LOGICAL_OR,
@@ -94,7 +93,6 @@ const long SHIFT_COUNT_MASK = 63l;
  * @param rhs Right operand
  * @return Value, or the division by zero flag
  */
-// legacy: AST:3444-3602
 public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const ConstValue& rhs) {
     FoldResult out;
     const long a = lhs.asLong();
@@ -144,7 +142,6 @@ public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const ConstVal
  * @return Whether `op` is `||` with a true or `&&` with a false left operand: legacy does not evaluate the right operand then, and the result is
  *         the left operand's truth value
  */
-// legacy: AST:3449-3457, 3467-3475
 public f<bool> shortCircuits(FoldOp op, const ConstValue& lhs) {
     if op == FoldOp::LOGICAL_OR {
         return lhs.asBool();
@@ -163,7 +160,6 @@ public f<bool> shortCircuits(FoldOp op, const ConstValue& lhs) {
  * @param kind Kind of the type of the divisor: long, int, short, or char for everything else (legacy: byte and char)
  * @return Whether the divisor is zero in that type
  */
-// legacy: TC:526-536 (checkIntegerDivisionByZero)
 public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {
     switch kind {
         case ConstKind::LONG: { return divisor.asLong() == 0l; }
@@ -180,7 +176,6 @@ public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {
  * @param operand Operand
  * @return Value
  */
-// legacy: AST:3617-3627
 public f<ConstValue> foldUnary(FoldUnaryOp op, const ConstValue& operand) {
     const long a = operand.asLong();
     switch op {

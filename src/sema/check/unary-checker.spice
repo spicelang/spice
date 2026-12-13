@@ -36,7 +36,6 @@ import "@/syntax/ast/nodes-expr" as astn;
  * The result of an operator is a temporary: legacy lets `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
  * a temporary (5a.5 decision, see the deviations log). A dereference and a subscript are places.
  */
-// legacy: typechecker/type-checker.spice:4420-4779
 public type UnaryChecker struct {
     FnCheckContext* ctx
     OpChecker* ops
@@ -60,7 +59,6 @@ public p UnaryChecker.ctor(FnCheckContext* ctx, OpChecker* ops, OpOverloads* ove
  *
  * @param out Receives the call, or the unresolved expression if the lookup failed
  */
-// legacy: OR:1212, 1244 (the call of isOperatorOverloadingFctAvailable of each unary operator)
 f<OpOverloadVerdict> UnaryChecker.tryOverload(NodeId node, OpKind op, const TypedExpr& operand, TypedExpr& out) {
     Vector<TypedExpr> operands;
     operands.pushBack(operand);
@@ -119,7 +117,6 @@ f<ConvKind> UnaryChecker.getCastKind(const QualType& dst, const QualType& src) {
  * A cast `cast<T>(expr)`. The target type is resolved before the operand. A cast to the same type is a warning. The heap qualifier that changes, and the casts
  * between pointers, strings and long need an unsafe block
  */
-// legacy: TC:4420-4447 (visitCastExpr), OR:1272-1338 (getCastResultType)
 public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     IExprChecker* exprs = this.ctx.exprs;
     TypeStore& store = *this.ctx.types;
@@ -132,7 +129,6 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     if this.isUnresolved(src) {
         return src;
     }
-    // legacy: TC:4434-4436 (visitCastExpr)
     // Inside a manifestation the cast may be an identity cast for some substitutions only, so legacy raises it for the other bodies (the type mapping is empty)
     if src.valueType.id == dstType.id && src.valueType.quals.equals(dstType.quals) && !this.ctx.hasTypeMapping {
         this.ctx.addWarning(CompilerWarningType::IDENTITY_CAST, id, String("You cast from a type to itself. Thus, this can be simplified."));
@@ -179,7 +175,6 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
 }
 
 // The operand of `++` and `--` was written, so it is initialized from now on
-// legacy: TC:4469-4477, 4483-4491, 4681-4689, 4696-4704 (updateState(INITIALIZED) of the operand entry)
 p UnaryChecker.markWritten(const TypedExpr& operand) {
     this.ctx.markWritten(operand.entry);
 }
@@ -187,7 +182,6 @@ p UnaryChecker.markWritten(const TypedExpr& operand) {
 /**
  * The prefix operators `-`, `++`, `--`, `!`, `~`, `*` and `&`
  */
-// legacy: TC:4449-4514 (visitPrefixUnaryExpr), OR:1171-1239
 public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::PrefixUnaryExprNode& node = this.ctx.ast.getPrefixUnaryExpr(id);
@@ -313,7 +307,7 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             const bool isIncrement = node.op == PostfixUnaryOp::OP_PLUS_PLUS;
             TypedExpr overloaded;
             if this.tryOverload(id, isIncrement ? OpKind::POSTFIX_PLUS_PLUS : OpKind::POSTFIX_MINUS_MINUS, operand, overloaded) != OpOverloadVerdict::NONE {
-                // legacy: TC:4677-4690. The write is noted behind the result type, whether an overload or the rule table gave it (capture access, lifecycle)
+                // The write is noted behind the result type, whether an overload or the rule table gave it (capture access, lifecycle)
                 this.markWritten(operand);
                 return overloaded;
             }
@@ -350,7 +344,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     if this.isUnresolved(index) {
         return index;
     }
-    // legacy: TC:4535-4541. The call is the value of the expression, its result is the item (a reference, for the operators of the std)
+    // The call is the value of the expression, its result is the item (a reference, for the operators of the std)
     Vector<TypedExpr> operands;
     operands.pushBack(operand);
     operands.pushBack(index);

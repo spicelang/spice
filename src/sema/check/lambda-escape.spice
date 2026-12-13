@@ -15,7 +15,6 @@ import "@/syntax/ast/ast-node";
  * `Lambda<...>` of `std/type/lambda` instead, with the type of the lambda without its capture flag. A function or procedure without captures is a plain function
  * pointer and passes. The wrapper itself hands its lambda back and stores it in a field of its own, so the files of the std are exempt (`FnCheckContext.isStdFile`).
  */
-// legacy: typechecker/type-checker.spice:3006-3015 (visitReturnStmt), 3858-3872 (visitAssignExpr)
 public type LambdaEscape struct {
     FnCheckContext* ctx
     TypePrinter* printer
@@ -49,7 +48,6 @@ f<String> LambdaEscape.getWrappedTypeName(const TypedExpr& value) {
  * @param node The node of the value
  * @return Whether the value may be returned. If not, the error is reported
  */
-// legacy: TC:3006-3015
 public f<bool> LambdaEscape.checkReturn(NodeId node, const TypedExpr& value) {
     if !this.isCapturingLambda(value) {
         return true;
@@ -66,7 +64,6 @@ public f<bool> LambdaEscape.checkReturn(NodeId node, const TypedExpr& value) {
  * @param node The node of the value
  * @return Whether the value may be stored. If not, the error is reported
  */
-// legacy: TC:3858-3872
 public f<bool> LambdaEscape.checkFieldStore(NodeId node, const TypedExpr& value) {
     if !this.isCapturingLambda(value) {
         return true;

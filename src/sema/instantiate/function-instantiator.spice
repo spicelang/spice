@@ -49,7 +49,6 @@ public p FunctionInstantiator.ctor(SemaContext* sema, AggregateInstantiator* agg
 /**
  * @inheritDoc
  */
-// legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
 public f<QualType> FunctionInstantiator.substitute(const QualType& qualType, const TypeMapping& mapping, const Span& span) {
     return this.aggregates.substituteNested(qualType, mapping, span);
 }
@@ -57,7 +56,6 @@ public f<QualType> FunctionInstantiator.substitute(const QualType& qualType, con
 /**
  * @inheritDoc
  */
-// legacy: typechecker/function-manager.spice:437-501 (matchFunction: the marks, the reuse and the insert)
 public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& span) {
     // An external function has no instance
     if !isFunctionInstanceId(match.instance) {
@@ -82,7 +80,6 @@ public p FunctionInstantiator.materialize(OverloadMatch& match, const Span& span
 /**
  * @inheritDoc
  */
-// legacy: typechecker/function-manager.spice:535-542 (matchFunction: isNewlyInserted of the match, requestRevisitIfRequired)
 public p FunctionInstantiator.release(const OverloadMatch& match) {
     if !isFunctionInstanceId(match.instance) {
         return;
@@ -102,7 +99,6 @@ public p FunctionInstantiator.release(const OverloadMatch& match) {
 /**
  * @inheritDoc
  */
-// legacy: typechecker/function-manager.spice:765-770 (breakOverloadTie: eraseFunction)
 public p FunctionInstantiator.erase(const OverloadMatch& match) {
     if !isFunctionInstanceId(match.instance) || !this.sema.instances.functions.get(match.instance).isSubstantiation {
         return;
@@ -136,7 +132,6 @@ f<bool> isSameTypeList(const Vector<QualType>& lhs, const Vector<QualType>& rhs)
  * @param match A generic match, or one that needs an instance of its own
  * @param out Receives the instance
  */
-// legacy: typechecker/function-manager.spice:192-200, 453-459 (findManifestationBySignature)
 f<bool> FunctionInstantiator.findInstance(const OverloadMatch& match, FunctionInstanceId& out) {
     const unsigned long arity = this.sema.instances.functions.get(match.preset).arity;
     const unsigned long count = this.sema.instances.getInstanceCount(match.decl);
@@ -164,7 +159,6 @@ f<bool> FunctionInstantiator.findInstance(const OverloadMatch& match, FunctionIn
  * @param match A generic match, or one that needs an instance of its own
  * @return The new instance
  */
-// legacy: typechecker/function-manager.spice:210-234 (insertSubstantiation), 462-501
 /**
  * A reference as template type of `T*` makes a pointer to a reference, which cannot be. Legacy visits the parameters of the instance again, and `Type.toPtr` fails at
  * the type of the parameter
@@ -172,7 +166,6 @@ f<bool> FunctionInstantiator.findInstance(const OverloadMatch& match, FunctionIn
  * @param decl The declaration of the function
  * @param paramTypes The parameter types of the instance
  */
-// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
 p FunctionInstantiator.checkRefPointers(DeclId decl, const Vector<QualType>& paramTypes) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     for unsigned long i = 0ul; i < paramTypes.getSize() && i < function.params.getSize(); i++ {

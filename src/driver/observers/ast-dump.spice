@@ -24,7 +24,6 @@ import "@/syntax/ast/dot-printer";
  * @param sourceManager Source manager that knows the file of the syntax
  * @return The dot code
  */
-// legacy: source-file.spice:307-337 (runASTVisualizer), 1796-1803 (visualizerPreamble)
 public f<String> buildAstDotCode(const Module& file, const ModuleSyntax& syntax, const SourceManager& sourceManager) {
     String dotCode = file.isMainFile ? String("digraph {\n rankdir=\"TB\";\n") : String("subgraph {\n");
     dotCode += " label=\"" + String(FilePath(file.path).toGenericString()) + "\";\n";
@@ -36,7 +35,6 @@ public f<String> buildAstDotCode(const Module& file, const ModuleSyntax& syntax,
  * @param file The module
  * @return The name of the dot file of the AST of the module in the output dir
  */
-// legacy: source-file.spice:1767-1771 (dumpOutput)
 public f<String> getAstDumpFileName(const Module& file) {
     return FilePath(file.path).getBaseName() + "-ast.dot";
 }
@@ -55,7 +53,6 @@ public p AstDumpHooks.ctor(ModuleLoader* loader, const SourceManager* sourceMana
     this.sink = sink;
 }
 
-// legacy: source-file.spice:307-337 (runASTVisualizer), 1805-1853 (visualizerOutput)
 public f<ParseHookResult> AstDumpHooks.afterParse(ModuleId module) {
     if !this.options.dump.dumpAST {
         return ParseHookResult::CONTINUE;
@@ -81,7 +78,6 @@ public f<bool> AstDumpHooks.afterFrontEnd(ModuleId module) {
 /**
  * Write the dot file of the AST into the output dir, and render it to SVG with Graphviz
  */
-// legacy: source-file.spice:1767-1778 (dumpOutput), 1805-1840 (visualizerOutput)
 f<bool> AstDumpHooks.writeDumpFile(const Module& file, const String& dotCode) {
     return writeDotDump(*this.options, this.sink, getAstDumpFileName(file), dotCode);
 }

@@ -10,7 +10,6 @@ import "@/base/manifest";
 import "@/diag/diagnostic";
 
 // Ids of the lint rules. They are the keys of the rules in the [lint.rules] table of the manifest
-// legacy: linter/lint-config.spice:6-8
 public const string NAMING_CONVENTION_RULE_ID = "naming-convention";
 public const string TOO_MANY_PARAMETERS_RULE_ID = "too-many-parameters";
 public const string CYCLOMATIC_COMPLEXITY_RULE_ID = "cyclomatic-complexity";
@@ -27,7 +26,6 @@ const string LINT_RULES_TABLE_NAME = "rules";
 /**
  * Configuration of a single lint rule. It can be adjusted in the [lint.rules] table of the manifest (spice.toml)
  */
-// legacy: linter/lint-config.spice:16-20
 public type LintRuleConfig struct {
     public bool enabled = true
     public Severity severity = Severity::WARNING
@@ -37,14 +35,12 @@ public type LintRuleConfig struct {
 /**
  * Configuration of all lint rules. Defaults to the built-in configuration, if the manifest does not adjust it
  */
-// legacy: linter/lint-config.spice:25-29
 public type LintConfig struct {
     public LintRuleConfig namingConvention
     public LintRuleConfig tooManyParameters
     public LintRuleConfig cyclomaticComplexity
 }
 
-// legacy: linter/lint-config.spice:34-37
 public p LintConfig.ctor() {
     this.tooManyParameters.max = DEFAULT_MAX_PARAM_COUNT;
     this.cyclomaticComplexity.max = DEFAULT_MAX_CYCLOMATIC_COMPLEXITY;
@@ -56,7 +52,6 @@ public p LintConfig.ctor() {
  * @param ruleId Id of the rule
  * @return Configuration of the rule or nil, if there is no rule with the given id
  */
-// legacy: linter/lint-config.spice:36-47
 public f<LintRuleConfig*> LintConfig.getRuleConfig(const String& ruleId) {
     if ruleId == NAMING_CONVENTION_RULE_ID {
         return &this.namingConvention;
@@ -76,7 +71,6 @@ public f<LintRuleConfig*> LintConfig.getRuleConfig(const String& ruleId) {
  * @param ruleId Id of the rule
  * @return Has a threshold or not
  */
-// legacy: linter/lint-config.spice:55-57
 public f<bool> hasRuleThreshold(const String& ruleId) {
     return ruleId == TOO_MANY_PARAMETERS_RULE_ID || ruleId == CYCLOMATIC_COMPLEXITY_RULE_ID;
 }
@@ -89,7 +83,6 @@ public f<bool> hasRuleThreshold(const String& ruleId) {
  * @param ruleTable Table of the rule
  * @param ruleConfig Configuration to update
  */
-// legacy: util/manifest.spice:97-113 (inside readLintRulesTable)
 p readLintRuleTable(ManifestReader& reader, const String& ruleId, TomlValue* ruleTable, LintRuleConfig& ruleConfig) {
     const String ruleTableName = String(TABLE_LINT) + "." + LINT_RULES_TABLE_NAME + "." + ruleId;
     if !reader.expectTable(ruleTable, ruleTableName) {
@@ -131,7 +124,6 @@ p readLintRuleTable(ManifestReader& reader, const String& ruleId, TomlValue* rul
  * @param rulesTable Value of the [lint.rules] table
  * @param config Configuration to update
  */
-// legacy: util/manifest.spice:86-114 (readLintRulesTable)
 p readLintRulesTable(ManifestReader& reader, TomlValue* rulesTable, LintConfig& config) {
     const String rulesTableName = String(TABLE_LINT) + "." + LINT_RULES_TABLE_NAME;
     if !reader.expectTable(rulesTable, rulesTableName) {
@@ -158,7 +150,6 @@ p readLintRulesTable(ManifestReader& reader, TomlValue* rulesTable, LintConfig& 
  *              INVALID_MANIFEST diagnostic. Empty, if the manifest is valid
  * @return Configuration of the lint rules. The default configuration, if there was an error
  */
-// legacy: util/manifest.spice:204-224 (readLintConfig)
 public f<LintConfig> readLintConfig(const FilePath& manifestPath, const FilePath& displayBaseDir, String& error) {
     LintConfig config;
     error = String("");

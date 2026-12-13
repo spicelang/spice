@@ -56,7 +56,7 @@ f<SirId> findForeach(CallRun& run, unsigned long& bodyOut) {
     return findForeach(run, 0u, bodyOut);
 }
 
-// legacy: TC:3173-3306. An iterator is iterated as it is: the declaration of the anonymous iterator binds it by reference, and the protocol functions are found
+// An iterator is iterated as it is: the declaration of the anonymous iterator binds it by reference, and the protocol functions are found
 #[test]
 f<bool> testForeachOverAnIterator() {
     CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item : numbers {\n    }\n}\n", true);

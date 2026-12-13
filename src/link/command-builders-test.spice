@@ -50,7 +50,6 @@ f<String> joinArgs(const Vector<String>& args) {
     return joined;
 }
 
-// legacy: linker/external-linker-interface.spice:815-855 (testAppendCompileArgs)
 #[test]
 f<bool> testAppendCompileArgs() {
     Vector<String> invokerArgs;
@@ -87,7 +86,6 @@ f<bool> testAppendCompileArgs() {
     return true;
 }
 
-// legacy: linker/external-linker-interface.spice:868-912 (testFreestandingLinkerSetup)
 #[test]
 f<bool> testFreestandingLinkerSetup() {
     // A hosted Linux executable is a PIE with full RELRO
@@ -132,7 +130,6 @@ f<bool> testFreestandingLinkerSetup() {
     return true;
 }
 
-// legacy: linker/external-linker-interface.spice:915-949 (testWasmLinkerSetup)
 #[test]
 f<bool> testWasmLinkerSetup() {
     // A freestanding WebAssembly module has no entry point and exports all symbols. It is self-contained without '-static'
@@ -172,7 +169,6 @@ f<bool> testWasmLinkerSetup() {
     return true;
 }
 
-// legacy: linker/external-linker-interface.spice:952-974 (testBuiltinsLibraryQueryArgs)
 #[test]
 f<bool> testBuiltinsLibraryQueryArgs() {
     LinkSettings settings;

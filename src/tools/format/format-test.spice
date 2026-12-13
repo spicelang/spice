@@ -39,7 +39,6 @@ f<String> formatForTest(const string sourceCode) {
     return formatForTest(sourceCode, config);
 }
 
-// legacy: formatter/formatter.spice:1203-1208
 #[test]
 f<bool> testFormatterSpacing() {
     const String formatted = formatForTest("f<int>main(){int x=-1+2*3;int* ptr=&x;Vector<Vector<int>>v;return cast<int>(*ptr)<x?x:-x;}");
@@ -47,7 +46,6 @@ f<bool> testFormatterSpacing() {
     return true;
 }
 
-// legacy: formatter/formatter.spice:1210-1215
 #[test]
 f<bool> testFormatterIndentation() {
     const String formatted = formatForTest("p foo()\n{\n  if true\n  {\n  bar(1,\n  2);\n  }\n  else {\n    baz();\n  }\n}\n");
@@ -55,7 +53,6 @@ f<bool> testFormatterIndentation() {
     return true;
 }
 
-// legacy: formatter/formatter.spice:1217-1222
 #[test]
 f<bool> testFormatterBlankLinesAndComments() {
     const String formatted = formatForTest("// Header\n\n\n\nimport \"std/io/file\";\n\nf<int> main() {\n\n    int a = 1;   // One\n    int bb = 2;  // Two\n\n}\n");
@@ -63,7 +60,6 @@ f<bool> testFormatterBlankLinesAndComments() {
     return true;
 }
 
-// legacy: formatter/formatter.spice:1224-1239
 #[test]
 f<bool> testFormatterConfig() {
     const string sourceCode = "p foo() {\n    if true {\n        a();\n\n\n\n        b();\n    }\n}\n";
@@ -81,7 +77,6 @@ f<bool> testFormatterConfig() {
     return true;
 }
 
-// legacy: formatter/formatter.spice:1241-1253
 #[test]
 f<bool> testFormatterComparesTokensExactly() {
     SourceManager sourceManager;
@@ -100,7 +95,6 @@ f<bool> testFormatterComparesTokensExactly() {
     return true;
 }
 
-// legacy: formatter/formatter.spice:1255-1267
 #[test]
 f<bool> testFormatterKeepsTokensApart() {
     assert mustSeparateTexts(String("-"), String("-"), false);
@@ -146,7 +140,6 @@ f<bool> testFormatterAllowsReservedTypeNames() {
     return true;
 }
 
-// legacy: util/manifest.spice:262-302 (the format part of testManifestConfig)
 #[test]
 f<bool> testFormatConfigFromManifest() {
     const FilePath dir = makeUniqueTestDir("spice-format-config-test");

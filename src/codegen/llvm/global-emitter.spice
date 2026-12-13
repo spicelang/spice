@@ -21,7 +21,6 @@ import "@/sema/types/type-store";
  * Emits the global variables of a module. A global has the type that the declaration resolved to, the initial value is the literal of the declaration or the default
  * value of the type. The default is stored in every build mode: a global without an initializer would be an external declaration
  */
-// legacy: ir-generator.spice:2356-2395 (visitGlobalVarDef)
 public type GlobalEmitter struct {
     CodegenUnit* unit
     const TypeStore* store
@@ -59,7 +58,6 @@ public p GlobalEmitter.emitModule(ModuleId module) {
  *
  * @param decl The declaration of the variable
  */
-// legacy: ir-generator.spice:2356-2395 (visitGlobalVarDef)
 public p GlobalEmitter.emitGlobal(DeclId decl) {
     const DeclHeader& header = this.decls.headers.get(decl.index);
     const QualType globalType = this.resolved.getDeclType(decl);
@@ -81,7 +79,6 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     var.setInitializer(initializer);
     this.unit.setGlobalInitializer(decl, initializer);
     this.unit.setGlobal(decl, varAddress);
-    // legacy: ir-generator.spice:2392 (generateGlobalVarDebugInfo)
     if this.unit.debug.full && this.model != nil<const ModelView*> {
         DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
         this.unit.debug.generateGlobalVarDebugInfo(var, types.getLine(header.span), types.getType(globalType), !globalType.quals.isPublic());

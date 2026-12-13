@@ -40,7 +40,6 @@ import "@/syntax/ast/ast-node";
  * Not decided here, with the work package that decides it: an overloaded `operator=` (5b, the body is incomplete), and a generic struct (5d, its
  * manifestation has no instance). A temporary that the target takes over is no longer tracked by the lifetime tracker (`deleteAnonymous` of legacy).
  */
-// legacy: typechecker/op-rule-manager.spice:862-900 (performStructAssign), typechecker/type-checker.spice:324-332, 7957-8006 (implicitlyCallStruct*)
 public type StructAssign struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -81,7 +80,6 @@ public f<bool> StructAssign.findInstance(const QualType& structType, StructInsta
  * @param callee The procedure, or none
  * @param node The node of the error
  */
-// legacy: typechecker/type-checker.spice:324-332 (ensureImplicitCallVisibility)
 public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
     if !isFunctionInstanceId(callee) {
         return;
@@ -96,7 +94,6 @@ public p StructAssign.ensureVisible(FunctionInstanceId callee, NodeId node) {
 }
 
 // The method of a struct that matches the arguments, strictly, and counts as used. A struct type that is not a value of the struct itself (no instance) has none
-// legacy: typechecker/type-checker.spice:7957-7969 (implicitlyCallStructMethod)
 f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Symbol name, const Vector<RequestedArg>& args, NodeId node) {
     StructInstanceId id;
     if !this.findInstance(structType, id) {
@@ -116,7 +113,6 @@ f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Sy
  * @param node The node of the error of the visibility
  * @return The copy constructor, none if the struct has no constructor that takes a `const T&` (a bit copy then)
  */
-// legacy: typechecker/type-checker.spice:7996-8006 (implicitlyCallStructCopyCtor)
 public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& structType, NodeId node) {
     const QualType unwrapped = removeReferenceWrapper(this.sema.types, structType);
     const FunctionInstanceId ctor = this.lookupImplicit(unwrapped, this.queries.ctorName, getConstRefArg(this.sema.types, unwrapped), node);
@@ -129,7 +125,6 @@ public f<FunctionInstanceId> StructAssign.implicitCopyCtor(const QualType& struc
  * @param node The node of the error of the visibility
  * @return The move constructor. A struct without one takes the copy constructor, which accepts an rvalue too. None if the struct has no constructor for it
  */
-// legacy: typechecker/type-checker.spice:7978-7988 (implicitlyCallStructMoveCtor)
 public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& structType, NodeId node) {
     TypeStore& store = this.sema.types;
     const QualType unwrapped = removeReferenceWrapper(store, structType);
@@ -145,7 +140,6 @@ public f<FunctionInstanceId> StructAssign.implicitMoveCtor(const QualType& struc
  * @param structType The struct to destruct
  * @return The destructor without the check of its visibility, none if the struct has none
  */
-// legacy: typechecker/type-checker.spice:8148 (implicitlyCallStructMethod of doExprScopeCleanup, which checks nothing)
 public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType, NodeId node = noNodeId()) {
     const Vector<RequestedArg> noArgs;
     return this.lookupImplicit(removeReferenceWrapper(this.sema.types, structType), this.queries.dtorName, noArgs, node);
@@ -156,7 +150,6 @@ public f<FunctionInstanceId> StructAssign.lookupDtor(const QualType& structType,
  * @param node The node of the error of the visibility
  * @return The destructor, none if the struct has none
  */
-// legacy: typechecker/type-checker.spice:3915-3916 (implicitlyCallStructMethod for the destructor, ensureImplicitCallVisibility)
 public f<FunctionInstanceId> StructAssign.implicitDtor(const QualType& structType, NodeId node) {
     const FunctionInstanceId dtor = this.lookupDtor(structType, node);
     this.ensureVisible(dtor, node);
@@ -175,7 +168,6 @@ public f<bool> StructAssign.isMoveCtor(FunctionInstanceId ctor) {
  * Whether the value of a return statement can be passed on without a copy: a local variable of the body itself that the statement returns as it is. A field,
  * a global and a value that is reached through a variable belong to someone else and are copied
  */
-// legacy: typechecker/type-checker.spice:3603-3626 (isReturnValueOptimizable)
 public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
     TypeStore& store = this.sema.types;
     if value.isTemporary || isRef(store, value.valueType) || value.local == noLocalId() {
@@ -196,7 +188,6 @@ public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
  * @param outcome Receives the decision
  * @return The type, or the unresolved type if the decision is left to a later work package (the body is marked incomplete then)
  */
-// legacy: typechecker/op-rule-manager.spice:862-900 (performStructAssign)
 public f<QualType> StructAssign.perform(NodeId node, const QualType& structType, const TypedExpr& value, bool isDecl, bool isReturn, StructAssignment& outcome) {
     TypeStore& store = this.sema.types;
     StructInstanceId id;
@@ -284,7 +275,6 @@ f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsS
  * @param isFieldInit Whether the target is a direct field of `this` in a constructor
  * @return The destructor, none if the assignment calls none
  */
-// legacy: typechecker/type-checker.spice:3895-3918 (visitAssignExpr: lhsDtorFct), 3532-3544 (isDestructibleTempStealTarget), 3557-3592 (isAlwaysConstructedLvalue)
 public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const TypedExpr& lhs, const StructAssignment& outcome, bool isFieldDecl, bool isFieldInit) {
     TypeStore& store = this.sema.types;
     const QualType lhsStruct = toNonConst(removeReferenceWrapper(store, lhs.valueType));

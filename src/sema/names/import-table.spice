@@ -17,7 +17,6 @@ import "@/syntax/ast/ast-node";
 /**
  * One import of a module
  */
-// legacy: importcollector/import-collector.spice:154 (the symbol of the import), ast/ast-nodes.spice (ASTImportDefNode: importName, importPath)
 public type ImportRecord struct {
     public ModuleId importer
     public Symbol name // The import name: the alias, or the name that the compiler derives from the path

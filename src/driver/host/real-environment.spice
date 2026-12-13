@@ -37,7 +37,7 @@ public f<bool> RealEnvironment.isDirectory(const String& path) {
     return dirExists(path.getRaw());
 }
 
-// legacy: driver.spice:333-344. The relative path is empty if there is none, e.g. on another drive than the working directory
+// The relative path is empty if there is none, e.g. on another drive than the working directory
 public f<FilePath> RealEnvironment.makeRelative(const FilePath& path) {
     return path.relative();
 }

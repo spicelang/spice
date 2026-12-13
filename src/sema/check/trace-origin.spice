@@ -28,7 +28,6 @@ const string CTOR_NAME = "ctor";
  * body selects such a callee, all of them read it. The port decides for every checked call, so a manifestation that selects another overload (the callee depends
  * on the template types) is no origin (deviations log, 5g.3)
  */
-// legacy: typechecker/type-checker.spice:5236-5246, 5368-5382 (isResultErrorCtor)
 public type TraceOriginQuery struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -58,7 +57,6 @@ public p TraceOriginQuery.ctor(FnCheckContext* ctx, SemaContext* sema, TypeResol
  * @param match The callee of a call, after the visibility checks
  * @return Whether the call starts a fresh error trace
  */
-// legacy: typechecker/type-checker.spice:5236-5246
 public f<bool> TraceOriginQuery.isOrigin(const OverloadMatch& match) {
     if !this.options.errorReturnTracing || !isFunctionInstanceId(match.instance) || this.sema.decls.get(match.decl).kind == DeclKind::EXT {
         return false;
@@ -76,7 +74,6 @@ public f<bool> TraceOriginQuery.isOrigin(const OverloadMatch& match) {
 /**
  * @return Whether the callee is the error constructor of `Result<T>`, i.e. `Result<T>(const Error&)`
  */
-// legacy: typechecker/type-checker.spice:5368-5382 (isResultErrorCtor)
 f<bool> TraceOriginQuery.isResultErrorCtor(const OverloadMatch& match) {
     TypeStore& store = this.sema.types;
     const FunctionInstance& fct = this.sema.instances.functions.get(match.instance);

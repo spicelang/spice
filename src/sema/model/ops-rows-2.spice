@@ -13,7 +13,6 @@ import "@/sema/types/type-kind";
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:266-270, 1023; IR:477-508
 public p addBitwiseAndRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::INT, TypeKind::INT, ResultSel::KIND, TypeKind::INT, 0u, LoweringKind::AND, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::BITWISE_AND, TypeKind::SHORT, TypeKind::SHORT, ResultSel::KIND, TypeKind::SHORT, 0u, LoweringKind::AND, OperandPrep::NONE));
@@ -27,7 +26,6 @@ public p addBitwiseAndRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:266-270, 1023; IR:477-508
 public f<unsigned int> findBitwiseAndRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::INT: {
@@ -71,7 +69,6 @@ public f<unsigned int> findBitwiseAndRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:273-301, 1028-1057; IR:513-603
 public p addEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::EQUAL, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_EQ, OperandPrep::RHS_TO_FP));
@@ -112,7 +109,6 @@ public p addEqualRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:273-301, 1028-1057; IR:513-603
 public f<unsigned int> findEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -213,7 +209,6 @@ public f<unsigned int> findEqualRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:304-332, 1028-1057; IR:513-603
 public p addNotEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::NOT_EQUAL, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_NE, OperandPrep::RHS_TO_FP));
@@ -254,7 +249,6 @@ public p addNotEqualRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:304-332, 1028-1057; IR:513-603
 public f<unsigned int> findNotEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -355,7 +349,6 @@ public f<unsigned int> findNotEqualRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:335-353, 1062-1075; IR:651-704
 public p addLessRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::LESS, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_LT, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::LESS, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_LT, OperandPrep::RHS_TO_FP));
@@ -383,7 +376,6 @@ public p addLessRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:335-353, 1062-1075; IR:651-704
 public f<unsigned int> findLessRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -451,7 +443,6 @@ public f<unsigned int> findLessRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:356-374, 1062-1075; IR:651-704
 public p addGreaterRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::GREATER, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_GT, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::GREATER, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_GT, OperandPrep::RHS_TO_FP));
@@ -479,7 +470,6 @@ public p addGreaterRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:356-374, 1062-1075; IR:651-704
 public f<unsigned int> findGreaterRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {
@@ -547,7 +537,6 @@ public f<unsigned int> findGreaterRule(TypeKind lhs, TypeKind rhs) {
  *
  * @param rules The rows of the table so far
  */
-// legacy: OR:377-395, 1062-1079; IR:651-704
 public p addLessEqualRules(Vector<OpRule>& rules) {
     rules.pushBack(OpRule(OpKind::LESS_EQUAL, TypeKind::DOUBLE, TypeKind::DOUBLE, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_LE, OperandPrep::NONE));
     rules.pushBack(OpRule(OpKind::LESS_EQUAL, TypeKind::DOUBLE, TypeKind::INT, ResultSel::KIND, TypeKind::BOOL, 0u, LoweringKind::FCMP_LE, OperandPrep::RHS_TO_FP));
@@ -575,7 +564,6 @@ public p addLessEqualRules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: OR:377-395, 1062-1079; IR:651-704
 public f<unsigned int> findLessEqualRule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
         case TypeKind::DOUBLE: {

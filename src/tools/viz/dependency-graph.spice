@@ -20,7 +20,6 @@ import "@/source/location";
  * @param root The main module
  * @return The dot code
  */
-// legacy: source-file.spice:501-525 (runDependencyGraphVisualizer), 1796-1803 (visualizerPreamble), dependency-graph-visualizer.spice:26-69
 public f<String> buildDependencyGraphDotCode(ModuleGraph& graph, ModuleId root) {
     const String mainFilePath = String(graph.get(root).path);
     String dotCode = "digraph {\n rankdir=\"TB\";\n label=\"" + String(FilePath(mainFilePath).toGenericString()) + "\";\n";
@@ -42,7 +41,6 @@ public f<String> buildDependencyGraphDotCode(ModuleGraph& graph, ModuleId root) 
  * @param mainSourceFile Path of the main source file
  * @return The name of the dot file of `--dump-to-files`. Legacy names it after the caption in lower case, with the space
  */
-// legacy: source-file.spice:1767-1771 (dumpOutput), 1810-1822 (visualizerOutput)
 public f<String> getDependencyGraphDumpFileName(const FilePath& mainSourceFile) {
     return mainSourceFile.getBaseName() + "-dependency graph.dot";
 }

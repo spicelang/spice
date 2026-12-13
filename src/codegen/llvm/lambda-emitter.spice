@@ -24,7 +24,6 @@ import "@/sema/types/type-ops";
  * The seam to emit the function of a lambda in the middle of the function that holds it. The function emitter implements it: the expression emitter cannot call it,
  * because the function emitter imports the expression emitter
  */
-// legacy: ir-generator.spice:5062-5290 (visitLambda)
 public type ILambdaEmitter interface {
     /**
      * @param parent The context of the function that holds the lambda
@@ -38,7 +37,6 @@ public type ILambdaEmitter interface {
 /**
  * The address of an element of a struct. The first element has the address of the struct
  */
-// legacy: ir-generator.spice:440-451 (insertStructGEP)
 f<llvm::Value> insertStructGEP(FnEmitContext& ctx, llvm::Type structType, llvm::Value base, unsigned int index, const String& name = String()) {
     if index == 0u {
         return base;
@@ -49,7 +47,6 @@ f<llvm::Value> insertStructGEP(FnEmitContext& ctx, llvm::Type structType, llvm::
 /**
  * The name of the variable that a capture takes its value from
  */
-// legacy: symboltablebuilder/capture.spice (the key of the capture map)
 f<Symbol> getCaptureName(FnEmitContext& ctx, SirId source) {
     const SirStore& sir = ctx.body.store;
     switch sir.getKind(source) {
@@ -64,7 +61,6 @@ f<Symbol> getCaptureName(FnEmitContext& ctx, SirId source) {
 /**
  * The position of the declaration of the variable that a capture takes its value from
  */
-// legacy: debug-info-generator.spice:300-311 (the declaration node of the entry of the capture)
 f<Span> getCaptureDeclSpan(FnEmitContext& ctx, SirId source) {
     const SirStore& sir = ctx.body.store;
     switch sir.getKind(source) {
@@ -79,7 +75,6 @@ f<Span> getCaptureDeclSpan(FnEmitContext& ctx, SirId source) {
 /**
  * Whether the first name sorts lexicographically before the second one, like the keys of the map of legacy
  */
-// legacy: std/data/red-black-tree.spice:35-46 (isKeyLess)
 f<bool> isNameLess(const String& lhs, const String& rhs) {
     const unsigned long commonLength = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
     for unsigned long i = 0ul; i < commonLength; i++ {
@@ -99,7 +94,6 @@ f<bool> isNameLess(const String& lhs, const String& rhs) {
  * @param node The `Lambda` node
  * @return The names, the modes and the types of the captures, by the index of the capture, and the position in the struct
  */
-// legacy: ir-generator.spice:5436-5461 (buildCapturesContainerType)
 public f<CaptureLayout> buildCaptureLayout(FnEmitContext& ctx, const LambdaNode& node) {
     const SirStore& sir = ctx.body.store;
     CaptureLayout layout;
@@ -153,7 +147,6 @@ public f<CaptureLayout> buildCaptureLayout(FnEmitContext& ctx, const LambdaNode&
  * @param lambda The function of the lambda
  * @return The address of the fat pointer
  */
-// legacy: ir-generator.spice:5375-5430 (buildFatFctPtr)
 public f<llvm::Value> emitFatPointer(FnEmitContext& ctx, const CaptureLayout& layout, const Vector<llvm::Value>& addresses, llvm::Function lambda) {
     llvm::IRBuilder& builder = ctx.unit.builder;
     llvm::Value capturesPtr;
@@ -196,7 +189,6 @@ public f<llvm::Value> emitFatPointer(FnEmitContext& ctx, const CaptureLayout& la
  * @param ctx The context of the function of the lambda, whose `captureLayout` is set
  * @param capturesSlot The stack slot that holds the pointer to the captures
  */
-// legacy: ir-generator.spice:5464-5497 (unpackCapturesToLocalVariables)
 public p unpackCaptures(FnEmitContext& ctx, llvm::Value capturesSlot) {
     const CaptureLayout& layout = ctx.captureLayout;
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -236,7 +228,6 @@ public p unpackCaptures(FnEmitContext& ctx, llvm::Value capturesSlot) {
     }
 }
 
-// legacy: ir-generator.spice:5483, 5508 (generateLocalVarDebugInfo of a capture)
 p declareCapture(FnEmitContext& ctx, unsigned long index, llvm::Value address, const Vector<unsigned long>& addressOps) {
     if !ctx.unit.debug.full {
         return;

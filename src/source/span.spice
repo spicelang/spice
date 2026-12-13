@@ -61,7 +61,6 @@ public const f<unsigned int> Span.length() {
  * @param other Other span
  * @return Before or not
  */
-// legacy: reader/code-loc.spice:158-160
 public const f<bool> Span.isBefore(const Span& other) {
     return this.start < other.start;
 }
@@ -72,7 +71,6 @@ public const f<bool> Span.isBefore(const Span& other) {
  * @param other Other span
  * @return After or not
  */
-// legacy: reader/code-loc.spice:168-170
 public const f<bool> Span.isAfter(const Span& other) {
     return this.start > other.start;
 }
@@ -91,7 +89,7 @@ public f<Span> mergeSpans(const Span& first, const Span& second) {
     return Span(first.file, start, stop);
 }
 
-// legacy: reader/code-loc.spice:172-174. Two spans are equal, if they cover the same bytes of the same file. This is stricter than `CodeLoc.operator==`, which compared
+// Two spans are equal, if they cover the same bytes of the same file. This is stricter than `CodeLoc.operator==`, which compared
 // path, line and column only
 public f<bool> operator==(const Span& lhs, const Span& rhs) {
     return lhs.file == rhs.file && lhs.start == rhs.start && lhs.stop == rhs.stop;

@@ -34,7 +34,6 @@ import "@/syntax/ast/ast-node";
 /**
  * Whether two lists of types have the same types. The qualifiers of the top level do not count, like in legacy: `const int` is `int`
  */
-// legacy: symboltablebuilder/qual-type.spice:1327 (operator==)
 public f<bool> haveSameTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
     if lhs.getSize() != rhs.getSize() {
         return false;
@@ -88,7 +87,6 @@ public f<QualType> DefaultMethods.getStructType(const StructInstance& structInst
  * @param params The parameter types of the signature
  * @return The method, `noFunctionInstanceId()` if none matches
  */
-// legacy: typechecker/function-manager.spice:366-546 (matchFunction, with the struct declaration as node)
 public f<FunctionInstanceId> DefaultMethods.lookupStrict(const StructInstance& owner, Symbol name, const Vector<QualType>& params) {
     Vector<RequestedArg> args;
     for unsigned long i = 0ul; i < params.getSize(); i++ {
@@ -114,7 +112,6 @@ public f<FunctionInstanceId> DefaultMethods.lookupStrict(const StructInstance& o
  * @param interfaceDecl The declaration of the interface
  * @return The instance of the default method, `noFunctionInstanceId()` if there is none
  */
-// legacy: typechecker/function-manager.spice:245-256 (lookupDefaultMethod)
 public f<FunctionInstanceId> DefaultMethods.findDefaultMethod(DeclId interfaceDecl, Symbol name, const Vector<QualType>& params, const QualType& returnType) {
     const Vector<DeclId> methods = this.sema.decls.getInterface(interfaceDecl).methods;
     for unsigned long i = 0ul; i < methods.getSize(); i++ {
@@ -137,7 +134,6 @@ public f<FunctionInstanceId> DefaultMethods.findDefaultMethod(DeclId interfaceDe
 /**
  * @return Whether the struct has a method with the name that the source declares. The implicit members and the inherited default methods do not count
  */
-// legacy: typechecker/function-manager.spice:266-276 (hasUserMethodWithName)
 public f<bool> DefaultMethods.hasUserMethodWithName(const StructInstance& structInstance, Symbol name) {
     const Vector<FunctionInstanceId> methods = this.queries.getMethods(structInstance);
     for unsigned long i = 0ul; i < methods.getSize(); i++ {
@@ -159,7 +155,6 @@ public f<bool> DefaultMethods.hasUserMethodWithName(const StructInstance& struct
  * @param signature The signature of the interface to implement
  * @return The inherited method, `noFunctionInstanceId()` if the interface has no default method for the signature or the struct declares one with the name
  */
-// legacy: typechecker/type-checker.spice:7199-7226 (inheritDefaultMethod)
 public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceId structId, DeclId interfaceDecl, const FunctionInstance& signature) {
     const Symbol name = this.sema.decls.get(signature.decl).name;
     const FunctionInstanceId defaultId = this.findDefaultMethod(interfaceDecl, name, signature.paramTypes, signature.returnType);
@@ -199,7 +194,6 @@ public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceI
  *
  * @param structId The struct
  */
-// legacy: typechecker/type-checker.spice:7153-7184 (inheritDefaultMethods)
 public p DefaultMethods.inheritDefaultMethods(StructInstanceId structId) {
     const StructInstance structInstance = this.sema.instances.structs.get(structId);
     for unsigned long i = 0ul; i < structInstance.templateTypes.getSize(); i++ {

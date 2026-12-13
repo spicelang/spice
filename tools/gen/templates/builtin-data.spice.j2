@@ -15,7 +15,6 @@ public const unsigned int BUILTIN_COUNT = {{ builtins | length }}u;
  * What the checks of every builtin call need to know: how many template types and arguments the call takes, and whether it ends the control flow. The maximum
  * is `UINT_MAX_VALUE` for no limit
  */
-// legacy: typechecker/builtin-functions.spice:50-70 (BuiltinFunctionInfo)
 public type BuiltinInfo struct {
     public unsigned int minTemplateTypes
     public unsigned int maxTemplateTypes
@@ -47,7 +46,6 @@ public p BuiltinInfo.ctor(unsigned int minTemplateTypes, unsigned int maxTemplat
 /**
  * @return The name of a builtin function, as it is written in the source
  */
-// legacy: typechecker/builtin-functions.spice:5-33 (BUILTIN_FCT_NAME_*)
 public f<string> getBuiltinName(BuiltinKind kind) {
     switch kind {
 {% for b in builtins %}
@@ -60,7 +58,6 @@ public f<string> getBuiltinName(BuiltinKind kind) {
 /**
  * @return The counts of the template types and arguments of a builtin function
  */
-// legacy: typechecker/builtin-functions.spice:76-106 (lookupBuiltinFunction)
 public f<BuiltinInfo> getBuiltinInfo(BuiltinKind kind) {
     switch kind {
 {% for b in builtins %}

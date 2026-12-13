@@ -23,7 +23,6 @@ const string ERR_TRACE_BUFFER_GLOBAL_NAME = "__spice_errTraceBufferTLS";
  * @param templateStr The template string of the call
  * @param span The span of the call
  */
-// legacy: ir-generator.spice:5543-5603 (visitBuiltinPrintfCall, the template and the call)
 public f<llvm::Value> emitPrintfTemplate(FnEmitContext& ctx, const String& templateStr, const Span& span) {
     return ctx.unit.createGlobalStringConst(String("printf.str."), templateStr, ctx.getLine(span));
 }
@@ -35,7 +34,6 @@ public f<llvm::Value> emitPrintfTemplate(FnEmitContext& ctx, const String& templ
  * @param printfArgs The template and the converted arguments
  * @return The result of `printf`
  */
-// legacy: ir-generator.spice:5594-5603 (visitBuiltinPrintfCall, the call)
 public f<llvm::Value> emitPrintfCall(FnEmitContext& ctx, const Vector<llvm::Value>& printfArgs) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     llvm::Value callInst = ctx.unit.builder.createCall(decls.getPrintf(), printfArgs);
@@ -53,7 +51,6 @@ public f<llvm::Value> emitPrintfCall(FnEmitContext& ctx, const Vector<llvm::Valu
  * @param ctx The context of the function
  * @param stringValue The value of the argument
  */
-// legacy: ir-generator.spice:5655-5668 (visitBuiltinLenCall)
 public f<llvm::Value> emitLen(FnEmitContext& ctx, llvm::Value stringValue) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     Vector<llvm::Value> args;
@@ -64,7 +61,6 @@ public f<llvm::Value> emitLen(FnEmitContext& ctx, llvm::Value stringValue) {
 /**
  * `__frame_address()`: the frame address of the current function, `llvm.frameaddress` at level 0. LLVM does not guarantee levels above 0 on every target
  */
-// legacy: ir-generator.spice:6037-6050 (visitBuiltinFrameAddressCall)
 public f<llvm::Value> emitFrameAddress(FnEmitContext& ctx) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     Vector<llvm::Value> args;
@@ -80,7 +76,6 @@ public f<llvm::Value> emitFrameAddress(FnEmitContext& ctx) {
  * @param bufferType The lowered type of the buffer
  * @return The address of the buffer
  */
-// legacy: ir-generator.spice:5996-6017 (visitBuiltinErrTraceBufferCall)
 public f<llvm::Value> emitErrTraceBuffer(FnEmitContext& ctx, llvm::Type bufferType) {
     llvm::Module& module = ctx.unit.module;
     llvm::Value tlsBuffer = module.getNamedGlobal(ERR_TRACE_BUFFER_GLOBAL_NAME);
@@ -103,7 +98,6 @@ public f<llvm::Value> emitErrTraceBuffer(FnEmitContext& ctx, llvm::Type bufferTy
  * @param message The message of the panic, a C string
  * @param span The span of the panic, which the handler gets as file and line
  */
-// legacy: ir-generator.spice:5624-5648 (generateFreestandingPanic)
 public p emitFreestandingPanic(FnEmitContext& ctx, llvm::Value message, const Span& span) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -129,7 +123,6 @@ public p emitFreestandingPanic(FnEmitContext& ctx, llvm::Value message, const Sp
  * @param ctx The context of the function
  * @param span The span of the panic call
  */
-// legacy: ir-generator.spice:5690-5698 (visitBuiltinPanicCall, the global string)
 public f<llvm::Value> emitPanicTemplate(FnEmitContext& ctx, const Span& span) {
     // legacy: the snippet is not escaped, so a `%` in the source text is taken for a conversion of the format string
     const String templateStr = String("Program panicked at ") + formatPrettyLocation(*ctx.sources, span) + ": %s\n" + getSnippet(*ctx.sources, span) + "\n";
@@ -145,7 +138,6 @@ public f<llvm::Value> emitPanicTemplate(FnEmitContext& ctx, const Span& span) {
  * @param globalString The format string of the panic
  * @param errorMessage The message of the error, a C string
  */
-// legacy: ir-generator.spice:5699-5730 (visitBuiltinPanicCall)
 public p emitPanicReport(FnEmitContext& ctx, llvm::Value stdErr, llvm::Value globalString, llvm::Value errorMessage) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -175,7 +167,6 @@ public p emitPanicReport(FnEmitContext& ctx, llvm::Value stdErr, llvm::Value glo
 /**
  * The end of a panic on a hosted target: exit with the failure code and end the block with `unreachable`
  */
-// legacy: ir-generator.spice:5736-5745 (visitBuiltinPanicCall)
 public p emitPanicExit(FnEmitContext& ctx) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -194,7 +185,6 @@ public p emitPanicExit(FnEmitContext& ctx) {
  * @param varType The lowered type of the struct
  * @param targetAddress The address of the copy
  */
-// legacy: ir-generator.spice:1232-1252 (generateShallowCopy)
 public p emitShallowCopy(FnEmitContext& ctx, llvm::Value oldAddress, llvm::Type varType, llvm::Value targetAddress) {
     assert !targetAddress.isNull();
     llvm::IRBuilder& builder = ctx.unit.builder;

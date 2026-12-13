@@ -16,7 +16,6 @@ import "@/syntax/ast/nodes-expr";
  * @param constant A `CONSTANT` node
  * @return The type of the constant. Integer literals with an 'u' suffix are unsigned
  */
-// legacy: typechecker/type-checker.spice:4945-4979 (visitConstant)
 public f<QualType> getConstantType(const AstStore& store, TypeResolver& resolver, NodeId constant) {
     const ConstantNode& node = store.getConstant(constant);
     TypeKind kind = TypeKind::DOUBLE;

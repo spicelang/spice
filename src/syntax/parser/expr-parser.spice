@@ -39,7 +39,6 @@ const unsigned int LEVEL_CAST = 10u;
  * nodes are built bottom-up: a node that wraps its first operand reserves its id after that operand was parsed, which is the
  * order of legacy (`createNodeWrappingLastChild`), and its span starts where the first operand starts.
  */
-// legacy: parser/parser.spice:1858-2552
 public type ExprParser struct {
     ParserState* state = nil<ParserState*>
     Lookahead* lookahead = nil<Lookahead*>
@@ -67,7 +66,6 @@ public p ExprParser.ctor(ParserState* state, Lookahead* lookahead, LiteralChecke
  *
  * @return Expression node
  */
-// legacy: parser/parser.spice:1857-1876
 public f<NodeId> ExprParser.parseAssignExpr() {
     if this.state.failed {
         return noNodeId(); // After an error the rules only unwind, the nodes are not used
@@ -88,7 +86,6 @@ public f<NodeId> ExprParser.parseAssignExpr() {
     return this.state.store.addAssignExpr(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1879-1896
 f<AssignOp> ExprParser.parseAssignOp() {
     const TokenType tokenType = this.state.stream.getToken().tokenType;
     this.state.advance();
@@ -114,7 +111,6 @@ f<AssignOp> ExprParser.parseAssignOp() {
  *
  * @return Expression node
  */
-// legacy: parser/parser.spice:1899-1923
 public f<NodeId> ExprParser.parseTernaryExpr() {
     if this.state.failed {
         return noNodeId();
@@ -184,7 +180,6 @@ f<int> ExprParser.operatorIndex(unsigned int level, TokenType t) {
  * @param level Precedence level
  * @return Expression node
  */
-// legacy: parser/parser.spice:1928-2193 (the ten binary levels)
 f<NodeId> ExprParser.parseBinaryLevel(unsigned int level) {
     if level == LEVEL_CAST {
         return this.parseCastExpr();
@@ -305,7 +300,6 @@ f<NodeId> ExprParser.addBinaryNode(unsigned int level, NodeId id, const Vector<N
  *
  * @return Expression node
  */
-// legacy: parser/parser.spice:2175-2193
 f<NodeId> ExprParser.parseCastExpr() {
     // Pass-through if this is no cast
     if !this.state.currentTokenIs(TokenType::CAST) {
@@ -331,7 +325,6 @@ f<NodeId> ExprParser.parseCastExpr() {
  *
  * @return Expression node
  */
-// legacy: parser/parser.spice:2196-2223
 f<NodeId> ExprParser.parsePrefixUnaryExpr() {
     const TokenType t = this.state.stream.getToken().tokenType;
     const bool isPrefixOp = t == TokenType::MINUS || t == TokenType::PLUS_PLUS || t == TokenType::MINUS_MINUS || t == TokenType::NOT ||
@@ -364,7 +357,6 @@ f<NodeId> ExprParser.parsePrefixUnaryExpr() {
  *
  * @return Expression node
  */
-// legacy: parser/parser.spice:2227-2263
 f<NodeId> ExprParser.parsePostfixUnaryExpr() {
     const unsigned int start = this.state.startOffset();
     NodeId expr = this.parseAtomicExpr();
@@ -408,7 +400,6 @@ f<NodeId> ExprParser.parsePostfixUnaryExpr() {
 
 // Call on the result of the given expression, which is either a method call 'expr.method<T>(args)' or a call of the expression
 // itself 'expr(args)'. The call node wraps the expression parsed so far.
-// legacy: parser/parser.spice:2267-2284
 f<NodeId> ExprParser.parseExprBasedFctCall(NodeId expr, unsigned int start) {
     FctCallNode node;
     node.header.id = this.state.store.reserveNode();
@@ -433,7 +424,6 @@ f<NodeId> ExprParser.parseExprBasedFctCall(NodeId expr, unsigned int start) {
  *
  * @return ATOMIC_EXPR
  */
-// legacy: parser/parser.spice:2287-2318
 f<NodeId> ExprParser.parseAtomicExpr() {
     const unsigned int start = this.state.startOffset();
     AtomicExprNode node;
@@ -473,7 +463,6 @@ f<NodeId> ExprParser.parseAtomicExpr() {
  *
  * @return VALUE
  */
-// legacy: parser/parser.spice:2321-2344
 f<NodeId> ExprParser.parseValue() {
     const unsigned int start = this.state.startOffset();
     ValueNode node;
@@ -505,7 +494,6 @@ f<NodeId> ExprParser.parseValue() {
  *
  * @return CONSTANT
  */
-// legacy: parser/parser.spice:2347-2399
 public f<NodeId> ExprParser.parseConstant() {
     const unsigned int start = this.state.startOffset();
     ConstantNode node;
@@ -559,7 +547,6 @@ public f<NodeId> ExprParser.parseConstant() {
  *
  * @return FCT_CALL
  */
-// legacy: parser/parser.spice:2402-2421
 f<NodeId> ExprParser.parseFctCall() {
     const unsigned int start = this.state.startOffset();
     FctCallNode node;
@@ -582,7 +569,6 @@ f<NodeId> ExprParser.parseFctCall() {
 }
 
 // Template type list and argument list of a function call: (LESS typeLst GREATER)? LPAREN argLst? RPAREN
-// legacy: parser/parser.spice:2424-2438
 p ExprParser.parseFctCallTemplateTypesAndArgs(FctCallNode& node) {
     if this.state.consumeIf(TokenType::LESS) {
         node.templateTypeLst = this.types.parseTypeLst();
@@ -600,7 +586,6 @@ p ExprParser.parseFctCallTemplateTypesAndArgs(FctCallNode& node) {
  *
  * @return ARG_LST
  */
-// legacy: parser/parser.spice:1474-1483
 public f<NodeId> ExprParser.parseArgLst() {
     const unsigned int start = this.state.startOffset();
     ArgLstNode node;
@@ -619,7 +604,6 @@ public f<NodeId> ExprParser.parseArgLst() {
  *
  * @return ARRAY_INITIALIZATION
  */
-// legacy: parser/parser.spice:2441-2451
 f<NodeId> ExprParser.parseArrayInitialization() {
     const unsigned int start = this.state.startOffset();
     ArrayInitializationNode node;
@@ -637,7 +621,6 @@ f<NodeId> ExprParser.parseArrayInitialization() {
  *
  * @return STRUCT_INSTANTIATION
  */
-// legacy: parser/parser.spice:2454-2479
 f<NodeId> ExprParser.parseStructInstantiation() {
     const unsigned int start = this.state.startOffset();
     StructInstantiationNode node;
@@ -671,7 +654,6 @@ f<NodeId> ExprParser.parseStructInstantiation() {
  *
  * @return LAMBDA_FUNC
  */
-// legacy: parser/parser.spice:2482-2509
 f<NodeId> ExprParser.parseLambdaFunc() {
     const unsigned int start = this.state.startOffset();
     LambdaFuncNode node;
@@ -694,7 +676,6 @@ f<NodeId> ExprParser.parseLambdaFunc() {
  *
  * @return LAMBDA_PROC
  */
-// legacy: parser/parser.spice:2512-2536
 f<NodeId> ExprParser.parseLambdaProc() {
     const unsigned int start = this.state.startOffset();
     LambdaProcNode node;
@@ -714,7 +695,6 @@ f<NodeId> ExprParser.parseLambdaProc() {
  *
  * @return LAMBDA_EXPR
  */
-// legacy: parser/parser.spice:2539-2551
 f<NodeId> ExprParser.parseLambdaExpr() {
     const unsigned int start = this.state.startOffset();
     LambdaExprNode node;

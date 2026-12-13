@@ -17,7 +17,6 @@ import "@/syntax/parser/type-parser";
 /**
  * Parser of the statements, the blocks, the declarations of variables and the parameter lists
  */
-// legacy: parser/parser.spice:1158-1379 (blocks and control flow), 1457-1472 (paramLst), 1575-1615 (stmt, declStmt), 1762-1855
 public type StmtParser struct {
     ParserState* state = nil<ParserState*>
     Lookahead* lookahead = nil<Lookahead*>
@@ -40,7 +39,6 @@ public p StmtParser.ctor(ParserState* state, Lookahead* lookahead, TypeParser* t
  *
  * @return STMT_LST
  */
-// legacy: parser/parser.spice:1347-1378
 public f<NodeId> StmtParser.parseStmtLst() {
     if this.state.failed {
         return noNodeId(); // After an error the rules only unwind, the nodes are not used
@@ -87,7 +85,6 @@ public f<NodeId> StmtParser.parseStmtLst() {
  *
  * @return Statement node
  */
-// legacy: parser/parser.spice:1575-1597
 f<NodeId> StmtParser.parseStmt() {
     NodeId stmt = noNodeId();
     if this.state.currentTokenIs(TokenType::RETURN) {
@@ -116,7 +113,6 @@ f<NodeId> StmtParser.parseStmt() {
  *
  * @return DECL_STMT
  */
-// legacy: parser/parser.spice:1599-1615
 public f<NodeId> StmtParser.parseDeclStmt() {
     const unsigned int start = this.state.startOffset();
     DeclStmtNode node;
@@ -136,7 +132,6 @@ public f<NodeId> StmtParser.parseDeclStmt() {
  *
  * @return PARAM_LST, or no node if the parentheses are empty
  */
-// legacy: parser/parser.spice:859-867
 public f<NodeId> StmtParser.parseParenthesizedParamLst() {
     this.state.expect(TokenType::LPAREN);
     NodeId paramLst = noNodeId();
@@ -152,7 +147,6 @@ public f<NodeId> StmtParser.parseParenthesizedParamLst() {
  *
  * @return PARAM_LST
  */
-// legacy: parser/parser.spice:1457-1472
 f<NodeId> StmtParser.parseParamLst() {
     const unsigned int start = this.state.startOffset();
     ParamLstNode node;
@@ -174,7 +168,6 @@ f<NodeId> StmtParser.parseParamLst() {
     return this.state.store.addParamLst(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1158-1166
 f<NodeId> StmtParser.parseUnsafeBlock() {
     const unsigned int start = this.state.startOffset();
     UnsafeBlockNode node;
@@ -184,7 +177,6 @@ f<NodeId> StmtParser.parseUnsafeBlock() {
     return this.state.store.addUnsafeBlock(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1168-1185
 f<NodeId> StmtParser.parseForLoop() {
     const unsigned int start = this.state.startOffset();
     ForLoopNode node;
@@ -202,7 +194,6 @@ f<NodeId> StmtParser.parseForLoop() {
     return this.state.store.addForLoop(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1187-1193
 p StmtParser.parseForHead(ForLoopNode& node) {
     node.initDecl = this.parseDeclStmt();
     this.state.expect(TokenType::SEMICOLON);
@@ -211,7 +202,6 @@ p StmtParser.parseForHead(ForLoopNode& node) {
     node.incAssign = this.exprs.parseAssignExpr();
 }
 
-// legacy: parser/parser.spice:1195-1212
 f<NodeId> StmtParser.parseForeachLoop() {
     const unsigned int start = this.state.startOffset();
     ForeachLoopNode node;
@@ -229,7 +219,6 @@ f<NodeId> StmtParser.parseForeachLoop() {
     return this.state.store.addForeachLoop(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1214-1226
 p StmtParser.parseForeachHead(ForeachLoopNode& node) {
     NodeId itemVarDecl = this.parseDeclStmt();
     if this.state.currentTokenIs(TokenType::COMMA) {
@@ -246,7 +235,6 @@ p StmtParser.parseForeachHead(ForeachLoopNode& node) {
     node.iteratorAssign = this.exprs.parseAssignExpr();
 }
 
-// legacy: parser/parser.spice:1228-1240
 f<NodeId> StmtParser.parseWhileLoop() {
     const unsigned int start = this.state.startOffset();
     WhileLoopNode node;
@@ -257,7 +245,6 @@ f<NodeId> StmtParser.parseWhileLoop() {
     return this.state.store.addWhileLoop(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1242-1256
 f<NodeId> StmtParser.parseDoWhileLoop() {
     const unsigned int start = this.state.startOffset();
     DoWhileLoopNode node;
@@ -270,7 +257,6 @@ f<NodeId> StmtParser.parseDoWhileLoop() {
     return this.state.store.addDoWhileLoop(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1258-1275
 f<NodeId> StmtParser.parseIfStmt() {
     const unsigned int start = this.state.startOffset();
     IfStmtNode node;
@@ -284,7 +270,6 @@ f<NodeId> StmtParser.parseIfStmt() {
     return this.state.store.addIfStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1277-1290
 f<NodeId> StmtParser.parseElseStmt() {
     const unsigned int start = this.state.startOffset();
     ElseStmtNode node;
@@ -298,7 +283,6 @@ f<NodeId> StmtParser.parseElseStmt() {
     return this.state.store.addElseStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1292-1311
 f<NodeId> StmtParser.parseSwitchStmt() {
     const unsigned int start = this.state.startOffset();
     SwitchStmtNode node;
@@ -318,7 +302,6 @@ f<NodeId> StmtParser.parseSwitchStmt() {
     return this.state.store.addSwitchStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1313-1325
 f<NodeId> StmtParser.parseCaseBranch() {
     const unsigned int start = this.state.startOffset();
     CaseBranchNode node;
@@ -335,7 +318,6 @@ f<NodeId> StmtParser.parseCaseBranch() {
     return this.state.store.addCaseBranch(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1327-1335
 f<NodeId> StmtParser.parseDefaultBranch() {
     const unsigned int start = this.state.startOffset();
     DefaultBranchNode node;
@@ -346,7 +328,6 @@ f<NodeId> StmtParser.parseDefaultBranch() {
     return this.state.store.addDefaultBranch(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1337-1343
 f<NodeId> StmtParser.parseAnonymousBlockStmt() {
     const unsigned int start = this.state.startOffset();
     AnonymousBlockStmtNode node;
@@ -355,7 +336,6 @@ f<NodeId> StmtParser.parseAnonymousBlockStmt() {
     return this.state.store.addAnonymousBlockStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1762-1794
 f<NodeId> StmtParser.parseCaseConstant() {
     const unsigned int start = this.state.startOffset();
     CaseConstantNode node;
@@ -391,7 +371,6 @@ f<NodeId> StmtParser.parseCaseConstant() {
     return this.state.store.addCaseConstant(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1796-1806
 f<NodeId> StmtParser.parseReturnStmt() {
     const unsigned int start = this.state.startOffset();
     ReturnStmtNode node;
@@ -403,7 +382,6 @@ f<NodeId> StmtParser.parseReturnStmt() {
     return this.state.store.addReturnStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1808-1819
 f<NodeId> StmtParser.parseBreakStmt() {
     const unsigned int start = this.state.startOffset();
     BreakStmtNode node;
@@ -416,7 +394,6 @@ f<NodeId> StmtParser.parseBreakStmt() {
     return this.state.store.addBreakStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1821-1832
 f<NodeId> StmtParser.parseContinueStmt() {
     const unsigned int start = this.state.startOffset();
     ContinueStmtNode node;
@@ -429,7 +406,6 @@ f<NodeId> StmtParser.parseContinueStmt() {
     return this.state.store.addContinueStmt(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1834-1840
 f<NodeId> StmtParser.parseFallthroughStmt() {
     const unsigned int start = this.state.startOffset();
     FallthroughStmtNode node;
@@ -444,7 +420,6 @@ f<NodeId> StmtParser.parseFallthroughStmt() {
  *
  * @return ASSERT_STMT
  */
-// legacy: parser/parser.spice:1842-1852
 f<NodeId> StmtParser.parseAssertStmt() {
     const unsigned int start = this.state.startOffset();
     AssertStmtNode node;

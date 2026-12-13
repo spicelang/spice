@@ -17,7 +17,6 @@ import "@/syntax/lexer/token";
  *
  * The stream holds no pointer to the source. The functions that return text take the SourceManager.
  */
-// legacy: lexer/lexer.spice:14-26 (fields), lexer/lexer.spice:44-70 (tokenize, the lookahead index)
 public type TokenStream struct {
     public FileId file = noFileId()
     public bool failed = false // A lexer error was reported. The stream ends with an EOF token at the error position
@@ -57,7 +56,6 @@ public p TokenStream.ctor(FileId file, const Vector<Token>& tokens, bool failed)
  * @param k Zero-based relevant-token lookahead distance
  * @return The token type at that position (EOF when looking past the end)
  */
-// legacy: lexer/lexer.spice:83-90
 public const f<TokenType> TokenStream.peekRelevantType(unsigned long k) {
     unsigned long ord = this.relevantOrdinal.get(this.curIdx) + k;
     const unsigned long lastOrd = this.relevantIndices.getSize() - 1l;
@@ -67,7 +65,6 @@ public const f<TokenType> TokenStream.peekRelevantType(unsigned long k) {
     return this.tokens.get(this.relevantIndices.get(ord)).tokenType;
 }
 
-// legacy: lexer/lexer.spice:92-94
 public const f<const Token&> TokenStream.getToken() {
     return this.tokens.get(this.curIdx);
 }
@@ -77,7 +74,6 @@ public const f<const Token&> TokenStream.getToken() {
  *
  * @return All tokens
  */
-// legacy: lexer/lexer.spice:96-103
 public const f<const Vector<Token>&> TokenStream.getTokens() {
     return this.tokens;
 }
@@ -87,7 +83,6 @@ public const f<const Vector<Token>&> TokenStream.getTokens() {
  *
  * @return Previous relevant token or the current token, if there is none
  */
-// legacy: lexer/lexer.spice:105-116
 public const f<const Token&> TokenStream.getPreviousRelevantToken() {
     const unsigned long ordinal = this.relevantOrdinal.get(this.curIdx);
     if ordinal == 0l {
@@ -97,7 +92,6 @@ public const f<const Token&> TokenStream.getPreviousRelevantToken() {
 }
 
 // Stops at the terminating EOF token, so that getToken() keeps returning EOF once the end is reached
-// legacy: lexer/lexer.spice:118-123
 public p TokenStream.advance() {
     if this.curIdx + 1l < this.tokens.getSize() {
         this.curIdx++;
@@ -107,7 +101,6 @@ public p TokenStream.advance() {
 /**
  * @return Index of the current token within the stream
  */
-// legacy: lexer/lexer.spice:125-132
 public const f<unsigned long> TokenStream.getTokenIndex() {
     return this.curIdx;
 }
@@ -134,7 +127,6 @@ public const f<String> TokenStream.getText(const SourceManager& sourceManager, c
  * @param endIdx Index after the last token
  * @return Concatenated token text
  */
-// legacy: lexer/lexer.spice:134-150
 public const f<String> TokenStream.getTokenText(const SourceManager& sourceManager, unsigned long startIdx, unsigned long endIdx) {
     String text;
     for unsigned long i = startIdx; i < endIdx; i++ {
@@ -154,7 +146,6 @@ public const f<String> TokenStream.getTokenText(const SourceManager& sourceManag
  * @param endIdx Index after the last token
  * @return Source code snippet
  */
-// legacy: lexer/lexer.spice:152-170
 public const f<String> TokenStream.getSourceCode(const SourceManager& sourceManager, unsigned long startIdx, unsigned long endIdx) {
     // Skip trailing comment tokens
     while endIdx > startIdx && isIgnoredTokenType(this.tokens.get(endIdx - 1l).tokenType) {
@@ -173,7 +164,6 @@ public const f<String> TokenStream.getSourceCode(const SourceManager& sourceMana
  *
  * @return Span of the current token
  */
-// legacy: lexer/lexer.spice:194-196
 public const f<Span> TokenStream.getSpan() {
     return this.getToken().span;
 }

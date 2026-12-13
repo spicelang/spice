@@ -37,7 +37,6 @@ const int DIRECTORY_MODE = 0o0000777;
  * @return Whether the jobs of the modules run on several threads. The back end stays serial with LTO (all modules share the LTO context and module), when a dump is
  *         requested (their output order is part of what the user reads, and `--abort-after-dump` expects a well-defined stop) and with a single module
  */
-// legacy: source-file.spice:968-1018 (runBackEnd), media/specs/parallel-backend.md (When the back end stays serial)
 public f<bool> shouldRunBackEndInParallel(const ResolvedOptions& options, unsigned long jobCount, unsigned long moduleCount) {
     const DumpSettings& dump = options.dump;
     const bool dumpRequested = dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles;
@@ -84,7 +83,6 @@ p ModuleJobs.run(unsigned long index) {
  * @param jobCount Number of worker threads
  * @return Whether the jobs ran. If the worker threads could not be started, none of the jobs ran, and the caller runs them one after the other
  */
-// legacy: source-file.spice:995-1011
 public f<bool> runJobsInParallel(IBackEndJobs* jobs, unsigned long count, unsigned long jobCount) {
     ThreadPool threadPool = ThreadPool(cast<unsigned short>(jobCount));
     for unsigned long i = 0ul; i < count; i++ {
@@ -143,7 +141,6 @@ f<bool> createObjectDirectories(const ObjectFilePlan& plan, IDiagnosticSink* sin
  * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
  * @return Whether the back end went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:915-1032 (collectBackEndSourceFiles, runBackEnd)
 public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnosticSink* sink, StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest,
     bool& aborted) {
     const ResolvedOptions& options = *inputs.options;
@@ -186,7 +183,6 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
         if !mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted) {
             return false;
         }
-        // legacy: source-file.spice:1015 (the compilation ends after the first module that asked for it)
         if aborted {
             return true;
         }

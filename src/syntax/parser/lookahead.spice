@@ -4,33 +4,28 @@
 import "@/syntax/lexer/token";
 import "@/syntax/parser/parser-state";
 
-// legacy: parser/parser.spice:240-244
 public f<bool> isQualifierType(TokenType t) {
     return t == TokenType::CONST || t == TokenType::SIGNED || t == TokenType::UNSIGNED || t == TokenType::INLINE ||
         t == TokenType::PUBLIC || t == TokenType::HEAP || t == TokenType::COMPOSE;
 }
 
-// legacy: parser/parser.spice:246-250
 public f<bool> isBaseDataTypeKeyword(TokenType t) {
     return t == TokenType::TYPE_DOUBLE || t == TokenType::TYPE_INT || t == TokenType::TYPE_SHORT || t == TokenType::TYPE_LONG ||
         t == TokenType::TYPE_BYTE || t == TokenType::TYPE_CHAR || t == TokenType::TYPE_STRING || t == TokenType::TYPE_BOOL ||
         t == TokenType::TYPE_DYN;
 }
 
-// legacy: parser/parser.spice:252-256
 public f<bool> isConstantStart(TokenType t) {
     return t == TokenType::DOUBLE_LIT || t == TokenType::INT_LIT || t == TokenType::SHORT_LIT || t == TokenType::LONG_LIT ||
         t == TokenType::CHAR_LIT || t == TokenType::STRING_LIT || t == TokenType::TRUE || t == TokenType::FALSE;
 }
 
-// legacy: parser/parser.spice:258-263
 public f<bool> isAssignOp(TokenType t) {
     return t == TokenType::ASSIGN || t == TokenType::PLUS_EQUAL || t == TokenType::MINUS_EQUAL || t == TokenType::MUL_EQUAL ||
         t == TokenType::DIV_EQUAL || t == TokenType::REM_EQUAL || t == TokenType::SHL_EQUAL || t == TokenType::SHR_EQUAL ||
         t == TokenType::AND_EQUAL || t == TokenType::OR_EQUAL || t == TokenType::XOR_EQUAL;
 }
 
-// legacy: parser/parser.spice:331-346
 public f<bool> isTypeLstToken(TokenType t) {
     if isQualifierType(t) || isBaseDataTypeKeyword(t) {
         return true;
@@ -41,7 +36,6 @@ public f<bool> isTypeLstToken(TokenType t) {
         t == TokenType::F || t == TokenType::P || t == TokenType::LPAREN || t == TokenType::RPAREN;
 }
 
-// legacy: parser/parser.spice:514-526
 public f<bool> isStmtStartKeyword(TokenType t) {
     return t == TokenType::RETURN || t == TokenType::IF || t == TokenType::FOR || t == TokenType::FOREACH || t == TokenType::WHILE ||
         t == TokenType::DO || t == TokenType::SWITCH || t == TokenType::CASE || t == TokenType::DEFAULT || t == TokenType::BREAK ||
@@ -49,7 +43,6 @@ public f<bool> isStmtStartKeyword(TokenType t) {
         isQualifierType(t) || isBaseDataTypeKeyword(t);
 }
 
-// legacy: parser/parser.spice:529-535
 public f<bool> isStmtStartToken(TokenType t) {
     return isStmtStartKeyword(t) || isConstantStart(t) || t == TokenType::IDENTIFIER || t == TokenType::TYPE_IDENTIFIER ||
         t == TokenType::NIL || t == TokenType::CAST || t == TokenType::F || t == TokenType::P || t == TokenType::EOF;
@@ -62,7 +55,6 @@ public f<bool> isStmtStartToken(TokenType t) {
  *
  * The probes see the token stream as the lexer made it. They know nothing of a split `>>` or `<<` of the cursor.
  */
-// legacy: parser/parser.spice:240-541 (the probes, unchanged)
 public type Lookahead struct {
     ParserState* state = nil<ParserState*>
 }
@@ -73,7 +65,6 @@ public p Lookahead.ctor(ParserState* state) {
     this.state = state;
 }
 
-// legacy: parser/parser.spice:266-273
 public f<bool> Lookahead.isNegativeNumericConstantAhead() {
     if !this.state.currentTokenIs(TokenType::MINUS) {
         return false;
@@ -88,7 +79,6 @@ public f<bool> Lookahead.isNegativeNumericConstantAhead() {
  * @param startOffset Offset of the `<`
  * @return Offset behind the group, or -1
  */
-// legacy: parser/parser.spice:277-306
 public f<long> Lookahead.matchAngleGroup(long startOffset) {
     long offset = startOffset;
     long depth = 0l;
@@ -132,7 +122,6 @@ public f<long> Lookahead.matchAngleGroup(long startOffset) {
  * @param close Closing token type
  * @return Offset behind the group, or -1 if the file ends first
  */
-// legacy: parser/parser.spice:349-366
 public f<long> Lookahead.matchBalancedGroup(long startOffset, TokenType open, TokenType close) {
     long offset = startOffset;
     long depth = 0l;
@@ -161,7 +150,6 @@ public f<long> Lookahead.matchBalancedGroup(long startOffset, TokenType open, To
  * @param startOffset Offset of the first token
  * @return Offset behind the data type, or -1
  */
-// legacy: parser/parser.spice:369-414
 public f<long> Lookahead.matchDataType(long startOffset) {
     long offset = startOffset;
     while isQualifierType(this.state.tokenAt(offset)) {
@@ -239,7 +227,6 @@ public f<bool> Lookahead.isDeclStmtAhead() {
     return afterName == TokenType::ASSIGN || afterName == TokenType::SEMICOLON;
 }
 
-// legacy: parser/parser.spice:423-438
 public f<long> Lookahead.matchFctCallPath() {
     long offset = 0l;
     while this.state.tokenAt(offset) == TokenType::IDENTIFIER && this.state.tokenAt(offset + 1l) == TokenType::SCOPE_ACCESS {
@@ -262,7 +249,6 @@ public f<long> Lookahead.matchFctCallPath() {
     return offset;
 }
 
-// legacy: parser/parser.spice:441-452
 public f<long> Lookahead.matchStructPath() {
     long offset = 0l;
     while this.state.tokenAt(offset) == TokenType::IDENTIFIER && this.state.tokenAt(offset + 1l) == TokenType::SCOPE_ACCESS {
@@ -281,13 +267,11 @@ public f<long> Lookahead.matchStructPath() {
     return offset;
 }
 
-// legacy: parser/parser.spice:454-457
 public f<bool> Lookahead.isFctCallAhead() {
     const long offset = this.matchFctCallPath();
     return offset >= 0l && this.state.tokenAt(offset) == TokenType::LPAREN;
 }
 
-// legacy: parser/parser.spice:461-469
 public f<bool> Lookahead.isMethodCallOnExprAhead() {
     if this.state.tokenAt(0l) != TokenType::DOT || this.state.tokenAt(1l) != TokenType::IDENTIFIER {
         return false;
@@ -302,7 +286,6 @@ public f<bool> Lookahead.isMethodCallOnExprAhead() {
     return this.state.tokenAt(offset) == TokenType::LPAREN;
 }
 
-// legacy: parser/parser.spice:473-511
 public f<bool> Lookahead.isStructInstantiationAhead() {
     const long lbraceOffset = this.matchStructPath();
     if lbraceOffset < 0l || this.state.tokenAt(lbraceOffset) != TokenType::LBRACE {
@@ -338,7 +321,6 @@ public f<bool> Lookahead.isStructInstantiationAhead() {
     return true;
 }
 
-// legacy: parser/parser.spice:538-541
 public f<bool> Lookahead.isLambdaExprAhead() {
     const long offset = this.matchBalancedGroup(0l, TokenType::LPAREN, TokenType::RPAREN);
     return offset >= 0l && this.state.tokenAt(offset) == TokenType::ARROW;

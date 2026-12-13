@@ -37,7 +37,6 @@ import "@/syntax/ast/nodes-expr" as astn;
  * the field in a constructor, `areAllFieldsInState`) and the request of the stack trace runtime module for a union come with the lifetimes (5c.3) and with the
  * runtime modules of the bodies (5g).
  */
-// legacy: typechecker/type-checker.spice:4587-4676 (the member access of visitPostfixUnaryExpr)
 public type MemberChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -71,7 +70,6 @@ f<String> MemberChecker.text(Symbol symbol) {
 
 // Whether the module that declares the type is imported by the module of the body. Legacy asks the direct imports only: a struct that a module reaches through
 // another one, e.g. as the result of a call, is not checked
-// legacy: scope.spice:528-530 (isImportedBy), source-file.spice:1040-1047 (imports)
 f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
     ModuleId declModule;
     if this.graph == nil<ModuleGraph*> || !this.fields.getDeclModule(aggregate, declModule) {
@@ -83,7 +81,6 @@ f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
 // Whether the field can be accessed from a module that imports the struct: its type is public. Legacy copies the `public` of the declaration into the qualifiers of
 // a type that names a struct, a union or an interface, so a pointer to a public struct is public, whatever the field says. An enum, an alias and every other
 // type carry only what the field declares
-// legacy: TC:4656-4659 (`memberBaseType.isPublic()`), QualType.getBase (the base keeps the qualifiers of the type)
 f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
     if fieldType.quals.isPublic() {
         return true;
@@ -128,7 +125,6 @@ public f<bool> MemberChecker.isFieldHidden(const QualType& owner, const QualType
  * @param id A postfix expression with the operator `.`
  * @return The field. An error that was reported, or an operand that is unresolved, gives the unresolved result
  */
-// legacy: TC:4516-4527 (the operand), 4587-4676 (the member access), 4769-4778 (the type of the result)
 public f<TypedExpr> MemberChecker.checkMemberAccess(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::PostfixUnaryExprNode& node = this.ctx.ast.getPostfixUnaryExpr(id);
@@ -149,7 +145,6 @@ public f<TypedExpr> MemberChecker.checkMemberAccess(NodeId id) {
 }
 
 // The type of the field has to be set. A field type that never was is the invalid type
-// legacy: TC:4769-4776
 f<bool> MemberChecker.reportInvalidFieldType(NodeId id, Symbol field, const QualType& fieldType) {
     if fieldType.id != noTypeId() && getKind(*this.ctx.types, fieldType.id) != TypeKind::INVALID {
         return false;
@@ -159,7 +154,6 @@ f<bool> MemberChecker.reportInvalidFieldType(NodeId id, Symbol field, const Qual
 }
 
 // The value of a field has been constructed when it is a reference, or a struct with a constructor without arguments (the preamble of a constructor calls it)
-// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the field access)
 f<bool> MemberChecker.isConstructedField(const QualType& fieldType) {
     TypeStore& store = *this.ctx.types;
     if isRef(store, fieldType) {
@@ -169,7 +163,6 @@ f<bool> MemberChecker.isConstructedField(const QualType& fieldType) {
     return is(store, fieldType, TypeKind::STRUCT) && queries.hasDefaultCtor(toNonConst(fieldType));
 }
 
-// legacy: TC:4634-4675
 f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {
     TypeStore& store = *this.ctx.types;
     FieldRef field;
@@ -219,7 +212,6 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
 }
 
 // A plain `u.field = value` is the only access that sets the tag instead of checking it. The node has to be the left-hand side of the assignment itself
-// legacy: IR:4167-4175 (isDirectAssignTarget)
 f<bool> MemberChecker.isDirectAssignTarget(NodeId id) {
     const NodeId parent = getHeader(*this.ctx.ast, id).parent;
     if !isNodeId(parent) || this.ctx.ast.getKind(parent) != AstNodeKind::ASSIGN_EXPR {
@@ -229,7 +221,6 @@ f<bool> MemberChecker.isDirectAssignTarget(NodeId id) {
     return assign.lhs == id && assign.op == AssignOp::OP_ASSIGN;
 }
 
-// legacy: TC:4596-4633 (the request of the runtime module: 4626-4629)
 f<TypedExpr> MemberChecker.checkUnionField(NodeId id, const astn::PostfixUnaryExprNode& node, const TypedExpr& operand, const QualType& lhsBase) {
     TypeStore& store = *this.ctx.types;
     FieldRef field;

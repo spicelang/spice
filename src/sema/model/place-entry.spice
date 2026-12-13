@@ -20,7 +20,6 @@ public type EntryKind enum {
  * of the operand. The state of a field is the one of the field of its struct (manifestation), not of an instance, so the field is named by the type that declares
  * it and its position among the members, like the marks of the fields that were used.
  */
-// legacy: typechecker/expr-result.spice (entry), symboltablebuilder/symbol-table-entry.spice (isField)
 public type PlaceEntry struct {
     public EntryKind kind
     public LocalId local // For a local

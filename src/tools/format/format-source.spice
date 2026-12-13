@@ -41,7 +41,7 @@ public type FormatStatus enum {
  * @param formatted Receives the formatted source code, if the status is OK
  * @return Status
  */
-// legacy: formatter/formatter.spice:1066-1091. The reserved type names are allowed, because legacy passed no source file to the parser
+// The reserved type names are allowed, because legacy passed no source file to the parser
 public f<FormatStatus> formatSourceCode(const SourceManager& sourceManager, FileId file, const FormatConfig& config, IDiagnosticSink& sink, String& formatted) {
     const String sourceCode = sourceManager.getFile(file).text;
     // The formatted code is assembled from strings, which end at a NUL char. So source code with NUL chars cannot be formatted
@@ -79,7 +79,6 @@ public f<FormatStatus> formatSourceCode(const SourceManager& sourceManager, File
  * @param path Path of the source file
  * @return Message of the compiler error (IO_ERROR) for a source file with a NUL char
  */
-// legacy: formatter/formatter.spice:1069
 public f<String> getNulCharMessage(const String& path) {
     return "Source file '" + path + "' contains a NUL char and cannot be formatted";
 }
@@ -88,7 +87,6 @@ public f<String> getNulCharMessage(const String& path) {
  * @param path Path of the source file
  * @return Message of the compiler error (INTERNAL_ERROR) for formatted code with other tokens
  */
-// legacy: formatter/formatter.spice:1086
 public f<String> getTokensChangedMessage(const String& path) {
     return "Formatting changed the tokens of '" + path + "'. Please report this as a bug";
 }
@@ -103,7 +101,6 @@ public f<String> getTokensChangedMessage(const String& path) {
  * @param newCode Formatted source code
  * @return Same tokens or not
  */
-// legacy: formatter/formatter.spice:1119-1141
 public f<bool> haveSameTokens(const Vector<Token>& origTokens, const String& origCode, const Vector<Token>& newTokens, const String& newCode) {
     const unsigned long tokenCount = origTokens.getSize();
     if newTokens.getSize() != tokenCount {
@@ -135,7 +132,6 @@ public f<bool> haveSameTokens(const Vector<Token>& origTokens, const String& ori
  * @param token Token
  * @return Source code of the token
  */
-// legacy: formatter/formatter.spice:1150-1152
 f<String> getTokenSource(const String& sourceCode, const Token& token) {
     const unsigned long start = cast<unsigned long>(token.span.start);
     return sourceCode.getSubstring(start, cast<long>(cast<unsigned long>(token.span.stop) - start));

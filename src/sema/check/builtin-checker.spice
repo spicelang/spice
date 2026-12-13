@@ -26,7 +26,6 @@ import "@/sema/sir/sir-enums";
  * `__implements_interface` (5e). `sizeof`, `alignof` and `typeid`
  * of a type that is not a primitive are left as well, and so are `sizeof` and `alignof` as long as the target layout is not injected (phase 6)
  */
-// legacy: typechecker/type-checker.spice:5997-6055 (visitBuiltinCall)
 public type BuiltinChecker struct {
     public BuiltinEnv env // The services of the checks. `CallChecker` checks `__new` and `__placement_new` with them, because those need its constructor lookup
 }
@@ -42,7 +41,6 @@ public p BuiltinChecker.ctor(const BuiltinEnv& env) {
  * @param suffix What is counted
  * @return The text of the error
  */
-// legacy: TC:5986-5995 (buildBuiltinCountErrorMessage)
 public f<String> buildBuiltinCountErrorMessage(unsigned int min, unsigned int max, unsigned long actual, string suffix) {
     String expected;
     if min == max {
@@ -58,7 +56,6 @@ public f<String> buildBuiltinCountErrorMessage(unsigned int min, unsigned int ma
  *
  * @return Whether the call passed them
  */
-// legacy: TC:6002-6023
 public f<bool> BuiltinChecker.checkCounts(const BuiltinCall& call) {
     const BuiltinInfo info = getBuiltinInfo(call.kind);
     const unsigned long numTemplateTypes = call.templateTypes.getSize();
@@ -92,7 +89,6 @@ public f<bool> BuiltinChecker.checkCounts(const BuiltinCall& call) {
  * @param call The call, with its arguments and template types evaluated
  * @return The checked call. An unresolved expression if an error was reported, or the builtin belongs to a later work package
  */
-// legacy: TC:5997-6055 (visitBuiltinCall)
 public f<TypedExpr> BuiltinChecker.check(const BuiltinCall& call) {
     if !this.checkCounts(call) {
         return this.env.unresolved();

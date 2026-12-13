@@ -97,7 +97,6 @@ public p UnitPool.dtor() {
  * @param aborted Set if the compilation ends here
  * @return Whether the dump was written
  */
-// legacy: source-file.spice:1816-1840 (dumpOutput)
 public f<bool> dumpLtoStage(const ResolvedOptions& options, IDiagnosticSink* sink, const string caption, const String& modulePath, const string suffix, const String& content,
     bool& aborted) {
     if !outputDump(options, sink, String(caption), getIrDumpFileName(modulePath, String(suffix)), content) {
@@ -115,7 +114,6 @@ public f<bool> dumpLtoStage(const ResolvedOptions& options, IDiagnosticSink* sin
  * @param modules By module index, nil for a module without a unit
  * @return The modules that exist, in the order of their index
  */
-// legacy: linker/bitcode-linker.spice:22-28 (sourceFilesInCreationOrder)
 public f<Vector<llvm::Module*>> collectInCreationOrder(const Vector<llvm::Module*>& modules) {
     Vector<llvm::Module*> ordered;
     foreach llvm::Module* module : modules {
@@ -140,7 +138,6 @@ public f<Vector<llvm::Module*>> collectInCreationOrder(const Vector<llvm::Module
  * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
  * @return Whether the back end went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:526-760 (the stages with LTO), 932-948 (runBackEndForThisFile), 1795-1840 (dumpOutput)
 public f<bool> runLtoBackEnd(BackEndInputs& inputs, const ModuleGraph& graph, const Vector<ModuleId>& worklist, const ObjectFilePlan& plan, IDiagnosticSink* sink,
     StageTimers& timers, CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
     const ResolvedOptions& options = *inputs.options;
@@ -234,7 +231,6 @@ public f<bool> runLtoBackEnd(BackEndInputs& inputs, const ModuleGraph& graph, co
  * @param aborted Receives whether the compilation ends here (`--abort-after-dump`)
  * @return Whether the back end went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:620-760 (runBitcodeLinker, runPostLinkIROptimizer, runObjectEmitter)
 f<bool> linkAndEmitLtoModule(BackEndInputs& inputs, const ModuleGraph& graph, const ObjectFilePlan& plan, llvm::LLVMContext& ltoContext, llvm::Module& ltoModule,
     const Vector<llvm::Module*>& modules, IrOptimizer& optimizer, TargetInfo& target, bool requestsLibMath, IDiagnosticSink* sink, StageTimers& timers,
     CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {

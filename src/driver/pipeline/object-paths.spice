@@ -147,7 +147,6 @@ public p ObjectFilePlan.ctor() {}
  * @param rootPath Path of the main source file
  * @return Where the object file of the main source file goes: the output path for an object file as output, the output dir otherwise
  */
-// legacy: source-file.spice:1544-1550 (getObjectFilePath)
 public f<FilePath> getMainObjectFilePath(const ResolvedOptions& options, const String& rootPath) {
     if options.outputContainer == OutputContainer::OBJECT_FILE {
         return options.outputPath;
@@ -167,7 +166,7 @@ public f<FilePath> getMainObjectFilePath(const ResolvedOptions& options, const S
  * @param stdDir Canonical dir of the std, empty if there is none
  * @return The plan
  */
-// legacy: global-resource-manager.spice:266-284 (reserveObjectFileStem), source-file.spice:1544-1550 (getObjectFilePath). New: the path below the output dir
+// New: the path below the output dir
 public f<ObjectFilePlan> planObjectFiles(const ResolvedOptions& options, const ModuleGraph& graph, const Vector<ModuleId>& worklist, const FilePath& mainDir,
     const FilePath& stdDir) {
     ObjectFilePlan plan;

@@ -105,7 +105,6 @@ public p DeclCollector.ctor(const AstStore* store, SemaContext* sema, Interner* 
  *
  * @return Whether the stage went through. If not, an error was reported to the sink
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:229-252 (visitEntry)
 public f<bool> DeclCollector.collect() {
     const EntryNode& entry = this.store.getEntry(this.input.entry);
     for unsigned int i = 0u; i < entry.modAttrs.count && !this.fatal; i++ {
@@ -174,7 +173,6 @@ f<ModuleNames&> DeclCollector.names() {
 /**
  * A name that the module declares already is a duplicate symbol. The imports are in the scope as well
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:322, 379, 420, 457, 490, 506, 531, 553 (`rootScope.lookupStrict`, `DUPLICATE_SYMBOL`)
 f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
     if !this.names().scope.contains(name) {
         return false;
@@ -186,7 +184,6 @@ f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
 /**
  * A field or an enum item that has the name of a module-scope name (an import, a global, a type) shadows it, like the insert into the symbol table of legacy warns
  */
-// legacy: symboltablebuilder/symbol-table.spice:106-110 (insert), symbol-table-builder.spice:785, 805 (visitEnumItem, visitField)
 p DeclCollector.warnIfShadowing(Symbol name, NodeId node) {
     if this.names().scope.contains(name) {
         this.sink.report(this.input.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(CompilerWarningType::SHADOWED_VARIABLE), this.getSpan(node),
@@ -201,7 +198,6 @@ p DeclCollector.warnIfShadowing(Symbol name, NodeId node) {
  * @param what The declaration for the message with its article, e.g. `a struct definition`
  * @return Whether the qualifiers are legal
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:68-85 (buildQualifiers)
 f<bool> DeclCollector.checkQualifiers(NodeId qualifierLst, bool allowInlineAndConst, const string what) {
     if !isNodeId(qualifierLst) {
         return true;
@@ -224,7 +220,6 @@ f<bool> DeclCollector.checkQualifiers(NodeId qualifierLst, bool allowInlineAndCo
  *
  * @return Whether the names are fine
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:93-123 (checkParamNames)
 f<bool> DeclCollector.checkParamNames(NodeId typeLst) {
     const TypeLstNode& list = this.store.getTypeLst(typeLst);
     const unsigned int count = list.dataTypes.count;
@@ -267,7 +262,6 @@ f<bool> DeclCollector.checkParamNames(NodeId typeLst) {
  * @param attrLst The list, or no node
  * @param target The kind of the node that has the attributes, one of the `AttrTarget` values
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:924-946 (visitAttr)
 p DeclCollector.checkAttrs(NodeId attrLst, AttrTarget target) {
     if checkAttrLst(*this.store, *this.interner, *this.sink, this.input.file, attrLst, target) {
         this.errorReported = true;
@@ -293,7 +287,6 @@ f<AttrReader> DeclCollector.reader(NodeId attrLst) {
 /**
  * Read the attributes of a function or an external function into its flags
  */
-// legacy: typechecker/type-checker.spice:1437-1503 (prepareFctOrProcDef), 2302-2319 (visitExtDeclPrepare)
 f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedure, bool mangleByDefault) {
     FunctionFlags flags;
     AttrReader attrs = this.reader(attrLst);
@@ -336,7 +329,6 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
  * The type id of a struct, interface or union: the next number, or the one that `core.compiler.fixedTypeId` asks for. The number is taken in both cases,
  * like legacy does
  */
-// legacy: parser/parser.spice:889-896 (applyFixedTypeId)
 f<unsigned long> DeclCollector.takeTypeId(NodeId attrLst) {
     const unsigned long next = this.sema.getNextCustomTypeId();
     AttrReader attrs = this.reader(attrLst);
@@ -348,7 +340,6 @@ f<unsigned long> DeclCollector.takeTypeId(NodeId attrLst) {
  * The module attributes: the linker flags and the additional source files. Everything is checked first, and nothing happens if the compilation has an error
  * already. A source file that does not exist ends the compilation at once
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:860-922 (visitModAttr)
 p DeclCollector.collectModAttr(NodeId modAttrId) {
     const NodeId attrLst = this.store.getModAttr(modAttrId).attrLst;
     this.checkAttrs(attrLst, AttrTarget::MODULE);
@@ -400,7 +391,6 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
  * Walk the body of a function in place, like legacy: behind its declaration and before the next top-level definition, so the first error of the
  * compilation is the first one in that order
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:146-227, 254-295
 p DeclCollector.walkBody(NodeId paramLst, NodeId body, DeclId owner, bool isMethod, bool hasResult) {
     this.walker.walkFunction(paramLst, body, owner, isMethod, hasResult);
     if this.walker.errorReported {
@@ -411,7 +401,6 @@ p DeclCollector.walkBody(NodeId paramLst, NodeId body, DeclId owner, bool isMeth
 // ─── imports and the top level ────────────────────────────────────────────────
 
 // The imports are names of the module scope, like legacy inserts them in the import collector. A name that the module imported twice is reported there
-// legacy: importcollector/import-collector.spice:148-154
 p DeclCollector.collectImports(const EntryNode& entry) {
     for unsigned int i = 0u; i < entry.importDefs.count; i++ {
         const NodeId importNode = this.store.getChild(entry.importDefs, i);
@@ -449,7 +438,6 @@ p DeclCollector.registerName(Symbol name, DeclId decl, DeclKind kind) {
 
 // ─── functions ────────────────────────────────────────────────────────────────
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:254-299 (visitMainFctDef)
 p DeclCollector.collectMainFctDef(NodeId def) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
     // The main function takes no attribute (its target is invalid): any attribute that exists is the wrong target. The body is visited at the end, in place, not in a later pass
@@ -471,7 +459,6 @@ p DeclCollector.collectMainFctDef(NodeId def) {
 }
 
 // The owner of a method: the struct or interface of this module that the name of the method starts with. It has to be declared before the method
-// legacy: symboltablebuilder/symbol-table-builder.spice:160-175
 f<bool> DeclCollector.findMethodOwner(Symbol structName, NodeId def, DeclId& owner) {
     ScopeEntry entry;
     if this.names().scope.lookupStrict(structName, entry) && (entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE) {
@@ -533,7 +520,7 @@ p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, N
  * @param fields Receives the declarations of the fields
  * @return Whether every field is new
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:795-808 (visitField). The default value is not visited
+// The default value is not visited
 f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& members, Vector<FieldDecl>& fields, bool ofStruct) {
     bool ok = true;
     for unsigned int i = 0u; i < range.count; i++ {
@@ -593,7 +580,6 @@ p DeclCollector.collectFieldAttrs(NodeId fieldId, const FieldNode& field, bool o
     }
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:313-368 (visitStructDef)
 p DeclCollector.collectStructDef(NodeId def) {
     const StructDefNode& node = this.store.getStructDef(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
@@ -640,7 +626,6 @@ p DeclCollector.collectStructDef(NodeId def) {
     this.registerName(node.structName, id, DeclKind::STRUCT);
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:370-409 (visitInterfaceDef), 810-826 (visitSignature)
 p DeclCollector.collectInterfaceDef(NodeId def) {
     const InterfaceDefNode& node = this.store.getInterfaceDef(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
@@ -683,7 +668,6 @@ p DeclCollector.collectSignature(NodeId signatureId, DeclId owner) {
     this.sema.decls.addFunction(node.methodName, this.input.module, signatureId, isPublic, decl);
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:411-451 (visitUnionDef)
 p DeclCollector.collectUnionDef(NodeId def) {
     const UnionDefNode& node = this.store.getUnionDef(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);
@@ -706,7 +690,6 @@ p DeclCollector.collectUnionDef(NodeId def) {
     this.registerName(node.unionName, id, DeclKind::UNION);
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:453-484 (visitEnumDef), 775-793 (visitEnumItem)
 p DeclCollector.collectEnumDef(NodeId def) {
     const EnumDefNode& node = this.store.getEnumDef(def);
     if this.isDuplicate(node.enumName, def) {
@@ -746,7 +729,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
 
 // ─── generics, aliases, globals and external functions ────────────────────────
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:486-500 (visitGenericTypeDef). A generic type is no name of the registry
+// A generic type is no name of the registry
 p DeclCollector.collectGenericTypeDef(NodeId def) {
     const GenericTypeDefNode& node = this.store.getGenericTypeDef(def);
     if this.isDuplicate(node.typeName, def) {
@@ -755,7 +738,6 @@ p DeclCollector.collectGenericTypeDef(NodeId def) {
     this.names().scope.insert(ScopeEntry(node.typeName, noDeclId(), DeclKind::GENERIC_PARAM));
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:502-525 (visitAliasDef)
 p DeclCollector.collectAliasDef(NodeId def) {
     const AliasDefNode& node = this.store.getAliasDef(def);
     if this.isDuplicate(node.aliasName, def) {
@@ -774,7 +756,6 @@ p DeclCollector.collectAliasDef(NodeId def) {
     this.names().scope.insert(ScopeEntry(this.interner.intern(this.text(node.aliasName) + ALIAS_CONTAINER_SUFFIX), id, DeclKind::ALIAS));
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:527-542 (visitGlobalVarDef)
 p DeclCollector.collectGlobalVarDef(NodeId def) {
     const GlobalVarDefNode& node = this.store.getGlobalVarDef(def);
     if this.isDuplicate(node.varName, def) {
@@ -790,7 +771,6 @@ p DeclCollector.collectGlobalVarDef(NodeId def) {
     this.registerName(node.varName, id, DeclKind::GLOBAL_VAR);
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:544-573 (visitExtDecl)
 p DeclCollector.collectExtDecl(NodeId def) {
     const ExtDeclNode& node = this.store.getExtDecl(def);
     const NodeId attrLst = this.getAttrLstOf(node.attrs);

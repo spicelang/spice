@@ -15,7 +15,6 @@ import "@/sema/types/type-store";
  * The generic parameters of the template types of a declaration: the generic type and the conditions that a type has to fulfill to replace it. Generic types are
  * names of the module that declares the struct
  */
-// legacy: model/generic-type.spice:13-30 (the GenericType of the template types of the struct)
 public f<Vector<GenericParam>> getTemplateParams(const DeclTable& decls, const TypeStore& types, const ResolvedTables& resolved, DeclId decl,
     const Vector<QualType>& presetTemplateTypes) {
     Vector<GenericParam> params;

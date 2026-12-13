@@ -250,7 +250,6 @@ f<bool> testInstancesComeInTheOrderOfTheCalls() {
 }
 
 // The structs that the substituted types name are made inside the match, innermost first, and before the instance of the function
-// legacy: typechecker/function-manager.spice:585-586, typechecker/type-matcher.spice:279-289
 #[test]
 f<bool> testReturnTypeMakesTheStruct() {
     FnRun run = FnRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\nf<Box<T>> wrap<T>(T value) {\n    return Box<T>{value};\n}\n");
@@ -282,7 +281,6 @@ f<bool> testParameterTypeMakesTheStruct() {
 }
 
 // A nested struct that cannot be made is a hard error. The match goes on: the candidate matches and its instance is made
-// legacy: typechecker/type-matcher.spice:285 (substantiateTypeWithTypeMapping), typechecker/function-manager.spice:585-586
 #[test]
 f<bool> testUnmakeableReturnStructIsAHardErrorAndTheMatchGoesOn() {
     FnRun run = FnRun("type T dyn;\ntype N int|double;\ntype Inner<N> struct {\n    N v\n}\nf<Inner<T>> make<T>(T value) {\n    return Inner<T>{value};\n}\n");
@@ -313,7 +311,6 @@ f<bool> testCachedAnswerReportsNothingAgain() {
 }
 
 // A method of a generic struct is a generic candidate: the type of `this` gives the mapping, and the instance is one of the declaration of the method
-// legacy: typechecker/function-manager.spice:591-597, 612-629
 #[test]
 f<bool> testMethodOfGenericStructMakesTheInstance() {
     FnRun run = FnRun("type T dyn;\ntype Box<T> struct {\n    T value\n}\nf<T> Box.get() {\n    return this.value;\n}\ntype Use struct {\n    Box<int> box\n}\n");
@@ -343,7 +340,6 @@ f<bool> testMethodOfTwoManifestationsMakesTwoInstances() {
 }
 
 // A call on a manifestation of a generic interface finds the signature that the instantiation of the interface made, and makes no instance
-// legacy: typechecker/function-manager.spice:453-459, typechecker/interface-manager.spice:267-287
 #[test]
 f<bool> testInterfaceManifestationFindsItsSignature() {
     FnRun run = FnRun("type T dyn;\ntype IBox<T> interface {\n    f<T> get<T>();\n}\ntype A struct : IBox<int> {\n    int v\n}\nf<int> A.get() {\n    return this.v;\n}\n");
@@ -360,7 +356,6 @@ f<bool> testInterfaceManifestationFindsItsSignature() {
 }
 
 // A function that needs an instance of its own (extra arguments of a vararg function, a lambda with captures) gets a copy with the parameters of the call
-// legacy: typechecker/function-manager.spice:441-501
 #[test]
 f<bool> testForcedSubstantiationIsMadeOnceAndFoundAgain() {
     FnRun run = FnRun("p run(int a) {}\n");
@@ -400,7 +395,6 @@ f<bool> testPlainMatchMarksTheFunctionUsed() {
 }
 
 // Every candidate that matches gets its instance before the next one is looked at. Only the winner of the tie-break is released, the others stay newly inserted
-// legacy: typechecker/function-manager.spice:462-501, 535-536
 #[test]
 f<bool> testOnlyTheWinnerIsReleased() {
     FnRun run = FnRun("type T dyn;\np choose<T>(T a, int b) {}\np choose<T>(int a, T b) {}\n");
@@ -436,7 +430,6 @@ f<bool> testTemplateHintsMakeTheInstance() {
 }
 
 // A reference as template type of `T*` is a pointer to a reference, which the visit of the parameters of the instance reports at the type of the parameter
-// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
 #[test]
 f<bool> testReferenceTemplateTypeOfAPointerParameterIsAHardError() {
     FnRun run = FnRun("type T dyn;\np foo<T>(T* ptr) {}\n");
@@ -466,7 +459,6 @@ f<bool> testPointerTemplateTypeOfAPointerParameterIsNoError() {
 }
 
 // A generic instance that was made for a call and loses against an ordinary function is taken out of the list of its declaration again: nothing emits it
-// legacy: typechecker/function-manager.spice:765-770 (breakOverloadTie)
 #[test]
 f<bool> testGenericLoserMadeForTheCallIsErased() {
     FnRun run = FnRun("type T dyn;\np take(int a) {}\np take<T>(T a) {}\n");
@@ -504,7 +496,6 @@ f<bool> testGenericInstanceOfAnEarlierCallIsKept() {
 
 // A generic instance that loses on the penalty is no loser of the secondary rule: it is not erased, and stays in the list. The constification of the generic
 // `const T&` costs a point, the ordinary function costs none
-// legacy: typechecker/function-manager.spice:737-752, 759-778 (breakOverloadTie)
 #[test]
 f<bool> testGenericLoserOfThePenaltyIsNotErased() {
     FnRun run = FnRun("type T dyn;\np take(int a) {}\np take<T>(const T& a) {}\n");
@@ -550,7 +541,6 @@ f<bool> testErasedInstanceIsNotFoundAgain() {
 }
 
 // The module of the declaration visits its bodies again for an instance that is not checked yet, and not for one that is
-// legacy: typechecker/function-manager.spice:542, typechecker/type-checker.spice:491-496 (requestRevisitIfRequired)
 #[test]
 f<bool> testWinnerThatIsNotCheckedAsksItsModuleForAnotherVisit() {
     FnRun run = FnRun("type T dyn;\nf<T> identity<T>(T value) {\n    return value;\n}\n");

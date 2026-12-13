@@ -34,7 +34,6 @@ public inline f<bool> isSirBodyId(SirBodyId id) {
 /**
  * An instance of a function, a procedure or a method. The optional parameters of a declaration make instances of their own, one per arity
  */
-// legacy: model/function.spice:26-54
 public type FunctionInstance struct {
     public DeclId decl
     public Vector<QualType> templateTypes // One per template parameter of the declaration (and of the owner for a method), in this order
@@ -74,7 +73,6 @@ public p FunctionInstance.ctor() {
 /**
  * An instance of a struct: the type store holds the type, the instance the resolved members
  */
-// legacy: model/struct.spice:21-30, struct-base.spice:28-43
 public type StructInstance struct {
     public DeclId decl
     public TypeId typeId // The nominal type of the instance
@@ -94,7 +92,6 @@ public p StructInstance.ctor() {
     this.isPreset = false;
 }
 
-// legacy: model/interface.spice:20-23
 public type InterfaceInstance struct {
     public DeclId decl
     public TypeId typeId
@@ -111,7 +108,6 @@ public p InterfaceInstance.ctor() {
     this.isPreset = false;
 }
 
-// legacy: model/union.spice:20-24
 public type UnionInstance struct {
     public DeclId decl
     public TypeId typeId
@@ -149,7 +145,6 @@ public p InstanceList.ctor() {}
  * @param params The parameters of the declaration
  * @return The number of parameters of each instance
  */
-// legacy: typechecker/function-manager.spice:128-166 (substantiateOptionalParams)
 public f<Vector<unsigned long>> getParamArities(const Vector<ParamDecl>& params) {
     Vector<unsigned long> arities;
     unsigned long included = 0ul;
@@ -190,7 +185,6 @@ public type InstanceTable struct {
 public p InstanceTable.ctor() {}
 
 // The instance list of a declaration, for adding an instance. The lists are created when they are first needed
-// legacy: typechecker/function-manager.spice:81-111, struct-manager.spice:41-68 (the manifestation lists of a scope, keyed by name and code location)
 f<InstanceList&> InstanceTable.getList(DeclId decl) {
     while this.byDecl.getSize() <= cast<unsigned long>(decl.index) {
         this.byDecl.pushBack(InstanceList());
@@ -272,7 +266,6 @@ public f<FunctionInstanceId> InstanceTable.addFunctionCopy(const FunctionInstanc
  * @param decl The declaration of the instance
  * @param index Index of the instance in the table of its kind
  */
-// legacy: typechecker/function-manager.spice:785-795 (eraseFunction)
 public p InstanceTable.removeFromList(DeclId decl, unsigned int index) {
     if cast<unsigned long>(decl.index) >= this.byDecl.getSize() {
         return;
@@ -296,7 +289,6 @@ public p InstanceTable.removeFromList(DeclId decl, unsigned int index) {
  * @param templateTypes The concrete template types, the same for all instances
  * @return The ids of the new instances, in creation order
  */
-// legacy: typechecker/function-manager.spice:128-166
 public f<Vector<FunctionInstanceId>> InstanceTable.addFunctionArities(DeclId decl, const Vector<ParamDecl>& params, const Vector<QualType>& templateTypes) {
     Vector<FunctionInstanceId> created;
     const Vector<unsigned long> arities = getParamArities(params);
@@ -428,7 +420,6 @@ public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
  *
  * @param requested The requested type, which is not the type of the instance
  */
-// legacy: typechecker/struct-manager.spice:162-169 (the signature of the candidate decides, not the requested types)
 public p InstanceTable.addStructAlias(TypeId requested, StructInstanceId instance) {
     this.structAliases.upsert(requested, instance.index);
 }

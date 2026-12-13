@@ -11,7 +11,6 @@ import "@/spice_packages/llvm/llvm" as llvm;
  * @param modules The modules in the order of their creation: the link order shows in the LTO module, so it must not depend on the hash of a map
  * @return Whether all modules were linked in
  */
-// legacy: linker/bitcode-linker.spice:22-28 (BitcodeLinker.link)
 public f<bool> linkBitcodeModules(llvm::Module& ltoModule, const Vector<llvm::Module*>& modules) {
     foreach llvm::Module* module : modules {
         if ltoModule.linkInModule(*module) {

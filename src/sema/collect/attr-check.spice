@@ -27,7 +27,6 @@ import "@/syntax/ast/nodes-misc";
  * @param target The kind of the node that has the attributes, one of the `AttrTarget` values
  * @return Whether an error was reported
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:924-946 (visitAttr)
 public f<bool> checkAttrLst(const AstStore& store, Interner& interner, IDiagnosticSink& sink, FileId file, NodeId attrLst, AttrTarget target) {
     bool reported = false;
     if !isNodeId(attrLst) {

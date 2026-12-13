@@ -21,7 +21,6 @@ import "@/sema/types/type-store";
  * @param methods The methods of a struct or of an interface
  * @return The virtual methods
  */
-// legacy: symboltablebuilder/scope.spice:381-414 (getVirtualMethods)
 public f<Vector<FunctionInstanceId>> getVirtualMethods(const InstanceTable& instances, const Vector<FunctionInstanceId>& methods) {
     Vector<FunctionInstanceId> virtualMethods;
     for unsigned long i = 0ul; i < methods.getSize(); i++ {
@@ -53,7 +52,6 @@ public f<Vector<FunctionInstanceId>> getVirtualMethods(const InstanceTable& inst
  * @param typeId A struct or an interface type
  * @return The sizes of the segments
  */
-// legacy: ir-generator.spice:7728-7745 (getVTableType)
 public f<Vector<unsigned long>> getVTableSegmentSizes(const InstanceTable& instances, TypeId typeId) {
     Vector<unsigned long> sizes;
     StructInstanceId structId;
@@ -81,7 +79,6 @@ public f<Vector<unsigned long>> getVTableSegmentSizes(const InstanceTable& insta
  * @param typeId A struct or an interface type
  * @return The type of its vtable: a struct of one array per segment
  */
-// legacy: ir-generator.spice:7728-7745 (getVTableType)
 public f<llvm::Type> getVTableType(CodegenUnit& unit, const InstanceTable& instances, TypeId typeId) {
     const llvm::Type ptrTy = llvm::getPtrTy(*unit.context);
     const Vector<unsigned long> sizes = getVTableSegmentSizes(instances, typeId);
@@ -102,7 +99,6 @@ public f<llvm::Type> getVTableType(CodegenUnit& unit, const InstanceTable& insta
  * @param segment The segment, which is the index of the interface for a struct that implements interfaces
  * @return The address point
  */
-// legacy: ir-generator.spice:7747-7766 (getVTableAddressPoint)
 public f<llvm::Value> getVTableAddressPoint(CodegenUnit& unit, const ModelView& model, TypeId typeId, unsigned int segment) {
     const llvm::Type vtableType = getVTableType(unit, *model.instances, typeId);
     const String name = model.mangler.mangleVTable(model.mangler.plainType(typeId));

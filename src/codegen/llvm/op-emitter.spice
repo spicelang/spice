@@ -21,7 +21,6 @@ import "@/sema/types/type-store";
  *
  * Legacy builds all instructions without names, and the IR builder folds an operation on constants
  */
-// legacy: irgenerator/op-rule-conversion-manager.spice (OpRuleConversionManager)
 public type OpEmitter struct {
     public FnEmitContext* ctx
 }
@@ -33,7 +32,6 @@ public p OpEmitter.ctor(FnEmitContext* ctx) {
 /**
  * @return The type that a reference refers to, any other type as it is. The qualifiers stay, like in legacy
  */
-// legacy: qual-type.spice:1071-1073 (removeReferenceWrapper)
 f<QualType> OpEmitter.removeReference(const QualType& qualType) {
     const TypeNode& node = this.ctx.store.get(qualType.id);
     return node.kind == TypeKind::REF ? QualType(node.inner, qualType.quals) : qualType;
@@ -42,7 +40,6 @@ f<QualType> OpEmitter.removeReference(const QualType& qualType) {
 /**
  * @return The width of an integer type, which decides the common type of two operands
  */
-// legacy: op-rule-conversion-manager.spice:155-162 (getIntegerWidth)
 f<unsigned int> OpEmitter.getIntegerWidth(const QualType& intType) {
     switch this.ctx.store.get(this.removeReference(intType).id).kind {
         case TypeKind::LONG: { return 64u; }
@@ -56,7 +53,6 @@ f<unsigned int> OpEmitter.getIntegerWidth(const QualType& intType) {
  * Whether an integer operation on the two types is signed. Like in C, both operands are converted to the wider type, so its signedness decides. For the same
  * width, the operation is unsigned if one of the operands is
  */
-// legacy: op-rule-conversion-manager.spice:145-152 (isSignedOperation)
 f<bool> OpEmitter.isSignedOperation(const QualType& lhsType, const QualType& rhsType) {
     const unsigned int lhsWidth = this.getIntegerWidth(lhsType);
     const unsigned int rhsWidth = this.getIntegerWidth(rhsType);
@@ -73,7 +69,6 @@ f<llvm::Type> OpEmitter.getPointeeType(const QualType& pointerType) {
     return this.ctx.unit.types.lower(this.ctx.store.get(this.removeReference(pointerType).id).inner);
 }
 
-// legacy: op-rule-conversion-manager.spice:1237-1243 (generateIToFp)
 f<llvm::Value> OpEmitter.convertIntToFp(const QualType& srcType, llvm::Value src, llvm::Type targetType) {
     if srcType.quals.isSigned() {
         return this.ctx.unit.builder.createSIToFP(src, targetType);
@@ -87,7 +82,6 @@ f<llvm::Value> OpEmitter.convertIntToFp(const QualType& srcType, llvm::Value src
  * @param lhsV Receives the value of the left operand
  * @param rhsV Receives the value of the right operand
  */
-// legacy: op-rule-conversion-manager.spice (the order of lhsV and rhsV in every branch)
 p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType& lhsType, ExprResult& rhs, const QualType& rhsType,
     llvm::Value& lhsV, llvm::Value& rhsV) {
     FnEmitContext& ctx = *this.ctx;
@@ -152,7 +146,6 @@ p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType&
  * @param rhsType The type of the right operand
  * @return The result, a value
  */
-// legacy: op-rule-conversion-manager.spice:225-913 (the get*Inst methods)
 public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, const QualType& lhsType, ExprResult& rhs, const QualType& rhsType) {
     if rule.lowering == LoweringKind::FN_EQ || rule.lowering == LoweringKind::FN_NE {
         return this.emitFunctionCompare(rule.lowering == LoweringKind::FN_EQ, lhs, rhs, lhsType);
@@ -171,7 +164,7 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
         case LoweringKind::FDIV: { res = builder.createFDiv(lhsV, rhsV); }
         case LoweringKind::FREM: {
             // LLVM generates a call to fmod on Linux systems
-            // legacy: op-rule-conversion-manager.spice:376-380, 886-890 (requestLibMathLinkage). A flag of the unit instead of a mutex-protected call of the linker
+            // A flag of the unit instead of a mutex-protected call of the linker
             if this.ctx.unit.settings.triple.isOSLinux() {
                 this.ctx.unit.requestsLibMath = true;
             }
@@ -215,7 +208,6 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
         }
         case LoweringKind::STRING_EQ, LoweringKind::STRING_NE: {
             // The call of `isRawEqual(string, string)` of the string runtime, negated for `!=`
-            // legacy: op-rule-conversion-manager.spice:592-603 (generateStringEquality)
             Vector<llvm::Value> args;
             args.pushBack(lhsV);
             args.pushBack(rhsV);
@@ -237,7 +229,6 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
  * @param isEqual Whether the operator is `==`, else `!=`
  * @param functionType The type of the left operand, whose size is the size of a fat pointer
  */
-// legacy: op-rule-conversion-manager.spice:572-584 (getEqualityInst, the comparison of functions)
 f<ExprResult> OpEmitter.emitFunctionCompare(bool isEqual, ExprResult& lhs, ExprResult& rhs, const QualType& functionType) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -262,7 +253,6 @@ f<llvm::Value> OpEmitter.createRelational(llvm::LLVMIntPredicate signedPredicate
  *
  * @return The result. The minus needs a stack slot for its result, which the caller adds
  */
-// legacy: op-rule-conversion-manager.spice:917-932, 977-1005 (getPrefixMinusInst, getPrefixNotInst, getPrefixBitwiseNotInst)
 public f<ExprResult> OpEmitter.emitUnary(const OpRule& rule, ExprResult& operand, const QualType& operandType) {
     const llvm::Value value = resolveValue(*this.ctx, operand, operandType);
     llvm::IRBuilder& builder = this.ctx.unit.builder;
@@ -284,7 +274,6 @@ public f<ExprResult> OpEmitter.emitUnary(const OpRule& rule, ExprResult& operand
  * @param value The loaded value of the place
  * @param operandType The type of the place
  */
-// legacy: op-rule-conversion-manager.spice:935-967 (getIncDecInst)
 public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value, const QualType& operandType) {
     llvm::IRBuilder& builder = this.ctx.unit.builder;
     switch rule.lowering {
@@ -313,7 +302,6 @@ public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value
  * @param srcType The type of the operand
  * @return The result. A cast that changes nothing returns the operand as it is, a place stays a place
  */
-// legacy: op-rule-conversion-manager.spice:1031-1107 (getCastInst)
 public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& origDstType, const QualType& origSrcType) {
     FnEmitContext& ctx = *this.ctx;
     llvm::IRBuilder& builder = ctx.unit.builder;

@@ -43,7 +43,6 @@ import "@/syntax/ast/nodes-expr" as astn;
  * sides and their temporaries, 5c.3), the lifetime of the operands (5c.3, 5i) and the lifetime of the captures of a lambda (5i). The assignment `=` of structs is
  * checked, the compound assignments are not.
  */
-// legacy: typechecker/type-checker.spice:3833-4418
 public type BinaryChecker struct {
     FnCheckContext* ctx
     OpChecker* ops
@@ -79,7 +78,6 @@ f<TypedExpr> BinaryChecker.unresolved() {
  *
  * @param out Receives the call, or the unresolved expression if the lookup failed
  */
-// legacy: OR:1002-1030, 1053-1085, 1112-1150 (the call of isOperatorOverloadingFctAvailable of each binary operator)
 f<OpOverloadVerdict> BinaryChecker.tryOverload(NodeId node, OpKind op, const TypedExpr& lhs, const TypedExpr& rhs, TypedExpr& out, bool isAssignment = false) {
     const string name = getOpInfo(op).overloadName;
     if String(name).isEmpty() {
@@ -130,7 +128,6 @@ f<SirId> BinaryChecker.makeStep(OpKind op, const TypedExpr& lhs, const TypedExpr
  * @param opKinds The operator between operand `i` and `i + 1`
  * @param scoped Whether the operands after the first one get a scope of their own
  */
-// legacy: TC:4132-4242 (logical, bitwise), 4307-4418 (shift, additive, multiplicative)
 public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& operands, const Vector<OpKind>& opKinds, bool scoped) {
     IExprChecker* exprs = this.ctx.exprs;
     if operands.count == 1u {
@@ -191,7 +188,7 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
 /**
  * `==`, `!=`, `<`, `>`, `<=` and `>=`. The right operand is checked before the left one, like legacy does, so its diagnostics come first
  */
-// legacy: TC:4244-4305 (visitEqualityExpr, visitRelationalExpr). Two strings that are compared for equality need the string runtime, after both operands are checked
+// Two strings that are compared for equality need the string runtime, after both operands are checked
 // and before the operator is (TC:4257-4260)
 public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange& operands, OpKind op) {
     IExprChecker* exprs = this.ctx.exprs;
@@ -228,7 +225,6 @@ public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange&
 }
 
 // A branch of the ternary operator has an expression scope, whose cleanup waits for the type of the result
-// legacy: TC:4101-4106 (visitTernaryBranch)
 f<TypedExpr> BinaryChecker.checkBranch(NodeId branch, unsigned int& scope) {
     this.ctx.enterScope(ScopeKind::EXPR_BODY);
     scope = this.ctx.getScopeId();
@@ -241,7 +237,6 @@ f<TypedExpr> BinaryChecker.checkBranch(NodeId branch, unsigned int& scope) {
  * The ternary operator `cond ? a : b`, and `cond ?: b` that takes the condition as the first value. The branches get a scope each. The condition is checked for
  * bool only after both branches, so the errors inside the branches come first (legacy quirk)
  */
-// legacy: TC:3966-4130
 public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     IExprChecker* exprs = this.ctx.exprs;
     TypeStore& store = *this.ctx.types;
@@ -273,7 +268,6 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     }
     // An RValue reference operand (the result of `move()`) refers to a value that has a name. Next to an LValue it is treated like a reference to that value, so that the
     // result never moves from the LValue. Next to another RValue it stays an RValue
-    // legacy: TC:3993-4003
     QualType trueType = trueSide.valueType;
     QualType falseType = falseSide.valueType;
     const bool trueIsMoved = isRValueRef(store, trueType);
@@ -306,7 +300,6 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     }
     // The struct rules of the ternary: a side that is a variable or a reference needs a copy of the struct if the result is no reference. A temporary is taken
     // over by the result, and a value without an entry (the result of a call of a struct that needs no destructor) needs nothing
-    // legacy: TC:4042-4105
     const bool sideIsStruct = this.isStructOperand(trueSide) || this.isStructOperand(falseSide);
     const bool resultIsRef = isRef(store, resultType);
     const bool trueCopies = sideIsStruct && !resultIsRef && this.sideNeedsCopy(trueSide, isShortened);
@@ -319,7 +312,6 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     FunctionInstanceId copyCtor = noFunctionInstanceId();
     if trueCopies || falseCopies {
         // If only moved values (the results of `move()`) are copied, they are moved instead
-        // legacy: TC:4093-4097
         const bool onlyMovedSides = (!trueCopies || trueIsMoved) && (!falseCopies || falseIsMoved);
         const QualType structType = removeReferenceWrapper(store, trueSide.valueType);
         copyCtor = onlyMovedSides ? this.structs.implicitMoveCtor(structType, id) : this.structs.implicitCopyCtor(structType, id);
@@ -372,7 +364,6 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
 
 // Whether a side of a ternary with a result that is no reference needs the copy constructor of its struct: a variable, a field or a reference that is not trivially
 // copyable (legacy: `trueSideCallsCopyCtor`)
-// legacy: TC:4048-4075
 f<bool> BinaryChecker.sideNeedsCopy(const TypedExpr& side, bool skip) {
     TypeStore& store = *this.ctx.types;
     if skip || !this.isStructOperand(side) || side.hasTemp() {
@@ -385,14 +376,12 @@ f<bool> BinaryChecker.sideNeedsCopy(const TypedExpr& side, bool skip) {
 }
 
 // A side of a ternary is a variable if it has a place, or an entry of one that a prefix operator passed on (`&x`, `-x`: legacy returns the entry of the operand)
-// legacy: TC:4019-4040 (the entry of the sides)
 f<bool> BinaryChecker.isTernaryVariable(const TypedExpr& side) {
     return !side.isTemporary || (!side.entry.isNone() && !side.hasTemp());
 }
 
 // Whether the assignment copies a struct into the referent of a reference: the target is a reference variable or field that is bound already (not `result`, which
 // the assignment binds), and the value is a struct that is not a temporary, or a reference to one
-// legacy: IRG:964-984 (doAssignment: isRefAssign, needsCopy)
 f<bool> BinaryChecker.copiesThroughRef(const TypedExpr& lhs, const TypedExpr& rhs, const QualType& rhsType) {
     TypeStore& store = *this.ctx.types;
     if isUnresolvedType(store, rhsType) || !isRef(store, lhs.valueType) || lhs.entry.isNone() || (lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar()) {
@@ -402,7 +391,6 @@ f<bool> BinaryChecker.copiesThroughRef(const TypedExpr& lhs, const TypedExpr& rh
 }
 
 // The copy of a struct into a bound reference: the copy constructor of the value, or a bit copy of a trivially copyable struct. Nothing is destructed first
-// legacy: IRG:1079-1148 (doAssignment: needsCopy)
 p BinaryChecker.decideThroughRef(NodeId node, const TypedExpr& rhs, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType valueType = toNonConst(removeReferenceWrapper(store, rhs.valueType));
@@ -440,7 +428,6 @@ f<OpKind> BinaryChecker.getAssignOpKind(AssignOp op) {
  * What an assignment of a struct does with the value: take over a temporary, call the copy or move constructor, or copy it bit by bit, and call the destructor
  * of the value that it overwrites. The lowering guards the destructor against the assignment of a variable to itself
  */
-// legacy: typechecker/type-checker.spice:3885-3918 (visitAssignExpr: rhsMoveCtor, lhsDtorFct), ir-generator.spice:1079-1148 (doAssignment)
 p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const StructAssignment& outcome, bool isFieldDecl, bool isFieldInit, AssignNode& assign) {
     if outcome.stealsTemporary || outcome.takesBitwise {
         assign.kind = AssignKind::STEAL_TEMPORARY;
@@ -450,13 +437,12 @@ p BinaryChecker.decideStructAssign(NodeId id, const TypedExpr& lhs, const Struct
     } else {
         assign.kind = AssignKind::MEMCPY;
     }
-    // legacy: TC:3895-3918. The assignment through a reference has no `copyCtor` in the result of the rules, so it destructs nothing
+    // The assignment through a reference has no `copyCtor` in the result of the rules, so it destructs nothing
     assign.dtorFn = outcome.throughRef ? noFunctionInstanceId() : this.structs.decideTargetDtor(id, lhs, outcome, isFieldDecl, isFieldInit);
 }
 
 // Whether the left-hand side of an assignment is a direct field of `this` in a constructor (`this.field`, nothing deeper). A lambda body in a constructor is not one:
 // the lambdas come with 5f, which has to look at the body of the lambda for it
-// legacy: TC:3882 (isFieldInitAssign), ast/ast-nodes.spice:2495-2509 (isDirectFieldOfThis), symboltablebuilder/scope.spice:457-466 (isInCtorBody)
 f<bool> BinaryChecker.isFieldInitOfThis(NodeId lhsNode) {
     return this.ctx.isCtorBody && isDirectFieldOfThis(*this.ctx.ast, lhsNode, this.ctx.getLocal(this.ctx.lookupThisVar()).name);
 }
@@ -466,7 +452,6 @@ f<bool> BinaryChecker.isFieldInitOfThis(NodeId lhsNode) {
  * type that the operator gives. The variable that is assigned is initialized, also after an error (legacy goes on after a hard error), and a `dyn`
  * variable takes the type of the value
  */
-// legacy: TC:3833-3964 (visitAssignExpr), OR:903-979 (compound assignments)
 public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     IExprChecker* exprs = this.ctx.exprs;
     TypeStore& store = *this.ctx.types;
@@ -481,7 +466,6 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
     }
     const OpKind op = this.getAssignOpKind(node.op);
     // A capturing lambda keeps its captures in the frame that created it, so it must not be stored in a field. Only `=` is checked, in a constructor or elsewhere
-    // legacy: TC:3863-3872
     if op == OpKind::ASSIGN && lhs.entry.isField() && !this.escape.checkFieldStore(node.rhs, rhs) {
         return this.unresolved();
     }

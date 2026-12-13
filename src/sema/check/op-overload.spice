@@ -42,7 +42,6 @@ import "@/syntax/ast/ast-node";
  * An operand that goes to a by-value parameter that owns its argument (a struct with a copy constructor) is wrapped into an `Arg` that holds the copy
  * constructor: the operator call copies the operand, the function destructs the copy. Legacy copies a temporary too, unlike a call of a function by name.
  */
-// legacy: typechecker/op-rule-manager.spice:1350-1441 (isOperatorOverloadingFctAvailable)
 public type OpOverloads struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -85,7 +84,6 @@ public type OpOverloadVerdict enum {
  * @param isAssignment Whether the operator is an assignment: the right side is visited before the left one
  * @return Whether an overload was found
  */
-// legacy: typechecker/op-rule-manager.spice:1350-1441 (isOperatorOverloadingFctAvailable)
 public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vector<TypedExpr>& operands, TypedExpr& out, bool isAssignment = false) {
     assert operands.getSize() == 1ul || operands.getSize() == 2ul;
     TypeStore& store = *this.ctx.types;
@@ -142,7 +140,6 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     const bool isFunction = this.sema.decls.get(match.decl).kind == DeclKind::FUNCTION;
     const ModuleId calleeModule = this.sema.decls.get(match.decl).module;
     if calleeModule != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, calleeModule) && !this.sema.decls.get(match.decl).isPublic {
-        // legacy: typechecker/op-rule-manager.spice:1421-1424 (a hard error)
         this.ctx.hardError(SemanticErrorType::INSUFFICIENT_VISIBILITY, node, String("Overloaded operator '") +
             getFunctionInstanceSignature(*this.printer, store, *this.interner, this.sema.decls.get(match.decl).name, instance) + "' has insufficient visibility");
         return OpOverloadVerdict::FAILED;
@@ -166,7 +163,6 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
             operandIds.pushBack(operand.node);
             continue;
         }
-        // legacy: op-rule-conversion-manager.spice:1146-1150 (generateOwnedArgValue looks up the copy constructor)
         ArgNode arg;
         arg.expr = operand.node;
         arg.ctorFn = this.structs.implicitCopyCtor(valueType, node);
@@ -193,7 +189,6 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
 }
 
 // All matching candidates are marked as used, also those that lose the tie-break
-// legacy: function-manager.spice:437-448
 p OpOverloads.markUsed(const OverloadResult& answer) {
     for unsigned long i = 0ul; i < answer.considered.getSize(); i++ {
         if isFunctionInstanceId(answer.considered.get(i).instance) {
@@ -204,7 +199,6 @@ p OpOverloads.markUsed(const OverloadResult& answer) {
     }
 }
 
-// legacy: function-manager.spice:526-535
 f<String> OpOverloads.getAmbiguityMessage(Symbol name, const OverloadResult& answer) {
     String message = String("The function/procedure '") + this.interner.get(name) + "' is ambiguous. All of the following match the requested criteria:";
     for unsigned long i = 0ul; i < answer.matches.getSize(); i++ {
