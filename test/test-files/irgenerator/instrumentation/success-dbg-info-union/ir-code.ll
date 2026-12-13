@@ -62,7 +62,7 @@ union.tag.ok.L282:                                ; preds = %union.tag.ok.L28
   %y.addr = getelementptr inbounds %struct.Vec2, ptr %vec.addr3, i64 0, i32 1, !dbg !55
   %12 = load i32, ptr %y.addr, align 4, !dbg !55
   %13 = load i32, ptr %x.addr, align 4, !dbg !55
-  %14 = add nsw i32 %13, %12, !dbg !55
+  %14 = add i32 %13, %12, !dbg !55
   ret i32 %14, !dbg !56
 }
 

@@ -43,7 +43,7 @@ _ZN5Outer14getParentValueEP5Outer.exit13:         ; preds = %0, %if.exit.L25.i
 while.body.L34.i:                                 ; preds = %_ZN5Outer14getParentValueEP5Outer.exit13, %while.body.L34.i
   %depth.05.i = phi i32 [ %10, %while.body.L34.i ], [ 0, %_ZN5Outer14getParentValueEP5Outer.exit13 ]
   %inner.04.i = phi ptr [ %11, %while.body.L34.i ], [ %inner.addr.i, %_ZN5Outer14getParentValueEP5Outer.exit13 ]
-  %10 = add nuw nsw i32 %depth.05.i, 1
+  %10 = add i32 %depth.05.i, 1
   %11 = load ptr, ptr %inner.04.i, align 8
   %.not.i = icmp eq ptr %11, null
   br i1 %.not.i, label %_Z8getDepthPK5Inner.exit, label %while.body.L34.i
@@ -55,7 +55,7 @@ _Z8getDepthPK5Inner.exit:                         ; preds = %while.body.L34.i
 while.body.L34.i14:                               ; preds = %_Z8getDepthPK5Inner.exit, %while.body.L34.i14
   %depth.05.i15 = phi i32 [ %13, %while.body.L34.i14 ], [ 0, %_Z8getDepthPK5Inner.exit ]
   %inner.04.i16 = phi ptr [ %14, %while.body.L34.i14 ], [ %child.sroa.3, %_Z8getDepthPK5Inner.exit ]
-  %13 = add nuw nsw i32 %depth.05.i15, 1
+  %13 = add i32 %depth.05.i15, 1
   %14 = load ptr, ptr %inner.04.i16, align 8
   %.not.i17 = icmp eq ptr %14, null
   br i1 %.not.i17, label %_Z8getDepthPK5Inner.exit18, label %while.body.L34.i14

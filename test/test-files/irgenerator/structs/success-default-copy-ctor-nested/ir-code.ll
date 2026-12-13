@@ -30,7 +30,7 @@ define internal void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 2 derefe
   %5 = load ptr, ptr %other, align 8
   %x.addr1 = getelementptr inbounds %struct.Inner, ptr %5, i64 0, i32 0
   %6 = load i16, ptr %x.addr1, align 2
-  %7 = add nsw i16 %6, 5
+  %7 = add i16 %6, 5
   store i16 %7, ptr %x.addr, align 2
   ret void
 }

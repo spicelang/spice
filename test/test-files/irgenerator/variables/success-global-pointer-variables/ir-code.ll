@@ -36,7 +36,7 @@ define noundef i32 @main() #0 {
   %12 = load ptr, ptr @ACTIVE_REGISTRY, align 8
   %counter.addr1 = getelementptr inbounds %struct.Registry, ptr %12, i64 0, i32 0
   %13 = load i32, ptr %counter.addr1, align 4
-  %14 = add nsw i32 %13, 1
+  %14 = add i32 %13, 1
   store i32 %14, ptr %counter.addr1, align 4
   %counter.addr2 = getelementptr inbounds %struct.Registry, ptr %registry, i64 0, i32 0
   %15 = load i32, ptr %counter.addr2, align 4

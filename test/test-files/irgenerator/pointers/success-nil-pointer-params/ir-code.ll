@@ -113,7 +113,7 @@ while.head.L34:                                   ; preds = %while.body.L34, %1
 
 while.body.L34:                                   ; preds = %while.head.L34
   %4 = load i32, ptr %depth, align 4
-  %5 = add nsw i32 %4, 1
+  %5 = add i32 %4, 1
   store i32 %5, ptr %depth, align 4
   %6 = load ptr, ptr %inner, align 8
   %parent.addr = getelementptr inbounds %struct.Inner, ptr %6, i64 0, i32 0

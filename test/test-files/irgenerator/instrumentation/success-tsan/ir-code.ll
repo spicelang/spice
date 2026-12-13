@@ -25,14 +25,14 @@ for.head.L8:                                      ; preds = %for.tail.L8, %0
 
 for.body.L8:                                      ; preds = %for.head.L8
   %4 = load i32, ptr @COUNTER, align 4
-  %5 = add nsw i32 %4, 1
+  %5 = add i32 %4, 1
   call void @__tsan_write4(ptr @COUNTER)
   store i32 %5, ptr @COUNTER, align 4
   br label %for.tail.L8
 
 for.tail.L8:                                      ; preds = %for.body.L8
   %6 = load i32, ptr %i, align 4
-  %7 = add nsw i32 %6, 1
+  %7 = add i32 %6, 1
   store i32 %7, ptr %i, align 4
   br label %for.head.L8
 

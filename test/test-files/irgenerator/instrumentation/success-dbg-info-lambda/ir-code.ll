@@ -134,13 +134,13 @@ define internal void @_Z15lambda.L10C21.0v(ptr noundef nonnull dereferenceable(8
     #dbg_declare(ptr %captures, !96, !DIExpression(DW_OP_deref, DW_OP_plus_uconst, 8), !97)
   %3 = load ptr, ptr %2, align 8, !dbg !98
   %4 = load i32, ptr %3, align 4, !dbg !98
-  %5 = add nsw i32 %4, 1, !dbg !98
+  %5 = add i32 %4, 1, !dbg !98
   store i32 %5, ptr %3, align 4, !dbg !98
   %6 = load i64, ptr %offset, align 8, !dbg !99
   %7 = trunc i64 %6 to i32, !dbg !99
   %8 = load ptr, ptr %2, align 8, !dbg !99
   %9 = load i32, ptr %8, align 4, !dbg !99
-  %10 = add nsw i32 %9, %7, !dbg !99
+  %10 = add i32 %9, %7, !dbg !99
   store i32 %10, ptr %8, align 4, !dbg !99
   ret void, !dbg !100
 }
@@ -156,7 +156,7 @@ define internal i32 @_Z15lambda.L18C29.0i(i32 %0, ptr %1) #0 !dbg !101 {
   store i32 %0, ptr %x, align 4, !dbg !107
   store ptr %1, ptr %captures, align 8, !dbg !107
   %3 = load i32, ptr %x, align 4, !dbg !108
-  %4 = mul nsw i32 %3, 2, !dbg !108
+  %4 = mul i32 %3, 2, !dbg !108
   ret i32 %4, !dbg !109
 }
 

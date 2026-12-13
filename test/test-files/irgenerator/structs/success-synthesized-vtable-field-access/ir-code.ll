@@ -177,11 +177,11 @@ define dso_local noundef i32 @main() #4 {
   %a.addr1 = getelementptr inbounds %struct.Inner, ptr %inner, i64 0, i32 1
   %3 = ptrtoint ptr %a.addr1 to i64
   %4 = load i64, ptr %base, align 8
-  %5 = sub nsw i64 %3, %4
+  %5 = sub i64 %3, %4
   %b.addr2 = getelementptr inbounds %struct.Inner, ptr %inner, i64 0, i32 2
   %6 = ptrtoint ptr %b.addr2 to i64
   %7 = load i64, ptr %base, align 8
-  %8 = sub nsw i64 %6, %7
+  %8 = sub i64 %6, %7
   %9 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i64 noundef %5, i64 noundef %8)
   %10 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef %inner)
   %11 = zext i1 %10 to i32

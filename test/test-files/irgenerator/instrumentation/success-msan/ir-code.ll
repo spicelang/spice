@@ -27,7 +27,7 @@ define dso_local noundef i32 @main() #0 {
   %7 = inttoptr i64 %6 to ptr
   %_msld = load i32, ptr %7, align 4
   %_msprop = or i32 %_msld, 0
-  %8 = add nsw i32 %4, 1
+  %8 = add i32 %4, 1
   %9 = ptrtoint ptr %i to i64
   %10 = xor i64 %9, 87960930222080
   %11 = inttoptr i64 %10 to ptr

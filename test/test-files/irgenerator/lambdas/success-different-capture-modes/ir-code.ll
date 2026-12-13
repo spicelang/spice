@@ -45,12 +45,12 @@ define internal void @_Z14lambda.L4C18.0v(ptr noundef nonnull dereferenceable(8)
   %5 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %4)
   %6 = load ptr, ptr %2, align 8
   %7 = load i32, ptr %6, align 4
-  %8 = add nsw i32 %7, 1
+  %8 = add i32 %7, 1
   store i32 %8, ptr %6, align 4
   %9 = load i32, ptr %j, align 4
   %10 = load ptr, ptr %2, align 8
   %11 = load i32, ptr %10, align 4
-  %12 = add nsw i32 %11, %9
+  %12 = add i32 %11, %9
   store i32 %12, ptr %10, align 4
   %13 = load ptr, ptr %2, align 8
   %14 = load i32, ptr %13, align 4

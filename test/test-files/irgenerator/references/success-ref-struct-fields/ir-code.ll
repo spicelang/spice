@@ -21,7 +21,7 @@ define dso_local noundef i32 @main() #0 {
   %f2.addr1 = getelementptr inbounds %struct.TestStruct, ptr %ts, i64 0, i32 1
   %5 = load ptr, ptr %f2.addr1, align 8
   %6 = load i32, ptr %5, align 4
-  %7 = add nsw i32 %6, 1
+  %7 = add i32 %6, 1
   store i32 %7, ptr %5, align 4
   %8 = load i32, ptr %t, align 4
   %9 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %8)

@@ -154,7 +154,7 @@ assert.then.L47:                                  ; preds = %foreach.body.L46
 
 assert.exit.L47:                                  ; preds = %foreach.body.L46
   %7 = load i32, ptr %i, align 4
-  %8 = add nsw i32 %7, 1
+  %8 = add i32 %7, 1
   store i32 %8, ptr %i, align 4
   br label %foreach.tail.L46
 

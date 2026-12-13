@@ -8,7 +8,7 @@ target triple = "x86_64-unknown-linux-gnu"
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
 define noundef i32 @main() #0 {
   %1 = load i32, ptr @COUNTER, align 4
-  %2 = add nsw i32 %1, 1
+  %2 = add i32 %1, 1
   store i32 %2, ptr @COUNTER, align 4
   ret i32 0
 }

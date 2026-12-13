@@ -17,7 +17,7 @@ define internal noundef ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef %0) #
   %2 = load ptr, ptr %ts, align 8
   %test.addr = getelementptr inbounds %struct.TestStruct, ptr %2, i64 0, i32 0
   %3 = load i64, ptr %test.addr, align 8
-  %4 = add nsw i64 %3, 1
+  %4 = add i64 %3, 1
   store i64 %4, ptr %test.addr, align 8
   %5 = load ptr, ptr %ts, align 8
   ret ptr %5
@@ -30,7 +30,7 @@ define internal noundef ptr @_Z18op.minusminus.postR10TestStruct(ptr noundef %0)
   %2 = load ptr, ptr %ts, align 8
   %test.addr = getelementptr inbounds %struct.TestStruct, ptr %2, i64 0, i32 0
   %3 = load i64, ptr %test.addr, align 8
-  %4 = sub nsw i64 %3, 1
+  %4 = sub i64 %3, 1
   store i64 %4, ptr %test.addr, align 8
   %5 = load ptr, ptr %ts, align 8
   ret ptr %5
@@ -46,7 +46,7 @@ define dso_local noundef i32 @main() #1 {
   store ptr %2, ptr %output, align 8
   %test.addr = getelementptr inbounds %struct.TestStruct, ptr %ts, i64 0, i32 0
   %3 = load i64, ptr %test.addr, align 8
-  %4 = add nsw i64 %3, 1
+  %4 = add i64 %3, 1
   store i64 %4, ptr %test.addr, align 8
   %5 = load ptr, ptr %output, align 8
   %test.addr1 = getelementptr inbounds %struct.TestStruct, ptr %5, i64 0, i32 0
@@ -75,7 +75,7 @@ assert.then.L20:                                  ; preds = %assert.exit.L19
 assert.exit.L20:                                  ; preds = %assert.exit.L19
   %test.addr3 = getelementptr inbounds %struct.TestStruct, ptr %ts, i64 0, i32 0
   %14 = load i64, ptr %test.addr3, align 8
-  %15 = sub nsw i64 %14, 1
+  %15 = sub i64 %14, 1
   store i64 %15, ptr %test.addr3, align 8
   %16 = load %struct.TestStruct, ptr %ts, align 8
   %17 = call ptr @_Z18op.minusminus.postR10TestStruct(ptr %ts)
