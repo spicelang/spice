@@ -1,0 +1,688 @@
+Module source.spice:
+function p Tracked.ctor(int):
+  Block(statements=[3], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : int
+        LocalRef(local=#0) : Tracked*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked*
+        LocalRef(local=#1) : int
+    ExprStmt(expr=*)
+      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+        GlobalRef(global=LIVE) : int
+function p Tracked.dtor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      IncDec(place=*, opRule=POSTFIX_MINUS_MINUS/DEC, prefix=false) : int
+        GlobalRef(global=LIVE) : int
+function f<bool> op.equal(const Tracked&,const Tracked&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#1) : const Tracked&
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#2) : const Tracked&
+function f<Tracked> make(int):
+  Block(statements=[2], exitCleanups=[2], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          LocalRef(local=#1) : int
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=#2)
+      LocalRef(local=#2) : Tracked
+      LifetimeEnd(local=#2)
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#2) : Tracked
+    LifetimeEnd(local=#2)
+function f<Result<int>> mightFail(bool):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
+      LocalRef(local=#1) : bool
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+          Call(receiver=-, args=[2], callee=f<Result<int>> err<int>(int,string), calleeDecl=err, sretTemp=-, traceOrigin=true) : Result<int>
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(42)) : int
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+              StringLit(stringId="it failed") : string
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(7)) : int
+function p report(string,Result<int>&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    If(cond=*, thenBody=*, elseBody=*, foldedBranch=NONE)
+      Call(receiver=*, args=[0], callee=f<bool> Result<int>.isErr<int>(), calleeDecl=isErr, sretTemp=-, traceOrigin=false) : bool
+        LocalRef(local=#1) : Result<int>&
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          Builtin(args=[4], cleanups=[0], kind=PRINTF) : int
+            StringLit(stringId="%s: error code=%d live=%d\n") : string
+            LocalRef(local=#0) : string
+            FieldAccess(base=*, fieldPath=[0]) : int
+              Call(receiver=*, args=[0], callee=f<Error&> Result<int>.getErr<int>(), calleeDecl=getErr, sretTemp=-, traceOrigin=false) : Error&
+                LocalRef(local=#1) : Result<int>&
+            GlobalRef(global=LIVE) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          Builtin(args=[4], cleanups=[0], kind=PRINTF) : int
+            StringLit(stringId="%s: ok value=%d live=%d\n") : string
+            LocalRef(local=#0) : string
+            Call(receiver=*, args=[0], callee=f<int&> Result<int>.unwrap<int>(), calleeDecl=unwrap, sretTemp=-, traceOrigin=false) : int&
+              LocalRef(local=#1) : Result<int>&
+            GlobalRef(global=LIVE) : int
+function f<Result<int>> onTheRightOfAnd(bool):
+  Block(statements=[2], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : bool
+      LogicalAnd(lhs=*, rhs=*) : bool
+        Const(value=true) : bool
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[0], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#1) : bool
+          Const(value=int(7)) : int
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Ternary(cond=*, thenExpr=*, elseExpr=*, mode=SELECT, trueCopies=false, falseCopies=false, copyCtor=-) : int
+            LocalRef(local=#2) : bool
+            Const(value=int(1)) : int
+            Const(value=int(0)) : int
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#2)
+function f<Result<int>> onTheRightOfOr(bool):
+  Block(statements=[2], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : bool
+      LogicalOr(lhs=*, rhs=*) : bool
+        Const(value=false) : bool
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[0], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#1) : bool
+          Const(value=int(7)) : int
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Ternary(cond=*, thenExpr=*, elseExpr=*, mode=SELECT, trueCopies=false, falseCopies=false, copyCtor=-) : int
+            LocalRef(local=#2) : bool
+            Const(value=int(1)) : int
+            Const(value=int(0)) : int
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#2)
+function f<Result<int>> inNestedOperands(bool):
+  Block(statements=[2], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : bool
+      LogicalAnd(lhs=*, rhs=*) : bool
+        Const(value=true) : bool
+        LogicalOr(lhs=*, rhs=*) : bool
+          Const(value=false) : bool
+          PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+            ErrPropagate(expr=*, cleanups=[0], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+              Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                  LocalRef(local=#1) : bool
+            Const(value=int(7)) : int
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Ternary(cond=*, thenExpr=*, elseExpr=*, mode=SELECT, trueCopies=false, falseCopies=false, copyCtor=-) : int
+            LocalRef(local=#2) : bool
+            Const(value=int(1)) : int
+            Const(value=int(0)) : int
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#2)
+function f<Result<int>> inTernaryBranch(bool):
+  Block(statements=[3], exitCleanups=[2], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : bool
+      Const(value=true) : bool
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : int
+      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=false, copyCtor=-) : int&
+        LocalRef(local=#2) : bool
+        ErrPropagate(expr=*, cleanups=[1], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+          Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+              LocalRef(local=#1) : bool
+          LifetimeEnd(local=#2)
+        Const(value=int(0)) : int
+    Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#3) : int
+      LifetimeEnd(local=#2)
+      LifetimeEnd(local=#3)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+function f<Result<int>> inIfCondition(bool):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
+      PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+        ErrPropagate(expr=*, cleanups=[0], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+          Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+              LocalRef(local=#1) : bool
+        Const(value=int(7)) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+          Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+            Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+              Const(value=int(1)) : int
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(0)) : int
+function f<Result<int>> inElseIfCondition(bool):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    If(cond=*, thenBody=*, elseBody=*, foldedBranch=ELSE)
+      Const(value=false) : bool
+      Block(statements=[0], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+      If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[0], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#1) : bool
+          Const(value=int(7)) : int
+        Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+          Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+            Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+                Const(value=int(2)) : int
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(0)) : int
+function f<Result<int>> inWhileCondition(bool):
+  Block(statements=[3], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(0)) : int
+    While(cond=*, body=*)
+      LogicalAnd(lhs=*, rhs=*) : bool
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[1], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#1) : bool
+            LifetimeEnd(local=#2)
+          Const(value=int(7)) : int
+        PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
+          LocalRef(local=#2) : int
+          Const(value=int(2)) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+            LocalRef(local=#2) : int
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#2) : int
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#2)
+function f<Result<int>> inDoWhileCondition(bool):
+  Block(statements=[3], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(0)) : int
+    DoWhile(body=*, cond=*)
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+            LocalRef(local=#2) : int
+      LogicalAnd(lhs=*, rhs=*) : bool
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[1], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#1) : bool
+            LifetimeEnd(local=#2)
+          Const(value=int(7)) : int
+        PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
+          LocalRef(local=#2) : int
+          Const(value=int(2)) : int
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#2) : int
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#2)
+function f<Result<int>> inForCondition(bool):
+  Block(statements=[3], exitCleanups=[1], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(0)) : int
+    For(init=*, cond=*, step=*, body=*, headCleanups=[1])
+      Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : int
+        Const(value=int(0)) : int
+      LogicalAnd(lhs=*, rhs=*) : bool
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[2], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#1) : bool
+            LifetimeEnd(local=#3)
+            LifetimeEnd(local=#2)
+          Const(value=int(7)) : int
+        PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
+          LocalRef(local=#3) : int
+          Const(value=int(2)) : int
+      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+        LocalRef(local=#3) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+            LocalRef(local=#2) : int
+      LifetimeEnd(local=#3)
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#2) : int
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#2)
+function f<Result<int>> afterTemporaryInStatement(Tracked&,bool):
+  Block(statements=[2], exitCleanups=[2], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : bool
+      LogicalAnd(lhs=*, rhs=*) : bool
+        OpOverloadCall(operands=[2], fnInstance=f<bool> op.equal(const Tracked&,const Tracked&), visitsFirst=true, rhsFirst=false) : bool
+          Call(receiver=-, args=[1], callee=f<Tracked> make(int), calleeDecl=make, sretTemp=-, traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(1)) : int
+          LocalRef(local=#1) : Tracked&
+        PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+          ErrPropagate(expr=*, cleanups=[1], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+            Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                LocalRef(local=#2) : bool
+            Drop(place=*, dtorFn=p Tracked.dtor())
+              TempRef(temp=#0) : Tracked
+          Const(value=int(7)) : int
+    Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Ternary(cond=*, thenExpr=*, elseExpr=*, mode=SELECT, trueCopies=false, falseCopies=false, copyCtor=-) : int
+            LocalRef(local=#3) : bool
+            Const(value=int(1)) : int
+            Const(value=int(0)) : int
+      Drop(place=*, dtorFn=p Tracked.dtor())
+        TempRef(temp=#0) : Tracked
+      LifetimeEnd(local=#3)
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      TempRef(temp=#0) : Tracked
+    LifetimeEnd(local=#3)
+function f<Result<int>> afterTemporaryInCondition(Tracked&,bool):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
+      ExprScope(expr=*, cleanups=[1]) : bool
+        LogicalAnd(lhs=*, rhs=*) : bool
+          OpOverloadCall(operands=[2], fnInstance=f<bool> op.equal(const Tracked&,const Tracked&), visitsFirst=true, rhsFirst=false) : bool
+            Call(receiver=-, args=[1], callee=f<Tracked> make(int), calleeDecl=make, sretTemp=-, traceOrigin=false) : Tracked
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+                Const(value=int(1)) : int
+            LocalRef(local=#1) : Tracked&
+          PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+            ErrPropagate(expr=*, cleanups=[1], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+              Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                  LocalRef(local=#2) : bool
+              Drop(place=*, dtorFn=p Tracked.dtor())
+                TempRef(temp=#0) : Tracked
+            Const(value=int(7)) : int
+        Drop(place=*, dtorFn=p Tracked.dtor())
+          TempRef(temp=#0) : Tracked
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+          Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+            Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+              Const(value=int(1)) : int
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(0)) : int
+function f<Result<int>> afterTemporaryInTernaryBranch(bool):
+  Block(statements=[3], exitCleanups=[2], locals=[0, 1, 2, 3], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : bool
+      Const(value=true) : bool
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : int
+      Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=false, copyCtor=-) : int
+        LocalRef(local=#2) : bool
+        ExprScope(expr=*, cleanups=[1]) : int
+          PrimBinary(lhs=*, rhs=*, opRule=PLUS/IADD, rhsFirst=false) : int
+            FieldAccess(base=*, fieldPath=[0]) : int
+              Call(receiver=-, args=[1], callee=f<Tracked> make(int), calleeDecl=make, sretTemp=-, traceOrigin=false) : Tracked
+                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+                  Const(value=int(1)) : int
+            ErrPropagate(expr=*, cleanups=[2], resultType=Result<int>, traceOrigin=~, isErrFn=f<bool> Result<int>.isErr<int>(), getErrFn=f<Error&> Result<int>.getErr<int>(), unwrapFn=f<int&> Result<int>.unwrap<int>(), errCtorFn=f<Result<int>> err<int>(const Error&)) : int&
+              Call(receiver=-, args=[1], callee=f<Result<int>> mightFail(bool), calleeDecl=mightFail, sretTemp=-, traceOrigin=false) : Result<int>
+                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+                  LocalRef(local=#1) : bool
+              Drop(place=*, dtorFn=p Tracked.dtor())
+                TempRef(temp=#0) : Tracked
+              LifetimeEnd(local=#2)
+          Drop(place=*, dtorFn=p Tracked.dtor())
+            TempRef(temp=#0) : Tracked
+        Const(value=int(0)) : int
+    Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#3) : int
+      LifetimeEnd(local=#2)
+      LifetimeEnd(local=#3)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+function main:
+  Block(statements=[51], exitCleanups=[3], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Tracked
+      Call(receiver=-, args=[1], callee=f<Tracked> make(int), calleeDecl=make, sretTemp=-, traceOrigin=false) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(1)) : int
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Result<int>
+      Call(receiver=-, args=[1], callee=f<Result<int>> ok<int>(const int&), calleeDecl=ok, sretTemp=-, traceOrigin=false) : Result<int>
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          Const(value=int(0)) : int
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> onTheRightOfAnd(bool), calleeDecl=onTheRightOfAnd, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="onTheRightOfAnd(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> onTheRightOfAnd(bool), calleeDecl=onTheRightOfAnd, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="onTheRightOfAnd(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> onTheRightOfOr(bool), calleeDecl=onTheRightOfOr, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="onTheRightOfOr(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> onTheRightOfOr(bool), calleeDecl=onTheRightOfOr, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="onTheRightOfOr(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inNestedOperands(bool), calleeDecl=inNestedOperands, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inNestedOperands(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inNestedOperands(bool), calleeDecl=inNestedOperands, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inNestedOperands(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inTernaryBranch(bool), calleeDecl=inTernaryBranch, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inTernaryBranch(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inTernaryBranch(bool), calleeDecl=inTernaryBranch, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inTernaryBranch(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inIfCondition(bool), calleeDecl=inIfCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inIfCondition(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inIfCondition(bool), calleeDecl=inIfCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inIfCondition(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inElseIfCondition(bool), calleeDecl=inElseIfCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inElseIfCondition(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inElseIfCondition(bool), calleeDecl=inElseIfCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inElseIfCondition(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inWhileCondition(bool), calleeDecl=inWhileCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inWhileCondition(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inWhileCondition(bool), calleeDecl=inWhileCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inWhileCondition(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inDoWhileCondition(bool), calleeDecl=inDoWhileCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inDoWhileCondition(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inDoWhileCondition(bool), calleeDecl=inDoWhileCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inDoWhileCondition(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inForCondition(bool), calleeDecl=inForCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inForCondition(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> inForCondition(bool), calleeDecl=inForCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="inForCondition(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[2], callee=f<Result<int>> afterTemporaryInStatement(Tracked&,bool), calleeDecl=afterTemporaryInStatement, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_REF, ctorFn=-) : Tracked
+            LocalRef(local=#1) : Tracked
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="afterTemporaryInStatement(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[2], callee=f<Result<int>> afterTemporaryInStatement(Tracked&,bool), calleeDecl=afterTemporaryInStatement, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_REF, ctorFn=-) : Tracked
+            LocalRef(local=#1) : Tracked
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="afterTemporaryInStatement(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[2], callee=f<Result<int>> afterTemporaryInCondition(Tracked&,bool), calleeDecl=afterTemporaryInCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_REF, ctorFn=-) : Tracked
+            LocalRef(local=#1) : Tracked
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="afterTemporaryInCondition(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[2], callee=f<Result<int>> afterTemporaryInCondition(Tracked&,bool), calleeDecl=afterTemporaryInCondition, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_REF, ctorFn=-) : Tracked
+            LocalRef(local=#1) : Tracked
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="afterTemporaryInCondition(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> afterTemporaryInTernaryBranch(bool), calleeDecl=afterTemporaryInTernaryBranch, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=false) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="afterTemporaryInTernaryBranch(false)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : Result<int>
+        LocalRef(local=#2) : Result<int>
+        Call(receiver=-, args=[1], callee=f<Result<int>> afterTemporaryInTernaryBranch(bool), calleeDecl=afterTemporaryInTernaryBranch, sretTemp=-, traceOrigin=false) : Result<int>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : bool
+            Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p report(string,Result<int>&), calleeDecl=report, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="afterTemporaryInTernaryBranch(true)") : string
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Result<int>
+          LocalRef(local=#2) : Result<int>
+    Return(value=*, cleanups=[3], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Const(value=int(0)) : int
+      Drop(place=*, dtorFn=p Tracked.dtor())
+        LocalRef(local=#1) : Tracked
+      LifetimeEnd(local=#1)
+      LifetimeEnd(local=#2)
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#1) : Tracked
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)

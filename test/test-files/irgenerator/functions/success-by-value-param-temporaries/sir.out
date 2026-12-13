@@ -1,0 +1,323 @@
+Module source.spice:
+function p Tracked.ctor(int):
+  Block(statements=[5], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : int
+        LocalRef(local=#0) : Tracked*
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p Vector<int>.ctor<int>(), traceOrigin=false) : Vector<int>
+        FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+          LocalRef(local=#0) : Tracked*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked*
+        LocalRef(local=#1) : int
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Vector<int>.pushBack<int>(const int&), calleeDecl=pushBack, sretTemp=-, traceOrigin=false) : dyn
+        FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+          LocalRef(local=#0) : Tracked*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#1) : int
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="ctor %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked*
+function p Tracked.ctor(const Tracked&):
+  Block(statements=[5], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[0]) : int
+        LocalRef(local=#0) : Tracked*
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p Vector<int>.ctor<int>(), traceOrigin=false) : Vector<int>
+        FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+          LocalRef(local=#0) : Tracked*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked*
+        PrimBinary(lhs=*, rhs=*, opRule=MUL/IMUL, rhsFirst=false) : int
+          FieldAccess(base=*, fieldPath=[0]) : int
+            LocalRef(local=#1) : const Tracked&
+          Const(value=int(10)) : int
+    ExprStmt(expr=*)
+      OpOverloadCall(operands=[2], fnInstance=p op.assign<int>(Vector<int>&,const Vector<int>&), visitsFirst=true, rhsFirst=true) : bool
+        FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+          LocalRef(local=#0) : Tracked*
+        FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+          LocalRef(local=#1) : const Tracked&
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="copy %d -> %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#1) : const Tracked&
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked*
+function p Tracked.dtor():
+  Block(statements=[1], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="dtor %d (data: %d)\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked*
+        Call(receiver=*, args=[0], callee=f<unsigned long> Vector<int>.getSize<int>(), calleeDecl=getSize, sretTemp=-, traceOrigin=false) : unsigned long
+          FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+            LocalRef(local=#0) : Tracked*
+    Drop(place=*, dtorFn=p Vector<int>.dtor<int>())
+      FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+        LocalRef(local=#0) : Tracked*
+function p Tracked.absorb(Tracked):
+  Block(statements=[1], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="absorb %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#1) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#1) : Tracked
+function f<Tracked> make(int):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          LocalRef(local=#1) : int
+function f<Tracked> op.plus(const Tracked&,const Tracked&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          PrimBinary(lhs=*, rhs=*, opRule=PLUS/IADD, rhsFirst=false) : int
+            FieldAccess(base=*, fieldPath=[0]) : int
+              LocalRef(local=#1) : const Tracked&
+            FieldAccess(base=*, fieldPath=[0]) : int
+              LocalRef(local=#2) : const Tracked&
+function p consume(Tracked):
+  Block(statements=[2], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    For(init=*, cond=*, step=*, body=*, headCleanups=[1])
+      Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : int
+        Const(value=int(0)) : int
+      PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
+        LocalRef(local=#1) : int
+        Const(value=int(30)) : int
+      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+        LocalRef(local=#1) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          Call(receiver=*, args=[1], callee=p Vector<int>.pushBack<int>(const int&), calleeDecl=pushBack, sretTemp=-, traceOrigin=false) : dyn
+            FieldAccess(base=*, fieldPath=[1]) : Vector<int>
+              LocalRef(local=#0) : Tracked
+            Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+              LocalRef(local=#1) : int
+      LifetimeEnd(local=#1)
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="consume %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#0) : Tracked
+function p consumeTwo(Tracked,Tracked):
+  Block(statements=[1], exitCleanups=[2], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="consumeTwo %d %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#1) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#1) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#0) : Tracked
+function f<bool> consumeAndCheck(Tracked):
+  Block(statements=[2], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="consumeAndCheck %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#1) : Tracked
+    Return(value=*, cleanups=[1], mode=DIRECT, ctorFn=-, handedLocal=-)
+      PrimBinary(lhs=*, rhs=*, opRule=GREATER/ICMP_GT, rhsFirst=true) : bool
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#1) : Tracked
+        Const(value=int(0)) : int
+      Drop(place=*, dtorFn=p Tracked.dtor())
+        LocalRef(local=#1) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#1) : Tracked
+function p generic<Tracked>(Tracked):
+  Block(statements=[1], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="generic %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#0) : Tracked
+function main:
+  Block(statements=[29], exitCleanups=[6], locals=[0, 1, 2, 3, 4], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Tracked
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(1)) : int
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : Tracked
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+          Const(value=int(2)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== ctor call\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(3)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== function result\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          Call(receiver=-, args=[1], callee=f<Tracked> make(int), calleeDecl=make, sretTemp=-, traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(4)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== operator result\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          OpOverloadCall(operands=[2], fnInstance=f<Tracked> op.plus(const Tracked&,const Tracked&), visitsFirst=true, rhsFirst=false) : Tracked
+            LocalRef(local=#1) : Tracked
+            LocalRef(local=#2) : Tracked
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== ternary of temporaries\n") : string
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : bool
+      Const(value=true) : bool
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=false, copyCtor=-) : Tracked
+            LocalRef(local=#3) : bool
+            CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+                Const(value=int(5)) : int
+            CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+              Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+                Const(value=int(6)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== ternary of lvalues (copied)\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_COPY, ctorFn=p Tracked.ctor(const Tracked&)) : Tracked&
+          Ternary(cond=*, thenExpr=*, elseExpr=*, mode=BRANCH, trueCopies=false, falseCopies=false, copyCtor=-) : Tracked&
+            LocalRef(local=#3) : bool
+            LocalRef(local=#1) : Tracked
+            LocalRef(local=#2) : Tracked
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== lvalue (copied)\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_COPY, ctorFn=p Tracked.ctor(const Tracked&)) : Tracked
+          LocalRef(local=#1) : Tracked
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== two temporaries\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[2], callee=p consumeTwo(Tracked,Tracked), calleeDecl=consumeTwo, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(7)) : int
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(8)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== in condition\n") : string
+    If(cond=*, thenBody=*, elseBody=-, foldedBranch=NONE)
+      Call(receiver=-, args=[1], callee=f<bool> consumeAndCheck(Tracked), calleeDecl=consumeAndCheck, sretTemp=-, traceOrigin=false) : bool
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(9)) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+            StringLit(stringId="condition true\n") : string
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== method\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Tracked.absorb(Tracked), calleeDecl=absorb, sretTemp=-, traceOrigin=false) : dyn
+        LocalRef(local=#1) : Tracked
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(10)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== generic\n") : string
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p generic<Tracked>(Tracked), calleeDecl=generic, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(11)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== lambda\n") : string
+    Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : p(Tracked)
+      Lambda(captures=[0], body=lambda 0) : p(Tracked)
+    ExprStmt(expr=*)
+      FnPtrCall(callee=*, args=[1]) : bool
+        LocalRef(local=#4) : p(Tracked)
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+          CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+              Const(value=int(12)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== loop\n") : string
+    For(init=*, cond=*, step=*, body=*, headCleanups=[1])
+      Decl(init=*, args=[0], local=#5, kind=DIRECT, ctorFn=-) : int
+        Const(value=int(13)) : int
+      PrimBinary(lhs=*, rhs=*, opRule=LESS/ICMP_LT, rhsFirst=true) : bool
+        LocalRef(local=#5) : int
+        Const(value=int(15)) : int
+      IncDec(place=*, opRule=POSTFIX_PLUS_PLUS/INC, prefix=false) : int
+        LocalRef(local=#5) : int
+      Block(statements=[1], exitCleanups=[0], locals=[], isUnsafe=false, closingBrace=~, scopeSpan=~)
+        ExprStmt(expr=*)
+          Call(receiver=-, args=[1], callee=p consume(Tracked), calleeDecl=consume, sretTemp=-, traceOrigin=false) : dyn
+            Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
+              CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
+                Arg(expr=*, passing=BY_VALUE, ctorFn=-) : int
+                  LocalRef(local=#5) : int
+      LifetimeEnd(local=#5)
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="== end\n") : string
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#2) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#1) : Tracked
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+    LifetimeEnd(local=#4)
+lambda 0:
+  Block(statements=[1], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="lambda %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : int
+          LocalRef(local=#0) : Tracked
+    Drop(place=*, dtorFn=p Tracked.dtor())
+      LocalRef(local=#0) : Tracked

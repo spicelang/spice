@@ -1,0 +1,306 @@
+Module source.spice:
+function p Wrapper.ctor(string):
+  Block(statements=[2], exitCleanups=[1], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p String.ctor(), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Wrapper*
+    ExprStmt(expr=*)
+      OpOverloadCall(operands=[2], fnInstance=p op.assign(String&,const String&), visitsFirst=true, rhsFirst=true) : bool
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Wrapper*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            LocalRef(local=#1) : string
+    Drop(place=*, dtorFn=p String.dtor())
+      TempRef(temp=#0) : String
+function p Outer.setText(string):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=p String.dtor()) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Outer*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            LocalRef(local=#1) : string
+function p Outer.setMidText(string):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=p String.dtor()) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          FieldAccess(base=*, fieldPath=[1]) : Mid
+            LocalRef(local=#0) : Outer*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            LocalRef(local=#1) : string
+function p Outer.copyText(const String&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      OpOverloadCall(operands=[2], fnInstance=p op.assign(String&,const String&), visitsFirst=true, rhsFirst=true) : bool
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Outer*
+        LocalRef(local=#1) : const String&
+function p PrefilledOwner.ctor(string):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p Prefilled.ctor(), traceOrigin=false) : Prefilled
+        FieldAccess(base=*, fieldPath=[0]) : Prefilled
+          LocalRef(local=#0) : PrefilledOwner*
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=p String.dtor()) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          FieldAccess(base=*, fieldPath=[0]) : Prefilled
+            LocalRef(local=#0) : PrefilledOwner*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            LocalRef(local=#1) : string
+function p Prefilled.ctor():
+  Block(statements=[2], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p String.ctor(), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Prefilled*
+    ExprStmt(expr=*)
+      OpOverloadCall(operands=[2], fnInstance=p op.assign(String&,const String&), visitsFirst=true, rhsFirst=true) : bool
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Prefilled*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            StringLit(stringId="default value, that is long enough to be heap-allocated") : string
+    Drop(place=*, dtorFn=p String.dtor())
+      TempRef(temp=#0) : String
+function main:
+  Block(statements=[19], exitCleanups=[10], locals=[0, 1, 2, 3, 4, 5], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : Wrapper
+      CtorCall(targetPlace=-, args=[1], ctorFn=p Wrapper.ctor(string), traceOrigin=false) : Wrapper
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="first value, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=p Wrapper.dtor()) : Wrapper
+        LocalRef(local=#1) : Wrapper
+        CtorCall(targetPlace=-, args=[1], ctorFn=p Wrapper.ctor(string), traceOrigin=false) : Wrapper
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            StringLit(stringId="second value, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%s\n") : string
+        Call(receiver=*, args=[0], callee=f<string> String.getRaw(), calleeDecl=getRaw, sretTemp=-, traceOrigin=false) : string
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#1) : Wrapper
+    Decl(init=-, args=[0], local=#2, kind=DEFAULT, ctorFn=p Outer.ctor()) : Outer
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Outer.setText(string), calleeDecl=setText, sretTemp=-, traceOrigin=false) : dyn
+        LocalRef(local=#2) : Outer
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="first value, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Outer.setText(string), calleeDecl=setText, sretTemp=-, traceOrigin=false) : dyn
+        LocalRef(local=#2) : Outer
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="second value, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Outer.setMidText(string), calleeDecl=setMidText, sretTemp=-, traceOrigin=false) : dyn
+        LocalRef(local=#2) : Outer
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="first value, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Outer.setMidText(string), calleeDecl=setMidText, sretTemp=-, traceOrigin=false) : dyn
+        LocalRef(local=#2) : Outer
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="second value, that is long enough to be heap-allocated") : string
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : String
+      CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="copied value, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Call(receiver=*, args=[1], callee=p Outer.copyText(const String&), calleeDecl=copyText, sretTemp=-, traceOrigin=false) : dyn
+        LocalRef(local=#2) : Outer
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : String
+          LocalRef(local=#3) : String
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%s\n") : string
+        Call(receiver=*, args=[0], callee=f<string> String.getRaw(), calleeDecl=getRaw, sretTemp=-, traceOrigin=false) : string
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#2) : Outer
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%s\n") : string
+        Call(receiver=*, args=[0], callee=f<string> String.getRaw(), calleeDecl=getRaw, sretTemp=-, traceOrigin=false) : string
+          FieldAccess(base=*, fieldPath=[0]) : String
+            FieldAccess(base=*, fieldPath=[1]) : Mid
+              LocalRef(local=#2) : Outer
+    Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : PrefilledOwner
+      CtorCall(targetPlace=-, args=[1], ctorFn=p PrefilledOwner.ctor(string), traceOrigin=false) : PrefilledOwner
+        Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+          StringLit(stringId="value, that is set in the ctor and long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%s\n") : string
+        Call(receiver=*, args=[0], callee=f<string> String.getRaw(), calleeDecl=getRaw, sretTemp=-, traceOrigin=false) : string
+          FieldAccess(base=*, fieldPath=[0]) : String
+            FieldAccess(base=*, fieldPath=[0]) : Prefilled
+              LocalRef(local=#4) : PrefilledOwner
+    Decl(init=-, args=[0], local=#5, kind=ZERO, ctorFn=-) : heap Node*
+    Block(statements=[2], exitCleanups=[2], locals=[6], isUnsafe=true, closingBrace=~, scopeSpan=~)
+      Decl(init=*, args=[0], local=#6, kind=DIRECT, ctorFn=-) : Result<heap byte*>
+        Call(receiver=-, args=[1], callee=f<Result<heap byte*>> sAlloc(unsigned long), calleeDecl=sAlloc, sretTemp=-, traceOrigin=false) : Result<heap byte*>
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : long
+            Const(value=long(24)) : long
+      ExprStmt(expr=*)
+        Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : heap Node*
+          LocalRef(local=#5) : heap Node*
+          Cast(expr=*, kind=PTR_TO_PTR) : heap Node*
+            Call(receiver=*, args=[0], callee=f<heap byte*> Result<heap byte*>.unwrapAndMove<heap byte*>(), calleeDecl=unwrapAndMove, sretTemp=-, traceOrigin=false) : heap byte*
+              LocalRef(local=#6) : Result<heap byte*>
+      Drop(place=*, dtorFn=p Result<heap byte*>.dtor<heap byte*>())
+        LocalRef(local=#6) : Result<heap byte*>
+      LifetimeEnd(local=#6)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STEAL_TEMPORARY, fnInstance=-, dtorFn=-) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#5) : heap Node*
+        CtorCall(targetPlace=-, args=[1], ctorFn=p String.ctor(string), traceOrigin=false) : String
+          Arg(expr=*, passing=BY_VALUE, ctorFn=-) : string
+            StringLit(stringId="value in raw memory, that is long enough to be heap-allocated") : string
+    ExprStmt(expr=*)
+      Builtin(args=[2], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%s\n") : string
+        Call(receiver=*, args=[0], callee=f<string> String.getRaw(), calleeDecl=getRaw, sretTemp=-, traceOrigin=false) : string
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#5) : heap Node*
+    ExprStmt(expr=*)
+      Call(receiver=-, args=[1], callee=p sDelete<heap Node>(heap Node*&), calleeDecl=sDelete, sretTemp=-, traceOrigin=false) : dyn
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : heap Node*
+          LocalRef(local=#5) : heap Node*
+    Drop(place=*, dtorFn=p PrefilledOwner.dtor())
+      LocalRef(local=#4) : PrefilledOwner
+    Drop(place=*, dtorFn=p String.dtor())
+      LocalRef(local=#3) : String
+    Drop(place=*, dtorFn=p Outer.dtor())
+      LocalRef(local=#2) : Outer
+    Drop(place=*, dtorFn=p Wrapper.dtor())
+      LocalRef(local=#1) : Wrapper
+    Free(heapPlace=*)
+      LocalRef(local=#5) : heap Node*
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+    LifetimeEnd(local=#4)
+    LifetimeEnd(local=#5)
+function p Wrapper.ctor(const Wrapper&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p String.ctor(const String&), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Wrapper*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : String
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#1) : const Wrapper&
+function p Wrapper.dtor():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p String.dtor())
+      FieldAccess(base=*, fieldPath=[0]) : String
+        LocalRef(local=#0) : Wrapper*
+function p Mid.ctor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p String.ctor(), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Mid*
+function p Mid.ctor(const Mid&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p String.ctor(const String&), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Mid*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : String
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#1) : const Mid&
+function p Mid.dtor():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p String.dtor())
+      FieldAccess(base=*, fieldPath=[0]) : String
+        LocalRef(local=#0) : Mid*
+function p Outer.ctor():
+  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p String.ctor(), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Outer*
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p Mid.ctor(), traceOrigin=false) : Mid
+        FieldAccess(base=*, fieldPath=[1]) : Mid
+          LocalRef(local=#0) : Outer*
+function p Outer.ctor(const Outer&):
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p String.ctor(const String&), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Outer*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : String
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#1) : const Outer&
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p Mid.ctor(const Mid&), traceOrigin=false) : Mid
+        FieldAccess(base=*, fieldPath=[1]) : Mid
+          LocalRef(local=#0) : Outer*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Mid
+          FieldAccess(base=*, fieldPath=[1]) : Mid
+            LocalRef(local=#1) : const Outer&
+function p Outer.dtor():
+  Block(statements=[0], exitCleanups=[2], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p Mid.dtor())
+      FieldAccess(base=*, fieldPath=[1]) : Mid
+        LocalRef(local=#0) : Outer*
+    Drop(place=*, dtorFn=p String.dtor())
+      FieldAccess(base=*, fieldPath=[0]) : String
+        LocalRef(local=#0) : Outer*
+function p Prefilled.ctor(const Prefilled&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p String.ctor(const String&), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Prefilled*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : String
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#1) : const Prefilled&
+function p Prefilled.dtor():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p String.dtor())
+      FieldAccess(base=*, fieldPath=[0]) : String
+        LocalRef(local=#0) : Prefilled*
+function p PrefilledOwner.ctor(const PrefilledOwner&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p Prefilled.ctor(const Prefilled&), traceOrigin=false) : Prefilled
+        FieldAccess(base=*, fieldPath=[0]) : Prefilled
+          LocalRef(local=#0) : PrefilledOwner*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : Prefilled
+          FieldAccess(base=*, fieldPath=[0]) : Prefilled
+            LocalRef(local=#1) : const PrefilledOwner&
+function p PrefilledOwner.dtor():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p Prefilled.dtor())
+      FieldAccess(base=*, fieldPath=[0]) : Prefilled
+        LocalRef(local=#0) : PrefilledOwner*
+function p Node.ctor():
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[0], ctorFn=p String.ctor(), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Node*
+function p Node.ctor(const Node&):
+  Block(statements=[1], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      CtorCall(targetPlace=*, args=[1], ctorFn=p String.ctor(const String&), traceOrigin=false) : String
+        FieldAccess(base=*, fieldPath=[0]) : String
+          LocalRef(local=#0) : Node*
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : String
+          FieldAccess(base=*, fieldPath=[0]) : String
+            LocalRef(local=#1) : const Node&
+function p Node.dtor():
+  Block(statements=[0], exitCleanups=[1], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Drop(place=*, dtorFn=p String.dtor())
+      FieldAccess(base=*, fieldPath=[0]) : String
+        LocalRef(local=#0) : Node*

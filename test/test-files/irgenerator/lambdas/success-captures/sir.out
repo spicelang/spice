@@ -1,0 +1,69 @@
+Module source.spice:
+function main:
+  Block(statements=[10], exitCleanups=[5], locals=[0, 1, 2, 3, 4, 5], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=*, args=[0], local=#1, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(2)) : int
+    Decl(init=*, args=[0], local=#2, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(3)) : int
+    Decl(init=*, args=[0], local=#3, kind=DIRECT, ctorFn=-) : p[](int&)
+      Lambda(captures=[2], body=lambda 0) : p[](int&)
+        CaptureInit(source=*, mode=BY_VALUE) : int
+          LocalRef(local=#1) : int
+        CaptureInit(source=*, mode=BY_VALUE) : int
+          LocalRef(local=#2) : int
+    Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : f[]<bool>(int&)
+      Lambda(captures=[2], body=lambda 1) : f[]<bool>(int&)
+        CaptureInit(source=*, mode=BY_VALUE) : int
+          LocalRef(local=#1) : int
+        CaptureInit(source=*, mode=BY_VALUE) : int
+          LocalRef(local=#2) : int
+    Decl(init=*, args=[0], local=#5, kind=DIRECT, ctorFn=-) : int
+      Const(value=int(1)) : int
+    ExprStmt(expr=*)
+      FnPtrCall(callee=*, args=[1]) : bool
+        LocalRef(local=#3) : p[](int&)
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#5) : int
+    Assert(cond=*, message="x == 6")
+      PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+        LocalRef(local=#5) : int
+        Const(value=int(6)) : int
+    Assert(cond=*, message="foo2(x)")
+      FnPtrCall(callee=*, args=[1]) : bool
+        LocalRef(local=#4) : f[]<bool>(int&)
+        Arg(expr=*, passing=BY_REF, ctorFn=-) : int
+          LocalRef(local=#5) : int
+    Assert(cond=*, message="x == 11")
+      PrimBinary(lhs=*, rhs=*, opRule=EQUAL/ICMP_EQ, rhsFirst=true) : bool
+        LocalRef(local=#5) : int
+        Const(value=int(11)) : int
+    ExprStmt(expr=*)
+      Builtin(args=[1], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="All tests passed!\n") : string
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+    LifetimeEnd(local=#3)
+    LifetimeEnd(local=#4)
+    LifetimeEnd(local=#5)
+lambda 0:
+  Block(statements=[1], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        LocalRef(local=#0) : int&
+        PrimBinary(lhs=*, rhs=*, opRule=PLUS_EQUAL/IADD, rhsFirst=true) : int
+          LocalRef(local=#0) : int&
+          PrimBinary(lhs=*, rhs=*, opRule=PLUS/IADD, rhsFirst=false) : int
+            CaptureRef(index=0) : int
+            CaptureRef(index=1) : int
+lambda 1:
+  Block(statements=[2], exitCleanups=[0], locals=[0, 1], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    ExprStmt(expr=*)
+      Assign(lhs=*, rhs=*, kind=STORE, fnInstance=-, dtorFn=-) : int
+        LocalRef(local=#1) : int&
+        PrimBinary(lhs=*, rhs=*, opRule=PLUS_EQUAL/IADD, rhsFirst=true) : int
+          LocalRef(local=#1) : int&
+          PrimBinary(lhs=*, rhs=*, opRule=PLUS/IADD, rhsFirst=false) : int
+            CaptureRef(index=0) : int
+            CaptureRef(index=1) : int
+    Return(value=*, cleanups=[0], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Const(value=true) : bool

@@ -12,13 +12,19 @@ import "@/modules/graph/module-graph";
 import "@/modules/graph/module-graph-orders";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
+import "@/sema/model/body-ids";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
+import "@/sema/model/ops-enums";
+import "@/sema/model/ops-rules";
 import "@/sema/model/signatures";
 import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-names";
 import "@/sema/sir/sir-node";
 import "@/sema/sir/sir-printer";
 import "@/sema/sir/sir-store";
@@ -28,27 +34,32 @@ import "@/sema/types/type-store";
 // The dump of the SIR of the checked and lowered bodies (`--dump-sir`). This is a white-box dump without a counterpart in legacy (plan section 8.6). For each
 // module of the program, the std excluded and dependencies first, it lists the bodies of its functions in the order of the declarations: the instances of a
 // function in the order of their creation, the main function and the implicit members of the structs. A body is the tree of its nodes, one node per line with the
-// text form of the printer, indented by the depth and followed by the type of the node. The bodies of the lambdas that a body creates come behind it.
+// stable text form of the printer, indented by the depth and followed by the type of the node. The bodies of the lambdas that a body creates come behind it.
 //
 //   Module source.spice:
 //   function f<int> add(int,int):
-//     Block#12(statements=[...], ...)
-//       Decl#5(...) : int
+//     Block(statements=[2], ...)
+//       Decl(init=*, local=#1, ...) : int
+//
+// The stable text form writes the entities of the compilation by their names, a child as `*` and leaves out the positions in the source, so the dump only changes if
+// the SIR does. The reference tests compare it.
 
 /**
  * The name of the file of the dump of a compilation in the output dir: the base name of the main file and the name of the dump
  */
 public f<String> getSirDumpFileName(const Module& mainFile) {
-    return FilePath(mainFile.path).getBaseName() + "-sir.txt";
+    return FilePath(mainFile.path).getBaseName() + "-sir.out";
 }
 
 /**
  * Dumps the SIR of the bodies of a compilation. It holds pointers into the compilation, which must not move while it is alive
  */
-public type SirDumper struct {
+public type SirDumper struct : ISirNames {
     SemaContext* sema
     Interner* interner
     const SirBodyTable* bodies
+    const ConstPool* consts // The constants of the bodies, the dump writes their values. Without it, it writes their ids
+    const OpRuleTable* ops // The rules of the operators, the dump writes their operators. Without it, it writes their ids
     TypePrinter printer
     Vector<SirBodyId> lambdas // The bodies of the lambdas that the node tree met, in the order of the nodes
 }
@@ -57,6 +68,17 @@ public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTabl
     this.sema = sema;
     this.interner = interner;
     this.bodies = bodies;
+    this.consts = nil<const ConstPool*>;
+    this.ops = nil<const OpRuleTable*>;
+    this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
+}
+
+public p SirDumper.ctor(SemaContext* sema, Interner* interner, const SirBodyTable* bodies, const ConstPool* consts, const OpRuleTable* ops) {
+    this.sema = sema;
+    this.interner = interner;
+    this.bodies = bodies;
+    this.consts = consts;
+    this.ops = ops;
     this.printer = TypePrinter(&sema.types, interner, &sema.typeNames);
 }
 
@@ -123,7 +145,7 @@ p SirDumper.dumpBody(StringStream& output, const String& title, SirBodyId id) {
     while next < this.lambdas.getSize() {
         const SirBodyId lambda = this.lambdas.get(next);
         next++;
-        output << "lambda body " << toString(lambda.index) << ":\n";
+        output << "lambda " << toString(cast<long>(next - 1ul)) << ":\n";
         this.dumpTree(output, lambda);
     }
 }
@@ -141,18 +163,102 @@ p SirDumper.dumpNode(StringStream& output, const SirStore& store, SirId id, unsi
     for unsigned int i = 0u; i < depth; i++ {
         output << "  ";
     }
-    printSirNodeTo(output, store, id);
+    if store.getKind(id) == SirKind::LAMBDA {
+        this.lambdas.pushBack(store.getLambda(id).body);
+    }
+    ISirNames* names = this;
+    printSirNodeTo(output, names, store, id);
     const SirHeader* header = getSirHeader(store, id);
     if isTypeId(header.valueType.id) {
         output << " : " << this.printer.getName(header.valueType, true, true, true);
     }
     output << "\n";
-    if store.getKind(id) == SirKind::LAMBDA {
-        this.lambdas.pushBack(store.getLambda(id).body);
-    }
     Vector<SirId> children;
     collectSirChildren(store, id, children);
     for unsigned long i = 0ul; i < children.getSize(); i++ {
         this.dumpNode(output, store, children.get(i), depth + 1u);
     }
+}
+
+// The names of the stable text form
+
+public f<String> SirDumper.getFunctionName(FunctionInstanceId id) {
+    const FunctionInstance& instance = this.sema.instances.functions.get(id);
+    const DeclHeader& header = this.sema.decls.get(instance.decl);
+    return getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance);
+}
+
+public f<String> SirDumper.getStructName(StructInstanceId id) {
+    const StructInstance& instance = this.sema.instances.structs.get(id);
+    return getStructSignature(this.printer, *this.interner, this.sema.decls.get(instance.decl).name, instance.templateTypes);
+}
+
+public f<String> SirDumper.getInterfaceName(InterfaceInstanceId id) {
+    const InterfaceInstance& instance = this.sema.instances.interfaces.get(id);
+    return getStructSignature(this.printer, *this.interner, this.sema.decls.get(instance.decl).name, instance.templateTypes);
+}
+
+public f<String> SirDumper.getDeclName(DeclId id) {
+    return String(this.interner.get(this.sema.decls.get(id).name));
+}
+
+public f<String> SirDumper.getOpRuleName(OpRuleId id) {
+    if this.ops == nil<const OpRuleTable*> {
+        return String("#") + toString(cast<long>(id.index));
+    }
+    const OpRule& rule = this.ops.get(id);
+    return String(getOpKindName(rule.op)) + "/" + getLoweringKindName(rule.lowering);
+}
+
+public f<String> SirDumper.getConstText(ConstId id) {
+    if this.consts == nil<const ConstPool*> {
+        return String("#") + toString(cast<long>(id.index));
+    }
+    const ConstValue& value = this.consts.get(id);
+    switch value.kind {
+        case ConstKind::BOOL: { return String(value.asBool() ? "true" : "false"); }
+        case ConstKind::DOUBLE: { return toString(value.asDouble()); }
+        case ConstKind::STRING: { return this.getStringText(value.asStringId()); }
+        case ConstKind::CHAR: { return String("char(") + toString(value.asInt()) + ")"; }
+        case ConstKind::BYTE: { return String("byte(") + toString(value.asInt()) + ")"; }
+        case ConstKind::SHORT: { return String("short(") + toString(cast<int>(value.asShort())) + ")"; }
+        case ConstKind::INT: { return String("int(") + toString(cast<long>(value.asInt())) + ")"; }
+        case ConstKind::LONG: { return String("long(") + toString(value.asLong()) + ")"; }
+    }
+}
+
+public f<String> SirDumper.getStringText(StringId id) {
+    if this.consts == nil<const ConstPool*> {
+        return String("#") + toString(cast<long>(id.index));
+    }
+    const String& text = this.consts.getString(id);
+    String quoted = String("\"");
+    for unsigned long i = 0ul; i < text.getLength(); i++ {
+        const string raw = text.getRaw();
+        const char c = raw[i];
+        if c == '\n' {
+            quoted += "\\n";
+        } else if c == '"' {
+            quoted += "\\\"";
+        } else if c == '\\' {
+            quoted += "\\\\";
+        } else {
+            quoted += c;
+        }
+    }
+    return quoted + "\"";
+}
+
+public f<String> SirDumper.getTypeText(const QualType& qualType) {
+    return this.printer.getName(qualType, true, true, true);
+}
+
+// The bodies of the lambdas are named by their position in the order of the dump of the function that holds them
+public f<String> SirDumper.getBodyName(SirBodyId id) {
+    for unsigned long i = 0ul; i < this.lambdas.getSize(); i++ {
+        if this.lambdas.get(i).index == id.index {
+            return String("lambda ") + toString(cast<long>(i));
+        }
+    }
+    return String("?");
 }

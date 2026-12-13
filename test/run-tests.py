@@ -59,6 +59,7 @@ REF_NAME_SYMBOL_TABLE = "symbol-table.json"
 REF_NAME_TYPE_REGISTRY = "type-registry.out"
 REF_NAME_CACHE_STATS = "cache-stats.out"
 REF_NAME_INSTANCES = "instances.out"
+REF_NAME_SIR = "sir.out"
 REF_NAME_ASM = "assembly.asm"
 REF_NAME_OPT_IR = ["ir-code.ll", "ir-code-O1.ll", "ir-code-O2.ll", "ir-code-O3.ll", "ir-code-Os.ll", "ir-code-Oz.ll"]
 REF_NAME_EXECUTION_OUTPUT = "cout.out"
@@ -715,8 +716,9 @@ def exec_test_case(result: TestResult, test_case: TestCase) -> None:
     check_type_registry = does_ref_exist(test_case.file(REF_NAME_TYPE_REGISTRY))
     check_cache_stats = does_ref_exist(test_case.file(REF_NAME_CACHE_STATS))
     check_instances = does_ref_exist(test_case.file(REF_NAME_INSTANCES))
+    check_sir = does_ref_exist(test_case.file(REF_NAME_SIR))
     dump_dir = artifact_dir / "dumps"
-    if check_symbol_table or check_assembly or check_type_registry or check_cache_stats or check_instances:
+    if check_symbol_table or check_assembly or check_type_registry or check_cache_stats or check_instances or check_sir:
         dump_dir.mkdir()
         dump_args = build_args(dump_dir / "object.o") + ["--output-container", "obj", "--dump-to-files"]
         # The IR is checked for each opt level, for which a reference exists. Emit the assembly code with the last of these
@@ -734,6 +736,8 @@ def exec_test_case(result: TestResult, test_case: TestCase) -> None:
             dump_args.append("--dump-cache-stats")
         if check_instances:
             dump_args.append("--dump-instances")
+        if check_sir:
+            dump_args.append("--dump-sir")
         dump_output, dump_exit_code = run_compiler(result, [*dump_args, main_source_path])
         result.expect(dump_exit_code == 0, f"Compiler exited with code {dump_exit_code}:\n{dump_output}")
 
@@ -783,10 +787,11 @@ def exec_test_case(result: TestResult, test_case: TestCase) -> None:
     check_ref_match(result, test_case.file(REF_NAME_WARNING_OUTPUT), lambda: extract_warnings(output))
 
 
-    # Check type registry and cache stats output
+    # Check type registry, cache stats, instances and SIR output
     check_ref_match(result, test_case.file(REF_NAME_TYPE_REGISTRY), lambda: read_dump(dump_dir, "type-registry.out"))
     check_ref_match(result, test_case.file(REF_NAME_CACHE_STATS), lambda: read_dump(dump_dir, "cache-stats.out"))
     check_ref_match(result, test_case.file(REF_NAME_INSTANCES), lambda: read_dump(dump_dir, "instances.out"))
+    check_ref_match(result, test_case.file(REF_NAME_SIR), lambda: read_dump(dump_dir, "sir.out"))
 
     if needs_executable:
         check_execution(result, test_case, executable_path)

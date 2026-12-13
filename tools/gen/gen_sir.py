@@ -35,6 +35,11 @@ SCALARS = {"bool": "false", "unsigned int": "0u", "unsigned long": "0ul", "Span"
            "InterfaceInstanceId": "Id<InterfaceInstance>(UINT_MAX_VALUE)"}
 ID_TYPES = {"SirId", "LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "OpRuleId", "DeclId", "FunctionInstanceId",
             "SirBodyId", "StructInstanceId", "InterfaceInstanceId"}
+# The ids that index a table of the compilation, which the stable text form of a node writes as a name (`ISirNames`): the type, the name of the short form
+# in the helpers of the printer and the method of `ISirNames`
+RESOLVED_IDS = [("FunctionInstanceId", "Function", "getFunctionName"), ("StructInstanceId", "Struct", "getStructName"),
+                ("InterfaceInstanceId", "Interface", "getInterfaceName"), ("DeclId", "Decl", "getDeclName"), ("OpRuleId", "OpRule", "getOpRuleName"),
+                ("ConstId", "Const", "getConstText"), ("StringId", "String", "getStringText"), ("SirBodyId", "Body", "getBodyName")]
 ID_LISTS = {"LocalId": "Id<LocalTag>", "FieldIndex": "Id<FieldTag>"}  # the types of an `ids` member and their constructor
 
 
@@ -182,7 +187,7 @@ def member_view(d: Definition, m: Member) -> dict:
     """What a template needs to know about a member. `init` is the Spice expression its constructor assigns, `print` how the printer
     writes its value (index, children, ids, bool, number, span, qualtype or enum)."""
     if m.form == "child":
-        init, print_as = "noSirId()", "index"
+        init, print_as = "noSirId()", "child"
     elif m.form == "list":
         init, print_as = "SirRange()", "children"
     elif m.form == "ids":
@@ -197,6 +202,10 @@ def member_view(d: Definition, m: Member) -> dict:
             print_as = "span"
         elif m.type == "QualType":
             print_as = "qualtype"
+        elif m.type == "SirId":
+            print_as = "child"
+        elif m.type in {r[0] for r in RESOLVED_IDS}:
+            print_as = "name" + dict((r[0], r[1]) for r in RESOLVED_IDS)[m.type]
         elif m.type in ID_TYPES:
             print_as = "index"
         else:
@@ -263,9 +272,9 @@ def emit_replace(d: Definition) -> str:
 
 
 def emit_printer(d: Definition) -> str:
-    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"),
+    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-names"), '"@/sema/model/body-ids"', '"@/sema/model/decl-id"', '"@/sema/model/instances"',
                own("sir-enums")] + all_node_files() + [own("sir-store")]
-    return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
+    return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, resolved=RESOLVED_IDS, **views(d))
 
 
 def generate(root: Path) -> dict[str, str]:

@@ -42,6 +42,7 @@ Exact names (from `test/run-tests.py`):
 | `type-registry.out` | Registered types |
 | `cache-stats.out` | Lookup-cache stats |
 | `instances.out` | The functions and structs that the IR generator emits, in emission order (`--dump-instances`) |
+| `sir.out` | The SIR of the checked and lowered function bodies of the program, std excluded (`--dump-sir`). Entities are written by name, children as `*`, so only a change of the SIR changes it |
 | `ir-code.ll` | LLVM IR at `-O0` |
 | `ir-code-O1.ll` … `ir-code-O3.ll`, `ir-code-Os.ll`, `ir-code-Oz.ll` | IR at that opt level (runner loops O0–Oz) |
 | `assembly.asm` | Emitted assembly (skipped on GitHub Actions) |
