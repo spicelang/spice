@@ -1,193 +1,166 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L4C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "captures": [],
-          "children": [
+          "id": 0,
+          "kind": "function",
+          "locals": [
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L19C20",
-              "symbols": []
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
             },
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L19C36",
-              "symbols": []
+              "isParam": false,
+              "name": "q",
+              "type": "long",
+              "used": true
             },
             {
-              "captures": [],
-              "children": [
-                {
-                  "captures": [],
-                  "children": [
-                    {
-                      "captures": [],
-                      "children": [],
-                      "name": "expr:L20C12",
-                      "symbols": []
-                    },
-                    {
-                      "captures": [],
-                      "children": [
-                        {
-                          "captures": [],
-                          "children": [],
-                          "name": "expr:L22C16",
-                          "symbols": []
-                        }
-                      ],
-                      "name": "if:L22C13",
-                      "symbols": []
-                    }
-                  ],
-                  "name": "if:L20C9",
-                  "symbols": []
-                },
-                {
-                  "captures": [],
-                  "children": [],
-                  "name": "if:L29C11",
-                  "symbols": []
-                }
-              ],
-              "name": "for-body:L19C5",
-              "symbols": []
-            }
-          ],
-          "name": "for:L19C5",
-          "symbols": [
+              "isParam": false,
+              "name": "q_new",
+              "type": "long",
+              "used": true
+            },
             {
-              "codeLoc": "L19C9",
-              "isGlobal": false,
-              "name": "i",
-              "orderIndex": 0,
-              "state": "initialized",
-              "type": "int"
+              "isParam": false,
+              "name": "r",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "r_new",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "t",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "t_new",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "k",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "k_new",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "m",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "x",
+              "type": "long",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "iterations",
+              "type": "int",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "printedDigits",
+              "type": "int",
+              "used": true
             }
           ]
+        },
+        {
+          "id": 1,
+          "kind": "loop-head",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "i",
+              "type": "int",
+              "used": true
+            }
+          ],
+          "parent": 0
+        },
+        {
+          "id": 2,
+          "kind": "expr",
+          "locals": [],
+          "parent": 1
+        },
+        {
+          "id": 3,
+          "kind": "expr",
+          "locals": [],
+          "parent": 1
+        },
+        {
+          "id": 4,
+          "kind": "for",
+          "locals": [],
+          "parent": 1
+        },
+        {
+          "id": 5,
+          "kind": "if-else",
+          "locals": [],
+          "parent": 4
+        },
+        {
+          "id": 6,
+          "kind": "expr",
+          "locals": [],
+          "parent": 5
+        },
+        {
+          "id": 7,
+          "kind": "if-else",
+          "locals": [],
+          "parent": 5
+        },
+        {
+          "id": 8,
+          "kind": "expr",
+          "locals": [],
+          "parent": 7
+        },
+        {
+          "id": 9,
+          "kind": "if-else",
+          "locals": [],
+          "parent": 4
         }
       ],
-      "name": "fct:main",
-      "symbols": [
-        {
-          "codeLoc": "L16C5",
-          "isGlobal": false,
-          "name": "iterations",
-          "orderIndex": 11,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L11C5",
-          "isGlobal": false,
-          "name": "k",
-          "orderIndex": 7,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L12C5",
-          "isGlobal": false,
-          "name": "k_new",
-          "orderIndex": 8,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L13C5",
-          "isGlobal": false,
-          "name": "m",
-          "orderIndex": 9,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L17C5",
-          "isGlobal": false,
-          "name": "printedDigits",
-          "orderIndex": 12,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L5C5",
-          "isGlobal": false,
-          "name": "q",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L6C5",
-          "isGlobal": false,
-          "name": "q_new",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L7C5",
-          "isGlobal": false,
-          "name": "r",
-          "orderIndex": 3,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L8C5",
-          "isGlobal": false,
-          "name": "r_new",
-          "orderIndex": 4,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L4C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L9C5",
-          "isGlobal": false,
-          "name": "t",
-          "orderIndex": 5,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L10C5",
-          "isGlobal": false,
-          "name": "t_new",
-          "orderIndex": 6,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L14C5",
-          "isGlobal": false,
-          "name": "x",
-          "orderIndex": 10,
-          "state": "initialized",
-          "type": "long"
-        }
-      ]
+      "public": false
     }
   ],
   "symbols": [
     {
       "codeLoc": "L4C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 0,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     }
   ]

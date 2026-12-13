@@ -1,71 +1,51 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L1C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "captures": [
+          "id": 0,
+          "kind": "function",
+          "locals": [
             {
-              "accessType": "READ_WRITE",
-              "mode": "BY_REFERENCE",
-              "name": "i"
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
             },
             {
-              "accessType": "READ_ONLY",
-              "mode": "BY_VALUE",
-              "name": "j"
+              "isParam": false,
+              "name": "i",
+              "type": "int",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "j",
+              "type": "int",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "lambda",
+              "type": "p[]()",
+              "used": true
             }
-          ],
-          "children": [],
-          "name": "lambda:L4C18",
-          "symbols": []
+          ]
         }
       ],
-      "name": "fct:main",
-      "symbols": [
-        {
-          "codeLoc": "L2C5",
-          "isGlobal": false,
-          "name": "i",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L3C5",
-          "isGlobal": false,
-          "name": "j",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L4C5",
-          "isGlobal": false,
-          "name": "lambda",
-          "orderIndex": 3,
-          "state": "initialized",
-          "type": "p[]()"
-        },
-        {
-          "codeLoc": "L1C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
+      "public": false
     }
   ],
   "symbols": [
     {
       "codeLoc": "L1C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 0,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     }
   ]

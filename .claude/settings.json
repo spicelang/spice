@@ -24,16 +24,7 @@
           },
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-migration.py"
-          }
-        ]
-      },
-      {
-        "matcher": "Edit|Write|NotebookEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-migration.py"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/check-force-push.py"
           }
         ]
       }
@@ -44,7 +35,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/check-src-next.py",
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/check-src.py",
             "timeout": 120
           }
         ]

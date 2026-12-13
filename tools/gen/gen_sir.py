@@ -1,6 +1,6 @@
 """Generator of the SIR (media/specs/compiler-reimplementation.md, sections 4.4 and 6.6, appendix B).
 
-Reads src-next/sema/sir/sir.def (the format is described in its header) and writes, below src-next/sema/sir/:
+Reads src/sema/sir/sir.def (the format is described in its header) and writes, below src/sema/sir/:
   sir-enums.spice       the enums of the fields, SirKind and the kind names
   sir-nodes-<group>.spice the node structs: a header, typed child fields (SirId), list fields and value fields
   sir-store.spice       SirStore: one IdVec per kind, the node table, the child and id arrays, add<Kind> and get<Kind>
@@ -18,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from templating import render  # noqa: E402
 
 NAME = "sir"
-DEF_PATH = "src-next/sema/sir/sir.def"
-OUT_DIR = "src-next/sema/sir/"
+DEF_PATH = "src/sema/sir/sir.def"
+OUT_DIR = "src/sema/sir/"
 GENERATOR = "tools/gen/gen_sir.py"
 GROUPS = ("place", "value", "op", "call", "temp", "stmt")
 KEYWORDS = {"type", "struct", "enum", "interface", "alias", "const", "signed", "unsigned", "public", "inline", "heap", "compose",

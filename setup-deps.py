@@ -21,7 +21,7 @@ LIBBACKTRACE_STAMP = LIBBACKTRACE_BUILD / "built-from-revision"
 
 # TPDE is vendored as a submodule and built with its own CMake project. The TPDE backend of the compiler and the TPDE
 # bindings of the tpde package link its static libraries. They are installed into the std tree in the layout the Linux release
-# packages ship, so the compiler derives TPDE_FLAGS from it (see getStdTPDEFlags in src/util/system-util.spice). TPDE only
+# packages ship, so the compiler derives TPDE_FLAGS from it (see getStdTPDEFlags in src/base/system.spice). TPDE only
 # emits ELF objects, so it is only built on Linux.
 TPDE_SRC = Path("deps/tpde")
 TPDE_BUILD = TPDE_SRC / "build"

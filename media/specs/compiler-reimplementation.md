@@ -1,5 +1,13 @@
 # Compiler re-implementation plan
 
+> **Status: cut over.** The re-implementation replaced the legacy compiler in `src/` (phase 8, see 9.10). This document is
+> kept as the design reference of the compiler. Where it says `src-next/`, `spice-next`, "legacy" or "the oracle", it
+> describes the migration: the new tree is `src/` now, the legacy compiler is the last release before the cutover (its
+> sources are in the git history at that release tag), and the tools of the differential harness (`tools/diff_compilers.py`,
+> `tools/ir_normalize.py`, `tools/check_ir_gate.py`, ...) and the `--variant next` mode of `test/run-tests.py` were
+> removed with the cutover. The `// legacy: <file>:<lines>` comments in the sources name the legacy code that a function
+> ports. The logs `compiler-reimplementation-port-log.md` and `compiler-reimplementation-deviations.md` stay as the record.
+
 This document plans a complete re-implementation of the Spice compiler (`src/`). The goal is a compiler that is easier to
 keep correct and to extend: clear components, one place for each semantic decision, and no hidden coupling between
 stages. Compile performance must stay at least as good as today. The new compiler must keep all existing tests green and
@@ -349,7 +357,7 @@ artifacts. They are not code inside the stages.
 
 ### 4.3 Layers and components
 
-The final layout after cutover is shown below. During the migration the same tree lives in `src-next/`.
+The final layout after cutover is shown below. During the migration the same tree lived in `src-next/`.
 
 ```
 src/
@@ -422,7 +430,7 @@ The script reads the points the table leaves open like this:
 - `sema/sir` may import `sema/types` and `sema/model`. Only `sema/check`, `sema/lower`, `sema/dump`, `sema/warnings`
   and `codegen/*` may import it.
 - Imports from `@/spice_packages/` count like std imports in every layer, `base` included (decision of WP 1.2c: `base/manifest` uses the
-  `manifest` package). Files directly in `src-next/` belong to the driver layer.
+  `manifest` package). Files directly in `src/` belong to the driver layer.
 - The façade rule is not checked.
 
 ### 4.4 Core data model
@@ -1480,6 +1488,11 @@ Codegen can start with milestone 6a on the non-generic subset once 5c is done.
 performance budget are green.
 
 ### 9.10 Phase 8: cutover (S)
+
+Step 3 and 4 are done by the cutover PR (the swap, the refs, the defaults, the CI jobs and the documentation). The
+migration-only tooling went with it: the differential harness, the IR gate, the agents and the hooks of the migration
+branches (`.claude/`), the `next-full-suite` and `asan-next` CI jobs (the regular jobs run the same suite on the same
+platforms now) and the `next` mode of the benchmark workflow.
 
 1. Release the last version of the legacy compiler, from the `main` of that day. It contains everything that landed in
    `src/` and `std/` since the stage0 release, and gives users a build to fall back on and bisects a clean boundary.

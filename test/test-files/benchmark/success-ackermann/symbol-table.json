@@ -1,111 +1,107 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L1C1",
+      "instances": [
         {
-          "captures": [],
-          "children": [
+          "signature": "f<int> ack(int,int)",
+          "used": true,
+          "scopes": [
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L2C8",
-              "symbols": []
-            }
-          ],
-          "name": "if:L2C5",
-          "symbols": []
-        },
-        {
-          "captures": [],
-          "children": [
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "int",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "m",
+                  "type": "int",
+                  "used": true
+                },
+                {
+                  "isParam": true,
+                  "name": "n",
+                  "type": "int",
+                  "used": true
+                }
+              ]
+            },
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L3C8",
-              "symbols": []
+              "id": 1,
+              "kind": "if-else",
+              "locals": [],
+              "parent": 0
+            },
+            {
+              "id": 2,
+              "kind": "expr",
+              "locals": [],
+              "parent": 1
+            },
+            {
+              "id": 3,
+              "kind": "if-else",
+              "locals": [],
+              "parent": 0
+            },
+            {
+              "id": 4,
+              "kind": "expr",
+              "locals": [],
+              "parent": 3
             }
-          ],
-          "name": "if:L3C5",
-          "symbols": []
+          ]
         }
       ],
-      "name": "f<int> ack(int,int)",
-      "symbols": [
-        {
-          "codeLoc": "L1C12",
-          "isGlobal": false,
-          "name": "m",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L1C19",
-          "isGlobal": false,
-          "name": "n",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L1C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
+      "kind": "function",
+      "name": "ack",
+      "public": false
     },
     {
-      "captures": [],
-      "children": [],
-      "name": "fct:main",
-      "symbols": [
+      "codeLoc": "L7C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "codeLoc": "L8C5",
-          "isGlobal": false,
-          "name": "baseM",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L9C5",
-          "isGlobal": false,
-          "name": "baseN",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L7C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            },
+            {
+              "isParam": false,
+              "name": "baseM",
+              "type": "int",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "baseN",
+              "type": "int",
+              "used": true
+            }
+          ]
         }
-      ]
+      ],
+      "public": false
     }
   ],
   "symbols": [
     {
-      "codeLoc": "L1C1",
-      "isGlobal": true,
-      "name": "ack:L1C1",
-      "orderIndex": 0,
-      "state": "declared",
-      "type": "f<int>(int,int)"
-    },
-    {
       "codeLoc": "L7C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 1,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     }
   ]

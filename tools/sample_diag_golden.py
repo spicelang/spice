@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Samples the cases of the golden test of the diagnostics renderer (WP 1.4) into test/fixtures/diag-golden.txt.
 
-The builtin test `testGoldenDiagnostics` of src-next/diag/golden-test.spice rebuilds the diagnostics of the listed cases from
+The builtin test `testGoldenDiagnostics` of src/diag/golden-test.spice rebuilds the diagnostics of the listed cases from
 their `exception.out` or `warning.out` (family, code, location and the length of the marker) and the source files next to
 them, renders them again and compares the text with the reference file. A case qualifies if its reference file has the
 grammar below and its sources are plain ASCII (the column of the legacy `Reader` counts code points, the golden test builds

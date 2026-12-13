@@ -28,7 +28,7 @@ comparable to a member of a C++ union, which `std::optional` is built on. The im
 construct, copy nor destruct such a field. The struct manages it itself.
 
 `Result` and `Optional` adopt the mechanism after cutover (phase 9), once a stage0 compiler supports it (see
-[Adoption](#adoption)). Until then the issue stays open. The mechanism and its tests live in `src-next` only.
+[Adoption](#adoption)). Until then the issue stays open. The mechanism and its tests live in `src/`. The legacy compiler, which was replaced at the cutover, never had them.
 
 ## Syntax
 
@@ -85,9 +85,9 @@ least one state of the struct. A declared copy constructor is the fallback of a 
 **Changed in 5j.5.** The first version of this note said that the copy constructor is mandatory "as for `heap`
 (`COPY_CTOR_REQUIRED`, TC:7500-7530)". That is not how legacy works: a struct with a `heap` field gets a *generated* copy
 constructor (TC:7515), and `COPY_CTOR_REQUIRED` is only raised where a struct that is not trivially copyable is copied
-and has none (`ir-generator.spice:1124`, not ported to `src-next` yet). So no new check is needed: a struct with a manual
+and has none (legacy `ir-generator.spice:1124`, not ported to the new compiler yet). So no new check is needed: a struct with a manual
 field has no implicit copy constructor and is not trivially copyable. Legacy then raises `COPY_CTOR_REQUIRED` at a copy of it
-without a declared copy constructor. `src-next` accepts such a copy until that check is ported (for all structs, with the IR
+without a declared copy constructor. The compiler accepts such a copy until that check is ported (for all structs, with the IR
 generation work packages). Likewise the implicit move constructor is not generated
 (`decideMoveCtor` already returns if a copy constructor is declared, and does so for a manual field now), so a move falls
 back to the declared copy constructor.
@@ -123,7 +123,7 @@ manual field. The struct that wants it writes `this.data.dtor();` and assigns af
 ## Diagnostics
 
 All are semantic errors, reported at the field (or at the struct definition for the missing members). The new ones go into
-`diagnostics.def` after the legacy members (`NEXT_ONLY`, see `tools/gen/extract_diagnostics_def.py`).
+`diagnostics.def` at the end of their family.
 
 | Name                                  | Text                                                              |
 |---------------------------------------|-------------------------------------------------------------------|
@@ -133,7 +133,7 @@ All are semantic errors, reported at the field (or at the struct definition for 
 | `COPY_CTOR_REQUIRED` (exists)         | Missing mandatory copy ctor: raised at the copy, as in legacy (not part of 5j.5, see above) |
 | `DTOR_REQUIRED` (new)                 | Missing mandatory dtor                                            |
 
-## Where it lives in `src-next`
+## Where it lives in `src/`
 
 | Layer / folder   | Change                                                                                                                         |
 |------------------|--------------------------------------------------------------------------------------------------------------------------------|
@@ -177,22 +177,21 @@ This is the shape, not the final code: the exact `isErr` test and the move seman
 std change. The stage0 compiler cannot parse the attribute on a field, so the std keeps its current definition until a
 stage0 compiler that supports it is the pinned one. That is after cutover, when stage0 is a release of the new compiler
 (phase 9), and the issue is closed with that change. Until then, the four reproducers of #1812
-(a failed result, its copy, an empty optional and the release-build heap case) are covered by `next-only` cases with a
+(a failed result, its copy, an empty optional and the release-build heap case) are covered by test cases with a
 user-defined `Slot<T>` and `Buffer`.
 
 ## Tests of 5j.5
 
 - Parser (`parser-test.spice`): attribute on a field, with and without a default value, on a union field.
-- Collect and prepare: one `next-only` error case per diagnostic in `typechecker/structs` (`error-manual-field-union`,
-  `-reference`, `-generic-reference`, `-compose`, `-default-value`, `-without-dtor`, `-unknown-attribute`, `exception-next.out`). They are in the ratchet.
+- Collect and prepare: one error case per diagnostic in `typechecker/structs` (`error-manual-field-union`,
+  `-reference`, `-generic-reference`, `-compose`, `-default-value`, `-without-dtor`, `-unknown-attribute`, `exception.out`).
 - `sema/members` (`members-test.spice`): no implicit members for a manual field, the other fields still decide, the struct is
   never trivial, `hasManualField` and `isManualField`. `sema/lower` (`implicit-members-test.spice`): the preamble skips the field,
   also in a debug build.
-- `next-only` case `typechecker/structs/success-manual-field-lifetime`: a `Slot` with a manual `Tracked` payload that has no
-  constructor without arguments, a declared copy constructor and destructor. It runs through the front end; the back end is not
-  implemented yet, so its `cout.out` is written by hand and the case is not in the ratchet.
+- Case `typechecker/structs/success-manual-field-lifetime`: a `Slot` with a manual `Tracked` payload that has no
+  constructor without arguments, a declared copy constructor and destructor. It compiles and runs, and its `cout.out` is its output.
 - The four reproducers of #1812 with `Result` and `Optional` themselves wait for the adoption in the std (see above).
-- The SIR dump of the corpus is unchanged: the diff harness (`--scope all`) is the check.
+- The SIR dump of the corpus was unchanged when the mechanism landed (checked with the differential harness, which was removed at the cutover).
 
 ## Alternatives considered
 

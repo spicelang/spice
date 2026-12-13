@@ -58,36 +58,36 @@ class Generate(unittest.TestCase):
             self.assertEqual(g.main(["--check"]), 0)
 
     def test_writes_files(self):
-        gen = fake("x", f'{{"src-next/a/out.spice": "{HEADER}body\\n"}}')
+        gen = fake("x", f'{{"src/a/out.spice": "{HEADER}body\\n"}}')
         code, out, root = run_gen({"x": gen}, {})
         self.assertEqual(code, 0)
-        self.assertEqual((root / "src-next/a/out.spice").read_text(), HEADER.replace("\\n", "\n") + "body\n")
-        self.assertIn("generated src-next/a/out.spice", out)
+        self.assertEqual((root / "src/a/out.spice").read_text(), HEADER.replace("\\n", "\n") + "body\n")
+        self.assertIn("generated src/a/out.spice", out)
 
     def test_check_passes_when_up_to_date(self):
-        gen = fake("x", f'{{"src-next/out.spice": "{HEADER}"}}')
-        code, out, _ = run_gen({"x": gen}, {"src-next/out.spice": HEADER.replace("\\n", "\n")}, "--check")
+        gen = fake("x", f'{{"src/out.spice": "{HEADER}"}}')
+        code, out, _ = run_gen({"x": gen}, {"src/out.spice": HEADER.replace("\\n", "\n")}, "--check")
         self.assertEqual(code, 0, out)
 
     def test_check_fails_on_difference_or_missing_and_writes_nothing(self):
-        gen = fake("x", f'{{"src-next/out.spice": "{HEADER}", "src-next/new.spice": "{HEADER}"}}')
-        code, out, root = run_gen({"x": gen}, {"src-next/out.spice": "// stale\n"}, "--check")
+        gen = fake("x", f'{{"src/out.spice": "{HEADER}", "src/new.spice": "{HEADER}"}}')
+        code, out, root = run_gen({"x": gen}, {"src/out.spice": "// stale\n"}, "--check")
         self.assertEqual(code, 1)
-        self.assertIn("src-next/out.spice", out)
-        self.assertIn("src-next/new.spice (missing)", out)
-        self.assertEqual((root / "src-next/out.spice").read_text(), "// stale\n")
-        self.assertFalse((root / "src-next/new.spice").exists())
+        self.assertIn("src/out.spice", out)
+        self.assertIn("src/new.spice (missing)", out)
+        self.assertEqual((root / "src/out.spice").read_text(), "// stale\n")
+        self.assertFalse((root / "src/new.spice").exists())
 
     def test_rejects_output_outside_src_next(self):
-        for bad in ("std/out.spice", "src-next/../std/out.spice"):
+        for bad in ("std/out.spice", "src/../std/out.spice"):
             gen = fake("x", f'{{"{bad}": "{HEADER}"}}')
             with self.assertRaises(SystemExit):
                 run_gen({"x": gen}, {})
 
     def test_rejects_missing_header_and_duplicate_outputs(self):
         with self.assertRaises(SystemExit):
-            run_gen({"x": fake("x", '{"src-next/o.spice": "body\\n"}')}, {})
-        same = f'{{"src-next/o.spice": "{HEADER}"}}'
+            run_gen({"x": fake("x", '{"src/o.spice": "body\\n"}')}, {})
+        same = f'{{"src/o.spice": "{HEADER}"}}'
         with self.assertRaises(SystemExit):
             run_gen({"x": fake("x", same), "y": fake("y", same)}, {})
 
@@ -98,11 +98,11 @@ class Generate(unittest.TestCase):
             run_gen({"x": fake("n", "{}"), "y": fake("n", "{}")}, {})
 
     def test_only_selects_generators(self):
-        gx = fake("x", f'{{"src-next/x.spice": "{HEADER}"}}')
-        gy = fake("y", f'{{"src-next/y.spice": "{HEADER}"}}')
+        gx = fake("x", f'{{"src/x.spice": "{HEADER}"}}')
+        gy = fake("y", f'{{"src/y.spice": "{HEADER}"}}')
         _, _, root = run_gen({"x": gx, "y": gy}, {}, "--only", "x")
-        self.assertTrue((root / "src-next/x.spice").exists())
-        self.assertFalse((root / "src-next/y.spice").exists())
+        self.assertTrue((root / "src/x.spice").exists())
+        self.assertFalse((root / "src/y.spice").exists())
         with self.assertRaises(SystemExit):
             run_gen({"x": gx}, {}, "--only", "nope")
 

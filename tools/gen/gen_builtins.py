@@ -1,8 +1,8 @@
 """Generator of the builtin functions (media/specs/compiler-reimplementation.md, sections 5.10 and 6.6).
 
-Reads src-next/sema/check/builtins.def (the format is described in its header) and writes src-next/sema/check/builtin-data.spice: the number of builtins,
+Reads src/sema/check/builtins.def (the format is described in its header) and writes src/sema/check/builtin-data.spice: the number of builtins,
 `BuiltinInfo`, the name of each builtin and its counts of template types and arguments. The members of the definition have to be the ones of `enum
-BuiltinKind` in src-next/sema/sir/sir.def, in the same order, because the SIR stores that enum. The Spice text comes from
+BuiltinKind` in src/sema/sir/sir.def, in the same order, because the SIR stores that enum. The Spice text comes from
 tools/gen/templates/builtin-data.spice.j2.
 """
 import re
@@ -15,9 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from templating import render  # noqa: E402
 
 NAME = "builtins"
-DEF_PATH = "src-next/sema/check/builtins.def"
-SIR_DEF_PATH = "src-next/sema/sir/sir.def"
-OUT_PATH = "src-next/sema/check/builtin-data.spice"
+DEF_PATH = "src/sema/check/builtins.def"
+SIR_DEF_PATH = "src/sema/sir/sir.def"
+OUT_PATH = "src/sema/check/builtin-data.spice"
 GENERATOR = "tools/gen/gen_builtins.py"
 FLAGS = ("either", "terminator")
 UNLIMITED = "unlimited"

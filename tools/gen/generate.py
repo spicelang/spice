@@ -6,7 +6,7 @@ A generator is a module in tools/gen/ named `gen_<name>.py`. It has this interfa
     NAME: str                                      # the name for --only and the messages, e.g. "ast"
     def generate(root: Path) -> dict[str, str]     # relative output path (below the repository root) -> file content
 
-The generators read their declarative definition (e.g. `src-next/syntax/ast/ast.def`) below the repository root and return
+The generators read their declarative definition (e.g. `src/syntax/ast/ast.def`) below the repository root and return
 the complete content of every file they produce. The content of each generated file starts with the header from
 `header()`, so that it is recognizable as generated. The generated files are committed, so the stage0 build needs no
 extra step.
@@ -32,7 +32,7 @@ sys.dont_write_bytecode = True
 
 GEN_DIR = Path(__file__).resolve().parent
 REPO_ROOT = GEN_DIR.parent.parent
-GENERATED_ROOT = "src-next"
+GENERATED_ROOT = "src"
 
 
 def header(generator: str, source: str) -> str:
@@ -59,7 +59,7 @@ def load_generators(gen_dir: Path = GEN_DIR) -> list[ModuleType]:
 
 
 def collect_outputs(modules: list[ModuleType], root: Path) -> dict[str, str]:
-    """Runs the generators. Every output has to be below src-next/ and may be produced by one generator only."""
+    """Runs the generators. Every output has to be below src/ and may be produced by one generator only."""
     outputs: dict[str, str] = {}
     owners: dict[str, str] = {}
     for module in modules:
@@ -101,7 +101,7 @@ def run(root: Path, modules: list[ModuleType], check: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run the code generators of src-next")
+    parser = argparse.ArgumentParser(description="Run the code generators of src")
     parser.add_argument("--check", action="store_true", help="do not write, fail if a generated file is out of date")
     parser.add_argument("--only", action="append", metavar="NAME", help="run only this generator (repeatable)")
     parser.add_argument("--root", type=Path, default=REPO_ROOT, help="repository root (default: this repository)")

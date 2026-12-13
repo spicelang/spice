@@ -1,295 +1,161 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [],
-      "name": "fct:main",
-      "symbols": [
+      "codeLoc": "L8C1",
+      "instances": [
         {
-          "codeLoc": "L19C5",
-          "isGlobal": false,
-          "name": "a",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "TestStruct<long>"
+          "signature": "p TestStruct<T>.ctor<T>(unsigned long)",
+          "used": false
         },
         {
-          "codeLoc": "L21C5",
-          "isGlobal": false,
-          "name": "b",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "TestStruct<long>"
-        },
-        {
-          "codeLoc": "L18C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
-    },
-    {
-      "captures": [],
-      "children": [
-        {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<T>(unsigned long)",
-          "symbols": [
+          "signature": "p TestStruct<long>.ctor<long>(unsigned long)",
+          "used": true,
+          "scopes": [
             {
-              "codeLoc": "L8C19",
-              "isGlobal": false,
-              "name": "initialLength",
-              "orderIndex": 1,
-              "state": "initialized",
-              "type": "unsigned long"
-            },
-            {
-              "codeLoc": "L8C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "TestStruct<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p printLength<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L12C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "TestStruct<T>*"
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "TestStruct<long>*",
+                  "used": true
+                },
+                {
+                  "isParam": true,
+                  "name": "initialLength",
+                  "type": "unsigned long",
+                  "used": true
+                }
+              ]
             }
           ]
         }
       ],
-      "name": "struct:TestStruct",
-      "symbols": [
-        {
-          "codeLoc": "L4C5",
-          "isGlobal": false,
-          "name": "_f1",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "T"
-        },
-        {
-          "codeLoc": "L8C1",
-          "isGlobal": false,
-          "name": "ctor:L8C1",
-          "orderIndex": 2,
-          "state": "declared",
-          "type": "p(unsigned long)"
-        },
-        {
-          "codeLoc": "L5C5",
-          "isGlobal": false,
-          "name": "length",
-          "orderIndex": 1,
-          "state": "declared",
-          "type": "unsigned long"
-        },
-        {
-          "codeLoc": "L12C1",
-          "isGlobal": false,
-          "name": "printLength:L12C1",
-          "orderIndex": 3,
-          "state": "declared",
-          "type": "p()"
-        }
-      ]
+      "kind": "procedure",
+      "name": "ctor",
+      "owner": "TestStruct",
+      "public": false
     },
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L12C1",
+      "instances": [
         {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<T>(unsigned long)",
-          "symbols": [
-            {
-              "codeLoc": "L8C19",
-              "isGlobal": false,
-              "name": "initialLength",
-              "orderIndex": 1,
-              "state": "initialized",
-              "type": "unsigned long"
-            },
-            {
-              "codeLoc": "L8C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "TestStruct<T>*"
-            }
-          ]
+          "signature": "p TestStruct<T>.printLength<T>()",
+          "used": false
         },
         {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<long>(unsigned long)",
-          "symbols": [
+          "signature": "p TestStruct<long>.printLength<long>()",
+          "used": true,
+          "scopes": [
             {
-              "codeLoc": "L8C19",
-              "isGlobal": false,
-              "name": "initialLength",
-              "orderIndex": 1,
-              "state": "initialized",
-              "type": "unsigned long"
-            },
-            {
-              "codeLoc": "L8C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "TestStruct<long>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p printLength<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L12C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "TestStruct<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p printLength<long>()",
-          "symbols": [
-            {
-              "codeLoc": "L12C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "TestStruct<long>*"
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "TestStruct<long>*",
+                  "used": true
+                }
+              ]
             }
           ]
         }
       ],
-      "name": "struct:TestStruct<long>",
-      "symbols": [
+      "kind": "procedure",
+      "name": "printLength",
+      "owner": "TestStruct",
+      "public": false
+    },
+    {
+      "codeLoc": "L18C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "codeLoc": "L4C5",
-          "isGlobal": false,
-          "name": "_f1",
-          "orderIndex": 0,
-          "state": "initialized",
-          "type": "long"
-        },
-        {
-          "codeLoc": "L8C1",
-          "isGlobal": false,
-          "name": "ctor:L8C1",
-          "orderIndex": 2,
-          "state": "declared",
-          "type": "p(unsigned long)"
-        },
-        {
-          "codeLoc": "L5C5",
-          "isGlobal": false,
-          "name": "length",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "unsigned long"
-        },
-        {
-          "codeLoc": "L8C1",
-          "isGlobal": false,
-          "name": "ctor:L8C1",
-          "orderIndex": 2,
-          "state": "declared",
-          "type": "p(unsigned long)"
-        },
-        {
-          "codeLoc": "L12C1",
-          "isGlobal": false,
-          "name": "printLength:L12C1",
-          "orderIndex": 3,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L12C1",
-          "isGlobal": false,
-          "name": "printLength:L12C1",
-          "orderIndex": 3,
-          "state": "declared",
-          "type": "p()"
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            },
+            {
+              "isParam": false,
+              "name": "a",
+              "type": "TestStruct<long>",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "b",
+              "type": "TestStruct<long>",
+              "used": true
+            }
+          ]
         }
-      ]
+      ],
+      "public": false
     }
   ],
   "symbols": [
     {
       "codeLoc": "L16C1",
-      "isGlobal": true,
+      "kind": "alias",
       "name": "Alias",
-      "orderIndex": 2,
-      "state": "declared",
-      "type": "Alias"
+      "public": false,
+      "type": "TestStruct<long>"
     },
     {
       "codeLoc": "L16C1",
-      "isGlobal": true,
+      "kind": "alias",
       "name": "Alias.container",
-      "orderIndex": 3,
-      "state": "declared",
+      "public": false,
       "type": "TestStruct<long>"
     },
     {
-      "codeLoc": "L1C1",
-      "isGlobal": true,
+      "codeLoc": "L0C0",
+      "kind": "generic",
       "name": "T",
-      "orderIndex": 0,
-      "state": "declared",
-      "type": "invalid"
+      "public": false
     },
     {
       "codeLoc": "L3C1",
-      "isGlobal": true,
+      "instances": [
+        {
+          "preset": true,
+          "signature": "TestStruct<T>"
+        },
+        {
+          "preset": false,
+          "signature": "TestStruct<long>"
+        }
+      ],
+      "kind": "struct",
+      "members": [
+        {
+          "implicit": false,
+          "name": "_f1",
+          "orderIndex": 0
+        },
+        {
+          "implicit": false,
+          "name": "length",
+          "orderIndex": 1
+        }
+      ],
       "name": "TestStruct",
-      "orderIndex": 1,
-      "state": "declared",
-      "type": "TestStruct<long>"
-    },
-    {
-      "codeLoc": "L3C1",
-      "isGlobal": true,
-      "name": "TestStruct",
-      "orderIndex": 1,
-      "state": "declared",
-      "type": "TestStruct<long>"
+      "public": false
     },
     {
       "codeLoc": "L18C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 4,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     }
   ]

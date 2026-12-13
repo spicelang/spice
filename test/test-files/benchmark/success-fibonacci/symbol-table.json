@@ -1,74 +1,77 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L1C1",
+      "instances": [
         {
-          "captures": [],
-          "children": [
+          "signature": "f<int> fibo(int)",
+          "used": true,
+          "scopes": [
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L2C8",
-              "symbols": []
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "int",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "n",
+                  "type": "int",
+                  "used": true
+                }
+              ]
+            },
+            {
+              "id": 1,
+              "kind": "if-else",
+              "locals": [],
+              "parent": 0
+            },
+            {
+              "id": 2,
+              "kind": "expr",
+              "locals": [],
+              "parent": 1
             }
-          ],
-          "name": "if:L2C5",
-          "symbols": []
+          ]
         }
       ],
-      "name": "f<int> fibo(int)",
-      "symbols": [
-        {
-          "codeLoc": "L1C13",
-          "isGlobal": false,
-          "name": "n",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L1C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
+      "kind": "function",
+      "name": "fibo",
+      "public": false
     },
     {
-      "captures": [],
-      "children": [],
-      "name": "fct:main",
-      "symbols": [
+      "codeLoc": "L6C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "codeLoc": "L6C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            }
+          ]
         }
-      ]
+      ],
+      "public": false
     }
   ],
   "symbols": [
     {
-      "codeLoc": "L1C1",
-      "isGlobal": true,
-      "name": "fibo:L1C1",
-      "orderIndex": 0,
-      "state": "declared",
-      "type": "f<int>(int)"
-    },
-    {
       "codeLoc": "L6C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 1,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     }
   ]

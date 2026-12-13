@@ -41,6 +41,7 @@ You can apply following options to the `lint` subcommand:
 | `--dump-cache-stats`      | -      | Dump stats for compiler-internal lookup caches                                                           |
 | `--dump-instances`        | -      | Dump the emitted functions and structs in emission order (std library excluded)                          |
 | `--dump-dependency-graph` | -      | Dump compile unit dependency graph                                                                       |
+| `--dump-sir`              | -      | Dump the SIR of the checked and lowered function bodies                                                  |
 | `--dump-stats`            | -      | Write compile statistics (stage times, peak memory usage, counters) as JSON to the given file            |
 
 The options, that only affect the code generation, like the optimization levels or `--target`, are not available,

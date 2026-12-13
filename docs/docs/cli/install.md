@@ -36,6 +36,7 @@ You can apply following options to the `install` subcommand:
 | `--dump-dependency-graph` | -            | Dump compile unit dependency graph                                                                                                         |
 | `--dump-ir`               | `-ir`        | Dump LLVM-IR                                                                                                                               |
 | `--dump-object-file`      | -            | Dump object files                                                                                                                          |
+| `--dump-sir`              | -            | Dump the SIR of the checked and lowered function bodies                                                                                    |
 | `--dump-stats`            | -            | Write compile statistics (stage times, peak memory usage, counters) as JSON to the given file.                                             |
 | `--dump-symtab`           | -            | Dump serialized symbol tables                                                                                                              |
 | `--dump-types`            | -            | Dump all used types                                                                                                                        |

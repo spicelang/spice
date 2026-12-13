@@ -14,7 +14,7 @@ it in parallel (`-j`, default: number of CPUs). It drives three kinds of tests:
   `source.spice` plus reference files the runner compares against (see below).
 - **Linter tests** (`LinterTests`), run against the `lint` subcommand.
 - **Unit tests**: `CompilerTests.BuiltinTests` builds the compiler sources in test build mode (`--build-mode test`, into
-  `build/test-tmp/ct/`) and runs their builtin tests (`#[test]` functions, e.g. in `src/driver.spice`).
+  `build/test-tmp/ct/`) and runs their builtin tests (`#[test]` functions, e.g. in `src/driver/cli/cli-test.spice`).
 
 Artifacts go to `build/test-tmp/` (`--work-dir`), which is also the working directory of the compiler and the test programs
 (it links `test-files/`).
@@ -110,6 +110,6 @@ Common files the runner reads/compares (presence is optional per case):
 - `symbol-table.json`, `type-registry.out` — expected symbol/type dumps
 - `syntax-tree.dot` / `dependency-graph.dot` — expected graphs
 - Platform/skip markers: `*-windows.*`, `*-macos.*`, `*-linux-aarch64.*`, `skip-windows`, `skip-macos`,
-  `skip-gh-actions`, `skip-without-tpde`, `next-only`, `disabled`, `run-builtin-tests`, `cli-flags.txt`, `debug.gdb`, `qemu.txt`
+  `skip-gh-actions`, `skip-without-tpde`, `disabled`, `run-builtin-tests`, `cli-flags.txt`, `debug.gdb`, `qemu.txt`
 
 To produce these dumps manually for a single input, use the `spice-dump` skill.

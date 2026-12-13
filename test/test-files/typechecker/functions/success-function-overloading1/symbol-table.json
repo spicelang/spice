@@ -1,138 +1,139 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [],
-      "name": "f<double> calledFunction(const char*)",
-      "symbols": [
+      "codeLoc": "L1C1",
+      "instances": [
         {
-          "codeLoc": "L7C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "double"
+          "signature": "f<double> calledFunction(int)",
+          "used": false,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "double",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "mandatoryArg",
+                  "type": "int",
+                  "used": true
+                },
+                {
+                  "isParam": false,
+                  "name": "optionalArg",
+                  "type": "bool",
+                  "used": true
+                }
+              ]
+            }
+          ]
         },
         {
-          "codeLoc": "L7C26",
-          "isGlobal": false,
-          "name": "testString",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "string"
+          "signature": "f<double> calledFunction(int,bool)",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "double",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "mandatoryArg",
+                  "type": "int",
+                  "used": true
+                },
+                {
+                  "isParam": true,
+                  "name": "optionalArg",
+                  "type": "bool",
+                  "used": true
+                }
+              ]
+            }
+          ]
         }
-      ]
+      ],
+      "kind": "function",
+      "name": "calledFunction",
+      "public": false
     },
     {
-      "captures": [],
-      "children": [],
-      "name": "f<double> calledFunction(int)",
-      "symbols": [
+      "codeLoc": "L7C1",
+      "instances": [
         {
-          "codeLoc": "L1C26",
-          "isGlobal": false,
-          "name": "mandatoryArg",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L1C44",
-          "isGlobal": false,
-          "name": "optionalArg",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "bool"
-        },
-        {
-          "codeLoc": "L1C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "double"
+          "signature": "f<double> calledFunction(string)",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "double",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "testString",
+                  "type": "string",
+                  "used": true
+                }
+              ]
+            }
+          ]
         }
-      ]
+      ],
+      "kind": "function",
+      "name": "calledFunction",
+      "public": false
     },
     {
-      "captures": [],
-      "children": [],
-      "name": "f<double> calledFunction(int,bool)",
-      "symbols": [
+      "codeLoc": "L12C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "codeLoc": "L1C26",
-          "isGlobal": false,
-          "name": "mandatoryArg",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L1C44",
-          "isGlobal": false,
-          "name": "optionalArg",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "bool"
-        },
-        {
-          "codeLoc": "L1C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "double"
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            },
+            {
+              "isParam": false,
+              "name": "res",
+              "type": "double",
+              "used": true
+            }
+          ]
         }
-      ]
-    },
-    {
-      "captures": [],
-      "children": [],
-      "name": "fct:main",
-      "symbols": [
-        {
-          "codeLoc": "L13C5",
-          "isGlobal": false,
-          "name": "res",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "double"
-        },
-        {
-          "codeLoc": "L12C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
+      ],
+      "public": false
     }
   ],
   "symbols": [
     {
-      "codeLoc": "L1C1",
-      "isGlobal": true,
-      "name": "calledFunction:L1C1",
-      "orderIndex": 0,
-      "state": "declared",
-      "type": "f<double>(int,bool)"
-    },
-    {
-      "codeLoc": "L7C1",
-      "isGlobal": true,
-      "name": "calledFunction:L7C1",
-      "orderIndex": 1,
-      "state": "declared",
-      "type": "f<double>(string)"
-    },
-    {
       "codeLoc": "L12C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 2,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     }
   ]

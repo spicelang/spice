@@ -1,245 +1,208 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L3C1",
+      "instances": [
         {
-          "captures": [],
-          "children": [
+          "signature": "f<int> fib(int)",
+          "used": true,
+          "scopes": [
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L4C8",
-              "symbols": []
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "int",
+                  "used": false
+                },
+                {
+                  "isParam": true,
+                  "name": "n",
+                  "type": "int",
+                  "used": true
+                }
+              ]
+            },
+            {
+              "id": 1,
+              "kind": "if-else",
+              "locals": [],
+              "parent": 0
+            },
+            {
+              "id": 2,
+              "kind": "expr",
+              "locals": [],
+              "parent": 1
             }
-          ],
-          "name": "if:L4C5",
-          "symbols": []
+          ]
         }
       ],
-      "name": "f<int> fib(int)",
-      "symbols": [
-        {
-          "codeLoc": "L3C12",
-          "isGlobal": false,
-          "name": "n",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L3C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
+      "kind": "function",
+      "name": "fib",
+      "public": false
     },
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L8C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
         {
-          "captures": [],
-          "children": [
+          "id": 0,
+          "kind": "function",
+          "locals": [
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L13C29",
-              "symbols": []
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
             },
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L13C46",
-              "symbols": []
+              "isParam": false,
+              "name": "threadCount",
+              "type": "int",
+              "used": true
             },
             {
-              "captures": [],
-              "children": [
-                {
-                  "captures": [],
-                  "children": [
-                    {
-                      "captures": [],
-                      "children": [],
-                      "name": "expr:L20C12",
-                      "symbols": []
-                    }
-                  ],
-                  "name": "if:L20C9",
-                  "symbols": []
-                },
-                {
-                  "captures": [],
-                  "children": [],
-                  "name": "lambda:L14C29",
-                  "symbols": [
-                    {
-                      "codeLoc": "L15C13",
-                      "isGlobal": false,
-                      "name": "res",
-                      "orderIndex": 0,
-                      "state": "initialized",
-                      "type": "int"
-                    }
-                  ]
-                }
-              ],
-              "name": "for-body:L13C5",
-              "symbols": [
-                {
-                  "codeLoc": "L19C9",
-                  "isGlobal": false,
-                  "name": "started",
-                  "orderIndex": 1,
-                  "state": "initialized",
-                  "type": "Result<bool>"
-                },
-                {
-                  "codeLoc": "L18C9",
-                  "isGlobal": false,
-                  "name": "thread",
-                  "orderIndex": 0,
-                  "state": "initialized",
-                  "type": "public Thread&"
-                }
-              ]
-            }
-          ],
-          "name": "for:L13C5",
-          "symbols": [
-            {
-              "codeLoc": "L13C9",
-              "isGlobal": false,
-              "name": "i",
-              "orderIndex": 0,
-              "state": "initialized",
-              "type": "unsigned int"
+              "isParam": false,
+              "name": "threads",
+              "type": "Thread[8]",
+              "used": true
             }
           ]
         },
         {
-          "captures": [],
-          "children": [
+          "id": 1,
+          "kind": "loop-head",
+          "locals": [
             {
-              "captures": [],
-              "children": [],
-              "name": "expr:L22C29",
-              "symbols": []
-            },
-            {
-              "captures": [],
-              "children": [],
-              "name": "expr:L22C46",
-              "symbols": []
-            },
-            {
-              "captures": [],
-              "children": [
-                {
-                  "captures": [],
-                  "children": [
-                    {
-                      "captures": [],
-                      "children": [],
-                      "name": "expr:L25C12",
-                      "symbols": []
-                    }
-                  ],
-                  "name": "if:L25C9",
-                  "symbols": []
-                }
-              ],
-              "name": "for-body:L22C5",
-              "symbols": [
-                {
-                  "codeLoc": "L24C9",
-                  "isGlobal": false,
-                  "name": "joined",
-                  "orderIndex": 1,
-                  "state": "initialized",
-                  "type": "Result<bool>"
-                },
-                {
-                  "codeLoc": "L23C9",
-                  "isGlobal": false,
-                  "name": "thread",
-                  "orderIndex": 0,
-                  "state": "initialized",
-                  "type": "public Thread&"
-                }
-              ]
+              "isParam": false,
+              "name": "i",
+              "type": "unsigned int",
+              "used": true
             }
           ],
-          "name": "for:L22C5",
-          "symbols": [
+          "parent": 0
+        },
+        {
+          "id": 2,
+          "kind": "expr",
+          "locals": [],
+          "parent": 1
+        },
+        {
+          "id": 3,
+          "kind": "expr",
+          "locals": [],
+          "parent": 1
+        },
+        {
+          "id": 4,
+          "kind": "for",
+          "locals": [
             {
-              "codeLoc": "L22C9",
-              "isGlobal": false,
-              "name": "i",
-              "orderIndex": 0,
-              "state": "initialized",
-              "type": "unsigned int"
+              "isParam": false,
+              "name": "thread",
+              "type": "Thread&",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "started",
+              "type": "Result<bool>",
+              "used": true
             }
-          ]
+          ],
+          "parent": 1
+        },
+        {
+          "id": 5,
+          "kind": "if-else",
+          "locals": [],
+          "parent": 4
+        },
+        {
+          "id": 6,
+          "kind": "expr",
+          "locals": [],
+          "parent": 5
+        },
+        {
+          "id": 7,
+          "kind": "loop-head",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "i",
+              "type": "unsigned int",
+              "used": true
+            }
+          ],
+          "parent": 0
+        },
+        {
+          "id": 8,
+          "kind": "expr",
+          "locals": [],
+          "parent": 7
+        },
+        {
+          "id": 9,
+          "kind": "expr",
+          "locals": [],
+          "parent": 7
+        },
+        {
+          "id": 10,
+          "kind": "for",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "thread",
+              "type": "Thread&",
+              "used": true
+            },
+            {
+              "isParam": false,
+              "name": "joined",
+              "type": "Result<bool>",
+              "used": true
+            }
+          ],
+          "parent": 7
+        },
+        {
+          "id": 11,
+          "kind": "if-else",
+          "locals": [],
+          "parent": 10
+        },
+        {
+          "id": 12,
+          "kind": "expr",
+          "locals": [],
+          "parent": 11
         }
       ],
-      "name": "fct:main",
-      "symbols": [
-        {
-          "codeLoc": "L8C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L9C5",
-          "isGlobal": false,
-          "name": "threadCount",
-          "orderIndex": 1,
-          "state": "initialized",
-          "type": "int"
-        },
-        {
-          "codeLoc": "L10C5",
-          "isGlobal": false,
-          "name": "threads",
-          "orderIndex": 2,
-          "state": "initialized",
-          "type": "public Thread[8]"
-        }
-      ]
+      "public": false
     }
   ],
   "symbols": [
     {
-      "codeLoc": "L3C1",
-      "isGlobal": true,
-      "name": "fib:L3C1",
-      "orderIndex": 1,
-      "state": "declared",
-      "type": "f<int>(int)"
-    },
-    {
       "codeLoc": "L8C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 2,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     },
     {
-      "codeLoc": "L1C1",
-      "isGlobal": true,
+      "codeLoc": "L0C0",
+      "kind": "import",
       "name": "std/os/thread",
-      "orderIndex": 0,
-      "state": "declared",
-      "type": "import"
+      "public": false
     }
   ]
 }

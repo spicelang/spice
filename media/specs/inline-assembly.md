@@ -43,7 +43,7 @@ emits internally. A builtin needs no lexer, parser, AST or visitor changes, sinc
 
 ### Builtin registration
 
-`src/typechecker/builtin-functions.spice`: add a name constant and `BuiltinFunctionInfo(0u, 1u, 2u, unlimited)`.
+`src/sema/check/builtins.def`: add the line `ASM asm 0 1 2 unlimited` (and the `ASM` member of `BuiltinKind` in `src/sema/sir/sir.def`), then run `python tools/gen/generate.py`.
 
 ### Type checking
 
@@ -109,8 +109,8 @@ handling. Therefore:
 
 ### Implementation notes
 
-- The constraint parser and the template verification live in `src/typechecker/inline-asm.spice` and are shared by the
-  type checker and the IR generator.
+- The constraint parser and the template verification live in `src/sema/sir/asm-constraints.spice` and are shared by the
+  body checker (`src/sema/check/asm-checker.spice`) and the code generator (`src/codegen/llvm/asm-emitter.spice`).
 - The template verification is required, not optional: LLVM aborts the compilation with `report_fatal_error` on an
   invalid operand reference like `$42` (instead of `$$42`) in the template.
 - Stricter than LLVM: label constraints (`!`), multiple alternatives (`|`) and inputs tied to indirect outputs are
