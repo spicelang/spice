@@ -1,620 +1,323 @@
 {
-  "captures": [],
-  "children": [
+  "functions": [
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L11C1",
+      "instances": [
         {
-          "captures": [],
-          "children": [
+          "signature": "p MockIterator<T>.ctor<T>()",
+          "used": false
+        },
+        {
+          "signature": "p MockIterator<short>.ctor<short>()",
+          "used": true,
+          "scopes": [
             {
-              "captures": [],
-              "children": [],
-              "name": "foreach-body:L30C5",
-              "symbols": [
+              "id": 0,
+              "kind": "function",
+              "locals": [
                 {
-                  "codeLoc": "L30C13",
-                  "isGlobal": false,
-                  "name": "item",
-                  "orderIndex": 0,
-                  "state": "initialized",
-                  "type": "short&"
+                  "isParam": false,
+                  "name": "this",
+                  "type": "MockIterator<short>*",
+                  "used": true
                 }
               ]
             }
+          ]
+        }
+      ],
+      "kind": "procedure",
+      "name": "ctor",
+      "owner": "MockIterator",
+      "public": false
+    },
+    {
+      "codeLoc": "L15C1",
+      "instances": [
+        {
+          "signature": "f<T&> MockIterator<T>.get<T>()",
+          "used": true
+        },
+        {
+          "signature": "f<short&> MockIterator<short>.get<short>()",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "MockIterator<short>*",
+                  "used": true
+                },
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "short&",
+                  "used": false
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "function",
+      "name": "get",
+      "owner": "MockIterator",
+      "public": false
+    },
+    {
+      "codeLoc": "L19C1",
+      "instances": [
+        {
+          "signature": "f<Pair<unsigned long,T&>> MockIterator<T>.getIdx<T>()",
+          "used": true
+        },
+        {
+          "signature": "f<Pair<unsigned long,short&>> MockIterator<short>.getIdx<short>()",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "MockIterator<short>*",
+                  "used": true
+                },
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "Pair<unsigned long,short&>",
+                  "used": false
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "function",
+      "name": "getIdx",
+      "owner": "MockIterator",
+      "public": false
+    },
+    {
+      "codeLoc": "L23C1",
+      "instances": [
+        {
+          "signature": "f<bool> MockIterator<T>.isValid<T>()",
+          "used": true
+        },
+        {
+          "signature": "f<bool> MockIterator<short>.isValid<short>()",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "MockIterator<short>*",
+                  "used": false
+                },
+                {
+                  "isParam": false,
+                  "name": "result",
+                  "type": "bool",
+                  "used": false
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "function",
+      "name": "isValid",
+      "owner": "MockIterator",
+      "public": false
+    },
+    {
+      "codeLoc": "L27C1",
+      "instances": [
+        {
+          "signature": "p MockIterator<T>.next<T>()",
+          "used": true
+        },
+        {
+          "signature": "p MockIterator<short>.next<short>()",
+          "used": true,
+          "scopes": [
+            {
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": false,
+                  "name": "this",
+                  "type": "MockIterator<short>*",
+                  "used": false
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "kind": "procedure",
+      "name": "next",
+      "owner": "MockIterator",
+      "public": false
+    },
+    {
+      "codeLoc": "L29C1",
+      "instances": [],
+      "kind": "function",
+      "name": "main",
+      "scopes": [
+        {
+          "id": 0,
+          "kind": "function",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "result",
+              "type": "int",
+              "used": false
+            }
+          ]
+        },
+        {
+          "id": 1,
+          "kind": "loop-head",
+          "locals": [],
+          "parent": 0
+        },
+        {
+          "id": 2,
+          "kind": "foreach",
+          "locals": [
+            {
+              "isParam": false,
+              "name": "item",
+              "type": "short&",
+              "used": true
+            }
           ],
-          "name": "foreach:L30C5",
-          "symbols": []
+          "parent": 1
         }
       ],
-      "name": "fct:main",
-      "symbols": [
-        {
-          "codeLoc": "L29C1",
-          "isGlobal": false,
-          "name": "result",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "int"
-        }
-      ]
+      "public": false
     },
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L0C0",
+      "instances": [
         {
-          "captures": [],
-          "children": [],
-          "name": "f<Pair<unsigned long,T&>> getIdx<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L19C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "invalid"
-            },
-            {
-              "codeLoc": "L19C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<T&> get<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L15C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "invalid"
-            },
-            {
-              "codeLoc": "L15C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<bool> isValid<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L23C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "invalid"
-            },
-            {
-              "codeLoc": "L23C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L11C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<T>(const MockIterator<T>&)",
-          "symbols": [
-            {
-              "codeLoc": "L6C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p next<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L27C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
+          "signature": "p MockIterator<T>.ctor(const MockIterator<T>&)",
+          "used": false
         }
       ],
-      "name": "struct:MockIterator",
-      "symbols": [
-        {
-          "codeLoc": "L11C1",
-          "isGlobal": false,
-          "name": "ctor:L11C1",
-          "orderIndex": 3,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L8C5",
-          "isGlobal": false,
-          "name": "cursor",
-          "orderIndex": 2,
-          "state": "declared",
-          "type": "unsigned long"
-        },
-        {
-          "codeLoc": "L6C1",
-          "isGlobal": false,
-          "name": "default_copyctor:L6C1",
-          "orderIndex": 8,
-          "state": "declared",
-          "type": "public p()"
-        },
-        {
-          "codeLoc": "L15C1",
-          "isGlobal": false,
-          "name": "get:L15C1",
-          "orderIndex": 4,
-          "state": "declared",
-          "type": "f<T&>()"
-        },
-        {
-          "codeLoc": "L19C1",
-          "isGlobal": false,
-          "name": "getIdx:L19C1",
-          "orderIndex": 5,
-          "state": "declared",
-          "type": "f<public Pair<unsigned long,T&>>()"
-        },
-        {
-          "codeLoc": "L23C1",
-          "isGlobal": false,
-          "name": "isValid:L23C1",
-          "orderIndex": 6,
-          "state": "declared",
-          "type": "f<bool>()"
-        },
-        {
-          "codeLoc": "L7C5",
-          "isGlobal": false,
-          "name": "item",
-          "orderIndex": 1,
-          "state": "declared",
-          "type": "T"
-        },
-        {
-          "codeLoc": "L27C1",
-          "isGlobal": false,
-          "name": "next:L27C1",
-          "orderIndex": 7,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L6C31",
-          "isGlobal": false,
-          "name": "this.IIterator",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "public IIterator<short>"
-        }
-      ]
+      "kind": "procedure",
+      "name": "ctor",
+      "owner": "MockIterator",
+      "public": true
     },
     {
-      "captures": [],
-      "children": [
+      "codeLoc": "L0C0",
+      "instances": [
         {
-          "captures": [],
-          "children": [],
-          "name": "f<Pair<unsigned long,T&>> getIdx<T>()",
-          "symbols": [
+          "signature": "p MockIterator<short>.ctor<short>(const MockIterator<short>&)",
+          "used": false,
+          "scopes": [
             {
-              "codeLoc": "L19C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "invalid"
-            },
-            {
-              "codeLoc": "L19C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<Pair<unsigned long,short&>> getIdx<short>()",
-          "symbols": [
-            {
-              "codeLoc": "L19C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "public Pair<unsigned long,short&>"
-            },
-            {
-              "codeLoc": "L19C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<short>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<T&> get<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L15C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "invalid"
-            },
-            {
-              "codeLoc": "L15C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<bool> isValid<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L23C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "invalid"
-            },
-            {
-              "codeLoc": "L23C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<bool> isValid<short>()",
-          "symbols": [
-            {
-              "codeLoc": "L23C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "bool"
-            },
-            {
-              "codeLoc": "L23C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<short>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "f<short&> get<short>()",
-          "symbols": [
-            {
-              "codeLoc": "L15C1",
-              "isGlobal": false,
-              "name": "result",
-              "orderIndex": 1,
-              "state": "declared",
-              "type": "short&"
-            },
-            {
-              "codeLoc": "L15C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<short>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L11C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<T>(const MockIterator<T>&)",
-          "symbols": [
-            {
-              "codeLoc": "L6C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p ctor<short>()",
-          "symbols": [
-            {
-              "codeLoc": "L11C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<short>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p next<T>()",
-          "symbols": [
-            {
-              "codeLoc": "L27C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<T>*"
-            }
-          ]
-        },
-        {
-          "captures": [],
-          "children": [],
-          "name": "p next<short>()",
-          "symbols": [
-            {
-              "codeLoc": "L27C1",
-              "isGlobal": false,
-              "name": "this",
-              "orderIndex": 0,
-              "state": "declared",
-              "type": "MockIterator<short>*"
+              "id": 0,
+              "kind": "function",
+              "locals": [
+                {
+                  "isParam": true,
+                  "name": "this",
+                  "type": "MockIterator<short>*",
+                  "used": true
+                },
+                {
+                  "isParam": true,
+                  "name": "other",
+                  "type": "const MockIterator<short>&",
+                  "used": true
+                }
+              ]
             }
           ]
         }
       ],
-      "name": "struct:MockIterator<short>",
-      "symbols": [
-        {
-          "codeLoc": "L11C1",
-          "isGlobal": false,
-          "name": "ctor:L11C1",
-          "orderIndex": 3,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L8C5",
-          "isGlobal": false,
-          "name": "cursor",
-          "orderIndex": 2,
-          "state": "declared",
-          "type": "unsigned long"
-        },
-        {
-          "codeLoc": "L6C1",
-          "isGlobal": false,
-          "name": "default_copyctor:L6C1",
-          "orderIndex": 8,
-          "state": "declared",
-          "type": "public p()"
-        },
-        {
-          "codeLoc": "L19C1",
-          "isGlobal": false,
-          "name": "getIdx:L19C1",
-          "orderIndex": 5,
-          "state": "declared",
-          "type": "f<public Pair<unsigned long,T&>>()"
-        },
-        {
-          "codeLoc": "L23C1",
-          "isGlobal": false,
-          "name": "isValid:L23C1",
-          "orderIndex": 6,
-          "state": "declared",
-          "type": "f<bool>()"
-        },
-        {
-          "codeLoc": "L15C1",
-          "isGlobal": false,
-          "name": "get:L15C1",
-          "orderIndex": 4,
-          "state": "declared",
-          "type": "f<T&>()"
-        },
-        {
-          "codeLoc": "L15C1",
-          "isGlobal": false,
-          "name": "get:L15C1",
-          "orderIndex": 4,
-          "state": "declared",
-          "type": "f<T&>()"
-        },
-        {
-          "codeLoc": "L19C1",
-          "isGlobal": false,
-          "name": "getIdx:L19C1",
-          "orderIndex": 5,
-          "state": "declared",
-          "type": "f<public Pair<unsigned long,T&>>()"
-        },
-        {
-          "codeLoc": "L23C1",
-          "isGlobal": false,
-          "name": "isValid:L23C1",
-          "orderIndex": 6,
-          "state": "declared",
-          "type": "f<bool>()"
-        },
-        {
-          "codeLoc": "L7C5",
-          "isGlobal": false,
-          "name": "item",
-          "orderIndex": 1,
-          "state": "declared",
-          "type": "short"
-        },
-        {
-          "codeLoc": "L27C1",
-          "isGlobal": false,
-          "name": "next:L27C1",
-          "orderIndex": 7,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L11C1",
-          "isGlobal": false,
-          "name": "ctor:L11C1",
-          "orderIndex": 3,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L27C1",
-          "isGlobal": false,
-          "name": "next:L27C1",
-          "orderIndex": 7,
-          "state": "declared",
-          "type": "p()"
-        },
-        {
-          "codeLoc": "L6C31",
-          "isGlobal": false,
-          "name": "this.IIterator",
-          "orderIndex": 0,
-          "state": "declared",
-          "type": "public IIterator<short>"
-        }
-      ]
+      "kind": "procedure",
+      "name": "ctor",
+      "owner": "MockIterator",
+      "public": true
     }
   ],
   "symbols": [
     {
       "codeLoc": "L6C1",
-      "isGlobal": true,
+      "instances": [
+        {
+          "preset": true,
+          "signature": "MockIterator<T>"
+        },
+        {
+          "preset": false,
+          "signature": "MockIterator<short>"
+        }
+      ],
+      "kind": "struct",
+      "members": [
+        {
+          "implicit": true,
+          "name": "this.IIterator",
+          "orderIndex": 0
+        },
+        {
+          "implicit": false,
+          "name": "item",
+          "orderIndex": 1
+        },
+        {
+          "implicit": false,
+          "name": "cursor",
+          "orderIndex": 2
+        }
+      ],
       "name": "MockIterator",
-      "orderIndex": 3,
-      "state": "declared",
-      "type": "MockIterator<T>"
+      "public": false
     },
     {
-      "codeLoc": "L6C1",
-      "isGlobal": true,
-      "name": "MockIterator",
-      "orderIndex": 3,
-      "state": "declared",
-      "type": "MockIterator<short>"
-    },
-    {
-      "codeLoc": "L4C1",
-      "isGlobal": true,
+      "codeLoc": "L0C0",
+      "kind": "generic",
       "name": "T",
-      "orderIndex": 2,
-      "state": "declared",
-      "type": "invalid"
+      "public": false
     },
     {
       "codeLoc": "L29C1",
-      "isGlobal": true,
+      "kind": "function",
       "name": "main",
-      "orderIndex": 4,
-      "state": "declared",
+      "public": false,
       "type": "f<int>()"
     },
     {
-      "codeLoc": "L2C1",
-      "isGlobal": true,
+      "codeLoc": "L0C0",
+      "kind": "import",
       "name": "std/data/pair",
-      "orderIndex": 1,
-      "state": "declared",
-      "type": "import"
+      "public": false
     },
     {
-      "codeLoc": "L1C1",
-      "isGlobal": true,
+      "codeLoc": "L0C0",
+      "kind": "import",
       "name": "std/iterator/iterator",
-      "orderIndex": 0,
-      "state": "declared",
-      "type": "import"
+      "public": false
     }
   ]
 }

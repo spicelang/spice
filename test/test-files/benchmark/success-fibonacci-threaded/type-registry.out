@@ -1,4 +1,3 @@
-*
 Error
 Error&
 Error*
@@ -9,32 +8,17 @@ ErrorTraceFrame
 ErrorTraceFrame&
 ErrorTraceFrame[]
 Lambda<S>
-Lambda<S>
 Lambda<S>&
-Lambda<S>*
 Lambda<p()>
-Lambda<p()>
-Lambda<p()>&
 Lambda<p()>&
 Lambda<p()>*
 Pthread_attr_t
-Pthread_attr_t&
 Pthread_attr_t*
-Pthread_t
 Result<T>
-Result<T>
-Result<T>
-Result<T>
-Result<T>*
 Result<bool>
-Result<bool>
-Result<bool>&
 Result<bool>*
 Result<byte*>
-Result<byte*>
-Result<byte*>&
 Result<byte*>*
-Result<heap byte*>
 Result<heap byte*>
 Result<heap byte*>&
 Result<heap byte*>*
@@ -56,8 +40,6 @@ byte**
 char
 char*
 dyn
-enum(ErrorCode)
-f()
 f<Error&>()
 f<Result<T>>(const Error&)
 f<Result<T>>(const T&)
@@ -87,13 +69,9 @@ f<int>(long*,Pthread_attr_t*,p())
 f<int>(long,byte**)
 f<long>()
 f<string>()
-import
-import
 int
-invalid
 long
 long*
-p()
 p()
 p()*
 p(Lambda<S>&,const Lambda<S>&)
@@ -112,3 +90,4 @@ p(p())
 p(string)
 p(string,string,unsigned int,unsigned int)
 string
+unresolved
