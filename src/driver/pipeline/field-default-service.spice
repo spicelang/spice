@@ -24,7 +24,7 @@ import "@/source/source-manager";
  */
 type DiscardSink struct : IDiagnosticSink {}
 
-public p DiscardSink.report(FileId file, const Diagnostic& diagnostic) {}
+public p DiscardSink.report(FileId _file, const Diagnostic& _diagnostic) {}
 
 /**
  * The check of the expression of a field default in a constructor (7.4b). The lowering of the implicit members runs when the bodies are checked, so it asks for the

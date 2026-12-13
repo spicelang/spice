@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/io/dir";
-import "std/text/print";
 
 // Own imports. The builtin tests in the other source files are found by `spice test` and the test build mode
 import "@/base/id";

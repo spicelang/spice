@@ -155,6 +155,7 @@ public f<bool> DefaultMethods.hasUserMethodWithName(const StructInstance& struct
  * @param signature The signature of the interface to implement
  * @return The inherited method, `noFunctionInstanceId()` if the interface has no default method for the signature or the struct declares one with the name
  */
+#[ignoreUnusedReturnValue]
 public f<FunctionInstanceId> DefaultMethods.inheritDefaultMethod(StructInstanceId structId, DeclId interfaceDecl, const FunctionInstance& signature) {
     const Symbol name = this.sema.decls.get(signature.decl).name;
     const FunctionInstanceId defaultId = this.findDefaultMethod(interfaceDecl, name, signature.paramTypes, signature.returnType);

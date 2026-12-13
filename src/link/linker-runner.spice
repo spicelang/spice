@@ -78,7 +78,6 @@ public f<bool> LinkerRunner.run(LinkFailure& failure) {
             return this.archive(failure);
         }
     }
-    return true;
 }
 
 /**

@@ -147,3 +147,44 @@ f<bool> testNominalScopeNameUsesTheFullNameOfAPreset() {
     assert getNominalScopeName(run.printer, run.interner, "struct:", name, args, false) == "struct:std::Pair";
     return true;
 }
+
+/**
+ * The name of the scope of a function instance, where its members and its body lived in legacy. Without the type of `this`, with the template types, the
+ * aliases as they are not and the array sizes. Here it only names the instance in dumps and diagnostics
+ */
+f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance) {
+    return getFunctionInstanceSignature(printer, store, interner, name, instance, false, true, false, true);
+}
+
+/**
+ * The name of the scope of a struct, from its name and concrete template types. Legacy needs it to find the scope in the symbol table builder, before a model
+ * exists. The new collector needs no scope, the text is for dumps
+ */
+f<String> getStructScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return String(STRUCT_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
+}
+
+f<String> getInterfaceScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return String(INTERFACE_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
+}
+
+f<String> getUnionScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
+    return String(UNION_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
+}
+
+/**
+ * The name of the scope of a struct, interface or union instance. The instance of generic types is named by its signature (with the template types), the
+ * preset of a declaration without template types by its full name, like legacy does (`this.name`, not the last fragment)
+ *
+ * @param prefix `STRUCT_SCOPE_PREFIX` and the like
+ * @param isManifestation Whether the instance has template types that were substituted: legacy `isGenericSubstantiation`
+ */
+f<String> getNominalScopeName(TypePrinter& printer, const Interner& interner, const string prefix, Symbol name, const Vector<QualType>& templateTypes,
+    bool isManifestation) {
+    return String(prefix) + (isManifestation ? getStructSignature(printer, interner, name, templateTypes) : String(interner.get(name)));
+}
+
+// The scope prefixes of the models
+const string STRUCT_SCOPE_PREFIX = "struct:"; // legacy: model/struct.spice:19
+const string INTERFACE_SCOPE_PREFIX = "interface:"; // legacy: model/interface.spice:18
+const string UNION_SCOPE_PREFIX = "union:"; // legacy: model/union.spice:18

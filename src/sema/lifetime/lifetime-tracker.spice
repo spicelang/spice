@@ -214,6 +214,7 @@ public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix
  * @param scope The scope that the caller deletes in
  * @return Whether the temporary was removed
  */
+#[ignoreUnusedReturnValue]
 public f<bool> LifetimeTracker.takeOverTemp(TempId temp, unsigned int scope) {
     assert temp.index < this.temps.getSize();
     TempInfo& info = this.temps.get(cast<unsigned long>(temp.index));

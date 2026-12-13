@@ -29,20 +29,6 @@ public f<String> formatLineAndColumn(const SourceManager& sourceManager, const S
 }
 
 /**
- * Line of a span as `L<line>`, which the block names of the IR contain
- *
- * @param sourceManager Manager of the file the span lies in
- * @param span Span. An invalid span formats like the default CodeLoc of legacy
- * @return Line string
- */
-public f<String> formatPrettyLine(const SourceManager& sourceManager, const Span& span) {
-    if !span.isValid() {
-        return String("L0");
-    }
-    return "L" + toString(sourceManager.getLineAndColumn(span).line);
-}
-
-/**
  * Location of a span as `<pretty file path>:<line>:<col>`, or `<line>:<col>` if the path is empty. This is the location
  * that all diagnostics, lint findings and panic messages show.
  *

@@ -87,7 +87,7 @@ public type BackEndResult struct : IDiagnosticSink {
 
 public p BackEndResult.ctor() {}
 
-public p BackEndResult.report(FileId file, const Diagnostic& diagnostic) {
+public p BackEndResult.report(FileId _file, const Diagnostic& diagnostic) {
     if !this.failed {
         this.failed = true;
         this.failure = diagnostic;
@@ -99,7 +99,7 @@ public p BackEndResult.report(FileId file, const Diagnostic& diagnostic) {
  * @param module The module
  * @return Whether the module is the main module, which holds the entry point and the test main
  */
-public f<bool> isMainModule(const BackEndInputs& inputs, ModuleId module) {
+public f<bool> isMainModule(const BackEndInputs& _inputs, ModuleId module) {
     return module == makeModuleId(0u);
 }
 
@@ -192,7 +192,6 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     Interner& interner = *inputs.interner;
     const ModuleGraph& graph = *inputs.graph;
     IDiagnosticSink* sink = &jobResult;
-    const bool isMain = isMainModule(inputs, module);
     const String modulePath = graph.get(module).path;
     jobResult.objectPath = objectPath;
     const TargetSettings settings = createModuleSettings(inputs, modulePath);

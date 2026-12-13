@@ -45,7 +45,6 @@ public f<OpInfo> getOpInfo(OpKind op) {
         case OpKind::{{ op.name }}: { return OpInfo("{{ op.symbol }}", "{{ op.overload }}", {{ "true" if op.unary else "false" }}, {{ "true" if op.preserve else "false" }}, SignPolicy::{{ op.sign | upper }}); }
 {% endfor %}
     }
-    panic(Error("Unknown operator kind"));
 }
 
 {{ enum_name_fn("OpKind", op_names) -}}

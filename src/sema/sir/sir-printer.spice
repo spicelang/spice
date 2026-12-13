@@ -84,7 +84,7 @@ p writeCaptureRef(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeThis(StringStream& out, const SirStore& store, SirId id) {
+p writeThis(StringStream& out, const SirStore& _store, SirId _id) {
     out << "This(";
     out << ")";
 }
@@ -163,7 +163,7 @@ p writeStringLit(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeNil(StringStream& out, const SirStore& store, SirId id) {
+p writeNil(StringStream& out, const SirStore& _store, SirId _id) {
     out << "Nil(";
     out << ")";
 }
@@ -732,7 +732,7 @@ p writeAssert(StringStream& out, const SirStore& store, SirId id) {
     out << ")";
 }
 
-p writeUnreachable(StringStream& out, const SirStore& store, SirId id) {
+p writeUnreachable(StringStream& out, const SirStore& _store, SirId _id) {
     out << "Unreachable(";
     out << ")";
 }

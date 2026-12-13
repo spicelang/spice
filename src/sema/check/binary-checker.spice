@@ -490,18 +490,18 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
             // The call of the overloaded `operator=` does the whole assignment
             valueNode = outcome.overloadCall.node;
         } else {
-            AssignNode assign;
-            assign.lhs = lhs.node;
-            assign.rhs = rhs.node;
-            assign.kind = AssignKind::STORE;
+            AssignNode assignNode;
+            assignNode.lhs = lhs.node;
+            assignNode.rhs = rhs.node;
+            assignNode.kind = AssignKind::STORE;
             // legacy: IRG:964-1166 (doAssignment): a struct value that is assigned to a reference that is already bound is copied into the referent
             if !outcome.isStruct && !(isFieldDecl && isFieldInit) && this.copiesThroughRef(lhs, rhs, rhsType) {
                 this.decideThroughRef(id, rhs, outcome);
             }
             if outcome.isStruct && !isUnresolvedType(store, rhsType) {
-                this.decideStructAssign(id, lhs, outcome, isFieldDecl, isFieldInit, assign);
+                this.decideStructAssign(id, lhs, outcome, isFieldDecl, isFieldInit, assignNode);
             }
-            valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
+            valueNode = this.ctx.sir.addAssign(assignNode, rhsType, this.ctx.getSpan(id));
         }
     } else if this.tryOverload(id, op, lhs, rhs, overloaded, true) != OpOverloadVerdict::NONE {
         // The overloaded compound operator does the whole work: its call is the value of the expression and nothing is stored (legacy: callOperatorOverloadFct)
@@ -517,11 +517,11 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         if !isUnresolvedType(store, rhsType) {
             // The compound operator reads the place and the assignment writes it: both use the node of the place
             TypedExpr operation = makeTemporaryExpr(this.makeStep(op, lhs, rhs, rule, rhsType, id, true), rhsType);
-            AssignNode assign;
-            assign.lhs = lhs.node;
-            assign.rhs = operation.node;
-            assign.kind = AssignKind::STORE;
-            valueNode = this.ctx.sir.addAssign(assign, rhsType, this.ctx.getSpan(id));
+            AssignNode assignNode;
+            assignNode.lhs = lhs.node;
+            assignNode.rhs = operation.node;
+            assignNode.kind = AssignKind::STORE;
+            valueNode = this.ctx.sir.addAssign(assignNode, rhsType, this.ctx.getSpan(id));
         }
     }
     if op == OpKind::ASSIGN && lhs.local != noLocalId() && lhs.local == this.ctx.lookupResultVar() {

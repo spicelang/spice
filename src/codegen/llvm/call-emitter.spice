@@ -190,6 +190,7 @@ public p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool is
  * @param sretAddr The memory that a value returned via memory is built in, a new slot if it is a null value
  * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
  */
+#[ignoreUnusedReturnValue]
 public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, const Vector<llvm::Value>& args, bool withAttrs,
     llvm::Value sretAddr = llvm::Value()) {
     const FunctionInstance& instance = ctx.model.getInstance(id);

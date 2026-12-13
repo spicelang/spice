@@ -69,7 +69,7 @@ public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult
     return true;
 }
 
-public f<bool> TpdeObjectEmitter.getAssembly(String& output, EmitResult& emitResult) {
+public f<bool> TpdeObjectEmitter.getAssembly(String& output, EmitResult& _emitResult) {
     // TPDE emits ELF bytes directly and does not expose an assembly listing
     output = String("; Assembly listing is not available under the TPDE backend.\n; Use --backend=llvm to obtain assembly output.\n");
     return true;

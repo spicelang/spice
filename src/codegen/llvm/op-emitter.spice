@@ -22,18 +22,18 @@ import "@/sema/types/type-store";
  * Legacy builds all instructions without names, and the IR builder folds an operation on constants
  */
 public type OpEmitter struct {
-    public FnEmitContext* ctx
+    public FnEmitContext* fnCtx
 }
 
 public p OpEmitter.ctor(FnEmitContext* ctx) {
-    this.ctx = ctx;
+    this.fnCtx = ctx;
 }
 
 /**
  * @return The type that a reference refers to, any other type as it is. The qualifiers stay, like in legacy
  */
 f<QualType> OpEmitter.removeReference(const QualType& qualType) {
-    const TypeNode& node = this.ctx.store.get(qualType.id);
+    const TypeNode& node = this.fnCtx.store.get(qualType.id);
     return node.kind == TypeKind::REF ? QualType(node.inner, qualType.quals) : qualType;
 }
 
@@ -41,7 +41,7 @@ f<QualType> OpEmitter.removeReference(const QualType& qualType) {
  * @return The width of an integer type, which decides the common type of two operands
  */
 f<unsigned int> OpEmitter.getIntegerWidth(const QualType& intType) {
-    switch this.ctx.store.get(this.removeReference(intType).id).kind {
+    switch this.fnCtx.store.get(this.removeReference(intType).id).kind {
         case TypeKind::LONG: { return 64u; }
         case TypeKind::INT: { return 32u; }
         case TypeKind::SHORT: { return 16u; }
@@ -66,14 +66,14 @@ f<bool> OpEmitter.isSignedOperation(const QualType& lhsType, const QualType& rhs
  * @return The LLVM type of the element that a pointer type points to
  */
 f<llvm::Type> OpEmitter.getPointeeType(const QualType& pointerType) {
-    return this.ctx.unit.types.lower(this.ctx.store.get(this.removeReference(pointerType).id).inner);
+    return this.fnCtx.unit.types.lower(this.fnCtx.store.get(this.removeReference(pointerType).id).inner);
 }
 
 f<llvm::Value> OpEmitter.convertIntToFp(const QualType& srcType, llvm::Value src, llvm::Type targetType) {
     if srcType.quals.isSigned() {
-        return this.ctx.unit.builder.createSIToFP(src, targetType);
+        return this.fnCtx.unit.builder.createSIToFP(src, targetType);
     }
-    return this.ctx.unit.builder.createUIToFP(src, targetType);
+    return this.fnCtx.unit.builder.createUIToFP(src, targetType);
 }
 
 /**
@@ -84,7 +84,7 @@ f<llvm::Value> OpEmitter.convertIntToFp(const QualType& srcType, llvm::Value src
  */
 p OpEmitter.resolveOperands(const OpRule& rule, ExprResult& lhs, const QualType& lhsType, ExprResult& rhs, const QualType& rhsType,
     llvm::Value& lhsV, llvm::Value& rhsV) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     switch rule.prep {
         case OperandPrep::NONE: {
@@ -153,7 +153,7 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
     llvm::Value lhsV;
     llvm::Value rhsV;
     this.resolveOperands(rule, lhs, lhsType, rhs, rhsType, lhsV, rhsV);
-    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    llvm::IRBuilder& builder = this.fnCtx.unit.builder;
     // The compound `/=` and `%=` take the signedness of the lhs (legacy passes the type of the lhs twice)
     const QualType signRhsType = rule.hasFlag(OPF_SIGN_FROM_LHS) ? lhsType : rhsType;
     llvm::Value res;
@@ -165,8 +165,8 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
         case LoweringKind::FREM: {
             // LLVM generates a call to fmod on Linux systems
             // A flag of the unit instead of a mutex-protected call of the linker
-            if this.ctx.unit.settings.triple.isOSLinux() {
-                this.ctx.unit.requestsLibMath = true;
+            if this.fnCtx.unit.settings.triple.isOSLinux() {
+                this.fnCtx.unit.requestsLibMath = true;
             }
             res = builder.createFRem(lhsV, rhsV);
         }
@@ -211,7 +211,7 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
             Vector<llvm::Value> args;
             args.pushBack(lhsV);
             args.pushBack(rhsV);
-            res = builder.createCall(RuntimeDecls(this.ctx.unit).getStringIsRawEqual(), args);
+            res = builder.createCall(RuntimeDecls(this.fnCtx.unit).getStringIsRawEqual(), args);
             if rule.lowering == LoweringKind::STRING_NE {
                 res = builder.createNot(res);
             }
@@ -230,7 +230,7 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
  * @param functionType The type of the left operand, whose size is the size of a fat pointer
  */
 f<ExprResult> OpEmitter.emitFunctionCompare(bool isEqual, ExprResult& lhs, ExprResult& rhs, const QualType& functionType) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     const unsigned long typeSize = ctx.unit.module.getTypeSizeInBits(ctx.lower(functionType)) / 8ul;
     Vector<llvm::Value> args;
@@ -245,7 +245,7 @@ f<ExprResult> OpEmitter.emitFunctionCompare(bool isEqual, ExprResult& lhs, ExprR
 f<llvm::Value> OpEmitter.createRelational(llvm::LLVMIntPredicate signedPredicate, llvm::LLVMIntPredicate unsignedPredicate, const QualType& lhsType,
     const QualType& rhsType, llvm::Value lhsV, llvm::Value rhsV) {
     const llvm::LLVMIntPredicate predicate = this.isSignedOperation(lhsType, rhsType) ? signedPredicate : unsignedPredicate;
-    return this.ctx.unit.builder.createICmp(predicate, lhsV, rhsV);
+    return this.fnCtx.unit.builder.createICmp(predicate, lhsV, rhsV);
 }
 
 /**
@@ -254,8 +254,8 @@ f<llvm::Value> OpEmitter.createRelational(llvm::LLVMIntPredicate signedPredicate
  * @return The result. The minus needs a stack slot for its result, which the caller adds
  */
 public f<ExprResult> OpEmitter.emitUnary(const OpRule& rule, ExprResult& operand, const QualType& operandType) {
-    const llvm::Value value = resolveValue(*this.ctx, operand, operandType);
-    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    const llvm::Value value = resolveValue(*this.fnCtx, operand, operandType);
+    llvm::IRBuilder& builder = this.fnCtx.unit.builder;
     switch rule.lowering {
         case LoweringKind::FNEG: { return makeValueResult(builder.createFNeg(value)); }
         case LoweringKind::INEG: { return makeValueResult(builder.createNeg(value)); }
@@ -275,15 +275,15 @@ public f<ExprResult> OpEmitter.emitUnary(const OpRule& rule, ExprResult& operand
  * @param operandType The type of the place
  */
 public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value, const QualType& operandType) {
-    llvm::IRBuilder& builder = this.ctx.unit.builder;
+    llvm::IRBuilder& builder = this.fnCtx.unit.builder;
     switch rule.lowering {
         case LoweringKind::INC, LoweringKind::DEC: {
-            const llvm::Value one = llvm::getConstInt(lowerReferenced(*this.ctx, operandType), 1ul);
+            const llvm::Value one = llvm::getConstInt(lowerReferenced(*this.fnCtx, operandType), 1ul);
             return rule.lowering == LoweringKind::INC ? builder.createAdd(value, one) : builder.createSub(value, one);
         }
         case LoweringKind::PTR_INC, LoweringKind::PTR_DEC: {
             const unsigned long offset = rule.lowering == LoweringKind::PTR_INC ? 1ul : cast<unsigned long>(-1l);
-            const llvm::Value offsetValue = llvm::getConstInt(llvm::getInt64Ty(*this.ctx.unit.context), offset, true);
+            const llvm::Value offsetValue = llvm::getConstInt(llvm::getInt64Ty(*this.fnCtx.unit.context), offset, true);
             return builder.createGEP(this.getPointeeType(operandType), value, offsetValue);
         }
         default: {
@@ -303,7 +303,7 @@ public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value
  * @return The result. A cast that changes nothing returns the operand as it is, a place stays a place
  */
 public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& origDstType, const QualType& origSrcType) {
-    FnEmitContext& ctx = *this.ctx;
+    FnEmitContext& ctx = *this.fnCtx;
     llvm::IRBuilder& builder = ctx.unit.builder;
     // The conversion is chosen by the referents. The loads of the operand know about the reference themselves
     const QualType dstType = this.removeReference(origDstType);

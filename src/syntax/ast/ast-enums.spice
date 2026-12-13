@@ -320,5 +320,4 @@ public f<string> getAstNodeKindName(AstNodeKind kind) {
         case AstNodeKind::LAMBDA_EXPR: { return "LambdaExprNode"; }
         case AstNodeKind::FUNCTION_DATA_TYPE: { return "FunctionDataTypeNode"; }
     }
-    panic(Error("Unknown AST node kind"));
 }

@@ -260,6 +260,7 @@ public f<QualType> TypeResolver.getSimpleType(TypeKind kind) {
  *
  * @return The unresolved type, which the caller returns
  */
+#[ignoreUnusedReturnValue]
 public f<QualType> TypeResolver.softError(SemanticErrorType code, const Span& span, const String& message) {
     this.errorReported = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(code), span, message);
@@ -621,7 +622,7 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
 
     // The instance of the type. A hard error of the instantiation is in the sink: legacy leaves the type as it is and the compilation ends behind the stage
     if this.instantiator != nil<IAggregateInstantiator*> {
-        const bool noHardError = this.instantiator.instantiate(entry.decl, templateTypes, span);
+        const bool _noHardError = this.instantiator.instantiate(entry.decl, templateTypes, span);
     }
 
     const TypeId id = this.sema.types.getNominal(kind, header.name, customTypeId, templateTypes);
@@ -683,6 +684,7 @@ public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& al
  * @param out Receives the aliased type
  * @return Whether the alias has a type. A failed alias has the invalid type. It has none if it is in a cycle, or in a module that is not prepared yet
  */
+#[ignoreUnusedReturnValue]
 public f<bool> TypeResolver.getAliasedType(DeclId aliasDecl, QualType& out) {
     if this.sema.resolved.hasDeclType(aliasDecl) {
         out = this.sema.resolved.getDeclType(aliasDecl);

@@ -286,7 +286,7 @@ public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
 }
 
 // The constant `unsigned long` of the size of an array
-f<TypedExpr> IteratorChecker.makeArraySize(NodeId node, const QualType& arrayType) {
+f<TypedExpr> IteratorChecker.makeArraySize(NodeId _node, const QualType& arrayType) {
     TypeStore& store = *this.ctx.types;
     QualType sizeType = makeSimpleQualType(store, TypeKind::LONG);
     sizeType.quals.set(QUAL_UNSIGNED, true);

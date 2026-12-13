@@ -105,7 +105,7 @@ public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& struct
             return nested;
         }
         out.throughConst = wasThroughConst;
-        const unsigned long dropped = out.path.popBack();
+        const unsigned long _dropped = out.path.popBack();
     }
     return FieldLookupResult::MISSING;
 }

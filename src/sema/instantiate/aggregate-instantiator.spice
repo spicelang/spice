@@ -79,13 +79,13 @@ public f<bool> AggregateInstantiator.instantiate(DeclId decl, const Vector<QualT
     const DeclKind kind = this.sema.decls.get(decl).kind;
     if kind == DeclKind::STRUCT {
         StructInstanceId out;
-        const bool found = this.matchStruct(decl, templateTypes, span, out);
+        const bool _found = this.matchStruct(decl, templateTypes, span, out);
     } else if kind == DeclKind::INTERFACE {
         InterfaceInstanceId out;
-        const bool found = this.matchInterface(decl, templateTypes, span, out);
+        const bool _found = this.matchInterface(decl, templateTypes, span, out);
     } else if kind == DeclKind::UNION {
         UnionInstanceId out;
-        const bool found = this.matchUnion(decl, templateTypes, span, out);
+        const bool _found = this.matchUnion(decl, templateTypes, span, out);
     }
     return !this.hardErrorReported;
 }
@@ -233,7 +233,7 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
         }
     } else if node.kind == TypeKind::UNION {
         UnionInstanceId out;
-        const bool found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
+        const bool _found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
     } else {
         InterfaceInstanceId out;
         if !this.matchInterface(decl, node.templateTypes, span, out) && !quiet {
@@ -392,7 +392,7 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
         const QualType base = getBase(this.sema.types, fieldTypes.get(i));
         if is(this.sema.types, base, TypeKind::STRUCT) && !hasAnyGenericParts(this.sema.types, base) && this.sema.types.get(base.id).typeId != ownTypeId {
             StructInstanceId fieldInstance;
-            const bool found = this.getStruct(base, span, fieldInstance);
+            const bool _found = this.getStruct(base, span, fieldInstance);
         }
     }
     this.fieldDepth--;
@@ -509,10 +509,10 @@ f<UnionInstanceId> AggregateInstantiator.makeUnionManifestation(DeclId decl, con
         }
         if is(this.sema.types, base, TypeKind::STRUCT) {
             StructInstanceId fieldInstance;
-            const bool found = this.getStruct(base, span, fieldInstance);
+            const bool _found = this.getStruct(base, span, fieldInstance);
         } else if is(this.sema.types, base, TypeKind::UNION) {
             UnionInstanceId fieldInstance;
-            const bool found = this.getUnion(base, span, fieldInstance);
+            const bool _found = this.getUnion(base, span, fieldInstance);
         }
     }
     return id;

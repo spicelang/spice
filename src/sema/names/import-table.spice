@@ -70,6 +70,7 @@ public p ImportTable.ctor() {}
  * @param path Path of the import, as written
  * @return Id of the import
  */
+#[ignoreUnusedReturnValue]
 public f<ImportId> ImportTable.add(ModuleId importer, Symbol name, const String& path, NodeId node = noNodeId()) {
     return this.records.push(ImportRecord(importer, name, path, node));
 }

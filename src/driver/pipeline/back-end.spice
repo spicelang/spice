@@ -28,8 +28,6 @@ import "@/modules/graph/module-graph-orders";
 // sums the statistics. The jobs of the modules run one after the other, or on a pool of worker threads (`shouldRunBackEndInParallel`). The merge of the results is always done on the main thread in the order of the modules, so
 // the linker inputs, the warnings and the error that stops the compilation do not depend on which job was faster.
 
-const int DIRECTORY_MODE = 0o0000777;
-
 /**
  * @param options Resolved options
  * @param jobCount Number of jobs that may run at the same time (`getCompileJobCount`)
@@ -167,7 +165,7 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
     if shouldRunBackEndInParallel(options, jobCount, worklist.getSize()) {
         Vector<BackEndResult> results;
         results.reserve(worklist.getSize());
-        foreach const ModuleId module : worklist {
+        foreach const ModuleId _module : worklist {
             results.pushBack(BackEndResult());
         }
         ModuleJobs moduleJobs = ModuleJobs(&inputs, &worklist, &plan, &results);

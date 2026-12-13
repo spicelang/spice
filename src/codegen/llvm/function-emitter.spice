@@ -129,6 +129,7 @@ public p FunctionEmitter.declareExt(DeclId decl) {
  * @param body The checked body of the function
  * @return The LLVM function
  */
+#[ignoreUnusedReturnValue]
 public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
     assert isSirId(body.root);
     FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);

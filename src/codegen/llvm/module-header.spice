@@ -9,7 +9,6 @@ import "@/codegen/target/target-settings";
 
 // The behaviors of module flags, as LLVM stores them in the metadata (llvm::Module::ModFlagBehavior). They are not the values of the C API enum
 public const int MODULE_FLAG_ERROR = 1;
-public const int MODULE_FLAG_WARNING = 2;
 public const int MODULE_FLAG_MAX = 7;
 public const int MODULE_FLAG_MIN = 8;
 

@@ -28,7 +28,6 @@ const unsigned int LEVEL_EQUALITY = 5u;
 const unsigned int LEVEL_RELATIONAL = 6u;
 const unsigned int LEVEL_SHIFT = 7u;
 const unsigned int LEVEL_ADDITIVE = 8u;
-const unsigned int LEVEL_MULTIPLICATIVE = 9u;
 const unsigned int LEVEL_CAST = 10u;
 
 /**

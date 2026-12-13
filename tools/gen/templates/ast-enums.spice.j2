@@ -44,5 +44,4 @@ public f<string> getAstNodeKindName(AstNodeKind kind) {
         case AstNodeKind::{{ n.kind }}: { return "{{ n.struct }}"; }
 {% endfor %}
     }
-    panic(Error("Unknown AST node kind"));
 }

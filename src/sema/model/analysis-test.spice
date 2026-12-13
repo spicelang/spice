@@ -109,3 +109,16 @@ f<bool> testRevisitRequestsAreTakenOnceAndReadableWhenFrozen() {
     assert tables.isRevisitRequested(0u);
     return true;
 }
+
+/**
+ * @param error An error of a change of state
+ * @param name Name of the variable
+ * @return The message of legacy
+ */
+f<String> getLifecycleErrorMessage(LifecycleError error, const String& name) {
+    if error == LifecycleError::DESTROY_UNINITIALIZED {
+        return String("Cannot destroy uninitialized variable '") + name + "'";
+    }
+    assert error == LifecycleError::DESTROY_DESTROYED;
+    return String("Cannot destroy already destroyed variable '") + name + "'";
+}

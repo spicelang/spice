@@ -91,7 +91,7 @@ f<LambdaOutcome> LambdaChecker.checkFunc(NodeId id) {
         this.ctx.softError(SemanticErrorType::UNEXPECTED_DYN_TYPE, id, String("Dyn return types are not allowed"));
         return outcome;
     }
-    const LocalId resultLocal = this.ctx.declareResult(this.resultName, returnType);
+    const LocalId _resultLocal = this.ctx.declareResult(this.resultName, returnType);
     this.checkParams(id, node.paramLst, outcome.paramTypes);
     outcome.root = this.stmts.checkStmtLst(node.body);
     // The check for a missing return follows the body, so that the calls are resolved

@@ -3,6 +3,7 @@
 // Std imports
 import "std/io/filepath";
 import "std/os/os";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/test-util";
@@ -116,4 +117,18 @@ f<bool> testPrettyFilePathAndLocation() {
     assert formatPrettyLine(sourceManager, Span()) == "L0";
     assert formatPrettyLocation(sourceManager, Span()) == "0:0";
     return true;
+}
+
+/**
+ * Line of a span as `L<line>`, which the block names of the IR contain
+ *
+ * @param sourceManager Manager of the file the span lies in
+ * @param span Span. An invalid span formats like the default CodeLoc of legacy
+ * @return Line string
+ */
+f<String> formatPrettyLine(const SourceManager& sourceManager, const Span& span) {
+    if !span.isValid() {
+        return String("L0");
+    }
+    return "L" + toString(sourceManager.getLineAndColumn(span).line);
 }

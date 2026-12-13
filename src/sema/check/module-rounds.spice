@@ -111,6 +111,7 @@ p ModuleRounds.grow() {
  *
  * @return Whether the module was visited
  */
+#[ignoreUnusedReturnValue]
 f<bool> ModuleRounds.post(ModuleId module) {
     this.grow();
     const unsigned int index = module.index;

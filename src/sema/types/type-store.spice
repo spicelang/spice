@@ -174,7 +174,7 @@ public const f<TypeNode&> TypeStore.get(TypeId id) {
  * @return Id of the type
  */
 public f<TypeId> TypeStore.intern(const TypeNode& node) {
-    ConditionalLock lock = ConditionalLock(&this.mutex);
+    ConditionalLock _lock = ConditionalLock(&this.mutex);
     const Hash hash = hashNode(node);
     if this.buckets.contains(hash) {
         Vector<unsigned int>& bucket = this.buckets.get(hash);

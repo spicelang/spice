@@ -412,7 +412,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
  */
 // legacy: TC:4841-4855 (the function branch of visitAtomicExpr), TC:4870-4876 (the visibility), TC:1413-1415 (the type of the entry of a function: its qualifiers
 // have the `inline` flag too, which the type here does not get, the code generation reads it from the declaration)
-f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& entry, Symbol name, Symbol entryName) {
+f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& entry, Symbol _name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     const unsigned long count = this.sema.instances.getInstanceCount(entry.decl);
     if count == 0ul { // The module of the function is not prepared yet, so its entry has no type

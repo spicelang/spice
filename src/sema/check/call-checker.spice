@@ -358,8 +358,8 @@ f<bool> CallChecker.isDecided(const QualType& structType) {
 
 // Whether a runtime module declares a type or a function of the name
 f<bool> CallChecker.isRuntimeName(Symbol name) {
-    RuntimeModule module;
-    return this.runtime.forTypeName(name, module) || this.runtime.forFunctionName(name, module);
+    RuntimeModule runtimeModule;
+    return this.runtime.forTypeName(name, runtimeModule) || this.runtime.forFunctionName(name, runtimeModule);
 }
 
 /**
@@ -489,8 +489,8 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
         // A default method of an interface is inherited by the manifestation of a generic struct (5e.4b), so the method may exist
-        const StructInstance& receiver = this.sema.instances.structs.get(structId);
-        if !receiver.isPreset && !receiver.interfaceTypes.isEmpty() {
+        const StructInstance& receiverInstance = this.sema.instances.structs.get(structId);
+        if !receiverInstance.isPreset && !receiverInstance.interfaceTypes.isEmpty() {
             return this.unsupported();
         }
         return this.reportMethodNotFound(call, request, answer, place, args, argNodes);
@@ -733,7 +733,6 @@ f<bool> CallChecker.resolveAlias(const astn::FctCallNode& node, Symbol& targetNa
  */
 f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
-    TypeStore& store = *this.ctx.types;
     // The struct is not prepared: its module is not checked yet
     if this.sema.instances.getInstanceCount(entry.decl) == 0ul {
         return this.unsupported();

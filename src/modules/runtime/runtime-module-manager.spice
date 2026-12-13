@@ -63,6 +63,7 @@ public p RuntimeModuleManager.ctor(ModuleLoader* loader, IFileSystem* fs, const 
  * @return The module of the runtime module, or `noModuleId()` if the runtime module failed to load: the error was reported to the sink, and nothing
  * else happened (no hook, no edge, no mark)
  */
+#[ignoreUnusedReturnValue]
 public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
     // The module imported it already: the request is done
     if this.hasRequested(parent, module) {

@@ -46,6 +46,7 @@ public p NameTables.ctor() {}
  * @param module A module of the graph
  * @return The names of the module
  */
+#[ignoreUnusedReturnValue]
 public f<ModuleNames&> NameTables.get(ModuleId module) {
     assert isModuleId(module);
     while this.modules.size() <= cast<unsigned long>(module.index) {

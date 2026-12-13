@@ -25,5 +25,4 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::{{ n.kind }}: { return "{{ n.name }}"; }
 {% endfor %}
     }
-    panic(Error("Unknown SIR node kind"));
 }
