@@ -1,0 +1,5 @@
+live: 2
+after copy: 2, live: 2
+after temporary: 3, count: 1, live: 2
+after self: 3, live: 2
+live objects: 0

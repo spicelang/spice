@@ -240,6 +240,13 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
     return structType;
 }
 
+// Whether the target is the object of the method that is checked (`*this`): a struct that is reached through the `this` variable, outside of a constructor
+// New in spice-next (issue #1901)
+f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs) {
+    const LocalId thisLocal = this.ctx.lookupThisVar();
+    return thisLocal != noLocalId() && !this.ctx.isCtorBody && lhs.entry.isLocal() && lhs.entry.local == thisLocal;
+}
+
 /**
  * The destructor that an assignment calls on the value it overwrites. Only a place that holds a value is overwritten, outside of an unsafe block (code there
  * manages the lifetimes itself), and only if the struct has a destructor and the assignment copies or moves into it, or takes a temporary over.
@@ -248,7 +255,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
  * (`TypedExpr.alwaysConstructed`) and is not a direct field of `this` in a constructor (`isFieldInit`): the first assignment of that field is its construction
  * there. A temporary that is taken over needs the target to have been constructed in every case: a place that is reached through a pointer or an index has an
  * entry, but its state does not tell whether the memory holds a value. `result` is only constructed by assigning it: it holds a value where an assignment to it is on
- * every path to this one (issue #1825)
+ * every path to this one (issue #1825). The object of a method (`*this`) holds a value outside of a constructor (issue #1901)
  *
  * @param node The node of the error of the visibility
  * @param lhs The target of the assignment
@@ -282,13 +289,17 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     // (issue #1825: legacy did not destruct the value that a temporary replaces, and it destructed one that a branch may not have assigned)
     const bool isResult = this.ctx.lookupResultVar() != noLocalId() && lhs.local == this.ctx.lookupResultVar();
     bool overwrites = isResult ? this.ctx.isResultConstructed(lhs.local) : this.ctx.lifetime.isEntryInitialized(lhs.entry);
+    // `*this = other` in a method overwrites the object of the method. `this` is never marked initialized, so its state does not tell, but the object is
+    // constructed whenever a method runs. A constructor is left out: its body may be what constructs the fields (issue #1901, legacy skipped the destructor)
+    const bool isObject = this.isObjectOfMethod(lhs);
+    overwrites = overwrites || isObject;
     if isFieldDecl {
         overwrites = !isFieldInit && lhs.alwaysConstructed;
     }
     if !overwrites {
         return noFunctionInstanceId();
     }
-    if !isFunctionInstanceId(outcome.ctor) && !lhs.alwaysConstructed && !isResult {
+    if !isFunctionInstanceId(outcome.ctor) && !lhs.alwaysConstructed && !isResult && !isObject {
         return noFunctionInstanceId();
     }
     return this.implicitDtor(lhsStruct, node);
