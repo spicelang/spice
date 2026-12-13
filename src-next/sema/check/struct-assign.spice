@@ -240,11 +240,31 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
     return structType;
 }
 
-// Whether the target is the object of the method that is checked (`*this`): a struct that is reached through the `this` variable, outside of a constructor
+// Whether the target is the object of the method that is checked (`*this`), and a value to overwrite: outside of a constructor, whose body may be what constructs the
+// fields, and outside of a destructor, whose body the destructor would call again. A method may be called by a constructor before all fields are built, so the
+// object counts only if the preamble builds every field that needs a destructor (the rule of `this.field = value`, `isConstructedField`): a struct with a field
+// that has no constructor without arguments keeps the behavior of legacy
 // New in spice-next (issue #1901)
-f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs) {
+f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsStruct) {
     const LocalId thisLocal = this.ctx.lookupThisVar();
-    return thisLocal != noLocalId() && !this.ctx.isCtorBody && lhs.entry.isLocal() && lhs.entry.local == thisLocal;
+    if thisLocal == noLocalId() || this.ctx.isCtorBody || this.ctx.isDtorBody || !lhs.entry.isLocal() || lhs.entry.local != thisLocal {
+        return false;
+    }
+    StructInstanceId id;
+    if !this.queries.findStructOfType(lhsStruct, id) {
+        return false;
+    }
+    const StructInstance& instance = this.queries.instances.structs.get(id);
+    TypeStore& store = this.sema.types;
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        const QualType fieldType = instance.fieldTypes.get(i);
+        const bool isBuilt = isRef(store, fieldType) || this.queries.isManualField(instance.typeId, instance.interfaceTypes.getSize() + i) ||
+            isTriviallyDestructible(this.queries, fieldType) || (is(store, fieldType, TypeKind::STRUCT) && this.queries.hasDefaultCtor(toNonConst(fieldType)));
+        if !isBuilt {
+            return false;
+        }
+    }
+    return true;
 }
 
 /**
@@ -255,7 +275,7 @@ f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs) {
  * (`TypedExpr.alwaysConstructed`) and is not a direct field of `this` in a constructor (`isFieldInit`): the first assignment of that field is its construction
  * there. A temporary that is taken over needs the target to have been constructed in every case: a place that is reached through a pointer or an index has an
  * entry, but its state does not tell whether the memory holds a value. `result` is only constructed by assigning it: it holds a value where an assignment to it is on
- * every path to this one (issue #1825). The object of a method (`*this`) holds a value outside of a constructor (issue #1901)
+ * every path to this one (issue #1825). The object of a method (`*this`) holds a value if the preamble builds all its fields, outside of a constructor and a destructor (issue #1901)
  *
  * @param node The node of the error of the visibility
  * @param lhs The target of the assignment
@@ -290,8 +310,8 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     const bool isResult = this.ctx.lookupResultVar() != noLocalId() && lhs.local == this.ctx.lookupResultVar();
     bool overwrites = isResult ? this.ctx.isResultConstructed(lhs.local) : this.ctx.lifetime.isEntryInitialized(lhs.entry);
     // `*this = other` in a method overwrites the object of the method. `this` is never marked initialized, so its state does not tell, but the object is
-    // constructed whenever a method runs. A constructor is left out: its body may be what constructs the fields (issue #1901, legacy skipped the destructor)
-    const bool isObject = this.isObjectOfMethod(lhs);
+    // constructed whenever a method runs, if the preamble builds all its fields (issue #1901, legacy skipped the destructor)
+    const bool isObject = this.isObjectOfMethod(lhs, lhsStruct);
     overwrites = overwrites || isObject;
     if isFieldDecl {
         overwrites = !isFieldInit && lhs.alwaysConstructed;

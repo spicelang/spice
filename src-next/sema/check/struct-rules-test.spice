@@ -298,6 +298,19 @@ f<bool> testAssignmentToThisDestructsTheOldValue() {
     BuiltinRun ctor = BuiltinRun((String(DESTRUCTIBLE) + "p D.ctor(int v) {\n    *this = D{v};\n}\n").getRaw(), options);
     assert ctor.isClean() && ctor.isComplete(ctor.getLastBody());
     assert countAssigns(ctor, ctor.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    // A destructor would call itself again, and a struct with a field that has no constructor without arguments may be assigned by a method that a constructor
+    // calls before it builds the field: both destruct nothing
+    BuiltinRun dtor = BuiltinRun("type G struct {\n    int x\n}\n\np G.dtor() {\n    *this = G{0};\n}\n", options);
+    assert dtor.isComplete(dtor.getLastBody());
+    assert countAssigns(dtor, dtor.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    const string lazy = "type L struct {\n    D d\n}\n\np L.ctor(int v) {}\n\np L.dtor() {}\n\n";
+    BuiltinRun unbuilt = BuiltinRun((String(DESTRUCTIBLE) + lazy + "p L.replace(const L& other) {\n    *this = other;\n}\n").getRaw(), options);
+    assert unbuilt.isComplete(unbuilt.getLastBody());
+    assert countAssigns(unbuilt, unbuilt.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
+    const string built = "type B struct {\n    D d\n}\n\np B.ctor(const B& other) {}\n\np B.dtor() {}\n\np D.ctor() {}\n\n";
+    BuiltinRun constructed = BuiltinRun((String(DESTRUCTIBLE) + built + "p B.replace(const B& other) {\n    *this = other;\n}\n").getRaw(), options);
+    assert constructed.isComplete(constructed.getLastBody());
+    assert countAssigns(constructed, constructed.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
     return true;
 }
 
