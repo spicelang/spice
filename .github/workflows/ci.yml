@@ -198,10 +198,10 @@ jobs:
           key: ${{ steps.toolchain.outputs.ccache-key }}
 
   # The compiler re-implementation in src-next/ (media/specs/compiler-reimplementation.md, section 8.2): the whole test suite must pass with
-  # build/spice-next, on all platforms of the legacy build (the job keeps the name of the ratchet it had, because required checks refer to it). The TPDE backend
+  # build/spice-next, on all platforms of the legacy build (the job was called next-ratchet until the ratchet was removed). The TPDE backend
   # runs on Linux/x86_64
-  next-ratchet:
-    name: Next ratchet ${{ matrix.name }}
+  next-full-suite:
+    name: Next full suite ${{ matrix.name }}
     runs-on: ${{ matrix.runs-on }}
     permissions:
       contents: read

@@ -1728,7 +1728,7 @@ visible per suite, and no phase could silently break the work of an earlier one.
 
 **The ratchet is removed.** Since WP 7.4b every case of the suite passes with `spice-next` (the cases that need TPDE or QEMU
 are skipped where the platform lacks them, and run in the jobs that have them), so the ratchet file held exactly the passing
-cases and filtered nothing. The `next-ratchet` job of `ci.yml` (the name stays, because required checks refer to it), the
+cases and filtered nothing. The `next-ratchet` job of `ci.yml` (renamed to `next-full-suite`, "Next full suite"; no required check referred to it), the
 ASAN job and `tools/triage_full_suite.py` run or evaluate the full suite, and `run-tests.py --ratchet` and
 `test/next-ratchet.txt` are gone. Every failing case is a regression now. The job runs `run-tests.py --variant next`, which
 prefers the `-next` ref variants and also runs the `next-only` cases (see [8.8](#88-fixing-the-open-issues-in-the-new-compiler)).
@@ -1838,7 +1838,7 @@ Until cutover, the legacy compiler keeps using the original refs. At cutover, th
 
 The legacy compiler keeps getting fixes and features during the migration:
 
-- Every legacy PR that adds or changes a test automatically extends the new compiler's backlog: the next-ratchet job shows
+- Every legacy PR that adds or changes a test automatically extends the new compiler's backlog: the next-full-suite job shows
   the case as failing for `spice-next`.
 - `media/specs/compiler-reimplementation-port-log.md` lists every legacy commit after the fork point that changes
   compiler behavior, with the new component it affects. A work package is not done until its port-log entries are
@@ -2068,7 +2068,7 @@ performance budget are green.
 1. Freeze legacy for one release cycle. Fixes now land in `src-next/`.
 2. Do the swap in one PR: `git rm -r src`, `git mv src-next src`, and reset the defaults in `build.py`, `bootstrap.py`,
    `run-tests.py` and CI. Rename the `-next` ref variants to the base refs, remove the `next-only` markers, and delete
-   `test/next-ratchet.txt`, `--variant next` and the legacy-only harness options. The PR closes the issues fixed in the
+   `--variant next` and the legacy-only harness options (the ratchet is gone already, 8.2). The PR closes the issues fixed in the
    new compiler (`Fixes #…`, 8.8).
 3. Update the documentation:
    - `media/specs/compile-stages.md` and `parallel-backend.md`;
@@ -2334,7 +2334,7 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 | Checkpoint          | A point in the scheduler where pending fatal or hard diagnostics stop the pipeline, or where soft errors are flushed. It is placed where the legacy compiler aborted. |
 | Recipe              | The exact sequence of LLVM builder calls the legacy compiler emits for a construct. It is ported to keep the IR byte-identical.                  |
 | Oracle              | The legacy compiler, used by the differential harness as the reference until cutover.                                                           |
-| Ratchet             | `test/next-ratchet.txt`: the test cases that pass with `spice-next` and must not regress.                                                       |
+| Ratchet             | Removed. It was `test/next-ratchet.txt`: the test cases that passed with `spice-next` and must not regress (8.2).                               |
 | Deviation           | An intended difference from the legacy output, caused by fixing a GitHub issue in the new compiler. It is listed with its issue and the affected cases in `compiler-reimplementation-deviations.md`, and its changed refs are `-next` variants until cutover. |
 | White-box dump      | A dump of compiler internals (`--dump-ast`, `--dump-symtab`, `--dump-types`, `--dump-dependency-graph`, `--dump-cache-stats`). Its refs may change (D2). |
 | `-next` variant     | A ref file such as `ir-code-next.ll`, that `run-tests.py --variant next` prefers over the base ref. It holds the expected output of the new compiler where it intentionally differs. |
