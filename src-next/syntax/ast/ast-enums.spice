@@ -2,9 +2,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 import "std/data/vector";
-import "@/base/small-vec";
 import "@/base/interner";
-import "@/source/span";
 
 public type QualifierType enum {
     NONE,

@@ -185,16 +185,24 @@ def all_node_files() -> list[str]:
     return [own(f"nodes-{g}") for g in GROUPS]
 
 
+IMPORT_TYPES = {'"@/base/small-vec"': "SmallVec", '"@/source/span"': "Span"}
+
+
+def used_imports(imports: list[str], types: list[str]) -> list[str]:
+    """The imports that the given member types need. Imports of types, that appear in no member, would be reported as unused."""
+    return [i for i in imports if i not in IMPORT_TYPES or any(re.search(rf"\b{IMPORT_TYPES[i]}\b", t) for t in types)]
+
+
 def emit_enums(d: Definition) -> str:
     structs = [{"name": name, "fields": [{"type": t, "name": n, "decl": f"{t} {n}", "init": default_of(d, t)} for t, n in fields]}
                for name, fields in d.structs]
     enums = [{"name": name, "members": members} for name, members in d.enums]
-    return render("ast-enums.spice.j2", GENERATOR, DEF_PATH, imports=d.imports, enums=enums, structs=structs, **views(d))
+    return render("ast-enums.spice.j2", GENERATOR, DEF_PATH, imports=used_imports(d.imports, [t for _, fields in d.structs for t, _ in fields]), enums=enums, structs=structs, **views(d))
 
 
 def emit_nodes(d: Definition, group: str) -> str:
     nodes = [node_view(d, n) for n in d.nodes if n.group == group]
-    return render("ast-nodes.spice.j2", GENERATOR, DEF_PATH, imports=d.imports + [own("ast-enums"), own("ast-node")], nodes=nodes)
+    return render("ast-nodes.spice.j2", GENERATOR, DEF_PATH, imports=used_imports(d.imports, [m["type"] for n in nodes for m in n["members"]]) + [own("ast-enums"), own("ast-node")], nodes=nodes)
 
 
 def emit_store(d: Definition) -> str:

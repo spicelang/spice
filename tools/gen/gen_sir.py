@@ -247,18 +247,18 @@ def emit_store_test(d: Definition) -> str:
 
 
 def emit_children(d: Definition) -> str:
-    imports = ['"std/data/vector"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() + [own("sir-store")]
+    imports = ['"std/data/vector"', own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() + [own("sir-store")]
     return render("sir-children.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 
 def emit_replace(d: Definition) -> str:
-    imports = ['"std/data/vector"', BODY_IDS, own("sir-ids"), own("sir-enums"), own("sir-node")] + all_node_files() + [own("sir-store")]
+    imports = ['"std/data/vector"', own("sir-ids"), own("sir-enums")] + all_node_files() + [own("sir-store")]
     return render("sir-replace.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 
 def emit_printer(d: Definition) -> str:
-    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', BODY_IDS, own("sir-ids"),
-               own("sir-enums"), own("sir-node")] + all_node_files() + [own("sir-store"), own("sir-children")]
+    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"),
+               own("sir-enums")] + all_node_files() + [own("sir-store")]
     return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 
