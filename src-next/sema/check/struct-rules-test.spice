@@ -281,6 +281,39 @@ f<bool> testAssignmentToAManualFieldCallsNoDestructor() {
     return true;
 }
 
+// `*this = other` in a method overwrites the object of the method, so it destructs the old value like `*p = other` does (issue #1901: legacy leaked it, `this` is
+// never marked initialized). The same holds for a temporary that is taken over. In a constructor, nothing is destructed, since its body may construct the fields
+#[test]
+f<bool> testAssignmentToThisDestructsTheOldValue() {
+    BuiltinRunOptions options;
+    BuiltinRun copy = BuiltinRun((String(DESTRUCTIBLE) + "p D.replace(const D& other) {\n    *this = other;\n}\n").getRaw(), options);
+    assert copy.isClean() && copy.isComplete(copy.getLastBody());
+    assert countAssigns(copy, copy.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    BuiltinRun temporary = BuiltinRun((String(DESTRUCTIBLE) + "p D.fresh() {\n    *this = D{3};\n}\n").getRaw(), options);
+    assert temporary.isClean() && temporary.isComplete(temporary.getLastBody());
+    assert countAssigns(temporary, temporary.getLastBody(), AssignKind::STEAL_TEMPORARY, true) == 1ul;
+    BuiltinRun pointer = BuiltinRun((String(DESTRUCTIBLE) + "p test(D* target, const D& other) {\n    *target = other;\n}\n").getRaw(), options);
+    assert pointer.isClean() && pointer.isComplete(pointer.getLastBody());
+    assert countAssigns(pointer, pointer.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    BuiltinRun ctor = BuiltinRun((String(DESTRUCTIBLE) + "p D.ctor(int v) {\n    *this = D{v};\n}\n").getRaw(), options);
+    assert ctor.isClean() && ctor.isComplete(ctor.getLastBody());
+    assert countAssigns(ctor, ctor.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    // A destructor would call itself again, and a struct with a field that has no constructor without arguments may be assigned by a method that a constructor
+    // calls before it builds the field: both destruct nothing
+    BuiltinRun dtor = BuiltinRun("type G struct {\n    int x\n}\n\np G.dtor() {\n    *this = G{0};\n}\n", options);
+    assert dtor.isComplete(dtor.getLastBody());
+    assert countAssigns(dtor, dtor.getLastBody(), AssignKind::STEAL_TEMPORARY, false) == 1ul;
+    const string lazy = "type L struct {\n    D d\n}\n\np L.ctor(int v) {}\n\np L.dtor() {}\n\n";
+    BuiltinRun unbuilt = BuiltinRun((String(DESTRUCTIBLE) + lazy + "p L.replace(const L& other) {\n    *this = other;\n}\n").getRaw(), options);
+    assert unbuilt.isComplete(unbuilt.getLastBody());
+    assert countAssigns(unbuilt, unbuilt.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
+    const string built = "type B struct {\n    D d\n}\n\np B.ctor(const B& other) {}\n\np B.dtor() {}\n\np D.ctor() {}\n\n";
+    BuiltinRun constructed = BuiltinRun((String(DESTRUCTIBLE) + built + "p B.replace(const B& other) {\n    *this = other;\n}\n").getRaw(), options);
+    assert constructed.isComplete(constructed.getLastBody());
+    assert countAssigns(constructed, constructed.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
+    return true;
+}
+
 // Assigning through a reference that is bound to a struct runs the struct rules on the referenced value
 #[test]
 f<bool> testAssignThroughAReference() {

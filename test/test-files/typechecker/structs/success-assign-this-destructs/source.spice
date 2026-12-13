@@ -1,0 +1,122 @@
+int LIVE = 0;
+
+type Tracked struct {
+    int id
+}
+
+p Tracked.ctor(int id) {
+    this.id = id;
+    LIVE++;
+}
+
+p Tracked.ctor(const Tracked& other) {
+    this.id = other.id;
+    LIVE++;
+}
+
+p Tracked.dtor() {
+    LIVE--;
+}
+
+// The preamble of a constructor builds a field of this type, so `*this` is a value in every method
+type Counted struct {
+    int id
+}
+
+p Counted.ctor() {
+    LIVE++;
+}
+
+p Counted.ctor(int id) {
+    this.id = id;
+    LIVE++;
+}
+
+p Counted.ctor(const Counted& other) {
+    this.id = other.id;
+    LIVE++;
+}
+
+p Counted.dtor() {
+    LIVE--;
+}
+
+type Holder struct {
+    Counted first
+    int count = 0
+}
+
+// `*this = other` destructs the old value of the object before it copies the new one, like `a = b` does
+p Holder.adoptCopy(const Holder& other) {
+    *this = other;
+}
+
+// A temporary that is taken over replaces the old value as well
+p Holder.adoptTemporary(int id) {
+    *this = Holder(id, 1);
+}
+
+// Assigning the object to itself keeps the value
+p Holder.adoptSelf() {
+    *this = *this;
+}
+
+// The constructor of a struct is left out: its body may be what constructs the fields
+p Holder.ctor(int id, int count) {
+    this.first = Counted(id);
+    this.count = count;
+}
+
+// `Tracked` has no constructor without arguments, so a constructor may call a method before it builds `first`: nothing is destructed (a field that is not
+// built yet must not be)
+type Lazy struct {
+    Tracked first
+    int count = 0
+}
+
+p Lazy.ctor(int id) {
+    this.first = Tracked(id);
+}
+
+p Lazy.ctor() {
+    this.init();
+}
+
+p Lazy.init() {
+    *this = Lazy(7);
+}
+
+// A destructor does not destruct the object again
+type Gone struct {
+    int id
+}
+
+p Gone.dtor() {
+    printf("dtor of %d\n", this.id);
+    *this = Gone{0};
+}
+
+f<int> main() {
+    {
+        Holder a = Holder(1, 1);
+        const Holder b = Holder(2, 2);
+        printf("live: %d\n", LIVE);
+        a.adoptCopy(b);
+        printf("after copy: %d, live: %d\n", a.first.id, LIVE);
+        a.adoptTemporary(3);
+        printf("after temporary: %d, count: %d, live: %d\n", a.first.id, a.count, LIVE);
+        a.adoptSelf();
+        printf("after self: %d, live: %d\n", a.first.id, LIVE);
+    }
+    printf("live objects: %d\n", LIVE);
+    {
+        Lazy lazy = Lazy();
+        printf("lazy: %d\n", lazy.first.id);
+    }
+    {
+        Gone gone;
+        gone.id = 4;
+    }
+    printf("live objects: %d\n", LIVE);
+    return 0;
+}

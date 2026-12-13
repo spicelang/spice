@@ -98,3 +98,13 @@ jobs:
         env:
           ASAN_OPTIONS: detect_leaks=0
         run: python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --instrument asan --is-github-actions
+
+      - name: Run the test suite with ASAN-instrumented test programs against spice-next
+        # The counterpart of the second step of the job above: builds spice-next from src-next/ (without instrumentation), then every test program with
+        # '--sanitizer address', and fails on any AddressSanitizer or LeakSanitizer report of the programs. The leak check stays on here, it is the programs
+        # that are checked, not the compiler. Runs even if the previous step failed, so that a failure of one of the two runs does not hide the result of the
+        # other. The empty TPDE_FLAGS disables TPDE like above
+        if: ${{ success() || failure() }}
+        env:
+          TPDE_FLAGS: ""
+        run: python test/run-tests.py --build-compiler build/stage0/spice --sources src-next --variant next --asan --is-github-actions
