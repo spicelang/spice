@@ -47,6 +47,20 @@ f<unsigned long> countCalleeInstances(ManifestRun& run, const string structName,
 }
 
 // Check the struct definition with the name, as the pass over a module does. The result is whether a manifestation was checked
+f<bool> checkCopyPreambles(ManifestRun& run, const string name) {
+    IDiagnosticSink* sinkPtr = &run.engine;
+    StructChecker structs = StructChecker(&run.store, &run.sema, &run.interner, sinkPtr, run.module, run.file);
+    return structs.checkCopyPreambles(run.sema.decls.get(run.declOf(name)).node, run.declOf(name));
+}
+
+// Mark the implicit copy constructor of the manifestation as used, like a call does
+p useCopyCtor(ManifestRun& run, StructInstanceId id) {
+    MemberQueries queries = MemberQueries(&run.sema.types, &run.sema.decls, &run.sema.instances, &run.interner);
+    const FunctionInstanceId copyCtor = queries.findCtor(run.sema.instances.structs.get(id), CtorQuery::COPY);
+    assert isFunctionInstanceId(copyCtor);
+    run.sema.analysis.functionState(copyCtor).used = true;
+}
+
 f<bool> checkManifestations(ManifestRun& run, const string name) {
     IDiagnosticSink* sinkPtr = &run.engine;
     StructChecker structs = StructChecker(&run.store, &run.sema, &run.interner, sinkPtr, run.module, run.file);
@@ -113,6 +127,10 @@ f<bool> testCopyConstructorOfThePresetCallsTheFieldCopyConstructor() {
     const StructInstanceId later = run.manifest("Outer", TypeKind::INT);
     assert run.sema.analysis.getStructState(later).inheritsPresetMembers && run.sema.analysis.getStructState(later).inheritedCopyCtor;
     assert checkManifestations(run, "Outer");
+    // The preamble is checked once the copy constructor is used: nothing calls it, so the copy constructor of the field is not made (and not emitted)
+    assert !checkCopyPreambles(run, "Outer") && countCalleeInstances(run, "Inner", "ctor", true) == 0ul;
+    useCopyCtor(run, later);
+    assert checkCopyPreambles(run, "Outer");
     assert countCalleeInstances(run, "Inner", "ctor", true) == 1ul;
     return true;
 }
