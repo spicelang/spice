@@ -47,7 +47,7 @@ python build.py --build-type Debug
 python build.py --output build/spice-dev --compiler build/spice
 
 # Forward options to the compiler (after the ones of the build type)
-python build.py -- -O2 --backend=tpde
+python build.py -b Debug -- --backend=tpde # TPDE rejects -lto, which Release enables
 ```
 
 An optimized LTO build of the compiler takes a few minutes.

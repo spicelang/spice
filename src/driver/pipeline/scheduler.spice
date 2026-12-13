@@ -127,6 +127,20 @@ public p Scheduler.onStageStop(ModuleId module, FrontEndStage stage) {
 }
 
 /**
+ * End the compilation after an error of the middle end
+ *
+ * @return The exit code
+ */
+f<int> Scheduler.failMiddleEnd() {
+    // The rounds of the bodies end with the soft errors, if no hard error was reported before (legacy: `checkForSoftErrors` behind the loop of a module)
+    if !this.context.engine.mustStop() {
+        this.context.engine.flushSoftErrors(this.context.sourceManager);
+    }
+    this.context.progress.clear();
+    return this.failWithStop();
+}
+
+/**
  * Run the front end of the compilation: load the main file and everything it imports, and dump the ASTs that were asked for. A fatal or hard error
  * is the last output (like `abortWithError` of legacy), and the statistics are written if they were asked for and the front end went through.
  *
@@ -179,18 +193,16 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     }
     // Every module is collected now: merge the names, prepare the declarations and check the bodies, which ends with a hard error where legacy stops. A load that
     // was ended on request has not collected all modules
+    this.context.frontEndTimer.stop();
+    this.context.middleEndTimer.start();
     if !aborted {
         this.context.progress.setPhase(COMPILE_PHASE_MIDDLE_END);
     }
-    if !aborted && !pipelineHooks.runMiddleEnd(loader.root) {
-        // The rounds of the bodies end with the soft errors, if no hard error was reported before (legacy: `checkForSoftErrors` behind the loop of a module)
-        if !this.context.engine.mustStop() {
-            this.context.engine.flushSoftErrors(this.context.sourceManager);
-        }
-        this.context.progress.clear();
-        return this.failWithStop();
+    const bool middleEndOk = aborted || pipelineHooks.runMiddleEnd(loader.root);
+    this.context.middleEndTimer.stop();
+    if !middleEndOk {
+        return this.failMiddleEnd();
     }
-    this.context.frontEndTimer.stop();
     this.context.progress.finishMiddleEnd(); // Completes the steps of the modules that did not report them while they were checked
     // The soft errors of the declarations are reported together, once all modules are prepared
     this.context.engine.flushSoftErrors(this.context.sourceManager);
@@ -264,6 +276,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         inputs.progress = &this.context.progress;
         if !runBackEnd(inputs, loader.graph, backEndSink, this.context.stageTimers, this.backEndCounters, linkStep.request, backEndAborted) {
             this.context.backEndTimer.stop();
+            this.context.progress.clear(); // The error prints to the console
             return this.failWithStop();
         }
         this.context.backEndTimer.stop();

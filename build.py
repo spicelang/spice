@@ -46,7 +46,7 @@ parser.add_argument(
     "compiler_args",
     nargs=argparse.REMAINDER,
     metavar="-- COMPILER_ARGS",
-    help="Options forwarded to the compiler after the ones of the build type, e.g. '-- -O2 --backend=tpde'",
+    help="Options forwarded to the compiler after the ones of the build type, e.g. '-b Debug -- --backend=tpde' (TPDE does not support LTO, which the Release build type enables)",
 )
 args = parser.parse_args()
 if args.compiler_args and args.compiler_args[0] == "--":
