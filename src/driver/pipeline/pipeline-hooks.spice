@@ -13,6 +13,7 @@ import "@/diag/diagnostic-engine";
 import "@/driver/observers/ast-dump";
 import "@/driver/observers/dot-dump";
 import "@/driver/pipeline/body-visitor";
+import "@/driver/progress/compile-progress";
 import "@/driver/pipeline/decl-locations";
 import "@/driver/pipeline/export-collisions";
 import "@/driver/pipeline/field-default-service";
@@ -98,6 +99,7 @@ public f<ScalarLayout> LazyTargetLayout.getScalarLayout(TypeKind kind) {
 public type PipelineHooks struct : IFrontEndHooks, IModulePreparer, IAliasHooks {
     public ModuleLoader* loader // Set after the loader exists, which needs the hooks first
     public const DiagnosticEngine* engine // May be nil: the soft errors that the rounds of the bodies end with
+    public CompileProgress* progress = nil<CompileProgress*> // May be nil: told when a module is prepared or checked
     AstDumpHooks* dumpHooks
     SemaContext* sema
     Interner* interner
@@ -127,6 +129,7 @@ public p PipelineHooks.ctor(AstDumpHooks* dumpHooks, SemaContext* sema, Interner
     this.fs = fs;
     this.loader = nil<ModuleLoader*>;
     this.engine = nil<const DiagnosticEngine*>;
+    this.progress = nil<CompileProgress*>;
     this.dumpHooks = dumpHooks;
     this.sema = sema;
     this.interner = interner;
@@ -308,6 +311,7 @@ f<bool> PipelineHooks.checkModules(ModuleId mainModule) {
     BodyVisitor visitor = BodyVisitor(this.loader, this.sema, this.interner, this.sink, this.sourceManager, &this.ops, &this.bodies, &this.consts, &this.calls,
         this.runtimeHooks);
     visitor.setEngine(this.engine);
+    visitor.progress = this.progress;
     IModuleVisitor* visitorPtr = &visitor;
     ModuleRounds rounds = ModuleRounds(&this.loader.graph, &this.sema.analysis, visitorPtr);
     return rounds.run(mainModule) && !this.runtimeRequests.fatal;
@@ -339,6 +343,7 @@ public f<bool> PipelineHooks.prepareRecursive(ModuleId module) {
     if !this.prepareModule(module) {
         return false;
     }
+    this.reportPrepared();
     // A module that is loaded behind the start of the bodies adds its declarations to the candidates of the calls
     if this.candidatesReady {
         this.refreshCandidates();
@@ -352,7 +357,17 @@ f<bool> PipelineHooks.prepareOnce(ModuleId module) {
         return true;
     }
     this.markPrepared(module);
-    return this.prepareModule(module);
+    if !this.prepareModule(module) {
+        return false;
+    }
+    this.reportPrepared();
+    return true;
+}
+
+p PipelineHooks.reportPrepared() {
+    if this.progress != nil<CompileProgress*> {
+        this.progress.finishTypeCheckerPre();
+    }
 }
 
 f<bool> PipelineHooks.isPrepared(ModuleId module) {

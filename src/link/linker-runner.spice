@@ -289,7 +289,7 @@ f<bool> LinkerRunner.link(LinkFailure& failure) {
     // Print status message
     if this.settings.printDebugOutput {
         const String command = renderCommandForDisplay(invoker.path, args);
-        this.console.print("\nLinking with: " + invoker.name + " (invoker) / " + linker.name + " (linker)" + "\nLinker command: " + command + "\nEmitting executable to path: " +
+        this.console.print("Linking with: " + invoker.name + " (invoker) / " + linker.name + " (linker)" + "\nLinker command: " + command + "\nEmitting executable to path: " +
             this.settings.outputPath.toString() + "\n");
     }
 

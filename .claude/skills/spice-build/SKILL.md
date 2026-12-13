@@ -45,6 +45,9 @@ python build.py --build-type Debug
 
 # Other output path or compiler to build with
 python build.py --output build/spice-dev --compiler build/spice
+
+# Forward options to the compiler (after the ones of the build type)
+python build.py -- -O2 --backend=tpde
 ```
 
 An optimized LTO build of the compiler takes a few minutes.

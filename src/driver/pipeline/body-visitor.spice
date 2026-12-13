@@ -5,6 +5,7 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
+import "@/driver/progress/compile-progress";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
@@ -39,6 +40,7 @@ public type BodyVisitor struct : IModuleVisitor {
     CallServices* calls
     ITypeRuntimeHooks* runtimeHooks // The requests for runtime modules, which load them while the bodies are checked
     const DiagnosticEngine* engine // May be nil: asked whether soft errors were reported
+    public CompileProgress* progress = nil<CompileProgress*> // May be nil: told when a module is checked for the first time
 }
 
 public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sourceManager,
@@ -54,6 +56,7 @@ public p BodyVisitor.ctor(ModuleLoader* loader, SemaContext* sema, Interner* int
     this.calls = calls;
     this.runtimeHooks = runtimeHooks;
     this.engine = nil<const DiagnosticEngine*>;
+    this.progress = nil<CompileProgress*>;
 }
 
 public p BodyVisitor.setEngine(const DiagnosticEngine* engine) {
@@ -71,6 +74,9 @@ public f<bool> BodyVisitor.visit(ModuleId module, bool first) {
     bodyChecker.setRuntimeHooks(this.runtimeHooks);
     bodyChecker.isStdFile = this.loader.graph.get(module).isStd;
     bodyChecker.visitModule(syntax.entry, first);
+    if first && this.progress != nil<CompileProgress*> {
+        this.progress.finishTypeCheckerPost();
+    }
     return !bodyChecker.hardErrorReported;
 }
 
