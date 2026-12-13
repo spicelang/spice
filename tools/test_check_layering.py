@@ -15,7 +15,7 @@ import check_layering as cl  # noqa: E402
 
 def run_check(files: dict[str, str], *args: str) -> tuple[int, str]:
     with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp) / "src-next"
+        root = Path(tmp) / "src"
         for rel, content in files.items():
             path = root / rel
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -196,10 +196,10 @@ class Budgets(unittest.TestCase):
 class Cli(unittest.TestCase):
     def test_missing_root(self):
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(cl.main(["/nonexistent/src-next"]), 2)
+            self.assertEqual(cl.main(["/nonexistent/src"]), 2)
 
-    def test_current_src_next_is_clean(self):
-        root = TOOLS_DIR.parent / "src-next"
+    def test_current_src_is_clean(self):
+        root = TOOLS_DIR.parent / "src"
         if root.is_dir():
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(cl.main([str(root)]), 0)

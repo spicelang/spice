@@ -1,6 +1,6 @@
 """Generator of the diagnostic catalog (media/specs/compiler-reimplementation.md, section 5.3 and 6.6).
 
-Reads src-next/diag/diagnostics.def and writes src-next/diag/codes.spice: one enum per family, the prefix of every code, the
+Reads src/diag/diagnostics.def and writes src/diag/codes.spice: one enum per family, the prefix of every code, the
 number of codes, and a unit test per family that visits every code. The Spice text comes from
 tools/gen/templates/diagnostics-codes.spice.j2.
 """
@@ -13,8 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from templating import render  # noqa: E402
 
 NAME = "diagnostics"
-DEF_PATH = "src-next/diag/diagnostics.def"
-OUT_PATH = "src-next/diag/codes.spice"
+DEF_PATH = "src/diag/diagnostics.def"
+OUT_PATH = "src/diag/codes.spice"
 GENERATOR = "tools/gen/gen_diagnostics.py"
 
 

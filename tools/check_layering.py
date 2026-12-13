@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Layering check for the compiler re-implementation (media/specs/compiler-reimplementation.md, section 4.3).
 
-Checks every `import "@/..."` line of the .spice files below a source root (default: src-next) against the table of allowed
+Checks every `import "@/..."` line of the .spice files below a source root (default: src) against the table of allowed
 dependencies. A violation fails the run (exit code 1). The size budgets of section 10.2 (files up to ~1,200 lines, functions
 up to ~150 lines) only produce warnings, unless --strict-budgets is given.
 
@@ -19,8 +19,8 @@ Decisions for points, that section 4.3 leaves open (keep in sync with the plan):
   * The façade rule (imports across sub-components of a layer go through the façade) is not checked.
 
 Examples:
-  python tools/check_layering.py src-next
-  python tools/check_layering.py src-next --strict-budgets
+  python tools/check_layering.py src
+  python tools/check_layering.py src --strict-budgets
 """
 from __future__ import annotations
 
@@ -283,7 +283,7 @@ def collect_files(root: Path) -> list[Path]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the layering and size budgets of the compiler re-implementation")
-    parser.add_argument("root", nargs="?", default="src-next", help="source root (default: src-next)")
+    parser.add_argument("root", nargs="?", default="src", help="source root (default: src)")
     parser.add_argument("--strict-budgets", action="store_true", help="fail on size budget warnings, too")
     args = parser.parse_args(argv)
 

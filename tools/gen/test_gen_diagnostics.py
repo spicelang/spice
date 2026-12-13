@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests of tools/gen/gen_diagnostics.py and extract_diagnostics_def.py. Run: python -m unittest tools/gen/test_gen_diagnostics.py"""
+"""Unit tests of tools/gen/gen_diagnostics.py. Run: python -m unittest tools/gen/test_gen_diagnostics.py"""
 import sys
 import tempfile
 import unittest
@@ -9,7 +9,6 @@ GEN_DIR = Path(__file__).resolve().parent
 REPO_ROOT = GEN_DIR.parent.parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(GEN_DIR))
-import extract_diagnostics_def as extract  # noqa: E402
 import gen_diagnostics as gen  # noqa: E402
 
 GOOD = """# comment
@@ -71,10 +70,6 @@ class CommittedDefinitionTest(unittest.TestCase):
     def test_counts_of_the_committed_definition(self):
         families = {f[0]: len(f[2]) for f in gen.parse((REPO_ROOT / gen.DEF_PATH).read_text(encoding="utf-8"))}
         self.assertEqual(families, {"Lexer": 1, "Parser": 9, "Semantic": 132, "Compiler": 13, "Linker": 5, "Cli": 13, "Warning": 23})
-
-    def test_definition_matches_the_legacy_sources(self):
-        # The legacy compiler is frozen until the cutover. A legacy PR that adds a code has to extend the definition as well
-        self.assertEqual(extract.main(["--check"]), 0)
 
 
 if __name__ == "__main__":

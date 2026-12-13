@@ -1,6 +1,6 @@
 """Generator of the operator rules (media/specs/compiler-reimplementation.md, sections 5.8 and 6.6).
 
-Reads src-next/sema/model/ops.def (the format is described in its header) and writes, below src-next/sema/model/:
+Reads src/sema/model/ops.def (the format is described in its header) and writes, below src/sema/model/:
   ops-enums.spice  OpKind, LoweringKind, OperandPrep, the flags, ResultSel, SignPolicy and getOpInfo (the properties of an operator)
   ops-rule.spice   OpRule, a row of the table
   ops-rules.spice  OpRuleTable (the rows in the order of the definition, built once, and the lookup by operator and operand kinds)
@@ -16,8 +16,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from templating import render  # noqa: E402
 
 NAME = "ops"
-DEF_PATH = "src-next/sema/model/ops.def"
-OUT_DIR = "src-next/sema/model/"
+DEF_PATH = "src/sema/model/ops.def"
+OUT_DIR = "src/sema/model/"
 GENERATOR = "tools/gen/gen_ops.py"
 ROWS_PER_FILE = 130
 

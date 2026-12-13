@@ -1,6 +1,6 @@
 """Generator of the AST (media/specs/compiler-reimplementation.md, sections 4.4 and 6.6).
 
-Reads src-next/syntax/ast/ast.def (the format is described in its header) and writes, below src-next/syntax/ast/:
+Reads src/syntax/ast/ast.def (the format is described in its header) and writes, below src/syntax/ast/:
   ast-enums.spice     the syntactic enums, TypeModifier, AstNodeKind and the kind names (the labels of the dot output)
   nodes-<group>.spice the node structs: a header, typed child fields (NodeId), list fields (ChildRange) and syntactic fields
   ast-store.spice     AstStore: one IdVec per kind, the node table, the child array, add<Kind> and get<Kind>
@@ -17,8 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from templating import render  # noqa: E402
 
 NAME = "ast"
-DEF_PATH = "src-next/syntax/ast/ast.def"
-OUT_DIR = "src-next/syntax/ast/"
+DEF_PATH = "src/syntax/ast/ast.def"
+OUT_DIR = "src/syntax/ast/"
 GENERATOR = "tools/gen/gen_ast.py"
 GROUPS = ("misc", "decl", "stmt", "expr", "type")
 KEYWORDS = {"type", "struct", "enum", "interface", "alias", "const", "signed", "unsigned", "public", "inline", "heap", "compose",
