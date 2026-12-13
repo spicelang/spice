@@ -269,6 +269,10 @@ f<bool> testResolveToolOption() {
     // The generic lld driver cannot be invoked, so the name stands for its ELF flavor
     assert resolveToolOption(locator, ToolKind::LINKER, String("lld"), tool, failure);
     assert tool.name == "ld.lld" && tool.path == root + "ld.lld";
+    // A relative path is made absolute, but not canonical: the name of the tool decides about its flavor
+    const FilePath relativeDir = dir.relative();
+    assert resolveToolOption(locator, ToolKind::LINKER, String((relativeDir / "mold").toString()), tool, failure);
+    assert FilePath(tool.path).isAbsolute() && fileExists(tool.path.getRaw()) && tool.name == "mold";
     // A path that does not exist, and a name that is nowhere, are errors of the kind of the tool
     assert !resolveToolOption(locator, ToolKind::LINKER_INVOKER, root + "gcc", tool, failure);
     assert failure.family == DiagnosticFamily::LINKER && failure.code == cast<unsigned int>(LinkerErrorType::LINKER_INVOKER_NOT_FOUND);

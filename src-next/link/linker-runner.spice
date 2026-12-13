@@ -159,7 +159,14 @@ f<bool> LinkerRunner.findToolchain(ToolPath& invoker, ToolPath& linker, LinkFail
         return false;
     }
     if !this.settings.linker.isEmpty() {
-        return resolveToolOption(*this.locator, ToolKind::LINKER, this.settings.linker, linker, failure);
+        // GCC selects a linker by name (-fuse-ld=bfd) and not by path, so the chosen linker would be ignored or refused
+        if invoker.name == "gcc" {
+            failure.setLinkerError(LinkerErrorType::LINKER_ERROR, String("The linker invoker gcc cannot select the linker '") + this.settings.linker + "' of the option --linker. Use --linker-invoker=clang for it");
+            return false;
+        }
+        // WebAssembly can only be linked by the WebAssembly flavor of lld, which the automatic choice requires, too
+        const String linkerOption = this.settings.triple.isWasm() && this.settings.linker == "lld" ? String("wasm-ld") : this.settings.linker;
+        return resolveToolOption(*this.locator, ToolKind::LINKER, linkerOption, linker, failure);
     }
     return findLinker(*this.locator, *this.settings, invoker.name == "gcc", linker, failure);
 }

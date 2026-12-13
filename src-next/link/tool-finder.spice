@@ -5,6 +5,7 @@ import "std/data/vector";
 import "std/io/file";
 import "std/io/filepath";
 import "std/iterator/array-iterator";
+import "std/os/filesystem";
 import "std/os/os";
 import "std/os/process";
 import "@/spice_packages/llvm/llvm" as llvm;
@@ -312,6 +313,12 @@ public f<bool> resolveToolOption(const ToolLocator& locator, ToolKind kind, cons
         return false;
     }
     FilePath filePath = FilePath(path.getRaw());
-    tool = ToolPath(getToolFlavor(kind, filePath.getFileName()), path);
+    // The invokers do not accept a relative path as a linker, so a relative path (from the option or from a relative entry of the PATH) is made absolute.
+    // Not canonical: the file name of the tool (a symlink, e.g. gcc-13) decides about its flavor
+    String absolutePath = path;
+    if !filePath.isAbsolute() {
+        absolutePath = String((FilePath(getCurrentWorkingDir()) / filePath).toString());
+    }
+    tool = ToolPath(getToolFlavor(kind, filePath.getFileName()), absolutePath);
     return true;
 }
