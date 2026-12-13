@@ -495,7 +495,10 @@ jobs:
         run: |
           gh release download "${GITHUB_REF#refs/tags/}" -p *windows_${{ matrix.config.arch }}*.zip
           printf "::set-output name=zip::%s\n" *.zip
-          unzip -o *.zip && rm -v *.zip
+          # unzip is not available on the Windows runners, bsdtar reads zip archives
+          tar -xf *.zip
+          rm -v *.zip
+          test -f spice.exe
           dir
 
       - name: Prepare PATH
