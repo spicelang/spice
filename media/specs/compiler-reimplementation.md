@@ -1481,18 +1481,21 @@ performance budget are green.
 
 ### 9.10 Phase 8: cutover (S)
 
-1. Freeze legacy for one release cycle. Fixes now land in `src-next/`.
-2. Do the swap in one PR: `git rm -r src`, `git mv src-next src`, and reset the defaults in `build.py`, `bootstrap.py`,
+1. Release the last version of the legacy compiler, from the `main` of that day. It contains everything that landed in
+   `src/` and `std/` since the stage0 release, and gives users a build to fall back on and bisects a clean boundary.
+   The stage0 compiler stays as it is: it builds the swapped tree like it builds `src-next/` today.
+2. Freeze legacy from that release on. Fixes now land in `src-next/`.
+3. Do the swap in one PR: `git rm -r src`, `git mv src-next src`, and reset the defaults in `build.py`, `bootstrap.py`,
    `run-tests.py` and CI. Rename the `-next` ref variants to the base refs, remove the `next-only` markers, and delete
    `--variant next` and the legacy-only harness options (the ratchet is gone already, 8.2). The PR closes the issues fixed in the
    new compiler (`Fixes #…`, 8.8).
-3. Update the documentation:
+4. Update the documentation:
    - `media/specs/compile-stages.md` and `parallel-backend.md`;
    - `AGENTS.md` (repository map, build and test commands) and `STYLE_GUIDE.md` (visitor and memory sections);
    - the agent skills `spice-architecture`, `spice-language-feature`, `spice-diagnostics`, `spice-dump`,
      `spice-debugging` and `spice-profiling`;
    - `docs/` for CLI behavior, which should be unchanged apart from the issue fixes ([#1832](https://github.com/spicelang/spice/issues/1832), [#1833](https://github.com/spicelang/spice/issues/1833)).
-4. Release. Then bump stage0 to that release, so that the compiler is built by a compiler with the same architecture.
+5. Release the first version of the new compiler. Then bump stage0 to that release, so that the compiler is built by a compiler with the same architecture.
 
 ### 9.11 Phase 9: improvements enabled by the architecture (after cutover, optional)
 
