@@ -677,7 +677,9 @@ public p BigInt.pow(unsigned long exponent) {
         rest = rest >> 1ul;
         if rest != 0ul { base.multiply(base); }
     }
-    *this = power;
+    // Field by field: `*this = power;` does not destruct the old magnitude with the stage0 compiler (#1901)
+    this.magnitude = power.magnitude;
+    this.negative = power.negative;
 }
 
 /**
@@ -743,7 +745,9 @@ public f<long> BigInt.divide(long divisor) {
 public p BigInt.remainder(const BigInt& divisor) {
     BigInt remainder;
     this.divideWithRemainder(divisor, remainder);
-    *this = remainder;
+    // Field by field: `*this = remainder;` does not destruct the old magnitude with the stage0 compiler (#1901)
+    this.magnitude = remainder.magnitude;
+    this.negative = remainder.negative;
 }
 
 /**
