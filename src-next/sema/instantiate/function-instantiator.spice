@@ -6,9 +6,12 @@ import "std/data/vector";
 // Own imports
 import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
+import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/source/span";
@@ -158,6 +161,24 @@ f<bool> FunctionInstantiator.findInstance(const OverloadMatch& match, FunctionIn
  * @return The new instance
  */
 // legacy: typechecker/function-manager.spice:210-234 (insertSubstantiation), 462-501
+/**
+ * A reference as template type of `T*` makes a pointer to a reference, which cannot be. Legacy visits the parameters of the instance again, and `Type.toPtr` fails at
+ * the type of the parameter
+ *
+ * @param decl The declaration of the function
+ * @param paramTypes The parameter types of the instance
+ */
+// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
+p FunctionInstantiator.checkRefPointers(DeclId decl, const Vector<QualType>& paramTypes) {
+    const FunctionDecl& function = this.sema.decls.getFunction(decl);
+    for unsigned long i = 0ul; i < paramTypes.getSize() && i < function.params.getSize(); i++ {
+        if pointsToReference(this.sema.types, paramTypes.get(i)) {
+            this.aggregates.reportRefPointer(function.params.get(i).typeSpan);
+            return;
+        }
+    }
+}
+
 f<FunctionInstanceId> FunctionInstantiator.insert(const OverloadMatch& match) {
     const FunctionInstance candidate = this.sema.instances.functions.get(match.preset);
     const FunctionInstanceId id = this.sema.instances.addFunction(candidate.decl, match.concrete, candidate.arity);
@@ -169,6 +190,7 @@ f<FunctionInstanceId> FunctionInstantiator.insert(const OverloadMatch& match) {
     instance.paramTypes = match.paramTypes;
     instance.isSubstantiation = true;
     instance.body = noSirBodyId();
+    this.checkRefPointers(candidate.decl, match.paramTypes);
     FunctionInstanceState& state = this.sema.analysis.functionState(id);
     state.used = true;
     state.isNewlyInserted = true;
