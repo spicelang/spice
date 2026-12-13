@@ -5,8 +5,10 @@ import "std/text/stringstream";
 import "std/type/types";
 import "std/type/type-conversion";
 import "@/sema/types/type-store";
+import "@/sema/model/body-ids";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-node";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/sir/sir-nodes-op";
@@ -14,6 +16,7 @@ import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-store";
+import "@/sema/sir/sir-children";
 
 p writeSirBool(StringStream& out, bool value) {
     if value {
