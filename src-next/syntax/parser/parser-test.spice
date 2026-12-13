@@ -3,12 +3,10 @@
 // Std imports
 import "std/data/vector";
 import "std/io/file";
-import "std/type/types";
 
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic-engine";
-import "@/diag/render";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-children";

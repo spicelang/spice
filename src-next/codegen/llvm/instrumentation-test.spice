@@ -9,7 +9,6 @@ import "@/codegen/target/target-settings";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-nodes-temp";
 import "@/sema/types/type-kind";
 
 // Tests of the instrumentation of the emitted functions: the attribute of the sanitizers and the lifetime markers of the stack slots

@@ -26,7 +26,6 @@ import "@/sema/model/triviality";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/resolve/type-resolver";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
@@ -38,8 +37,6 @@ import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
-import "@/syntax/ast/nodes-misc";
-import "@/syntax/ast/nodes-stmt";
 
 // The checks of a struct definition (plan section 5.11, `visitStructDefCheck` of legacy), as far as they concern the implicit members. The bodies of the
 // implicit members are made of calls: the constructor of a struct calls the constructors of the fields that need one, the copy constructor their copy

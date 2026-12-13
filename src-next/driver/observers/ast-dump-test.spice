@@ -12,7 +12,6 @@ import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
-import "@/modules/resolve/import-resolver";
 import "@/source/source-manager";
 
 // Tests of the AST dump. The dot code and the file names are the ones of legacy (source-file.spice, runASTVisualizer and dumpOutput). The dump

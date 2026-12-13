@@ -22,7 +22,6 @@ import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/diag/codes";
 import "@/diag/diagnostic";
-import "@/diag/render";
 import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";

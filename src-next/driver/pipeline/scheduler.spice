@@ -22,7 +22,6 @@ import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end";
 import "@/driver/pipeline/back-end-job";
-import "@/driver/pipeline/ir-dump";
 import "@/driver/pipeline/link-step";
 import "@/driver/pipeline/pipeline-hooks";
 import "@/driver/progress/compile-progress";

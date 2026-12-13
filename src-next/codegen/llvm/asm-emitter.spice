@@ -8,7 +8,6 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/codegen/llvm/fn-emit-context";
 import "@/sema/sir/asm-constraints";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 

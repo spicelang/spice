@@ -13,10 +13,7 @@ import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-node";
 import "@/sema/sir/sir-nodes-call";
-import "@/sema/sir/sir-nodes-stmt";
-import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-store";
 

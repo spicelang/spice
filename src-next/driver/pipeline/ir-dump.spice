@@ -6,7 +6,6 @@ import "std/io/filepath";
 // Own imports
 import "@/spice_packages/llvm/llvm" as llvm;
 import "@/codegen/target/target-settings";
-import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 
 // The settings of the code generation and the names of the dump files of the back end (`--dump-ir`, `--dump-assembly`). The back end of a module is in `back-end-job`.

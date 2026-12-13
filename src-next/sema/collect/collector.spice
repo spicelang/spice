@@ -3,12 +3,9 @@
 // Std imports
 import "std/data/vector";
 import "std/io/filepath";
-import "std/type/types";
 
 // Own imports
-import "@/base/id";
 import "@/base/interner";
-import "@/base/strings";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/fs/file-system";

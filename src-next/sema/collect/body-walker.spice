@@ -5,7 +5,6 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
-import "@/base/strings";
 import "@/diag/codes";
 import "@/diag/diagnostic";
 import "@/modules/graph/module-graph";
@@ -14,14 +13,11 @@ import "@/sema/collect/attributes";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/names/module-scope";
-import "@/sema/names/name-tables";
 import "@/source/source-file";
-import "@/source/span";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
-import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-stmt";

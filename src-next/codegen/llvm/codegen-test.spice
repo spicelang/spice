@@ -9,7 +9,6 @@ import "@/base/interner";
 import "@/codegen/llvm/codegen-test-util";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/module-header";
-import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/sema/types/qualifiers";

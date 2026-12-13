@@ -3,11 +3,8 @@
 // Std imports
 import "std/data/unordered-map";
 import "std/data/vector";
-import "std/type/types";
 
 // Own imports
-import "@/base/id";
-import "@/base/id-map";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/sema/model/body-ids";

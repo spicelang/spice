@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -12,8 +11,6 @@ import "@/codegen/llvm/fn-emit-context";
 import "@/codegen/llvm/interface-emitter";
 import "@/sema/model/ops-enums";
 import "@/sema/model/ops-rule";
-import "@/sema/sir/sir-enums";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 

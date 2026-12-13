@@ -5,17 +5,14 @@ import "std/data/vector";
 
 // Own imports
 import "@/codegen/llvm/codegen-test-builder";
-import "@/codegen/llvm/function-emitter";
 import "@/base/interner";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/ops-enums";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
-import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
-import "@/source/span";
 
 // Tests of the statements with control flow with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: the names of the blocks end with the
 // line of the statement, and LLVM numbers the unnamed values and the blocks in the order of their insertion

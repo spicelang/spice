@@ -6,12 +6,10 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
-import "@/source/source-file";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-children";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
-import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/attr-parser";
 import "@/syntax/parser/decl-parser";

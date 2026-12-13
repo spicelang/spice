@@ -4,14 +4,12 @@
 import "std/data/map";
 import "std/data/vector";
 import "std/math/hash";
-import "std/type/types";
 
 // Own imports
 import "@/base/hash";
 import "@/diag/codes";
 import "@/sema/check/builtin-env";
 import "@/sema/check/typed-expr";
-import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 import "@/sema/model/instances";

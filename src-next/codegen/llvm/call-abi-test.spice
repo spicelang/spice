@@ -12,7 +12,6 @@ import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-ids";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";

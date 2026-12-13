@@ -2,17 +2,14 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/types";
 
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
-import "@/diag/render";
 import "@/modules/fs/fake-file-system";
 import "@/modules/fs/file-system";
 import "@/modules/graph/module-graph";
-import "@/sema/collect/attributes";
 import "@/sema/collect/collector";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
@@ -20,7 +17,6 @@ import "@/sema/model/decls";
 import "@/sema/names/import-table";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
-import "@/sema/names/name-tables";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-node";

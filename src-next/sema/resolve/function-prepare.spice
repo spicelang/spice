@@ -14,7 +14,6 @@ import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
-import "@/sema/model/resolved";
 import "@/sema/model/signatures";
 import "@/sema/model/special-functions";
 import "@/sema/resolve/aggregate-prepare";
@@ -34,8 +33,6 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
-import "@/syntax/ast/nodes-misc";
-import "@/syntax/ast/nodes-stmt";
 
 // The preparation of functions, procedures, methods and the main function (`visitMainFctDefPrepare`, `visitFctDefPrepare`, `visitProcDefPrepare` and
 // `prepareFctOrProcDef` of legacy): the template list, the type of `this`, the parameters and the return type, the checks on them, the duplicate check and

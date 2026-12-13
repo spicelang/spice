@@ -6,7 +6,6 @@ import "std/type/types";
 
 // Own imports
 import "@/sema/overload/overload-types";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";

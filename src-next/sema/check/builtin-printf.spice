@@ -2,14 +2,11 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/types";
 
 // Own imports
 import "@/diag/codes";
 import "@/sema/check/builtin-env";
 import "@/sema/check/typed-expr";
-import "@/sema/model/const-pool";
-import "@/sema/model/const-value";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";

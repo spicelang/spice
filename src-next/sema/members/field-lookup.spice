@@ -6,13 +6,10 @@ import "std/data/vector";
 // Own imports
 import "@/base/interner";
 import "@/modules/graph/module-graph";
-import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-tables";
-import "@/sema/types/qualifiers";
-import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
 // The lookup of the fields of structs and unions by the check of the member access and of `__offsetof` (plan section 5.9). Legacy asks the symbol table of the

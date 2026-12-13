@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/io/file";
 import "std/io/filepath";
 import "std/os/os";
 import "std/os/process";
@@ -14,7 +13,6 @@ import "@/base/test-util";
 import "@/codegen/target/target-settings";
 import "@/diag/codes";
 import "@/diag/diagnostic";
-import "@/link/command-builders";
 import "@/link/link-settings";
 import "@/link/linker-runner";
 import "@/link/tool-finder";

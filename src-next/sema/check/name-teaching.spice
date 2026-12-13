@@ -4,9 +4,6 @@
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
-import "@/sema/model/decls";
-import "@/sema/names/name-tables";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";

@@ -20,7 +20,6 @@ import "@/sema/sir/sir-children";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-node";
-import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-printer";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-printer";

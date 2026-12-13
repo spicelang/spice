@@ -8,14 +8,11 @@ import "std/type/type-conversion";
 import "@/base/id";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/model/analysis";
-import "@/sema/model/body-ids";
 import "@/sema/model/instances";
-import "@/sema/sir/sir-body-table";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-store";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-store";
 
 // Tests of the member access on structs and unions. The expectations are the diagnostics of legacy (TC:4587-4676) and the cases of test/test-files/typechecker

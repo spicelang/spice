@@ -4,7 +4,6 @@
 import "std/data/vector";
 
 // Own imports
-import "@/base/id";
 import "@/modules/graph/module-graph";
 
 // The traversal orders of the legacy compiler, as lists of module ids. The scheduler and the tools walk them instead of recursing over the graph

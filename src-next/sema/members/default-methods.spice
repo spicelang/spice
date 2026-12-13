@@ -10,7 +10,6 @@ import "@/sema/collect/sema-context";
 import "@/sema/instantiate/aggregate-instantiator";
 import "@/sema/instantiate/function-instantiator";
 import "@/sema/members/member-lookup";
-import "@/sema/model/analysis";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";

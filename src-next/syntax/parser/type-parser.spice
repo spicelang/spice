@@ -6,11 +6,9 @@ import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
-import "@/base/small-vec";
 import "@/diag/codes";
 import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
-import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-type";
 import "@/syntax/lexer/token";

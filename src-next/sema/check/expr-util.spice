@@ -7,7 +7,6 @@ import "@/sema/check/typed-expr";
 import "@/sema/consteval/const-fold";
 import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
-import "@/sema/model/body-ids";
 import "@/sema/model/ops-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";

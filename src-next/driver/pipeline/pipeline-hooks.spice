@@ -25,7 +25,6 @@ import "@/modules/loader/module-loader";
 import "@/modules/resolve/import-resolver";
 import "@/modules/runtime/runtime-catalog";
 import "@/modules/runtime/runtime-module-manager";
-import "@/sema/check/body-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/call-services";
 import "@/sema/check/module-rounds";
@@ -52,7 +51,6 @@ import "@/sema/types/type-kind";
 import "@/source/source-manager";
 import "@/source/span";
 import "@/syntax/ast/ast-children";
-import "@/syntax/ast/ast-node";
 
 /**
  * What the pipeline does where the front end of a module calls a hook: the AST dump behind the parser (legacy: `runASTVisualizer`) and the declaration

@@ -4,7 +4,6 @@
 import "std/data/vector";
 
 // Own imports
-import "@/base/id";
 import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";

@@ -3,7 +3,6 @@
 // Std imports
 import "std/data/vector";
 import "std/io/filepath";
-import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -13,7 +12,6 @@ import "@/codegen/llvm/fct-attrs";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/runtime-decls";
 import "@/modules/graph/module-graph";
-import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 

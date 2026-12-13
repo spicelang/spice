@@ -17,7 +17,6 @@ import "@/codegen/llvm/heap-emitter";
 import "@/codegen/llvm/interface-emitter";
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/runtime-decls";
-import "@/codegen/target/target-settings";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/vtable-layout";
 import "@/sema/types/type-ops";

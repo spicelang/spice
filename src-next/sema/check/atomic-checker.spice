@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
@@ -12,7 +11,6 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
-import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/members/field-lookup";
 import "@/sema/model/body-ids";
@@ -27,7 +25,6 @@ import "@/sema/resolve/constant-decode";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
-import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -39,7 +36,6 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 import "@/syntax/ast/nodes-misc" as astm;
 import "@/syntax/ast/nodes-stmt" as asts;
-import "@/syntax/literal/literal";
 
 /**
  * The checks of the atomic expressions that need no call, struct or lambda: the literals, the name of a local or global variable, the name of an enum item, the

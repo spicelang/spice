@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/type/type-conversion";
-import "std/type/types";
 
 // Own imports
 import "@/diag/codes";
@@ -15,7 +14,6 @@ import "@/sema/check/builtin-printf";
 import "@/sema/check/builtin-runtime";
 import "@/sema/check/typed-expr";
 import "@/sema/sir/sir-enums";
-import "@/syntax/ast/ast-node";
 
 /**
  * The checker of the calls of the builtin functions (plan section 5.10). It does what `visitBuiltinCall` of legacy does: the checks of the counts that all builtins

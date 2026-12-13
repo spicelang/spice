@@ -3,7 +3,6 @@
 // Std imports
 import "std/data/map";
 import "std/data/pair";
-import "std/data/vector";
 import "std/io/filepath";
 import "std/text/json/json-serializer";
 import "std/text/json/json-value";

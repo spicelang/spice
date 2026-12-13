@@ -1,15 +1,10 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
 
 // Own imports
 import "@/base/id";
-import "@/base/interner";
 import "@/sema/check/builtin-checker-test";
-import "@/sema/model/analysis";
-import "@/sema/model/decl-id";
-import "@/sema/model/decls";
 import "@/sema/model/instances";
 
 // Tests of the check that a struct implements the methods of its interfaces, and of the default methods that it inherits. The expectations are the diagnostics of

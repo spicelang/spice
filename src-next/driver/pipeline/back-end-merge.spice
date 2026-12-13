@@ -2,7 +2,6 @@
 
 // Std imports
 import "std/data/vector";
-import "std/text/print";
 
 // Own imports
 import "@/diag/diagnostic";

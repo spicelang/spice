@@ -3,7 +3,6 @@
 // Std imports
 import "std/data/vector";
 import "std/io/filepath";
-import "std/runtime/memory_rt";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -27,7 +26,6 @@ import "@/link/bitcode-linker";
 import "@/link/link-settings";
 import "@/modules/graph/module-graph";
 import "@/sema/collect/sema-context";
-import "@/source/source-file";
 import "@/sema/model/model-env";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-store";

@@ -11,20 +11,15 @@ import "@/modules/graph/module-graph";
 import "@/sema/check/interface-checks";
 import "@/sema/collect/sema-context";
 import "@/sema/members/default-methods";
-import "@/sema/model/decl-id";
-import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/model/model-env";
 import "@/sema/model/signatures";
-import "@/sema/types/qualifiers";
-import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/span";
-import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
 /**

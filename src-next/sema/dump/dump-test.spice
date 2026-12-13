@@ -1,7 +1,6 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/text/print";
 
 // Own imports
 import "@/base/interner";
@@ -16,7 +15,6 @@ import "@/sema/dump/symbol-table-dump";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/resolve/decl-prepare";
-import "@/sema/types/type-printer";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-node";

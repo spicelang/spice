@@ -19,7 +19,6 @@ import "@/sema/overload/candidate-index";
 import "@/sema/overload/generic-hooks";
 import "@/sema/overload/overload-types";
 import "@/sema/overload/specificity";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";

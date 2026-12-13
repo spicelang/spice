@@ -5,10 +5,8 @@ import "std/data/vector";
 import "std/os/filesystem";
 
 // Own imports
-import "@/codegen/emit/object-emitter";
 import "@/codegen/llvm/codegen-test-builder";
 import "@/codegen/target/target-settings";
-import "@/diag/codes";
 import "@/sema/model/body-ids";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";

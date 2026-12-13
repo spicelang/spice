@@ -7,7 +7,6 @@ import "@/spice_packages/llvm/llvm" as llvm;
 // Own imports
 import "@/codegen/llvm/builtin-emitter";
 import "@/codegen/llvm/call-emitter";
-import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/const-emitter";
 import "@/codegen/llvm/expr-result";
 import "@/codegen/llvm/fn-emit-context";
@@ -16,9 +15,7 @@ import "@/codegen/llvm/vtable-layout";
 import "@/sema/model/decls";
 import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
-import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-op";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";

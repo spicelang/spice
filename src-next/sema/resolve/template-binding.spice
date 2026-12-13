@@ -5,7 +5,6 @@ import "std/data/vector";
 
 // Own imports
 import "@/base/interner";
-import "@/sema/types/qualifiers";
 import "@/sema/types/type-store";
 
 /**

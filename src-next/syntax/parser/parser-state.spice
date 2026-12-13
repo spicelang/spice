@@ -1,17 +1,14 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/type/type-conversion";
 
 // Own imports
 import "@/base/interner";
 import "@/base/small-vec";
 import "@/diag/codes";
 import "@/diag/diagnostic";
-import "@/source/source-file";
 import "@/source/source-manager";
 import "@/source/span";
-import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";

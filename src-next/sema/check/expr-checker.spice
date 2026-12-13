@@ -32,7 +32,6 @@ import "@/sema/check/typed-expr";
 import "@/sema/check/unary-checker";
 import "@/sema/collect/sema-context";
 import "@/sema/model/decl-id";
-import "@/sema/model/body-ids";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
 import "@/sema/model/ops-enums";

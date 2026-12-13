@@ -1,15 +1,12 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
-import "std/data/vector";
 import "std/io/filepath";
-import "std/text/print";
 
 // Own imports
 import "@/base/system";
 import "@/codegen/target/target-settings";
 import "@/diag/diagnostic";
-import "@/diag/diagnostic-engine";
 import "@/driver/context/compile-context";
 import "@/driver/options/option-resolver";
 import "@/driver/progress/compile-progress";

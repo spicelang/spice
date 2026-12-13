@@ -4,16 +4,11 @@
 import "std/data/vector";
 import "std/io/file";
 import "std/type/type-conversion";
-import "std/type/types";
 
 // Own imports
-import "@/diag/codes";
-import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
-import "@/diag/render";
 import "@/source/source-file";
 import "@/source/source-manager";
-import "@/source/span";
 import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
