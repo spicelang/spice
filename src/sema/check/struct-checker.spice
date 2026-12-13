@@ -145,6 +145,37 @@ f<bool> StructChecker.isFullySubstantiated(const StructInstance& instance) {
     return true;
 }
 
+/**
+ * Check the preambles of the implicit copy constructors that are used by now and not checked yet. The copy constructor that a manifestation got from its preset
+ * has the struct of the preset in its parameter, so the lookup of legacy, which matches the parameter strictly against the manifestation, does not find it: its
+ * preamble is not checked
+ *
+ * @param def The `STRUCT_DEF` node
+ * @return Whether a preamble was checked
+ */
+public f<bool> StructChecker.checkCopyPreambles(NodeId def, DeclId decl) {
+    bool checked = false;
+    this.setHookSpan(def);
+    // The count is taken before the loop: an instance that a preamble creates is for the next pass
+    const unsigned long count = this.sema.instances.getInstanceCount(decl);
+    for unsigned long position = 0ul; position < count; position++ {
+        const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(decl, position));
+        const NominalInstanceState state = this.sema.analysis.getStructState(id);
+        if state.copyPreambleChecked || !state.implicitDefaultMembersDecided {
+            continue;
+        }
+        const StructInstance instance = this.sema.instances.structs.get(id); // A copy: the lookups of the preamble make instances, which grow the tables
+        const FunctionInstanceId copyCtor = this.queries.findCtor(instance, CtorQuery::COPY);
+        if !this.isImplicit(copyCtor) || !this.sema.analysis.getFunctionState(copyCtor).used {
+            continue;
+        }
+        this.sema.analysis.structState(id).copyPreambleChecked = true;
+        this.checkFieldCalls(instance, this.ast.getStructDef(def), this.queries.ctorName, true, false, false);
+        checked = true;
+    }
+    return checked;
+}
+
 // The check of one struct instance: the decision, if it is still open, and the preambles of its implicit members
 p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     // A struct that is still undecided is decided now, without a move constructor, before its members are checked
@@ -166,11 +197,8 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
     if this.isImplicit(this.queries.findDefaultCtor(instance)) {
         this.checkFieldCalls(instance, node, this.queries.ctorName, false, false, false);
     }
-    // The copy constructor that a manifestation got from its preset has the struct of the preset in its parameter, so the lookup of legacy, which matches the
-    // parameter strictly against the manifestation, does not find it: its preamble is not checked
-    if this.isImplicit(this.queries.findCtor(instance, CtorQuery::COPY)) {
-        this.checkFieldCalls(instance, node, this.queries.ctorName, true, false, false);
-    }
+    // The preamble of the implicit copy constructor is checked once the copy constructor is used (checkCopyPreamble): the lookups mark the copy constructors of
+    // the fields as used, which would emit them although nothing calls them
     if this.isImplicit(this.queries.findCtor(instance, CtorQuery::MOVE)) {
         this.checkMoveCalls(instance, node);
     }

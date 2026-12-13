@@ -190,6 +190,10 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
                     progress = structs.checkManifestations(def, structDecl) || progress;
                 }
             }
+            const DeclId copyDecl = this.sema.decls.findByNode(this.module, def);
+            if isDeclId(copyDecl) {
+                progress = structs.checkCopyPreambles(def, copyDecl) || progress; // The callees that the used copy constructors call become used
+            }
             this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
             continue;
         }
