@@ -40,7 +40,6 @@ import "@/syntax/ast/ast-node";
  * @param argIds Receives the `Arg` nodes
  * @return Whether all arguments are built. The body was marked as incomplete otherwise
  */
-// legacy: TC:5249-5292
 public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssign& structs, NodeId call, const Vector<QualType>& params, bool isExtCallee,
     const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes, Vector<SirId>& argIds) {
     TypeStore& store = *ctx.types;
@@ -89,7 +88,6 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
  * The question whether a type is a struct of the std with a given name: `Result` (`isResultObj` of legacy) or `Error` (`isErrorObj`), a struct of that name that a
  * file of the std declares. A struct of the same name in a user file is an ordinary struct
  */
-// legacy: symboltablebuilder/qual-type.spice:470-492 (isErrorObj, isResultObj)
 public type StdStructQuery struct {
     SemaContext* sema
     const ModuleGraph* graph // Nil where there is no loader: the only module is the one of the body
@@ -136,7 +134,6 @@ public f<bool> StdStructQuery.isStdStruct(const FnCheckContext& ctx, const QualT
  * @param ignored Whether the callee is marked to ignore the returned value
  * @param results The question whether the returned type is the `Result` of the runtime
  */
-// legacy: TC:5334-5361
 public p reportDiscardedResult(FnCheckContext& ctx, NodeId call, bool isFunction, bool ignored, const QualType& returnType, StdStructQuery& results) {
     if !isFunction || hasReturnValueReceiver(*ctx.ast, call) {
         return;

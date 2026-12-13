@@ -62,7 +62,6 @@ public f<String> getDeclKindName(DeclKind kind) {
 /**
  * The name of the file of the dump of a module in the output dir: the base name of the file and the name of the dump
  */
-// legacy: source-file.spice:1767-1771 (dumpOutput)
 public f<String> getSymbolTableDumpFileName(const Module& module) {
     return FilePath(module.path).getBaseName() + "-symbol-table.json";
 }
@@ -112,7 +111,6 @@ public p SymbolTableDumper.ctor(SemaContext* sema, Interner* interner, const Sou
  * @param store The syntax of the module, which knows the locations of its declarations
  * @return The JSON of the symbol table of the module
  */
-// legacy: source-file.spice:483-493 (the dump at the end of the type checker post stage), symboltablebuilder/scope.spice:538-554 (getSymbolTableJSON)
 public f<String> SymbolTableDumper.dump(ModuleId module, const AstStore& store) {
     JsonValue* root = newObject();
     root.addObjectField(String("functions"), this.buildFunctions(module, store));

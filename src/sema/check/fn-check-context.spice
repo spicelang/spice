@@ -36,7 +36,6 @@ import "@/syntax/ast/ast-store";
 /**
  * A local variable of a body: a parameter, the `result` variable or a declared variable. The id is the index in the table of the body
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice
 public type LocalInfo struct {
     public Symbol name
     public QualType valueType
@@ -71,7 +70,6 @@ public p LocalInfo.ctor() {
  * lambda inside an unsafe block are accepted there (reproduced, deviations log). The queries of `result`, `this` and the constructor and destructor body stop at
  * the lambda, as they do in legacy.
  */
-// legacy: compiler-pass.spice (scope tracking), typechecker/type-checker.spice (currentScope)
 public type FnCheckContext struct {
     public TypeStore* types
     public const AstStore* ast
@@ -279,7 +277,6 @@ public f<unsigned int> FnCheckContext.getScopeId() {
  * @param producer The SIR node that makes the value
  * @return The id of the temporary
  */
-// legacy: symboltablebuilder/symbol-table.spice:124-139 (insertAnonymous on the current scope)
 public f<TempId> FnCheckContext.addTemp(NodeId declNode, const QualType& tempType, SirId producer) {
     return this.lifetime.insertTemp(declNode, 0u, tempType, this.getScopeId(), producer.index);
 }
@@ -292,7 +289,6 @@ public f<TempId> FnCheckContext.addTemp(NodeId declNode, const QualType& tempTyp
  * @param argValue The node of the argument expression: the copy is made after the expression is evaluated, before the next argument is, so it is the
  *                 producer of the temporary (an error propagation in a later argument finds the copy constructed)
  */
-// legacy: typechecker/type-checker.spice:5281-5285 (insertAnonymous with the suffix ULONG_MAX_VALUE)
 public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& copyType, SirId argValue) {
     return this.lifetime.insertTemp(argNode, argCopySuffix(), copyType, this.getScopeId(), argValue.index);
 }
@@ -301,7 +297,6 @@ public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& c
  * Take a temporary over: whoever stores it, passes it on or returns it makes it its own, so the scope end does not destruct it. Nothing happens for a value that is
  * no tracked temporary, or if the current scope is not the one of the temporary (legacy: `deleteAnonymous` of the current scope)
  */
-// legacy: symboltablebuilder/symbol-table.spice:338-342 (deleteAnonymous)
 public p FnCheckContext.takeOverTemp(TempId temp) {
     if temp != noTempId() {
         this.lifetime.takeOverTemp(temp, this.getScopeId());
@@ -311,7 +306,6 @@ public p FnCheckContext.takeOverTemp(TempId temp) {
 /**
  * Take a temporary over in the scope that it lives in, like the by-value argument of a call does (legacy remembers the scope of the entry when it checks the argument)
  */
-// legacy: typechecker/type-checker.spice:5048-5050, 5271-5278
 public p FnCheckContext.takeOverTempInOwnScope(TempId temp) {
     if temp != noTempId() {
         this.lifetime.takeOverTemp(temp, this.lifetime.getTempScope(temp));
@@ -356,7 +350,6 @@ public f<LocalId> FnCheckContext.declareLocal(Symbol name, const QualType& local
  *
  * @param name The name of a variable that a statement of the scope declares
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice (visitDeclStmt inserts the symbol), typechecker/type-checker.spice:4836-4839
 public p FnCheckContext.declarePending(Symbol name) {
     assert !this.frameIds.isEmpty();
     this.pendingNames.pushBack(name);
@@ -416,7 +409,6 @@ public f<bool> FnCheckContext.isPending(Symbol name) {
 /**
  * Declare the `result` variable of a function in the scope of the function
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice (the implicit `result` variable)
 public f<LocalId> FnCheckContext.declareResult(Symbol name, const QualType& resultType) {
     const LocalId id = this.declareLocal(name, resultType, noNodeId(), false);
     this.locals.get(id.index).isResult = true;
@@ -432,7 +424,6 @@ public f<LocalId> FnCheckContext.declareResult(Symbol name, const QualType& resu
  * @param name The symbol `this`
  * @param thisType The pointer to the struct
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:189-191 (the implicit `this` variable), TC:1357-1361 (its type)
 public p FnCheckContext.declareThis(Symbol name, const QualType& thisType) {
     this.thisLocal = this.declareLocal(name, thisType, noNodeId(), false);
 }
@@ -470,7 +461,6 @@ public f<bool> FnCheckContext.hasOwner() {
  * @return Whether `result` is INITIALIZED at the end of the check. Legacy decides the allocation of `result` by this state, so a `result` that was moved from (a
  * heap pointer assigned to a heap pointer) is not
  */
-// legacy: IRG:1794, 1831, 1977, 2046, 5177, 5243 (the state of `result` after the type checking)
 public f<bool> FnCheckContext.isResultInitialized() {
     return this.resultLocal != noLocalId() && this.lifetime.isInitialized(this.resultLocal);
 }
@@ -492,7 +482,6 @@ public f<unsigned long> FnCheckContext.getLocalCount() {
 /**
  * Note that a name resolved to the local. Legacy sets the flag right behind the lookup, before the checks of the entry, so a use that is an error counts too
  */
-// legacy: TC:4824 (visitAtomicExpr), TC:3488 (visitCaseConstant), TC:5098 (visitFctCall)
 public p FnCheckContext.markLocalUsed(LocalId local) {
     this.getLocal(local).used = true;
 }
@@ -505,7 +494,6 @@ public p FnCheckContext.markLocalUsed(LocalId local) {
  * @param bodyStart The start of the body in its file, which orders the warnings of the bodies
  * @param out Receives the variables, in the order of their declarations
  */
-// legacy: scope.spice:225-232 (collectWarnings, the scopes of the bodies)
 public p FnCheckContext.collectUnused(unsigned int module, unsigned int bodyStart, Vector<UnusedLocal>& out) {
     for unsigned long i = 0ul; i < this.locals.getSize(); i++ {
         const LocalInfo& info = this.locals.get(i);
@@ -529,7 +517,6 @@ public p FnCheckContext.collectUnused(unsigned int module, unsigned int bodyStar
  * @param index The position of the capture among the captures of this body
  * @param inferred The type of the assigned value
  */
-// legacy: TC:3833 (visitAssignExpr, the type of the entry of the captured variable is set)
 public p FnCheckContext.inferCapturedType(unsigned int index, const QualType& inferred) {
     assert index < this.captures.getSize() && this.parent != nil<FnCheckContext*>;
     LambdaCapture& capture = this.captures.get(index);
@@ -547,7 +534,6 @@ public p FnCheckContext.inferCapturedType(unsigned int index, const QualType& in
  * @param module The index of the module of the body
  * @param out Receives the variables, in the order of their declarations
  */
-// legacy: scope.spice:248-265 (ensureSuccessfulTypeInference)
 public p FnCheckContext.collectUninferred(unsigned int module, Vector<UninferredVar>& out) {
     for unsigned long i = 0ul; i < this.locals.getSize(); i++ {
         const LocalInfo& info = this.locals.get(i);
@@ -572,7 +558,6 @@ public f<LocalInfo&> FnCheckContext.getLocal(LocalId id) {
  * @param out Receives the innermost visible local of the name
  * @return Whether there is one
  */
-// legacy: Scope.lookup
 public f<bool> FnCheckContext.lookupLocal(Symbol name, LocalId& out) {
     unsigned long i = this.visible.getSize();
     while i > 0ul {
@@ -588,7 +573,6 @@ public f<bool> FnCheckContext.lookupLocal(Symbol name, LocalId& out) {
 /**
  * @return The `result` variable of the function that is checked, or `noLocalId()` for a procedure
  */
-// legacy: scope.spice:437-450 (lookupResultVar)
 public f<LocalId> FnCheckContext.lookupResultVar() {
     return this.resultLocal;
 }
@@ -597,7 +581,6 @@ public f<LocalId> FnCheckContext.lookupResultVar() {
  * @return The number of loops around the current scope: the bodies of while, do-while, for and foreach loops. The function scope counts none. The loops around
  * the lambda count too, if this is the body of a lambda
  */
-// legacy: scope.spice:482-492 (getLoopNestingDepth)
 public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
     unsigned int depth = 0u;
     for unsigned long i = 1ul; i < this.frameKinds.getSize(); i++ {
@@ -615,7 +598,6 @@ public f<unsigned int> FnCheckContext.getLoopNestingDepth() {
 /**
  * @return Whether a case branch is among the scopes around the current one, also around the lambda if this is the body of one
  */
-// legacy: scope.spice:499-508 (isInCaseBranch)
 public f<bool> FnCheckContext.isInCaseBranch() {
     for unsigned long i = 1ul; i < this.frameKinds.getSize(); i++ {
         if this.frameKinds.get(i) == ScopeKind::CASE_BODY {
@@ -628,7 +610,6 @@ public f<bool> FnCheckContext.isInCaseBranch() {
 /**
  * @return Whether an unsafe block is among the scopes around the current one, also around the lambda if this is the body of one
  */
-// legacy: scope.spice:515-520 (doesAllowUnsafeOperations)
 public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
     for unsigned long i = 0ul; i < this.frameKinds.getSize(); i++ {
         if this.frameKinds.get(i) == ScopeKind::UNSAFE_BODY {
@@ -656,7 +637,6 @@ public type OuterLookup enum {
  * @param name A name that this body does not know as a local
  * @param index Receives the position of the capture
  */
-// legacy: symbol-table.spice:181-210 (lookup: the capture of a symbol of an enclosing scope), capture.spice:27-35 (the mode)
 public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& index) {
     if this.parent == nil<FnCheckContext*> {
         return OuterLookup::NOT_FOUND;
@@ -710,7 +690,6 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
  * @param index Receives the position of the capture
  * @return Whether the variable is captured: the body has to be one of a lambda, and the variable is no function or procedure
  */
-// legacy: symbol-table.spice:181-210 (lookup)
 public f<bool> FnCheckContext.captureGlobal(Symbol name, DeclId global, const QualType& valueType, unsigned int& index) {
     if this.parent == nil<FnCheckContext*> || this.isCaptureSkipped(valueType) {
         return false;
@@ -759,7 +738,6 @@ f<unsigned int> FnCheckContext.addCapture(LambdaCapture& capture) {
  *
  * @param place The entry of the place
  */
-// legacy: TC:3953-3960, 4469-4492, 4681-4705 (lookupCapture, setAccessType(READ_WRITE), updateState(INITIALIZED)), capture.spice:52-58
 public p FnCheckContext.markWritten(const PlaceEntry& place) {
     Symbol name = noSymbol();
     if place.isLocal() {
@@ -803,7 +781,6 @@ public p FnCheckContext.markUnsupported() {
 /**
  * Report a soft error: the check goes on, the compilation fails at the next flush
  */
-// legacy: TC:501-504 (softError)
 public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, const String& message) {
     this.errored = true;
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(errorType), this.getSpan(node), message);
@@ -815,7 +792,6 @@ public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, cons
  * Report a hard error: it is reported like a soft one, but the engine keeps only the first one. The check does not unwind: legacy goes on with an unresolved
  * result (plan section 8.8, quirk of `throwSemanticError`)
  */
-// legacy: TC:496-499 (throwSemanticError), error-manager.spice:66-75 (addHardError)
 public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, const String& message) {
     this.errored = true;
     this.hardErrored = true;
@@ -826,7 +802,6 @@ public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, cons
 /**
  * Report a fatal error: the compilation stops at once, pending soft errors are dropped (legacy: `abortWithSemanticError`)
  */
-// legacy: error-manager.spice (abortWithSemanticError)
 public p FnCheckContext.fatalError(SemanticErrorType errorType, NodeId node, const String& message) {
     this.errored = true;
     this.hardErrored = true;
@@ -838,7 +813,6 @@ public p FnCheckContext.fatalError(SemanticErrorType errorType, NodeId node, con
 /**
  * Report a compiler warning
  */
-// legacy: TC:558-560 (addWarning)
 public p FnCheckContext.addWarning(CompilerWarningType warningType, NodeId node, const String& message) {
     this.sink.report(this.file, makeDiagnostic(DiagnosticFamily::WARNING, cast<unsigned int>(warningType), this.getSpan(node), message));
 }

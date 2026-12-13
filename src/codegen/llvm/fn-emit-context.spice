@@ -29,7 +29,6 @@ ext f<int> strcmp(string, string);
 /**
  * How likely a branch is taken. A branch with a likelihood gets the branch weights of LLVM as `!prof` metadata
  */
-// legacy: ir-generator.spice (Likelihood)
 public type Likelihood enum {
     UNSPECIFIED,
     LIKELY,
@@ -40,7 +39,6 @@ public type Likelihood enum {
  * The captures of a lambda, in the order of its `Lambda` node (the order of first use). The layout of the captures struct follows the order of the names of the
  * captured variables, like the map of legacy: `position` says where each capture sits in the struct
  */
-// legacy: ir-generator.spice:5436-5461 (buildCapturesContainerType), symboltablebuilder/capture.spice (CaptureMap)
 public type CaptureLayout struct {
     public Vector<Symbol> names // The name of the captured variable, by the index of the capture
     public Vector<CaptureMode> modes
@@ -70,7 +68,6 @@ public f<bool> CaptureLayout.isSinglePointer() {
  * The state of the code generation of one function: the unit it is emitted into, the checked body, the LLVM function with its entry block and the addresses of the
  * variables. The emitters (`ExprEmitter`, `StmtEmitter`, `FunctionEmitter`) share one context per function, so nothing of it is global (plan 6.6)
  */
-// legacy: ir-generator.spice (the members currentScope, allocaInsertBlock, allocaInsertInst, blockAlreadyTerminated and the address map of the IRGenerator)
 public type FnEmitContext struct {
     public CodegenUnit* unit
     public const SirBody* body
@@ -146,7 +143,6 @@ public p FnEmitContext.ctor(CodegenUnit* unit, const SirBody* body, const ConstP
  * @param producer The node that made the value
  * @param address The address of the value
  */
-// legacy: ir-generator.spice:4795-4811 (updateAddress of the anonymous symbol of a call)
 public p FnEmitContext.bindValueTemp(SirId producer, llvm::Value address) {
     if this.valueTemps.contains(producer.index) {
         llvm::Value& slot = this.tempAddrs.get(this.valueTemps.get(producer.index));
@@ -160,7 +156,6 @@ public p FnEmitContext.bindValueTemp(SirId producer, llvm::Value address) {
  * @param argExpr The expression of the argument
  * @param address The address of the copy
  */
-// legacy: ir-generator.spice:4635-4641 (updateAddress of the anonymous symbol of an argument copy)
 public p FnEmitContext.bindArgCopyTemp(SirId argExpr, llvm::Value address) {
     if this.argCopyTemps.contains(argExpr.index) {
         llvm::Value& slot = this.tempAddrs.get(this.argCopyTemps.get(argExpr.index));
@@ -181,7 +176,6 @@ public f<llvm::Value> FnEmitContext.getTempAddr(TempId temp) {
  * @param local A variable of the body
  * @return The address of the variable, `Value()` if it has none yet
  */
-// legacy: ir-generator.spice:1439-1449 (getAddress)
 public f<llvm::Value> FnEmitContext.getLocalAddr(LocalId local) {
     assert local.index < this.localAddrs.getSize();
     return this.localAddrs.get(local.index);
@@ -190,7 +184,6 @@ public f<llvm::Value> FnEmitContext.getLocalAddr(LocalId local) {
 /**
  * Bind a variable to its address. The variable gets its name, like legacy names the allocas of variables
  */
-// legacy: ir-generator.spice:1451-1465 (updateAddress)
 public p FnEmitContext.setLocalAddr(LocalId local, llvm::Value address) {
     assert !address.isNull();
     assert local.index < this.localAddrs.getSize();
@@ -212,7 +205,6 @@ public f<llvm::Type> FnEmitContext.lower(const QualType& qualType) {
  * @param allocaType The type of the allocated value
  * @param name The name of the alloca, empty for none
  */
-// legacy: ir-generator.spice:324-368 (insertAlloca)
 public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const String& name = String()) {
     llvm::IRBuilder& builder = this.unit.builder;
     const llvm::BasicBlock currentBlock = builder.getInsertBlock();
@@ -252,7 +244,6 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
  * @return The name that legacy sorts the variables of a scope by: the name of the variable, or `anon.L<line>C<column>` for the anonymous entry of a temporary or of the
  *         iterator of a loop. The node id that legacy appends only separates anonymous entries at the same place, and the sort is stable
  */
-// legacy: symboltablebuilder/symbol-table.spice:150-160 (getAnonymousSymbolName)
 f<String> FnEmitContext.getSortName(unsigned int localIndex) {
     const LocalRecord& local = this.body.locals.get(localIndex);
     if local.name != noSymbol() {
@@ -272,7 +263,6 @@ f<String> FnEmitContext.getSortName(unsigned int localIndex) {
  * @param cleanups The cleanups of a scope exit
  * @param index The index of the first `LIFETIME_END` of the run. Receives the index of the last one
  */
-// legacy: ir-generator.spice:6307-6319 (generateScopeCleanup, lifetime end markers), scope.spice:652-691 (getVarsGoingOutOfScope)
 public p FnEmitContext.emitLifetimeEnds(const SirRange& cleanups, unsigned int& index) {
     const SirStore& sir = this.body.store;
     const unsigned int scope = this.body.locals.get(sir.getLifetimeEnd(sir.getChild(cleanups, index)).local.index).scope;
@@ -315,7 +305,6 @@ public p FnEmitContext.emitLifetimeEnds(const SirRange& cleanups, unsigned int& 
  * @param intrinsicName `llvm.lifetime.start` or `llvm.lifetime.end`
  * @param ptr The address of the stack slot
  */
-// legacy: ir-generator.spice:383-391 (createLifetimeMarker)
 public p FnEmitContext.createLifetimeMarker(string intrinsicName, llvm::Value ptr) {
     Vector<llvm::Type> overloadTypes;
     overloadTypes.pushBack(this.unit.builder.getPtrTy());
@@ -331,7 +320,6 @@ public p FnEmitContext.createLifetimeMarker(string intrinsicName, llvm::Value pt
  * @param qualType The type of the variable
  * @param name The name of the alloca, empty for none
  */
-// legacy: ir-generator.spice:370-380 (insertAlloca with a QualType)
 public f<llvm::Value> FnEmitContext.insertAlloca(const QualType& qualType, const String& name = String()) {
     const llvm::Value alloca = this.insertAlloca(this.lower(qualType), name);
     if this.unit.settings.useTBAAMetadata {
@@ -348,7 +336,6 @@ public f<llvm::Value> FnEmitContext.insertAlloca(const QualType& qualType, const
  * @param isVolatile Whether the load is volatile
  * @param name The name of the value, empty for none
  */
-// legacy: ir-generator.spice:398-406 (insertLoad with a QualType)
 public f<llvm::Value> FnEmitContext.insertLoad(const QualType& qualType, llvm::Value ptr, bool isVolatile = false, const String& name = String()) {
     const llvm::Value load = this.unit.builder.createLoad(ptr, this.lower(qualType), name.getRaw(), isVolatile);
     if this.unit.settings.useTBAAMetadata {
@@ -365,7 +352,6 @@ public f<llvm::Value> FnEmitContext.insertLoad(const QualType& qualType, llvm::V
  * @param qualType The type of the value
  * @param isVolatile Whether the store is volatile
  */
-// legacy: ir-generator.spice:414-420 (insertStore with a QualType)
 public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const QualType& qualType, bool isVolatile = false) {
     const llvm::Value store = this.unit.builder.createStore(value, ptr, isVolatile);
     if this.unit.settings.useTBAAMetadata {
@@ -376,7 +362,6 @@ public p FnEmitContext.insertStore(llvm::Value value, llvm::Value ptr, const Qua
 /**
  * Create a block that is not part of a function yet. LLVM numbers the blocks of equal names when they are inserted, so a block is appended by `switchToBlock`
  */
-// legacy: ir-generator.spice:850-852 (createBlock)
 public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String()) {
     return llvm::BasicBlock(*this.unit.context, name.getRaw());
 }
@@ -385,7 +370,6 @@ public f<llvm::BasicBlock> FnEmitContext.createBlock(const String& name = String
  * Attribute the instructions that follow to the position of the span, until the next location is set. Without debug info and for a span without position it does
  * nothing
  */
-// legacy: debug-info-generator.spice:326-340 (setSourceLocation)
 public p FnEmitContext.setLocation(const Span& span) {
     if !this.unit.debug.enabled || !span.isValid() {
         return;
@@ -418,7 +402,6 @@ public f<DebugTypes> FnEmitContext.debugTypes() {
  * @param argNumber The number of the argument (1-based) for a parameter, `ULONG_MAX` for a variable
  * @param addressOps The operations that lead from the address to the variable
  */
-// legacy: debug-info-generator.spice:268-300 (generateLocalVarDebugInfo)
 public p FnEmitContext.declareLocal(LocalId local, llvm::Value address, unsigned long argNumber = 18446744073709551615ul,
     const Vector<unsigned long>& addressOps = Vector<unsigned long>()) {
     if !this.unit.debug.full {
@@ -446,7 +429,6 @@ public p FnEmitContext.declareLocalAt(LocalId local, llvm::Value address, const 
 /**
  * Append the block to the function and continue to emit into it
  */
-// legacy: ir-generator.spice:854-866 (switchToBlock)
 public p FnEmitContext.switchToBlock(llvm::BasicBlock block) {
     assert !block.hasParent();
     this.fct.pushBack(block);
@@ -457,7 +439,6 @@ public p FnEmitContext.switchToBlock(llvm::BasicBlock block) {
 /**
  * Jump to the block, unless the current block ends already
  */
-// legacy: ir-generator.spice:873-879 (insertJump)
 public p FnEmitContext.insertJump(llvm::BasicBlock target) {
     if this.blockTerminated {
         return;
@@ -471,7 +452,6 @@ public p FnEmitContext.insertJump(llvm::BasicBlock target) {
  *
  * @return The branch, `Value()` if the block ended already
  */
-// legacy: ir-generator.spice:881-892 (insertCondJump), metadata-generator.spice:32-45 (generateBranchWeightsMetadata)
 public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::BasicBlock trueBlock, llvm::BasicBlock falseBlock,
     Likelihood likelihood = Likelihood::UNSPECIFIED) {
     if this.blockTerminated {
@@ -489,7 +469,6 @@ public f<llvm::Value> FnEmitContext.insertCondJump(llvm::Value condition, llvm::
  * @param span The span of a node
  * @return The line and the column of the node, e.g. `L13C46`, which names the blocks of an expression
  */
-// legacy: reader/code-loc.spice:47-49 (toPrettyLineAndColumn)
 public f<String> FnEmitContext.getLineAndColumnName(const Span& span) {
     const LineAndColumn position = this.sources.getLineAndColumn(span);
     return String("L") + toString(position.line) + "C" + toString(position.col);
@@ -499,7 +478,6 @@ public f<String> FnEmitContext.getLineAndColumnName(const Span& span) {
  * @param span The span of a node
  * @return The line of the node, e.g. `L13`, which names the blocks of a statement
  */
-// legacy: reader/code-loc.spice:141-143 (toPrettyLine)
 public f<String> FnEmitContext.getLineName(const Span& span) {
     const LineAndColumn position = this.sources.getLineAndColumn(span);
     return String("L") + toString(position.line);

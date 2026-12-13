@@ -50,7 +50,6 @@ import "@/syntax/ast/nodes-stmt" as asts;
  * Not here: a function as a value (5f) and the capture of a variable by a lambda (5f). The calls, the struct instantiations, the array initializers and the
  * lambdas have checkers of their own.
  */
-// legacy: typechecker/type-checker.spice:4781-4984 (visitAtomicExpr, visitValue, visitConstant)
 public type AtomicChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -101,7 +100,6 @@ f<TypedExpr> AtomicChecker.makeIntegerConstant(NodeId id, const astn::ConstantNo
 /**
  * A literal: a number, a char, a string or a bool. The result is a temporary with a compile-time value. A literal has no `const` qualifier
  */
-// legacy: TC:4950-4984 (visitConstant)
 public f<TypedExpr> AtomicChecker.checkConstant(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::ConstantNode& node = this.ctx.ast.getConstant(id);
@@ -150,7 +148,6 @@ f<String> AtomicChecker.text(Symbol symbol) {
 
 // A variable is constructed at its declaration, except the `result` variable, which only an assignment constructs. A value that is neither a reference nor a
 // struct is no candidate, `this` aside: it is a pointer, that the fields are reached through
-// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
 f<bool> AtomicChecker.isAlwaysConstructedLocal(LocalId local, const QualType& localType) {
     if this.ctx.getLocal(local).isResult {
         return false;
@@ -162,7 +159,6 @@ f<bool> AtomicChecker.isAlwaysConstructedLocal(LocalId local, const QualType& lo
  * The type gate of an atomic expression in `isAlwaysConstructedLvalue`: legacy wraps every literal, call, instantiation, parenthesis and name in an atomic
  * node, and each of them is constructed when its value is a reference or a struct
  */
-// legacy: TC:3557-3592 (isAlwaysConstructedLvalue: the atomic expression)
 public f<bool> AtomicChecker.isConstructedAtom(const QualType& valueType) {
     return isRef(*this.ctx.types, valueType) || is(*this.ctx.types, valueType, TypeKind::STRUCT);
 }
@@ -171,7 +167,6 @@ public f<bool> AtomicChecker.isConstructedAtom(const QualType& valueType) {
  * The name of a variable: a local of the body, or a global of the module. The checks run in the order of legacy, and each of them ends the visit with an error
  * of its own. The result is a place
  */
-// legacy: TC:4797-4902 (the identifier branch of visitAtomicExpr)
 public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::AtomicExprNode& node = this.ctx.ast.getAtomicExpr(id);
@@ -255,7 +250,6 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
  *
  * @param name The name of the field
  */
-// legacy: TC:4824-4869 (visitAtomicExpr, for an entry in the scope of a struct)
 f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const FieldRef& field) {
     TypeStore& store = *this.ctx.types;
     this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
@@ -284,7 +278,6 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
  * @return Whether the default value of a field is checked and the module declares the entry behind it: legacy prepares the struct, and with it the default
  * value, before the declaration that comes later in the file, so the entry has no type yet
  */
-// legacy: typechecker/type-checker.spice:4836-4839 (visitAtomicExpr: the invalid type of an entry that is not prepared yet), 2390-2430 (visitField)
 f<bool> AtomicChecker.isDeclaredBehindPrepare(const NameEntry& entry) {
     return this.ctx.hasPrepareSpan && entry.owner == this.module && this.sema.decls.get(entry.decl).span.isAfter(this.ctx.prepareSpan);
 }
@@ -335,7 +328,6 @@ f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symb
  * @param name The full name, as the registry knows it: `alias::GLOBAL`, `Enum::ITEM` or `GLOBAL`
  * @param entryName The last fragment: the name of the declaration, which some of the messages print
  */
-// legacy: TC:4810-4902 (the registry branch of visitAtomicExpr)
 f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     NameEntry entry;
@@ -460,7 +452,6 @@ f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& en
  * The reference to an external function by its name: its value is the function type of the declaration. The module of the declaration is not prepared yet if the
  * declaration has no type
  */
-// legacy: TC:4841-4855 (the function branch of visitAtomicExpr, an external declaration has one manifestation)
 f<TypedExpr> AtomicChecker.checkExtReference(NodeId id, const NameEntry& entry, Symbol entryName) {
     if !this.sema.resolved.hasDeclType(entry.decl) || this.isDeclaredBehindPrepare(entry) { // Like for globals: the declaration behind the struct has no type while its fields are checked
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(entryName) + "' was used before declared.");
@@ -499,7 +490,6 @@ f<TypedExpr> AtomicChecker.finishFunctionReference(NodeId id, const NameEntry& e
  *
  * @param id A `CASE_CONSTANT` node
  */
-// legacy: TC:3462-3499 (visitCaseConstant)
 public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astm::CaseConstantNode& node = this.ctx.ast.getCaseConstant(id);
@@ -561,7 +551,6 @@ f<TypedExpr> AtomicChecker.invalidCaseConstant(NodeId id) {
  *
  * @param switchStmt A `SWITCH_STMT` node
  */
-// legacy: TC:228-272 (coversAllEnumItems)
 public f<bool> AtomicChecker.coversAllEnumItems(NodeId switchStmt) {
     const asts::SwitchStmtNode& node = this.ctx.ast.getSwitchStmt(switchStmt);
     DeclId enumDecl = noDeclId();
@@ -597,7 +586,6 @@ public f<bool> AtomicChecker.coversAllEnumItems(NodeId switchStmt) {
 /**
  * A `nil` with its type: `nil<int*>`. The type must not be `dyn`
  */
-// legacy: TC:4938-4945 (visitValue, the typed nil)
 public f<TypedExpr> AtomicChecker.checkNil(NodeId valueNode, NodeId typeNode) {
     TypeStore& store = *this.ctx.types;
     const QualType nilType = this.ctx.exprs.resolveDataType(typeNode);

@@ -25,7 +25,6 @@ import "@/sema/types/type-store";
  * claimed once when the declarations are collected, and `finalize` ranks the claims by type id: the struct with the lowest id keeps its name, in
  * every run and with every number of threads. A name that is printed without a claim is claimed on the spot, behind the others.
  */
-// legacy: global/type-name-disambiguator.spice:23-108
 public type NameDisambiguator struct {
     UnorderedMap<unsigned int, Vector<unsigned long>> claimed // By the index of the name symbol: the claimed type ids
     Vector<unsigned int> names // The names with claims, in the order of their first claim
@@ -78,7 +77,6 @@ public p NameDisambiguator.finalize() {
  * @param typeId Its custom type id
  * @return The suffix that makes the name unique: empty for the first claim of the name, `.1` for the second, and so on
  */
-// legacy: global/type-name-disambiguator.spice:62-88 (getDisambiguationSuffix)
 public f<String> NameDisambiguator.getSuffix(Symbol name, unsigned long typeId) {
     this.claim(name, typeId);
     ConditionalLock lock = ConditionalLock(&this.mutex);
@@ -117,7 +115,6 @@ f<String> TypePrinter.getSymbolText(Symbol symbol) {
  * @param withAliases Whether `string` prints as `string` (otherwise as `const char*`)
  * @return The name of the type, without the qualifiers of the type itself
  */
-// legacy: symboltablebuilder/type.spice:345-364 (Type.getName)
 public f<String> TypePrinter.getTypeName(TypeId id, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
     const TypeNode& node = this.store.get(id);
     // The wrappers print behind the type they wrap, like the chain of legacy from its base to its outermost element
@@ -142,7 +139,6 @@ public f<String> TypePrinter.getTypeName(TypeId id, bool withSize = false, bool 
 /**
  * The name of a type that is no wrapper
  */
-// legacy: symboltablebuilder/type-chain.spice:138-238 (TypeChainElement.getName)
 f<String> TypePrinter.getElementName(const TypeNode& node, bool withSize, bool ignorePublic, bool withAliases) {
     switch node.kind {
         case TypeKind::DOUBLE: { return String("double"); }
@@ -198,7 +194,6 @@ f<String> TypePrinter.getElementName(const TypeNode& node, bool withSize, bool i
  * @return The name of the type with its qualifiers: `public`, `compose`, `const` (only on a type with wrappers, `getTemplateArgName` prints the
  * other one), `heap`, `signed` and `unsigned`, if they differ from the defaults of the base type
  */
-// legacy: symboltablebuilder/qual-type.spice:853-879 (QualType.getName)
 public f<String> TypePrinter.getName(const QualType& qt, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
     const Qualifiers def = getDefaultQualifiers(this.store.get(getBaseType(*this.store, qt.id)).kind);
     const Qualifiers& q = qt.quals;
@@ -217,7 +212,6 @@ public f<String> TypePrinter.getName(const QualType& qt, bool withSize = false, 
  * @param qt Qualified type that is a template argument
  * @return The name of the type like `getName`, but a const type without wrappers prints its `const` as well
  */
-// legacy: symboltablebuilder/qual-type.spice:891-898 (getTemplateArgName)
 public f<String> TypePrinter.getTemplateArgName(const QualType& qt, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
     const Qualifiers def = getDefaultQualifiers(this.store.get(getBaseType(*this.store, qt.id)).kind);
     String text;
@@ -232,7 +226,7 @@ public f<String> TypePrinter.getTemplateArgName(const QualType& qt, bool withSiz
  * @return The dump of all types of the store (`--dump-types`): the name of each type (without qualifiers and without `public`), one per line, sorted
  * by name. A name that several types have is printed once per type
  */
-// legacy: global/type-registry.spice:108-130 (dump). Like in legacy, printing claims the names that are not claimed yet, in the order of the store
+// Like in legacy, printing claims the names that are not claimed yet, in the order of the store
 public f<String> TypePrinter.dumpTypes() {
     Map<String, unsigned long> counts;
     for unsigned long i = 0ul; i < this.store.getTypeCount(); i++ {

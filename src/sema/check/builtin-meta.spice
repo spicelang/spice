@@ -34,7 +34,6 @@ import "@/source/source-manager";
  * @param call The call
  * @param isSize Whether it is `sizeof` and not `alignof`
  */
-// legacy: TC:6210-6246 (visitBuiltinSizeOfCall, visitBuiltinAlignOfCall)
 f<TypedExpr> checkTypeLayoutQuery(BuiltinEnv& env, const BuiltinCall& call, bool isSize) {
     TypeStore& store = *env.ctx.types;
     const QualType qualType = getTemplateTypeOrArgType(call);
@@ -68,7 +67,6 @@ public f<TypedExpr> checkAlignOf(BuiltinEnv& env, const BuiltinCall& call) {
  * primitives is the one of its kind. The hash of a struct, interface, union or enum is the hash of its name, so it does not depend on the order in which the types were
  * made, and the sizes of arrays in the template types count. Two types of the same name and the same template types, from different modules, share the hash
  */
-// legacy: TC:6337-6348 (visitBuiltinTypeIdCall)
 public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType qualType = getTemplateTypeOrArgType(call);
@@ -90,7 +88,6 @@ public f<TypedExpr> checkTypeId(BuiltinEnv& env, const BuiltinCall& call) {
  * `typename` is the name of the type, a string constant. Every call adds a string to the pool, also for a name that exists already, like legacy. The name of a
  * function type is left to a later package
  */
-// legacy: TC:6350-6361 (visitBuiltinTypeNameCall)
 public f<TypedExpr> checkTypeName(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType qualType = getTemplateTypeOrArgType(call);
@@ -105,7 +102,6 @@ public f<TypedExpr> checkTypeName(BuiltinEnv& env, const BuiltinCall& call) {
 /**
  * `__is_same` is whether all template types match the first one, ignoring their qualifiers
  */
-// legacy: TC:6590-6607 (visitBuiltinIsSameCall)
 public f<TypedExpr> checkIsSame(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType first = call.templateTypes.get(0ul);
@@ -123,7 +119,6 @@ public f<TypedExpr> checkIsSame(BuiltinEnv& env, const BuiltinCall& call) {
  * `__implements_interface` is whether the last template type is a struct that implements the first one, an interface. A struct without a manifestation yet (legacy
  * asserts) leaves the body incomplete
  */
-// legacy: TC:6609-6618 (visitBuiltinImplementsInterfaceCall), symboltablebuilder/qual-type.spice:623-632 (doesImplement)
 public f<TypedExpr> checkImplementsInterface(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType interfaceType = call.templateTypes.get(0ul);
@@ -145,7 +140,6 @@ public f<TypedExpr> checkImplementsInterface(BuiltinEnv& env, const BuiltinCall&
 /**
  * `__is_heap` is whether the template type has the `heap` qualifier
  */
-// legacy: TC:6764-6773 (visitBuiltinIsHeap)
 public f<TypedExpr> checkIsHeap(BuiltinEnv& env, const BuiltinCall& call) {
     Qualifiers quals = call.templateTypes.get(0ul).quals;
     return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::BOOL), makeConstBool(quals.isHeap()));
@@ -155,7 +149,6 @@ public f<TypedExpr> checkIsHeap(BuiltinEnv& env, const BuiltinCall& call) {
  * `__is_trivially_constructible`, `__is_trivially_copyable` and `__is_trivially_destructible` are whether the template type needs no call of a constructor, copy
  * constructor or destructor. The answer is the one of the implicit members at the time of the check, which are decided before any body is checked
  */
-// legacy: TC:6731-6762 (visitBuiltinIsTriviallyConstructible, visitBuiltinIsTriviallyCopyable, visitBuiltinIsTriviallyDestructible)
 public f<TypedExpr> checkIsTrivially(BuiltinEnv& env, const BuiltinCall& call) {
     const QualType templateType = call.templateTypes.get(0ul);
     bool answer = false;
@@ -168,7 +161,6 @@ public f<TypedExpr> checkIsTrivially(BuiltinEnv& env, const BuiltinCall& call) {
 }
 
 // The text of an int like `std::stoi`: leading white space, a sign, the digits, anything behind them is ignored. The value has to fit an int
-// legacy: TC:6625-6664 (parseIntLikeStoi)
 f<bool> parseIntLikeStoi(const String& input, int& output) {
     const unsigned long length = input.getLength();
     unsigned long idx = 0ul;
@@ -218,7 +210,6 @@ f<bool> parseIntLikeStoi(const String& input, int& output) {
 /**
  * `__get_build_var<T>(name, default)` is the value of a `--build-var` as a `string`, `int` or `bool`, or the default value. The name and the default are constants
  */
-// legacy: TC:6666-6729 (visitBuiltinGetBuildVarCall)
 public f<TypedExpr> checkGetBuildVar(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType requestedType = call.templateTypes.get(0ul);
@@ -272,7 +263,6 @@ public f<TypedExpr> checkGetBuildVar(BuiltinEnv& env, const BuiltinCall& call) {
 /**
  * `__source_file` is the path of the file of the call, relative to the main file, a string constant
  */
-// legacy: TC:6876-6885 (visitBuiltinSourceFileCall)
 public f<TypedExpr> checkSourceFile(BuiltinEnv& env, const BuiltinCall& call) {
     const Span span = env.ctx.getSpan(call.node);
     const StringId path = env.ctx.consts.addString(getPrettyFilePath(*env.sources, span.file));
@@ -282,7 +272,6 @@ public f<TypedExpr> checkSourceFile(BuiltinEnv& env, const BuiltinCall& call) {
 /**
  * `__source_line` is the line of the call, a `long` constant
  */
-// legacy: TC:6887-6895 (visitBuiltinSourceLineCall)
 public f<TypedExpr> checkSourceLine(BuiltinEnv& env, const BuiltinCall& call) {
     const LineAndColumn location = env.sources.getLineAndColumn(env.ctx.getSpan(call.node));
     return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::LONG), makeConstLong(cast<long>(location.line)));
@@ -291,7 +280,6 @@ public f<TypedExpr> checkSourceLine(BuiltinEnv& env, const BuiltinCall& call) {
 /**
  * `__source_column` is the column of the call, a `long` constant
  */
-// legacy: TC:6897-6905 (visitBuiltinSourceColumnCall)
 public f<TypedExpr> checkSourceColumn(BuiltinEnv& env, const BuiltinCall& call) {
     const LineAndColumn location = env.sources.getLineAndColumn(env.ctx.getSpan(call.node));
     return env.constResult(call, makeSimpleQualType(*env.ctx.types, TypeKind::LONG), makeConstLong(cast<long>(location.col)));

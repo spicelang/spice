@@ -93,7 +93,6 @@ f<Span> AggregatePreparer.getSpan(NodeId node) {
  * @param types Receives the generic types
  * @return Whether the collection went through
  */
-// legacy: typechecker/type-checker.spice:589-607 (collectTemplateTypes), 1860-1880 (interface), 2411-2430 (signature)
 public f<bool> AggregatePreparer.collectTemplateTypes(NodeId templateTypeLst, bool hardError, bool bailOnUnresolved, bool bailOnNonGeneric, Vector<Symbol>& names,
     Vector<QualType>& types) {
     if !isNodeId(templateTypeLst) {
@@ -137,7 +136,6 @@ p AggregatePreparer.markGenericUsed(Symbol name) {
 /**
  * Whether every generic type in the type is one of the list. The generic types that are found are marked as used
  */
-// legacy: symboltablebuilder/qual-type.spice:794-830 (isCoveredByGenericTypeList)
 public f<bool> AggregatePreparer.isCovered(const QualType& qt, const Vector<Symbol>& generics) {
     const QualType base = getBase(this.sema.types, qt);
     const TypeNode& node = this.sema.types.get(base.id);
@@ -177,7 +175,6 @@ public f<bool> AggregatePreparer.isCovered(const QualType& qt, const Vector<Symb
  *
  * @return The type of the field, the unresolved type on an error
  */
-// legacy: typechecker/type-checker.spice:2385-2403 (visitField)
 f<QualType> AggregatePreparer.prepareField(NodeId field) {
     const FieldNode& node = this.store.getField(field);
     const QualType fieldType = this.resolver.resolveDataType(node.dataType);
@@ -201,7 +198,6 @@ f<QualType> AggregatePreparer.prepareField(NodeId field) {
  * Whether a field type has the aggregate, that is prepared, by value somewhere inside. A fixed-size array counts as its item. The visited types are shared by
  * all fields of one declaration
  */
-// legacy: typechecker/type-checker.spice:1668-1728 (fieldContainsAggregateByValue)
 f<bool> AggregatePreparer.containsAggregateByValue(const QualType& fieldType, TypeId origin, Vector<TypeId>& visited) {
     QualType qt = fieldType;
     while is(this.sema.types, qt, TypeKind::ARRAY) {
@@ -248,7 +244,6 @@ f<bool> AggregatePreparer.containsAggregateByValue(const QualType& fieldType, Ty
 /**
  * A struct: its template list, interfaces and fields, then its instance
  */
-// legacy: typechecker/type-checker.spice:1730-1854 (visitStructDefPrepare)
 p AggregatePreparer.prepareStruct(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
@@ -342,7 +337,6 @@ p AggregatePreparer.prepareStruct(NodeId def) {
  * Whether a union may hold the type: it must be constructible, copyable and destructible without calls. The methods that a struct has by now are the ones that
  * are prepared before the union, like in legacy, where the implicit members are not decided yet
  */
-// legacy: typechecker/type-checker.spice:2012-2015 (visitUnionDefPrepare), symboltablebuilder/qual-type.spice:509-614
 f<bool> AggregatePreparer.isTrivial(const QualType& fieldType) {
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
     return isTriviallyConstructible(queries, fieldType) && isTriviallyCopyable(queries, fieldType) && isTriviallyDestructible(queries, fieldType);
@@ -351,7 +345,6 @@ f<bool> AggregatePreparer.isTrivial(const QualType& fieldType) {
 /**
  * A union: its template list and fields, then its instance
  */
-// legacy: typechecker/type-checker.spice:1949-2050 (visitUnionDefPrepare)
 p AggregatePreparer.prepareUnion(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
@@ -420,7 +413,6 @@ p AggregatePreparer.prepareUnion(NodeId def) {
 /**
  * An interface: its template list and signatures, then its instance. A signature is a virtual method with the slot of its position
  */
-// legacy: typechecker/type-checker.spice:1856-1947 (visitInterfaceDefPrepare)
 p AggregatePreparer.prepareInterface(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
@@ -476,7 +468,6 @@ public p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTem
  * @param signatureTexts The signatures of the methods so far, as legacy compares them
  * @return Whether the signature was prepared, false ends the preparation of the interface
  */
-// legacy: typechecker/type-checker.spice:2405-2484 (visitSignature), function-manager.spice:81-111, 210-234 (insertFunction, insertSubstantiation)
 f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& interfaceType, const Vector<QualType>& interfaceTemplateTypes, unsigned long vtableIndex,
     Vector<FunctionInstanceId>& methods, Vector<String>& signatureTexts) {
     const SignatureNode& node = this.store.getSignature(signature);

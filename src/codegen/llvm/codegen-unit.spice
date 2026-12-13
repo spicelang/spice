@@ -51,7 +51,6 @@ public type CodegenUnit struct {
  * @param shapes The element lists of the structs and unions
  * @param sharedContext The context to work in, or nil for a context of its own. With LTO, the modules of all units live in one context, so that LLVM can link them
  */
-// legacy: source-file.spice:239, 540 (the builder and the module are created in the LTO context with LTO)
 public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, const TargetSettings* settings, const TypeStore* store, const Interner* interner,
     IAggregateShapes* shapes, llvm::LLVMContext* sharedContext = nil<llvm::LLVMContext*>) {
     this.target = target;
@@ -72,7 +71,6 @@ public p CodegenUnit.ctor(const string moduleName, const TargetInfo* target, con
 /**
  * Record the global of a global variable
  */
-// legacy: ir-generator.spice:1451-1465 (updateAddress of a global)
 public p CodegenUnit.setGlobal(DeclId decl, llvm::Value global) {
     this.globals.upsert(decl.index, global);
 }
@@ -80,7 +78,6 @@ public p CodegenUnit.setGlobal(DeclId decl, llvm::Value global) {
 /**
  * Record the initial value of a global variable, which a `case` label that names the variable takes as its compile-time value
  */
-// legacy: ir-generator.spice:3099-3107 (visitCaseConstant: `getCompileTimeValue` of the declaration)
 public p CodegenUnit.setGlobalInitializer(DeclId decl, llvm::Value initializer) {
     this.globalInitializers.upsert(decl.index, initializer);
 }
@@ -105,7 +102,6 @@ public f<bool> CodegenUnit.hasGlobal(DeclId decl) {
  * @param decl The declaration of a global variable of the module
  * @return Its global
  */
-// legacy: ir-generator.spice:1439-1449 (getAddress)
 public f<llvm::Value> CodegenUnit.getGlobal(DeclId decl) {
     return this.globals.get(decl.index);
 }
@@ -114,7 +110,6 @@ public f<llvm::Value> CodegenUnit.getGlobal(DeclId decl) {
  * Probe `<baseName>0`, `<baseName>1`, ... for the first name that no global of the module has. All globals share one namespace, so a name that is taken by a
  * global of another kind counts
  */
-// legacy: ir-generator.spice:1275-1288 (getUnusedGlobalName)
 public f<String> CodegenUnit.getUnusedGlobalName(const String& baseName) {
     String globalName;
     unsigned int suffixNumber = 0u;
@@ -132,7 +127,6 @@ public f<String> CodegenUnit.getUnusedGlobalName(const String& baseName) {
 /**
  * A global that holds a string literal: `private unnamed_addr constant [N x i8] c"...\00", align 1`. The alignment is 4 for comparable output
  */
-// legacy: ir-generator.spice:1253-1263 (createGlobalStringConst)
 public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName, const String& value) {
     const String globalName = this.getUnusedGlobalName(baseName);
     llvm::Value global = this.module.createGlobalString(value, globalName.getRaw());
@@ -145,7 +139,6 @@ public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName
 /**
  * A string global with debug info (full mode): the global gets a variable of a char array at the line
  */
-// legacy: ir-generator.spice:1266-1273 (createGlobalStringConst with a code location)
 public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName, const String& value, unsigned int line) {
     const llvm::Value global = this.createGlobalStringConst(baseName, value);
     this.debug.generateGlobalStringDebugInfo(global, value.getLength(), line);
@@ -155,7 +148,6 @@ public f<llvm::Value> CodegenUnit.createGlobalStringConst(const String& baseName
 /**
  * A global that holds the given constant: private, unnamed_addr and constant, without an alignment
  */
-// legacy: ir-generator.spice:1237-1251 (createGlobalConst)
 public f<llvm::Value> CodegenUnit.createGlobalConst(const String& baseName, llvm::Value constant) {
     const String globalName = this.getUnusedGlobalName(baseName);
     llvm::Value global = this.module.getOrInsertGlobal(globalName.getRaw(), constant.getType());
@@ -171,7 +163,6 @@ public f<llvm::Value> CodegenUnit.createGlobalConst(const String& baseName, llvm
  * @param settings Settings of the compilation
  * @return The textual IR of the module. For comparable output of a native target, the triple and the data layout are left out
  */
-// legacy: ir-generator.spice:1684-1709 (getIRString)
 public f<String> printModuleIR(llvm::Module& module, const TargetSettings& settings) {
     const bool eliminateTarget = settings.comparableOutput && settings.isNativeTarget;
     const String targetTriple = module.getTargetTripleString();

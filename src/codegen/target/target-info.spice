@@ -16,7 +16,6 @@ ext p LLVMDisposeMessage(string);
  *
  * @param nativeOnly Only the native target is needed. An explicit target triple needs all targets
  */
-// legacy: global-resource-manager.spice:131-143
 public p initializeLLVMTargets(bool nativeOnly) {
     if nativeOnly {
         llvm::initializeNativeTarget();
@@ -31,7 +30,7 @@ public p initializeLLVMTargets(bool nativeOnly) {
     }
 }
 
-// legacy: source-file.spice:140-152 (getCodeGenOptLevel). The LLVM C API cannot change the opt level of a target machine, so it is chosen when it is created
+// The LLVM C API cannot change the opt level of a target machine, so it is chosen when it is created
 f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
     switch optLevel {
         case TargetOptLevel::O0: { return llvm::LLVMCodeGenOptLevel::None; }
@@ -41,7 +40,7 @@ f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
     }
 }
 
-// legacy: source-file.spice:154-165 (getLLVMRelocMode). PIE code is PIC for LLVM, the difference is the 'PIE Level' module flag
+// PIE code is PIC for LLVM, the difference is the 'PIE Level' module flag
 f<llvm::LLVMRelocMode> getLLVMRelocMode(TargetReloc relocModel) {
     switch relocModel {
         case TargetReloc::STATIC: { return llvm::LLVMRelocMode::Static; }
@@ -49,7 +48,6 @@ f<llvm::LLVMRelocMode> getLLVMRelocMode(TargetReloc relocModel) {
     }
 }
 
-// legacy: source-file.spice:167-182 (getLLVMCodeModel)
 f<llvm::LLVMCodeModel> getLLVMCodeModel(TargetCodeModel codeModel) {
     switch codeModel {
         case TargetCodeModel::TINY: { return llvm::LLVMCodeModel::Tiny; }
@@ -66,7 +64,6 @@ f<llvm::LLVMCodeModel> getLLVMCodeModel(TargetCodeModel codeModel) {
  * `offsetof` need no module, and it hands the data layout and the machine to the code generation units. It holds a context of its own, that only creates the scalar
  * types it asks the data layout for. Initialize it with `init` before use
  */
-// legacy: source-file.spice:250-275 (the target machine), type.spice:770-786 (size and alignment from the data layout of the target machine)
 public type TargetInfo struct : ITargetLayout {
     llvm::LLVMContext context
     public llvm::TargetMachine machine
@@ -89,7 +86,6 @@ public p TargetInfo.ctor() {
  * @param error Receives the message of LLVM, if the target was not found
  * @return Whether the target machine exists. LLVM has to be initialized with `initializeLLVMTargets` before
  */
-// legacy: source-file.spice:253-274 (the error is TARGET_NOT_AVAILABLE, "Selected target was not found: <message>")
 public f<bool> TargetInfo.init(const TargetSettings& settings, String& error) {
     string message = nil<string>;
     const llvm::Target target = llvm::getTargetFromTriple(settings.triple, &message);
@@ -107,7 +103,6 @@ public f<bool> TargetInfo.init(const TargetSettings& settings, String& error) {
     return true;
 }
 
-// legacy: type.spice:593-635 (the scalar types), 770-786 (getTypeAllocSize, getABITypeAlign)
 public f<ScalarLayout> TargetInfo.getScalarLayout(TypeKind kind) {
     llvm::Type scalar;
     switch kind {

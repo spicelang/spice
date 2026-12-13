@@ -144,7 +144,6 @@ public p FunctionPreparer.prepare(NodeId def) {
 /**
  * The type of a parameter: the declared type. A `dyn` type takes the type of the default value, if that is a constant
  */
-// legacy: typechecker/type-checker.spice:2865-2955 (visitDeclStmt)
 f<QualType> FunctionPreparer.getParamType(const ParamDecl& param, NodeId paramNode) {
     QualType paramType = this.resolver.resolveDataType(param.typeExpr);
     if this.resolver.isUnresolved(paramType) || !param.isOptional {
@@ -175,7 +174,6 @@ f<QualType> FunctionPreparer.getParamType(const ParamDecl& param, NodeId paramNo
 /**
  * The parameters of a declaration: a parameter of type dyn and a mandatory one behind an optional one are reported and dropped
  */
-// legacy: typechecker/type-checker.spice:2347-2384 (visitParamLst)
 f<PreparedParams> FunctionPreparer.prepareParams(const FunctionDecl& decl, NodeId paramLst) {
     PreparedParams prepared;
     bool metOptional = false;
@@ -208,7 +206,6 @@ f<PreparedParams> FunctionPreparer.prepareParams(const FunctionDecl& decl, NodeI
 /**
  * The main function: its function type, `int` and the types of its parameters. No instance is made, the entry function has no callers
  */
-// legacy: typechecker/type-checker.spice:1247-1289 (visitMainFctDefPrepare)
 p FunctionPreparer.prepareMain(NodeId def, DeclId decl) {
     const MainFctDefNode& node = this.store.getMainFctDef(def);
     const FunctionDecl fctDecl = this.sema.decls.getFunction(decl); // A copy, see `prepareFctOrProc`
@@ -259,7 +256,6 @@ f<bool> FunctionPreparer.getThisType(DeclId owner, QualType& thisType, Vector<Qu
  *
  * @return Whether the method is valid. The hard error ended the compilation otherwise
  */
-// legacy: typechecker/type-checker.spice:948-967 (checkDefaultMethod)
 f<bool> FunctionPreparer.checkDefaultMethod(NodeId def, DeclId decl, NodeId paramLst, bool ownerIsGeneric) {
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
     const string name = this.interner.get(this.sema.decls.get(decl).name);
@@ -284,7 +280,6 @@ f<bool> FunctionPreparer.checkDefaultMethod(NodeId def, DeclId decl, NodeId para
 /**
  * A function, procedure or method
  */
-// legacy: typechecker/type-checker.spice:1308-1518 (prepareFctOrProcDef)
 p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, NodeId templateTypeLst, NodeId returnTypeNode, NodeId attrs, NodeId qualifierLst) {
     const FunctionDecl fctDecl = this.sema.decls.getFunction(decl); // A copy: resolving a type can load a runtime module, which grows the table
     const DeclHeader header = this.sema.decls.get(decl);
@@ -407,7 +402,6 @@ p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, No
  * @param signature The return type (dyn for a procedure), then the argument types
  * @return Whether the signature is new. The hard error ended the compilation otherwise
  */
-// legacy: typechecker/type-checker.spice:2294-2296 (visitExtDeclPrepare)
 public f<bool> FunctionPreparer.checkExtNotDeclaredTwice(NodeId def, DeclId decl, const Vector<QualType>& signature, bool isFunction) {
     FunctionInstance instance;
     instance.decl = decl;
@@ -430,7 +424,6 @@ p FunctionPreparer.addMethodToOwner(DeclId owner, FunctionInstanceId instance) {
  *
  * @return Whether the signature is new. The hard error ended the compilation otherwise
  */
-// legacy: typechecker/function-manager.spice:81-111, 200-231 (insertFunction, insertSubstantiation)
 f<bool> FunctionPreparer.checkNotDeclaredTwice(NodeId def, DeclId decl, Symbol name, DeclId owner, const FunctionInstance& instance, bool isFunction) {
     const String text = getFunctionInstanceSignature(this.resolver.printer, this.sema.types, *this.interner, name, instance, true, true, false, true);
     for unsigned long i = 0ul; i < this.signatures.getSize(); i++ {
@@ -474,7 +467,6 @@ f<Span> FunctionPreparer.getAttrListSpan(NodeId attrs) {
 /**
  * The checks of the attributes that need the types, and the registration of the functions that the program has once
  */
-// legacy: typechecker/type-checker.spice:1437-1503
 p FunctionPreparer.checkAttributes(NodeId def, DeclId decl, NodeId paramLst, NodeId returnTypeNode, NodeId attrs, bool isFunction, FunctionInstanceId first) {
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
     const FunctionFlags& flags = fctDecl.flags;
@@ -510,7 +502,6 @@ p FunctionPreparer.checkAttributes(NodeId def, DeclId decl, NodeId paramLst, Nod
 /**
  * The panic handler: a procedure `p(string message, string file, unsigned int line)` that does not return, once per program, in freestanding mode
  */
-// legacy: typechecker/type-checker.spice:1529-1569 (registerPanicHandler)
 f<bool> FunctionPreparer.registerPanicHandler(NodeId def, DeclId decl, FunctionInstanceId first, bool isFunction) {
     const FunctionInstance& instance = this.sema.instances.functions.get(first);
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);
@@ -547,7 +538,6 @@ f<bool> FunctionPreparer.registerPanicHandler(NodeId def, DeclId decl, FunctionI
 /**
  * An allocator function of a freestanding program: `alloc`, `realloc` or `dealloc`, once per program
  */
-// legacy: typechecker/type-checker.spice:1600-1666 (registerAllocatorFunction, isBytePtrParam, isSizeParam)
 f<bool> FunctionPreparer.registerAllocatorFunction(NodeId def, DeclId decl, FunctionInstanceId first, bool isFunction) {
     const FunctionInstance& instance = this.sema.instances.functions.get(first);
     const FunctionDecl& fctDecl = this.sema.decls.getFunction(decl);

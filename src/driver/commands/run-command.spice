@@ -23,7 +23,6 @@ const int EXIT_CODE_ERROR = 1;
  * @param termSignal Number of the signal
  * @return Message, e.g. "Your Spice executable was terminated by signal 11 (SIGSEGV)"
  */
-// legacy: driver.spice:610-620 (getTerminationMessage)
 public f<String> getTerminationMessage(int termSignal) {
     String message = "Your Spice executable was terminated by signal " + toString(termSignal);
     const String signalName = String(getSignalName(termSignal));
@@ -39,7 +38,6 @@ public f<String> getTerminationMessage(int termSignal) {
  * @param exitCode Exit code of the executable
  * @return Message, e.g. "Your Spice executable exited with non-zero exit code 3"
  */
-// legacy: driver.spice:603
 public f<String> getNonZeroExitMessage(int exitCode) {
     return "Your Spice executable exited with non-zero exit code " + toString(exitCode);
 }
@@ -50,7 +48,6 @@ public f<String> getNonZeroExitMessage(int exitCode) {
  * @param code Code of the error
  * @param message Message of the error
  */
-// legacy: driver.spice:253-256 (printCliError)
 p printCliError(CliErrorType code, const String& message) {
     const SourceManager sourceManager;
     const Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::CLI, cast<unsigned int>(code), Span(), message);
@@ -64,7 +61,6 @@ p printCliError(CliErrorType code, const String& message) {
  * @param options Resolved options of a command that executes (run, test)
  * @return Exit code of the executable. 1 if it could not be started (legacy aborts with an I/O error then)
  */
-// legacy: driver.spice:590-607 (runBinary)
 public f<int> runExecutable(const ResolvedOptions& options) {
     if options.printDebugOutput {
         printf("Running executable ...\n\n");

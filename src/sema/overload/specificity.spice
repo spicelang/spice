@@ -26,7 +26,6 @@ public const unsigned int UPCAST_PENALTY = 1000u;
  * @param params The parameter types of the candidate
  * @param args The arguments of the request
  */
-// legacy: typechecker/function-manager.spice:798-830 (scoreSpecificity)
 public f<unsigned int> scoreSpecificity(TypeStore& store, const Vector<QualType>& params, const Vector<RequestedArg>& args) {
     unsigned int penalty = 0u;
     const unsigned long paramCount = params.getSize();
@@ -63,7 +62,6 @@ public f<unsigned int> scoreSpecificity(TypeStore& store, const Vector<QualType>
  * @return Whether the call needs an instance of its own: a generic preset (its instance is made for the call), extra arguments of a vararg function, or a lambda
  *         with captures. Legacy: `isGenericSubstantiation`, which every instance that `matchFunction` inserts is
  */
-// legacy: typechecker/function-manager.spice:746-779 (breakOverloadTie)
 f<bool> isSubstantiation(const OverloadMatch& match) {
     return match.isGeneric || match.forceSubstantiation;
 }
@@ -76,7 +74,6 @@ f<bool> isSubstantiation(const OverloadMatch& match) {
  * @param matches The matches, in the order of the candidates. They are replaced by the best ones
  * @param scores The penalty of each match
  */
-// legacy: typechecker/function-manager.spice:724-779 (breakOverloadTie)
 public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned int>& scores) {
     Vector<OverloadMatch> dropped;
     breakOverloadTie(matches, scores, dropped);
@@ -88,7 +85,6 @@ public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned 
  *
  * @param dropped Receives the matches that need an instance of their own and lose against an ordinary function, in the order of the matches
  */
-// legacy: typechecker/function-manager.spice:724-779 (breakOverloadTie)
 public p breakOverloadTie(Vector<OverloadMatch>& matches, const Vector<unsigned int>& scores, Vector<OverloadMatch>& dropped) {
     if matches.getSize() < 2ul {
         return;

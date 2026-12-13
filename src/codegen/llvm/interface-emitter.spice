@@ -24,7 +24,6 @@ f<TypeId> unwrapReference(FnEmitContext& ctx, TypeId typeId) {
 }
 
 // Whether the interface is one of the interfaces that the struct implements
-// legacy: symboltablebuilder/qual-type.spice:693-702 (matchesInterfaceImplementedByStruct)
 f<bool> implementsInterface(FnEmitContext& ctx, TypeId interfaceType, TypeId structType) {
     if ctx.store.get(interfaceType).kind != TypeKind::INTERFACE || ctx.store.get(structType).kind != TypeKind::STRUCT {
         return false;
@@ -43,7 +42,6 @@ f<bool> implementsInterface(FnEmitContext& ctx, TypeId interfaceType, TypeId str
 }
 
 // Whether the type is embedded as the first field of the struct, or of the struct that it embeds
-// legacy: symboltablebuilder/qual-type.spice:733-746 (matchesComposedBaseOfStruct)
 f<bool> isComposedBaseOf(FnEmitContext& ctx, TypeId baseType, TypeId structType) {
     if ctx.store.get(baseType).kind != TypeKind::STRUCT || ctx.store.get(structType).kind != TypeKind::STRUCT {
         return false;
@@ -69,7 +67,6 @@ f<bool> isComposedBaseOf(FnEmitContext& ctx, TypeId baseType, TypeId structType)
  * @param srcPointee The struct
  * @return The pointer to the subobject
  */
-// legacy: ir-generator.spice:6217-6260 (walkToStructSubobject)
 f<llvm::Value> walkToStructSubobject(FnEmitContext& ctx, llvm::Value structPtr, TypeId dstPointee, TypeId srcPointee) {
     llvm::Value address = structPtr;
     TypeId walkType = srcPointee;
@@ -108,7 +105,6 @@ f<llvm::Value> walkToStructSubobject(FnEmitContext& ctx, llvm::Value structPtr, 
  * @param srcType The source type
  * @return The adjusted pointer
  */
-// legacy: ir-generator.spice:6135-6177 (getUpcastedStructPtr)
 public f<llvm::Value> upcastStructPtr(FnEmitContext& ctx, llvm::Value structPtr, const QualType& dstType, const QualType& srcType) {
     TypeId dstPointee = unwrapReference(ctx, dstType.id);
     TypeId srcPointee = unwrapReference(ctx, srcType.id);
@@ -142,7 +138,6 @@ public f<llvm::Value> upcastStructPtr(FnEmitContext& ctx, llvm::Value structPtr,
  * @param dstType The destination type, e.g. a pointer to an interface or a reference to such a pointer
  * @param srcType The source type, e.g. a pointer to a struct
  */
-// legacy: ir-generator.spice:6179-6192 (convertToInterfacePtrIfRequired)
 public f<llvm::Value> convertToInterfacePtrIfRequired(FnEmitContext& ctx, llvm::Value value, const QualType& dstType, const QualType& srcType) {
     const TypeId dstPtrType = unwrapReference(ctx, dstType.id);
     const TypeId srcPtrType = unwrapReference(ctx, srcType.id);
@@ -164,7 +159,6 @@ public f<llvm::Value> convertToInterfacePtrIfRequired(FnEmitContext& ctx, llvm::
  * @param dstType The destination type, e.g. a reference to an interface
  * @param srcType The source type, e.g. a struct
  */
-// legacy: ir-generator.spice:6205-6214 (convertToInterfaceRefIfRequired)
 public f<llvm::Value> convertToInterfaceRefIfRequired(FnEmitContext& ctx, llvm::Value address, const QualType& dstType, const QualType& srcType) {
     if ctx.store.get(dstType.id).kind != TypeKind::REF {
         return address;
@@ -179,7 +173,6 @@ public f<llvm::Value> convertToInterfaceRefIfRequired(FnEmitContext& ctx, llvm::
  * @return Whether a pointer to the source type becomes a pointer to the destination type by advancing it to a subobject: a pointer to a struct that is cast to a
  *         pointer to an interface that it implements, or to a pointer to the struct that it embeds as its first field
  */
-// legacy: op-rule-conversion-manager.spice:1047-1057 (getCastInst)
 public f<bool> isStructPtrUpcast(FnEmitContext& ctx, const QualType& dstType, const QualType& srcType) {
     if ctx.store.get(dstType.id).kind != TypeKind::PTR || ctx.store.get(srcType.id).kind != TypeKind::PTR {
         return false;
@@ -194,7 +187,6 @@ public f<bool> isStructPtrUpcast(FnEmitContext& ctx, const QualType& dstType, co
  * @param id An expression
  * @return Whether the expression is a variable, or a chain of fields of a variable. The fields of such a receiver are reached by an unnamed GEP
  */
-// legacy: ir-generator.spice:4527-4546 (visitFctCall, the receiver that is a name fragment)
 public f<bool> isNamePath(const SirStore& sir, SirId id) {
     const SirKind kind = sir.getKind(id);
     if kind == SirKind::FIELD_ACCESS {

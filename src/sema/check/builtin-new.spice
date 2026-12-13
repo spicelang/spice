@@ -28,7 +28,6 @@ import "@/sema/types/type-store";
  * @param structType The struct to construct
  * @return Whether the arguments are a single value of the struct itself, i.e. a copy. It is no match of the constructors then
  */
-// legacy: TC:570-579 (isCopyCtorCall)
 public f<bool> isCopyCtorCall(BuiltinEnv& env, const BuiltinCall& call, unsigned long first, const QualType& structType) {
     if call.args.getSize() - first != 1ul {
         return false;
@@ -46,7 +45,6 @@ public f<bool> isCopyCtorCall(BuiltinEnv& env, const BuiltinCall& call, unsigned
  * @param templateType The type to construct
  * @return Whether the value matches
  */
-// legacy: TC:6820-6829 (visitBuiltinNewCall), 6862-6871 (visitBuiltinPlacementNewCall)
 public f<bool> checkNewValue(BuiltinEnv& env, const BuiltinCall& call, const TypedExpr& arg, const QualType& templateType) {
     TypeStore& store = *env.ctx.types;
     const QualType argType = toNonConst(removeReferenceWrapper(store, arg.valueType));
@@ -64,7 +62,6 @@ public f<bool> checkNewValue(BuiltinEnv& env, const BuiltinCall& call, const Typ
  *
  * @return Whether the argument is such a pointer
  */
-// legacy: TC:6844-6851 (visitBuiltinPlacementNewCall)
 public f<bool> checkPlacementPointer(BuiltinEnv& env, const BuiltinCall& call, const QualType& templateType) {
     TypeStore& store = *env.ctx.types;
     const QualType pointerType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
@@ -82,7 +79,6 @@ public f<bool> checkPlacementPointer(BuiltinEnv& env, const BuiltinCall& call, c
  * @param pointerType Receives the pointer to the template type
  * @return Whether the type can be pointed to. An error that ends the compilation at once was reported otherwise, like `Type.toPtr` of legacy
  */
-// legacy: TC:6831-6833, 6873, symboltablebuilder/type.spice:372-382 (toPtr)
 public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const QualType& templateType, bool isHeap, QualType& pointerType) {
     DerivationError error = DerivationError::NONE;
     pointerType = toPtr(*env.ctx.types, templateType, error);
@@ -104,7 +100,6 @@ public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const 
  * @param first The index of the first argument that goes to the constructor
  * @param argIds Receives the `Arg` node of the value, none for a type that is initialized with its default value
  */
-// legacy: IRG:5942-5948, 5984-5990 (the store of `args.front()`)
 public p addNewValueArg(BuiltinEnv& env, const BuiltinCall& call, unsigned long first, Vector<SirId>& argIds) {
     if call.args.getSize() <= first {
         return;
@@ -123,7 +118,6 @@ public p addNewValueArg(BuiltinEnv& env, const BuiltinCall& call, unsigned long 
  * @param ctor The constructor, none if the type needs none
  * @param argIds The `Arg` nodes of the values that go to the constructor
  */
-// legacy: TC:6080-6088 (builtinResult)
 public f<TypedExpr> buildNewResult(BuiltinEnv& env, const BuiltinCall& call, const QualType& resultType, SirId placement, FunctionInstanceId ctor, const Vector<SirId>& argIds) {
     NewCallNode node;
     node.placement = placement;

@@ -39,7 +39,6 @@ import "@/syntax/ast/ast-node";
  * @param module The main file of the dump
  * @return The name of the file of the dump in the output dir
  */
-// legacy: source-file.spice:1809-1813 (dumpOutput)
 public f<String> getInstanceDumpFileName(const Module& module) {
     return FilePath(module.path).getBaseName() + "-instances.out";
 }
@@ -70,7 +69,6 @@ public p InstanceDumper.ctor(SemaContext* sema, Interner* interner, bool generat
  * @param root The main file
  * @return The dump of all modules except the ones of the standard library, dependencies first
  */
-// legacy: source-file.spice:898-913 (dumpInstancesDepthFirst)
 public f<String> InstanceDumper.dump(ModuleGraph& graph, ModuleId root) {
     StringStream output;
     const Vector<ModuleId> order = getPostOrder(graph, root);
@@ -91,7 +89,6 @@ public f<String> InstanceDumper.dump(ModuleGraph& graph, ModuleId root) {
  * @param fileName The name of the file of the module
  * @return The dump of one module
  */
-// legacy: visualizer/instance-dumper.spice (dumpInstances)
 public f<String> InstanceDumper.dumpModule(ModuleId module, bool emitsMain, const String& fileName) {
     StringStream output;
     output << "Module " << fileName << ":\n";
@@ -118,7 +115,6 @@ public f<String> InstanceDumper.dumpModule(ModuleId module, bool emitsMain, cons
  * @return Whether the function is fully substantiated: none of its template slots is a generic type. An instance has the concrete types in its slots, the
  * preset of a generic function the generic types. The optional parameters need no check, because each arity is an instance with mandatory parameters
  */
-// legacy: model/function.spice:272-295 (hasSubstantiatedParams, hasSubstantiatedGenerics, isFullySubstantiated)
 f<bool> InstanceDumper.isSubstantiatedFunction(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if is(this.sema.types, types.get(i), TypeKind::GENERIC) {
@@ -132,7 +128,6 @@ f<bool> InstanceDumper.isSubstantiatedFunction(const Vector<QualType>& types) {
  * @param types Template types of a struct, interface or union instance
  * @return Whether the instance is fully substantiated: none of its template types has generic parts
  */
-// legacy: model/struct-base.spice (isFullySubstantiated)
 f<bool> InstanceDumper.isSubstantiated(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if hasAnyGenericParts(this.sema.types, types.get(i)) {
@@ -146,7 +141,6 @@ f<bool> InstanceDumper.isSubstantiated(const Vector<QualType>& types) {
  * Whether the function is emitted with external linkage: public, a default method of a public interface, the panic handler, an allocator function, or a test
  * function when there is a test main
  */
-// legacy: irgenerator/ir-generator.spice:7645-7680 (isPublicDefaultMethod, isExportedFunction)
 public f<bool> isExportedFunction(const DeclTable& decls, const DeclHeader& header, const FunctionDecl& function, bool generateTestMain) {
     if header.isPublic || function.flags.isPanicHandler || function.flags.isAllocatorFunction {
         return true;
@@ -166,7 +160,6 @@ f<bool> isInterfaceOwner(const DeclTable& decls, const FunctionDecl& function) {
     return function.isMethod() && decls.get(function.owner).kind == DeclKind::INTERFACE;
 }
 
-// legacy: irgenerator/ir-generator.spice:1722-1731 (visitMainFctDef), 1869-1881 (visitFctOrProcDef)
 p InstanceDumper.dumpFunctions(StringStream& output, DeclId decl, const DeclHeader& header, bool emitsMain) {
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
     if function.isMain {
@@ -195,7 +188,6 @@ f<String> InstanceDumper.getSignature(const DeclHeader& header, const FunctionIn
     return getFunctionInstanceSignature(this.printer, this.sema.types, *this.interner, header.name, instance);
 }
 
-// legacy: irgenerator/ir-generator.spice:2216-2292 (visitStructDef)
 p InstanceDumper.dumpStructs(StringStream& output, DeclId decl, const DeclHeader& header) {
     const unsigned long count = this.sema.instances.getInstanceCount(decl);
     for unsigned long i = 0ul; i < count; i++ {
@@ -219,7 +211,6 @@ p InstanceDumper.dumpStructs(StringStream& output, DeclId decl, const DeclHeader
  * @param shape 0 for the member without parameters, 1 for the copy constructor, 2 for the move constructor
  * @return The implicit member of the shape, `noFunctionInstanceId()` if there is none
  */
-// legacy: visualizer/instance-dumper.spice (findImplicitMember, findMoveCtor)
 f<FunctionInstanceId> InstanceDumper.findImplicitMember(const StructInstance& instance, Symbol name, unsigned int shape) {
     for unsigned long i = 0ul; i < instance.methods.getSize(); i++ {
         const FunctionInstanceId id = instance.methods.get(i);
@@ -249,7 +240,6 @@ p InstanceDumper.dumpImplicitMember(StringStream& output, const string kind, Fun
     output << "    " << kind << " " << this.getSignature(this.sema.decls.get(instance.decl), instance) << "\n";
 }
 
-// legacy: irgenerator/ir-generator.spice:2294-2333 (visitInterfaceDef)
 p InstanceDumper.dumpInterfaces(StringStream& output, DeclId decl, const DeclHeader& header) {
     const unsigned long count = this.sema.instances.getInstanceCount(decl);
     for unsigned long i = 0ul; i < count; i++ {

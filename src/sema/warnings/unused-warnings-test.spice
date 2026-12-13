@@ -68,7 +68,6 @@ f<bool> isEmpty(const Vector<String>& messages) {
 }
 
 // A variable that no name resolves to is reported, a variable that starts with an underscore is not
-// legacy: scope.spice:130-132, 225-228
 #[test]
 f<bool> testUnusedVariable() {
     CallRun run = CallRun("f<int> main() {\n    int unusedVar = 12;\n    double _ = 13.34;\n    int used = 1;\n    return used;\n}\n");
@@ -85,7 +84,6 @@ f<bool> testAssignmentCountsAsUse() {
 }
 
 // A parameter that is not used is reported as a variable, `this` and `result` are not
-// legacy: scope.spice:130-132, 225-228
 #[test]
 f<bool> testUnusedParameterIsAVariable() {
     CallRun run = CallRun("type Counter struct {\n    int count\n}\n\nf<int> Counter.get(int offset) {\n    return this.count;\n}\n\nf<int> main() {\n    Counter c = Counter{1};\n    return c.get(2);\n}\n");
@@ -102,7 +100,6 @@ f<bool> testCapturedVariableCountsAsUsed() {
 }
 
 // A function that nobody calls is reported with its signature. `main`, a function that is called and a function that is referenced are not
-// legacy: scope.spice:157-168
 #[test]
 f<bool> testUnusedFunctionAndProcedure() {
     CallRun run = CallRun("f<int> add(int a, int b) {\n    return a + b;\n}\n\np show() {}\n\nf<int> _helper() {\n    return 1;\n}\n\nf<int> twice(int a) {\n    return a * 2;\n}\n\np ref() {}\n\nf<int> main() {\n    p() fct = ref;\n    fct();\n    return twice(2);\n}\n");
@@ -111,7 +108,6 @@ f<bool> testUnusedFunctionAndProcedure() {
 }
 
 // A struct that is not used, and the field and the method of a struct that is
-// legacy: scope.spice:169-181, 190-220
 #[test]
 f<bool> testUnusedStructFieldAndMethod() {
     CallRun run = CallRun("type Unused struct {\n    int x\n}\n\ntype Counter struct {\n    int used\n    int idle\n}\n\np Counter.reset() {}\n\np Counter.bump() {\n    this.used++;\n}\n\nf<int> main() {\n    Counter c = Counter{1, 2};\n    c.bump();\n    return 0;\n}\n");
@@ -120,7 +116,6 @@ f<bool> testUnusedStructFieldAndMethod() {
 }
 
 // The items of an enum are reported, the enum itself is not. A case constant and a name with a scope mark an item
-// legacy: scope.spice:221-224
 #[test]
 f<bool> testUnusedEnumItem() {
     CallRun run = CallRun("type Color enum {\n    RED,\n    GREEN,\n    BLUE\n}\n\nf<int> main() {\n    int c = Color::RED;\n    switch c {\n        case Color::GREEN: { return 1; }\n        default: {}\n    }\n    return 0;\n}\n");
@@ -129,7 +124,6 @@ f<bool> testUnusedEnumItem() {
 }
 
 // A type alias that no type name uses, and a global variable that no name uses
-// legacy: scope.spice:182-187
 #[test]
 f<bool> testUnusedAliasAndGlobal() {
     CallRun run = CallRun("type Number alias int;\ntype Other alias long;\nconst int LIMIT = 4;\nint UNUSED_GLOBAL = 5;\n\nf<int> main() {\n    Number n = 1;\n    return n + LIMIT;\n}\n");
@@ -138,7 +132,6 @@ f<bool> testUnusedAliasAndGlobal() {
 }
 
 // The public primitives and enums of a library are its API: they are never unused there, a function or a struct is
-// legacy: scope.spice:142-143
 #[test]
 f<bool> testPublicPrimitivesOfALibraryAreNotReported() {
     const string source = "public int EXPORTED = 3;\npublic type Mode enum {\n    FAST,\n    SLOW\n}\n\np idle() {}\n\nf<int> main() {\n    return 0;\n}\n";
@@ -151,7 +144,6 @@ f<bool> testPublicPrimitivesOfALibraryAreNotReported() {
 }
 
 // An alias that only a constructor call names is used
-// legacy: symbol-table.spice:283
 #[test]
 f<bool> testAliasOfAConstructorCallIsUsed() {
     CallRun run = CallRun("type Point struct {\n    int x\n}\n\np Point.ctor(int x) {\n    this.x = x;\n}\n\ntype Alias alias Point;\n\nf<int> main() {\n    Point pt = Alias(1);\n    return pt.x;\n}\n");
@@ -160,7 +152,6 @@ f<bool> testAliasOfAConstructorCallIsUsed() {
 }
 
 // A public procedure is part of the API of a library, a private one is reported there. An executable reports both
-// legacy: scope.spice:142-143 (a function is an extended primitive)
 #[test]
 f<bool> testPublicFunctionsOfALibraryAreNotReported() {
     const string source = "public p api() {}\n\np idle() {}\n\nf<int> main() {\n    return 0;\n}\n";
@@ -180,7 +171,6 @@ f<bool> testUnfinishedBodyReportsNoVariables() {
 }
 
 // A parameter by value of a struct with a copy constructor gets the warning, a reference does not
-// legacy: TC:2376-2381
 #[test]
 f<bool> testNonTrivialParamByValueWarns() {
     CallRun run = CallRun("type Obj struct {\n    int a\n}\n\np Obj.ctor(const Obj& other) {\n    this.a = other.a;\n}\n\np take(Obj value) {\n    int a = value.a;\n}\n\np look(const Obj& value) {\n    int a = value.a;\n}\n\nf<int> main() {\n    Obj o = Obj{1};\n    take(o);\n    look(o);\n    return 0;\n}\n");

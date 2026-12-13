@@ -72,7 +72,6 @@ f<ImportResolution> makeImportError(SemanticErrorType code, const String& messag
  * @param pathInRootDir Import path, relative to the dir it is resolved against
  * @return Dir of the package, relative to the same dir, or an empty string if the path does not lead into a package
  */
-// legacy: importcollector/import-collector.spice:201-217
 public f<String> getPackageDir(const String& pathInRootDir) {
     unsigned long packageNameStart;
     const long infixIdx = pathInRootDir.rfind(PACKAGES_DIR_INFIX);
@@ -103,7 +102,6 @@ public f<String> getPackageDir(const String& pathInRootDir) {
  * @param candidatePaths Receives all checked candidates, with descending priority
  * @return Path of the file, or an empty path if none of the candidates exists
  */
-// legacy: util/system-util.spice:417-438
 public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, const FilePath& basePath, const FilePath& requestingFilePath, IFileSystem* fs, Vector<FilePath>& candidatePaths) {
     buildPlatformCandidates(roots.osName, roots.archName, basePath, candidatePaths);
 
@@ -138,7 +136,6 @@ public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, co
  * @param fs File system
  * @return The file, or the error with the message of legacy
  */
-// legacy: importcollector/import-collector.spice:56-142
 public f<ImportResolution> resolveImport(const String& importPath, const FilePath& importer, const ImportRoots& roots, IFileSystem* fs) {
     // Validate the import path before resolving it against any base directory. Import paths must be relative and
     // must not contain parent-directory ('..') components

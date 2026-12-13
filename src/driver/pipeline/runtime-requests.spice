@@ -12,7 +12,6 @@ import "@/sema/resolve/type-resolver";
  * What the pipeline does for a module that a runtime module request loads in the middle of the middle end: the declarations of the new modules are prepared
  * at once, where legacy runs the first type checker run of a module when it creates it
  */
-// legacy: global/runtime-module-manager.spice:170-190 (loadModule), global/global-resource-manager.spice:208-244 (createSourceFile)
 public type IModulePreparer interface {
     /**
      * Prepare the declarations of the module, after the ones of the modules that it imports. A module that is prepared already is left alone
@@ -27,7 +26,6 @@ public type IModulePreparer interface {
  * freestanding runtime), handed to the runtime module manager. The steps of sema that legacy does while it loads a runtime module are done here: the names
  * of the module are merged, and its declarations are prepared before the request goes on.
  */
-// legacy: typechecker/type-checker.spice:445-475, 2652-2680 (ensureLoadedRuntimeForTypeName, ensureLoadedRuntimeForFunctionName), source-file.spice:1049-1060
 public type RuntimeRequests struct : ITypeRuntimeHooks, IRuntimeModuleHooks {
     public RuntimeModuleManager* manager // Set after the manager exists, which needs these hooks first
     const RuntimeCatalog* catalog

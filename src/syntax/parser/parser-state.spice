@@ -60,20 +60,17 @@ public p ParserState.ctor(TokenStream* stream, const SourceManager* sourceManage
     this.skipIgnoredTokens();
 }
 
-// legacy: parser/parser.spice:167-171
 p ParserState.skipIgnoredTokens() {
     while isIgnoredTokenType(this.stream.getToken().tokenType) {
         this.stream.advance();
     }
 }
 
-// legacy: parser/parser.spice:174-177
 public p ParserState.advance() {
     this.stream.advance();
     this.skipIgnoredTokens();
 }
 
-// legacy: parser/parser.spice:148-150
 public f<bool> ParserState.currentTokenIs(TokenType tokenType) {
     return this.stream.getToken().tokenType == tokenType;
 }
@@ -85,12 +82,10 @@ public f<bool> ParserState.currentTokenIs(TokenType tokenType) {
  * @param offset Number of relevant tokens ahead
  * @return Type of that token, EOF behind the end
  */
-// legacy: parser/parser.spice:201-203
 public f<TokenType> ParserState.tokenAt(long offset) {
     return this.stream.peekRelevantType(cast<unsigned long>(offset));
 }
 
-// legacy: parser/parser.spice:190-196
 public f<bool> ParserState.consumeIf(TokenType tokenType) {
     if this.currentTokenIs(tokenType) {
         this.advance();
@@ -99,7 +94,6 @@ public f<bool> ParserState.consumeIf(TokenType tokenType) {
     return false;
 }
 
-// legacy: parser/parser.spice:180-187
 public p ParserState.expect(TokenType tokenType) {
     if !this.currentTokenIs(tokenType) {
         this.failUnexpectedToken();
@@ -123,7 +117,6 @@ public p ParserState.failUnexpectedToken() {
  * @param span Location of the error
  * @param message Text after the prefix
  */
-// legacy: parser/parser.spice:2935-2939 (throwParserError)
 public p ParserState.fail(ParserErrorType code, const Span& span, const String& message) {
     if this.failed {
         return;
@@ -163,12 +156,10 @@ public f<Symbol> ParserState.intern(const String& text) {
     return this.interner.intern(text);
 }
 
-// legacy: parser/parser.spice:206-208
 public f<bool> ParserState.isGenericOpenAhead() {
     return this.pendingLess || this.currentTokenIs(TokenType::LESS);
 }
 
-// legacy: parser/parser.spice:211-217
 public p ParserState.consumeGenericOpen() {
     if this.pendingLess {
         this.pendingLess = false;
@@ -181,7 +172,6 @@ public p ParserState.consumeGenericOpen() {
  * Consume the `>` that closes a type list. A `>>` token closes two lists: the first call consumes the token and remembers the
  * second `>`, the second call only takes the remembered one.
  */
-// legacy: parser/parser.spice:221-234
 public p ParserState.consumeGenericClose() {
     if this.pendingGreaters > 0u {
         this.pendingGreaters--;
@@ -208,7 +198,6 @@ public f<unsigned int> ParserState.startOffset() {
  * @param start Start offset of the node
  * @return Span of the node
  */
-// legacy: parser/parser.spice:96-106 (concludeNode: `previousRelevantToken.endOffset - 1`, here the stop is exclusive)
 public f<Span> ParserState.finishSpan(unsigned int start) {
     const Token prev = this.stream.getPreviousRelevantToken();
     unsigned int stop = prev.span.stop;
@@ -229,7 +218,6 @@ public f<Span> ParserState.finishSpan(unsigned int start) {
  * @param isTypeIdentifier Whether a type identifier is expected
  * @return Text of the current token
  */
-// legacy: parser/parser.spice:309-328
 public f<String> ParserState.getIdentifier(bool isTypeIdentifier) {
     const Token token = this.stream.getToken();
     const String identifier = this.tokenText(token);
@@ -242,12 +230,11 @@ public f<String> ParserState.getIdentifier(bool isTypeIdentifier) {
     return identifier;
 }
 
-// legacy: parser/parser.spice:33-35
 public f<bool> isReservedKeyword(const String& identifier) {
     return identifier == "new" || identifier == "stash" || identifier == "pick" || identifier == "sync" || identifier == "class";
 }
 
-// legacy: symboltablebuilder/qual-type.spice:44-47. The names are syntactic here, so they are not imported from sema
+// The names are syntactic here, so they are not imported from sema
 public f<bool> isReservedTypeName(const String& identifier) {
     return identifier == "String" || identifier == "Result" || identifier == "Error" || identifier == "TypeInfo" || identifier == "IIterator" || identifier == "ArrayIterator";
 }
@@ -260,7 +247,6 @@ public f<bool> isReservedTypeName(const String& identifier) {
  * @param fragments Receives the fragments
  * @param fqName Receives the joined name, with the separator behind each fragment
  */
-// legacy: parser/parser.spice:870-879
 public p ParserState.parseNamePrefix(TokenType separatorType, string separator, SmallVec<Symbol>& fragments, String& fqName) {
     while this.currentTokenIs(TokenType::IDENTIFIER) && this.tokenAt(1l) == separatorType && !this.failed {
         const String fragment = this.getIdentifier(false);

@@ -104,7 +104,6 @@ f<QualType> ImplicitMemberLowering.getMemberType(unsigned long index) {
     return index < interfaceCount ? this.instance.interfaceTypes.get(index) : this.instance.fieldTypes.get(index - interfaceCount);
 }
 
-// legacy: model/struct.spice:95-110 (hasSynthesizedVTablePtr, getFieldElementIndex)
 f<bool> ImplicitMemberLowering.hasSynthesizedVTablePtr() {
     return this.sema.decls.getStruct(this.instance.decl).hasSynthesizedVTablePtr();
 }
@@ -159,7 +158,6 @@ f<bool> ImplicitMemberLowering.getStructOfField(const QualType& fieldType, Struc
  * @param fieldStruct The struct of the field
  * @return The substantiation of the callee for the field struct, or the callee itself
  */
-// legacy: typechecker/function-manager.spice (matchFunction makes the manifestation of the function of the preset)
 f<FunctionInstanceId> ImplicitMemberLowering.resolveCallee(FunctionInstanceId callee, StructInstanceId fieldStruct) {
     const StructInstance& owner = this.sema.instances.structs.get(fieldStruct);
     if !isFunctionInstanceId(callee) || owner.isPreset {
@@ -175,7 +173,6 @@ f<FunctionInstanceId> ImplicitMemberLowering.resolveCallee(FunctionInstanceId ca
     return callee;
 }
 
-// legacy: irgenerator/ir-generator.spice:6761-6777 (the vtable of generateCtorBodyPreamble)
 p ImplicitMemberLowering.addVtableStores(Vector<SirId>& out) {
     if !this.queries.emitsVTable(*this.instance) {
         return;
@@ -203,7 +200,6 @@ p ImplicitMemberLowering.addVtableStores(Vector<SirId>& out) {
  *
  * @param out Receives the statements
  */
-// legacy: irgenerator/ir-generator.spice:6743-6827 (generateCtorBodyPreamble), typechecker/type-checker.spice:7731-7778 (createCtorBodyPreamble)
 p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
     this.addVtableStores(out);
     const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
@@ -246,7 +242,6 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
 }
 
 // One member of a copy or a move constructor
-// legacy: irgenerator/ir-generator.spice:6869-6940 (generateCopyCtorBodyPreamble), 6983-7041 (generateMoveCtorBodyPreamble)
 p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<SirId>& out) {
     const QualType memberType = this.getMemberType(member);
     StructInstanceId fieldStruct;
@@ -293,7 +288,6 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
 }
 
 // The vtable pointer of the struct that is copied or moved from
-// legacy: irgenerator/ir-generator.spice:6862-6866 (generateCopyCtorBodyPreamble)
 p ImplicitMemberLowering.addVtableCopy(Vector<SirId>& out) {
     if !this.hasSynthesizedVTablePtr() {
         return;
@@ -306,7 +300,6 @@ p ImplicitMemberLowering.addVtableCopy(Vector<SirId>& out) {
 }
 
 // The destructor: the fields in the reverse order, a struct by its destructor and a heap pointer by a free
-// legacy: irgenerator/ir-generator.spice:7054-7101 (generateDtorBodyPreamble)
 p ImplicitMemberLowering.addFieldDrops(Vector<SirId>& out) {
     const StructDecl& structDecl = this.sema.decls.getStruct(this.instance.decl);
     const unsigned long interfaceCount = this.instance.interfaceTypes.getSize();
@@ -347,7 +340,6 @@ f<SirId> ImplicitMemberLowering.makeRoot(const Vector<SirId>& statements, const 
     return this.body.store.addBlock(block, QualType(), Span());
 }
 
-// legacy: typechecker/type-checker.spice:7284-7344 (createDefaultStructMethod: the parameters of the implicit member)
 p ImplicitMemberLowering.buildBody(SirBody& built, FunctionInstanceId member, bool hasOther) {
     this.body = &built;
     DerivationError error;
@@ -389,7 +381,6 @@ p ImplicitMemberLowering.lowerMember(FunctionInstanceId member) {
 }
 
 // A constructor that starts with a call of another constructor of its struct leaves the preamble to that one
-// legacy: ast/ast-nodes.spice:2566 (getLeadingCtorCall)
 f<bool> ImplicitMemberLowering.startsWithCtorCall(const SirBody& userBody) {
     const BlockNode& root = userBody.store.getBlock(userBody.root);
     if root.statements.count == 0u {
@@ -408,7 +399,6 @@ f<bool> ImplicitMemberLowering.startsWithCtorCall(const SirBody& userBody) {
 }
 
 // The preamble in front of the statements of a constructor that the source declares
-// legacy: irgenerator/ir-generator.spice:2028-2033 (the call of generateCtorBodyPreamble in visitFctDef)
 p ImplicitMemberLowering.prependPreamble(FunctionInstanceId member) {
     SirBody& userBody = this.bodies.get(this.sema.instances.functions.get(member).body);
     if userBody.hasErrors || !isSirId(userBody.root) || userBody.thisLocal == noLocalId() || this.startsWithCtorCall(userBody) {

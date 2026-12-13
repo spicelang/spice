@@ -89,7 +89,6 @@ f<String> getDefinitionName(const QualifierContext& context) {
  * @param context Where the data type stands
  * @return The verdict
  */
-// legacy: typechecker/type-checker.spice:2548-2595 (visitDataType, the qualifier loop)
 public f<QualifierVerdict> checkTypeQualifier(TypeStore& store, QualifierType kind, const QualType& qualType, const QualType& baseType,
     const QualifierContext& context) {
     QualifierVerdict verdict;

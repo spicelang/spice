@@ -43,7 +43,6 @@ import "@/syntax/ast/ast-store";
  * The lambda of a lambda is checked by the same factory: every expression checker that the factory builds asks it too. The factory points into the frame of the
  * check of one body (`BodyChecker.checkBody`), so it must not be stored beyond it.
  */
-// legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
 public type LambdaFactory struct : ILambdaBodies {
     const AstStore* ast
     SemaContext* sema

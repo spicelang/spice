@@ -71,7 +71,6 @@ public f<const FunctionDecl&> ModelView.getFunctionDecl(const FunctionInstance& 
  * @param id A function instance
  * @return The signature of the function, which the error return trace shows
  */
-// legacy: model/function.spice:90-106 (Function.getSignature)
 public f<String> ModelView.getFunctionSignature(FunctionInstanceId id) {
     return this.mangler.getFunctionSignature(this.getInstance(id));
 }
@@ -80,7 +79,6 @@ public f<String> ModelView.getFunctionSignature(FunctionInstanceId id) {
  * @param qt A type
  * @return The name of the type with its sizes and without `public`, which the metadata of the types shows
  */
-// legacy: symboltablebuilder/qual-type.spice:853-879 (getName(true, true))
 public f<String> ModelView.getTypeName(const QualType& qt) {
     return this.mangler.getTypeName(qt, true, true);
 }
@@ -97,7 +95,6 @@ public f<String> ModelView.getDeclName(DeclId decl) {
  * @param id A function instance
  * @return The name of the function in the LLVM module
  */
-// legacy: model/function.spice (getMangledName)
 public f<String> ModelView.getFunctionName(FunctionInstanceId id) {
     // A struct method that is inherited from an interface default method is implemented by the default method
     const FunctionInstance& instance = this.getInstance(id);

@@ -67,7 +67,6 @@ p addStageField(JsonValue* object, string key, const StageTimers& timers, StageK
  * @param optLevel Opt level
  * @return Name of the opt level like it is passed on the command line (without the dash)
  */
-// legacy: compile-stats.spice:50-59
 public f<string> getOptLevelName(OptLevel optLevel) {
     switch optLevel {
         case OptLevel::O0: { return "O0"; }
@@ -90,7 +89,6 @@ public f<string> getOptLevelName(OptLevel optLevel) {
  * @param peakMemoryBytes Peak memory usage of the compiler process
  * @return Compile statistics as a JSON object (heap-allocated, release it with deleteJsonValue)
  */
-// legacy: compile-stats.spice:69-147
 public f<JsonValue*> buildCompileStats(const ResolvedOptions& options, unsigned long jobCount, const CompileWallTimes& wallTimes,
     const StageTimers& timers, const CompileStatsCounters& counters, unsigned long peakMemoryBytes) {
     result = __new<JsonValue>(JsonValueKind::JSON_OBJECT);
@@ -152,7 +150,6 @@ public f<JsonValue*> buildCompileStats(const ResolvedOptions& options, unsigned 
  * @param stats Compile statistics (see `buildCompileStats`)
  * @return The content of the statistics file: pretty JSON with a trailing newline
  */
-// legacy: compile-stats.spice:155-163
 public f<String> serializeCompileStats(JsonValue* stats) {
     JsonSerializer serializer = JsonSerializer(/*pretty=*/true);
     return serializer.serialize(*stats) + "\n";
@@ -166,7 +163,6 @@ public f<String> serializeCompileStats(JsonValue* stats) {
  * @param error Message for the I/O error if the write fails: 'Failed to write compile statistics: <path>'
  * @return Whether the file was written
  */
-// legacy: compile-stats.spice:155-169
 public f<bool> writeCompileStats(const FilePath& statsFile, JsonValue* stats, String& error) {
     const String content = serializeCompileStats(stats);
     // writeFile reports a failed write as ok(false)
@@ -183,7 +179,6 @@ public f<bool> writeCompileStats(const FilePath& statsFile, JsonValue* stats, St
  * @param coreCount Number of CPU cores of the machine, 0 or less if unknown
  * @return Number of modules that may be compiled at the same time (always >= 1)
  */
-// legacy: global-resource-manager.spice:295-304 (getCompileJobCount)
 public f<unsigned long> getCompileJobCount(const ResolvedOptions& options, long coreCount) {
     // An explicit job count always wins
     if options.compileJobCount > 0u {
@@ -197,7 +192,7 @@ public f<unsigned long> getCompileJobCount(const ResolvedOptions& options, long 
  * @param sourceManager Source manager that holds the texts of all files of the compilation
  * @return The number of lines of all files: the newlines, plus one for a non-empty file without a trailing newline
  */
-// legacy: global-resource-manager.spice:325-340 (getTotalLineCount). The texts come from the source manager instead of a second read from disk
+// The texts come from the source manager instead of a second read from disk
 public f<unsigned long> getTotalLineCount(const SourceManager& sourceManager) {
     result = 0ul;
     const unsigned long fileCount = sourceManager.getFileCount();

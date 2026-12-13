@@ -18,7 +18,6 @@ import "@/source/span";
  * @param installPath Path of the installed executable in the Spice bin dir
  * @return Whether the executable was deleted
  */
-// legacy: driver.spice:652-665 (Driver.finalizeOptions, the uninstall part)
 public f<bool> uninstallExecutable(const FilePath& installPath) {
     if installPath.exists() && deleteFile(installPath.toString()) {
         printf("Successfully uninstalled.\n");

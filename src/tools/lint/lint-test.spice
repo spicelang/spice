@@ -50,7 +50,6 @@ f<String> lintForTest(const string text, const LintConfig& config) {
     return rendered;
 }
 
-// legacy: linter/rules/naming-convention-rule.spice:24-48
 #[test]
 f<bool> testNamingPredicates() {
     assert isCamelCase(String("camelCase")) && isCamelCase(String("x")) && !isCamelCase(String("PascalCase")) && !isCamelCase(String("snake_case")) && !isCamelCase(String(""));
@@ -70,7 +69,6 @@ f<bool> testNamingConventionFindings() {
     return true;
 }
 
-// legacy: linter/rules/too-many-parameters-rule.spice:22-35
 #[test]
 f<bool> testTooManyParameters() {
     LintConfig config;
@@ -80,7 +78,6 @@ f<bool> testTooManyParameters() {
     return true;
 }
 
-// legacy: linter/rules/cyclomatic-complexity-rule.spice:20-54
 #[test]
 f<bool> testCyclomaticComplexity() {
     LintConfig config;
@@ -102,7 +99,6 @@ f<bool> testDisabledRulesAndOperators() {
     return true;
 }
 
-// legacy: util/manifest.spice:262-302 (testManifestConfig, the lint part)
 #[test]
 f<bool> testReadLintConfig() {
     const FilePath testDir = makeUniqueTestDir("spice-lint-config-test");

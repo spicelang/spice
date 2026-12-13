@@ -46,7 +46,6 @@ public type ResolvePlan struct {
  * @param outputContainer Output container
  * @return File extension without the leading dot
  */
-// legacy: util/system-util.spice:526-575
 public f<string> getOutputFileExtension(const String& triple, OutputContainer outputContainer) {
     // Extensions per output container: executable, object file, static library and shared library
     const string[4] extensionsWasm = ["wasm", "o", "a", "so"];
@@ -75,7 +74,7 @@ public f<string> getOutputFileExtension(const String& triple, OutputContainer ou
     return extensionsLinux[outputContainer];
 }
 
-// legacy: util/system-util.spice:526-538. Looks for the OS names anywhere in the triple, unlike isTripleOsDarwin
+// Looks for the OS names anywhere in the triple, unlike isTripleOsDarwin
 f<bool> isDarwinTriple(const String& triple) {
     const string[9] darwinOsNames = ["darwin", "macos", "ios", "tvos", "watchos", "driverkit", "xros", "visionos", "bridgeos"];
     for unsigned int i = 0; i < len(darwinOsNames); i++ {
@@ -136,7 +135,6 @@ public f<bool> OptionResolver.resolve(const RawOptions& raw, ResolvedOptions& op
  * Complete the options, once all arguments were parsed. Here, the paths are derived and the install and uninstall requests
  * are prepared. Never fails.
  */
-// legacy: driver.spice:638-697 (Driver.finalizeOptions)
 public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
     if raw.shouldInstall || raw.shouldUninstall {
         // Prepare the installation path
@@ -200,7 +198,6 @@ public p OptionResolver.finalizeOptions(const RawOptions& raw, ResolvedOptions& 
  *
  * @return Whether the options are valid. If not, `failure` says why
  */
-// legacy: driver.spice:333-506 (Driver.enrich)
 public f<bool> OptionResolver.enrich(const RawOptions& raw, ResolvedOptions& options, ResolvePlan& plan) {
     // An opt level or debug info level given explicitly wins over the value in the options
     if raw.optLevel.isPresent() {
@@ -381,7 +378,6 @@ p OptionResolver.inferBuildVars(ResolvedOptions& options) {
  * the target. LLVM aborts with a fatal error on code models, that the target does not support, so they are rejected here,
  * like Clang does.
  */
-// legacy: driver.spice:513-564 (Driver.resolveRelocAndCodeModel)
 f<bool> OptionResolver.resolveRelocAndCodeModel(ResolvedOptions& options) {
     // Position independent executables by default, so that the executable image gets ASLR as well. Freestanding code has no
     // dynamic loader, that could relocate it, so it is static by default. Except for the TPDE backend, which always emits

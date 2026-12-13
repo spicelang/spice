@@ -530,7 +530,7 @@ f<bool> testForLoopOrder() {
     return true;
 }
 
-// legacy: TC:3173-3306. The iterator is checked in the scope around the loop, the protocol in the head scope, the item in the body scope, which counts as a loop
+// The iterator is checked in the scope around the loop, the protocol in the head scope, the item in the body scope, which counts as a loop
 #[test]
 f<bool> testForeachScopesAndSteps() {
     StmtRun run = StmtRun("p test() {\n    foreach int i : items {\n        y;\n    }\n}\n", false);

@@ -30,7 +30,6 @@ import "@/source/source-manager";
  * @param aborted Receives whether the compilation ends after this module (`--abort-after-dump`)
  * @return Whether the job went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:754-765 (concludeCompilation: the object file is registered with the linker)
 public f<bool> mergeResult(ModuleId module, const BackEndResult& jobResult, const SourceManager& sourceManager, IDiagnosticSink* sink, StageTimers& timers,
     CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
     const unsigned long timerModule = cast<unsigned long>(module.index);

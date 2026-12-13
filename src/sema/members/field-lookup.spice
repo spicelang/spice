@@ -19,7 +19,6 @@ import "@/sema/types/type-store";
 /**
  * A field that was found, with the way to it
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice (the entry of the field), model/struct.spice:119-155 (the index path)
 public type FieldRef struct {
     public QualType fieldType // The type of the field with its qualifiers: `public` and `compose` are among them
     public Vector<unsigned long> path // The element indices of the LLVM structs on the way: the struct, then the struct of the composed field, and so on. The vtable pointer is element 0 of a struct that has one
@@ -59,7 +58,6 @@ public p FieldLookup.ctor(const DeclTable* decls, const InstanceTable* instances
 }
 
 // The element index of a field in the LLVM struct: a synthesized vtable pointer shifts all fields by one
-// legacy: model/struct.spice:108-110 (getFieldElementIndex)
 f<unsigned long> FieldLookup.getElementIndex(const StructInstance& instance, unsigned long orderIndex) {
     return this.decls.structs.get(this.decls.get(instance.decl).slot).hasSynthesizedVTablePtr() ? orderIndex + 1ul : orderIndex;
 }
@@ -83,7 +81,6 @@ f<QualType> FieldLookup.getMemberType(const StructInstance& instance, unsigned l
  * @param out Receives the field and the path to it
  * @return Whether the field was found, is missing, or the struct has no instance
  */
-// legacy: model/struct.spice:119-155 (lookupInComposedFields)
 public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& structType, Symbol name, FieldRef& out) {
     const FieldLookupResult own = this.lookupOwnField(structType, name, out);
     if own != FieldLookupResult::MISSING {
@@ -122,7 +119,6 @@ public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& struct
  * @param out Receives the field and the path to it
  * @return Whether the field was found, is missing, or the struct has no instance
  */
-// legacy: symboltablebuilder/scope.spice (lookupStrict in the scope of the struct)
 public f<FieldLookupResult> FieldLookup.lookupOwnField(const QualType& structType, Symbol name, FieldRef& out) {
     StructInstanceId id;
     if !this.instances.findStruct(structType.id, id) {
@@ -150,7 +146,6 @@ public f<FieldLookupResult> FieldLookup.lookupOwnField(const QualType& structTyp
  * @param out Receives the field. The path holds the order index of the field
  * @return Whether the field was found, is missing, or the union has no instance
  */
-// legacy: typechecker/type-checker.spice:4596-4613 (the lookup in the scope of the union)
 public f<FieldLookupResult> FieldLookup.lookupUnionField(const QualType& unionType, Symbol name, FieldRef& out) {
     UnionInstanceId id;
     if !this.instances.findUnion(unionType.id, id) {
@@ -173,7 +168,6 @@ public f<FieldLookupResult> FieldLookup.lookupUnionField(const QualType& unionTy
  * @param aggregate A struct or union type that has an instance
  * @return The name of the declaration of the type, without template types (legacy: `getSubType`)
  */
-// legacy: symboltablebuilder/qual-type.spice (getSubType)
 public f<Symbol> FieldLookup.getDeclName(const QualType& aggregate) {
     StructInstanceId structId;
     if this.instances.findStruct(aggregate.id, structId) {
@@ -191,7 +185,6 @@ public f<Symbol> FieldLookup.getDeclName(const QualType& aggregate) {
  * @param out Receives the module that declares the type
  * @return Whether the type has an instance
  */
-// legacy: scope.spice:528-530 (isImportedBy asks the source file of the scope of the struct)
 public f<bool> FieldLookup.getDeclModule(const QualType& aggregate, ModuleId& out) {
     StructInstanceId structId;
     if this.instances.findStruct(aggregate.id, structId) {

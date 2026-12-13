@@ -29,7 +29,6 @@ public p BuiltinTable.ctor(Interner& interner) {
  * @param kind Receives the kind
  * @return Whether the name is the one of a builtin function
  */
-// legacy: typechecker/builtin-functions.spice:76-106 (lookupBuiltinFunction), type-checker.spice:5074-5077
 public f<bool> BuiltinTable.find(Symbol name, BuiltinKind& kind) {
     for unsigned int i = 0u; i < BUILTIN_COUNT; i++ {
         if this.names.get(i) == name {

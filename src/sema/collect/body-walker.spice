@@ -109,7 +109,6 @@ public p BodyWalker.ctor(const AstStore* store, SemaContext* sema, Interner* int
  * @param isMethod Whether the function is a method: it has the implicit `this` variable
  * @param hasResult Whether it is a function: it has the implicit `result` variable
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:146-227 (visitFctOrProcDef), 254-295 (visitMainFctDef)
 public p BodyWalker.walkFunction(NodeId paramLst, NodeId body, DeclId owner, bool isMethod, bool hasResult) {
     this.owner = owner;
     this.hasOwner = isMethod;
@@ -160,7 +159,6 @@ f<unsigned long> BodyWalker.find(Symbol name, unsigned long from, unsigned long 
 /**
  * Whether a scope above the innermost one has the name: the enclosing scopes of the body, the fields of the struct of a method and the module scope
  */
-// legacy: symboltablebuilder/symbol-table.spice:181-216 (lookup)
 f<bool> BodyWalker.isDeclaredAbove(Symbol name) {
     const unsigned long innermost = this.frames.back().start;
     if this.find(name, 0ul, innermost) < innermost {
@@ -191,7 +189,6 @@ p BodyWalker.visitParams(NodeId paramLst) {
  * A variable, a parameter or the variable of a loop: it is new in its scope, and in the head of the loop if the scope is the body of the loop. The
  * initializer is visited before the name is inserted
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:829-858 (visitDeclStmt), symbol-table.spice:83-111 (insert: the shadow warning)
 p BodyWalker.visitDeclStmt(NodeId id) {
     const DeclStmtNode& node = this.store.getDeclStmt(id);
     const unsigned long count = this.frames.getSize();
@@ -281,7 +278,7 @@ p BodyWalker.visit(NodeId id) {
     }
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:590-618 (visitForLoop). The init declaration is in the head, the condition and the incrementer have a scope of their own
+// The init declaration is in the head, the condition and the incrementer have a scope of their own
 p BodyWalker.visitForLoop(NodeId id) {
     const ForLoopNode& node = this.store.getForLoop(id);
     this.pushFrame(true);
@@ -292,7 +289,7 @@ p BodyWalker.visitForLoop(NodeId id) {
     this.popFrame();
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:620-647 (visitForeachLoop). The index is in the head, the item in the body. The iterator is not visited
+// The index is in the head, the item in the body. The iterator is not visited
 p BodyWalker.visitForeachLoop(NodeId id) {
     const ForeachLoopNode& node = this.store.getForeachLoop(id);
     this.pushFrame(true);
@@ -304,7 +301,7 @@ p BodyWalker.visitForeachLoop(NodeId id) {
     this.popFrame();
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:649-683 (visitWhileLoop, visitDoWhileLoop). Both have the scope of a while body, the condition is in a scope of its own
+// Both have the scope of a while body, the condition is in a scope of its own
 p BodyWalker.visitWhileLoop(NodeId id) {
     const WhileLoopNode& node = this.store.getWhileLoop(id);
     this.pushFrame(false);
@@ -321,7 +318,7 @@ p BodyWalker.visitDoWhileLoop(NodeId id) {
     this.popFrame();
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:685-727 (visitIfStmt, visitElseStmt). The else branch is visited in the scope around the if
+// The else branch is visited in the scope around the if
 p BodyWalker.visitIfStmt(NodeId id) {
     const IfStmtNode& node = this.store.getIfStmt(id);
     this.pushFrame(false);
@@ -340,7 +337,7 @@ p BodyWalker.visitElseStmt(NodeId id) {
     this.visitInScope(node.body);
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:1008-1023 (visitTernaryExpr). The condition has no scope of its own, the two branches have
+// The condition has no scope of its own, the two branches have
 p BodyWalker.visitTernaryExpr(NodeId id) {
     const TernaryExprNode& node = this.store.getTernaryExpr(id);
     this.visit(node.condition);
@@ -348,7 +345,7 @@ p BodyWalker.visitTernaryExpr(NodeId id) {
     this.visitInScope(node.falseExpr);
 }
 
-// legacy: symboltablebuilder/symbol-table-builder.spice:1025-1048 (visitOperands, visitLogicalOrExpr, visitLogicalAndExpr). Every operand but the first has a scope
+// Every operand but the first has a scope
 p BodyWalker.visitOperands(const ChildRange& operands) {
     for unsigned int i = 0u; i < operands.count; i++ {
         if i == 0u {
@@ -362,7 +359,6 @@ p BodyWalker.visitOperands(const ChildRange& operands) {
 /**
  * A lambda: the attributes are checked first, then it gets a scope with the implicit `result` (only a lambda function), the parameters and the body
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:959-1006 (visitLambda, visitLambdaFunc, visitLambdaProc, visitLambdaExpr)
 p BodyWalker.visitLambda(NodeId lambdaAttr, NodeId paramLst, NodeId body, bool hasResult) {
     if isNodeId(lambdaAttr) {
         if checkAttrLst(*this.store, *this.interner, *this.sink, this.file, this.store.getLambdaAttr(lambdaAttr).attrLst, AttrTarget::LAMBDA) {

@@ -43,12 +43,10 @@ public f<bool> AsmConstraint.hasArg() {
     return this.kind != AsmConstraintKind::CLOBBER && !this.isDirectOutput();
 }
 
-// legacy: inline-asm.spice:44-46 (isAsmDigit)
 f<bool> isAsmDigit(char c) {
     return c >= '0' && c <= '9';
 }
 
-// legacy: inline-asm.spice:49-51 (getAsmDigitValue)
 f<unsigned long> getAsmDigitValue(char c) {
     return cast<unsigned long>(cast<int>(c) - cast<int>('0'));
 }
@@ -64,7 +62,6 @@ f<unsigned long> getAsmDigitValue(char c) {
  * @param errorMessage Receives the message, if the entry is invalid
  * @return Valid or not
  */
-// legacy: inline-asm.spice:73-123 (the first half of parseAsmConstraint)
 f<bool> parseAsmConstraintPrefix(const String& str, const String& entry, unsigned long& i, unsigned long end, AsmConstraint& constraint, String& errorMessage) {
     if str[i] == '~' {
         constraint.kind = AsmConstraintKind::CLOBBER;
@@ -129,7 +126,6 @@ f<bool> parseAsmConstraintPrefix(const String& str, const String& entry, unsigne
  * @param errorMessage Receives the message, if the entry is invalid
  * @return Valid or not
  */
-// legacy: inline-asm.spice:134-160 (the tied operand of parseAsmConstraint)
 f<bool> parseAsmTiedOperand(const String& str, const String& entry, unsigned long& i, unsigned long end, Vector<AsmConstraint>& constraints, AsmConstraint& constraint,
     String& errorMessage) {
     long outputIdx = 0l;
@@ -169,7 +165,6 @@ f<bool> parseAsmTiedOperand(const String& str, const String& entry, unsigned lon
  * @param errorMessage Receives the error message, if the entry is invalid
  * @return Valid or not
  */
-// legacy: inline-asm.spice:63-189 (parseAsmConstraint)
 f<bool> parseAsmConstraint(const String& str, unsigned long start, unsigned long end, Vector<AsmConstraint>& constraints, String& errorMessage) {
     const String entry = str.getSubstring(start, cast<long>(end - start));
     if start == end {
@@ -228,7 +223,6 @@ f<bool> parseAsmConstraint(const String& str, unsigned long start, unsigned long
  * @param errorMessage Receives the error message, if the constraint string is invalid
  * @return Valid or not
  */
-// legacy: inline-asm.spice:200-250 (parseAsmConstraints)
 public f<bool> parseAsmConstraints(const String& str, Vector<AsmConstraint>& constraints, String& errorMessage) {
     // Split the constraint string at the commas and parse each entry
     const unsigned long length = str.getLength();
@@ -289,7 +283,6 @@ public f<bool> parseAsmConstraints(const String& str, Vector<AsmConstraint>& con
  * @param isHandled Receives whether the text at the position was one of them
  * @return Valid or not
  */
-// legacy: inline-asm.spice:277-327 (the first half of verifyAsmTemplate)
 f<bool> verifyAsmTemplateEscape(const String& str, unsigned long& i, bool& inVariant, String& errorMessage, bool& isHandled) {
     const unsigned long length = str.getLength();
     isHandled = true;
@@ -341,7 +334,6 @@ f<bool> verifyAsmTemplateEscape(const String& str, unsigned long& i, bool& inVar
  * @param errorMessage Receives the error message, if the template string is invalid
  * @return Valid or not
  */
-// legacy: inline-asm.spice:262-365 (verifyAsmTemplate)
 public f<bool> verifyAsmTemplate(const String& str, unsigned long numOperands, String& errorMessage) {
     const unsigned long length = str.getLength();
     bool inVariant = false;

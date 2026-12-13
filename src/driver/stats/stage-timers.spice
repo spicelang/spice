@@ -96,7 +96,6 @@ public p StageTimers.reserve(unsigned long moduleCount) {
  * @param module Index of the module
  * @param stage Stage
  */
-// legacy: source-file.spice:1854-1865
 public p StageTimers.start(unsigned long module, StageKind stage) {
     this.reserve(module + 1ul);
     const long now = this.clock.getMicros();
@@ -112,7 +111,6 @@ public p StageTimers.start(unsigned long module, StageKind stage) {
  * @param module Index of the module
  * @param stage Stage
  */
-// legacy: source-file.spice:1867-1878
 public p StageTimers.stop(unsigned long module, StageKind stage) {
     assert !this.running.isEmpty();
     const long now = this.clock.getMicros();
@@ -176,7 +174,6 @@ p StageTimers.addSlice(const StageFrame& frame, long now) {
 /**
  * A timer for the wall time of a part of the compilation: the front end, the middle end, the back end, the linker and the whole run
  */
-// legacy: global-resource-manager.spice:81-84 (Timer with getDurationInMicros)
 public type WallTimer struct {
     IMicroClock* clock
     long startedAt = 0l

@@ -6,7 +6,6 @@
  *
  * @param rules The rows of the table so far
  */
-// legacy: {{ op.legacy }}
 public p add{{ op.camel }}Rules(Vector<OpRule>& rules) {
 {% for r in op.rules %}
     rules.pushBack(OpRule(OpKind::{{ r.op }}, TypeKind::{{ r.lhs }}, TypeKind::{{ r.rhs }}, ResultSel::{{ r.result_sel }}, TypeKind::{{ r.result_kind }}, {{ r.flags }}, LoweringKind::{{ r.lowering }}, OperandPrep::{{ r.prep }}));
@@ -18,7 +17,6 @@ public p add{{ op.camel }}Rules(Vector<OpRule>& rules) {
  * @param rhs Kind of the rhs operand, INVALID for a unary operator
  * @return The index of the row in the whole table (the `OpRuleId`, not an index among the rows of this operator), or UINT_MAX_VALUE if there is none
  */
-// legacy: {{ op.legacy }}
 public f<unsigned int> find{{ op.camel }}Rule(TypeKind lhs, TypeKind rhs) {
     switch lhs {
 {% for g in op.by_lhs %}

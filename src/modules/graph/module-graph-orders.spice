@@ -40,7 +40,6 @@ public type DependencyGraphEvent struct {
  * @param root Module to start at
  * @param skipStd Do not enter std modules. The walk of the warnings does not descend into them
  */
-// legacy: source-file.spice:390-417, 881-896, 1411-1440, 1510-1530, 1547-1579
 public f<Vector<ModuleId>> getPostOrder(ModuleGraph& graph, ModuleId root, bool skipStd = false) {
     Vector<ModuleId> order;
     Vector<bool> visited = Vector<bool>(graph.size(), false);
@@ -63,7 +62,6 @@ p visitPostOrder(ModuleGraph& graph, ModuleId id, bool skipStd, Vector<bool>& vi
  * The merge of the name registries is pre-order: a module merges all its direct dependencies first (in the order of their names), then the walk
  * continues with the dependencies. Each module is visited once. In a cycle the registry that a step reads may be merged only partially.
  */
-// legacy: source-file.spice:1687-1706 (mergeNameRegistriesRecursive)
 public f<Vector<RegistryMergeStep>> getRegistryMergeOrder(ModuleGraph& graph, ModuleId root) {
     Vector<RegistryMergeStep> steps;
     Vector<bool> visited = Vector<bool>(graph.size(), false);
@@ -93,7 +91,6 @@ p visitMergeOrder(ModuleGraph& graph, ModuleId id, Vector<bool>& visited, Vector
  * target, so the edges of a child come before the edge to it. A back edge to a node that was entered already is emitted without the node, and
  * two names of one module give two edges. Std modules are included.
  */
-// legacy: visualizer/dependency-graph-visualizer.spice:36-69
 public f<Vector<DependencyGraphEvent>> getDependencyGraphWalk(ModuleGraph& graph, ModuleId root) {
     Vector<DependencyGraphEvent> events;
     Vector<bool> visited = Vector<bool>(graph.size(), false);

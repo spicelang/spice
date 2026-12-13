@@ -22,7 +22,6 @@ public p DecodedConstant.ctor() {}
 /**
  * The spaces and comments between the sign and the digits: the parser skips them, the span of the constant holds them
  */
-// legacy: lexer/lexer.spice (the lexer skips whitespace and comments), parser/parser.spice:2360-2375 (parseNumeric: the sign and the number are separate tokens)
 public f<String> skipLiteralTrivia(const String& text) {
     // An offset walks over the trivia, so the text is copied once
     unsigned long offset = 0ul;
@@ -47,7 +46,6 @@ public f<String> skipLiteralTrivia(const String& text) {
 /**
  * The digits of a number literal: without the sign, the spaces behind it and the suffixes `s` and `l`. The `u` stays, the decoder takes it
  */
-// legacy: parser/parser.spice:2720-2806 (parseNumeric: the text of the number token)
 public f<String> getNumberLiteralText(const String& text, bool isNegative) {
     String digits = text;
     if isNegative && digits.getLength() > 0ul && digits[0] == '-' {
@@ -63,7 +61,6 @@ public f<String> getNumberLiteralText(const String& text, bool isNegative) {
 /**
  * The text of a char or string literal without its quotes
  */
-// legacy: parser/parser.spice:2720-2806 (parseNumeric), TC:4950-4984 (visitConstant: the value of the token without the quotes)
 public f<String> getQuotedLiteralText(const String& text) {
     assert text.getLength() >= 2l;
     // The second argument is the length: the text without both quotes
@@ -77,7 +74,6 @@ public f<String> getQuotedLiteralText(const String& text) {
  * @param text The source text of the node
  * @return The value, and the text of a string
  */
-// legacy: TC:4950-4984 (visitConstant), parser/parser.spice:2720-2806 (parseNumeric)
 public f<DecodedConstant> decodeConstant(const ConstantNode& node, const String& text) {
     DecodedConstant decoded;
     switch node.primitiveValueType {

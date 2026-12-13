@@ -20,7 +20,6 @@ import "@/syntax/ast/ast-node";
 /**
  * What analysis knows about a function instance
  */
-// legacy: model/function.spice:26-54 (used, alreadyTypeChecked, isNewlyInserted)
 public type FunctionInstanceState struct {
     public bool used
     public bool alreadyTypeChecked
@@ -36,7 +35,6 @@ public p FunctionInstanceState.ctor() {
 /**
  * What analysis knows about a struct, interface or union instance
  */
-// legacy: model/struct-base.spice:28-43 (used, isNewlyInserted, implicitDefaultMembersDecided)
 public type NominalInstanceState struct {
     public bool used
     public bool isNewlyInserted
@@ -60,7 +58,6 @@ public p NominalInstanceState.ctor() {
 /**
  * The state of a variable in time. The order is the one of legacy
  */
-// legacy: symboltablebuilder/lifecycle.spice:7-12
 public type LifecycleState enum {
     DEAD, // The symbol is not alive yet (e.g. not declared yet)
     DECLARED, // The symbol is declared but has no value yet
@@ -71,7 +68,6 @@ public type LifecycleState enum {
 /**
  * A variable of a body that no type could be inferred for. The first one of a module ends the compilation behind the visits of the module
  */
-// legacy: symboltablebuilder/scope.spice:248-265 (ensureSuccessfulTypeInference)
 public type UninferredVar struct {
     public unsigned int module // The index of the module id
     public Symbol name
@@ -81,7 +77,6 @@ public type UninferredVar struct {
 /**
  * A variable of a body that no name resolved to. The collector of the warnings (5h-b) turns the ones that count into `Unused variable` warnings
  */
-// legacy: symboltablebuilder/scope.spice:225-232 (collectWarnings, the default scope branch)
 public type UnusedLocal struct {
     public unsigned int module // The index of the module id
     public Symbol name
@@ -129,7 +124,6 @@ public const f<bool> AnalysisTables.isFrozen() {
  *
  * @param moduleIndex The index of the id of the module that declares the function
  */
-// legacy: typechecker/type-checker.spice:491-496 (requestRevisitIfRequired)
 public p AnalysisTables.requestRevisit(unsigned int moduleIndex) {
     assert !this.frozen;
     while this.revisits.getSize() <= cast<unsigned long>(moduleIndex) {
@@ -205,7 +199,6 @@ f<unsigned long> getFieldKey(TypeId owner, unsigned long orderIndex) {
  * @param owner The struct or union type that declares the field
  * @param orderIndex The position of the field among the members of the type, the implicit fields of the interfaces included
  */
-// legacy: typechecker/type-checker.spice:4624, 4664 (`memberEntry.used = true`), symboltablebuilder/symbol-table.spice:51-55 (copyContentsFrom)
 public p AnalysisTables.markFieldUsed(TypeId owner, unsigned long orderIndex) {
     assert !this.frozen;
     this.usedFields.upsert(getFieldKey(owner, orderIndex), true);
@@ -221,7 +214,6 @@ public f<bool> AnalysisTables.isFieldUsed(TypeId owner, unsigned long orderIndex
  *
  * @param decl A global variable, function, procedure, struct, interface, union, enum, alias or external declaration
  */
-// legacy: TC:2690 (visitCustomDataType), TC:4824 (visitAtomicExpr), TC:3488 (visitCaseConstant), TC:4853-4854 (a function as a value)
 public p AnalysisTables.markDeclUsed(DeclId decl) {
     assert !this.frozen;
     this.usedDecls.upsert(cast<unsigned long>(decl.index), true);
@@ -241,7 +233,6 @@ f<unsigned long> getEnumItemKey(DeclId decl, unsigned long position) {
  * @param decl The enum
  * @param position The position of the item among the items of the enum
  */
-// legacy: TC:4824, TC:3488 (the entry of an item, which the enum scope holds)
 public p AnalysisTables.markEnumItemUsed(DeclId decl, unsigned long position) {
     assert !this.frozen;
     this.usedEnumItems.upsert(getEnumItemKey(decl, position), true);
@@ -255,7 +246,6 @@ public f<bool> AnalysisTables.isEnumItemUsed(DeclId decl, unsigned long position
  * @return The state of the field of a struct or union: declared until a check changes it. Legacy keeps it in the entry of the field in the scope of the struct
  * manifestation, so it belongs to the type and not to an instance, and it outlives the body that changed it
  */
-// legacy: symboltablebuilder/symbol-table.spice:103 (an entry is declared when it is inserted), symbol-table-entry.spice:81-96 (updateState)
 public f<LifecycleState> AnalysisTables.getFieldState(TypeId owner, unsigned long orderIndex) {
     const unsigned long key = getFieldKey(owner, orderIndex);
     if !this.fieldStates.contains(key) {
@@ -272,7 +262,6 @@ public p AnalysisTables.setFieldState(TypeId owner, unsigned long orderIndex, Li
 /**
  * Put the first `count` members of the struct back to DECLARED
  */
-// legacy: model/struct.spice:187-196 (resetFieldSymbolsToDeclared)
 public p AnalysisTables.resetFieldStates(TypeId owner, unsigned long count) {
     for unsigned long i = 0ul; i < count; i++ {
         this.setFieldState(owner, i, LifecycleState::DECLARED);
@@ -325,7 +314,6 @@ public type LifecycleError enum {
  * @param name Name of the variable
  * @return The message of legacy
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice:81-96 (updateState)
 public f<String> getLifecycleErrorMessage(LifecycleError error, const String& name) {
     if error == LifecycleError::DESTROY_UNINITIALIZED {
         return String("Cannot destroy uninitialized variable '") + name + "'";
@@ -338,7 +326,6 @@ public f<String> getLifecycleErrorMessage(LifecycleError error, const String& na
  * The lifecycle of a variable. Legacy keeps the whole history of events, but only the current state is ever read (the dump prints its name), so this keeps only
  * that. A variable without an event is dead
  */
-// legacy: symboltablebuilder/lifecycle.spice:34-91 (Lifecycle)
 public type Lifecycle struct {
     LifecycleState state
 }
@@ -378,7 +365,6 @@ public const f<bool> Lifecycle.isInOwningState() {
  * @param newState The new state
  * @return `LifecycleError::NONE` if the state changed
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice:81-96 (updateState)
 public f<LifecycleError> Lifecycle.update(LifecycleState newState) {
     if newState == LifecycleState::DEAD && this.state == LifecycleState::DECLARED {
         return LifecycleError::DESTROY_UNINITIALIZED;
@@ -393,13 +379,11 @@ public f<LifecycleError> Lifecycle.update(LifecycleState newState) {
 /**
  * How a lambda gets a captured variable
  */
-// legacy: symboltablebuilder/capture.spice:11-14
 public type CapturePassMode enum {
     BY_VALUE,
     BY_REFERENCE
 }
 
-// legacy: symboltablebuilder/capture.spice:16-19
 public type CaptureAccessType enum {
     READ_ONLY,
     READ_WRITE
@@ -408,7 +392,6 @@ public type CaptureAccessType enum {
 /**
  * A variable that a lambda captures. The lambda checker records it explicitly, it is no side effect of a lookup anymore (plan 4.4)
  */
-// legacy: symboltablebuilder/capture.spice:21-90
 public type Capture struct {
     public Symbol name // The name of the captured variable
     public CaptureAccessType accessType
@@ -440,7 +423,6 @@ public p Capture.ctor(const TypeStore& store, Symbol name, const QualType& captu
 /**
  * Set the access type. A write makes the capture a reference, and it never goes back
  */
-// legacy: symboltablebuilder/capture.spice:52-58 (setAccessType)
 public p Capture.setAccessType(CaptureAccessType newAccessType) {
     this.accessType = newAccessType;
     if newAccessType == CaptureAccessType::READ_WRITE {

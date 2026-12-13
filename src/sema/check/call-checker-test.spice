@@ -467,7 +467,7 @@ f<bool> testUnusedReturnValueIsAWarning() {
     return true;
 }
 
-// legacy: TC:5334-5342. A discarded `Result` of the runtime (a struct named `Result` in a file of the std) is a soft error, not a warning
+// A discarded `Result` of the runtime (a struct named `Result` in a file of the std) is a soft error, not a warning
 #[test]
 f<bool> testDiscardedResultIsASoftError() {
     CallRun run = CallRun("type Result struct {\n    int value\n}\n\nf<Result> make() {\n    Result r;\n    return r;\n}\n\np test() {\n    make();\n}\n", true);
@@ -503,7 +503,7 @@ const string RESULT_GET_ERR = "f<Error> Result.getErr() {\n    Error error;\n   
 const string RESULT_ERR = "f<Result<U>> err<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
 const string PROPAGATING_FUNCTION = "f<Result<int>> test(Result<int> input) {\n    int v = input!;\n    Result<int> out;\n    return out;\n}\n";
 
-// legacy: TC:4707-4762. The operand is unwrapped to its payload, and the four helpers are found and marked as used
+// The operand is unwrapped to its payload, and the four helpers are found and marked as used
 #[test]
 f<bool> testErrPropagationUnwrapsTheOperandAndMarksTheHelpersAsUsed() {
     CallRun run = CallRun(String(RESULT_TYPES) + RESULT_IS_ERR + RESULT_UNWRAP + RESULT_GET_ERR + RESULT_ERR + PROPAGATING_FUNCTION, true);
@@ -569,7 +569,7 @@ const string RESULT_ERROR_CTOR = "p Result.ctor(const Error& error) {\n    this.
 const string ERR_CALL_BODY = "p test() {\n    Error e;\n    Result<int> r = err<int>(e);\n}\n";
 const string OTHER_FUNCTION = "f<Result<U>> other<U>(const Error& error) {\n    Result<U> failed;\n    return failed;\n}\n\n";
 
-// legacy: TC:5236-5246. A direct call of `err<T>` from a file other than the runtime of `Result` starts an error trace
+// A direct call of `err<T>` from a file other than the runtime of `Result` starts an error trace
 #[test]
 f<bool> testCallOfErrIsAnErrorTraceOrigin() {
     ScriptedRuntimeHooks hooks = ScriptedRuntimeHooks(false, true);

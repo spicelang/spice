@@ -55,7 +55,6 @@ public f<bool> Qualifiers.isComposition() { return this.has(QUAL_COMPOSITION); }
  * @param kind Kind of a type
  * @return The qualifiers that a type of the kind has by default
  */
-// legacy: type-qualifiers.spice:33-96 (getTypeQualifiersOf)
 public f<Qualifiers> getDefaultQualifiers(TypeKind kind) {
     result = Qualifiers(0u);
     switch kind {
@@ -76,7 +75,6 @@ public f<Qualifiers> getDefaultQualifiers(TypeKind kind) {
  * @param other Qualifiers to merge in
  * @return The merged qualifiers
  */
-// legacy: type-qualifiers.spice:104-117 (merge)
 public f<Qualifiers> Qualifiers.merge(const Qualifiers& other) {
     const bool isGeneric = !this.isSigned() && !this.isUnsigned();
     result = Qualifiers(this.bits | other.bits);
@@ -90,7 +88,6 @@ public f<Qualifiers> Qualifiers.merge(const Qualifiers& other) {
  * @param other Qualifiers to compare with
  * @return Whether the qualifiers are equal. Public, inline and composition do not count
  */
-// legacy: type-qualifiers.spice:160-166 (operator==)
 public f<bool> Qualifiers.equals(const Qualifiers& other) {
     return (this.bits & QUAL_EQUALITY_MASK) == (other.bits & QUAL_EQUALITY_MASK);
 }
@@ -100,7 +97,6 @@ public f<bool> Qualifiers.equals(const Qualifiers& other) {
  * @param allowConstify Whether a const qualifier of these qualifiers is given to the other ones before the comparison
  * @return Whether the qualifiers match
  */
-// legacy: type-qualifiers.spice:126-136 (match)
 public f<bool> Qualifiers.matches(const Qualifiers& other, bool allowConstify) {
     Qualifiers otherQualifiers = other;
     if allowConstify && this.isConst() {
@@ -115,7 +111,6 @@ public f<bool> Qualifiers.matches(const Qualifiers& other, bool allowConstify) {
  *
  * @param mask Qualifiers to remove
  */
-// legacy: type-qualifiers.spice:143-158 (eraseWithMask)
 public p Qualifiers.eraseWithMask(const Qualifiers& mask) {
     for unsigned int i = 0u; i < QUAL_BIT_COUNT; i++ {
         const unsigned int bit = 1u << i;
@@ -132,7 +127,6 @@ public p Qualifiers.eraseWithMask(const Qualifiers& mask) {
 /**
  * @return The bits that identify a type with these qualifiers inside a type key (the ones that the hash of legacy folds in)
  */
-// legacy: global/type-registry.spice:266-286 (hashQualType)
 public f<unsigned int> Qualifiers.getKeyBits() {
     return this.bits & QUAL_KEY_MASK;
 }

@@ -46,7 +46,6 @@ public p Mangler.ctor(const TypeStore* store, const DeclTable* decls, const Inte
 /**
  * The signature of a function instance, as the error return trace shows it: `f<Result<int>> Struct.method<T>(int,string)`
  */
-// legacy: model/function.spice:90-106 (Function.getSignature)
 public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) {
     TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
     return getFunctionInstanceSignature(printer, *this.store, *this.interner, this.decls.get(instance.decl).name, instance);
@@ -55,7 +54,6 @@ public f<String> Mangler.getFunctionSignature(const FunctionInstance& instance) 
 /**
  * The signature of a struct, interface or union: the last fragment of its name and the template types, e.g. `Pair<int,double>`
  */
-// legacy: model/struct-base.spice:84-97 (getSignature)
 public f<String> Mangler.getStructSignature(Symbol name, const Vector<QualType>& templateTypes) {
     TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
     return getStructSignature(printer, *this.interner, name, templateTypes);
@@ -75,7 +73,6 @@ public f<String> Mangler.getSourceName(Symbol name) {
  * @param ignorePublic Whether the `public` qualifier is left out
  * @return The name of the type with its qualifiers, as legacy's `QualType.getName` prints it
  */
-// legacy: symboltablebuilder/qual-type.spice:853-879 (getName)
 public f<String> Mangler.getTypeName(const QualType& qt, bool withSize, bool ignorePublic) {
     TypePrinter printer = TypePrinter(this.store, this.interner, this.names);
     return printer.getName(qt, withSize, ignorePublic);
@@ -87,7 +84,6 @@ public f<String> Mangler.getTypeName(const QualType& qt, bool withSize, bool ign
  * @param instance Input function instance
  * @return Mangled name
  */
-// legacy: irgenerator/name-mangling.spice:60-126 (mangleFunction)
 public f<String> Mangler.mangleFunction(const FunctionInstance& instance) {
     const FunctionDecl& decl = this.decls.functions.get(this.decls.get(instance.decl).slot);
     const Symbol nameSymbol = this.decls.get(instance.decl).name;
@@ -168,7 +164,6 @@ public f<String> Mangler.mangleFunction(const FunctionInstance& instance) {
  * @param manifestationIndex The index of the instance of the function around the lambda
  * @param paramTypes The types of the parameters
  */
-// legacy: irgenerator/name-mangling.spice:60-126 (mangleFunction), typechecker/type-checker.spice:5966-5972 (the name and the suffix), ir-generator.spice:5135-5138
 public f<String> Mangler.mangleLambda(unsigned long line, unsigned long col, unsigned long manifestationIndex, const Vector<QualType>& paramTypes) {
     String out = String("_Z");
     const String name = String("lambda.L") + toString(line) + "C" + toString(col) + "." + toString(manifestationIndex);
@@ -191,7 +186,6 @@ public f<String> Mangler.mangleLambda(unsigned long line, unsigned long col, uns
  * @param paramTypes The types of the parameters
  * @return The name in the LLVM module
  */
-// legacy: irgenerator/name-mangling.spice:60-126 (mangleFunction), model/function.spice:192-209 (getMangledName)
 public f<String> Mangler.mangleExtFunction(DeclId decl, const Vector<QualType>& paramTypes) {
     const ExtDecl& extDecl = this.decls.getExt(decl);
     const Symbol nameSymbol = this.decls.get(decl).name;
@@ -223,7 +217,6 @@ public f<String> Mangler.mangleExtFunction(DeclId decl, const Vector<QualType>& 
  * @param paramTypes The types of the parameters
  * @return The mangled name, only for the debug info. The function in the module is called `main`
  */
-// legacy: model/function.spice:192-209 (getMangledName)
 public f<String> Mangler.mangleMainName(const Vector<QualType>& paramTypes) {
     String out = String("_Z4main");
     for unsigned long i = 0ul; i < paramTypes.getSize(); i++ {
@@ -242,7 +235,6 @@ public f<String> Mangler.mangleMainName(const Vector<QualType>& paramTypes) {
  * @param name Input name
  * @return Whether the name is a nested name. The caller has to emit the end marker `E` then
  */
-// legacy: irgenerator/name-mangling.spice:167-187 (mangleName)
 public f<bool> mangleName(String& out, const String& name) {
     Vector<String> fragments;
     const Vector<String> tokens = splitLikeGetline(name, ':');
@@ -276,7 +268,6 @@ public f<bool> mangleName(String& out, const String& name) {
  * @param delimiter Delimiter char
  * @return Tokens
  */
-// legacy: irgenerator/name-mangling.spice:197-214 (splitLikeGetline)
 public f<Vector<String>> splitLikeGetline(const String& input, char delimiter) {
     Vector<String> tokens;
     String token;
@@ -303,7 +294,6 @@ public f<Vector<String>> splitLikeGetline(const String& input, char delimiter) {
  * @param qt Input type
  * @param isTemplateArg Keep the const qualifier of non-pointer types, since it distinguishes template arguments
  */
-// legacy: irgenerator/name-mangling.spice:224-251 (mangleType)
 public p Mangler.mangleType(String& out, const QualType& qt, bool isTemplateArg = false) {
     assert !this.store.get(qt.id).hasGenericParts;
 
@@ -341,7 +331,6 @@ public p Mangler.mangleType(String& out, const QualType& qt, bool isTemplateArg 
  * @param node Input type node
  * @param signedness Signedness of the type
  */
-// legacy: irgenerator/name-mangling.spice:260-345 (mangleTypeChainElement)
 p Mangler.mangleElement(String& out, const TypeNode& node, bool signedness) {
     switch node.kind {
         case TypeKind::PTR: { out += "P"; }
@@ -414,7 +403,6 @@ p Mangler.mangleElement(String& out, const TypeNode& node, bool signedness) {
  * @param typeId A struct or interface type
  * @return The type with the default qualifiers of its kind, the type that the symbols of the type info and of the vtable are named after
  */
-// legacy: irgenerator/name-mangling.spice:358-370 (mangleTypeInfo, mangleVTable: the entry of the struct base)
 public f<QualType> Mangler.plainType(TypeId typeId) {
     return QualType(typeId, getDefaultQualifiers(this.store.get(typeId).kind));
 }
@@ -423,7 +411,6 @@ public f<QualType> Mangler.plainType(TypeId typeId) {
  * @param typeId A struct or interface type
  * @return The name of the type without the template types and the disambiguation, the value that the name of the type info holds
  */
-// legacy: ir-generator.spice:7402 (the name of the struct base)
 public f<String> Mangler.getBaseName(TypeId typeId) {
     return String(this.interner.get(this.store.get(typeId).name));
 }
@@ -432,7 +419,6 @@ public f<String> Mangler.getBaseName(TypeId typeId) {
  * @param typeId A struct type
  * @return The name of the LLVM struct type
  */
-// legacy: irgenerator/name-mangling.spice:135-137 (mangleStruct)
 public f<String> Mangler.mangleStruct(TypeId typeId) {
     return String("struct.") + this.interner.get(this.store.get(typeId).name);
 }
@@ -441,7 +427,6 @@ public f<String> Mangler.mangleStruct(TypeId typeId) {
  * @param typeId An interface type
  * @return The name of the LLVM struct type
  */
-// legacy: irgenerator/name-mangling.spice:145-147 (mangleInterface)
 public f<String> Mangler.mangleInterface(TypeId typeId) {
     return String("interface.") + this.interner.get(this.store.get(typeId).name);
 }
@@ -450,7 +435,6 @@ public f<String> Mangler.mangleInterface(TypeId typeId) {
  * @param typeId A union type
  * @return The name of the LLVM struct type
  */
-// legacy: irgenerator/name-mangling.spice:155-157 (mangleUnion)
 public f<String> Mangler.mangleUnion(TypeId typeId) {
     return String("union.") + this.interner.get(this.store.get(typeId).name);
 }
@@ -459,33 +443,28 @@ public f<String> Mangler.mangleUnion(TypeId typeId) {
  * @param typeId A struct or interface type
  * @return The name of the type name symbol of the type info
  */
-// legacy: irgenerator/name-mangling.spice:347-352 (mangleTypeInfoName)
 public f<String> Mangler.mangleTypeInfoName(const QualType& qt) {
     String out = String("_ZTS");
     this.mangleType(out, qt);
     return out;
 }
 
-// legacy: irgenerator/name-mangling.spice:354-356 (mangleTypeInfoValue)
 public f<String> mangleTypeInfoValue(const String& value) {
     return toString(value.getLength()) + value;
 }
 
-// legacy: irgenerator/name-mangling.spice:358-363 (mangleTypeInfo)
 public f<String> Mangler.mangleTypeInfo(const QualType& qt) {
     String out = String("_ZTI");
     this.mangleType(out, qt);
     return out;
 }
 
-// legacy: irgenerator/name-mangling.spice:365-370 (mangleVTable)
 public f<String> Mangler.mangleVTable(const QualType& qt) {
     String out = String("_ZTV");
     this.mangleType(out, qt);
     return out;
 }
 
-// legacy: irgenerator/name-mangling.spice:372-374 (mangleVTable)
 public f<String> mangleVTableOfName(const String& typeName) {
     return "_ZTV" + toString(typeName.getLength()) + typeName;
 }
@@ -498,7 +477,6 @@ public f<String> mangleVTableOfName(const String& typeName) {
  * @param offset Offset in bytes, that is subtracted from the 'this' pointer
  * @return Mangled name of the thunk
  */
-// legacy: irgenerator/name-mangling.spice:384-387 (mangleThisAdjustingThunk)
 public f<String> mangleThisAdjustingThunk(const String& methodMangledName, unsigned long offset) {
     const String encoding = methodMangledName.startsWith("_Z") ? methodMangledName.getSubstring(2ul) : methodMangledName;
     return "_ZThn" + toString(cast<long>(offset)) + "_" + encoding;

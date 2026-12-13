@@ -16,12 +16,10 @@ public const int MODULE_FLAG_MIN = 8;
 /**
  * @return The producer string of `llvm.ident`
  */
-// legacy: ir-generator.spice:73-76 (getProducerString)
 public f<String> getProducerString() {
     return String("spice version ") + String(__get_build_var<string>("SPICE_VERSION", "dev")) + String(" (https://github.com/spicelang/spice)");
 }
 
-// legacy: ir-generator.spice:193-200 (getLLVMCodeModelFlagValue)
 f<unsigned int> getCodeModelFlagValue(TargetCodeModel codeModel) {
     switch codeModel {
         case TargetCodeModel::TINY: { return 0u; }

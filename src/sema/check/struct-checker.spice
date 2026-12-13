@@ -49,7 +49,6 @@ import "@/syntax/ast/nodes-decl";
 /**
  * The checker of the struct definitions of one module
  */
-// legacy: typechecker/type-checker.spice:1030-1193 (visitStructDefCheck), 7731-7932 (create*BodyPreamble), 324-332 (ensureImplicitCallVisibility)
 public type StructChecker struct {
     const AstStore* ast
     SemaContext* sema
@@ -93,7 +92,6 @@ p StructChecker.setHookSpan(NodeId def) {
  * @param def A `STRUCT_DEF` node
  * @return Whether an instance was checked
  */
-// legacy: typechecker/type-checker.spice:1047-1050, 1146-1176 (visitStructDefCheck: the fallback decision, the body preambles)
 public f<bool> StructChecker.checkStructDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) || this.sema.instances.getInstanceCount(decl) == 0ul {
@@ -115,7 +113,6 @@ public f<bool> StructChecker.checkStructDef(NodeId def) {
  * @param def The `STRUCT_DEF` node
  * @return Whether a manifestation was checked
  */
-// legacy: typechecker/type-checker.spice:1030-1050 (visitStructDefCheck: the manifestations of the struct, the preset is skipped)
 public f<bool> StructChecker.checkManifestations(NodeId def, DeclId decl) {
     bool checked = false;
     this.setHookSpan(def);
@@ -139,7 +136,6 @@ public f<bool> StructChecker.checkManifestations(NodeId def, DeclId decl) {
 }
 
 // Whether the template types of the manifestation hold no generic parts
-// legacy: model/struct-base.spice (isFullySubstantiated)
 f<bool> StructChecker.isFullySubstantiated(const StructInstance& instance) {
     for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
         if hasAnyGenericParts(this.sema.types, instance.templateTypes.get(i)) {
@@ -160,7 +156,6 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
         members.decideOrQueue(id, false);
     }
     // The struct has to implement the methods of its interfaces. The check reports at the struct definition
-    // legacy: typechecker/type-checker.spice:1075-1145 (visitStructDefCheck: the conformance loop)
     if !this.sema.analysis.getStructState(id).interfacesChecked {
         this.sema.analysis.structState(id).interfacesChecked = true;
         InterfaceConformanceChecker interfaces = InterfaceConformanceChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file, this.hookSpan);
@@ -197,7 +192,6 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
  * @param structDecl The struct that declares the constructor
  * @param structType The struct of the instance of the constructor: the manifestation for a constructor of a generic struct
  */
-// legacy: typechecker/type-checker.spice:869-872 (checkFctOrProcDef), 7731-7778 (createCtorBodyPreamble)
 public p StructChecker.checkCtorPreamble(DeclId structDecl, const QualType& structType) {
     StructInstanceId id;
     if !this.sema.instances.findStruct(structType.id, id) {
@@ -213,7 +207,6 @@ public p StructChecker.checkCtorPreamble(DeclId structDecl, const QualType& stru
  * The body of an implicit destructor frees the fields that own memory, which calls into the memory runtime. The module that declares the struct asks for it, and
  * the string runtime does not (it frees manually, to avoid a cycle)
  */
-// legacy: typechecker/type-checker.spice:7905-7916 (createDtorBodyPreamble)
 p StructChecker.requestMemoryRuntime(const StructInstance& instance) {
     if this.runtimeHooks == nil<ITypeRuntimeHooks*> {
         return;
@@ -245,7 +238,6 @@ f<Span> StructChecker.getFieldSpan(const StructDefNode& node, unsigned long inde
  * @param marksFields Whether the fields become initialized in the lifecycle of the struct, as the preamble of a constructor of the source does: all but a reference
  * and a struct that has no constructor without arguments and is not trivially constructible
  */
-// legacy: typechecker/type-checker.spice:7731-7778, 7784-7822, 7873-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createDtorBodyPreamble)
 p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefNode& node, Symbol name, bool isCopy, bool isReverse, bool marksFields) {
     const Vector<QualType> fieldTypes = instance.fieldTypes;
     for unsigned long step = 0ul; step < fieldTypes.getSize(); step++ {
@@ -283,7 +275,6 @@ p StructChecker.checkFieldCalls(const StructInstance& instance, const StructDefN
 /**
  * The calls of the move constructor: the move constructor of the field struct, if it has one
  */
-// legacy: typechecker/type-checker.spice:7828-7865 (createMoveCtorBodyPreamble)
 p StructChecker.checkMoveCalls(const StructInstance& instance, const StructDefNode& node) {
     const Vector<QualType> fieldTypes = instance.fieldTypes;
     const StructDecl& structDecl = this.sema.decls.getStruct(instance.decl);
@@ -316,7 +307,6 @@ f<FunctionInstanceId> StructChecker.lookup(StructInstanceId fieldStruct, Symbol 
 /**
  * A procedure that the compiler calls implicitly has to be public if it belongs to another module
  */
-// legacy: typechecker/type-checker.spice:324-332 (ensureImplicitCallVisibility)
 p StructChecker.ensureVisible(FunctionInstanceId callee, const StructDefNode& node, unsigned long fieldIndex) {
     if !isFunctionInstanceId(callee) {
         return;

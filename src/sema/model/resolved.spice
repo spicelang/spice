@@ -20,7 +20,6 @@ import "@/syntax/ast/ast-node";
 /**
  * A generic type of a module (`type T int|double;`), with the types of its conditions. Generic types are names of the whole file, not of one declaration
  */
-// legacy: model/generic-type.spice:13-30 (GenericType), symboltablebuilder/scope.spice:323-337 (insertGenericType, lookupGenericTypeStrict)
 public type GenericTypeEntry struct {
     public ModuleId module
     public Symbol name
@@ -54,7 +53,6 @@ public p EnumItemValues.ctor() {}
  * The value that a global variable starts with: the literal of its declaration. The text is the value of a string literal, which the constant pool does not hold
  * here, the code generation creates the global of the string from it
  */
-// legacy: ast/ast-nodes.spice (ASTGlobalVarDefNode.constant), ir-generator.spice:2356-2395 (visitGlobalVarDef)
 public type GlobalInit struct {
     public ConstValue value
     public String text
@@ -146,7 +144,6 @@ public p ResolvedTables.addGenericType(ModuleId module, Symbol name, const Vecto
  * @param name Name of the generic type
  * @return The index of the generic type in `genericTypes`, or the size of the list if there is none
  */
-// legacy: symboltablebuilder/scope.spice:334-339 (lookupGenericTypeStrict)
 public f<unsigned long> ResolvedTables.findGenericType(ModuleId module, Symbol name) {
     for unsigned long i = 0ul; i < this.genericTypes.getSize(); i++ {
         const GenericTypeEntry& entry = this.genericTypes.get(i);

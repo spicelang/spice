@@ -33,7 +33,6 @@ type AsmStringArg enum {
 /**
  * @return Whether a value of the type can be an operand or the result of inline assembly
  */
-// legacy: TC:6460-6462 (isValidAsmOperandType)
 f<bool> isValidAsmOperandType(const TypeStore& store, const QualType& qualType) {
     return isPrimitive(store, qualType) || isPtr(store, qualType) || is(store, qualType, TypeKind::ENUM);
 }
@@ -49,7 +48,6 @@ f<bool> isValidAsmOperandType(const TypeStore& store, const QualType& qualType) 
  * @param description The description of the argument for the messages
  * @param value Receives the string value
  */
-// legacy: TC:6473-6489 (getCompileTimeStringArg)
 f<AsmStringArg> getCompileTimeStringArg(BuiltinEnv& env, const BuiltinCall& call, unsigned long argIdx, string description, String& value) {
     const TypedExpr arg = call.args.get(argIdx);
     if !is(*env.ctx.types, arg.valueType, TypeKind::STRING) {
@@ -74,7 +72,6 @@ f<AsmStringArg> getCompileTimeStringArg(BuiltinEnv& env, const BuiltinCall& call
  *
  * @return Whether the operand is valid. If not, a soft error was reported
  */
-// legacy: TC:6556-6585 (the loop over the operands of visitBuiltinAsmCall)
 f<bool> checkAsmOperand(BuiltinEnv& env, const BuiltinCall& call, const AsmConstraint& constraint, unsigned long argIdx, const QualType& resultType) {
     TypeStore& store = *env.ctx.types;
     const NodeId argNode = call.argNodes.get(argIdx);
@@ -115,7 +112,6 @@ f<bool> checkAsmOperand(BuiltinEnv& env, const BuiltinCall& call, const AsmConst
  * @param env The services of the builtin checks
  * @param call The call
  */
-// legacy: TC:6493-6591 (visitBuiltinAsmCall), IRG:5853-5898
 public f<TypedExpr> checkAsm(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     if !env.ctx.doesAllowUnsafeOperations() {

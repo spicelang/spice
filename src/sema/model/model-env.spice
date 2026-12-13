@@ -49,18 +49,16 @@ f<StructInstanceId> ModelEnv.getStructInstance(TypeId structType) {
     return id;
 }
 
-// legacy: symboltablebuilder/qual-type.spice:696-698 (the struct that the lookup finds)
 public f<bool> ModelEnv.hasStructInstance(TypeId structType) {
     StructInstanceId id;
     return this.instances.findStruct(structType, id);
 }
 
-// legacy: symboltablebuilder/qual-type.spice:693-702, 716-725 (the interface types of the struct, `getStruct`)
 public f<Vector<QualType>> ModelEnv.getInterfaceTypes(TypeId structType) {
     return this.instances.structs.get(this.getStructInstance(structType)).interfaceTypes;
 }
 
-// legacy: symboltablebuilder/qual-type.spice:737-741. The first of the explicit fields, not the first element of the LLVM struct
+// The first of the explicit fields, not the first element of the LLVM struct
 public f<bool> ModelEnv.getFirstFieldType(TypeId structType, QualType& out) {
     // Legacy: no struct and no field both answer false (qual-type.spice:736-737)
     StructInstanceId id;
@@ -133,7 +131,7 @@ f<bool> ModelEnv.getDeclModule(TypeId typeId, ModuleId& out) {
     return true;
 }
 
-// legacy: typechecker/type-matcher.spice:201 (`getBodyScope().parent`). Every struct, interface and union is declared at the top level of its module, so the
+// Every struct, interface and union is declared at the top level of its module, so the
 // scope that holds it is the one of the module. Both types need an instance (the collector creates the preset of every declaration, 4.3), legacy reads the scope
 // of the type itself
 public f<bool> ModelEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
@@ -145,7 +143,6 @@ public f<bool> ModelEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
     return lhsModule == rhsModule;
 }
 
-// legacy: symboltablebuilder/type.spice:636-692 (toLLVMType, the elements of a struct behind the vtable pointer)
 public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
     const StructInstanceId id = this.getStructInstance(structType);
     const StructInstance& instance = this.instances.structs.get(id);
@@ -164,19 +161,16 @@ public f<Vector<QualType>> ModelEnv.getStructElements(TypeId structType) {
 }
 
 // The vtable pointer of a struct without interfaces. A struct with interfaces has the pointers of its interfaces instead
-// legacy: model/struct.spice:95-99 (hasSynthesizedVTablePtr), symboltablebuilder/type.spice:661-663
 public f<bool> ModelEnv.hasVTablePtr(TypeId structType) {
     const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
     return this.decls.structs.get(this.decls.get(instance.decl).slot).hasSynthesizedVTablePtr();
 }
 
-// legacy: symboltablebuilder/type.spice:673-681 (`core.compiler.packed`)
 public f<bool> ModelEnv.isPacked(TypeId structType) {
     const StructInstance& instance = this.instances.structs.get(this.getStructInstance(structType));
     return this.decls.structs.get(this.decls.get(instance.decl).slot).isPacked;
 }
 
-// legacy: symboltablebuilder/type.spice:694-739 (the fields of the union)
 public f<Vector<QualType>> ModelEnv.getUnionFields(TypeId unionType) {
     UnionInstanceId id;
     const bool found = this.instances.findUnion(unionType, id);

@@ -175,7 +175,6 @@ const string TERNARY_TYPES = "type Box struct {\n    int x\n}\n\np Box.ctor() {}
 
 // A moved side next to a temporary is moved into the result, a moved side next to a variable is treated as a reference to it, and two moved sides stay an RValue
 // reference. A variable next to a temporary is copied
-// legacy: TC:3993-4003, 4093-4097 (visitTernaryExpr: trueIsMoved, falseIsMoved, onlyMovedSides)
 #[test]
 f<bool> testTernaryOfMovedSides() {
     BuiltinRunOptions options;

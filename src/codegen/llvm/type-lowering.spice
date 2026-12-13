@@ -17,7 +17,6 @@ import "@/sema/types/type-store";
  * `struct.Box.0`) in the order of the first lowering, like in legacy. The lowering needs nothing but the type store, the element lists of the aggregates
  * (`IAggregateShapes`, implemented by `ModelEnv`) and the data layout, so it asks sema nothing
  */
-// legacy: symboltablebuilder/type.spice:593-758 (toLLVMType), source-file.spice:1643-1657 (getLLVMType and its cache)
 public type TypeLowering struct {
     const llvm::LLVMContext* context
     const TypeStore* store
@@ -62,7 +61,6 @@ public f<llvm::Type> TypeLowering.getFatPtrType() {
  * @param id A type without generic parts that is lowered to a type: not a dyn, a generic type, an alias or an invalid type
  * @return The LLVM type
  */
-// legacy: type.spice:593-758, source-file.spice:1643-1657
 public f<llvm::Type> TypeLowering.lower(TypeId id) {
     assert isTypeId(id);
     const unsigned long index = cast<unsigned long>(id.index);
@@ -82,7 +80,6 @@ public f<llvm::Type> TypeLowering.lower(TypeId id) {
     return lowered;
 }
 
-// legacy: symboltablebuilder/type.spice:593-758 (toLLVMType)
 f<llvm::Type> TypeLowering.lowerUncached(TypeId id) {
     const TypeNode& node = this.store.get(id);
     switch node.kind {
@@ -111,7 +108,7 @@ f<llvm::Type> TypeLowering.lowerUncached(TypeId id) {
     }
 }
 
-// legacy: type.spice:637-692. The vtable pointer of a struct without interfaces comes first, then the implicit fields of the interfaces, then the fields
+// The vtable pointer of a struct without interfaces comes first, then the implicit fields of the interfaces, then the fields
 f<llvm::Type> TypeLowering.lowerStruct(TypeId id) {
     Vector<llvm::Type> elements;
     if this.shapes.hasVTablePtr(id) {
@@ -125,7 +122,7 @@ f<llvm::Type> TypeLowering.lowerStruct(TypeId id) {
     return llvm::createStructType(*this.context, elements, name.getRaw(), this.shapes.isPacked(id));
 }
 
-// legacy: type.spice:694-715. An interface is its vtable pointer
+// An interface is its vtable pointer
 f<llvm::Type> TypeLowering.lowerInterface(TypeId id) {
     const String key = this.getInterfaceKey(id);
     if this.interfaceTypes.contains(key) {
@@ -144,7 +141,6 @@ f<llvm::Type> TypeLowering.lowerInterface(TypeId id) {
  * same template types. The generic template types of a declaration (`IIterator<T>` of `VectorIterator<T>`, `IIterator<I>` of `ArrayIterator<I>`) are one type, whatever
  * the parameter is called
  */
-// legacy: source-file.spice:1643-1657 (getLLVMType)
 f<String> TypeLowering.getInterfaceKey(TypeId id) {
     const TypeNode& node = this.store.get(id);
     String key = toString(node.typeId) + "<";
@@ -160,7 +156,6 @@ f<String> TypeLowering.getInterfaceKey(TypeId id) {
  * A union is `{ i32, [0 x MaxAlignType], [maxSize x i8] }`: the tag, an empty array that gives the payload the alignment of the field with the greatest alignment,
  * and the payload, as big as the biggest field. The first field of the greatest alignment wins
  */
-// legacy: type.spice:717-742
 f<llvm::Type> TypeLowering.lowerUnion(TypeId id) {
     unsigned long maxSize = 0ul;
     unsigned int maxAlign = 1u;

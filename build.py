@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the Spice compiler from src/ (or another source root) into build/ with the released stage0 compiler (fetch-stage0.py)"""
+"""Build the Spice compiler from src/ into build/ with the released stage0 compiler (fetch-stage0.py)"""
 import argparse
 import os
 import subprocess
@@ -26,21 +26,10 @@ parser.add_argument(
     help="Compiler to build with (default: the stage0 compiler in build/stage0/, downloaded via fetch-stage0.py if missing)",
 )
 parser.add_argument(
-    "--sources",
-    type=Path,
-    default=Path("src"),
-    help="Source root of the compiler to build, relative to the repo root (default: src)",
-)
-parser.add_argument(
-    "--output-name",
-    default="spice",
-    help="Name of the built compiler in build/, without the executable suffix (default: spice)",
-)
-parser.add_argument(
     "-o", "--output",
     type=Path,
     default=None,
-    help="Path of the built compiler (default: build/<output-name>[.exe])",
+    help="Path of the built compiler (default: build/spice[.exe])",
 )
 parser.add_argument(
     "compiler_args",
@@ -52,11 +41,11 @@ args = parser.parse_args()
 if args.compiler_args and args.compiler_args[0] == "--":
     args.compiler_args = args.compiler_args[1:]
 
-source_dir = (ROOT_DIR / args.sources).resolve()
+source_dir = (ROOT_DIR / "src").resolve()
 if not (source_dir / "main.spice").is_file():
     bootstrap.fail(f"No main.spice found in the source root {source_dir}")
 exe_suffix = ".exe" if sys.platform == "win32" else ""
-args.output = args.output or ROOT_DIR / "build" / f"{args.output_name}{exe_suffix}"
+args.output = args.output or ROOT_DIR / "build" / f"spice{exe_suffix}"
 
 compiler = args.compiler or bootstrap.find_stage0_compiler()
 if compiler is None:
@@ -65,7 +54,7 @@ if compiler is None:
 if compiler is None or not compiler.is_file():
     bootstrap.fail("No compiler found to build with. Download the stage0 compiler ('python fetch-stage0.py') or pass --compiler")
 
-# The packages, that the compiler sources build on (<sources>/spice.lock). Source roots without a lock file have none
+# The packages, that the compiler sources build on (src/spice.lock)
 if (source_dir / "spice.lock").is_file():
     bootstrap.install_packages(source_dir=source_dir)
 

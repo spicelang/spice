@@ -27,7 +27,6 @@ import "@/syntax/ast/ast-store";
  * return type of the signature, or a default method that the struct inherits. A method that fails is reported at the struct definition, and the check goes on with
  * the next one. The methods that pass become virtual: they get the next slot of the vtable of the struct, a counter that runs over all interfaces of the struct
  */
-// legacy: typechecker/type-checker.spice:1075-1145 (visitStructDefCheck: the conformance loop)
 public type InterfaceConformanceChecker struct {
     const AstStore* ast
     SemaContext* sema
@@ -53,14 +52,12 @@ public p InterfaceConformanceChecker.ctor(const AstStore* ast, SemaContext* sema
 }
 
 // The text of a signature of an interface, as the messages show it
-// legacy: typechecker/type-checker.spice:1113-1135 (expMethod.getSignature() in the messages)
 f<String> InterfaceConformanceChecker.getSignatureText(const FunctionInstance& signature) {
     TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
     return getFunctionInstanceSignature(printer, this.sema.types, *this.interner, this.sema.decls.get(signature.decl).name, signature);
 }
 
 // A soft error of the struct, with the text that starts the same way for all of them
-// legacy: typechecker/type-checker.spice:1113-1135 (the four softError calls)
 p InterfaceConformanceChecker.report(const String& structName, const String& text) {
     Diagnostic diagnostic = makeDiagnostic(DiagnosticFamily::SEMANTIC, cast<unsigned int>(SemanticErrorType::INTERFACE_METHOD_NOT_IMPLEMENTED), this.span,
         "The struct '" + structName + "' " + text);
@@ -75,7 +72,6 @@ p InterfaceConformanceChecker.report(const String& structName, const String& tex
  * @param interfaceParams The parameter types of the signature
  * @param implementation The method
  */
-// legacy: typechecker/type-checker.spice:7711-7725 (paramTypesMatchInterfaceMethod)
 f<bool> InterfaceConformanceChecker.paramTypesMatchInterfaceMethod(const Vector<QualType>& interfaceParams, const FunctionInstance& implementation) {
     for unsigned long i = 0ul; i < interfaceParams.getSize() && i < implementation.paramTypes.getSize(); i++ {
         QualType implParam = implementation.paramTypes.get(i);
@@ -89,7 +85,6 @@ f<bool> InterfaceConformanceChecker.paramTypesMatchInterfaceMethod(const Vector<
 }
 
 // Whether the return type of the implementation can stand for the one of the signature: it is the same, or a struct that implements the interface of the signature
-// legacy: typechecker/type-checker.spice:1125-1128
 f<bool> InterfaceConformanceChecker.returnTypeMatches(const QualType& expected, const QualType& actual) {
     if actual.id == expected.id {
         return true;

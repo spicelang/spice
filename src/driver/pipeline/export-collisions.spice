@@ -79,7 +79,6 @@ public p ExportRegistry.ctor(SemaContext* sema, Interner* interner, IDiagnosticS
  * @param manager The runtime modules, because the freestanding libc may be redefined by the program
  * @return Whether there is no collision
  */
-// legacy: source-file.spice:1330-1336 (checkForExportedSymbolCollisions)
 public f<bool> ExportRegistry.check(ModuleGraph& graph, ModuleId root, RuntimeModuleManager& manager) {
     // The dependencies come first, so that a collision is reported at the definition in the importing file
     const Vector<ModuleId> order = getPostOrder(graph, root);
@@ -93,7 +92,6 @@ public f<bool> ExportRegistry.check(ModuleGraph& graph, ModuleId root, RuntimeMo
     return !this.collided;
 }
 
-// legacy: source-file.spice:1453-1497 (registerExportedSymbols)
 p ExportRegistry.registerModule(ModuleId module) {
     for unsigned long i = 0ul; i < this.sema.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
@@ -114,7 +112,6 @@ p ExportRegistry.registerModule(ModuleId module) {
 }
 
 // Each emitted manifestation of an exported function is exported under its mangled name
-// legacy: source-file.spice:1481-1494 (the function branch of registerExportedSymbols)
 p ExportRegistry.registerFunction(DeclId decl) {
     const DeclHeader& header = this.sema.decls.get(decl);
     const FunctionDecl& function = this.sema.decls.getFunction(decl);
@@ -137,7 +134,6 @@ p ExportRegistry.registerFunction(DeclId decl) {
     }
 }
 
-// legacy: model/function.spice:293-295 (isFullySubstantiated, which takes the template types of the instance in spice-next)
 f<bool> ExportRegistry.isSubstantiated(const Vector<QualType>& types) {
     for unsigned long i = 0ul; i < types.getSize(); i++ {
         if is(this.sema.types, types.get(i), TypeKind::GENERIC) {
@@ -154,7 +150,6 @@ f<bool> ExportRegistry.isSubstantiated(const Vector<QualType>& types) {
  * @param displayName The name of the symbol for the error message
  * @param decl The definition of the symbol
  */
-// legacy: source-file.spice:1509-1518 (registerExportedSymbol)
 p ExportRegistry.registerSymbol(const String& linkerName, const String& displayName, DeclId decl) {
     const DeclHeader& header = this.sema.decls.get(decl);
     const ModuleSyntax& syntax = this.loader.syntax.get(header.module.index);

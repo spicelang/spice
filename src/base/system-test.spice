@@ -12,7 +12,7 @@ import "std/os/process";
 import "@/base/system";
 import "@/base/test-util";
 
-// legacy: util/system-util.spice:596-603. Without the Graphviz line: isGraphvizInstalled() belongs to the viz tool
+// Without the Graphviz line: isGraphvizInstalled() belongs to the viz tool
 #[test]
 f<bool> testIsCommandAvailable() {
     // Use a command, that always exists
@@ -82,7 +82,6 @@ f<bool> testSplitAtWhitespace() {
     return true;
 }
 
-// legacy: util/system-util.spice:618-642
 #[test]
 f<bool> testExpandLinkerFlag() {
     String failedCommand;
@@ -173,7 +172,6 @@ f<bool> testExpandLinkerFlagWithCommandSubstitution() {
     return true;
 }
 
-// legacy: util/system-util.spice:644-675
 #[test]
 f<bool> testGetLinkerFlagCommandArgs() {
     Vector<String> pkgConfigTokens;
@@ -207,7 +205,6 @@ f<bool> testGetLinkerFlagCommandArgs() {
     return true;
 }
 
-// legacy: util/system-util.spice:677-697
 #[test]
 f<bool> testFindStdDirPrefersEnvVar() {
     // Remember the original value, because the test runner points SPICE_STD_DIR to the std of the checkout
@@ -230,7 +227,6 @@ f<bool> testFindStdDirPrefersEnvVar() {
     return true;
 }
 
-// legacy: util/system-util.spice:699-733
 #[test]
 f<bool> testGetStdTPDEFlags() {
     // A std without the TPDE libraries and headers (e.g. a source checkout) yields no flags
@@ -308,7 +304,7 @@ f<String> resolveTestSourceFile(const FilePath& basePath, const string osName, c
     return resolvedPath.isEmpty() ? String() : resolvedPath.getFileName();
 }
 
-// legacy: util/system-util.spice:735-778. The targets are given as the OS and arch name the triples of legacy lead to
+// The targets are given as the OS and arch name the triples of legacy lead to
 #[test]
 f<bool> testResolvePlatformSpecificSourceFile() {
     const FilePath dir = makeUniqueTestDir("spice-test-platform-specific-source");

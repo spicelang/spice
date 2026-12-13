@@ -1,6 +1,6 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
-// legacy: util/concurrency.spice. The symbol registry mutex (setActiveSymbolRegistryMutex, getSymbolRegistryMutex) is not
+// The symbol registry mutex (setActiveSymbolRegistryMutex, getSymbolRegistryMutex) is not
 // ported: it guards the lookup caches of the legacy managers, which the new back end does not share (plan 5.12).
 
 // Std imports
@@ -11,7 +11,6 @@ import "std/data/unordered-map";
 // Own imports
 import "@/base/concurrency";
 
-// legacy: util/concurrency.spice:110-128
 #[test]
 f<bool> testConditionalLockOnlyLocksInParallelSection() {
     RecursiveMutex mutex;
@@ -51,14 +50,12 @@ f<bool> testParallelSectionsMayFollowEachOther() {
     return true;
 }
 
-// legacy: util/concurrency.spice:130-134
 // Shared map and the mutex that guards it. Bundled, so that the thread routines below only have to capture a single pointer
 type GuardedSharedMap struct {
     UnorderedMap<unsigned long, unsigned long>* sharedMap
     RecursiveMutex* mutex
 }
 
-// legacy: util/concurrency.spice:136-157
 // Increment the counters of the given map from multiple threads. The lock is constructed in the lambda body, so this also
 // covers ctor calls in capturing lambdas, which must not capture the struct type itself
 p incrementConcurrently(GuardedSharedMap* guardedMap) {
@@ -82,7 +79,6 @@ p incrementConcurrently(GuardedSharedMap* guardedMap) {
     pool.join();
 }
 
-// legacy: util/concurrency.spice:159-175
 #[test]
 f<bool> testConditionalLockGuardsSharedMapUnderContention() {
     UnorderedMap<unsigned long, unsigned long> sharedMap; // Stands in for the type registry / lookup caches

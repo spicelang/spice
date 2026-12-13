@@ -41,7 +41,6 @@ type CacheEntry struct {
  *
  * It holds pointers to the tables of the compilation, so it must not be moved after it is built.
  */
-// legacy: typechecker/function-manager.spice:366-546 (matchFunction), 558-600 (matchManifestation)
 public type FunctionMatcher struct {
     TypeStore* store
     const DeclTable* decls
@@ -122,7 +121,6 @@ public f<bool> FunctionMatcher.hasModuleCandidates(ModuleId module, Symbol name)
  * @param request The scope, the name, the type of `this` and the arguments
  * @return The answer, from the cache if the same request was made before
  */
-// legacy: typechecker/function-manager.spice:366-546 (matchFunction)
 public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
     if this.source != nil<ICandidateSource*> {
         this.source.ensureFresh();
@@ -171,7 +169,6 @@ public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
 
 // Walk the candidates of the request in the order of the index. A binding rejection is remembered over all candidates: the last one wins, and a later candidate
 // that has none does not reset it
-// legacy: typechecker/function-manager.spice:386-519
 f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
     OverloadResult answer;
     const CandidateList* list = request.isMethod() ? this.index.findInOwner(request.owner, request.name) : this.index.findInModule(request.module, request.name);
@@ -232,7 +229,6 @@ f<bool> FunctionMatcher.areNoCandidates(unsigned long from) {
 // is reached through the signature of the interface
 // Legacy stops at the first match that needs a substantiation (function-manager.spice:458, 501). A declaration has one instance per arity, and only one arity takes a
 // given number of arguments, so this loop cannot find two of them. The count is taken before the loop: the instances that the hooks add are not visited
-// legacy: typechecker/function-manager.spice:392-448, 436-501 (the creation, through the hooks)
 p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
     const FunctionDecl function = this.decls.getFunction(decl); // A copy: the hooks make manifestations, which add declarations
     if !function.templateParams.isEmpty() && !request.matchGenerics {
@@ -307,7 +303,6 @@ f<bool> FunctionMatcher.hasGenericSlot(const FunctionInstance& instance) {
  * The hints are not counted and not checked against the conditions of their parameters: surplus hints are dropped, and a missing one is an unresolved generic
  * type. The conditions are checked when a type is bound the first time by an argument
  */
-// legacy: typechecker/function-manager.spice:412-424 (the hints), 558-600 (matchManifestation)
 p FunctionMatcher.matchGenericInstance(const OverloadRequest& request, DeclId decl, FunctionInstanceId id, bool isVararg, OverloadResult& answer,
     BindingRejection& rejection) {
     // A copy: the hooks make instances while the candidate is matched, which can move the table

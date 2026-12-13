@@ -18,7 +18,6 @@ import "@/syntax/parser/parser-state";
 /**
  * Parser of the qualifiers, the data types and the type lists
  */
-// legacy: parser/parser.spice:1380-1455 (type lists), 1617-1664 (qualifiers), 2554-2700 (data types)
 public type TypeParser struct {
     ParserState* state = nil<ParserState*>
 }
@@ -34,7 +33,6 @@ public p TypeParser.ctor(ParserState* state) {
  *
  * @return QUALIFIER_LST
  */
-// legacy: parser/parser.spice:1617-1640
 public f<NodeId> TypeParser.parseQualifierLst() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -62,7 +60,6 @@ public f<NodeId> TypeParser.parseQualifierLst() {
     return this.state.store.addQualifierLst(node, this.state.finishSpan(start));
 }
 
-// legacy: parser/parser.spice:1642-1664
 f<NodeId> TypeParser.parseQualifier() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -95,7 +92,6 @@ f<NodeId> TypeParser.parseQualifier() {
  *
  * @return DATA_TYPE
  */
-// legacy: parser/parser.spice:2554-2598
 public f<NodeId> TypeParser.parseDataType() {
     if this.state.failed {
         return noNodeId(); // After an error the rules only unwind, the nodes are not used
@@ -155,7 +151,6 @@ public f<NodeId> TypeParser.parseDataType() {
  *
  * @return BASE_DATA_TYPE
  */
-// legacy: parser/parser.spice:2601-2641
 f<NodeId> TypeParser.parseBaseDataType() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -206,7 +201,6 @@ f<NodeId> TypeParser.parseBaseDataType() {
  *
  * @return CUSTOM_DATA_TYPE
  */
-// legacy: parser/parser.spice:2644-2663
 f<NodeId> TypeParser.parseCustomDataType() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -236,7 +230,6 @@ f<NodeId> TypeParser.parseCustomDataType() {
  *
  * @return FUNCTION_DATA_TYPE
  */
-// legacy: parser/parser.spice:2666-2695
 f<NodeId> TypeParser.parseFunctionDataType() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -285,7 +278,6 @@ p TypeParser.markParamTypes(NodeId typeLst) {
  *
  * @return TYPE_LST
  */
-// legacy: parser/parser.spice:1380-1389
 public f<NodeId> TypeParser.parseTypeLst() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -309,7 +301,6 @@ public f<NodeId> TypeParser.parseTypeLst() {
  *
  * @return TYPE_LST_WITH_ELLIPSIS
  */
-// legacy: parser/parser.spice:1392-1411
 public f<NodeId> TypeParser.parseTypeLstWithEllipsis() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -344,7 +335,6 @@ public f<NodeId> TypeParser.parseTypeLstWithEllipsis() {
  *
  * @return TYPE_LST
  */
-// legacy: parser/parser.spice:1414-1423
 public f<NodeId> TypeParser.parseParamTypeLst() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();
@@ -362,7 +352,6 @@ public f<NodeId> TypeParser.parseParamTypeLst() {
 }
 
 // Parse the data type of a parameter in a signature or an external declaration, followed by its optional name
-// legacy: parser/parser.spice:1426-1444
 p TypeParser.parseParamType(TypeLstNode& typeLst, Vector<NodeId>& dataTypes) {
     const unsigned int paramStart = this.state.startOffset();
     const NodeId paramDataType = this.parseDataType();
@@ -388,7 +377,6 @@ p TypeParser.parseParamType(TypeLstNode& typeLst, Vector<NodeId>& dataTypes) {
  *
  * @return TYPE_ALTS_LST
  */
-// legacy: parser/parser.spice:1446-1455
 public f<NodeId> TypeParser.parseTypeAltsLst() {
     const NodeId id = this.state.store.reserveNode();
     const unsigned int start = this.state.startOffset();

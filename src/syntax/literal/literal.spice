@@ -75,7 +75,6 @@ public f<bool> isUnsignedLiteral(const String& text) {
  * @param bitWidth Bit width of the target type (16, 32 or 64)
  * @return Decoded number, or the error at the first failing check
  */
-// legacy: parser/parser.spice:2720-2806 (parseNumeric)
 public f<IntLiteral> decodeInt(const String& text, bool isNegative, unsigned int bitWidth) {
     IntLiteral literal;
     String input = text;
@@ -179,7 +178,6 @@ public f<IntLiteral> decodeInt(const String& text, bool isNegative, unsigned int
  * @param text Text of the char literal token, without the surrounding quotes
  * @return Char value, or the error
  */
-// legacy: parser/parser.spice:2814-2831 (parseChar)
 public f<CharLiteral> decodeChar(const String& text) {
     CharLiteral literal;
     if text.getLength() == 1l { // Normal char literals
@@ -211,7 +209,6 @@ public f<CharLiteral> decodeChar(const String& text) {
  * @param text Text of the string literal token, without the surrounding quotes
  * @return String value (bytes, NUL allowed), or the error at the first malformed escape sequence
  */
-// legacy: parser/parser.spice:2839-2853 (parseString)
 public f<StringLiteral> decodeString(const String& text) {
     StringLiteral literal;
     const unsigned long length = text.getLength();
@@ -245,7 +242,6 @@ public f<StringLiteral> decodeString(const String& text) {
  * @param error Set if the escape sequence is invalid
  * @return Char value of the escape sequence
  */
-// legacy: parser/parser.spice:2865-2939 (parseEscapeSequence)
 f<char> decodeEscapeSequence(const String& input, unsigned long& index, ParserErrorType errorType, LiteralError& error) {
     const unsigned long length = input.getLength();
     const unsigned long startIndex = index;

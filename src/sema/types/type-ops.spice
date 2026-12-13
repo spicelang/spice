@@ -15,7 +15,6 @@ import "@/sema/types/type-store";
 /**
  * Why a type cannot be turned into a pointer, reference or array
  */
-// legacy: symboltablebuilder/type.spice:372-426 (toPtr, toRef, toArr)
 public type DerivationError enum {
     NONE,
     DYN_POINTERS_NOT_ALLOWED,
@@ -45,7 +44,6 @@ public f<string> getDerivationErrorMessage(DerivationError error) {
 /**
  * @return The type that a pointer, reference or array wraps, or the type itself, until it is none of them: the first element of the chain of legacy
  */
-// legacy: symboltablebuilder/type.spice:486-502 (getBase)
 public f<TypeId> getBaseType(const TypeStore& store, TypeId id) {
     result = id;
     while isContainerKind(store.get(result).kind) {
@@ -56,7 +54,6 @@ public f<TypeId> getBaseType(const TypeStore& store, TypeId id) {
 /**
  * @return The number of elements of the chain of legacy: 1 plus the number of wrappers
  */
-// legacy: symboltablebuilder/type.spice:169 (getTypeChainDepth)
 public f<unsigned long> getTypeChainDepth(const TypeStore& store, TypeId id) {
     result = 1ul;
     TypeId current = id;
@@ -96,7 +93,7 @@ f<TypeId> rebuildOnBase(TypeStore& store, TypeId id, TypeId newBase, bool skipIn
  * @return The type with its base replaced, the wrappers stay. If both types end in a reference, the innermost wrapper of the first type is dropped
  * to avoid a reference to a reference
  */
-// legacy: symboltablebuilder/type.spice:453-468 (replaceBase). The skipped element is the one at index 1 of the chain, like in legacy
+// The skipped element is the one at index 1 of the chain, like in legacy
 public f<TypeId> replaceBase(TypeStore& store, TypeId id, TypeId newBase) {
     const bool doubleRef = store.get(newBase).kind == TypeKind::REF && store.get(id).kind == TypeKind::REF;
     return rebuildOnBase(store, id, newBase, doubleRef);
@@ -112,7 +109,6 @@ f<TypeId> withBaseNode(TypeStore& store, TypeId id, const TypeNode& newBaseNode)
 /**
  * @return The same function or procedure type, with lambda captures or without
  */
-// legacy: symboltablebuilder/type.spice:509-520 (getWithLambdaCaptures)
 public f<TypeId> getWithLambdaCaptures(TypeStore& store, TypeId id, bool hasCaptures) {
     TypeNode node = store.get(getBaseType(store, id));
     assert node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE;
@@ -123,7 +119,6 @@ public f<TypeId> getWithLambdaCaptures(TypeStore& store, TypeId id, bool hasCapt
 /**
  * @return Whether the type is a function or procedure type of a lambda that has captures
  */
-// legacy: symboltablebuilder/type.spice:145-149 (hasLambdaCaptures)
 public f<bool> hasLambdaCaptures(TypeStore& store, TypeId id) {
     const TypeNode node = store.get(getBaseType(store, id));
     return (node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE) && node.flag;
@@ -132,7 +127,6 @@ public f<bool> hasLambdaCaptures(TypeStore& store, TypeId id) {
 /**
  * @return The same type with other template types on its base, which is a struct, interface or union
  */
-// legacy: symboltablebuilder/type.spice:556-565 (getWithBaseTemplateTypes)
 public f<TypeId> getWithBaseTemplateTypes(TypeStore& store, TypeId id, const Vector<QualType>& templateTypes) {
     TypeNode node = store.get(getBaseType(store, id));
     assert node.kind == TypeKind::STRUCT || node.kind == TypeKind::INTERFACE || node.kind == TypeKind::UNION;
@@ -143,7 +137,6 @@ public f<TypeId> getWithBaseTemplateTypes(TypeStore& store, TypeId id, const Vec
 /**
  * @return The same type with other return and parameter types on its base, which is a function or procedure
  */
-// legacy: symboltablebuilder/type.spice:574-584 (getWithFunctionParamAndReturnTypes)
 public f<TypeId> getWithFunctionParamAndReturnTypes(TypeStore& store, TypeId id, const Vector<QualType>& paramTypes) {
     TypeNode node = store.get(getBaseType(store, id));
     assert node.kind == TypeKind::FUNCTION || node.kind == TypeKind::PROCEDURE;
@@ -154,7 +147,6 @@ public f<TypeId> getWithFunctionParamAndReturnTypes(TypeStore& store, TypeId id,
 /**
  * @return Whether both types are pointers, both are references or both are arrays (the array size and the rvalue flag do not count)
  */
-// legacy: symboltablebuilder/type.spice:300-305 (isSameContainerTypeAs)
 public f<bool> isSameContainerTypeAs(const TypeStore& store, TypeId lhs, TypeId rhs) {
     const TypeKind lhsKind = store.get(lhs).kind;
     return isContainerKind(lhsKind) && lhsKind == store.get(rhs).kind;
@@ -166,7 +158,6 @@ public f<bool> isSameContainerTypeAs(const TypeStore& store, TypeId lhs, TypeId 
  * @param kind A kind without any data
  * @return The type of the kind with the default qualifiers of the kind
  */
-// legacy: symboltablebuilder/qual-type.spice:62-68
 public f<QualType> makeSimpleQualType(TypeStore& store, TypeKind kind) {
     return QualType(store.getSimple(kind), getDefaultQualifiers(kind));
 }
@@ -178,29 +169,22 @@ public f<bool> is(const TypeStore& store, const QualType& qt, TypeKind kind) {
 /**
  * @return Whether the base of the type is of the kind
  */
-// legacy: symboltablebuilder/qual-type.spice:301 (isBase)
 public f<bool> isBase(const TypeStore& store, const QualType& qt, TypeKind kind) {
     return store.get(getBaseType(store, qt.id)).kind == kind;
 }
 
-// legacy: symboltablebuilder/qual-type.spice:333 (isPtr)
 public f<bool> isPtr(const TypeStore& store, const QualType& qt) { return is(store, qt, TypeKind::PTR); }
-// legacy: symboltablebuilder/qual-type.spice:354 (isRef)
 public f<bool> isRef(const TypeStore& store, const QualType& qt) { return is(store, qt, TypeKind::REF); }
-// legacy: symboltablebuilder/qual-type.spice:372 (isArray)
 public f<bool> isArray(const TypeStore& store, const QualType& qt) { return is(store, qt, TypeKind::ARRAY); }
 
-// legacy: symboltablebuilder/qual-type.spice:363 (isRValueRef)
 public f<bool> isRValueRef(const TypeStore& store, const QualType& qt) {
     return isRef(store, qt) && store.get(qt.id).flag;
 }
 
-// legacy: symboltablebuilder/qual-type.spice:311 (isPrimitive)
 public f<bool> isPrimitive(const TypeStore& store, const QualType& qt) {
     return isPrimitiveKind(store.get(qt.id).kind);
 }
 
-// legacy: symboltablebuilder/qual-type.spice:324 (isExtendedPrimitive)
 public f<bool> isExtendedPrimitive(const TypeStore& store, const QualType& qt) {
     return isExtendedPrimitiveKind(store.get(qt.id).kind);
 }
@@ -208,12 +192,10 @@ public f<bool> isExtendedPrimitive(const TypeStore& store, const QualType& qt) {
 /**
  * @return Whether the type is const. Only the extended primitives can be: a const pointer or array reports false (use `isConstRef` for references)
  */
-// legacy: symboltablebuilder/qual-type.spice:1195-1197 (isConst)
 public f<bool> isConst(const TypeStore& store, const QualType& qt) {
     return isExtendedPrimitive(store, qt) && qt.quals.isConst();
 }
 
-// legacy: symboltablebuilder/qual-type.spice:1224-1226 (isConstRef)
 public f<bool> isConstRef(const TypeStore& store, const QualType& qt) {
     return qt.quals.isConst() && isRef(store, qt);
 }
@@ -221,12 +203,10 @@ public f<bool> isConstRef(const TypeStore& store, const QualType& qt) {
 /**
  * @return Whether the type is an array with a known size
  */
-// legacy: symboltablebuilder/qual-type.spice (isDecayedArray)
 public f<bool> isDecayedArray(const TypeStore& store, const QualType& qt) {
     return isArray(store, qt) && store.get(qt.id).arraySize != ARRAY_SIZE_UNKNOWN;
 }
 
-// legacy: symboltablebuilder/qual-type.spice:498 (hasAnyGenericParts)
 public f<bool> hasAnyGenericParts(const TypeStore& store, const QualType& qt) {
     return store.get(qt.id).hasGenericParts;
 }
@@ -234,7 +214,6 @@ public f<bool> hasAnyGenericParts(const TypeStore& store, const QualType& qt) {
 /**
  * @return The type that a pointer, reference or array wraps. A string contains a char. The qualifiers stay
  */
-// legacy: symboltablebuilder/qual-type.spice:1032-1038, type.spice:433-445 (getContained)
 public f<QualType> getContained(TypeStore& store, const QualType& qt) {
     const TypeKind kind = store.get(qt.id).kind;
     assert isContainerKind(kind) || kind == TypeKind::STRING;
@@ -244,12 +223,10 @@ public f<QualType> getContained(TypeStore& store, const QualType& qt) {
     return QualType(store.get(qt.id).inner, qt.quals);
 }
 
-// legacy: symboltablebuilder/qual-type.spice:343 (isPtrTo)
 public f<bool> isPtrTo(TypeStore& store, const QualType& qt, TypeKind kind) {
     return isPtr(store, qt) && is(store, getContained(store, qt), kind);
 }
 
-// legacy: symboltablebuilder/qual-type.spice:382 (isArrayOf)
 public f<bool> isArrayOf(TypeStore& store, const QualType& qt, TypeKind kind) {
     return isArray(store, qt) && is(store, getContained(store, qt), kind);
 }
@@ -257,7 +234,6 @@ public f<bool> isArrayOf(TypeStore& store, const QualType& qt, TypeKind kind) {
 /**
  * @return Whether the memory behind the type has to be freed: a heap pointer that does not point to a pointer
  */
-// legacy: symboltablebuilder/qual-type.spice:838-843 (needsDeAllocation)
 public f<bool> needsDeAllocation(TypeStore& store, const QualType& qt) {
     return qt.quals.isHeap() && isPtr(store, qt) && !isPtrTo(store, qt, TypeKind::PTR);
 }
@@ -265,7 +241,6 @@ public f<bool> needsDeAllocation(TypeStore& store, const QualType& qt) {
 /**
  * @return The type without reference, if it is a reference
  */
-// legacy: symboltablebuilder/qual-type.spice:1071-1073 (removeReferenceWrapper)
 public f<QualType> removeReferenceWrapper(TypeStore& store, const QualType& qt) {
     return isRef(store, qt) ? getContained(store, qt) : qt;
 }
@@ -273,7 +248,6 @@ public f<QualType> removeReferenceWrapper(TypeStore& store, const QualType& qt) 
 /**
  * @return The type without all pointers and references on top. Arrays stay
  */
-// legacy: symboltablebuilder/qual-type.spice:1081-1087 (autoDereference)
 public f<QualType> autoDereference(TypeStore& store, const QualType& qt) {
     result = qt;
     while isPtr(store, result) || isRef(store, result) {
@@ -284,7 +258,6 @@ public f<QualType> autoDereference(TypeStore& store, const QualType& qt) {
 /**
  * @return The base of the type with the qualifiers of the type
  */
-// legacy: symboltablebuilder/qual-type.spice:1045-1049 (getBase)
 public f<QualType> getBase(const TypeStore& store, const QualType& qt) {
     return QualType(getBaseType(store, qt.id), qt.quals);
 }
@@ -292,7 +265,6 @@ public f<QualType> getBase(const TypeStore& store, const QualType& qt) {
 /**
  * @return The type with its base replaced. The qualifiers of the new base are merged into these
  */
-// legacy: symboltablebuilder/qual-type.spice:1095-1102 (replaceBaseType)
 public f<QualType> replaceBaseType(TypeStore& store, const QualType& qt, const QualType& newBase) {
     Qualifiers quals = qt.quals;
     return QualType(replaceBase(store, qt.id, newBase.id), quals.merge(newBase.quals));
@@ -317,7 +289,6 @@ public f<bool> pointsToReference(const TypeStore& store, const QualType& qt) {
  * @param error Receives the reason if the type cannot be a pointer
  * @return A pointer to the type. If it fails, the type itself
  */
-// legacy: symboltablebuilder/type.spice:372-382 (toPtr)
 public f<QualType> toPtr(TypeStore& store, const QualType& qt, DerivationError& error) {
     error = DerivationError::NONE;
     if is(store, qt, TypeKind::DYN) {
@@ -336,7 +307,6 @@ public f<QualType> toPtr(TypeStore& store, const QualType& qt, DerivationError& 
  * @param error Receives the reason if the type cannot be referenced
  * @return A reference to the type. If it fails, the type itself
  */
-// legacy: symboltablebuilder/type.spice:391-403 (toRef)
 public f<QualType> toRef(TypeStore& store, const QualType& qt, bool isRValueRef, DerivationError& error) {
     error = DerivationError::NONE;
     if is(store, qt, TypeKind::DYN) {
@@ -355,7 +325,6 @@ public f<QualType> toRef(TypeStore& store, const QualType& qt, bool isRValueRef,
  * @param error Receives the reason if the type cannot be the item type of an array
  * @return An array of the type. If it fails, the type itself
  */
-// legacy: symboltablebuilder/type.spice:413-426 (toArr)
 public f<QualType> toArr(TypeStore& store, const QualType& qt, unsigned long size, bool skipDynCheck, DerivationError& error) {
     error = DerivationError::NONE;
     if !skipDynCheck && is(store, qt, TypeKind::DYN) {
@@ -368,7 +337,6 @@ public f<QualType> toArr(TypeStore& store, const QualType& qt, unsigned long siz
 /**
  * @return The lvalue reference of an rvalue reference, any other type stays
  */
-// legacy: symboltablebuilder/qual-type.spice:979-987 (toLValueRef)
 public f<QualType> toLValueRef(TypeStore& store, const QualType& qt) {
     if !isRValueRef(store, qt) {
         return qt;
@@ -379,13 +347,11 @@ public f<QualType> toLValueRef(TypeStore& store, const QualType& qt) {
 /**
  * @return The reference to the type, which is const
  */
-// legacy: symboltablebuilder/qual-type.spice:995-999 (toConstRef)
 public f<QualType> toConstRef(TypeStore& store, const QualType& qt, DerivationError& error) {
     result = toRef(store, qt, false, error);
     result.quals.set(QUAL_CONST, true);
 }
 
-// legacy: symboltablebuilder/qual-type.spice:1020 (toNonConst)
 public f<QualType> toNonConst(const QualType& qt) {
     result = qt;
     result.quals.set(QUAL_CONST, false);
@@ -394,7 +360,6 @@ public f<QualType> toNonConst(const QualType& qt) {
 /**
  * Unwrap both types while they are the same container: both pointers, both references or both arrays
  */
-// legacy: symboltablebuilder/type.spice:816-822 (unwrapBothTypes), qual-type.spice:1349-1356
 public p unwrapBoth(TypeStore& store, QualType& lhs, QualType& rhs) {
     while isSameContainerTypeAs(store, lhs.id, rhs.id) {
         lhs = getContained(store, lhs);
@@ -406,7 +371,6 @@ public p unwrapBoth(TypeStore& store, QualType& lhs, QualType& rhs) {
  * Unwrap both types, but take off the reference of one type first, if the other one has none. A generic base keeps the reference of the other type,
  * so that the matching can infer it
  */
-// legacy: symboltablebuilder/type.spice:831-842 (unwrapBothWithReferenceWrappers), qual-type.spice:1365-1372
 public p unwrapBothWithReferenceWrappers(TypeStore& store, QualType& lhs, QualType& rhs) {
     if isRef(store, lhs) && !isRef(store, rhs) {
         lhs = getContained(store, lhs);
@@ -419,7 +383,6 @@ public p unwrapBothWithReferenceWrappers(TypeStore& store, QualType& lhs, QualTy
 /**
  * @return Whether both types have the same number of wrappers
  */
-// legacy: symboltablebuilder/type.spice:851 (hasSameTypeChainDepth)
 public f<bool> hasSameTypeChainDepth(const TypeStore& store, TypeId lhs, TypeId rhs) {
     return getTypeChainDepth(store, lhs) == getTypeChainDepth(store, rhs);
 }

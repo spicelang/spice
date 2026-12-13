@@ -20,7 +20,6 @@ import "@/tools/lint/lint-rules";
  * can disable it, change the severity of its findings or adjust its threshold. Legacy implements the walk as a visitor with the
  * same fan-out. The findings are in the order of the source, per node in the order naming, parameters, complexity.
  */
-// legacy: linter/lint-pass.spice:1-93
 public type LintPass struct {
     const AstStore* store
     const Interner* interner
@@ -33,7 +32,6 @@ public type LintPass struct {
  * @param interner Interner of the symbols
  * @param config Configuration of the rules
  */
-// legacy: linter/lint-pass.spice:40-43 (ctor)
 public p LintPass.ctor(const AstStore* store, const Interner* interner, const LintConfig* config) {
     this.store = store;
     this.interner = interner;
@@ -46,13 +44,11 @@ public p LintPass.ctor(const AstStore* store, const Interner* interner, const Li
  * @param root Root node of the AST to lint, the ENTRY of the module
  * @return Collected lint findings
  */
-// legacy: linter/lint-pass.spice:34-37 (lint)
 public f<Vector<Diagnostic>> LintPass.lint(NodeId root) {
     this.visitNode(root);
     return this.findings;
 }
 
-// legacy: linter/lint-pass.spice:57-91 (visitFctDef, visitProcDef, visitStructDef, visitInterfaceDef, visitUnionDef, visitGlobalVarDef)
 p LintPass.visitNode(NodeId id) {
     const AstHeader* header = getHeader(*this.store, id);
     switch header.kind {
@@ -82,7 +78,6 @@ p LintPass.visitNode(NodeId id) {
     }
 }
 
-// legacy: linter/lint-pass.spice:58-63 (visitFctDef)
 p LintPass.checkFctDef(NodeId id) {
     const AstHeader* header = getHeader(*this.store, id);
     const FctDefNode& node = this.store.getFctDef(id);
@@ -94,7 +89,6 @@ p LintPass.checkFctDef(NodeId id) {
     checkComplexity("Function", name, *this.store, node.body, header.span, this.config.cyclomaticComplexity, this.findings);
 }
 
-// legacy: linter/lint-pass.spice:65-70 (visitProcDef)
 p LintPass.checkProcDef(NodeId id) {
     const AstHeader* header = getHeader(*this.store, id);
     const ProcDefNode& node = this.store.getProcDef(id);
@@ -110,7 +104,6 @@ p LintPass.checkProcDef(NodeId id) {
  * @param paramLst PARAM_LST of a function, or no node
  * @return Number of parameters
  */
-// legacy: linter/rules/too-many-parameters-rule.spice:23-28 (the parameter count of checkParamCount)
 f<long> LintPass.getParamCount(NodeId paramLst) {
     if paramLst == noNodeId() {
         return 0l;

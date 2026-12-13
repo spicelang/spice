@@ -2,7 +2,7 @@
 """Bootstrap the Spice compiler until it reaches a fixed point.
 
 Stage 0 is the compiler, that the bootstrapping starts from: usually the released compiler, that fetch-stage0.py downloads.
-Every following stage n is the compiler from the source root (src/ by default, or the source root of --sources) built by stage n-1.
+Every following stage n is the compiler from the source root src/ built by stage n-1.
 Stage 1 and stage 2 naturally differ, because they come from different compilers. From stage 3 on, every stage is built by
 a compiler that was built from the very same sources, so stage n and stage n-1 have to be bit-identical. The script
 succeeds as soon as two consecutive stages have the same hash (the fixed point) and fails if this does not happen within
@@ -293,8 +293,6 @@ def main() -> None:
                         help=f"Flags passed to every 'spice build' invocation (default: '{' '.join(DEFAULT_BUILD_FLAGS)}'). "
                              "With '--backend=tpde', the TPDE libraries are taken from the std (see 'setup-deps.py --tpde'), "
                              "unless TPDE_FLAGS is set")
-    parser.add_argument("--sources", type=Path, default=Path("src"),
-                        help="Source root of the compiler to bootstrap, relative to the repo root (default: src)")
     parser.add_argument("--stage-timeout", type=int, default=1800,
                         help="Timeout in seconds for building a single stage (default: 1800)")
     parser.add_argument("--output", type=Path, default=None,
@@ -312,7 +310,7 @@ def main() -> None:
     if args.max_iterations < 2:
         fail("At least two iterations are required to compare two self-compiled stages")
 
-    source_dir = (ROOT_DIR / args.sources).resolve()
+    source_dir = (ROOT_DIR / "src").resolve()
     if not (source_dir / "main.spice").is_file():
         fail(f"No main.spice found in the source root {source_dir}")
 

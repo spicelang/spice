@@ -56,7 +56,6 @@ public p FormatCommandOptions.ctor(const FilePath& path, bool check, bool toStdo
  * @param options Options of the format command
  * @return Exit code: 0 on success, 1 for an error or if a file is not formatted in check mode
  */
-// legacy: formatter/format-command.spice:51-123
 public f<int> runFormatCommand(const FormatCommandOptions& options) {
     const String pathStr = String(options.path.toString());
     const FilePath workingDir = FilePath(getCurrentWorkingDir()); // The paths of the manifests are printed relative to it
@@ -160,7 +159,6 @@ public f<int> runFormatCommand(const FormatCommandOptions& options) {
  * @param formattedCode Receives the formatted code
  * @return 0 if the file was formatted, 1 after the error was printed
  */
-// legacy: formatter/format-command.spice:135-138 (formatWithOwnResourceManager), formatter/formatter.spice:1066-1091
 public f<int> formatFile(const SourceManager& sourceManager, FileId file, const FormatConfig& config, String& formattedCode) {
     DiagnosticEngine engine;
     const FormatStatus status = formatSourceCode(sourceManager, file, config, engine, formattedCode);
@@ -208,7 +206,6 @@ f<int> failWithCliError(CliErrorType code, const String& message) {
  *
  * @return Source code
  */
-// legacy: formatter/format-command.spice:249-259
 f<String> readStdin() {
     String sourceCode;
     while true {

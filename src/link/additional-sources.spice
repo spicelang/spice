@@ -15,7 +15,6 @@ import "@/link/tool-runner";
 /**
  * The compilation of an additional source to an object file
  */
-// legacy: linker/external-linker-interface.spice:19-25 (AdditionalSourceCompilation)
 public type AdditionalSourceCompilation struct {
     public FilePath additionalSource
     public String invokerPath
@@ -31,7 +30,6 @@ public p AdditionalSourceCompilation.ctor() {}
  * Compiles the additional sources (C or C++) to object files. The compilations are started early on background threads, to overlap with the back end. The link waits
  * for them, and only compiles a source again, if its compile arguments changed in the meantime (e.g. because the flags of the link got a sanitizer)
  */
-// legacy: linker/external-linker-interface.spice:39-47, 497-640 (startAdditionalSourceCompilation, joinAdditionalSourceCompilationThreads, compileAdditionalSource)
 public type AdditionalSourceCompiler struct {
     IToolRunner* runner
     public bool threaded = true // Without threads, the sources are compiled when they are started. Tests of the commands use this, because their runner is not thread-safe
@@ -66,7 +64,6 @@ public f<bool> AdditionalSourceCompiler.isStarted() {
  *
  * @param jobs The compilations to run, each with its invoker, its arguments and its object file
  */
-// legacy: linker/external-linker-interface.spice:497-531 (startAdditionalSourceCompilation)
 public p AdditionalSourceCompiler.start(const Vector<AdditionalSourceCompilation>& jobs) {
     if !this.compilations.isEmpty() {
         return;
@@ -114,7 +111,6 @@ p runCompilation(IToolRunner* runner, AdditionalSourceCompilation* compilation) 
 /**
  * Wait for the compilations, that run in the background
  */
-// legacy: linker/external-linker-interface.spice:537-546 (joinAdditionalSourceCompilationThreads)
 public p AdditionalSourceCompiler.join() {
     foreach Thread& thread : this.threads {
         Result<bool> joined = thread.join();
@@ -136,7 +132,6 @@ public p AdditionalSourceCompiler.join() {
  * @param failure Receives the error if the compilation failed
  * @return Whether the object file exists now
  */
-// legacy: linker/external-linker-interface.spice:554-593 (compileAdditionalSource)
 public f<bool> AdditionalSourceCompiler.ensureCompiled(const FilePath& additionalSource, const String& invokerPath, const Vector<String>& args, const FilePath& objectFilePath,
     LinkFailure& failure) {
     // Compile it now, if it was not compiled in the background or with different arguments
@@ -180,7 +175,6 @@ public f<bool> AdditionalSourceCompiler.ensureCompiled(const FilePath& additiona
 /**
  * Delete the object files of the compilations
  */
-// legacy: linker/external-linker-interface.spice:166-185 (cleanup)
 public p AdditionalSourceCompiler.cleanup() {
     this.join();
     foreach const AdditionalSourceCompilation& compilation : this.compilations {
@@ -198,7 +192,6 @@ public p AdditionalSourceCompiler.cleanup() {
  * @param rhs Second argument list
  * @return Equal or not
  */
-// legacy: linker/external-linker-interface.spice:601-615 (areArgsEqual)
 public f<bool> areArgsEqual(const Vector<String>& lhs, const Vector<String>& rhs) {
     if lhs.getSize() != rhs.getSize() {
         return false;

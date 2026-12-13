@@ -11,7 +11,6 @@ type T dyn;
  * @param hash Input value
  * @return Mixed value
  */
-// legacy: util/custom-hash-functions.spice, hashMix
 public f<Hash> hashMix(Hash hash) {
     hash += 0x9e3779b97f4a7c15ul;
     hash = (hash ^ (hash >> 30ul)) * 0xbf58476d1ce4e5b9ul;
@@ -26,7 +25,6 @@ public f<Hash> hashMix(Hash hash) {
  * @param value Pointer to hash
  * @return Hash of the address
  */
-// legacy: util/custom-hash-functions.spice, hashPointer
 public f<Hash> hashPointer<T>(const T* value) {
     unsafe {
         return cast<Hash>(value) >> 3ul;

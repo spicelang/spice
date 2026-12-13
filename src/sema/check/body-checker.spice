@@ -62,7 +62,6 @@ const string DTOR_NAME = "dtor"; // legacy: model/function.spice (DTOR_FUNCTION_
 /**
  * Which callees do not return: the `noReturn` functions of the declarations
  */
-// legacy: model/function.spice (isNoReturn)
 type SemaCallTargets struct : ICallTargets {
     const SemaContext* sema
 }
@@ -97,7 +96,6 @@ type OmittedParam struct {
  * module creates: the rounds of the modules (`ModuleRounds`) visit the module again for them. Not checked yet: the statements that are not checked
  * yet. A default method of an interface is checked like a method of a struct, behind the check that it implements a signature of the interface.
  */
-// legacy: typechecker/type-checker.spice:783-802 (visitMainFctDefCheck), 804-897 (visitFctDefCheck, visitProcDefCheck, checkFctOrProcDef)
 public type BodyChecker struct {
     const AstStore* ast
     SemaContext* sema
@@ -145,7 +143,6 @@ public p BodyChecker.setRuntimeHooks(ITypeRuntimeHooks* hooks) {
  *
  * @param entry The entry node of the module
  */
-// legacy: typechecker/type-checker.spice:175-220 (visitEntry), 820-897 (checkFctOrProcDef: the manifestations in the order of the list), source-file.spice:448-462 (the passes)
 public p BodyChecker.checkModule(NodeId entry) {
     bool first = true;
     bool progress = true;
@@ -162,13 +159,11 @@ public p BodyChecker.checkModule(NodeId entry) {
  * @param entry The entry node of the module
  * @param first Whether it is the first visit, which also checks the structs and the main function
  */
-// legacy: typechecker/type-checker.spice:175-220 (visitEntry), source-file.spice:448-462 (the loop of the visits)
 public p BodyChecker.visitModule(NodeId entry, bool first) {
     this.checkPass(entry, first);
 }
 
 // One pass over the definitions of the module. The structs and the main function are checked in the first pass only
-// legacy: typechecker/type-checker.spice:175-220 (visitEntry)
 f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
     bool progress = false;
     const ChildRange defs = this.ast.getEntry(entry).topLevelDefs;
@@ -238,7 +233,6 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
  *
  * @param def The `STRUCT_DEF` node
  */
-// legacy: typechecker/type-checker.spice:2389-2403 (visitField)
 p BodyChecker.checkFieldDefaults(NodeId def) {
     const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(structDecl) || this.sema.instances.getInstanceCount(structDecl) == 0ul {
@@ -265,7 +259,6 @@ p BodyChecker.checkFieldDefaults(NodeId def) {
  *
  * @param def The `UNION_DEF` node
  */
-// legacy: typechecker/type-checker.spice:2389-2403 (visitField)
 p BodyChecker.checkUnionFieldDefaults(NodeId def) {
     const DeclId unionDecl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(unionDecl) || this.sema.instances.getInstanceCount(unionDecl) == 0ul {
@@ -295,7 +288,6 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
  * @param fieldType The type of the field in the instance of the struct
  * @return The expression, or no id if there is none that the code generation can emit: an error, an unsupported construct, or temporaries that need cleanups
  */
-// legacy: irgenerator/ir-generator.spice:6797-6826 (generateCtorBodyPreamble, the value of a field)
 public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId structDecl, unsigned long fieldIndex, const QualType& fieldType) {
     const NodeId def = this.sema.decls.get(structDecl).node;
     const FieldDecl field = this.sema.decls.getStruct(structDecl).fields.get(fieldIndex);
@@ -310,7 +302,6 @@ public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId struct
 
 // The check of one default value, with the services of a body that has no function around it. The default of a struct field is evaluated by its constructors, so a
 // constant that legacy does not fold is dropped (`dropsUnfolded`); a union has no constructor, and its default has to stay the constant
-// legacy: TC:2390-2430 (visitField: the check of the default value against the field type)
 f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded) {
     SirId unused = noSirId();
     return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, dropsUnfolded, nil<SirStore*>, unused);
@@ -422,7 +413,6 @@ f<bool> BodyChecker.isGenericDecl(const FunctionDecl& function) {
 
 // Whether the body of the instance is checked: legacy skips the manifestations that are not fully substantiated, which is the preset of a generic declaration
 // (its template types are the generic types). The instances of a declaration that is not generic are all checked
-// legacy: typechecker/type-checker.spice:831-834, model/function.spice:272-293 (isFullySubstantiated)
 f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
     if !isGeneric {
         return true;
@@ -493,7 +483,6 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
 
 // A parameter by value of a type that needs a copy constructor makes every call copy its argument. The warning is part of the check stage, so it names the types
 // of the manifestation (legacy: only in `TC_MODE_POST`, because the generic types of the prepare stage are not substituted yet)
-// legacy: TC:2376-2381 (visitParamLst)
 p BodyChecker.warnAboutParamByValue(FnCheckContext& ctx, NodeId declNode, Symbol name, const QualType& paramType) {
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
     if isTriviallyCopyable(queries, paramType) {
@@ -507,7 +496,6 @@ p BodyChecker.warnAboutParamByValue(FnCheckContext& ctx, NodeId declNode, Symbol
 
 // The parameter of a function or procedure type has the capture flag of the lambda argument that the instance was made for. A parameter of another type that has
 // such a type inside (a reference or a pointer to it) is not annotated in legacy: the matcher puts the flag on the base of the type, which the body does not get
-// legacy: typechecker/type-checker.spice:917-938 (annotateLambdaCaptureParams, tests the outermost type only)
 f<QualType> BodyChecker.getParamTypeOfBody(const QualType& paramType) {
     if isUnresolvedType(this.sema.types, paramType) || !hasLambdaCaptures(this.sema.types, paramType.id) {
         return paramType;
@@ -547,7 +535,6 @@ f<QualType> BodyChecker.bindOmittedParamType(FnCheckContext& ctx, const QualType
 }
 
 // The body of a method sees the fields of its struct by name and has the `this` variable, a pointer to the struct. A procedure named `ctor` is a constructor
-// legacy: STB:183-191 (isCtorScope, the `this` variable), TC:1357-1361 (the type of `this`)
 p BodyChecker.declareThis(FnCheckContext& ctx, DeclId decl, AstNodeKind kind, const QualType& thisType) {
     ctx.ownerType = thisType;
     ctx.isCtorBody = kind == AstNodeKind::PROC_DEF && this.sema.decls.get(decl).name == this.interner.intern(CTOR_NAME);
@@ -559,7 +546,6 @@ p BodyChecker.declareThis(FnCheckContext& ctx, DeclId decl, AstNodeKind kind, co
 
 // The generic type names of the body stand for the template types of the instance. The preset of the arity has the generic types as template types, and the
 // instance has the concrete type at the same position. A method has the template types of its owner behind its own
-// legacy: typechecker/function-manager.spice:486-488 (matchFunction: the type mapping of the manifestation), type-checker.spice:850-851
 p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, TemplateBinding& binding) {
     const unsigned long count = this.sema.instances.getInstanceCount(decl);
     for unsigned long position = 0ul; position < count; position++ {
@@ -581,7 +567,6 @@ p BodyChecker.bindTemplateTypes(DeclId decl, const FunctionInstance& instance, T
 
 p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionInstanceId instanceId) {
     // A default method has to implement a signature of its interface, before its body is checked
-    // legacy: typechecker/type-checker.spice:836-839 (checkFctOrProcDef)
     if this.sema.decls.getFunction(decl).flags.isInterfaceDefaultMethod {
         InterfaceMethodChecker interfaces = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
         interfaces.checkDefaultMethod(def, instanceId);
@@ -599,7 +584,6 @@ p BodyChecker.checkInstance(NodeId def, AstNodeKind kind, DeclId decl, FunctionI
 /**
  * The main function has no instance: it returns an int, and its parameters are the ones of its function type, behind the return type
  */
-// legacy: TC:783-802 (visitMainFctDefCheck)
 p BodyChecker.checkMain(NodeId def, DeclId decl) {
     // The preparation failed with an error, so the function has no type
     if !this.sema.resolved.hasDeclType(decl) {
@@ -621,7 +605,6 @@ p BodyChecker.checkMain(NodeId def, DeclId decl) {
  * @param thisType The struct of a method, `noTypeId()` for a function or procedure that is no method
  * @param binding The concrete types of the generic type names of the instance, nil for an instance that has none
  */
-// legacy: TC:820-897 (checkFctOrProcDef)
 f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, const QualType& thisType, const QualType& returnType,
     const Vector<QualType>& paramTypes, unsigned long arity, const TemplateBinding* binding) {
     const FunctionDecl function = this.sema.decls.getFunction(decl); // A copy: the check makes manifestations, which add declarations (their implicit members)

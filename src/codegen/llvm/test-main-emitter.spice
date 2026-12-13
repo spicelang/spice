@@ -64,7 +64,6 @@ public p TestSuiteSpec.ctor(ModuleId module, const String& fileName, unsigned in
  *
  * @param testFunctions The first instance of every test function, in the order of their preparation
  */
-// legacy: ir-generator.spice:7114-7123 (the suites), 7176-7194 (the test name)
 public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceId>& testFunctions, const DeclTable& decls, const ModelView& model,
     const ModuleGraph& graph, const Interner& interner) {
     Vector<TestSuiteSpec> suites;
@@ -105,7 +104,6 @@ public f<Vector<TestSuiteSpec>> collectTestSuites(const Vector<FunctionInstanceI
  * Emits the `main` function of a test build: it prints the headline, calls every test function of every source file, prints the result of each and exits with 0 if
  * all tests passed and with 1 otherwise. A test that lives in another source file is declared. A skipped test is announced but not called
  */
-// legacy: ir-generator.spice:7113-7270 (generateTestMain)
 public type TestMainEmitter struct {
     CodegenUnit* unit
     public unsigned int rootLine // The line that the debug info of the fixed messages refers to: the one of the code location of the root scope in legacy, which is the first token of the main source file (a leading comment is skipped). Set by the caller

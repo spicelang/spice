@@ -19,17 +19,14 @@ import "@/diag/codes";
  * The emitter uses the bindings of the tpde package, which are only backed by TPDE if the TPDE libraries were linked into the compiler (via TPDE_FLAGS, see the linker flags of
  * the package). The driver rejects the TPDE backend otherwise, so this emitter is only used if TPDE is available.
  */
-// legacy: objectemitter/tpde-object-emitter.spice
 public type TpdeObjectEmitter struct : IObjectEmitter {
     llvm::Module* module
 }
 
-// legacy: objectemitter/tpde-object-emitter.spice:28-30
 public p TpdeObjectEmitter.ctor(llvm::Module* module) {
     this.module = module;
 }
 
-// legacy: objectemitter/tpde-object-emitter.spice:32-70
 public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult) {
     // Create a TPDE compiler for the target triple of the module
     const String tripleString = this.module.getTargetTripleString();
@@ -72,7 +69,6 @@ public f<bool> TpdeObjectEmitter.emit(const String& path, EmitResult& emitResult
     return true;
 }
 
-// legacy: objectemitter/tpde-object-emitter.spice:72-76 (getASMString)
 public f<bool> TpdeObjectEmitter.getAssembly(String& output, EmitResult& emitResult) {
     // TPDE emits ELF bytes directly and does not expose an assembly listing
     output = String("; Assembly listing is not available under the TPDE backend.\n; Use --backend=llvm to obtain assembly output.\n");

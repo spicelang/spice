@@ -12,7 +12,6 @@ import "@/codegen/llvm/codegen-unit";
  * and the copy of a struct need. The functions are declared on the first use, with the attributes of legacy. A runtime function of Spice is known by its mangled
  * name here, not resolved from the declarations of the runtime module yet
  */
-// legacy: irgenerator/std-function-manager.spice
 public type RuntimeDecls struct {
     CodegenUnit* unit
 }
@@ -24,7 +23,6 @@ public p RuntimeDecls.ctor(CodegenUnit* unit) {
 /**
  * Declare a function of the given signature, or get it if the module has it already
  */
-// legacy: irgenerator/std-function-manager.spice:305-315 (getFunction)
 f<llvm::Function> RuntimeDecls.getFunction(string name, llvm::Type returnType, const Vector<llvm::Type>& paramTypes, bool isVarArg) {
     const llvm::Function existing = this.unit.module.getFunction(name);
     if !existing.isNull() {
@@ -37,7 +35,6 @@ f<llvm::Function> RuntimeDecls.getFunction(string name, llvm::Type returnType, c
 /**
  * Declare a function of the given signature that returns nothing
  */
-// legacy: irgenerator/std-function-manager.spice:333-335 (getProcedure)
 f<llvm::Function> RuntimeDecls.getProcedure(string name, const Vector<llvm::Type>& paramTypes) {
     return this.getFunction(name, llvm::getVoidTy(*this.unit.context), paramTypes, false);
 }
@@ -45,7 +42,6 @@ f<llvm::Function> RuntimeDecls.getProcedure(string name, const Vector<llvm::Type
 /**
  * `declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr nofree nounwind`
  */
-// legacy: irgenerator/std-function-manager.spice:37-50 (getPrintfFct)
 public f<llvm::Function> RuntimeDecls.getPrintf() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -63,7 +59,6 @@ public f<llvm::Function> RuntimeDecls.getPrintf() {
 /**
  * `declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)`: the shallow copy of a struct
  */
-// legacy: irgenerator/std-function-manager.spice:111-123 (getMemcpyIntrinsic)
 public f<llvm::Function> RuntimeDecls.getMemcpyIntrinsic() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -81,7 +76,6 @@ public f<llvm::Function> RuntimeDecls.getMemcpyIntrinsic() {
 /**
  * `declare noundef i32 @memcmp(ptr noundef readonly captures(none), ptr noundef readonly captures(none), i64 noundef)`: the comparison of two function pointers
  */
-// legacy: irgenerator/std-function-manager.spice:92-109 (getMemcmpFct)
 public f<llvm::Function> RuntimeDecls.getMemcmp() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -104,7 +98,6 @@ public f<llvm::Function> RuntimeDecls.getMemcmp() {
  * `declare i1 @_Z10isRawEqualPKcPKc(ptr, ptr)`: the comparison of two C strings, the function of the string runtime. The mangled name is the one that legacy builds
  * with `mangleStdFunction("isRawEqual", bool, [string, string])`
  */
-// legacy: irgenerator/std-function-manager.spice:135-144 (getStringIsRawEqualStringStringFct)
 public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -116,7 +109,6 @@ public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
  * `declare ptr @_Z12sAllocUnsafem(i64)`: the allocation of the memory runtime. The mangled name is the one that legacy builds with
  * `mangleStdFunction("sAllocUnsafe", byte*, [unsigned long])`
  */
-// legacy: irgenerator/std-function-manager.spice:146-156 (getAllocUnsafeLongFct)
 public f<llvm::Function> RuntimeDecls.getAllocUnsafe() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getInt64Ty(*this.unit.context));
@@ -126,7 +118,6 @@ public f<llvm::Function> RuntimeDecls.getAllocUnsafe() {
 /**
  * `declare void @_Z8sDeallocRPVh(ptr)`: the deallocation of the memory runtime, which takes the address of the heap pointer and clears it
  */
-// legacy: irgenerator/std-function-manager.spice:158-168 (getDeallocBytePtrRefFct)
 public f<llvm::Function> RuntimeDecls.getDeallocBytePtrRef() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -136,7 +127,6 @@ public f<llvm::Function> RuntimeDecls.getDeallocBytePtrRef() {
 /**
  * The intrinsic that aborts a freestanding program that has no panic handler
  */
-// legacy: irgenerator/std-function-manager.spice:270-273 (getTrapIntrinsic)
 public f<llvm::Function> RuntimeDecls.getTrapIntrinsic() {
     const Vector<llvm::Type> noOverloadTypes;
     return this.unit.module.getIntrinsicDeclaration("llvm.trap", noOverloadTypes);
@@ -145,7 +135,6 @@ public f<llvm::Function> RuntimeDecls.getTrapIntrinsic() {
 /**
  * `llvm.frameaddress.p0` for the builtin of the same name
  */
-// legacy: ir-generator.spice:6037-6050 (visitBuiltinFrameAddressCall)
 public f<llvm::Function> RuntimeDecls.getFrameAddressIntrinsic() {
     Vector<llvm::Type> overloadTypes;
     overloadTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -157,7 +146,6 @@ public f<llvm::Function> RuntimeDecls.getFrameAddressIntrinsic() {
  *
  * @param mangledName The mangled name of the panic handler
  */
-// legacy: irgenerator/std-function-manager.spice:281-291 (getPanicHandlerFct)
 public f<llvm::Function> RuntimeDecls.getPanicHandler(const String& mangledName) {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -173,7 +161,6 @@ public f<llvm::Function> RuntimeDecls.getPanicHandler(const String& mangledName)
  * `declare i64 @_Z12getRawLengthPKc(ptr)`: the raw length of a C string, the function of the runtime that `len()` calls. The mangled name is the one that legacy builds
  * with `mangleStdFunction("getRawLength", long, [string])`
  */
-// legacy: irgenerator/std-function-manager.spice:126-133 (getStringGetRawLengthStringFct)
 public f<llvm::Function> RuntimeDecls.getStringGetRawLength() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -184,7 +171,6 @@ public f<llvm::Function> RuntimeDecls.getStringGetRawLength() {
  * `declare void @_Z13sErrTraceDumpv()`: prints the recorded error return trace, the runtime function of `error_trace_rt`. The mangled name is the one that legacy builds
  * with `mangleStdFunction("sErrTraceDump", dyn, [])`
  */
-// legacy: irgenerator/std-function-manager.spice:251-256 (getErrTraceDumpFct)
 public f<llvm::Function> RuntimeDecls.getErrTraceDump() {
     const Vector<llvm::Type> noParamTypes;
     return this.getProcedure("_Z13sErrTraceDumpv", noParamTypes);
@@ -194,7 +180,6 @@ public f<llvm::Function> RuntimeDecls.getErrTraceDump() {
  * `declare void @_Z13sErrTracePushPKcPKcjj(ptr, ptr, i32, i32)`: records a hop of the error return trace, the runtime function of `error_trace_rt`. The mangled name is
  * the one that legacy builds with `mangleStdFunction("sErrTracePush", dyn, [string, string, unsigned int, unsigned int])`
  */
-// legacy: irgenerator/std-function-manager.spice:246-249 (getErrTracePushFct)
 public f<llvm::Function> RuntimeDecls.getErrTracePush() {
     return this.getErrTraceFunction("_Z13sErrTracePushPKcPKcjj");
 }
@@ -202,12 +187,10 @@ public f<llvm::Function> RuntimeDecls.getErrTracePush() {
 /**
  * `declare void @_Z14sErrTraceResetPKcPKcjj(ptr, ptr, i32, i32)`: starts a fresh error return trace at the origin of an error
  */
-// legacy: irgenerator/std-function-manager.spice:241-244 (getErrTraceResetFct)
 public f<llvm::Function> RuntimeDecls.getErrTraceReset() {
     return this.getErrTraceFunction("_Z14sErrTraceResetPKcPKcjj");
 }
 
-// legacy: irgenerator/std-function-manager.spice:41-45 (getErrTraceParamList, getErrTraceParamTypes)
 f<llvm::Function> RuntimeDecls.getErrTraceFunction(string name) {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -220,7 +203,6 @@ f<llvm::Function> RuntimeDecls.getErrTraceFunction(string name) {
 /**
  * `declare void @_Z15sDumpStacktracebb(i1, i1)`: prints the stack trace, the runtime function of `stack_trace_rt`
  */
-// legacy: irgenerator/std-function-manager.spice:258-268 (getDumpStacktraceFct)
 public f<llvm::Function> RuntimeDecls.getDumpStacktrace() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
@@ -231,7 +213,6 @@ public f<llvm::Function> RuntimeDecls.getDumpStacktrace() {
 /**
  * `declare ptr @__acrt_iob_func(i32)`: the accessor of the standard streams on Windows
  */
-// legacy: irgenerator/std-function-manager.spice:293-303 (getAcrtIOFuncFct)
 public f<llvm::Function> RuntimeDecls.getAcrtIOFunc() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
@@ -245,7 +226,6 @@ public f<llvm::Function> RuntimeDecls.getAcrtIOFunc() {
 /**
  * `declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...)`
  */
-// legacy: irgenerator/std-function-manager.spice:52-67 (getFPrintfFct)
 public f<llvm::Function> RuntimeDecls.getFPrintf() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getPtrTy(*this.unit.context));
@@ -265,7 +245,6 @@ public f<llvm::Function> RuntimeDecls.getFPrintf() {
 /**
  * `declare void @exit(i32) cold noreturn nounwind`
  */
-// legacy: irgenerator/std-function-manager.spice:69-78 (getExitFct)
 public f<llvm::Function> RuntimeDecls.getExit() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getInt32Ty(*this.unit.context));
@@ -279,7 +258,6 @@ public f<llvm::Function> RuntimeDecls.getExit() {
 /**
  * The value of `stderr`: a load of the external global of the C library, or the call of the accessor of the Windows runtime
  */
-// legacy: ir-generator.spice:6079-6098 (getStdErrValue)
 public f<llvm::Value> RuntimeDecls.getStdErr() {
     if this.unit.settings.triple.isOSWindows() {
         Vector<llvm::Value> args;

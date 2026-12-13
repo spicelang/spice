@@ -1,6 +1,6 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
-// legacy: util/concurrency.spice. The symbol registry mutex (setActiveSymbolRegistryMutex, getSymbolRegistryMutex) is not
+// The symbol registry mutex (setActiveSymbolRegistryMutex, getSymbolRegistryMutex) is not
 // ported: it guards the lookup caches of the legacy managers, which the new back end does not share (plan 5.12).
 
 // Std imports
@@ -33,7 +33,7 @@ public type ParallelSection struct {
  * Enter the section: the ConditionalLocks that are taken from now on lock. Sections do not nest, so the switch must be off here.
  * A nested section would most likely begin on a worker thread, but the switch is only written while no worker thread is alive
  */
-// legacy: util/concurrency.spice:30-33. New: the assertion, legacy let a nested section switch the locking off too early
+// New: the assertion, legacy let a nested section switch the locking off too early
 public p ParallelSection.ctor() {
     assert !CONCURRENT_PASSES_RUNNING;
     this.active = true;
@@ -43,7 +43,7 @@ public p ParallelSection.ctor() {
 /**
  * Leave the section. The switch must still be on: nothing else may have switched it off meanwhile
  */
-// legacy: util/concurrency.spice:35-39. New: the assertion
+// New: the assertion
 public p ParallelSection.dtor() {
     if this.active {
         assert CONCURRENT_PASSES_RUNNING;
@@ -56,7 +56,6 @@ public p ParallelSection.dtor() {
  *
  * @return Concurrent passes running or not
  */
-// legacy: util/concurrency.spice:46-48
 public f<bool> areConcurrentPassesRunning() {
     return CONCURRENT_PASSES_RUNNING;
 }
@@ -80,7 +79,6 @@ public type ConditionalLock struct {
  *
  * @param mutex Mutex to hold for the lifetime of the lock
  */
-// legacy: util/concurrency.spice:63-68
 public p ConditionalLock.ctor(RecursiveMutex* mutex) {
     if areConcurrentPassesRunning() {
         this.mutex = mutex;
@@ -91,7 +89,6 @@ public p ConditionalLock.ctor(RecursiveMutex* mutex) {
 /**
  * Release the mutex, if it was locked, also if the section ended meanwhile
  */
-// legacy: util/concurrency.spice:70-75
 public p ConditionalLock.dtor() {
     if this.mutex != nil<RecursiveMutex*> {
         this.mutex.release();

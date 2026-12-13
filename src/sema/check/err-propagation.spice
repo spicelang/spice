@@ -34,7 +34,6 @@ const string ERR_NAME = "err";
  * function `err<U>(const Error&)` of the module of `Result`), so that they are marked as used and that a missing one is reported. The `ErrPropagate` node holds
  * the four instances, the code generation does not look them up again.
  */
-// legacy: typechecker/type-checker.spice:4707-4762 (visitPostfixUnaryExpr, OP_ERR_PROPAGATION)
 public type ErrPropagationChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -68,7 +67,6 @@ f<TypedExpr> ErrPropagationChecker.unresolved() {
  * Match one of the helpers. Nothing is reported when nothing is found: the caller reports one error for the three methods. Every candidate that matched is
  * marked as used, like `matchFunction` does
  */
-// legacy: function-manager.spice:366-546 (matchFunction)
 f<bool> ErrPropagationChecker.match(const OverloadRequest& request, OverloadMatch& out) {
     const OverloadResult answer = this.matcher.match(request);
     if !answer.isFound() {
@@ -90,7 +88,6 @@ f<bool> ErrPropagationChecker.match(const OverloadRequest& request, OverloadMatc
  * @param operand The checked operand
  * @return The unwrapped value, a temporary. Unresolved if an error was reported, or the operand is the manifestation of a struct that is not made yet
  */
-// legacy: typechecker/type-checker.spice:4707-4762
 public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& operand) {
     TypeStore& store = *this.ctx.types;
     // The operand has to be a Result<T>

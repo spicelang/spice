@@ -28,7 +28,6 @@ import "@/source/source-manager";
  * @param module The main file
  * @return The name of the file of the dump of the type registry in the output dir
  */
-// legacy: source-file.spice:1767-1771 (dumpOutput)
 public f<String> getTypeRegistryDumpFileName(const Module& module) {
     return FilePath(module.path).getBaseName() + "-type-registry.out";
 }
@@ -38,7 +37,6 @@ public f<String> getTypeRegistryDumpFileName(const Module& module) {
  *
  * @return Whether the dump went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:1775-1800 (dumpOutput)
 public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink, const String& caption, const String& fileName, const String& content) {
     if !options.dump.dumpToFiles {
         print("\n" + caption + ":\n" + content);
@@ -65,7 +63,6 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
  * @param bodies The checked bodies, which know the scopes of the instances of the functions
  * @return Whether the dumps went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:483-493 (symbol table), 879-887, 898-913 (instances), 766-773 (type registry)
 public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sink, SemaContext& sema, Interner& interner, const SourceManager& sourceManager,
     ModuleLoader& loader, const SirBodyTable* bodies) {
     if options.dump.dumpSymbolTable {

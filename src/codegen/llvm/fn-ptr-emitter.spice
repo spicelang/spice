@@ -27,7 +27,6 @@ import "@/sema/types/type-store";
  * @param target The function
  * @return The thunk, an existing one if the function has been referenced before
  */
-// legacy: ir-generator.spice:5313-5372 (getOrCreateFatFctPtrThunk)
 public f<llvm::Function> getOrCreateFatFctPtrThunk(FnEmitContext& ctx, llvm::Function target) {
     llvm::Module& module = ctx.unit.module;
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -85,7 +84,6 @@ public f<llvm::Function> getOrCreateFatFctPtrThunk(FnEmitContext& ctx, llvm::Fun
  * @param decl The declaration of the function, which has exactly one instance
  * @return The address of the fat pointer
  */
-// legacy: ir-generator.spice:4339-4356 (visitAtomicExpr, a function reference), 7597-7619 (getOrDeclareFunction), 5375-5430 (buildFatFctPtr)
 public f<llvm::Value> emitFunctionPointer(FnEmitContext& ctx, DeclId decl) {
     assert ctx.model.instances.getInstanceCount(decl) == 1ul;
     const FunctionInstanceId id = Id<FunctionInstance>(ctx.model.instances.getInstanceIndex(decl, 0ul));
@@ -98,7 +96,6 @@ public f<llvm::Value> emitFunctionPointer(FnEmitContext& ctx, DeclId decl) {
  * @param decl The declaration of the external function
  * @return The address of the fat pointer
  */
-// legacy: ir-generator.spice:4339-4356 (visitAtomicExpr, a function reference)
 public f<llvm::Value> emitExtFunctionPointer(FnEmitContext& ctx, DeclId decl) {
     const ExtSignature sig = getExtSignature(ctx, decl);
     if ctx.unit.module.getFunction(sig.name.getRaw()).isNull() {
@@ -113,7 +110,6 @@ public f<llvm::Value> emitExtFunctionPointer(FnEmitContext& ctx, DeclId decl) {
  * @param target The function, which a thunk with the uniform lambda ABI calls
  * @return The address of the fat pointer
  */
-// legacy: ir-generator.spice:5375-5430 (buildFatFctPtr)
 public f<llvm::Value> emitFatPtrTo(FnEmitContext& ctx, llvm::Function target) {
     const llvm::Function thunk = getOrCreateFatFctPtrThunk(ctx, target);
     llvm::IRBuilder& builder = ctx.unit.builder;
@@ -137,7 +133,6 @@ public f<llvm::Value> emitFatPtrTo(FnEmitContext& ctx, llvm::Function target) {
  * @param returnType The return type of the callee
  * @param paramTypes The parameter types of the callee
  */
-// legacy: ir-generator.spice:4574-4750 (visitFctCall, a call of a function pointer)
 public f<CallOutcome> emitFnPtrCallInst(FnEmitContext& ctx, llvm::Value fatPtr, Vector<llvm::Value>& args, bool isFunction, const QualType& returnType,
     const Vector<QualType>& paramTypes) {
     llvm::IRBuilder& builder = ctx.unit.builder;

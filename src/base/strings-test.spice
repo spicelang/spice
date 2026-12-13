@@ -3,7 +3,6 @@
 // Own imports
 import "@/base/strings";
 
-// legacy: util/common-util.spice:87-93
 #[test]
 f<bool> testGetLastFragment() {
     assert getLastFragment(String("This is a test"), " ") == "test";
@@ -13,7 +12,6 @@ f<bool> testGetLastFragment() {
     return true;
 }
 
-// legacy: util/common-util.spice:96-104
 #[test]
 f<bool> testIsStringLess() {
     assert isStringLess(String("a"), String("b"));

@@ -25,7 +25,6 @@ import "@/sema/types/type-store";
  * @param concrete Receives the template types of the instance, one per parameter
  * @return Whether the request fits: the count, and the conditions of every parameter
  */
-// legacy: typechecker/struct-manager.spice:300-323 (matchTemplateTypes), type-matcher.spice:84-215 (matchRequestedToCandidateType)
 public f<bool> matchTemplateTypes(TypeStore& types, ModelEnv& env, Vector<GenericParam>& params, const Vector<QualType>& requested, TypeMapping& mapping,
     Vector<QualType>& concrete) {
     if requested.getSize() != params.getSize() {

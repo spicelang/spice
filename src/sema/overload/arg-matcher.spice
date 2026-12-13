@@ -45,7 +45,6 @@ public f<bool> hasNoThisType(const TypeStore& store, const QualType& thisType) {
  *
  * @param hooks The instantiation, `nil` for a match that makes no instances
  */
-// legacy: typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
 public f<QualType> substituteWithHooks(TypeStore& store, IGenericHooks* hooks, const QualType& qualType, const TypeMapping& mapping, const Span& span) {
     if hooks == nil<IGenericHooks*> {
         return substituteType(store, qualType, mapping);
@@ -62,7 +61,6 @@ public f<QualType> substituteWithHooks(TypeStore& store, IGenericHooks* hooks, c
  * @param requestedThis Type of the receiver of the call, after the dereferencing
  * @param strict Match the qualifiers strictly
  */
-// legacy: typechecker/function-manager.spice:612-629 (matchThisType)
 public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, bool strict) {
     TypeMapping mapping;
     QualType substituted;
@@ -77,7 +75,6 @@ public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualTyp
  * @param hooks The instantiation that makes the structs of the substituted type, `nil` for none
  * @param span The call, for the errors of the hooks
  */
-// legacy: typechecker/function-manager.spice:612-629 (matchThisType)
 public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualType& candidateThis, const QualType& requestedThis, TypeMapping& mapping, bool strict,
     QualType& substituted, IGenericHooks* hooks, const Span& span) {
     substituted = candidateThis;
@@ -98,7 +95,6 @@ public f<bool> matchThisType(TypeStore& store, IRelationsEnv* env, const QualTyp
 /**
  * The kind of the rejection that an argument that cannot be bound gets
  */
-// legacy: typechecker/function-manager.spice:679-689 (matchArgTypes)
 f<BindingRejection> getRejectionOfArg(const TypeStore& store, const QualType& candidateType, const QualType& requestedType) {
     if isRValueRef(store, candidateType) {
         return BindingRejection::LVALUE_TO_RVALUE_REF;
@@ -112,7 +108,6 @@ f<BindingRejection> getRejectionOfArg(const TypeStore& store, const QualType& ca
 /**
  * @return Whether the base of the type is a function or procedure type with lambda captures
  */
-// legacy: symboltablebuilder/type.spice (hasLambdaCaptures)
 f<bool> hasLambdaCaptures(const TypeStore& store, const QualType& qualType) {
     const TypeNode& base = store.get(getBaseType(store, qualType.id));
     return (base.kind == TypeKind::FUNCTION || base.kind == TypeKind::PROCEDURE) && base.flag;
@@ -130,7 +125,6 @@ f<bool> hasLambdaCaptures(const TypeStore& store, const QualType& qualType) {
  * @param args The arguments of the request
  * @param strict Match the qualifiers strictly
  */
-// legacy: typechecker/function-manager.spice:636-701 (matchArgTypes)
 public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
     bool strict) {
     TypeMapping mapping;
@@ -146,7 +140,6 @@ public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vec
  * @param hooks The instantiation that makes the structs of the substituted types, `nil` for none
  * @param span The call, for the errors of the hooks
  */
-// legacy: typechecker/function-manager.spice:636-701 (matchArgTypes)
 public f<ArgMatch> matchArgTypes(TypeStore& store, IRelationsEnv* env, const Vector<QualType>& params, bool isVararg, const Vector<RequestedArg>& args,
     TypeMapping& mapping, bool strict, IGenericHooks* hooks, const Span& span) {
     ArgMatch outcome;

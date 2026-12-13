@@ -18,7 +18,6 @@ import "@/tools/format/format-files";
 // Tests of the format command. They port the 3 builtin tests of formatter/format-command.spice. The FormatterTests cases of the
 // suite run through the binary (`format --stdout`).
 
-// legacy: formatter/format-command.spice:360-405
 #[test]
 f<bool> testFormatCommandFailsOnInaccessibleDirs() {
     // Windows has no POSIX permissions
@@ -66,7 +65,6 @@ f<bool> testFormatCommandFailsOnInaccessibleDirs() {
     return true;
 }
 
-// legacy: formatter/format-command.spice:407-439
 #[test]
 f<bool> testFormatCommandWritesBackupForOwnerOnly() {
     // Windows has no POSIX permissions and creating symlinks needs special privileges there
@@ -101,7 +99,6 @@ f<bool> testFormatCommandWritesBackupForOwnerOnly() {
     return true;
 }
 
-// legacy: formatter/format-command.spice:441-450
 #[test]
 f<bool> testFormatCommandExcludedPaths() {
     assert isExcludedPath(String(".git/")); // A directory itself

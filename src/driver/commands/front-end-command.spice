@@ -22,7 +22,6 @@ import "@/modules/fs/file-system";
  * @param aborted Receives whether the front end was ended on request (`--abort-after-dump`), which ends the compilation as well
  * @return The exit code: 0 if the front end went through, 1 for the error that stopped it
  */
-// legacy: main.spice:50-60 (the front end part of compile)
 public f<int> runFrontEndCommand(const ResolvedOptions& options, bool& aborted) {
     SystemClock clock;
     IMicroClock* clockPtr = &clock;

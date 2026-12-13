@@ -19,7 +19,6 @@ import "@/syntax/parser/stmt-parser";
 import "@/syntax/parser/type-parser";
 
 // The mangled names of the overloadable operators. The node keeps the names of legacy (decision of WP 2.3)
-// legacy: ast/ast-nodes.spice:39-63
 const string OP_FCT_PLUS = "op.plus";
 const string OP_FCT_MINUS = "op.minus";
 const string OP_FCT_MUL = "op.mul";
@@ -52,7 +51,6 @@ const string OP_FCT_ASSIGN = "op.assign";
  * Legacy hands out the type id of a struct, interface, union, enum and alias while it parses them, and applies the attribute
  * `core.compiler.fixedTypeId`. The syntax layer does neither, `sema/collect` assigns the ids in the same order (parse order).
  */
-// legacy: parser/parser.spice:543-1156
 public type DeclParser struct {
     ParserState* state = nil<ParserState*>
     Lookahead* lookahead = nil<Lookahead*>
@@ -81,7 +79,6 @@ public p DeclParser.ctor(ParserState* state, Lookahead* lookahead, LiteralChecke
  *
  * @return ENTRY
  */
-// legacy: parser/parser.spice:543-585
 public f<NodeId> DeclParser.parseEntry() {
     const unsigned int start = this.state.startOffset();
     EntryNode node;
@@ -103,7 +100,6 @@ public f<NodeId> DeclParser.parseEntry() {
  * qualifiers and looks at the token behind them. Everything that is not recognized is parsed as a global variable, which
  * reports the error.
  */
-// legacy: parser/parser.spice:598-663
 p DeclParser.parseTopLevelDef(Vector<NodeId>& modAttrs, Vector<NodeId>& importDefs, Vector<NodeId>& topLevelDefs) {
     if this.state.currentTokenIs(TokenType::MOD_ATTR_PREAMBLE) {
         modAttrs.pushBack(this.attrs.parseModAttr());
@@ -170,7 +166,6 @@ p DeclParser.parseTopLevelDef(Vector<NodeId>& modAttrs, Vector<NodeId>& importDe
  *
  * @return MAIN_FCT_DEF
  */
-// legacy: parser/parser.spice:665-691
 f<NodeId> DeclParser.parseMainFctDef() {
     const unsigned int start = this.state.startOffset();
     MainFctDefNode node;
@@ -194,7 +189,6 @@ f<NodeId> DeclParser.parseMainFctDef() {
  *
  * @return FCT_DEF
  */
-// legacy: parser/parser.spice:693-732
 f<NodeId> DeclParser.parseFctDef() {
     const unsigned int start = this.state.startOffset();
     FctDefNode node;
@@ -230,7 +224,6 @@ f<NodeId> DeclParser.parseFctDef() {
  *
  * @return PROC_DEF
  */
-// legacy: parser/parser.spice:734-771
 f<NodeId> DeclParser.parseProcDef() {
     const unsigned int start = this.state.startOffset();
     ProcDefNode node;
@@ -260,7 +253,6 @@ f<NodeId> DeclParser.parseProcDef() {
  *
  * @return FCT_NAME
  */
-// legacy: parser/parser.spice:773-803
 f<NodeId> DeclParser.parseFctName() {
     const unsigned int start = this.state.startOffset();
     FctNameNode node;
@@ -298,7 +290,6 @@ f<NodeId> DeclParser.parseFctName() {
  *
  * @return The mangled name of the operator function
  */
-// legacy: parser/parser.spice:810-856
 f<String> DeclParser.parseOverloadableOp() {
     const TokenType tokenType = this.state.stream.getToken().tokenType;
 
@@ -353,7 +344,6 @@ f<String> DeclParser.parseOverloadableOp() {
  *
  * @return STRUCT_DEF
  */
-// legacy: parser/parser.spice:890-936
 f<NodeId> DeclParser.parseStructDef() {
     const unsigned int start = this.state.startOffset();
     StructDefNode node;
@@ -393,7 +383,6 @@ f<NodeId> DeclParser.parseStructDef() {
  *
  * @return INTERFACE_DEF
  */
-// legacy: parser/parser.spice:938-977
 f<NodeId> DeclParser.parseInterfaceDef() {
     const unsigned int start = this.state.startOffset();
     InterfaceDefNode node;
@@ -429,7 +418,6 @@ f<NodeId> DeclParser.parseInterfaceDef() {
  *
  * @return UNION_DEF
  */
-// legacy: parser/parser.spice:979-1018
 f<NodeId> DeclParser.parseUnionDef() {
     const unsigned int start = this.state.startOffset();
     UnionDefNode node;
@@ -466,7 +454,6 @@ f<NodeId> DeclParser.parseUnionDef() {
  *
  * @return ENUM_DEF
  */
-// legacy: parser/parser.spice:1020-1045
 f<NodeId> DeclParser.parseEnumDef() {
     const unsigned int start = this.state.startOffset();
     EnumDefNode node;
@@ -490,7 +477,6 @@ f<NodeId> DeclParser.parseEnumDef() {
  *
  * @return GENERIC_TYPE_DEF
  */
-// legacy: parser/parser.spice:1047-1057
 f<NodeId> DeclParser.parseGenericTypeDef() {
     const unsigned int start = this.state.startOffset();
     GenericTypeDefNode node;
@@ -510,7 +496,6 @@ f<NodeId> DeclParser.parseGenericTypeDef() {
  *
  * @return ALIAS_DEF
  */
-// legacy: parser/parser.spice:1059-1078
 f<NodeId> DeclParser.parseAliasDef() {
     const unsigned int start = this.state.startOffset();
     AliasDefNode node;
@@ -533,7 +518,6 @@ f<NodeId> DeclParser.parseAliasDef() {
  *
  * @return GLOBAL_VAR_DEF
  */
-// legacy: parser/parser.spice:1080-1097
 f<NodeId> DeclParser.parseGlobalVarDef() {
     const unsigned int start = this.state.startOffset();
     GlobalVarDefNode node;
@@ -557,7 +541,6 @@ f<NodeId> DeclParser.parseGlobalVarDef() {
  *
  * @return EXT_DECL
  */
-// legacy: parser/parser.spice:1099-1136
 f<NodeId> DeclParser.parseExtDecl() {
     const unsigned int start = this.state.startOffset();
     ExtDeclNode node;
@@ -597,7 +580,6 @@ f<NodeId> DeclParser.parseExtDecl() {
  *
  * @return IMPORT_DEF
  */
-// legacy: parser/parser.spice:1138-1156
 f<NodeId> DeclParser.parseImportDef() {
     const unsigned int start = this.state.startOffset();
     ImportDefNode node;
@@ -622,7 +604,6 @@ f<NodeId> DeclParser.parseImportDef() {
  *
  * @return ENUM_ITEM_LST
  */
-// legacy: parser/parser.spice:1485-1494
 f<NodeId> DeclParser.parseEnumItemLst() {
     const unsigned int start = this.state.startOffset();
     EnumItemLstNode node;
@@ -643,7 +624,6 @@ f<NodeId> DeclParser.parseEnumItemLst() {
  *
  * @return ENUM_ITEM
  */
-// legacy: parser/parser.spice:1496-1508
 f<NodeId> DeclParser.parseEnumItem() {
     const unsigned int start = this.state.startOffset();
     EnumItemNode node;
@@ -665,7 +645,7 @@ f<NodeId> DeclParser.parseEnumItem() {
  *
  * @return FIELD
  */
-// legacy: parser/parser.spice:1510-1525. The attribute is new in spice-next (fields with a manual lifetime, media/specs/manual-field-lifetime.md)
+// The attribute is new in spice-next (fields with a manual lifetime, media/specs/manual-field-lifetime.md)
 f<NodeId> DeclParser.parseField() {
     const unsigned int start = this.state.startOffset();
     FieldNode node;
@@ -692,7 +672,6 @@ f<NodeId> DeclParser.parseField() {
  *
  * @return SIGNATURE
  */
-// legacy: parser/parser.spice:1527-1571
 f<NodeId> DeclParser.parseSignature() {
     const unsigned int start = this.state.startOffset();
     SignatureNode node;

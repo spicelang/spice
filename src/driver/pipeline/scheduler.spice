@@ -85,7 +85,6 @@ f<string> getStageDisplayName(StageKind stage) {
  * @param stage Stage of the loader
  * @return Whether the stage is timed. Legacy times the AST visualizer only if it dumps (`dumpAST || testMode`)
  */
-// legacy: source-file.spice:307-312
 f<bool> isStageTimed(const ResolvedOptions& options, FrontEndStage stage) {
     return stage != FrontEndStage::AST_VISUALIZER || options.dump.dumpAST || options.testMode;
 }
@@ -118,7 +117,6 @@ public p Scheduler.onStageStart(ModuleId module, FrontEndStage stage) {
     this.context.stageTimers.start(cast<unsigned long>(module.index), getStageKind(stage));
 }
 
-// legacy: source-file.spice:385 (the progress of the symbol table builder)
 public p Scheduler.onStageStop(ModuleId module, FrontEndStage stage) {
     if !isStageTimed(*this.context.options, stage) { return; }
     this.context.stageTimers.stop(cast<unsigned long>(module.index), getStageKind(stage));
@@ -193,7 +191,6 @@ f<bool> Scheduler.resolveLoaderOptions(LoaderOptions& loaderOptions) {
  * @param aborted Receives whether the front end was ended on request (`--abort-after-dump`), which ends the compilation as well
  * @return The exit code: 0 if the front end went through, 1 for the error that stopped it
  */
-// legacy: main.spice:27-98 (compileProject), source-file.spice:792-812 (runFrontEnd)
 public f<int> Scheduler.runFrontEnd(bool& aborted) {
     const ResolvedOptions& options = *this.context.options;
     this.context.totalTimer.start();
@@ -382,7 +379,6 @@ f<int> Scheduler.finish(ModuleLoader& loader, const LintConfig& lintConfig, bool
  * @return Whether the compilation reaches the back end: every compilation does, except for the lint run. A dump does not end the compilation, only
  * `--abort-after-dump` does, which the stages check on their own, like legacy
  */
-// legacy: source-file.spice:1827, 1883 (abortCompilation after a dump)
 f<bool> needsBackEnd(const ResolvedOptions& options) {
     return !options.lintOnly;
 }
@@ -393,7 +389,6 @@ f<bool> needsBackEnd(const ResolvedOptions& options) {
  *
  * @param loader Loader of the compilation, which knows the modules
  */
-// legacy: source-file.spice:1552-1582 (collectAndPrintWarnings), main.spice:93
 p Scheduler.printWarnings(ModuleLoader& loader) {
     const ResolvedOptions& options = *this.context.options;
     const bool libraryOutput = options.outputContainer == OutputContainer::STATIC_LIBRARY || options.outputContainer == OutputContainer::SHARED_LIBRARY;
@@ -421,7 +416,6 @@ p Scheduler.printWarnings(ModuleLoader& loader) {
  * @param config Receives the configuration
  * @return Whether the manifest is valid. If not, the error is printed
  */
-// legacy: main.spice:36-40
 f<bool> Scheduler.readLintConfigOfProject(LintConfig& config) {
     const ResolvedOptions& options = *this.context.options;
     String manifestError;
@@ -443,7 +437,6 @@ f<bool> Scheduler.readLintConfigOfProject(LintConfig& config) {
  * @param config Configuration of the lint rules
  * @return Number of findings with the error severity
  */
-// legacy: source-file.spice:1585-1620 (collectAndPrintLintFindings)
 f<unsigned long> Scheduler.printLintFindings(ModuleLoader& loader, const LintConfig& config) {
     unsigned long errorCount = 0l;
     const Vector<ModuleId> order = getPostOrder(loader.graph, loader.root, true);
@@ -464,7 +457,6 @@ f<unsigned long> Scheduler.printLintFindings(ModuleLoader& loader, const LintCon
  * @param loader Loader of the compilation, which knows the modules
  * @return Whether the dump went through. If not, the error went to the sink
  */
-// legacy: source-file.spice:501-525 (runDependencyGraphVisualizer), 1805-1844 (visualizerOutput)
 f<bool> Scheduler.dumpDependencyGraph(ModuleLoader& loader) {
     const ResolvedOptions& options = *this.context.options;
     const unsigned long root = cast<unsigned long>(ROOT_MODULE_INDEX);
@@ -513,7 +505,6 @@ f<Vector<StageKind>> getDebugStages() {
  *
  * @param loader Loader of the compilation, which knows the modules
  */
-// legacy: source-file.spice:1854-1878 (startStageTimer/stopStageTimer output), main.spice:114-130
 p Scheduler.printDebugSummary(const ModuleLoader& loader) {
     this.context.totalTimer.stop();
     const unsigned long moduleCount = loader.graph.size();
@@ -540,7 +531,6 @@ p Scheduler.printDebugSummary(const ModuleLoader& loader) {
  * @param loader Loader of the compilation, which knows the modules
  * @return The exit code: 0, or 1 if the file cannot be written
  */
-// legacy: main.spice:95, 106-112 (writeCompileStatsIfRequested)
 f<int> Scheduler.writeStats(const ModuleLoader& loader) {
     const ResolvedOptions& options = *this.context.options;
     this.context.totalTimer.stop();

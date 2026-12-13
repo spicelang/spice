@@ -29,7 +29,6 @@ import "@/syntax/ast/ast-node";
  * access of a field or an item of it, `move`, the address-of operator and the ternary. A value that goes through a pointer or a reference parameter, a global or a
  * captured variable is stored outside of the frame, and the walk ends there. The parentheses of the AST leave no node
  */
-// legacy: typechecker/type-checker.spice:3625-3831
 public type ReturnEscape struct {
     FnCheckContext* ctx
     const Interner* interner
@@ -48,7 +47,6 @@ public p ReturnEscape.ctor(FnCheckContext* ctx, const Interner* interner) {
  * @param returnType The return type of the function
  * @param valueType The type of the value, with its reference
  */
-// legacy: TC:3636-3662 (checkReturnValueOutlivesFunction)
 public p ReturnEscape.check(NodeId node, SirId value, const QualType& returnType, const QualType& valueType) {
     if !isSirId(value) {
         return;
@@ -80,7 +78,6 @@ public p ReturnEscape.check(NodeId node, SirId value, const QualType& returnType
     }
 }
 
-// legacy: symboltablebuilder/symbol-table-entry.spice:166-169 (describeLocal)
 f<String> ReturnEscape.describeLocal(LocalId local) {
     const LocalInfo& info = this.ctx.getLocal(local);
     String text = info.isParam ? String("the parameter '") : String("the local variable '");
@@ -102,7 +99,6 @@ f<QualType> ReturnEscape.getTypeOf(SirId id) {
  *
  * @return The local, `noLocalId()` if the expression does not refer to the storage of a local variable
  */
-// legacy: TC:3674-3769 (getReferencedLocal)
 f<LocalId> ReturnEscape.getReferencedLocal(SirId node) {
     const SirStore& sir = *this.ctx.sir;
     TypeStore& store = *this.ctx.types;
@@ -171,7 +167,6 @@ f<LocalId> ReturnEscape.getReferencedLocalOfPlace(LocalId local) {
  * The local that a local reference variable refers to. A reference variable is bound once and for all at its declaration, so the initializer is followed. A
  * reference item of a foreach loop over an array refers to the items of that array. The checker recorded what the variable is bound to
  */
-// legacy: TC:3771-3793 (getReferencedLocalOfRefVar)
 f<LocalId> ReturnEscape.getReferencedLocalOfRefVar(LocalId local) {
     const LocalInfo& info = this.ctx.getLocal(local);
     if !isNodeId(info.declNode) || this.ctx.ast.getKind(info.declNode) != AstNodeKind::DECL_STMT || !isSirId(info.referent) {
@@ -185,7 +180,6 @@ f<LocalId> ReturnEscape.getReferencedLocalOfRefVar(LocalId local) {
  *
  * @return The local, `noLocalId()` if the expression does not take the address of a local variable
  */
-// legacy: TC:3798-3831 (getAddressedLocal)
 f<LocalId> ReturnEscape.getAddressedLocal(SirId node) {
     const SirStore& sir = *this.ctx.sir;
     switch sir.getKind(node) {

@@ -41,7 +41,6 @@ import "@/syntax/ast/nodes-expr" as astn;
  * (5d), the array initialization and the lambdas (5c.2f, 5f). The instantiation of a struct that needs a destructor is a temporary with an anonymous entry
  * (`TypedExpr.temp`). The lifetime tracker follows it, and the temporaries that its fields take over.
  */
-// legacy: typechecker/type-checker.spice:5644-5805 (visitStructInstantiation)
 public type InitChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -88,7 +87,6 @@ f<TypedExpr> InitChecker.softError(SemanticErrorType code, NodeId node, const St
  * @param decl Receives the declaration of the struct
  * @return Whether the struct is found and visible, else the result to return (unresolved)
  */
-// legacy: TC:5648-5681
 f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& node, DeclId& decl, bool& viaAlias, Vector<QualType>& aliasTypes,
     TypedExpr& failure) {
     viaAlias = false;
@@ -154,7 +152,6 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
  *
  * @return Whether all template types are concrete. The error was reported otherwise
  */
-// legacy: TC:5701-5710
 f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& node, Vector<QualType>& templateTypes) {
     if !isNodeId(node.templateTypeLst) {
         return true;
@@ -186,7 +183,6 @@ f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& no
  * @param instanceId Receives the instance
  * @param failure The result to return if there is no instance
  */
-// legacy: TC:5712-5719
 f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& templateTypes, StructInstanceId& instanceId, TypedExpr& failure) {
     if this.sema.instances.getInstanceCount(decl) == 0ul {
         failure = this.unsupported();
@@ -215,7 +211,6 @@ f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& 
  * @param id An `ARRAY_INITIALIZATION` node
  * @return The array, or the unresolved result after an error that was reported
  */
-// legacy: TC:5618-5642 (visitArrayInitialization)
 public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::ArrayInitializationNode& node = this.ctx.ast.getArrayInitialization(id);
@@ -262,7 +257,6 @@ public f<TypedExpr> InitChecker.checkArrayInitialization(NodeId id) {
  * @param id A `STRUCT_INSTANTIATION` node
  * @return A temporary of the struct type. A construct that is left to a later work package, or an error, gives the unresolved result
  */
-// legacy: TC:5644-5805 (visitStructInstantiation)
 public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     const astn::StructInstantiationNode& node = this.ctx.ast.getStructInstantiation(id);
     DeclId decl;
@@ -329,7 +323,6 @@ f<bool> InitChecker.hasReferenceField(const StructInstance& instance) {
  * @param fieldInits Receives the `FIELD_INIT` nodes
  * @return Whether all values are resolved
  */
-// legacy: TC:5727-5778
 f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Vector<SirId>& fieldInits) {
     const ChildRange range = this.ctx.ast.getArgLst(fieldLst).args;
     const Vector<QualType> fieldTypes = this.sema.instances.structs.get(instanceId).fieldTypes; // A copy: the checks of the values can move the table

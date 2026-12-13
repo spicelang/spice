@@ -25,7 +25,6 @@ const unsigned long MAX_COMMAND_LINE_LENGTH = 24000l;
  * Runs the link step: finds the toolchain, expands the linker flags, builds the commands and runs them. The step never prints by itself, it reports to the console of the
  * driver and returns the failure
  */
-// legacy: linker/external-linker-interface.spice (ExternalLinkerInterface)
 public type LinkerRunner struct {
     const LinkSettings* settings
     LinkRequest* request
@@ -60,7 +59,6 @@ public p LinkerRunner.setThreaded(bool threaded) {
 /**
  * Prepare the link by assembling the required linker flags. They go behind the flags of the modules
  */
-// legacy: linker/external-linker-interface.spice:70-152 (prepare)
 public p LinkerRunner.prepare() {
     prepareLinkerFlags(*this.settings, *this.request);
 }
@@ -71,7 +69,6 @@ public p LinkerRunner.prepare() {
  * @param failure Receives the error
  * @return Whether the output was written
  */
-// legacy: linker/external-linker-interface.spice:157-174 (run)
 public f<bool> LinkerRunner.run(LinkFailure& failure) {
     switch this.settings.kind {
         case LinkKind::EXECUTABLE, LinkKind::SHARED_LIBRARY: {
@@ -88,7 +85,6 @@ public f<bool> LinkerRunner.run(LinkFailure& failure) {
  * Delete the intermediary object files: the emitted ones and the ones of the additional sources. Wait for the compilations of additional sources that are still
  * running first (e.g. because the linker did not need them)
  */
-// legacy: linker/external-linker-interface.spice:166-185 (cleanup)
 public p LinkerRunner.cleanup() {
     this.additionalSources.join();
     if this.settings.keepObjectFiles {
@@ -123,7 +119,6 @@ p LinkerRunner.removeEmptyDirectories(const FilePath& directory) {
  * @param failure Receives the error if a command failed
  * @return Whether all flags were expanded
  */
-// legacy: linker/external-linker-interface.spice:386-396 (getTrailingArgs)
 f<bool> LinkerRunner.expandLinkerFlags(Vector<String>& expandedFlags, LinkFailure& failure) {
     foreach const String& linkerFlag : this.request.linkerFlags {
         if !this.expandedLinkerFlags.contains(linkerFlag) {
@@ -186,7 +181,6 @@ f<bool> LinkerRunner.findToolchain(ToolPath& invoker, ToolPath& linker, LinkFail
 /**
  * Get the arguments for the linker invoker to compile an additional source to an object file
  */
-// legacy: linker/external-linker-interface.spice:407-431 (getAdditionalSourceCompileArgs)
 f<bool> LinkerRunner.getCompileArgs(const ToolPath& invoker, const ToolPath& linker, const FilePath& additionalSource, const FilePath& objectFilePath,
     Vector<String>& args, LinkFailure& failure) {
     Vector<String> expandedFlags;
@@ -206,7 +200,6 @@ f<bool> LinkerRunner.getCompileArgs(const ToolPath& invoker, const ToolPath& lin
  * @param failure Receives the error if the toolchain is missing
  * @return Whether the compilations were started
  */
-// legacy: linker/external-linker-interface.spice:497-531 (startAdditionalSourceCompilation)
 public f<bool> LinkerRunner.startAdditionalSourceCompilation(LinkFailure& failure) {
     if this.settings.kind != LinkKind::EXECUTABLE && this.settings.kind != LinkKind::SHARED_LIBRARY {
         return true;
@@ -237,7 +230,6 @@ public f<bool> LinkerRunner.startAdditionalSourceCompilation(LinkFailure& failur
 /**
  * Link the object files to an executable or shared library
  */
-// legacy: linker/external-linker-interface.spice:200-263 (link)
 f<bool> LinkerRunner.link(LinkFailure& failure) {
     assert !this.settings.outputPath.isEmpty();
 
@@ -324,7 +316,6 @@ f<bool> LinkerRunner.link(LinkFailure& failure) {
  * @param failure Receives the error if the invoker could not be started
  * @return Whether the query went through
  */
-// legacy: linker/external-linker-interface.spice:331-345 (findBuiltinsLibrary)
 f<bool> LinkerRunner.findBuiltinsLibrary(const ToolPath& invoker, String& path, LinkFailure& failure) {
     const Vector<String> args = getBuiltinsLibraryQueryArgs(*this.settings, invoker.name == "clang");
     ExecResult queryResult;
@@ -346,7 +337,6 @@ f<bool> LinkerRunner.findBuiltinsLibrary(const ToolPath& invoker, String& path, 
 /**
  * Archive the object files to a static library
  */
-// legacy: linker/external-linker-interface.spice:598-632 (archive)
 f<bool> LinkerRunner.archive(LinkFailure& failure) {
     assert !this.settings.outputPath.isEmpty();
 
@@ -382,7 +372,6 @@ f<bool> LinkerRunner.archive(LinkFailure& failure) {
  * @param failure Receives the error if the tool failed
  * @return Whether the tool succeeded
  */
-// legacy: linker/external-linker-interface.spice:641-668 (runTool)
 f<bool> LinkerRunner.runTool(const String& toolPath, const Vector<String>& args, string toolName, string activityName, LinkFailure& failure) {
     // While the progress bar is shown, also capture the stderr of the tool, so that it does not end up behind the bar. It is printed after removing the bar, if the tool fails
     const bool captureStdErr = this.console.isProgressActive();

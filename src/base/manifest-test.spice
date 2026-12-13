@@ -16,7 +16,7 @@ f<TomlValue*> parseTestManifest(ManifestReader& reader, const FilePath& dir, con
     return reader.parse();
 }
 
-// legacy: util/manifest.spice:263-302. The lint and format parts need their configs. The display paths are the ones of the test
+// The lint and format parts need their configs. The display paths are the ones of the test
 #[test]
 f<bool> testManifestDisplayPath() {
     const FilePath testDir = makeUniqueTestDir("spice-manifest-test");

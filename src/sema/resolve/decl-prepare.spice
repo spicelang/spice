@@ -98,7 +98,6 @@ public p DeclPreparer.setInstantiator(IAggregateInstantiator* instantiator) {
  * @param entry The `ENTRY` node of the module
  * @return Whether no error was reported. The errors went to the sink
  */
-// legacy: typechecker/type-checker.spice:166-207 (visitEntry), source-file.spice:390-416 (runTypeCheckerPre)
 public f<bool> DeclPreparer.prepare(NodeId entry) {
     const EntryNode& entryNode = this.store.getEntry(entry);
     this.resolver.preparing = true;
@@ -169,7 +168,6 @@ p DeclPreparer.reportWarning(CompilerWarningType code, const Span& span, const S
 /**
  * A generic type: the types of its conditions, then two warnings for conditions that are useless
  */
-// legacy: typechecker/type-checker.spice:2121-2157 (visitGenericTypeDefPrepare)
 p DeclPreparer.prepareGenericTypeDef(NodeId def) {
     const GenericTypeDefNode& node = this.store.getGenericTypeDef(def);
     const TypeAltsLstNode& alts = this.store.getTypeAltsLst(node.typeAltsLst);
@@ -217,7 +215,6 @@ f<bool> containsValue(const Vector<unsigned int>& values, unsigned int value) {
  * An enum: the values of its items. An item without a value gets the next free one, counted from 0. The values go to the `ResolvedTables`, where legacy
  * writes them into the AST
  */
-// legacy: typechecker/type-checker.spice:2052-2106 (visitEnumDefPrepare)
 p DeclPreparer.prepareEnumDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
@@ -265,7 +262,6 @@ p DeclPreparer.prepareEnumDef(NodeId def) {
 /**
  * An alias: its aliased type. An alias that was used before it is prepared has its type already
  */
-// legacy: typechecker/type-checker.spice:2160-2192 (visitAliasDefPrepare)
 p DeclPreparer.prepareAliasDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
@@ -280,7 +276,6 @@ p DeclPreparer.prepareAliasDef(NodeId def) {
 /**
  * A global variable: its type, from the declaration or the value. The checks come in the order of legacy
  */
-// legacy: typechecker/type-checker.spice:2194-2247 (visitGlobalVarDefPrepare)
 p DeclPreparer.prepareGlobalVarDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {
@@ -346,7 +341,6 @@ p DeclPreparer.prepareGlobalVarDef(NodeId def) {
 /**
  * An external function: the types of its arguments and its return type, as one function type. An argument of type dyn is reported and dropped
  */
-// legacy: typechecker/type-checker.spice:2249-2332 (visitExtDeclPrepare)
 p DeclPreparer.prepareExtDecl(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
     if !isDeclId(decl) {

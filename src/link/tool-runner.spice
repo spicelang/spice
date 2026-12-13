@@ -24,7 +24,6 @@ public type IToolRunner interface {
 /**
  * Runs the program as a process of the OS
  */
-// legacy: util/system-util.spice:47-56 (exec)
 public type ProcessToolRunner struct : IToolRunner {}
 
 public p ProcessToolRunner.ctor() {}

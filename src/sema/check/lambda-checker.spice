@@ -51,7 +51,6 @@ public p LambdaOutcome.ctor() {
  * struct temporary and the copy of a struct that is returned (the return mode of `StmtChecker.checkReturnStmt`) are decided with the lowering (5i) and the code
  * generation of lambdas (6e).
  */
-// legacy: typechecker/type-checker.spice:5807-5933 (visitLambdaFunc, visitLambdaProc, visitLambdaExpr), 5943-5955 (visitLambdaParams)
 public type LambdaChecker struct {
     FnCheckContext* ctx
     StmtChecker* stmts
@@ -78,7 +77,7 @@ public f<LambdaOutcome> LambdaChecker.check(NodeId lambda) {
     }
 }
 
-// legacy: TC:5807-5858 (visitLambdaFunc). The marking of the unreachable statements in advance (step 1 of legacy) is the check of the statement lists
+// The marking of the unreachable statements in advance (step 1 of legacy) is the check of the statement lists
 f<LambdaOutcome> LambdaChecker.checkFunc(NodeId id) {
     const astn::LambdaFuncNode& node = this.ctx.ast.getLambdaFunc(id);
     LambdaOutcome outcome;
@@ -104,7 +103,6 @@ f<LambdaOutcome> LambdaChecker.checkFunc(NodeId id) {
     return outcome;
 }
 
-// legacy: TC:5860-5893 (visitLambdaProc)
 f<LambdaOutcome> LambdaChecker.checkProc(NodeId id) {
     const astn::LambdaProcNode& node = this.ctx.ast.getLambdaProc(id);
     LambdaOutcome outcome;
@@ -120,7 +118,6 @@ f<LambdaOutcome> LambdaChecker.checkProc(NodeId id) {
  * The expression is the value that the lambda returns. Its type is the return type, and `dyn` is an error. A lambda expression has no `result` variable, no check
  * for a missing return and no cleanup of its scope, like legacy
  */
-// legacy: TC:5895-5933 (visitLambdaExpr)
 f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
     const astn::LambdaExprNode& node = this.ctx.ast.getLambdaExpr(id);
     LambdaOutcome outcome;
@@ -136,7 +133,6 @@ f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
         return outcome;
     }
     // The expression is returned implicitly, so it must not refer to the parameters of the lambda either
-    // legacy: TC:5918
     this.ctx.exprs.checkReturnEscape(node.body, expr, expr.valueType);
     sirn::ReturnNode ret;
     ret.value = expr.node;
@@ -161,7 +157,6 @@ f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
  * @param paramLst The `PARAM_LST` node, none for a lambda without parameters
  * @param paramTypes Receives the types of the kept parameters
  */
-// legacy: TC:2352-2388 (visitParamLst), 5943-5955 (visitLambdaParams)
 p LambdaChecker.checkParams(NodeId lambda, NodeId paramLst, Vector<QualType>& paramTypes) {
     if !isNodeId(paramLst) {
         return;

@@ -43,7 +43,6 @@ public inline f<bool> isTypeId(TypeId id) {
 /**
  * A type with qualifiers. The qualifiers are not part of the type, so `const int` and `int` are the same `TypeId`
  */
-// legacy: symboltablebuilder/qual-type.spice:53-56
 public type QualType struct {
     public TypeId id
     public Qualifiers quals
@@ -69,7 +68,6 @@ public const unsigned long ARRAY_SIZE_UNKNOWN = 0ul; // legacy: type-chain.spice
  * - STRUCT, INTERFACE, UNION: `name`, `typeId` and `templateTypes`. ENUM: `name` and `typeId`
  * - GENERIC, ALIAS: `name`
  */
-// legacy: symboltablebuilder/type-chain.spice:17-31 (TypeChainElement and its data)
 public type TypeNode struct {
     public TypeKind kind
     public TypeId inner
@@ -126,7 +124,7 @@ f<Hash> hashQualTypes(Hash seed, const Vector<QualType>& types) {
 /**
  * @return The key of a type: the hash over everything that identifies it
  */
-// legacy: global/type-registry.spice:222-286 (getTypeHash, hashElement, hashQualType). The values differ from legacy, see the plan
+// The values differ from legacy, see the plan
 f<Hash> hashNode(const TypeNode& node) {
     result = hashMix(getKindOrdinal(node.kind));
     result = combineHashes(result, hashMix(cast<Hash>(node.inner.index)));
@@ -141,7 +139,6 @@ f<Hash> hashNode(const TypeNode& node) {
 /**
  * @return Whether two nodes are the same type
  */
-// legacy: type-chain.spice:87-132 (operator==), type.spice:315-334 (matches)
 f<bool> haveSameKey(const TypeNode& lhs, const TypeNode& rhs) {
     return lhs.kind == rhs.kind && lhs.inner == rhs.inner && lhs.flag == rhs.flag && lhs.arraySize == rhs.arraySize && lhs.name == rhs.name
         && lhs.typeId == rhs.typeId && haveSameQualTypes(lhs.templateTypes, rhs.templateTypes) && haveSameQualTypes(lhs.paramTypes, rhs.paramTypes);
@@ -153,7 +150,6 @@ f<bool> haveSameKey(const TypeNode& lhs, const TypeNode& rhs) {
  * make a read safe against an insert: the store has to be complete before the parallel back end starts, which then only reads (plan 5.12). Legacy
  * had stable addresses in a block allocator.
  */
-// legacy: global/type-registry.spice:28-186 (TypeRegistry)
 public type TypeStore struct {
     public Vector<TypeNode> nodes
     UnorderedMap<Hash, Vector<unsigned int>> buckets
@@ -177,7 +173,6 @@ public const f<TypeNode&> TypeStore.get(TypeId id) {
  * @param node The description of the type
  * @return Id of the type
  */
-// legacy: global/type-registry.spice:145-174 (getOrInsertType)
 public f<TypeId> TypeStore.intern(const TypeNode& node) {
     ConditionalLock lock = ConditionalLock(&this.mutex);
     const Hash hash = hashNode(node);
@@ -204,7 +199,6 @@ public f<TypeId> TypeStore.intern(const TypeNode& node) {
     return makeTypeId(index);
 }
 
-// legacy: type.spice:271-291 (hasAnyGenericParts)
 f<bool> TypeStore.computeHasGenericParts(const TypeNode& node) {
     if node.kind == TypeKind::GENERIC { return true; }
     if isTypeId(node.inner) && this.get(node.inner).hasGenericParts { return true; }
@@ -291,7 +285,6 @@ public f<TypeId> TypeStore.getNamed(TypeKind kind, Symbol name) {
  * @return The hash that `typeid` returns. A pointer, reference and array hashes its kind and the hash of the type it wraps, and a primitive its kind, so these
  * do not depend on the order in which the types were made. Any other type is hashed by its key, which contains ids. The values differ from the ones of legacy
  */
-// legacy: global/type-registry.spice:222-286 (getTypeHash)
 public f<Hash> getTypeHash(const TypeStore& store, TypeId id) {
     TypeId base = id;
     while isContainerKind(store.get(base).kind) {

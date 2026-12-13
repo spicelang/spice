@@ -16,7 +16,6 @@ import "@/source/source-manager";
  *
  * It must not be moved or copied while a compilation runs: the loader and the observers hold pointers into it.
  */
-// legacy: global/global-resource-manager.spice:55-109
 public type CompileContext struct {
     public const ResolvedOptions* options
     public IMicroClock* clock // The clock of the timers. The back end jobs read it from their own threads

@@ -41,7 +41,6 @@ import "@/syntax/ast/nodes-stmt" as astn;
  * lambda that is returned, the runtime module of an assert and the instructions of the cleanups at the scope ends (`sema/lower`, with the plans of
  * `sema/check/scope-cleanup`). A temporary that a declaration or a return takes over is dropped from the tracking of `LifetimeTracker`.
  */
-// legacy: typechecker/type-checker.spice:2848-3417 (the statement visitors)
 public type StmtChecker struct {
     FnCheckContext* ctx
 }
@@ -66,7 +65,6 @@ f<bool> StmtChecker.checkCondition(NodeId condNode, const string message, TypedE
         return false;
     }
     // The compile-time value of the condition is asked for. A fold with a division by zero aborts there
-    // legacy: AN:3575-3610 (getCompileTimeValue, MULTIPLICATIVE_EXPR)
     if out.isConstantWithoutValue && out.divZeroNode != noNodeId() {
         this.ctx.fatalError(SemanticErrorType::DIVISION_BY_ZERO, out.divZeroNode, String("Dividing by zero is not allowed."));
         return false;
@@ -116,7 +114,6 @@ f<SirId> StmtChecker.makeBlock(const Vector<SirId>& items, NodeId node, bool isU
  * @param isUnsafe Whether the list is the body of an unsafe block
  * @return The block
  */
-// legacy: TC:2848-2868 (visitStmtLst)
 public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
     return this.checkStmtLst(list, isUnsafe, Vector<SirId>());
 }
@@ -126,7 +123,6 @@ public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe = false) {
  *
  * @param leading The statements that go first in the block
  */
-// legacy: TC:2848-2868 (visitStmtLst)
 public f<SirId> StmtChecker.checkStmtLst(NodeId list, bool isUnsafe, const Vector<SirId>& leading) {
     const astn::StmtLstNode& node = this.ctx.ast.getStmtLst(list);
     Vector<SirId> items = leading;
@@ -207,7 +203,6 @@ f<SirId> StmtChecker.checkExprStmt(NodeId id) {
  * exception is a struct without initializer that has no constructor without arguments, but needs one. A struct without initializer that has one is
  * constructed with it (`InitKind::DEFAULT`), every other variable without initializer is zero-initialized
  */
-// legacy: TC:2870-2973 (visitDeclStmt)
 f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
     QualType declared;
     return this.checkDeclStmt(id, declared);
@@ -221,12 +216,10 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id) {
  * @param declared Receives the type of the parameter, which an rvalue reference keeps (the local of the body has an lvalue reference then)
  * @return The declaration, or `noSirId()` if the check stopped
  */
-// legacy: TC:2352-2388 (visitParamLst: the visit of each parameter), 2870-2973 (visitDeclStmt)
 public f<SirId> StmtChecker.checkParamDecl(NodeId id, QualType& declared) {
     return this.checkDeclStmt(id, declared);
 }
 
-// legacy: TC:2870-2973 (visitDeclStmt)
 f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
     const astn::DeclStmtNode& node = this.ctx.ast.getDeclStmt(id);
     TypeStore& types = *this.ctx.types;
@@ -253,7 +246,6 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
             localType = makeSimpleQualType(types, TypeKind::UNRESOLVED);
         }
         // The variable takes the temporary over, unless it only refers to it. The struct rules did that already for a struct, which makes this a no-op then
-        // legacy: TC:2930-2934
         if !isRef(types, localType) {
             this.ctx.takeOverTemp(rhs.temp);
         }
@@ -264,7 +256,6 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
         }
         // A struct is constructed with its constructor without arguments. Without one, like in legacy, the variable keeps the invalid type of its declaration
         // and is not initialized, so a use of it is the error of a symbol that is used before it is declared
-        // legacy: TC:2944-2959
         if is(types, localType, TypeKind::STRUCT) && !node.isFctParam && !node.isForEachItem && !this.ctx.exprs.checkDefaultCtor(id, localType, defaultCtor) {
             const LocalId _ = this.ctx.declareLocal(node.varName, makeSimpleQualType(types, TypeKind::INVALID), id, false);
             return noSirId();
@@ -312,7 +303,6 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
  * @param declaredType The type that the parameter declares, which the default value is assigned to
  * @return The declaration, or `noSirId()` if the check stopped
  */
-// legacy: TC:2352-2388 (visitParamLst: the visit of each parameter), 2870-2973 (visitDeclStmt)
 public f<SirId> StmtChecker.checkOmittedParamDefault(LocalId local, NodeId declNode, NodeId defaultNode, const QualType& paramType, const QualType& declaredType) {
     TypeStore& types = *this.ctx.types;
     const TypedExpr rhs = this.ctx.exprs.checkExpr(defaultNode);
@@ -380,7 +370,6 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     StructAssignment outcome;
     const QualType assigned = this.ctx.exprs.checkAssignment(AssignmentMode::RETURN, node.assignExpr, resultInfo.valueType, rhs, outcome);
     // The returned temporary is the result: the caller destructs it. A reference as result takes it over too, and so does an assignment that failed
-    // legacy: TC:3041-3045
     this.ctx.takeOverTemp(rhs.temp);
     if this.isUnresolved(assigned) {
         return this.failedReturn(id);
@@ -398,7 +387,6 @@ f<SirId> StmtChecker.checkReturnStmt(NodeId id) {
     return this.ctx.sir.addReturn(ret, QualType(), this.ctx.getSpan(id));
 }
 
-// legacy: TC:3057-3072 (visitBreakStmt)
 f<SirId> StmtChecker.checkBreakStmt(NodeId id) {
     const int times = this.ctx.ast.getBreakStmt(id).breakTimes;
     if times < 1 {
@@ -416,7 +404,6 @@ f<SirId> StmtChecker.checkBreakStmt(NodeId id) {
     return this.ctx.sir.addBreak(node, QualType(), this.ctx.getSpan(id));
 }
 
-// legacy: TC:3074-3089 (visitContinueStmt)
 f<SirId> StmtChecker.checkContinueStmt(NodeId id) {
     const int times = this.ctx.ast.getContinueStmt(id).continueTimes;
     if times < 1 {
@@ -439,7 +426,6 @@ f<SirId> StmtChecker.checkContinueStmt(NodeId id) {
  * its body, in a scope of its own. The types of the constants are compared with the type of the expression behind all branches, up to the first mismatch. Legacy
  * visits the expression and the constants a second time there, which only repeats errors that the diagnostic engine drops: it keeps one soft error per position (legacy: `ErrorManager.addSoftError`, by code location)
  */
-// legacy: TC:3419-3445 (visitSwitchStmt), 3447-3460 (visitCaseBranch), 3501-3509 (visitDefaultBranch)
 f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::SwitchStmtNode& node = this.ctx.ast.getSwitchStmt(id);
@@ -517,7 +503,6 @@ f<SirId> StmtChecker.checkCaseBranch(NodeId id, Vector<NodeId>& constantNodes, V
 /**
  * A fallthrough is allowed in a case branch, also in a loop or an if inside of it, but not in the last case of a switch without default branch
  */
-// legacy: TC:3091-3109 (visitFallthroughStmt)
 f<SirId> StmtChecker.checkFallthroughStmt(NodeId id) {
     if !this.ctx.isInCaseBranch() {
         this.ctx.softError(SemanticErrorType::FALLTHROUGH_NOT_ALLOWED, id, String("Fallthrough is only allowed in case branches"));
@@ -538,7 +523,6 @@ f<SirId> StmtChecker.checkFallthroughStmt(NodeId id) {
     return this.ctx.sir.addFallthrough(sirn::FallthroughNode(), QualType(), this.ctx.getSpan(id));
 }
 
-// legacy: TC:3111-3129 (visitAssertStmt)
 f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
     const NodeId condNode = this.ctx.ast.getAssertStmt(id).assignExpr;
     const TypedExpr cond = this.ctx.exprs.checkExpr(condNode);
@@ -559,7 +543,6 @@ f<SirId> StmtChecker.checkAssertStmt(NodeId id) {
 }
 
 // An unsafe block is a scope of its own around a statement list (legacy: visitUnsafeBlock)
-// legacy: TC:3133-3141
 f<SirId> StmtChecker.checkUnsafeBlock(NodeId id) {
     this.ctx.enterScope(ScopeKind::UNSAFE_BODY);
     const SirId body = this.checkStmtLst(this.ctx.ast.getUnsafeBlock(id).body, true);
@@ -569,7 +552,6 @@ f<SirId> StmtChecker.checkUnsafeBlock(NodeId id) {
 }
 
 // An anonymous block is a scope of its own around a statement list
-// legacy: TC:3511-3519 (visitAnonymousBlockStmt)
 f<SirId> StmtChecker.checkAnonymousBlock(NodeId id) {
     this.ctx.enterScope(ScopeKind::ANONYMOUS_BLOCK_BODY);
     const SirId body = this.checkStmtLst(this.ctx.ast.getAnonymousBlockStmt(id).body);
@@ -582,7 +564,6 @@ f<SirId> StmtChecker.checkAnonymousBlock(NodeId id) {
  * An if statement. The condition lives in the scope of the then branch. A condition that folds to a constant prunes the other branch, which is not checked
  * at all. A condition that is no bool, or unresolved, stops the check of both branches
  */
-// legacy: TC:3350-3401 (visitIfStmt)
 f<SirId> StmtChecker.checkIfStmt(NodeId id) {
     const astn::IfStmtNode& node = this.ctx.ast.getIfStmt(id);
     const bool resultBefore = this.ctx.getResultConstructed();
@@ -627,7 +608,6 @@ f<SirId> StmtChecker.checkIfStmt(NodeId id) {
     return this.ctx.sir.addIf(ifNode, QualType(), this.ctx.getSpan(id));
 }
 
-// legacy: TC:3403-3417 (visitElseStmt)
 f<SirId> StmtChecker.checkElseStmt(NodeId id) {
     const astn::ElseStmtNode& node = this.ctx.ast.getElseStmt(id);
     if isNodeId(node.ifStmt) {
@@ -641,7 +621,6 @@ f<SirId> StmtChecker.checkElseStmt(NodeId id) {
 }
 
 // The condition and the body share one scope (legacy: visitWhileLoop)
-// legacy: TC:3312-3329
 f<SirId> StmtChecker.checkWhileLoop(NodeId id) {
     const astn::WhileLoopNode& node = this.ctx.ast.getWhileLoop(id);
     this.ctx.enterScope(ScopeKind::WHILE_BODY);
@@ -658,7 +637,6 @@ f<SirId> StmtChecker.checkWhileLoop(NodeId id) {
 }
 
 // The body is checked before the condition, in the same scope (legacy: visitDoWhileLoop, the order of the symbol table builder is the opposite)
-// legacy: TC:3331-3348
 f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
     const astn::DoWhileLoopNode& node = this.ctx.ast.getDoWhileLoop(id);
     const unsigned int exitsBefore = this.ctx.getLoopExits();
@@ -683,7 +661,7 @@ f<SirId> StmtChecker.checkDoWhileLoop(NodeId id) {
  * A for loop. The variable lives in the head scope, the body has a scope of its own. The step is checked before the body, though it runs after it. A
  * condition that is unresolved or no bool stops the check of the step and the body
  */
-// legacy: TC:3143-3171 (visitForLoop). The head scope has no block: its variable is the local of the DECL in `init`
+// The head scope has no block: its variable is the local of the DECL in `init`
 f<SirId> StmtChecker.checkForLoop(NodeId id) {
     const astn::ForLoopNode& node = this.ctx.ast.getForLoop(id);
     this.ctx.enterScope(ScopeKind::LOOP_HEAD);
@@ -713,7 +691,6 @@ f<SirId> StmtChecker.checkForLoop(NodeId id) {
  * that legacy cannot generate either (the silent return of the missing function). A step that ends the check leaves the loop out, with or without an
  * error, like legacy returns from the visit: the body of the loop is not checked then
  */
-// legacy: TC:3173-3306 (visitForeachLoop)
 f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
     const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
     ForeachParts parts;
@@ -775,7 +752,6 @@ f<SirId> StmtChecker.checkForeachLoop(NodeId id) {
  * @param body The block of the body
  * @param defNode The definition of the function: the error is reported there
  */
-// legacy: TC:907-915 (checkReturnsOnAllControlPaths)
 public p StmtChecker.checkMissingReturn(SirId body, NodeId defNode) {
     const bool _ = this.checkReturnsOnAllPaths(body, defNode, "function");
 }
@@ -786,7 +762,6 @@ public p StmtChecker.checkMissingReturn(SirId body, NodeId defNode) {
  * @param kind The word for the message: `function` or `lambda function`
  * @return Whether every path returns. The soft error `MISSING_RETURN_STMT` is reported otherwise
  */
-// legacy: TC:907-915 (checkReturnsOnAllControlPaths)
 public f<bool> StmtChecker.checkReturnsOnAllPaths(SirId body, NodeId defNode, const string kind) {
     if this.ctx.flow.returnsOnAllPaths(body) {
         return true;

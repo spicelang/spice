@@ -11,7 +11,7 @@ import "std/type/type-conversion";
 // Own imports
 import "@/spice_packages/manifest/manifest-file";
 
-// legacy: util/manifest.spice. Only the generic reader is ported here. readLintConfig and readFormatConfig need the LintConfig
+// Only the generic reader is ported here. readLintConfig and readFormatConfig need the LintConfig
 // and the FormatConfig, so they are re-created in the lint and the format tool (phase 2 and 4), on top of this reader. The
 // legacy reader aborts with a CompilerError (INVALID_MANIFEST) in every error case. Base has no diagnostics, so this reader
 // records the message of the first error instead, and the tool turns it into the diagnostic with hasError() and getError().
@@ -29,7 +29,6 @@ public const long NO_UPPER_BOUND = -1l;
  * key that does not exist (TomlValue.getFieldOrNil), is a mismatch of the type, so it records the same error as a wrong type. The format of the manifest is specified by the manifest package. The tools of the
  * compiler read the [lint] and [format] tables with it and leave the other tables to Spice Shaker.
  */
-// legacy: util/manifest.spice:47-50
 public type ManifestReader struct {
     FilePath path
     String displayPath // Path of the manifest in error messages
@@ -40,7 +39,6 @@ public type ManifestReader struct {
  * @param path Path of the manifest
  * @param displayBaseDir Dir, that the path of the manifest is printed relative to in error messages
  */
-// legacy: util/manifest.spice:56-60
 public p ManifestReader.ctor(const FilePath& path, const FilePath& displayBaseDir) {
     this.path = path;
     // Like the code locations of the compiler: './' for paths within the base dir and the absolute path, if there is no relative one
@@ -75,7 +73,6 @@ public const f<String> ManifestReader.getDisplayPath() {
  * @return Root table of the manifest, which the caller has to release with deleteTomlValue, or nil if it cannot be read or is no
  *         valid TOML. The error is recorded then. Nil as well, if an error was recorded before
  */
-// legacy: util/manifest.spice:67-77
 public f<TomlValue*> ManifestReader.parse() {
     if this.hasError() {
         return nil<TomlValue*>;
@@ -101,7 +98,6 @@ public f<TomlValue*> ManifestReader.parse() {
  * @param parsed Receives the boolean
  * @return Success
  */
-// legacy: util/manifest.spice:101-112 (inline in readLintRulesTable)
 public f<bool> ManifestReader.readBool(TomlValue* value, const String& keyName, bool& parsed) {
     if this.hasError() {
         return false;
@@ -123,7 +119,7 @@ public f<bool> ManifestReader.readBool(TomlValue* value, const String& keyName, 
  * @param parsed Receives the index of the string in allowed
  * @return Success
  */
-// legacy: util/manifest.spice:124-138. Legacy hard-coded the strings of the lint severity
+// Legacy hard-coded the strings of the lint severity
 public f<bool> ManifestReader.readOneOf(TomlValue* value, const String& keyName, const Vector<String>& allowed, unsigned long& parsed) {
     if this.hasError() {
         return false;
@@ -157,7 +153,6 @@ public f<bool> ManifestReader.readOneOf(TomlValue* value, const String& keyName,
  * @param parsed Receives the integer
  * @return Success
  */
-// legacy: util/manifest.spice:149-160
 public f<bool> ManifestReader.readInteger(TomlValue* value, const String& keyName, long min, long max, long& parsed) {
     if this.hasError() {
         return false;
@@ -183,7 +178,6 @@ public f<bool> ManifestReader.readInteger(TomlValue* value, const String& keyNam
  * @param keyName Full name of the key, which errors refer to
  * @return Whether it is a table
  */
-// legacy: util/manifest.spice:168-172
 public f<bool> ManifestReader.expectTable(TomlValue* value, const String& keyName) {
     if this.hasError() {
         return false;
@@ -200,7 +194,6 @@ public f<bool> ManifestReader.expectTable(TomlValue* value, const String& keyNam
  *
  * @param keyName Full name of the key
  */
-// legacy: util/manifest.spice:180-182
 public p ManifestReader.reportUnknownKey(const String& keyName) {
     this.setError("Unknown key '" + keyName + "'");
 }
@@ -210,7 +203,6 @@ public p ManifestReader.reportUnknownKey(const String& keyName) {
  *
  * @param message Error message without the path of the manifest
  */
-// legacy: util/manifest.spice:190-194
 public p ManifestReader.setError(const String& message) {
     if !this.hasError() {
         this.error = this.displayPath + ": " + message;

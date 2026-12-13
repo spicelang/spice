@@ -12,7 +12,6 @@ import "@/codegen/target/target-settings";
  * @param attrValue The value of the attribute
  * @return Whether the function gets `noredzone`: with `--no-red-zone`, unless the attribute allows the red zone, or without the option, if the attribute forbids it
  */
-// legacy: ir-generator.spice:1427-1438 (isRedZoneDisabled)
 public f<bool> isRedZoneDisabled(const TargetSettings& settings, bool attrSet, bool attrValue) {
     if attrSet {
         return !attrValue;
@@ -30,7 +29,6 @@ public f<bool> isRedZoneDisabled(const TargetSettings& settings, bool attrSet, b
  * @param redZoneAttrSet Whether the function has the `core.compiler.redZone` attribute. The functions of the compiler (main, thunks, lambdas, implicit members) have none
  * @param redZoneAttrValue The value of the attribute
  */
-// legacy: ir-generator.spice:1350-1385 (addCommonFctAttrs)
 public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, bool isAlwaysInline = false, bool noBuiltins = false, bool redZoneAttrSet = false,
     bool redZoneAttrValue = true) {
     fct.addFnAttr("nounwind");
@@ -68,7 +66,6 @@ public p addCommonFctAttrs(const TargetSettings& settings, llvm::Function fct, b
  * @param settings The settings of the target
  * @param fct The function
  */
-// legacy: ir-generator.spice:7838-7850 (enableFunctionInstrumentation)
 public p enableFunctionInstrumentation(const TargetSettings& settings, llvm::Function fct) {
     switch settings.sanitizer {
         case TargetSanitizer::NONE: {}

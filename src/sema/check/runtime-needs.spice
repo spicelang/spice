@@ -23,7 +23,6 @@ public p RuntimeNeeds.ctor(TypeResolver* resolver, const BuiltinOptions* options
 /**
  * A failed assertion prints the stack trace. Assertions are not generated in release builds, so nothing is loaded for them there
  */
-// legacy: typechecker/type-checker.spice:3124-3126 (visitAssertStmt)
 public p RuntimeNeeds.forAssert() {
     if this.options.printsStackTraceOnAbort && !this.options.releaseBuild {
         this.resolver.requestRuntimeModule(RuntimeModule::STACK_TRACE_RT);
@@ -34,7 +33,6 @@ public p RuntimeNeeds.forAssert() {
  * The comparison of two strings calls into the string runtime. Legacy asks the types as they are, without a reference wrapper: a reference to a string does not ask
  * for it here
  */
-// legacy: typechecker/type-checker.spice:4257-4260 (visitEqualityExpr)
 public p RuntimeNeeds.forStringComparison() {
     this.resolver.requestRuntimeModule(RuntimeModule::STRING_RT);
 }
@@ -43,7 +41,6 @@ public p RuntimeNeeds.forStringComparison() {
  * A read of an inactive field of a union panics, which prints the stack trace. Legacy asks for the module for any access of a field, a write included, and in
  * any build mode
  */
-// legacy: typechecker/type-checker.spice:4626-4629 (visitPostfixUnaryExpr, the access of a union field)
 public p RuntimeNeeds.forUnionField() {
     if this.options.printsStackTraceOnAbort {
         this.resolver.requestRuntimeModule(RuntimeModule::STACK_TRACE_RT);
@@ -54,7 +51,6 @@ public p RuntimeNeeds.forUnionField() {
  * @return Whether the module frees the heap variables at the end of their scopes. The memory runtime and the string runtime free nothing: they allocate and free
  * manually, to avoid a cycle
  */
-// legacy: typechecker/type-checker.spice:8100-8104 (doScopeCleanup)
 public f<bool> RuntimeNeeds.freesHeapVariables() {
     return !this.resolver.isRuntimeItself(RuntimeModule::MEMORY_RT) && !this.resolver.isRuntimeItself(RuntimeModule::STRING_RT);
 }
@@ -62,7 +58,6 @@ public f<bool> RuntimeNeeds.freesHeapVariables() {
 /**
  * The free of a heap variable at the end of its scope calls into the memory runtime
  */
-// legacy: typechecker/type-checker.spice:8109 (doScopeCleanup), 8032-8033 (implicitlyCallDeallocate)
 public p RuntimeNeeds.forScopeFree() {
     this.resolver.requestRuntimeModule(RuntimeModule::MEMORY_RT);
 }

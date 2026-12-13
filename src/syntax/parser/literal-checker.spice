@@ -11,7 +11,6 @@ import "@/syntax/parser/parser-state";
  * pure functions of the token text, and sema decodes the literals again for the values. The parser calls them here only to
  * validate, reports the first error at the start of the token and drops the decoded value.
  */
-// legacy: parser/parser.spice:2720-2939 (parseNumeric, parseChar, parseString, parseEscapeSequence)
 public type LiteralChecker struct {
     ParserState* state = nil<ParserState*>
 }
@@ -30,7 +29,6 @@ public p LiteralChecker.ctor(ParserState* state) {
  * @param bitWidth Bit width of the target type (16, 32 or 64)
  * @return Decoded number, 0 after an error
  */
-// legacy: parser/parser.spice:2720-2806
 public f<long> LiteralChecker.parseNumeric(const Token& token, bool isNegative, unsigned int bitWidth) {
     const IntLiteral literal = decodeInt(this.state.tokenText(token), isNegative, bitWidth);
     if literal.error.failed {
@@ -45,7 +43,6 @@ public f<long> LiteralChecker.parseNumeric(const Token& token, bool isNegative, 
  * @param token Char literal token, without the surrounding quotes
  * @return Char value, NUL after an error
  */
-// legacy: parser/parser.spice:2814-2831
 public f<char> LiteralChecker.parseChar(const Token& token) {
     const CharLiteral literal = decodeChar(this.state.tokenText(token));
     if literal.error.failed {
@@ -60,7 +57,6 @@ public f<char> LiteralChecker.parseChar(const Token& token) {
  * @param token String literal token, without the surrounding quotes
  * @return String value, empty after an error
  */
-// legacy: parser/parser.spice:2839-2853
 public f<String> LiteralChecker.parseString(const Token& token) {
     const StringLiteral literal = decodeString(this.state.tokenText(token));
     if literal.error.failed {

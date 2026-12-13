@@ -6,7 +6,6 @@
 /**
  * Kind of a type. The primitive kinds, the nominal kinds, the wrappers and a few special kinds
  */
-// legacy: symboltablebuilder/super-type.spice:3-27 (SuperType)
 public type TypeKind enum {
     INVALID,
     UNRESOLVED,
@@ -45,7 +44,6 @@ public inline f<unsigned long> getKindOrdinal(TypeKind kind) {
  * @param kind Kind of a type
  * @return Whether the kind is one of the primitives: double, int, short, long, byte, char, string and bool. Enums are not
  */
-// legacy: symboltablebuilder/type.spice:211-214 (isPrimitive)
 public f<bool> isPrimitiveKind(TypeKind kind) {
     return kind == TypeKind::DOUBLE || kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE
         || kind == TypeKind::CHAR || kind == TypeKind::STRING || kind == TypeKind::BOOL;
@@ -55,7 +53,6 @@ public f<bool> isPrimitiveKind(TypeKind kind) {
  * @param kind Kind of a type
  * @return Whether the kind is a primitive, a struct, an interface, a union, a function or a procedure
  */
-// legacy: symboltablebuilder/type.spice:225-230 (isExtendedPrimitive)
 public f<bool> isExtendedPrimitiveKind(TypeKind kind) {
     return isPrimitiveKind(kind) || kind == TypeKind::STRUCT || kind == TypeKind::INTERFACE || kind == TypeKind::UNION || kind == TypeKind::FUNCTION
         || kind == TypeKind::PROCEDURE;

@@ -38,7 +38,6 @@ import "@/source/span";
  * What the code generation needs to know about a function, beside its checked body: the name and the linkage the driver chose, and the attributes. The driver
  * fills it from the function instance, so the emitter asks sema nothing. The parameters and `result` are found in the locals of the body
  */
-// legacy: ir-generator.spice:1862-2000 (visitFctOrProcDef), 1722-1840 (visitMainFctDef)
 public type FunctionSpec struct {
     public String name // The name in the LLVM module, e.g. the mangled name. `main` for the entry function
     public bool isMain // The entry function: it returns an `i32` and has no attributes of a function of Spice
@@ -82,7 +81,6 @@ public p FunctionSpec.ctor() {
 /**
  * Emits a function: the declaration with its attributes, the prologue (the entry block, `result` and the parameters), the body and the epilogue
  */
-// legacy: ir-generator.spice:1722-1850, 1862-2060
 public type FunctionEmitter struct : ILambdaEmitter {
     public const SirBodyTable* bodies // The bodies of the lambdas, `nil` if there is no lambda
     CodegenUnit* unit
@@ -118,7 +116,6 @@ public f<FnEmitContext> FunctionEmitter.createContext(const SirBody* body) {
  *
  * @param decl The external declaration
  */
-// legacy: ir-generator.spice:2393-2450 (visitExtDecl)
 public p FunctionEmitter.declareExt(DeclId decl) {
     const SirBody body;
     FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
@@ -135,11 +132,11 @@ public p FunctionEmitter.declareExt(DeclId decl) {
 public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const SirBody& body) {
     assert isSirId(body.root);
     FnEmitContext ctx = FnEmitContext(this.unit, &body, this.consts, this.store, this.interner, this.ops, this.sources, this.model);
-    // legacy: ir-generator.spice:3073-3077. A release build does not store the default values (a union always starts in its unset state)
+    // A release build does not store the default values (a union always starts in its unset state)
     ctx.storeDefaults = !this.unit.settings.releaseBuild;
     ctx.elideFieldGeps = spec.isImplicit;
     ctx.inCtorBody = spec.isCtor;
-    // legacy: ast-nodes.spice:3241-3257 (getFunctionSignature). The entry function is `f<int> main()`
+    // The entry function is `f<int> main()`
     ctx.enclosingSignature = spec.isMain ? String("f<int> main()") : spec.signature;
     ctx.manifestationIndex = spec.manifestationIndex;
     ctx.captureLayout = spec.captureLayout;
@@ -224,7 +221,6 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         }
     }
     ctx.fct = fct;
-    // legacy: ir-generator.spice:1779-1780, 1961-1962 (the debug info of the function, then its location)
     String debugLinkageName = spec.debugLinkageName.isEmpty() ? String(spec.name) : String(spec.debugLinkageName);
     if spec.isMain {
         Vector<QualType> mainParamTypes;
@@ -246,7 +242,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
 
     this.emitPrologue(ctx, body, spec, paramLocals, fct, argOffset);
     if spec.isLambda {
-        // legacy: ir-generator.spice:5189-5233. The pointer to the captures gets a slot of its own behind the parameters, the captures are bound to it
+        // The pointer to the captures gets a slot of its own behind the parameters, the captures are bound to it
         const unsigned int capturesArgIdx = argOffset + cast<unsigned int>(paramLocals.getSize());
         const llvm::Value capturesSlot = ctx.insertAlloca(llvm::getPtrTy(*this.unit.context), String("captures"));
         ctx.unit.builder.createStore(fct.getArg(capturesArgIdx), capturesSlot);
@@ -269,7 +265,6 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
 /**
  * The debug types of the subroutine type: the return type, `this` and the parameters. The line tables carry no types
  */
-// legacy: debug-info-generator.spice:111-140 (generateFunctionDebugInfo, the argument types)
 f<Vector<llvm::Metadata>> FunctionEmitter.getDebugArgTypes(FnEmitContext& ctx, const SirBody& body, const FunctionSpec& spec, const Vector<unsigned long>& paramLocals,
     llvm::Metadata& scope) {
     Vector<llvm::Metadata> argTypes;
@@ -317,7 +312,6 @@ f<Vector<llvm::Metadata>> FunctionEmitter.getDebugArgTypes(FnEmitContext& ctx, c
  * The function of a lambda is internal and has the common attributes. Only the sret parameter and the pointer to the captures have attributes of their own: the
  * pointer is `noundef nonnull dereferenceable` if the lambda has captures
  */
-// legacy: ir-generator.spice:5120-5152 (visitLambda, the attributes)
 p FunctionEmitter.addLambdaAttrs(llvm::Function fct, const FunctionSpec& spec, const ReturnABIInfo& returnABI, unsigned int capturesArgIdx) {
     if returnABI.isIndirect() {
         addSRetParamAttrs(*this.unit, fct, returnABI.memoryType);
@@ -337,7 +331,6 @@ p FunctionEmitter.addLambdaAttrs(llvm::Function fct, const FunctionSpec& spec, c
  * @param layout The captures of the lambda
  * @return The function of the lambda
  */
-// legacy: ir-generator.spice:5062-5290 (visitLambda)
 public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId lambda, const CaptureLayout& layout) {
     assert this.bodies != nil<const SirBodyTable*>;
     const LambdaNode& node = parent.body.store.getLambda(lambda);
@@ -362,7 +355,7 @@ public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId
     const llvm::BasicBlock origBlock = this.unit.builder.getInsertBlock();
     const llvm::Function fct = this.emit(spec, this.bodies.getConst(node.body));
     this.unit.builder.setInsertPoint(origBlock);
-    // legacy: ir-generator.spice:5267-5268. The location goes back to the scope of the function around the lambda
+    // The location goes back to the scope of the function around the lambda
     parent.setLocation(node.header.span);
     return fct;
 }
@@ -377,7 +370,6 @@ f<unsigned int> FunctionEmitter.getLine(const Span& span) {
 /**
  * `noundef` on every parameter, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
  */
-// legacy: ir-generator.spice:2142-2171 (setParamAttrs)
 p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const SirBody& body, const Vector<unsigned long>& paramLocals, unsigned int argOffset,
     bool onlyThis) {
     unsigned int argIndex = argOffset;
@@ -409,7 +401,6 @@ p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const Si
  * `noundef` and the extension on the return value. A value that is returned through memory has the attributes on the sret parameter, a coerced value might
  * contain padding, so it has none
  */
-// legacy: ir-generator.spice:2173-2196 (setFunctionReturnValAttrs)
 p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const QualType& returnType, const ReturnABIInfo& returnABI) {
     if returnABI.isIndirect() {
         addSRetParamAttrs(*this.unit, fct, returnABI.memoryType);
@@ -429,7 +420,6 @@ p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const Q
  * Give `result` and the parameters their stack slots: `result` first, then the parameters, which the arguments are stored to. A sized array is passed by address and
  * is used as it is
  */
-// legacy: ir-generator.spice:1757-1815, 1960-2000
 p FunctionEmitter.emitPrologue(FnEmitContext& ctx, const SirBody& body, const FunctionSpec& spec, const Vector<unsigned long>& paramLocals, llvm::Function fct,
     unsigned int argOffset) {
     // `result`. If the value is returned via memory, the result variable lives in the memory of the caller
@@ -466,7 +456,6 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
     if isDecayedArray(*this.store, record.valueType) {
         arg.setName(name);
         ctx.setLocalAddr(local, arg);
-        // legacy: ir-generator.spice:2097
         if atLocation {
             ctx.setLocation(record.declSpan);
         }
@@ -480,7 +469,6 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
     }
     const llvm::Value address = typedSlot ? ctx.insertAlloca(record.valueType, String(name)) : ctx.insertAlloca(ctx.lower(record.valueType), String(name));
     ctx.setLocalAddr(local, address);
-    // legacy: ir-generator.spice:2007 (the location of the declaration of the parameter, not for `this`)
     if atLocation {
         ctx.setLocation(record.declSpan);
     }
@@ -491,7 +479,6 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
 /**
  * Return if the block of the body is not terminated: the value of `result`, or the default value of the return type. The entry function returns 0
  */
-// legacy: ir-generator.spice:1828-1835, 2040-2056
 p FunctionEmitter.emitEpilogue(FnEmitContext& ctx, const FunctionSpec& spec, StmtEmitter& stmts, llvm::Type returnType) {
     if ctx.blockTerminated {
         return;

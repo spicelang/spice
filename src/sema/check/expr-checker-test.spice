@@ -453,7 +453,7 @@ f<bool> testResultIsInitializedByAssignmentOnly() {
     return true;
 }
 
-// legacy: OR:670-678. A heap pointer that is assigned to a heap pointer is moved from. A `result` that is moved from is not initialized at the end, a plain
+// A heap pointer that is assigned to a heap pointer is moved from. A `result` that is moved from is not initialized at the end, a plain
 // pointer or a pointer without the heap qualifier on the target does not move
 #[test]
 f<bool> testHeapPointerAssignmentMovesTheSource() {

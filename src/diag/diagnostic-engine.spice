@@ -68,7 +68,6 @@ public p DiagnosticEngine.ctor() {}
  * @param module Module the diagnostic belongs to
  * @param diagnostic The diagnostic
  */
-// legacy: exception/error-manager.spice (addHardError, addSoftError), exception/fatal-error.spice (abortWithError)
 public p DiagnosticEngine.report(FileId module, const Diagnostic& diagnostic) {
     switch diagnostic.family {
         case DiagnosticFamily::SEMANTIC: {
@@ -91,7 +90,6 @@ public p DiagnosticEngine.report(FileId module, const Diagnostic& diagnostic) {
 }
 
 // Keep the first fatal error. Legacy aborted at it, so no later one could occur
-// legacy: exception/fatal-error.spice (abortWithError)
 p DiagnosticEngine.reportFatal(const Diagnostic& diagnostic) {
     if !this.fatalReported {
         this.fatalReported = true;
@@ -100,7 +98,6 @@ p DiagnosticEngine.reportFatal(const Diagnostic& diagnostic) {
 }
 
 // Collect a soft error, unless there is one at the same position. The first one wins, also with another message
-// legacy: exception/error-manager.spice (addSoftError)
 p DiagnosticEngine.addSoftError(FileId module, const Diagnostic& diagnostic) {
     for unsigned long i = 0l; i < this.softErrors.getSize(); i++ {
         const ModuleDiagnostic& existing = this.softErrors.get(i);
@@ -116,7 +113,6 @@ p DiagnosticEngine.addSoftError(FileId module, const Diagnostic& diagnostic) {
  *
  * @return Whether a fatal or hard error was reported
  */
-// legacy: source-file.spice:1275-1280
 public const f<bool> DiagnosticEngine.mustStop() {
     return this.fatalReported || this.hardErrorReported;
 }
@@ -129,7 +125,6 @@ public const f<bool> DiagnosticEngine.mustStop() {
  *
  * @param sourceManager Manager of the files, the soft errors are rendered when they are combined
  */
-// legacy: source-file.spice:1479-1489
 public p DiagnosticEngine.flushSoftErrors(const SourceManager& sourceManager) {
     if this.fatalReported {
         return;
@@ -175,7 +170,6 @@ public const f<String> DiagnosticEngine.renderStop(const SourceManager& sourceMa
  * @param module Module whose warnings are collected
  * @return Warnings without duplicates
  */
-// legacy: source-file.spice:1509-1540
 public const f<Vector<Diagnostic>> DiagnosticEngine.collectWarnings(const SourceManager& sourceManager, FileId module) {
     Vector<Diagnostic> collected;
     Vector<String> texts;
@@ -206,7 +200,6 @@ public const f<Vector<Diagnostic>> DiagnosticEngine.collectWarnings(const Source
  * @param module Module whose findings are collected
  * @return Findings
  */
-// legacy: source-file.spice:1550-1580
 public const f<Vector<Diagnostic>> DiagnosticEngine.collectLintFindings(FileId module) {
     Vector<Diagnostic> collected;
     for unsigned long i = 0l; i < this.lintFindings.getSize(); i++ {
@@ -220,7 +213,6 @@ public const f<Vector<Diagnostic>> DiagnosticEngine.collectLintFindings(FileId m
 /**
  * @return Number of lint findings with the severity ERROR in all modules
  */
-// legacy: source-file.spice:1550-1580
 public const f<unsigned int> DiagnosticEngine.getLintErrorCount() {
     unsigned int count = 0u;
     for unsigned long i = 0l; i < this.lintFindings.getSize(); i++ {

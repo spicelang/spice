@@ -22,7 +22,6 @@ import "@/syntax/ast/ast-node";
  * `visitDeclStmt` and `visitReturnStmt` of legacy. The rules for structs (`performStructAssign`: taking over a temporary, the return value optimization and the
  * copy and move constructors) are the ones of `StructAssign`. Their decision is returned with the type: the statements and the `InitChecker` put it into the SIR.
  */
-// legacy: typechecker/op-rule-manager.spice:631-734 (getAssignResultType), 805-860 (getAssignResultTypeCommon)
 public type AssignRules struct {
     FnCheckContext* ctx
     OpChecker* ops
@@ -55,7 +54,6 @@ f<bool> AssignRules.isStructLike(const QualType& qualType) {
  * @param outcome Receives what the struct rules decided, if one applied
  * @return The type of the target after the assignment (a `dyn` target takes the type of the value), or the unresolved type after an error
  */
-// legacy: OR:631-734
 public f<QualType> AssignRules.getAssignResultType(NodeId node, const QualType& lhsType, bool isLhsTemporary, const PlaceEntry& lhsEntry, const TypedExpr& rhs, bool isDecl,
     bool isReturn, string customPrefix, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
@@ -174,7 +172,6 @@ p AssignRules.moveHeapPointer(const QualType& lhsType, const TypedExpr& rhs) {
  * @param outcome Receives what the struct rules decided
  * @return The type after the assignment, or the unresolved type after an error that was reported
  */
-// legacy: OR:736-803 (getFieldAssignResultType)
 public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualType& lhsType, const TypedExpr& rhs, bool imm, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
@@ -234,7 +231,6 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
 }
 
 // A struct that a reference refers to initializes a field: the rvalue reference is moved, any other one is copied, except for the value of a call (no variable)
-// legacy: OR:764-779
 f<bool> AssignRules.decideFieldOfReference(NodeId node, const QualType& contained, const TypedExpr& rhs, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType structType = toNonConst(contained);

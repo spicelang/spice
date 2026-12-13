@@ -14,7 +14,6 @@ import "@/sema/types/type-store";
  * loads therefore happen in the order in which the operands are resolved, which is the order of legacy (`LLVMExprResult` of the IRGenerator: `value`, `ptr` and
  * `refPtr`)
  */
-// legacy: irgenerator/llvm-expr-result.spice (LLVMExprResult)
 public type ExprResult struct {
     public llvm::Value value
     public llvm::Value constant // The value is a compile-time constant (a literal, an enum item, a constant array or struct): an aggregate of constants is a constant as well
@@ -36,7 +35,6 @@ public f<ExprResult> makeValueResult(llvm::Value value) {
 /**
  * @param value A compile-time constant. It is the value too, since the code generation has no instructions to materialize it
  */
-// legacy: llvm-expr-result.spice (exprResultWithConstant), ir-generator.spice:1285-1298 (materializeConstant)
 public f<ExprResult> makeConstantResult(llvm::Value value) {
     ExprResult res;
     res.value = value;
@@ -78,7 +76,6 @@ public f<QualType> getReferencedType(FnEmitContext& ctx, const QualType& qualTyp
  * @param res The result of an expression
  * @param qualType The type of the expression
  */
-// legacy: ir-generator.spice:506-530 (resolveValue)
 public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const QualType& qualType) {
     if !res.value.isNull() {
         return res.value;
@@ -98,7 +95,6 @@ public f<llvm::Value> resolveValue(FnEmitContext& ctx, ExprResult& res, const Qu
  * @param ctx The context of the function
  * @param res The result of an expression
  */
-// legacy: ir-generator.spice:540-560 (resolveAddress)
 public f<llvm::Value> resolveAddress(FnEmitContext& ctx, ExprResult& res) {
     if !res.ptr.isNull() {
         return res.ptr;

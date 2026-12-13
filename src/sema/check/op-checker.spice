@@ -23,7 +23,6 @@ import "@/syntax/ast/ast-node";
  * Every operand is unwrapped from its reference wrapper here, like legacy does before it asks for a rule. A hard error does not unwind the check: the caller
  * gets the unresolved type and goes on (legacy `throwSemanticError`).
  */
-// legacy: typechecker/op-rule-manager.spice:982-1270, 1470-1541
 public type OpChecker struct {
     FnCheckContext* ctx
     TypePrinter* printer
@@ -47,7 +46,6 @@ public f<QualType> OpChecker.getUnresolved() {
 /**
  * A write to a const variable is a soft error. A declaration and a return statement initialize, so they may write a const. The check does not bail out
  */
-// legacy: OR:1534-1541 (ensureNoConstAssign)
 public p OpChecker.ensureNoConstAssign(NodeId node, const QualType& lhs, bool isDecl, bool isReturn) {
     if isDecl || isReturn {
         return;
@@ -78,7 +76,6 @@ public p OpChecker.warnConstObjectWrite(NodeId node, const TypedExpr& lhs) {
 /**
  * An unsafe operator outside an unsafe block is a soft error at the operator. The check does not bail out
  */
-// legacy: OR:1513-1520 (ensureUnsafeAllowed, unary)
 public p OpChecker.ensureUnsafeAllowedUnary(NodeId node, string name, const QualType& lhs) {
     if this.ctx.doesAllowUnsafeOperations() {
         return;
@@ -86,7 +83,6 @@ public p OpChecker.ensureUnsafeAllowedUnary(NodeId node, string name, const Qual
     this.ctx.softError(SemanticErrorType::UNSAFE_OPERATION_IN_SAFE_CONTEXT, node, getUnsafeUnaryOpMessage(*this.printer, name, lhs));
 }
 
-// legacy: OR:1522-1532 (ensureUnsafeAllowed, binary)
 public p OpChecker.ensureUnsafeAllowedBinary(NodeId node, string name, const QualType& lhs, const QualType& rhs) {
     if this.ctx.doesAllowUnsafeOperations() {
         return;
@@ -106,7 +102,6 @@ public p OpChecker.ensureUnsafeAllowedBinary(NodeId node, string name, const Qua
  * @param rule Receives the row, `noOpRuleId()` after an error
  * @return The result type, or the unresolved type after the hard error
  */
-// legacy: OR:1470-1494 (validateBinaryOperation), OR:1028-1262 (the special cases before it, which the rows of ops.def cover)
 public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType& lhsIn, const QualType& rhsIn, string customPrefix, bool unwrapOperands, OpRuleId& rule) {
     TypeStore& store = *this.ctx.types;
     const QualType lhs = unwrapOperands ? removeReferenceWrapper(store, lhsIn) : lhsIn;
@@ -126,7 +121,6 @@ public f<QualType> OpChecker.checkBinary(NodeId node, OpKind op, const QualType&
 /**
  * The rule of a unary operator
  */
-// legacy: OR:1470-1479 (validateUnaryOperation)
 public f<QualType> OpChecker.checkUnary(NodeId node, OpKind op, const QualType& operandIn, OpRuleId& rule) {
     TypeStore& store = *this.ctx.types;
     const QualType operand = removeReferenceWrapper(store, operandIn);

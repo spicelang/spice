@@ -49,29 +49,24 @@ inline f<char> Lexer.getChar() {
     return this.pos < this.length ? this.data[this.pos] : '\0';
 }
 
-// legacy: reader/reader.spice:86-95 (peekChar)
 inline f<char> Lexer.peekChar() {
     return this.pos + 1u < this.length ? this.data[this.pos + 1u] : '\0';
 }
 
-// legacy: reader/reader.spice:196-202 (isEOF)
 inline f<bool> Lexer.isEOF() {
     return this.pos >= this.length;
 }
 
-// legacy: reader/reader.spice:127-147 (advance)
 inline p Lexer.advance() {
     assert !this.isEOF();
     this.pos++;
 }
 
-// legacy: reader/reader.spice:185-189 (expect)
 inline p Lexer.expect(char c) {
     assert this.getChar() == c;
     this.advance();
 }
 
-// legacy: lexer/lexer.spice:359-365
 inline f<bool> Lexer.consumeIf(char expected) {
     if this.getChar() != expected {
         return false;
@@ -80,7 +75,6 @@ inline f<bool> Lexer.consumeIf(char expected) {
     return true;
 }
 
-// legacy: reader/reader.spice:155-158 (isUtf8ContinuationByte)
 inline f<bool> isUtf8ContinuationByte(char c) {
     return (cast<int>(cast<byte>(c)) & 0xC0) == 0x80;
 }
@@ -105,7 +99,6 @@ inline f<Token> Lexer.makeToken(TokenType tokenType, unsigned int start) {
 // Remember the first error. The caller returns an INVALID token and everybody up to the token loop returns at once.
 // The message is `token recognition error at: '<content>'`. Legacy built it by concatenating Strings, and the concatenation reads
 // the right operand as a C string, so a NUL byte of the source cuts the content there, but the closing quote is kept
-// legacy: lexer/lexer.spice:373-377 (throwLexerError)
 p Lexer.fail(unsigned int start, const String& content) {
     String message = String("token recognition error at: '");
     for unsigned long i = 0l; i < content.getLength() && content[i] != '\0'; i++ {
@@ -117,7 +110,6 @@ p Lexer.fail(unsigned int start, const String& content) {
 
 // The unknown char is appended as a char, so a NUL byte stays in the message. Legacy passed the message on as a C string
 // (`message.getRaw()`), so it ends at the NUL, behind the opening quote
-// legacy: lexer/lexer.spice:348-350
 p Lexer.failUnknownChar(unsigned int start, char unknownChar) {
     if unknownChar == '\0' {
         this.failWithMessage(start, String("token recognition error at: '"));
@@ -143,7 +135,6 @@ p Lexer.failWithMessage(unsigned int start, const String& message) {
  *
  * @return Token, or an INVALID token if there is an error
  */
-// legacy: lexer/lexer.spice:177-192
 f<Token> Lexer.readRawToken() {
     // Skip any whitespaces
     while isWhitespace(this.getChar()) && !this.isEOF() {
@@ -152,7 +143,6 @@ f<Token> Lexer.readRawToken() {
     return this.consumeToken(this.pos);
 }
 
-// legacy: lexer/lexer.spice:198-351
 f<Token> Lexer.consumeToken(unsigned int start) {
     const char curChar = this.getChar();
 
@@ -192,7 +182,6 @@ f<Token> Lexer.consumeToken(unsigned int start) {
 }
 
 // The part of consumeToken after the first char of the operator was consumed. INVALID if the char starts no token
-// legacy: lexer/lexer.spice:255-346
 f<Token> Lexer.consumeOperator(unsigned int start, char curChar) {
     switch curChar {
         case '{': { return this.makeToken(TokenType::LBRACE, start); }
@@ -298,7 +287,6 @@ f<Token> Lexer.consumeOperator(unsigned int start, char curChar) {
  * Consume a number literal and its suffixes. The optional `u` stays part of the token text, so that the parser can detect it.
  * The `s` and `l` suffixes select the token type and are not part of the text. A double has no suffixes.
  */
-// legacy: lexer/lexer.spice:216-240
 f<Token> Lexer.consumeNumber(unsigned int start) {
     Token literal = this.consumeNumberLiteral(start);
     if this.failed || literal.tokenType == TokenType::DOUBLE_LIT {
@@ -328,7 +316,6 @@ f<Token> Lexer.consumeNumber(unsigned int start) {
  * The legacy function also handled a leading '-', which no caller can reach: the lexer starts a number only at a digit or a
  * '.', and the parser applies the sign. The branch is not ported.
  */
-// legacy: lexer/lexer.spice:379-463
 f<Token> Lexer.consumeNumberLiteral(unsigned int start) {
     // Check for different numeric literal formats
     if this.getChar() == '0' { // Potentially a base-prefixed literal
@@ -401,7 +388,6 @@ f<Token> Lexer.consumeNumberLiteral(unsigned int start) {
  * Parse the following regex: '\'' (~['\\\r\n] | '\\' (. | EOF)) '\''. The text is the content between the quotes, with the
  * escape sequences as written. The parser resolves them.
  */
-// legacy: lexer/lexer.spice:465-497
 f<Token> Lexer.consumeCharLiteral(unsigned int start) {
     this.expect('\''); // Consume '\''
     // A char literal must not be empty and must be terminated in the same line
@@ -440,7 +426,6 @@ f<Token> Lexer.consumeCharLiteral(unsigned int start) {
  * @param maxDigitCount Maximum number of digits to consume
  * @param hex Consume hex digits or octal digits
  */
-// legacy: lexer/lexer.spice:499-517 (consumeCharLiteralDigits)
 p Lexer.consumeCharLiteralDigits(unsigned int maxDigitCount, bool hex) {
     unsigned int digitCount = 0u;
     while digitCount < maxDigitCount && !this.isEOF() {
@@ -454,13 +439,11 @@ p Lexer.consumeCharLiteralDigits(unsigned int maxDigitCount, bool hex) {
 }
 
 // Check if the scanner is at the end of the current line or of the input
-// legacy: lexer/lexer.spice:519-527 (isAtLineEnd)
 f<bool> Lexer.isAtLineEnd() {
     return this.isEOF() || this.getChar() == '\n' || this.getChar() == '\r';
 }
 
 // Consume the current code point, which spans multiple bytes if it is a multibyte UTF-8 sequence
-// legacy: lexer/lexer.spice:529-539 (consumeCodePoint)
 p Lexer.consumeCodePoint() {
     do {
         this.advance();
@@ -472,7 +455,6 @@ p Lexer.consumeCodePoint() {
  *
  * @param start Offset of the opening quote
  */
-// legacy: lexer/lexer.spice:541-554 (throwCharLiteralError)
 f<Token> Lexer.failCharLiteral(unsigned int start) {
     if !this.isAtLineEnd() {
         this.consumeCodePoint();
@@ -486,7 +468,6 @@ f<Token> Lexer.failCharLiteral(unsigned int start) {
  * Parse the following regex: '"' (~["\\\r\n] | '\\' (. | EOF))* '"'. The text is the content between the quotes, with the escape
  * sequences as written. The parser resolves them.
  */
-// legacy: lexer/lexer.spice:556-579
 f<Token> Lexer.consumeStringLiteral(unsigned int start) {
     this.expect('"'); // Consume '"'
     const unsigned int contentStart = this.pos;
@@ -514,7 +495,6 @@ f<Token> Lexer.consumeStringLiteral(unsigned int start) {
 
 // ---------------------------------------------- Identifiers, comments ----------------------------------------------
 
-// legacy: lexer/lexer.spice:581-596 (consumeKeywordOrIdentifier), lexer/lexer.spice:673-680 (consumeTypeIdentifier)
 f<Token> Lexer.consumeIdentifier(unsigned int start, bool upperCase) {
     do {
         this.advance();
@@ -546,7 +526,6 @@ inline f<bool> Lexer.isKeyword(unsigned int start, string keyword) {
  * @param length Length of the identifier
  * @return Token type of the keyword or IDENTIFIER, if the text is not a keyword
  */
-// legacy: lexer/lexer.spice:598-671
 f<TokenType> Lexer.getKeywordTokenType(unsigned int start, unsigned int length) {
     // Dispatch on the length first, so that an identifier is only compared against the keywords of the same length
     switch length {
@@ -623,7 +602,6 @@ f<TokenType> Lexer.getKeywordTokenType(unsigned int start, unsigned int length) 
 }
 
 // The first '/' is consumed by the caller. The line break that ends the comment is consumed, but it is no part of the text
-// legacy: lexer/lexer.spice:682-698
 f<Token> Lexer.consumeLineComment(unsigned int start) {
     this.expect('/'); // Consume second '/' (first '/' is consumed by the caller)
 
@@ -643,7 +621,7 @@ f<Token> Lexer.consumeLineComment(unsigned int start) {
 
 // The first '/' is consumed by the caller. '/**/' is an empty block comment, and a comment ends at its first '*/'. A comment that
 // is not closed before the end of the input is an error at its start, which shows only the opening delimiter
-// legacy: lexer/lexer.spice:700-729. The legacy lexer got the same fix (#1906, #1907, #1908)
+// The legacy lexer got the same fix (#1906, #1907, #1908)
 f<Token> Lexer.consumeBlockOrDocComment(unsigned int start) {
     this.expect('*'); // Consume '*' ('/' is consumed by the caller)
 
@@ -680,7 +658,6 @@ f<Token> Lexer.consumeBlockOrDocComment(unsigned int start) {
  * @param sink Receiver of the lexer error
  * @return Token stream, terminated by one EOF token
  */
-// legacy: lexer/lexer.spice:28-70 (the constructors, tokenize)
 public f<TokenStream> lex(const SourceManager& sourceManager, FileId file, IDiagnosticSink& sink) {
     const SourceFile& source = sourceManager.getFile(file);
     Lexer lexer = Lexer(file, source.text.getRaw(), cast<unsigned int>(source.text.getLength()));

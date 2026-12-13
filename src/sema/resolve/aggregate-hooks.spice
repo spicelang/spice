@@ -13,7 +13,6 @@ import "@/source/span";
  * the instantiation (`sema/instantiate`, a layer above) makes the instance behind it: the substituted fields or signatures, in the order of legacy. The resolver
  * only knows this interface, the pipeline and the body checker hand it the implementation
  */
-// legacy: typechecker/type-checker.spice:2770-2792 (visitCustomDataType calls matchStruct, matchInterface and matchUnion)
 public type IAggregateInstantiator interface {
     /**
      * Make the instance of a struct, interface or union for the template types, unless it exists. Nothing happens if the declaration has no instance to start

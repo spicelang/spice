@@ -9,7 +9,6 @@ import "@/source/span";
  * The kinds of lexical scopes of a body. They are the scope types of legacy that decide a check: the loop nesting depth, the case branch, the unsafe block and
  * the function that a `return` belongs to. The scopes live as long as the check of the body (plan section 4.4), not in a global tree
  */
-// legacy: symboltablebuilder/scope.spice (ScopeType)
 public type ScopeKind enum {
     FUNC_PROC_BODY,
     LAMBDA_BODY,

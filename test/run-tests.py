@@ -3,7 +3,7 @@
 
 The compiler under test is invoked like a user would invoke it ('spice build ...'), and its dumps, diagnostics and the
 behavior of the compiled test programs are compared against the reference files of each test case. Either pass an already
-built compiler via --compiler, or let the runner build it from the sources in src/ (or the source root of --sources) first via
+built compiler via --compiler, or let the runner build it from the sources in src/ first via
 --build-compiler (e.g. with the released stage0 compiler from fetch-stage0.py).
 
 Besides the reference test cases, the runner builds the compiler sources in test build mode and runs their builtin tests
@@ -864,7 +864,7 @@ def instrumentation_flags() -> list[str]:
 
 def build_compiler_sources(compiler: Path, output_dir: Path, executable_name: str, builtin_tests: bool) -> Path:
     """
-    Build the compiler sources of the source root (src/ by default) with the given compiler into a clean output dir
+    Build the compiler sources of the source root src/ with the given compiler into a clean output dir
 
     :return: Path of the built executable
     """
@@ -999,9 +999,6 @@ def parse_args() -> argparse.Namespace:
                                 help="Build the compiler under test from src/ with the given compiler first, e.g. the released "
                                      "stage0 compiler or a previously built compiler (default: the stage0 compiler from "
                                      "'fetch-stage0.py' in build/stage0/)")
-    parser.add_argument("--sources", type=Path, default=Path("src"),
-                        help="Source root of the compiler under test and the builtin tests, relative to the repo root "
-                             "(default: src)")
     parser.add_argument("--build-only", action="store_true",
                         help="Only build the compiler under test into <work-dir>/compiler, without running any test")
     parser.add_argument("--instrument", choices=["coverage", "asan"], default=None,
@@ -1049,8 +1046,8 @@ def parse_args() -> argparse.Namespace:
         if args.build_compiler is None:
             parser.error("No compiler found to build the compiler under test with. Download the stage0 compiler "
                          "('python fetch-stage0.py'), or pass --build-compiler or --compiler")
-    if not (ROOT_DIR / args.sources / "main.spice").is_file():
-        parser.error(f"No main.spice found in the source root: {args.sources}")
+    if not (ROOT_DIR / "src" / "main.spice").is_file():
+        parser.error("No main.spice found in the source root: src")
     for path in (args.compiler, args.build_compiler):
         if path is not None and not path.is_file():
             parser.error(f"Compiler not found: {path}")
@@ -1076,7 +1073,7 @@ def main() -> None:
         verbose=args.verbose,
         tpde=is_tpde_available(),
         timeout=args.timeout,
-        sources=(ROOT_DIR / args.sources).resolve(),
+        sources=(ROOT_DIR / "src").resolve(),
     )
     prepare_work_dir()
 

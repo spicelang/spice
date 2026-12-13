@@ -14,7 +14,6 @@ import "@/source/span";
  * The file imports `type-store` even though `overload-types` does: the stage0 compiler does not find the interface of a struct that implements it otherwise (the
  * `TypeId` inside of `QualType` in the signatures)
  */
-// legacy: typechecker/function-manager.spice:462-501 (matchFunction: the creation), typechecker/type-matcher.spice:239-307 (substantiateTypeWithTypeMapping)
 public type IGenericHooks interface {
     /**
      * Replace the generic types of a type by the types of the mapping. The structs, interfaces and unions that this makes concrete get their instance, innermost

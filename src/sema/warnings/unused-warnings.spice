@@ -109,7 +109,6 @@ p UnusedWarnings.add(unsigned int group, const String& key, CompilerWarningType 
 /**
  * @return Whether the entry is part of the public API of a library: a public primitive or enum is not reported there, whatever the program does with it
  */
-// legacy: scope.spice:142-143
 f<bool> UnusedWarnings.isApiEntry(bool isPublic, const QualType& entryType) {
     return this.libraryOutput && isPublic && isTypeId(entryType.id) && isExtendedPrimitive(this.sema.types, entryType);
 }
@@ -119,7 +118,6 @@ f<bool> UnusedWarnings.isApiEntry(bool isPublic, const QualType& entryType) {
  *
  * @param sink Receiver of the warnings
  */
-// legacy: scope.spice:122-242 (collectWarnings)
 public p UnusedWarnings.collect(IDiagnosticSink* sink) {
     const DeclTable& decls = this.sema.decls;
     for unsigned long i = 0ul; i < decls.headers.getSize(); i++ {
@@ -180,7 +178,6 @@ f<bool> UnusedWarnings.isBefore(const WarningCandidate& a, const WarningCandidat
     return a.ordinal < b.ordinal;
 }
 
-// legacy: scope.spice:182-188
 p UnusedWarnings.checkGlobalVariable(DeclId id, const DeclHeader& header) {
     if this.sema.analysis.isDeclUsed(id) || this.text(header.name).startsWith("_") {
         return;
@@ -213,7 +210,6 @@ f<String> UnusedWarnings.functionKey(const DeclHeader& header) {
     return this.text(header.name) + ":" + this.locationOf(header.node);
 }
 
-// legacy: scope.spice:157-168
 p UnusedWarnings.checkFunction(DeclId id, const DeclHeader& header) {
     const FunctionDecl& function = this.sema.decls.getFunction(id);
     // Methods belong to their struct, the declarations of generic functions are templates, `main`, the tests and the special functions are marked at their preparation
@@ -232,7 +228,6 @@ p UnusedWarnings.checkFunction(DeclId id, const DeclHeader& header) {
 }
 
 // An external function has no instance: its signature is the one of the function type of the declaration
-// legacy: scope.spice:157-168
 p UnusedWarnings.checkExtDecl(DeclId id, const DeclHeader& header) {
     if this.sema.analysis.isDeclUsed(id) || !this.sema.resolved.hasDeclType(id) || this.text(header.name).startsWith("_") {
         return;
@@ -251,7 +246,6 @@ p UnusedWarnings.checkExtDecl(DeclId id, const DeclHeader& header) {
         header.node, String("'") + signature + "' is unused");
 }
 
-// legacy: scope.spice:169-181
 p UnusedWarnings.checkAggregate(DeclId id, const DeclHeader& header, const String& kindName, CompilerWarningType warningType) {
     const bool isUsed = this.sema.analysis.isDeclUsed(id) || this.isAnyInstanceUsed(id, header.kind);
     if isUsed || !this.isNonGeneric(id, header.kind) || this.text(header.name).startsWith("_") {
@@ -299,7 +293,6 @@ p UnusedWarnings.checkUnion(DeclId id, const DeclHeader& header) {
 }
 
 // The alias is a type name: a use of the name marks it
-// legacy: scope.spice:182-187
 p UnusedWarnings.checkAlias(DeclId id, const DeclHeader& header) {
     if this.sema.analysis.isDeclUsed(id) || this.text(header.name).startsWith("_") {
         return;
@@ -309,7 +302,6 @@ p UnusedWarnings.checkAlias(DeclId id, const DeclHeader& header) {
 }
 
 // The items of an enum are reported, the enum itself never
-// legacy: scope.spice:221-224
 p UnusedWarnings.checkEnum(DeclId id, const DeclHeader& header) {
     const EnumDecl& enumDecl = this.sema.decls.getEnum(id);
     const EnumDefNode& def = this.ast.getEnumDef(header.node);
@@ -330,7 +322,6 @@ p UnusedWarnings.checkEnum(DeclId id, const DeclHeader& header) {
 }
 
 // The imports of the module scope: a name resolved through the import marks it
-// legacy: scope.spice:182-187
 p UnusedWarnings.checkImports() {
     const ImportTable& imports = this.sema.names.imports;
     for unsigned long i = 0ul; i < imports.size(); i++ {
@@ -344,7 +335,6 @@ p UnusedWarnings.checkImports() {
 }
 
 // The variables of the bodies: the ones that no name resolved to. `_` and `this` are never reported
-// legacy: scope.spice:130-132, 225-228
 p UnusedWarnings.checkLocals() {
     const Vector<UnusedLocal>& unused = this.sema.analysis.unusedLocals;
     for unsigned long i = 0ul; i < unused.getSize(); i++ {
@@ -369,7 +359,6 @@ p UnusedWarnings.checkLocals() {
  * The fields and the methods of a struct or union. A generic one is reported through its manifestations, which have a symbol table of their own in legacy: a
  * field that one manifestation never reads is reported, the methods are shared by the manifestations (`getFctManifestations`)
  */
-// legacy: scope.spice:190-220
 p UnusedWarnings.checkMembers(DeclId id, const DeclHeader& header) {
     const String ownerName = this.text(header.name);
     const bool isStruct = header.kind == DeclKind::STRUCT;
@@ -419,7 +408,6 @@ p UnusedWarnings.checkMembers(DeclId id, const DeclHeader& header) {
     }
 }
 
-// legacy: scope.spice:200-217
 p UnusedWarnings.checkMethods(DeclId owner, const DeclHeader& ownerHeader) {
     const StructDecl& structDecl = this.sema.decls.getStruct(owner);
     for unsigned long m = 0ul; m < structDecl.methods.getSize(); m++ {

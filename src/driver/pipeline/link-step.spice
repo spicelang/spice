@@ -22,7 +22,6 @@ import "@/source/span";
 /**
  * Prints for the link step: the status of `--debug-output` goes to the console, the output of the tools above the progress bar
  */
-// legacy: util/compile-progress.spice (isCompileProgressActive, printAboveActiveCompileProgress)
 type LinkConsole struct : ILinkConsole {
     CompileProgress* progress
 }
@@ -51,7 +50,6 @@ p LinkConsole.printAboveProgress(const String& text) {
  * @param options Resolved options
  * @return The settings
  */
-// legacy: linker/external-linker-interface.spice:26-47 (the CliOptions the linker reads)
 public f<LinkSettings> createLinkSettings(const ResolvedOptions& options) {
     LinkSettings settings;
     switch options.outputContainer {
@@ -84,7 +82,6 @@ public f<LinkSettings> createLinkSettings(const ResolvedOptions& options) {
 /**
  * The link of a compilation: the settings, what is linked and the runner. It must not be moved or copied: the runner points into it
  */
-// legacy: main.spice:67-86 (the additional sources start, the link, the cleanup)
 public type LinkStep struct {
     LinkSettings settings
     public LinkRequest request
@@ -114,7 +111,6 @@ public p LinkStep.init(CompileContext* context) {
  *
  * @param inputs The link inputs that the collector gathered
  */
-// legacy: global/global-resource-manager.spice:196-201 (addLinkerFlag, addAdditionalSourcePath)
 public p LinkStep.takeInputs(const LinkInputs& inputs) {
     foreach const String& flag : inputs.linkerFlags {
         this.request.addLinkerFlag(flag);
@@ -137,7 +133,6 @@ p LinkStep.report(IDiagnosticSink* sink, const LinkFailure& failure) {
  * @param sink Sink for the error
  * @return Whether the compilations were started. If not, the error went to the sink
  */
-// legacy: main.spice:68-72
 public f<bool> LinkStep.startAdditionalSourceCompilation(IDiagnosticSink* sink) {
     LinkFailure failure;
     if !this.runner.startAdditionalSourceCompilation(failure) {
@@ -153,7 +148,6 @@ public f<bool> LinkStep.startAdditionalSourceCompilation(IDiagnosticSink* sink) 
  * @param sink Sink for the error
  * @return Whether the output was written. If not, the error went to the sink
  */
-// legacy: main.spice:77-86
 public f<bool> LinkStep.run(IDiagnosticSink* sink) {
     this.context.progress.startLinking();
     this.context.linkerTimer.start();

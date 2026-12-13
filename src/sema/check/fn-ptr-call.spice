@@ -34,7 +34,6 @@ import "@/syntax/ast/ast-node";
  * The result of a function pointer is its return type. A procedure pointer has the type `bool`, which is a quirk of legacy that is kept (deviations log, 5f.2),
  * and has no discarded result either.
  */
-// legacy: typechecker/type-checker.spice:5158-5175 (the branch of the function pointer), 5249-5364, 5468-5499 (visitFctPtrCall)
 public type FnPtrCallChecker struct {
     FnCheckContext* ctx
     SemaContext* sema
@@ -59,7 +58,6 @@ public p FnPtrCallChecker.ctor(FnCheckContext* ctx, SemaContext* sema, TypePrint
  * @param functionType The function or procedure type, without reference or pointer
  * @return The call. Unresolved if an error was reported, or the call belongs to a later work package
  */
-// legacy: TC:5158-5175, 5249-5364
 public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const QualType& functionType, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
     TypeStore& store = *this.ctx.types;
     if !this.checkArgs(call, functionType, args, argNodes) {
@@ -102,7 +100,6 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
  *
  * @return Whether the arguments fit. An error was reported otherwise
  */
-// legacy: TC:5468-5499 (visitFctPtrCall)
 f<bool> FnPtrCallChecker.checkArgs(NodeId call, const QualType& functionType, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes) {
     TypeStore& store = *this.ctx.types;
     // A copy: the matching may intern types, which invalidates the references into the store

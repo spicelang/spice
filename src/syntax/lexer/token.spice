@@ -6,7 +6,6 @@ import "@/source/span";
 /**
  * Kind of a token. The values are those of the legacy compiler, so dumps and tests can compare them.
  */
-// legacy: lexer/token.spice:7-122
 public type TokenType enum {
     INVALID = 0,
     // Keyword tokens
@@ -143,7 +142,6 @@ public f<bool> isKeywordToken(TokenType t) {
  *
  * The span covers all consumed bytes, so `span.stop` is the offset behind the last byte (the legacy `endOffset`).
  */
-// legacy: lexer/token.spice:124-144
 public type Token struct {
     public TokenType tokenType = TokenType::INVALID
     public Span span
@@ -179,7 +177,6 @@ public const f<Span> Token.getTextSpan() {
  * @param tokenType Kind to check
  * @return Whether the kind is a line, block or doc comment
  */
-// legacy: lexer/lexer.spice:77-79
 public inline f<bool> isIgnoredTokenType(TokenType tokenType) {
     return tokenType == TokenType::LINE_COMMENT || tokenType == TokenType::BLOCK_COMMENT || tokenType == TokenType::DOC_COMMENT;
 }

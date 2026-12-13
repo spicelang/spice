@@ -14,12 +14,10 @@ import "@/sema/types/type-store";
 
 // The check of `printf`: the placeholders of the template string against the types of the arguments.
 
-// legacy: TC:6091-6093 (isPrintfFlag)
 f<bool> isPrintfFlag(char c) {
     return c == '-' || c == '+' || c == ' ' || c == '#' || c == '0';
 }
 
-// legacy: TC:6096-6098 (isDecimalDigit)
 f<bool> isPrintfDigit(char c) {
     return c >= '0' && c <= '9';
 }
@@ -31,7 +29,6 @@ f<bool> isPrintfDigit(char c) {
  * @param expected Receives what the placeholder expects
  * @return Whether the type fits the specifier. An unknown specifier does not
  */
-// legacy: TC:6163-6198
 f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char specifier, bool& isKnown, string& expected) {
     isKnown = true;
     const TypeStore& store = *env.ctx.types;
@@ -74,7 +71,6 @@ f<bool> fitsPrintfSpecifier(BuiltinEnv& env, const QualType& argType, char speci
  * @param env The services of the builtin checks
  * @param call The call
  */
-// legacy: TC:6100-6208 (visitBuiltinPrintfCall)
 public f<TypedExpr> checkPrintf(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     // There is no libc to print with in freestanding mode

@@ -52,7 +52,6 @@ public f<bool> isMethodInstance(const FunctionInstance& instance) {
  * @param id The function instance
  * @return The function
  */
-// legacy: ir-generator.spice:4698-4732 (visitFctCall, the declaration of the callee), 1392-1400 (addUserFctAttrs)
 public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId id) {
     const FunctionInstance& instance = ctx.model.getInstance(id);
     const String name = ctx.model.getFunctionName(id);
@@ -93,7 +92,6 @@ public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId 
  * @param returnType The return type of the callee
  * @param sretAddr The memory that a value returned via memory is built in, a new slot if it is a null value
  */
-// legacy: ir-generator.spice:1566-1591 (insertCall)
 public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, const Vector<llvm::Value>& args, bool isFunction, const QualType& returnType,
     llvm::Value sretAddr = llvm::Value()) {
     return insertCallOf(ctx, callee.getFunctionType(), callee.asValue(), args, isFunction, returnType, sretAddr);
@@ -105,7 +103,6 @@ public f<CallOutcome> insertCall(FnEmitContext& ctx, llvm::Function callee, cons
  * @param fctType The type of the function
  * @param callee The function, or the loaded pointer
  */
-// legacy: ir-generator.spice:1566-1591 (insertCall)
 public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm::Value callee, const Vector<llvm::Value>& args, bool isFunction,
     const QualType& returnType, llvm::Value sretAddr = llvm::Value()) {
     const ReturnABIInfo returnABI = getReturnABIInfo(ctx, isFunction, returnType);
@@ -133,7 +130,6 @@ public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm:
 /**
  * `noundef` on every argument, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
  */
-// legacy: ir-generator.spice:4752-4793 (setCallArgAttrs)
 public p setCallArgAttrs(FnEmitContext& ctx, llvm::Value callInst, const FunctionInstance& instance, unsigned int argOffset) {
     setCallParamAttrs(ctx, callInst, isMethodInstance(instance), instance.thisType, instance.paramTypes, argOffset);
 }
@@ -169,7 +165,6 @@ p setCallParamAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isMethod, con
  * `noundef` and the extension on the returned value. The attributes of a value that is returned via memory are on the sret argument, a coerced value might contain
  * padding
  */
-// legacy: ir-generator.spice:4795-4811 (setCallReturnValAttrs)
 public p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isFunction, const QualType& returnType) {
     if !isFunction {
         return;
@@ -195,7 +190,6 @@ public p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool is
  * @param sretAddr The memory that a value returned via memory is built in, a new slot if it is a null value
  * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
  */
-// legacy: ir-generator.spice:4698-4750 (visitFctCall, from the declaration of the callee to the attributes)
 public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, const Vector<llvm::Value>& args, bool withAttrs,
     llvm::Value sretAddr = llvm::Value()) {
     const FunctionInstance& instance = ctx.model.getInstance(id);
@@ -221,7 +215,6 @@ public f<CallOutcome> emitDirectCall(FnEmitContext& ctx, FunctionInstanceId id, 
  * @param args The arguments in the order of the call, the this pointer first
  * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
  */
-// legacy: ir-generator.spice:4730-4745 (visitFctCall, the virtual method call)
 public f<CallOutcome> emitVirtualCall(FnEmitContext& ctx, const FunctionInstance& instance, llvm::Value thisPtr, const Vector<llvm::Value>& args) {
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Type ptrTy = llvm::getPtrTy(*ctx.unit.context);
@@ -263,7 +256,6 @@ public p ExtSignature.ctor() {
  * @param decl An external declaration
  * @return Its name in the module, its return type, its parameter types and its flags
  */
-// legacy: ir-generator.spice:2393-2411 (visitExtDecl, the types), model/function.spice:192-209 (getMangledName)
 public f<ExtSignature> getExtSignature(FnEmitContext& ctx, DeclId decl) {
     assert ctx.model.resolved != nil<const ResolvedTables*> && ctx.model.resolved.hasDeclType(decl);
     const QualType declType = ctx.model.resolved.getDeclType(decl);
@@ -287,7 +279,6 @@ public f<ExtSignature> getExtSignature(FnEmitContext& ctx, DeclId decl) {
  *
  * @param decl The external declaration
  */
-// legacy: ir-generator.spice:2393-2450 (visitExtDecl)
 public p declareExtFunction(FnEmitContext& ctx, DeclId decl) {
     const ExtSignature sig = getExtSignature(ctx, decl);
     Vector<llvm::Type> paramTypes;
@@ -336,7 +327,6 @@ public p declareExtFunction(FnEmitContext& ctx, DeclId decl) {
  * @param callParamTypes The parameter types of the call: the declared ones, and the types of the arguments of the variadic part
  * @return The call instruction and, if the value is returned via memory or coerced, the address of the value
  */
-// legacy: ir-generator.spice:4698-4750 (visitFctCall)
 public f<CallOutcome> emitExtCall(FnEmitContext& ctx, DeclId decl, const Vector<llvm::Value>& args, const Vector<QualType>& callParamTypes) {
     const ExtSignature sig = getExtSignature(ctx, decl);
     if ctx.unit.module.getFunction(sig.name.getRaw()).isNull() {
@@ -358,7 +348,6 @@ public f<CallOutcome> emitExtCall(FnEmitContext& ctx, DeclId decl, const Vector<
  * @param id The constructor or destructor
  * @param args The arguments after the this pointer
  */
-// legacy: ir-generator.spice:6440-6575 (generateFctDecl, generateFctCall, generateCtorOrDtorCall)
 public p emitCtorOrDtorCall(FnEmitContext& ctx, llvm::Value structAddr, FunctionInstanceId id, const Vector<llvm::Value>& args) {
     const FunctionInstance& instance = ctx.model.getInstance(id);
     assert isMethodInstance(instance) && !isFunctionInstance(instance);
@@ -398,7 +387,6 @@ public p emitCtorOrDtorCall(FnEmitContext& ctx, llvm::Value structAddr, Function
  * @param copyCtor The copy constructor of the type
  * @return The address of the copy
  */
-// legacy: ir-generator.spice:6577-6592 (generateArgCopy)
 public f<llvm::Value> emitArgCopy(FnEmitContext& ctx, llvm::Value originalPtr, llvm::Type valueType, FunctionInstanceId copyCtor) {
     const llvm::Value copyPtr = ctx.insertAlloca(valueType, String("arg.copy"));
     Vector<llvm::Value> ctorArgs;

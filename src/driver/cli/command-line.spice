@@ -22,7 +22,6 @@ import "@/driver/options/options-types";
  * @param argv Argument vector
  * @return Exit code: 0, or not 0 if the parser or the check of the main source file failed. The reason is printed.
  */
-// legacy: driver.spice:311-328 (Driver.parse)
 public f<int> parseCommandLine(CliDeclaration& declaration, OptionResolver& resolver, IHostEnvironment* host, ResolvedOptions& options, ResolvePlan& plan, int argc, string[] argv) {
     // deviation: #1833. The arguments after the first "--" are for the executed program. The parser never sees them
     int parsedArgc = argc;

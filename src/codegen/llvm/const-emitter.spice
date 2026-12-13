@@ -73,7 +73,6 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
 /**
  * The global of a string literal: `@anon.string.N`, private and constant, with the alignment 4 for comparable output
  */
-// legacy: ir-generator.spice:830-832 (getConst of a string)
 public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text, const Span& span) {
     return ctx.unit.createGlobalStringConst(String(ANON_GLOBAL_STRING_NAME), text, ctx.getLine(span));
 }
@@ -85,7 +84,6 @@ public f<llvm::Value> emitStringLiteral(FnEmitContext& ctx, const String& text, 
  * @param qualType The type of the variable
  * @return The default constant
  */
-// legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType)
 public f<llvm::Value> emitDefaultValue(FnEmitContext& ctx, const QualType& qualType) {
     return emitDefaultValue(*ctx.unit, *ctx.store, ctx.model, qualType);
 }
@@ -93,7 +91,6 @@ public f<llvm::Value> emitDefaultValue(FnEmitContext& ctx, const QualType& qualT
 /**
  * The value that a variable without an initializer starts with, without a function around it. A global variable needs it in every build mode
  */
-// legacy: ir-generator.spice:628-797 (getDefaultValueForSymbolType)
 public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
     const TypeNode& node = store.get(qualType.id);
     switch node.kind {
@@ -147,7 +144,6 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
  * The default value of a union. With no default field, tag 0 and an all-zero payload is exactly the "unset" state, so the whole constant collapses to a plain
  * zero value. Otherwise the tag is the index of the default field shifted up by one, and the payload holds the bytes of the value of the field
  */
-// legacy: ir-generator.spice:745-790 (getDefaultValueForSymbolType, union)
 f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
     assert model != nil<const ModelView*>;
     UnionInstanceId id;
@@ -179,7 +175,6 @@ f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, 
 /**
  * The bytes of a numeric constant as the payload of a union. A constant of a pointer is not supported, since its value is only known at link time
  */
-// legacy: ir-generator.spice:587-625 (packConstantAsByteArray)
 f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llvm::Type byteArrayType) {
     const unsigned long numBytes = byteArrayType.getArrayNumElements();
     if value.isNullValue() {
@@ -215,7 +210,6 @@ f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llv
 /**
  * The default value of a struct: the default values of its elements, the address point of the vtable or the pointers of its interfaces first
  */
-// legacy: ir-generator.spice:722-760 (getDefaultValueForSymbolType, struct)
 f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store, const ModelView* model, const QualType& qualType) {
     assert model != nil<const ModelView*>;
     StructInstanceId id;

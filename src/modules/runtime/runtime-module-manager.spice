@@ -63,7 +63,6 @@ public p RuntimeModuleManager.ctor(ModuleLoader* loader, IFileSystem* fs, const 
  * @return The module of the runtime module, or `noModuleId()` if the runtime module failed to load: the error was reported to the sink, and nothing
  * else happened (no hook, no edge, no mark)
  */
-// legacy: source-file.spice:1049-1060 (requestRuntimeModule, isRuntimeModuleAvailable)
 public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, RuntimeModule module) {
     // The module imported it already: the request is done
     if this.hasRequested(parent, module) {
@@ -77,7 +76,6 @@ public f<ModuleId> RuntimeModuleManager.requestRuntimeModule(ModuleId parent, Ru
  * @param module Runtime module
  * @return Whether the module requested the runtime module
  */
-// legacy: source-file.spice:1058-1060 (isRuntimeModuleAvailable)
 public f<bool> RuntimeModuleManager.hasRequested(ModuleId parent, RuntimeModule module) {
     return (this.loader.graph.get(parent).importedRuntimeModules & cast<unsigned int>(module)) != 0u;
 }
@@ -86,7 +84,6 @@ public f<bool> RuntimeModuleManager.hasRequested(ModuleId parent, RuntimeModule 
  * Add the runtime module to the dependencies of the module, and load it first if no module did that yet. The hooks do the steps of sema. This can
  * load modules, so a reference into the graph or into the syntax of the loader that the caller holds must not be used after the call.
  */
-// legacy: global/runtime-module-manager.spice:96-115 (requestModule)
 public f<ModuleId> RuntimeModuleManager.requestModule(ModuleId parent, RuntimeModule module) {
     const String importName = String(getRuntimeModuleInfo(module).importName);
 
@@ -128,7 +125,6 @@ public f<bool> RuntimeModuleManager.isModuleAvailable(RuntimeModule module) {
  * Load a runtime module: the file is resolved like an import (so the platform variants, e.g. error_rt_freestanding.spice, win), and the front end of
  * the loader runs for it.
  */
-// legacy: global/runtime-module-manager.spice:170-190 (loadModule)
 f<ModuleId> RuntimeModuleManager.loadModule(ModuleId parent, RuntimeModule module) {
     const RuntimeModuleInfo info = getRuntimeModuleInfo(module);
     const FilePath basePath = this.roots.stdDir / "runtime" / String(info.fileName);
@@ -156,7 +152,6 @@ f<ModuleId> RuntimeModuleManager.loadModule(ModuleId parent, RuntimeModule modul
  * @param module Runtime module
  * @return Is the runtime module or not
  */
-// legacy: global/runtime-module-manager.spice:125-136 (isRuntimeModule), source-file.spice:1623-1631 (isRT)
 public f<bool> RuntimeModuleManager.isRuntimeModule(ModuleId id, RuntimeModule module) {
     return this.getRuntimeModuleOf(id) == cast<unsigned int>(module);
 }
@@ -168,7 +163,6 @@ public f<bool> RuntimeModuleManager.isRuntimeModule(ModuleId id, RuntimeModule m
  * @param id Module
  * @return The value of the RuntimeModule that the module is, or 0 if it is none
  */
-// legacy: global/runtime-module-manager.spice:138-168 (registerIfRuntimeModule)
 public f<unsigned int> RuntimeModuleManager.getRuntimeModuleOf(ModuleId id) {
     if this.runtimeModuleOf.contains(id.index) {
         return this.runtimeModuleOf.get(id.index);

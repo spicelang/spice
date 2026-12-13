@@ -50,7 +50,6 @@ class Op:
     symbol: str
     unary: bool
     overload: str = ""
-    legacy: str = ""
     result: str = "lhs"
     preserve: bool = False
     sign: str = "lhs"
@@ -96,8 +95,6 @@ def parse_op(match: re.Match, number: int) -> Op:
     for key, value in split_options(match.group(4), number).items():
         if key == "overload":
             op.overload = value
-        elif key == "legacy":
-            op.legacy = value.replace(";", "; ").replace(",", ", ")
         elif key == "result" and value in ("lhs", "bool"):
             op.result = value
         elif key == "quals" and value in ("fresh", "preserve"):
@@ -114,8 +111,6 @@ def parse_op(match: re.Match, number: int) -> Op:
             fail(number, f"invalid option '{key}={value}'")
     if not op.lower:
         fail(number, f"operator {op.name} has no lower option")
-    if not op.legacy:
-        fail(number, f"operator {op.name} has no legacy option")
     return op
 
 
@@ -308,7 +303,7 @@ def op_view(op: Op, first_index: int) -> dict:
     rules = [{"op": r.op, "lhs": r.lhs, "rhs": r.rhs, "result_sel": r.result_sel, "result_kind": r.result_kind, "flags": flag_expr(r.flags),
               "lowering": r.lowering, "prep": r.prep} for r in op.rules]
     return {"name": op.name, "camel": camel(op.name), "symbol": op.symbol, "overload": op.overload, "unary": op.unary, "preserve": op.preserve,
-            "sign": op.sign, "legacy": op.legacy, "rules": rules, "by_lhs": [{"lhs": lhs, "entries": entries} for lhs, entries in by_lhs.items()]}
+            "sign": op.sign, "rules": rules, "by_lhs": [{"lhs": lhs, "entries": entries} for lhs, entries in by_lhs.items()]}
 
 
 def op_views(ops: list[Op], first_index: int = 0) -> list[dict]:

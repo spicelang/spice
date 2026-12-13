@@ -33,7 +33,6 @@ public p ErrPropagation.ctor() {}
  * @param isPush Whether the call records a hop of the trace (`value!`), or starts a fresh trace (the origin of an error)
  * @param span The span of the node
  */
-// legacy: ir-generator.spice:4290-4310 (generateErrTraceCall)
 public p emitErrTraceCall(FnEmitContext& ctx, bool isPush, const Span& span) {
     RuntimeDecls decls = RuntimeDecls(ctx.unit);
     const llvm::Function traceFct = isPush ? decls.getErrTracePush() : decls.getErrTraceReset();
@@ -57,7 +56,6 @@ public p emitErrTraceCall(FnEmitContext& ctx, bool isPush, const Span& span) {
  * @param operandPtr The address of the operand
  * @return The exit block and the value to return
  */
-// legacy: ir-generator.spice:4236-4276 (generateErrorPropagation, until the trace call)
 public f<ErrPropagation> beginErrPropagation(FnEmitContext& ctx, const ErrPropagateNode& node, llvm::Value operandPtr) {
     Vector<llvm::Value> operandArgs;
     operandArgs.pushBack(operandPtr);
@@ -101,9 +99,8 @@ public f<ErrPropagation> beginErrPropagation(FnEmitContext& ctx, const ErrPropag
  * @param operandPtr The address of the operand
  * @param propagation The result of the first half
  */
-// legacy: ir-generator.spice:4277-4288 (generateErrorPropagation, from the return)
 public f<ExprResult> endErrPropagation(FnEmitContext& ctx, const ErrPropagateNode& node, llvm::Value operandPtr, const ErrPropagation& propagation) {
-    // legacy: ir-generator.spice:4284. The cleanup code is attributed to the closing braces of the scopes, the return to the expression
+    // The cleanup code is attributed to the closing braces of the scopes, the return to the expression
     ctx.setLocation(node.header.span);
     ctx.blockTerminated = true;
     insertReturn(ctx, propagation.result);

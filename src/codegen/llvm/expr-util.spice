@@ -19,7 +19,6 @@ import "@/source/span";
  * The name of the field that a path ends at. The elements of a struct are the interfaces or the synthesized vtable pointer, then the fields. A step of a path into
  * a composed field continues in the type of that field
  */
-// legacy: ir-generator.spice:4050-4076 (visitPostfixUnaryExpr, the name of the GEP is the identifier of the source)
 public f<String> getFieldPathName(FnEmitContext& ctx, TypeId structTypeId, const IdRange& path) {
     TypeId current = structTypeId;
     String name;

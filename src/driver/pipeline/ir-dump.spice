@@ -15,7 +15,6 @@ import "@/driver/options/options-types";
  * @param suffix The suffix of the dump file, e.g. `ir-code.ll`
  * @return The name of the file of the dump in the output dir
  */
-// legacy: source-file.spice:1775-1777 (dumpOutput)
 public f<String> getIrDumpFileName(const String& modulePath, const String& suffix) {
     return FilePath(modulePath).getBaseName() + "-" + suffix;
 }
@@ -27,7 +26,7 @@ public f<String> getIrDumpFileName(const String& modulePath, const String& suffi
  * @param options Resolved options
  * @return The settings. The names of values and blocks are always kept in a dump of the IR
  */
-// legacy: global-resource-manager.spice:131-158 (the CPU), source-file.spice:140-182 (the opt level, the reloc and code model). The attributes of the functions depend on the level
+// The attributes of the functions depend on the level
 public f<TargetSettings> createTargetSettings(const ResolvedOptions& options) {
     TargetSettings settings;
     settings.triple = options.targetTriple;

@@ -31,7 +31,6 @@ public p DiscardSink.report(FileId file, const Diagnostic& diagnostic) {}
  * expression: the service checks it with the services of the module that declares the struct, into the store of the constructor. Legacy resolves it there too,
  * for every constructor of every manifestation of the struct
  */
-// legacy: irgenerator/ir-generator.spice:6797-6826 (generateCtorBodyPreamble)
 public type FieldDefaultService struct : IFieldDefaultChecker {
     ModuleLoader* loader
     SemaContext* sema

@@ -21,7 +21,6 @@ import "@/sema/types/type-store";
 /**
  * `len` of an array is its size, a constant. `len` of a string is evaluated at run time and needs the string runtime module
  */
-// legacy: TC:6363-6387 (visitBuiltinLenCall), IRG:5518-5523, 5650-5664
 public f<TypedExpr> checkLen(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType argType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
@@ -43,7 +42,6 @@ public f<TypedExpr> checkLen(BuiltinEnv& env, const BuiltinCall& call) {
  * `move` turns a value into an rvalue of the type `T&&`, so that it binds to the parameters of a move constructor and a move assignment. It moves nothing. It has no
  * checks of its own
  */
-// legacy: TC:6394-6401 (visitBuiltinMoveCall), IRG:5666-5672
 public f<TypedExpr> checkMove(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType argType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
@@ -63,7 +61,6 @@ public f<TypedExpr> checkMove(BuiltinEnv& env, const BuiltinCall& call) {
  * `panic` takes an `Error`, prints the stack trace and ends the control flow. The call is a `Builtin` node with the error as argument, and its type is `dyn`: a
  * statement that has no value. The stack trace is printed by a runtime module, which is requested when the options need it
  */
-// legacy: TC:6403-6423 (visitBuiltinPanicCall)
 public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const QualType argType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
@@ -85,7 +82,6 @@ public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
  * `syscall`: the number is a `short` between 0 and 439 (if it is known), the backend supports inline assembly, and the target has an OS kernel. The other
  * arguments are not checked. The order of the checks is the one of legacy
  */
-// legacy: TC:6425-6457 (visitBuiltinSyscallCall), IRG:5782-5833
 public f<TypedExpr> checkSyscall(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     const TypedExpr number = call.args.get(0ul);
@@ -116,7 +112,6 @@ public f<TypedExpr> checkSyscall(BuiltinEnv& env, const BuiltinCall& call) {
 /**
  * `__stderr` is a `byte*` to the stderr stream of the C library, which a freestanding build does not have
  */
-// legacy: TC:6927-6937 (visitBuiltinStdErrCall), IRG:6079
 public f<TypedExpr> checkStdErr(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     if env.options.freestanding {
@@ -130,7 +125,6 @@ public f<TypedExpr> checkStdErr(BuiltinEnv& env, const BuiltinCall& call) {
 /**
  * `__frame_address` is the frame address of the calling function, a `byte*`
  */
-// legacy: TC:6945-6950 (visitBuiltinFrameAddressCall), IRG:6037-6049
 public f<TypedExpr> checkFrameAddress(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     DerivationError error = DerivationError::NONE;
@@ -145,7 +139,6 @@ public f<TypedExpr> checkFrameAddress(BuiltinEnv& env, const BuiltinCall& call) 
  * @param pointee Receives the type that the pointer points to, with its qualifiers
  * @return Whether the argument is such a pointer. If not, a soft error was reported
  */
-// legacy: TC:6960-6975 (checkBuiltinVolatilePtrArg)
 f<bool> checkVolatilePtrArg(BuiltinEnv& env, const BuiltinCall& call, QualType& pointee) {
     TypeStore& store = *env.ctx.types;
     const QualType ptrArgType = removeReferenceWrapper(store, call.args.get(0ul).valueType);
@@ -163,7 +156,6 @@ f<bool> checkVolatilePtrArg(BuiltinEnv& env, const BuiltinCall& call, QualType& 
 /**
  * `__volatile_load` reads the value behind a pointer, and the read is not elided, duplicated or reordered against other volatile accesses
  */
-// legacy: TC:6984-6990 (visitBuiltinVolatileLoadCall), IRG:6051-6059
 public f<TypedExpr> checkVolatileLoad(BuiltinEnv& env, const BuiltinCall& call) {
     QualType pointee;
     if !checkVolatilePtrArg(env, call, pointee) {
@@ -177,7 +169,6 @@ public f<TypedExpr> checkVolatileLoad(BuiltinEnv& env, const BuiltinCall& call) 
 /**
  * `__volatile_store` writes a value to a pointer. The pointee is not const, and the value has the type of the pointee
  */
-// legacy: TC:6996-7013 (visitBuiltinVolatileStoreCall), IRG:6061-6072
 public f<TypedExpr> checkVolatileStore(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
     QualType pointee;
@@ -202,7 +193,6 @@ public f<TypedExpr> checkVolatileStore(BuiltinEnv& env, const BuiltinCall& call)
  * `__err_trace_buffer()` is a reference to the `ErrorTraceBuffer` of the thread, a struct that `std/runtime/error_trace_rt` declares and the builtin is only used
  * in. It reports nothing: legacy asserts that the struct is in the scope of the file by its name, which a file that does not declare it leaves incomplete here
  */
-// legacy: TC:6906-6921 (visitBuiltinErrTraceBufferCall)
 public f<TypedExpr> checkErrTraceBuffer(BuiltinEnv& env, const BuiltinCall& call) {
     QualType bufferType;
     if !env.resolver.lookupStructReference("ErrorTraceBuffer", bufferType) {

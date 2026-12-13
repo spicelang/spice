@@ -73,7 +73,6 @@ f<bool> hasOwnTemplateParams(const DeclTable& decls, DeclId method, const TypeMa
 }
 
 // The match of a method of a manifestation, with the instance that the call needs described: a copy of the method of the preset with the concrete types
-// legacy: typechecker/function-manager.spice:462-501 (matchFunction: the generic candidate of a manifestation, its substantiation)
 f<OverloadMatch> makeManifestationMatch(TypeStore& store, const FunctionInstance& method, const TypeMapping& mapping, IGenericHooks* hooks, const Span& span) {
     OverloadMatch match;
     match.decl = method.decl;
@@ -108,7 +107,6 @@ f<OverloadMatch> makeManifestationMatch(TypeStore& store, const FunctionInstance
  * @param markUsed Whether the match counts as used. Legacy's `lookupFunction` does not
  * @return The method, `noFunctionInstanceId()` if none matches
  */
-// legacy: typechecker/function-manager.spice:366-546 (matchFunction), 613-632 (lookupFunction)
 public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& instances, const DeclTable& decls, AnalysisTables& analysis, IRelationsEnv* env,
     MemberQueries& queries, const StructInstance& owner, Symbol name, const QualType& thisType, const Vector<RequestedArg>& args, bool strict, bool markUsed,
     IGenericHooks* hooks = nil<IGenericHooks*>, const Span& span = Span()) {

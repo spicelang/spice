@@ -33,7 +33,6 @@ public p ToolPath.ctor(const String& name, const String& path) {
 /**
  * Looks the tools up in a list of directories, and then on the PATH. The list is a field, so that tests can search a directory of their own
  */
-// legacy: util/system-util.spice:249-373 (the directories are spelled out in each of the finders, and only the lld flavors are looked up on the PATH)
 // deviation: #1832 (every tool is looked up on the PATH behind the directories)
 public type ToolLocator struct {
     public Vector<String> searchDirs
@@ -86,7 +85,6 @@ public f<bool> ToolLocator.find(string name, String& path) {
  * @param failure Receives the error if there is none
  * @return Whether an invoker was found
  */
-// legacy: util/system-util.spice:249-271 (findLinkerInvoker)
 public f<bool> findLinkerInvoker(const ToolLocator& locator, ToolPath& tool, LinkFailure& failure) {
     foreach const string linkerInvoker : ["clang", "gcc"] {
         if isUnixBased() {
@@ -112,7 +110,6 @@ public f<bool> findLinkerInvoker(const ToolLocator& locator, ToolPath& tool, Lin
  * @param triple Target triple
  * @return Supported by wild or not
  */
-// legacy: util/system-util.spice:332-342 (isWildSupportedTarget)
 public f<bool> isWildSupportedTarget(const llvm::Triple& triple) {
     if !triple.isOSLinux() {
         return false;
@@ -131,7 +128,6 @@ public f<bool> isWildSupportedTarget(const llvm::Triple& triple) {
  * @param failure Receives the error if there is none
  * @return Whether a linker was found
  */
-// legacy: util/system-util.spice:278-327 (findLinker)
 public f<bool> findLinker(const ToolLocator& locator, const LinkSettings& settings, bool isGccInvoker, ToolPath& tool, LinkFailure& failure) {
     // The host linkers cannot link for arbitrary bare-metal targets, so freestanding cross builds use lld. WebAssembly can only be linked by the WebAssembly flavor of lld
     const bool isWasm = settings.triple.isWasm();
@@ -191,7 +187,6 @@ public f<bool> findLinker(const ToolLocator& locator, const LinkSettings& settin
  * @param failure Receives the error if there is none
  * @return Whether an archiver was found
  */
-// legacy: util/system-util.spice:358-382 (findArchiver)
 public f<bool> findArchiver(const ToolLocator& locator, ToolPath& tool, LinkFailure& failure) {
     if isUnixBased() {
         foreach const string archiverName : ["llvm-ar", "gcc-ar", "ar"] {

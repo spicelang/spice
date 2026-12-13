@@ -19,7 +19,6 @@ import "@/source/span";
  * @param span Span. An invalid span formats like the default CodeLoc of legacy
  * @return Location string
  */
-// legacy: reader/code-loc.spice:47-49 (toString), reader/code-loc.spice:148-150 (toPrettyLineAndColumn, which equals toString)
 public f<String> formatLineAndColumn(const SourceManager& sourceManager, const Span& span) {
     // A span without a file stands for the default CodeLoc of legacy, which formatted as L0C0
     if !span.isValid() {
@@ -36,7 +35,6 @@ public f<String> formatLineAndColumn(const SourceManager& sourceManager, const S
  * @param span Span. An invalid span formats like the default CodeLoc of legacy
  * @return Line string
  */
-// legacy: reader/code-loc.spice:141-143
 public f<String> formatPrettyLine(const SourceManager& sourceManager, const Span& span) {
     if !span.isValid() {
         return String("L0");
@@ -52,7 +50,6 @@ public f<String> formatPrettyLine(const SourceManager& sourceManager, const Span
  * @param span Span. An invalid span formats like the default CodeLoc of legacy
  * @return Pretty location
  */
-// legacy: reader/code-loc.spice:56-60
 public f<String> formatPrettyLocation(const SourceManager& sourceManager, const Span& span) {
     // The default CodeLoc has no path, line 0 and column 0
     if !span.isValid() {
@@ -73,7 +70,6 @@ public f<String> formatPrettyLocation(const SourceManager& sourceManager, const 
  * @param file Valid id of the file
  * @return Pretty file path
  */
-// legacy: reader/code-loc.spice:68-92
 public f<String> getPrettyFilePath(const SourceManager& sourceManager, FileId file) {
     const String filePath = sourceManager.getFile(file).path;
     const String rootSourceFilePathString = sourceManager.getRootSourceFilePath();
@@ -107,7 +103,6 @@ public f<String> getPrettyFilePath(const SourceManager& sourceManager, FileId fi
  * @param base Base path
  * @return Relative path in generic format
  */
-// legacy: reader/code-loc.spice:99-134
 public f<String> getRelativePath(const String& path, const String& base) {
     const FilePath originalPath = FilePath(path);
     const FilePath originalBase = FilePath(base);

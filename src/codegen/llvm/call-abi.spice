@@ -24,7 +24,6 @@ import "@/sema/types/type-store";
  * @param returnType Return type of the function
  * @return Return ABI info
  */
-// legacy: ir-generator.spice:1503-1516 (getReturnABIInfo)
 public f<ReturnABIInfo> getReturnABIInfo(FnEmitContext& ctx, bool isFunction, const QualType& returnType) {
     if !isFunction {
         return ReturnABIInfo{ReturnABIKind::DIRECT, llvm::getVoidTy(*ctx.unit.context), llvm::Type()};
@@ -49,7 +48,6 @@ public f<ReturnABIInfo> getReturnABIInfo(FnEmitContext& ctx, bool isFunction, co
  * @param isVarArg Variadic function or not
  * @return Lowered LLVM function type
  */
-// legacy: ir-generator.spice:1518-1540 (getFunctionType)
 public f<llvm::Type> getLoweredFunctionType(FnEmitContext& ctx, const ReturnABIInfo& returnABI, const Vector<llvm::Type>& paramTypes, bool isVarArg = false) {
     if returnABI.isCoerced() {
         return llvm::getFunctionType(returnABI.coercedType, paramTypes, isVarArg);
@@ -69,7 +67,6 @@ public f<llvm::Type> getLoweredFunctionType(FnEmitContext& ctx, const ReturnABII
  * @param returnABI How the value is returned
  * @return The index of the first actual parameter. It is shifted by one, if the function has an sret parameter
  */
-// legacy: ir-generator.spice:1542-1553 (getArgOffset)
 public f<unsigned int> getArgOffset(const ReturnABIInfo& returnABI) {
     return returnABI.isIndirect() ? 1u : 0u;
 }
@@ -81,7 +78,6 @@ public f<unsigned int> getArgOffset(const ReturnABIInfo& returnABI) {
  * @param coercedType Type, the value is coerced to
  * @return Memory address
  */
-// legacy: ir-generator.spice:1642-1651 (insertCoercionAlloca)
 public f<llvm::Value> insertCoercionAlloca(FnEmitContext& ctx, llvm::Type llvmType, llvm::Type coercedType) {
     llvm::Module& module = ctx.unit.module;
     const bool isCoercedTypeLarger = module.getTypeAllocSize(coercedType) > module.getTypeAllocSize(llvmType);
@@ -98,7 +94,6 @@ public f<llvm::Value> insertCoercionAlloca(FnEmitContext& ctx, llvm::Type llvmTy
  * @param function LLVM function
  * @return sret parameter or a null value, if the function does not return via memory
  */
-// legacy: ir-generator.spice:1653-1659 (getSRetArg)
 public f<llvm::Value> getSRetArg(llvm::Function function) {
     if !function.hasParamAttr(0u, "sret") {
         return llvm::Value();
@@ -109,7 +104,6 @@ public f<llvm::Value> getSRetArg(llvm::Function function) {
 /**
  * The attributes of the sret parameter of a definition or a declaration
  */
-// legacy: ir-generator.spice:1661-1667 (addSRetParamAttrs)
 public p addSRetParamAttrs(CodegenUnit& unit, llvm::Function function, llvm::Type llvmType) {
     function.addParamAttr(0u, "dead_on_unwind");
     function.addParamAttr(0u, "noalias");
@@ -121,7 +115,6 @@ public p addSRetParamAttrs(CodegenUnit& unit, llvm::Function function, llvm::Typ
 /**
  * The attributes of the sret argument of a call
  */
-// legacy: ir-generator.spice:1669-1674 (addSRetCallParamAttrs)
 public p addSRetCallParamAttrs(CodegenUnit& unit, llvm::Value callInst, llvm::Type llvmType) {
     callInst.addCallParamAttr(0u, "dead_on_unwind");
     callInst.addCallParamAttr(0u, "writable");
@@ -136,7 +129,6 @@ public p addSRetCallParamAttrs(CodegenUnit& unit, llvm::Value callInst, llvm::Ty
  * @param returnValue Value to return or a null value. For functions with an sret parameter, a null value means, that the value was already stored to the sret
  *                    memory
  */
-// legacy: ir-generator.spice:1603-1640 (insertReturn)
 public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
     llvm::IRBuilder& builder = ctx.unit.builder;
 
@@ -169,7 +161,6 @@ public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
 /**
  * @return The type of a parameter in the signature of a function. A sized array is passed as the address of its first element
  */
-// legacy: qual-type.spice:930-933 (getParamLLVMType)
 public f<llvm::Type> getParamLLVMType(FnEmitContext& ctx, const QualType& paramType) {
     if isDecayedArray(*ctx.store, paramType) {
         return llvm::getPtrTy(*ctx.unit.context);
@@ -180,7 +171,6 @@ public f<llvm::Type> getParamLLVMType(FnEmitContext& ctx, const QualType& paramT
 /**
  * @return `zeroext` or `signext` for an integer that is narrower than the register of the target, otherwise the empty string
  */
-// legacy: ir-generator.spice:2198-2208 (getExtAttrKindForType)
 public f<string> getExtAttrKind(FnEmitContext& ctx, const QualType& qualType) {
     const llvm::Type llvmType = ctx.lower(qualType);
     const unsigned int maxExtWidth = ctx.unit.settings.triple.isPPC() ? 64u : 32u;

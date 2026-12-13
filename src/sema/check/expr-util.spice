@@ -35,7 +35,6 @@ public f<TypedExpr> makeTemporaryExpr(SirId node, const QualType& valueType) {
 /**
  * @return The folding operator of a binary operator kind of the rule table, for the operators that fold
  */
-// legacy: AST:3444-3602
 public f<FoldOp> getFoldOp(OpKind op) {
     switch op {
         case OpKind::LOGICAL_OR: { return FoldOp::LOGICAL_OR; }
@@ -65,7 +64,6 @@ public f<FoldOp> getFoldOp(OpKind op) {
  * the legacy one: `||` and `&&` stop at the operand that decides, and a division by zero has no value (legacy aborts when something asks for the value,
  * the soft error of the check for a constant divisor comes first for the integer types)
  */
-// legacy: AST:3310-3390 (hasCompileTimeValue), AST:3404-3659 (getCompileTimeValue)
 public type ConstChain struct {
     bool structural // All operands so far are constants
     bool hasValue // And the fold has a value
@@ -165,7 +163,6 @@ f<bool> isIntegerLikeKind(TypeKind kind) {
  * @param divisor The divisor
  * @param divisorNode The node of the divisor
  */
-// legacy: TC:515-540 (checkIntegerDivisionByZero)
 public p checkIntegerDivisionByZero(FnCheckContext& ctx, const QualType& dividendType, const TypedExpr& divisor, NodeId divisorNode) {
     TypeStore& store = *ctx.types;
     const TypeKind lhsKind = getKind(store, removeReferenceWrapper(store, dividendType).id);
@@ -190,7 +187,6 @@ public p checkIntegerDivisionByZero(FnCheckContext& ctx, const QualType& dividen
 }
 
 // Whether the type is one that a switch accepts: the integer-like primitives and the bool. An enum has the type `int`
-// legacy: TC:3424-3427, 3482-3487 (isOneOf)
 public f<bool> isSwitchType(const TypeStore& store, const QualType& qualType) {
     return is(store, qualType, TypeKind::INT) || is(store, qualType, TypeKind::SHORT) || is(store, qualType, TypeKind::LONG) || is(store, qualType, TypeKind::BYTE) ||
         is(store, qualType, TypeKind::CHAR) || is(store, qualType, TypeKind::BOOL);

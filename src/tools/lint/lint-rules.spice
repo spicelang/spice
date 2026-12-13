@@ -26,7 +26,6 @@ const string CTOR_FUNCTION_NAME = "ctor";
 /**
  * Check whether an identifier is written in camelCase (starts lowercase, no underscores)
  */
-// legacy: linter/rules/naming-convention-rule.spice:24-26 (isCamelCase)
 public f<bool> isCamelCase(const String& input) {
     return !input.isEmpty() && isLower(input[0]) && !input.contains("_");
 }
@@ -34,7 +33,6 @@ public f<bool> isCamelCase(const String& input) {
 /**
  * Check whether an identifier is written in PascalCase (starts uppercase, no underscores)
  */
-// legacy: linter/rules/naming-convention-rule.spice:31-33 (isPascalCase)
 public f<bool> isPascalCase(const String& input) {
     return !input.isEmpty() && isUpper(input[0]) && !input.contains("_");
 }
@@ -42,7 +40,6 @@ public f<bool> isPascalCase(const String& input) {
 /**
  * Check whether an identifier is written in SNAKE_CASE (starts uppercase, then uppercase, digits or underscores)
  */
-// legacy: linter/rules/naming-convention-rule.spice:38-48 (isSnakeCase)
 public f<bool> isSnakeCase(const String& input) {
     if input.isEmpty() || !isUpper(input[0]) {
         return false;
@@ -65,7 +62,6 @@ public f<bool> isSnakeCase(const String& input) {
  * @param config Configuration of the rule
  * @param findings Receives the finding
  */
-// legacy: linter/rules/naming-convention-rule.spice:50-59 (checkNamingFctDef)
 public p checkNamingFctDef(const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
     if !config.enabled || name.startsWith(OP_FCT_PREFIX) {
         return;
@@ -83,7 +79,6 @@ public p checkNamingFctDef(const String& name, const Span& span, const LintRuleC
  * @param config Configuration of the rule
  * @param findings Receives the finding
  */
-// legacy: linter/rules/naming-convention-rule.spice:61-70 (checkNamingProcDef)
 public p checkNamingProcDef(const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
     if !config.enabled || name == CTOR_FUNCTION_NAME {
         return;
@@ -102,7 +97,6 @@ public p checkNamingProcDef(const String& name, const Span& span, const LintRule
  * @param config Configuration of the rule
  * @param findings Receives the finding
  */
-// legacy: linter/rules/naming-convention-rule.spice:72-94 (checkNamingStructDef, checkNamingInterfaceDef, checkNamingUnionDef)
 public p checkNamingTypeDef(const string kindLabel, const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
     if !config.enabled {
         return;
@@ -120,7 +114,6 @@ public p checkNamingTypeDef(const string kindLabel, const String& name, const Sp
  * @param config Configuration of the rule
  * @param findings Receives the finding
  */
-// legacy: linter/rules/naming-convention-rule.spice:96-102 (checkNamingGlobalVarDef)
 public p checkNamingGlobalVarDef(const String& name, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
     if !config.enabled {
         return;
@@ -140,7 +133,6 @@ public p checkNamingGlobalVarDef(const String& name, const Span& span, const Lin
  * @param config Configuration of the rule
  * @param findings Receives the finding
  */
-// legacy: linter/rules/too-many-parameters-rule.spice:22-35 (checkParamCount)
 public p checkParamCount(const string kindLabel, const String& name, long paramCount, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
     if !config.enabled {
         return;
@@ -160,7 +152,6 @@ public p checkParamCount(const string kindLabel, const String& name, long paramC
  * @param node Root of the subtree to walk
  * @return Number of decision points found
  */
-// legacy: linter/rules/cyclomatic-complexity-rule.spice:20-31 (countDecisionPoints)
 public f<long> countDecisionPoints(const AstStore& store, NodeId node) {
     long count = 0l;
     const AstNodeKind kind = getHeader(store, node).kind;
@@ -188,7 +179,6 @@ public f<long> countDecisionPoints(const AstStore& store, NodeId node) {
  * @param config Configuration of the rule
  * @param findings Receives the finding
  */
-// legacy: linter/rules/cyclomatic-complexity-rule.spice:42-54 (checkComplexity)
 public p checkComplexity(const string kindLabel, const String& name, const AstStore& store, NodeId body, const Span& span, const LintRuleConfig& config, Vector<Diagnostic>& findings) {
     if !config.enabled || body == noNodeId() {
         return;

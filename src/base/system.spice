@@ -10,7 +10,7 @@ import "std/os/process";
 import "std/text/analysis";
 import "std/text/stringstream";
 
-// legacy: util/system-util.spice. Only what needs std and nothing of the compiler is ported here. The rest moves to the layer
+// Only what needs std and nothing of the compiler is ported here. The rest moves to the layer
 // that owns the type it needs: findLinker, getOutputFileExtension and exportStdTPDEFlags need the CLI options and the target
 // (driver and link), findLinkerInvoker and findArchiver raise a LinkerError (link), getStdDir and the aborting variants of
 // exec() and run() raise a CompilerError (diag). The functions, that legacy aborts in, return a Result here.
@@ -41,7 +41,6 @@ public type ExecResult struct {
  * @return The captured output and the exit code, or an error if the program was not found or could not be started. The caller
  *         adds the name of the program to the diagnostic
  */
-// legacy: util/system-util.spice:47-56
 public f<Result<ExecResult>> exec(const String& program, const Vector<String>& args, bool redirectStdErrToStdOut = false) {
     Result<ProcessResult> processResult = runProcessCaptured(program, args, redirectStdErrToStdOut);
     if processResult.isErr() {
@@ -60,7 +59,6 @@ public f<Result<ExecResult>> exec(const String& program, const Vector<String>& a
  * @param args Arguments for the executable (without the program itself)
  * @return Termination status (exit code and terminating signal) of the executed binary, or an error if it could not be started
  */
-// legacy: util/system-util.spice:66-75
 public f<Result<ProcessStatus>> run(const String& executablePath, const Vector<String>& args) { // deviation: #1833 (the arguments)
     return runProcessWithStatus(executablePath, args);
 }
@@ -73,7 +71,6 @@ public f<Result<ProcessStatus>> run(const String& executablePath, const Vector<S
  * @param args Arguments for the program
  * @return Command string
  */
-// legacy: util/system-util.spice:85-92
 public f<String> renderCommandForDisplay(const String& program, const Vector<String>& args) {
     StringStream command;
     command << program;
@@ -150,7 +147,6 @@ public f<unsigned long> getCommandLineLength(const String& program, const Vector
  * @return One or more expanded flags (an expansion can result in several whitespace-separated flags), or an error if the
  *         command of a command substitution failed
  */
-// legacy: util/system-util.spice:116-175
 public f<Result<Vector<String>>> expandLinkerFlag(const String& flag, bool staticLinking, String& failedCommand) {
     // Expand environment variable references within the flag ('$VAR' on Unix, '%VAR%' on Windows)
     String expanded;
@@ -222,7 +218,6 @@ public f<Result<Vector<String>>> expandLinkerFlag(const String& flag, bool stati
  * @param staticLinking Whether the flag is expanded for a static link
  * @return Command arguments
  */
-// legacy: util/system-util.spice:184-194
 public f<Vector<String>> getLinkerFlagCommandArgs(const Vector<String>& tokens, bool staticLinking) {
     Vector<String> cmdArgs;
     // A static link needs the private dependencies of the libraries as well
@@ -241,7 +236,6 @@ public f<Vector<String>> getLinkerFlagCommandArgs(const Vector<String>& tokens, 
  * @param input Input string
  * @return Non-empty parts
  */
-// legacy: util/system-util.spice:202-220
 public f<Vector<String>> splitAtWhitespace(const String& input) {
     Vector<String> parts;
     String current;
@@ -268,7 +262,6 @@ public f<Vector<String>> splitAtWhitespace(const String& input) {
  * @param cmd Command to search for
  * @return Present or not
  */
-// legacy: util/system-util.spice:228-232
 public f<bool> isCommandAvailable(const string cmd) {
     // Look the program up on PATH without spawning a shell ('which'/'where')
     const String programPath = findProgram(String(cmd));
@@ -281,7 +274,6 @@ public f<bool> isCommandAvailable(const string cmd) {
  *
  * @return Std directory, or an empty path if the std was not found
  */
-// legacy: util/system-util.spice:387-399
 public f<FilePath> findStdDir() {
     // Check the candidates in locals: assigning the result variable twice would not destruct its first value
     Result<string> value = getEnv("SPICE_STD_DIR");
@@ -302,7 +294,6 @@ public f<FilePath> findStdDir() {
  *
  * @return Std runtime library directory, or an empty path if there is none
  */
-// legacy: util/system-util.spice:459-468
 public f<FilePath> getStdRuntimeLibDir() {
     const FilePath stdDir = findStdDir();
     if stdDir.isEmpty() {
@@ -324,7 +315,6 @@ public f<FilePath> getStdRuntimeLibDir() {
  * @param stdDir Std directory
  * @return Value for the TPDE_FLAGS env var, or an empty string
  */
-// legacy: util/system-util.spice:477-496
 public f<String> getStdTPDEFlags(const FilePath& stdDir) {
     const FilePath tpdeDir = stdDir / "bindings" / "tpde";
     const FilePath includeDir = tpdeDir / "include";
@@ -355,7 +345,6 @@ public f<String> getStdTPDEFlags(const FilePath& stdDir) {
  * @param basePath Path of the source file without the '.spice' extension
  * @param candidatePaths Receives the four candidates
  */
-// legacy: util/system-util.spice:424-428
 public p buildPlatformCandidates(const String& osName, const String& archName, const FilePath& basePath, Vector<FilePath>& candidatePaths) {
     // basePath never has a '.spice' extension, so getFileName() (not getBaseName(), which assumes an extension) is the
     // bare stem to build the candidate file names from
@@ -385,7 +374,6 @@ public p buildPlatformCandidates(const String& osName, const String& archName, c
  * @param candidatePaths Receives all checked candidate paths, with descending priority
  * @return Resolved source file path, or an empty path, if none of the candidates exists
  */
-// legacy: util/system-util.spice:417-438
 public f<FilePath> resolvePlatformSpecificSourceFile(const String& osName, const String& archName, const FilePath& basePath, const FilePath& requestingFilePath, Vector<FilePath>& candidatePaths) {
     buildPlatformCandidates(osName, archName, basePath, candidatePaths);
 
@@ -404,7 +392,6 @@ public f<FilePath> resolvePlatformSpecificSourceFile(const String& osName, const
  *
  * @return Installation directory
  */
-// legacy: util/system-util.spice:584-593
 public f<FilePath> getSpiceBinDir() {
     if isWindows() {                                             // LCOV_EXCL_LINE - coverage runs on Linux
         Result<string> userprofile = getEnv("USERPROFILE");      // LCOV_EXCL_LINE - coverage runs on Linux
