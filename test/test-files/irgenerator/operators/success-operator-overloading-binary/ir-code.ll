@@ -56,7 +56,7 @@ define internal i64 @_Z7op.plus7Counter7Counter(%struct.Counter noundef %0, %str
   %value.addr1 = getelementptr inbounds %struct.Counter, ptr %c2, i64 0, i32 0
   %5 = load i64, ptr %value.addr1, align 8
   %6 = load i64, ptr %value.addr, align 8
-  %7 = add nsw i64 %6, %5
+  %7 = add i64 %6, %5
   call void @_ZN7Counter4ctorEl(ptr noundef nonnull align 8 dereferenceable(8) %3, i64 noundef %7)
   %8 = load %struct.Counter, ptr %3, align 8
   store %struct.Counter %8, ptr %4, align 8
@@ -76,7 +76,7 @@ define internal i64 @_Z8op.minus7Counter7Counter(%struct.Counter noundef %0, %st
   %value.addr1 = getelementptr inbounds %struct.Counter, ptr %c2, i64 0, i32 0
   %5 = load i64, ptr %value.addr1, align 8
   %6 = load i64, ptr %value.addr, align 8
-  %7 = sub nsw i64 %6, %5
+  %7 = sub i64 %6, %5
   call void @_ZN7Counter4ctorEl(ptr noundef nonnull align 8 dereferenceable(8) %3, i64 noundef %7)
   %8 = load %struct.Counter, ptr %3, align 8
   store %struct.Counter %8, ptr %4, align 8
@@ -96,7 +96,7 @@ define internal i64 @_Z6op.mul7Counter7Counter(%struct.Counter noundef %0, %stru
   %value.addr1 = getelementptr inbounds %struct.Counter, ptr %c2, i64 0, i32 0
   %5 = load i64, ptr %value.addr1, align 8
   %6 = load i64, ptr %value.addr, align 8
-  %7 = mul nsw i64 %6, %5
+  %7 = mul i64 %6, %5
   call void @_ZN7Counter4ctorEl(ptr noundef nonnull align 8 dereferenceable(8) %3, i64 noundef %7)
   %8 = load %struct.Counter, ptr %3, align 8
   store %struct.Counter %8, ptr %4, align 8
@@ -175,7 +175,7 @@ define internal void @_Z12op.plusequalR7Counter7Counter(ptr noundef %0, %struct.
   %value.addr1 = getelementptr inbounds %struct.Counter, ptr %3, i64 0, i32 0
   %4 = load i64, ptr %value.addr, align 8
   %5 = load i64, ptr %value.addr1, align 8
-  %6 = add nsw i64 %5, %4
+  %6 = add i64 %5, %4
   store i64 %6, ptr %value.addr1, align 8
   ret void
 }
@@ -191,7 +191,7 @@ define internal void @_Z13op.minusequalR7Counter7Counter(ptr noundef %0, %struct
   %value.addr1 = getelementptr inbounds %struct.Counter, ptr %3, i64 0, i32 0
   %4 = load i64, ptr %value.addr, align 8
   %5 = load i64, ptr %value.addr1, align 8
-  %6 = sub nsw i64 %5, %4
+  %6 = sub i64 %5, %4
   store i64 %6, ptr %value.addr1, align 8
   ret void
 }
@@ -207,7 +207,7 @@ define internal void @_Z11op.mulequalR7Counter7Counter(ptr noundef %0, %struct.C
   %value.addr1 = getelementptr inbounds %struct.Counter, ptr %3, i64 0, i32 0
   %4 = load i64, ptr %value.addr, align 8
   %5 = load i64, ptr %value.addr1, align 8
-  %6 = mul nsw i64 %5, %4
+  %6 = mul i64 %5, %4
   store i64 %6, ptr %value.addr1, align 8
   ret void
 }

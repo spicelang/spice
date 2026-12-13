@@ -76,7 +76,7 @@ f<bool> testReadAndWriteOfAGlobal() {
     builder.setRoot(statements);
     const String ir = emitIR(builder, mainSpec(), &decls, &resolved);
     assert ir.contains("@counter = internal global i32 1\n");
-    assert ir.contains("define noundef i32 @main() #0 {\n  %1 = load i32, ptr @counter, align 4\n  %2 = add nsw i32 %1, 2\n  store i32 %2, ptr @counter, align 4\n  ret i32 0\n}\n");
+    assert ir.contains("define noundef i32 @main() #0 {\n  %1 = load i32, ptr @counter, align 4\n  %2 = add i32 %1, 2\n  store i32 %2, ptr @counter, align 4\n  ret i32 0\n}\n");
     return true;
 }
 

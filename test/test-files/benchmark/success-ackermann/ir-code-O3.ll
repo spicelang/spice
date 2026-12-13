@@ -4,13 +4,13 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [36 x i8] c"Ackermann of base m=%d and n=%d: %d\00", align 4
 
 ; Function Attrs: nofree nosync nounwind memory(none) uwtable
-define internal fastcc noundef range(i32 -2147483647, -2147483648) i32 @_Z3ackii(i32 noundef range(i32 0, 4) %0, i32 noundef %1) unnamed_addr #0 {
+define internal fastcc noundef i32 @_Z3ackii(i32 noundef range(i32 0, 4) %0, i32 noundef %1) unnamed_addr #0 {
   %3 = icmp eq i32 %0, 0
   br i1 %3, label %if.then.L2, label %if.exit.L2
 
 if.then.L2:                                       ; preds = %tailrecurse.backedge, %2
   %.tr7.lcssa = phi i32 [ %1, %2 ], [ %.tr7.be, %tailrecurse.backedge ]
-  %4 = add nsw i32 %.tr7.lcssa, 1
+  %4 = add i32 %.tr7.lcssa, 1
   ret i32 %4
 
 if.exit.L2:                                       ; preds = %2, %tailrecurse.backedge
@@ -26,7 +26,7 @@ tailrecurse.backedge:                             ; preds = %if.exit.L2, %if.exi
   br i1 %6, label %if.then.L2, label %if.exit.L2
 
 if.exit.L3:                                       ; preds = %if.exit.L2
-  %7 = add nsw i32 %.tr79, -1
+  %7 = add i32 %.tr79, -1
   %8 = tail call fastcc noundef i32 @_Z3ackii(i32 noundef %.tr8, i32 noundef %7)
   br label %tailrecurse.backedge
 }

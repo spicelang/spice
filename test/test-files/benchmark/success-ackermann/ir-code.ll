@@ -15,7 +15,7 @@ define internal noundef i32 @_Z3ackii(i32 noundef %0, i32 noundef %1) #0 {
 
 if.then.L2:                                       ; preds = %2
   %5 = load i32, ptr %n, align 4
-  %6 = add nsw i32 %5, 1
+  %6 = add i32 %5, 1
   ret i32 %6
 
 if.exit.L2:                                       ; preds = %2
@@ -25,16 +25,16 @@ if.exit.L2:                                       ; preds = %2
 
 if.then.L3:                                       ; preds = %if.exit.L2
   %9 = load i32, ptr %m, align 4
-  %10 = sub nsw i32 %9, 1
+  %10 = sub i32 %9, 1
   %11 = call noundef i32 @_Z3ackii(i32 noundef %10, i32 noundef 1)
   ret i32 %11
 
 if.exit.L3:                                       ; preds = %if.exit.L2
   %12 = load i32, ptr %m, align 4
-  %13 = sub nsw i32 %12, 1
+  %13 = sub i32 %12, 1
   %14 = load i32, ptr %m, align 4
   %15 = load i32, ptr %n, align 4
-  %16 = sub nsw i32 %15, 1
+  %16 = sub i32 %15, 1
   %17 = call noundef i32 @_Z3ackii(i32 noundef %14, i32 noundef %16)
   %18 = call noundef i32 @_Z3ackii(i32 noundef %13, i32 noundef %17)
   ret i32 %18

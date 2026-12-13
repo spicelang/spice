@@ -114,7 +114,7 @@ define internal void @_ZN3Car5driveEi(ptr noundef nonnull align 8 dereferenceabl
   %distance.addr = getelementptr inbounds %struct.Car, ptr %3, i64 0, i32 4
   %4 = load i32, ptr %distance, align 4
   %5 = load i32, ptr %distance.addr, align 4
-  %6 = add nsw i32 %5, %4
+  %6 = add i32 %5, %4
   store i32 %6, ptr %distance.addr, align 4
   ret void
 }
@@ -141,7 +141,7 @@ define internal noundef i32 @_ZN3Car9compareToEPK3Car(ptr noundef nonnull align 
   %distance.addr1 = getelementptr inbounds %struct.Car, ptr %4, i64 0, i32 4
   %5 = load i32, ptr %distance.addr1, align 4
   %6 = load i32, ptr %distance.addr, align 4
-  %7 = sub nsw i32 %6, %5
+  %7 = sub i32 %6, %5
   ret i32 %7
 }
 

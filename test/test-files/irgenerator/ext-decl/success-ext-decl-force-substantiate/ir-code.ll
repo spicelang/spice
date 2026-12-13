@@ -56,7 +56,7 @@ define internal void @_Z15lambda.L11C39.0v(ptr noundef nonnull dereferenceable(8
   store ptr %0, ptr %captures, align 8
   %2 = load ptr, ptr %captures, align 8
   %3 = load i32, ptr %2, align 4
-  %4 = add nsw i32 %3, 1
+  %4 = add i32 %3, 1
   store i32 %4, ptr %2, align 4
   %5 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0)
   ret void
@@ -73,7 +73,7 @@ define internal void @_Z15lambda.L15C39.0v(ptr noundef nonnull dereferenceable(8
   %i.addr = getelementptr inbounds nuw { ptr, ptr }, ptr %2, i32 0, i32 1
   %3 = load ptr, ptr %i.addr, align 8
   %4 = load i32, ptr %3, align 4
-  %5 = add nsw i32 %4, 1
+  %5 = add i32 %4, 1
   store i32 %5, ptr %3, align 4
   %6 = load ptr, ptr %2, align 8
   %7 = load double, ptr %6, align 8

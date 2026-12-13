@@ -11,7 +11,7 @@ define internal noundef i32 @_Z19addUpWithoutRedZoneii(i32 noundef %0, i32 nound
   store i32 %1, ptr %b, align 4
   %3 = load i32, ptr %b, align 4
   %4 = load i32, ptr %a, align 4
-  %5 = add nsw i32 %4, %3
+  %5 = add i32 %4, %3
   ret i32 %5
 }
 
@@ -23,7 +23,7 @@ define internal noundef i32 @_Z16addUpWithRedZoneii(i32 noundef %0, i32 noundef 
   store i32 %1, ptr %b, align 4
   %3 = load i32, ptr %b, align 4
   %4 = load i32, ptr %a, align 4
-  %5 = add nsw i32 %4, %3
+  %5 = add i32 %4, %3
   ret i32 %5
 }
 
@@ -31,7 +31,7 @@ define internal noundef i32 @_Z16addUpWithRedZoneii(i32 noundef %0, i32 noundef 
 define noundef i32 @main() #2 {
   %1 = call noundef i32 @_Z19addUpWithoutRedZoneii(i32 noundef 2, i32 noundef 3)
   %2 = call noundef i32 @_Z16addUpWithRedZoneii(i32 noundef 4, i32 noundef 5)
-  %3 = add nsw i32 %1, %2
+  %3 = add i32 %1, %2
   %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %3)
   ret i32 0
 }

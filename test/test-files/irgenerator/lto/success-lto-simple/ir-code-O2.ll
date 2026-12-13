@@ -15,7 +15,7 @@ declare noundef i32 @puts(ptr noundef readonly captures(none)) local_unnamed_add
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(none) uwtable
 define dso_local noundef i32 @_Z17functionInModuleBii(i32 noundef %0, i32 noundef %1) local_unnamed_addr #2 !guid !7 {
-  %3 = add nsw i32 %1, %0
+  %3 = add i32 %1, %0
   ret i32 %3
 }
 

@@ -280,7 +280,7 @@ foreach.body.L48:                                 ; preds = %foreach.head.L48
   %87 = load i32, ptr %86, align 4, !dbg !97
   store i32 %87, ptr %item, align 4, !dbg !97
   %88 = load i32, ptr %item, align 4, !dbg !98
-  %89 = add nsw i32 %88, 1, !dbg !98
+  %89 = add i32 %88, 1, !dbg !98
   store i32 %89, ptr %item, align 4, !dbg !98
   br label %foreach.tail.L48, !dbg !99
 
@@ -339,7 +339,7 @@ foreach.body.L56:                                 ; preds = %foreach.head.L56
   store ptr %106, ptr %10, align 8, !dbg !107
   %107 = load ptr, ptr %10, align 8, !dbg !108
   %108 = load i32, ptr %107, align 4, !dbg !108
-  %109 = add nsw i32 %108, 1, !dbg !108
+  %109 = add i32 %108, 1, !dbg !108
   store i32 %109, ptr %107, align 4, !dbg !108
   br label %foreach.tail.L56, !dbg !109
 
@@ -406,7 +406,7 @@ foreach.body.L63:                                 ; preds = %foreach.head.L63
   %129 = trunc i64 %128 to i32, !dbg !118
   %130 = load ptr, ptr %13, align 8, !dbg !118
   %131 = load i32, ptr %130, align 4, !dbg !118
-  %132 = add nsw i32 %131, %129, !dbg !118
+  %132 = add i32 %131, %129, !dbg !118
   store i32 %132, ptr %130, align 4, !dbg !118
   br label %foreach.tail.L63, !dbg !119
 

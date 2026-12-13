@@ -29,7 +29,7 @@ assert.then.L5:                                   ; preds = %0
 assert.exit.L5:                                   ; preds = %0
   %5 = load ptr, ptr %testRef, align 8
   %6 = load i32, ptr %5, align 4
-  %7 = add nsw i32 %6, 12
+  %7 = add i32 %6, 12
   store i32 %7, ptr %5, align 4
   %8 = load i32, ptr %test, align 4
   %9 = icmp eq i32 %8, 135
@@ -44,7 +44,7 @@ assert.then.L9:                                   ; preds = %assert.exit.L5
 assert.exit.L9:                                   ; preds = %assert.exit.L5
   %12 = load ptr, ptr %testRef, align 8
   %13 = load i32, ptr %12, align 4
-  %14 = sub nsw i32 %13, 11
+  %14 = sub i32 %13, 11
   store i32 %14, ptr %12, align 4
   %15 = load i32, ptr %test, align 4
   %16 = icmp eq i32 %15, 124
@@ -72,7 +72,7 @@ assert.then.L13:                                  ; preds = %assert.exit.L11
 assert.exit.L13:                                  ; preds = %assert.exit.L11
   %24 = load ptr, ptr %testRef, align 8
   %25 = load i32, ptr %24, align 4
-  %26 = add nsw i32 %25, 4
+  %26 = add i32 %25, 4
   %27 = load ptr, ptr %testRef, align 8
   store i32 %26, ptr %27, align 4
   %28 = load i32, ptr %test, align 4
@@ -88,7 +88,7 @@ assert.then.L15:                                  ; preds = %assert.exit.L13
 assert.exit.L15:                                  ; preds = %assert.exit.L13
   %32 = load ptr, ptr %testRef, align 8
   %33 = load i32, ptr %32, align 4
-  %34 = sub nsw i32 %33, 4
+  %34 = sub i32 %33, 4
   %35 = load ptr, ptr %testRef, align 8
   store i32 %34, ptr %35, align 4
   %36 = load i32, ptr %test, align 4

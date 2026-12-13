@@ -165,9 +165,21 @@ wider of both types, and the result is unsigned if the operand of that type is u
 - `unsigned int + long` results in a `long`, because a `long` can hold all values of an `unsigned int`
 
 The result of a shift operation and of a compound assignment like `+=` has the signedness of the left operand. Division,
-remainder and comparisons are performed unsigned, if the common type of both operands is unsigned. Unsigned operations
-wrap around on overflow. Unary operators that return an integer (e.g. `-`, `~`, `++` and `--`) keep the signedness of
-their operand.
+remainder and comparisons are performed unsigned, if the common type of both operands is unsigned. Unary operators that
+return an integer (e.g. `-`, `~`, `++` and `--`) keep the signedness of their operand.
+
+### Integer overflow
+Addition, subtraction and multiplication (also in the form of `+=`, `-=`, `*=`, `++` and `--`) wrap around on overflow,
+for signed and unsigned operands. The result is the one of two's complement arithmetic, so the maximum value plus one is
+the minimum value of the type. Signed overflow is not undefined behavior, as it is in C, and the compiler does not assume
+that it never happens when it optimizes:
+
+```spice
+int max = 2147483647;
+max++; // max is -2147483648 now
+```
+
+Overflow is not detected at runtime. If you have to detect it, check the operands before the operation.
 
 ## The `byte` data type
 Bytes are unsigned whole numbers of 8-bit, which have a range from a min of 0 to a max of 255.

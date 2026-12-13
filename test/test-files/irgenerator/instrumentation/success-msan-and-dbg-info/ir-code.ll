@@ -28,7 +28,7 @@ define noundef i32 @main() #0 !dbg !16 {
   %7 = inttoptr i64 %6 to ptr, !dbg !23
   %_msld = load i32, ptr %7, align 4, !dbg !23
   %_msprop = or i32 %_msld, 0, !dbg !23
-  %8 = add nsw i32 %4, 1, !dbg !23
+  %8 = add i32 %4, 1, !dbg !23
   %9 = ptrtoint ptr %i to i64, !dbg !23
   %10 = xor i64 %9, 87960930222080, !dbg !23
   %11 = inttoptr i64 %10 to ptr, !dbg !23

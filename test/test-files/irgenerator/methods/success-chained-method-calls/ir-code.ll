@@ -64,7 +64,7 @@ define internal noundef i32 @_ZN6Square4areaEv(ptr noundef nonnull align 8 deref
   %side.addr1 = getelementptr inbounds %struct.Square, ptr %3, i64 0, i32 1
   %4 = load i32, ptr %side.addr1, align 4
   %5 = load i32, ptr %side.addr, align 4
-  %6 = mul nsw i32 %5, %4
+  %6 = mul i32 %5, %4
   ret i32 %6
 }
 
@@ -92,7 +92,7 @@ define internal noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 deref
   %2 = load ptr, ptr %this, align 8
   %count.addr = getelementptr inbounds %struct.Counter, ptr %2, i64 0, i32 0
   %3 = load i32, ptr %count.addr, align 4
-  %4 = add nsw i32 %3, 1
+  %4 = add i32 %3, 1
   store i32 %4, ptr %count.addr, align 4
   %5 = load ptr, ptr %this, align 8
   ret ptr %5
@@ -108,7 +108,7 @@ define internal noundef ptr @_ZN7Counter3addEi(ptr noundef nonnull align 8 deref
   %count.addr = getelementptr inbounds %struct.Counter, ptr %3, i64 0, i32 0
   %4 = load i32, ptr %value, align 4
   %5 = load i32, ptr %count.addr, align 4
-  %6 = add nsw i32 %5, %4
+  %6 = add i32 %5, %4
   store i32 %6, ptr %count.addr, align 4
   %7 = load ptr, ptr %this, align 8
   ret ptr %7

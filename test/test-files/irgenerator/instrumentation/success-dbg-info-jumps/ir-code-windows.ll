@@ -85,16 +85,16 @@ if.exit.L23:                                      ; preds = %if.exit.L20
   %9 = call noundef i64 @_ZN6String9getLengthEv(ptr noundef nonnull align 8 dereferenceable(24) %label), !dbg !29
   %10 = trunc i64 %9 to i32, !dbg !29
   %11 = load i32, ptr %i, align 4, !dbg !29
-  %12 = add nsw i32 %11, %10, !dbg !29
+  %12 = add i32 %11, %10, !dbg !29
   %13 = load i32, ptr %sum, align 4, !dbg !30
-  %14 = add nsw i32 %13, %12, !dbg !30
+  %14 = add i32 %13, %12, !dbg !30
   store i32 %14, ptr %sum, align 4, !dbg !30
   call void @_ZN6String4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %label), !dbg !25
   br label %for.tail.L18, !dbg !25
 
 for.tail.L18:                                     ; preds = %if.exit.L23, %if.then.L20
   %15 = load i32, ptr %i, align 4, !dbg !31
-  %16 = add nsw i32 %15, 1, !dbg !31
+  %16 = add i32 %15, 1, !dbg !31
   store i32 %16, ptr %i, align 4, !dbg !31
   br label %for.head.L18, !dbg !31
 
@@ -164,7 +164,7 @@ err.prop.exit.L39:                                ; preds = %2
   %10 = load i32, ptr %9, align 4, !dbg !45
   store i32 %10, ptr %value, align 4, !dbg !45
   %11 = load i32, ptr %value, align 4, !dbg !46
-  %12 = mul nsw i32 %11, 2, !dbg !46
+  %12 = mul i32 %11, 2, !dbg !46
   store i32 %12, ptr %4, align 4, !dbg !46
   call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef %4), !dbg !46
   %13 = load %struct.Result, ptr %5, align 8, !dbg !46

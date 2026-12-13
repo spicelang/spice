@@ -29,7 +29,7 @@ define internal noundef i32 @_Z8getValuev() #3 {
 define noundef i32 @main() #4 {
   %value = alloca i32, align 4
   %1 = call noundef i32 @_Z8getValuev()
-  %2 = mul nsw i32 %1, 2
+  %2 = mul i32 %1, 2
   store i32 %2, ptr %value, align 4
   %3 = load i32, ptr %value, align 4
   %4 = icmp ne i32 %3, 42

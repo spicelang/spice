@@ -11,7 +11,7 @@ define internal void @_Z3fooIRiEvRi(ptr noundef %0) #0 {
   store ptr %0, ptr %t, align 8
   %2 = load ptr, ptr %t, align 8
   %3 = load i32, ptr %2, align 4
-  %4 = add nsw i32 %3, 2
+  %4 = add i32 %3, 2
   store i32 %4, ptr %2, align 4
   ret void
 }
@@ -22,7 +22,7 @@ define internal void @_Z3barRi(ptr noundef %0) #0 {
   store ptr %0, ptr %t, align 8
   %2 = load ptr, ptr %t, align 8
   %3 = load i32, ptr %2, align 4
-  %4 = add nsw i32 %3, 3
+  %4 = add i32 %3, 3
   store i32 %4, ptr %2, align 4
   ret void
 }

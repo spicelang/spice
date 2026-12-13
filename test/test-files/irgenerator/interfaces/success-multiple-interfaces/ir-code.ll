@@ -59,7 +59,7 @@ define internal noundef i32 @_ZN4Impl3oneEv(ptr noundef nonnull align 8 derefere
   %2 = load ptr, ptr %this, align 8
   %value.addr = getelementptr inbounds %struct.Impl, ptr %2, i64 0, i32 2
   %3 = load i32, ptr %value.addr, align 4
-  %4 = add nsw i32 %3, 1
+  %4 = add i32 %3, 1
   ret i32 %4
 }
 
@@ -70,7 +70,7 @@ define internal noundef i32 @_ZN4Impl3twoEv(ptr noundef nonnull align 8 derefere
   %2 = load ptr, ptr %this, align 8
   %value.addr = getelementptr inbounds %struct.Impl, ptr %2, i64 0, i32 2
   %3 = load i32, ptr %value.addr, align 4
-  %4 = add nsw i32 %3, 2
+  %4 = add i32 %3, 2
   ret i32 %4
 }
 
@@ -84,7 +84,7 @@ define internal noundef i32 @_ZN4Impl3addEi(ptr noundef nonnull align 8 derefere
   %value.addr = getelementptr inbounds %struct.Impl, ptr %3, i64 0, i32 2
   %4 = load i32, ptr %summand, align 4
   %5 = load i32, ptr %value.addr, align 4
-  %6 = add nsw i32 %5, %4
+  %6 = add i32 %5, %4
   ret i32 %6
 }
 

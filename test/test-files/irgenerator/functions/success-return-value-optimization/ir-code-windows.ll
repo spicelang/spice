@@ -32,7 +32,7 @@ define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 4 derefere
   %5 = load ptr, ptr %source, align 8
   %copies.addr = getelementptr inbounds %struct.Test, ptr %5, i64 0, i32 0
   %6 = load i32, ptr %copies.addr, align 4
-  %7 = add nsw i32 %6, 1
+  %7 = add i32 %6, 1
   store i32 %7, ptr %copies.addr, align 4
   ret void
 }

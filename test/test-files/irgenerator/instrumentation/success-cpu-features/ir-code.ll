@@ -25,7 +25,7 @@ while.body.L7:                                    ; preds = %while.head.L7
   %7 = and i64 %6, %5
   store i64 %7, ptr %value, align 8
   %8 = load i32, ptr %count, align 4
-  %9 = add nsw i32 %8, 1
+  %9 = add i32 %8, 1
   store i32 %9, ptr %count, align 4
   br label %while.head.L7
 

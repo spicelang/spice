@@ -31,13 +31,13 @@ for.body.L6:                                      ; preds = %for.head.L6
   %4 = getelementptr inbounds [4 x i32], ptr %values, i64 0, i32 %3
   %5 = load i32, ptr %4, align 4
   %6 = load i32, ptr %total, align 4
-  %7 = add nsw i32 %6, %5
+  %7 = add i32 %6, %5
   store i32 %7, ptr %total, align 4
   br label %for.tail.L6
 
 for.tail.L6:                                      ; preds = %for.body.L6
   %8 = load i32, ptr %i, align 4
-  %9 = add nsw i32 %8, 1
+  %9 = add i32 %8, 1
   store i32 %9, ptr %i, align 4
   br label %for.head.L6
 
@@ -64,13 +64,13 @@ define internal noundef i32 @_Z7op.plus6OffsetA2_i(%struct.Offset noundef %0, pt
   %2 = getelementptr inbounds [2 x i32], ptr %values, i64 0, i32 0
   %3 = load i32, ptr %base.addr, align 4
   %4 = load i32, ptr %2, align 4
-  %5 = add nsw i32 %4, %3
+  %5 = add i32 %4, %3
   store i32 %5, ptr %2, align 4
   %6 = getelementptr inbounds [2 x i32], ptr %values, i64 0, i32 0
   %7 = getelementptr inbounds [2 x i32], ptr %values, i64 0, i32 1
   %8 = load i32, ptr %7, align 4
   %9 = load i32, ptr %6, align 4
-  %10 = add nsw i32 %9, %8
+  %10 = add i32 %9, %8
   ret i32 %10
 }
 
@@ -105,13 +105,13 @@ for.body.L29:                                     ; preds = %for.head.L29
   %9 = load i1, ptr %8, align 1
   %10 = select i1 %9, i32 1, i32 0
   %11 = load i32, ptr %total, align 4
-  %12 = add nsw i32 %11, %10
+  %12 = add i32 %11, %10
   store i32 %12, ptr %total, align 4
   br label %for.tail.L29
 
 for.tail.L29:                                     ; preds = %for.body.L29
   %13 = load i32, ptr %j, align 4
-  %14 = add nsw i32 %13, 1
+  %14 = add i32 %13, 1
   store i32 %14, ptr %j, align 4
   br label %for.head.L29
 
@@ -120,7 +120,7 @@ for.exit.L29:                                     ; preds = %for.head.L29
 
 for.tail.L28:                                     ; preds = %for.exit.L29
   %15 = load i32, ptr %i, align 4
-  %16 = add nsw i32 %15, 1
+  %16 = add i32 %15, 1
   store i32 %16, ptr %i, align 4
   br label %for.head.L28
 
