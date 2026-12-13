@@ -631,15 +631,15 @@ f<bool> testBuiltinsOfLaterPackagesLeaveTheBodyIncomplete() {
     return true;
 }
 
-// The hash of a struct is left to a later work package, the name of a struct is folded. The size of a struct and of an array of structs come from the layout of the target, which
-// the lazy layout of the pipeline provides: the body is complete (7.2)
+// The hash and the name of a struct are folded. The size of a struct and of an array of structs come from the layout of the target, which the lazy layout of the
+// pipeline provides: the body is complete (7.2, 7.4b)
 #[test]
-f<bool> testBuiltinsOfStructsLeaveTheBodyIncomplete() {
+f<bool> testBuiltinsOfStructsAreFolded() {
     BuiltinRunOptions options;
     BuiltinRun name = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typename<S>();\n}\n", options);
     assert name.isClean() && name.isComplete(0u);
     BuiltinRun id = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    typeid<S>();\n}\n", options);
-    assert id.isClean() && !id.isComplete(0u);
+    assert id.isClean() && id.isComplete(0u);
     BuiltinRun size = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S>();\n}\n", options);
     assert size.isClean();
     BuiltinRun array = BuiltinRun("type S struct {\n    int a\n}\n\np test() {\n    sizeof<S[2]>();\n}\n", options);
@@ -661,6 +661,22 @@ f<bool> testTypeIdOfPointersAndArraysIsStructural() {
     assert firstHashes.getSize() == 3ul && secondHashes.getSize() == 3ul;
     assert firstHashes.get(0ul) == secondHashes.get(2ul) && firstHashes.get(1ul) == secondHashes.get(0ul) && firstHashes.get(2ul) == secondHashes.get(1ul);
     assert firstHashes.get(0ul) != firstHashes.get(1ul) && firstHashes.get(1ul) != firstHashes.get(2ul) && firstHashes.get(0ul) != firstHashes.get(2ul);
+    return true;
+}
+
+// The hash of a struct is the hash of its name: it does not depend on the order in which the types were made, and a pointer to the struct has a hash of its own
+#[test]
+f<bool> testTypeIdOfStructsHashesTheName() {
+    BuiltinRunOptions options;
+    const string types = "type A struct {\n    int x\n}\n\ntype B struct {\n    int x\n}\n\n";
+    BuiltinRun first = BuiltinRun((String(types) + "p test() {\n    long a = typeid<A>();\n    long b = typeid<B>();\n    long c = typeid<A*>();\n}\n").getRaw(), options);
+    BuiltinRun second = BuiltinRun((String(types) + "p test(B* unused) {\n    long c = typeid<A*>();\n    long b = typeid<B>();\n    long a = typeid<A>();\n}\n").getRaw(), options);
+    assert first.isClean() && second.isClean();
+    const Vector<long> firstHashes = first.constants(0u, ConstKind::LONG);
+    const Vector<long> secondHashes = second.constants(0u, ConstKind::LONG);
+    assert firstHashes.getSize() == 3ul && secondHashes.getSize() == 3ul;
+    assert firstHashes.get(0ul) == secondHashes.get(2ul) && firstHashes.get(1ul) == secondHashes.get(1ul) && firstHashes.get(2ul) == secondHashes.get(0ul);
+    assert firstHashes.get(0ul) != firstHashes.get(1ul) && firstHashes.get(0ul) != firstHashes.get(2ul);
     return true;
 }
 

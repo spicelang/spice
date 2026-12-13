@@ -593,6 +593,8 @@ StdTests.time_datetime
 StdTests.time_highResTimer
 StdTests.time_timeSmoke
 StdTests.time_timerDurations
+StdTests.type_anyNontrivial
+StdTests.type_anySmoke
 StdTests.type_boolTypeFunctions
 StdTests.type_byteTypeFunctions
 StdTests.type_charTypeFunctions
