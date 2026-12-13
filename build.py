@@ -29,7 +29,7 @@ parser.add_argument(
     "--sources",
     type=Path,
     default=Path("src"),
-    help="Source root of the compiler to build, relative to the repo root, e.g. src-next (default: src)",
+    help="Source root of the compiler to build, relative to the repo root (default: src)",
 )
 parser.add_argument(
     "--output-name",

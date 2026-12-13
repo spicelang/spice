@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-# PostToolUse hook for the file edit tools. Keeps the re-implementation in src-next/ (see
-# media/specs/compiler-reimplementation.md) formatted and within its layers:
-# - Formats an edited src-next/**/*.spice file with the stage0 compiler, the same formatter the format CI job checks with.
+# PostToolUse hook for the file edit tools. Keeps the compiler sources in src/ (see media/specs/compiler-reimplementation.md)
+# formatted and within their layers:
+# - Formats an edited src/**/*.spice file with the stage0 compiler, the same formatter the format CI job checks with.
 #   If the file cannot be formatted, e.g. because it does not parse, the error is reported back to Claude.
-# - Runs tools/check_layering.py on src-next/, once it exists (phase 0, WP 0.4), and reports violations back to Claude.
-# Reports with exit code 2, which shows the message to Claude. Does nothing for files outside of src-next/.
+# - Runs tools/check_layering.py on src/ and reports violations back to Claude.
+# Reports with exit code 2, which shows the message to Claude. Does nothing for files outside of src/.
 import json
 import os
 import subprocess
@@ -29,7 +29,7 @@ def main():
     if not path:
         return 0
     rel = os.path.relpath(os.path.abspath(os.path.join(root, path)), root)
-    if rel.split(os.sep)[0] != "src-next" or not rel.endswith(".spice") or "spice_packages" in rel.split(os.sep):
+    if rel.split(os.sep)[0] != "src" or not rel.endswith(".spice") or "spice_packages" in rel.split(os.sep):
         return 0
 
     problems = []
@@ -42,9 +42,9 @@ def main():
 
     layering_checker = os.path.join(root, "tools", "check_layering.py")
     if os.path.isfile(layering_checker):
-        code, output = run([sys.executable, layering_checker, "src-next"], root)
+        code, output = run([sys.executable, layering_checker, "src"], root)
         if code != 0:
-            problems.append(f"Layering violations in src-next/ (see section 4.3 of the plan):\n{output}")
+            problems.append(f"Layering violations in src/ (see section 4.3 of the plan):\n{output}")
 
     if not problems:
         return 0

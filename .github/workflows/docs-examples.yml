@@ -5,7 +5,6 @@ on:
     paths:
       - docs/docs/**
       - src/**
-      - src-next/**
       - std/**
       - tools/check_doc_examples.py
       - .github/stage0-version
@@ -53,11 +52,3 @@ jobs:
       - name: Compile documentation examples
         # Compiles every complete program in docs/docs with the compiler under test, see the doc-test markers in the docs
         run: python tools/check_doc_examples.py --compiler build/spice
-
-      - name: Build the compiler re-implementation
-        # src-next/ is built by the stage0 compiler, like src/ above
-        run: python build.py --sources src-next --output-name spice-next
-
-      - name: Compile documentation examples with the compiler re-implementation
-        # The same examples with spice-next (media/specs/compiler-reimplementation.md, WP 7.4)
-        run: python tools/check_doc_examples.py --compiler build/spice-next

@@ -1,7 +1,0 @@
-# LeakSanitizer suppressions of the ASAN job of spice-next (ci-asan.yml, asan-next-linux-x86)
-#
-# The job builds spice-next with the stage0 compiler, which has the semantics of the legacy compiler. It does not destruct the old
-# value of `*this = x;` in a method (#1901). The `manifest` package (spicelang/packages, installed through spice.lock) does that in
-# `Manifest.adoptEdit`, and the builtin test `testEditManifest` leaks the manifest it replaces. spice-next itself has the fix (#1901),
-# so remove this file and its use in ci-asan.yml with the stage0 bump that contains it.
-leak:testEditManifest

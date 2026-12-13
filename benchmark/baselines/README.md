@@ -1,13 +1,15 @@
-# Performance baselines of the compiler re-implementation
+# Performance baselines
 
-`legacy-<commit>.json` is the output of `benchmark/run-benchmarks.py run` for the legacy compiler (`src/`) at the given
-commit. It is the reference for the performance budgets of `media/specs/compiler-reimplementation.md`, section 6.5. The
-`spice-next` numbers are compared against it, once `build/spice-next` can compile programs:
+`legacy-<commit>.json` is the output of `benchmark/run-benchmarks.py run` for the legacy compiler, the one that `src/` held
+before the cutover to the re-implementation (`media/specs/compiler-reimplementation.md`). It is the historical reference of
+the performance budgets of section 6.5 of that plan, and of the orders of magnitude below. To compare a build of the current
+compiler with it:
 
 ```sh
-python benchmark/run-benchmarks.py run --compiler next=build/spice-next --suite full -o build/benchmark-next.json
+python build.py
+python benchmark/run-benchmarks.py run --compiler next=build/spice --suite full -o build/benchmark-next.json
 python - <<'PY'
-# merge the baseline and the next results into one file, then compare
+# merge the baseline and the new results into one file, then compare
 import json
 # Replace the path by build/benchmark-local-legacy.json for a baseline recorded on this machine
 base = json.load(open("benchmark/baselines/legacy-41ee4a7.json"))
@@ -19,16 +21,10 @@ PY
 python benchmark/run-benchmarks.py compare build/benchmark-merged.json --baseline legacy --candidate next
 ```
 
-## `spice-next` against the legacy compiler (WP 7.6)
+## The re-implementation against the legacy compiler (WP 7.6)
 
-The budget of section 6.5 is checked with the manual mode `next` of the `Benchmark` workflow, or locally with two release
-builds of the same checkout (`python build.py` and `python build.py --sources src-next --output-name spice-next`; not with
-`--native-features`, valgrind cannot run AVX-512 code):
-
-```sh
-python benchmark/run-benchmarks.py run --compiler legacy=build/spice --compiler next=build/spice-next --suite full -o build/benchmark-next.json
-python benchmark/run-benchmarks.py compare build/benchmark-next.json --baseline legacy --candidate next
-```
+The budget of section 6.5 was checked before the cutover with two release builds of the same commit (not with
+`--native-features`, valgrind cannot run AVX-512 code).
 
 Result of 7.6 (commit `0275fb8`, 4 vCPUs of an Intel Xeon @ 2.30 GHz, LLVM 23.1.8, no regression of a gated measure): the self-compile at `-O0`
 (`self-compile/o0`) needs 22,443 M instructions instead of 30,435 M (−26.3 %) and 176 MiB instead of 349 MiB peak memory,
@@ -38,7 +34,7 @@ same size (±0.2 %). The numbers are in the row 7.6 of `media/specs/compiler-rei
 ## How it was recorded
 
 ```sh
-python build.py                                   # release build of the legacy compiler (-O3, LTO)
+python build.py                                   # release build of the legacy compiler (-O3, LTO), at that commit
 python benchmark/run-benchmarks.py run --compiler legacy=build/spice --suite full -o build/benchmark-local-legacy.json
 ```
 

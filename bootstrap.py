@@ -2,7 +2,7 @@
 """Bootstrap the Spice compiler until it reaches a fixed point.
 
 Stage 0 is the compiler, that the bootstrapping starts from: usually the released compiler, that fetch-stage0.py downloads.
-Every following stage n is the compiler from the source root (src/ by default, or src-next/ with --sources) built by stage n-1.
+Every following stage n is the compiler from the source root (src/ by default, or the source root of --sources) built by stage n-1.
 Stage 1 and stage 2 naturally differ, because they come from different compilers. From stage 3 on, every stage is built by
 a compiler that was built from the very same sources, so stage n and stage n-1 have to be bit-identical. The script
 succeeds as soon as two consecutive stages have the same hash (the fixed point) and fails if this does not happen within
@@ -203,7 +203,7 @@ def uses_tpde_backend(build_flags: list[str]) -> bool:
 
 def std_ships_tpde() -> bool:
     # The compilers derive TPDE_FLAGS from the TPDE libraries in the std, unless TPDE_FLAGS is set (see getStdTPDEFlags in
-    # src/util/system-util.spice). 'setup-deps.py --tpde' builds them into the std, like the Linux release packages ship them
+    # src/base/system.spice). 'setup-deps.py --tpde' builds them into the std, like the Linux release packages ship them
     tpde_dir = ROOT_DIR / "std" / "bindings" / "tpde"
     return (tpde_dir / "include" / "tpde-llvm" / "LLVMCompiler.hpp").is_file() and (tpde_dir / "lib" / "libtpde_llvm.a").is_file()
 
@@ -294,7 +294,7 @@ def main() -> None:
                              "With '--backend=tpde', the TPDE libraries are taken from the std (see 'setup-deps.py --tpde'), "
                              "unless TPDE_FLAGS is set")
     parser.add_argument("--sources", type=Path, default=Path("src"),
-                        help="Source root of the compiler to bootstrap, relative to the repo root, e.g. src-next (default: src)")
+                        help="Source root of the compiler to bootstrap, relative to the repo root (default: src)")
     parser.add_argument("--stage-timeout", type=int, default=1800,
                         help="Timeout in seconds for building a single stage (default: 1800)")
     parser.add_argument("--output", type=Path, default=None,

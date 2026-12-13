@@ -74,7 +74,6 @@ CTL_SKIP_GH = "skip-gh-actions"
 CTL_SKIP_WINDOWS = "skip-windows"
 CTL_SKIP_MACOS = "skip-macos"
 CTL_SKIP_WITHOUT_TPDE = "skip-without-tpde"
-CTL_NEXT_ONLY = "next-only"  # Fails with the legacy compiler. Only runs with --variant next (compiler re-implementation)
 CTL_RUN_BUILTIN_TESTS = "run-builtin-tests"
 CTL_DEBUG_SCRIPT = "debug.gdb"
 
@@ -96,7 +95,7 @@ WARNING_REGEX = re.compile(r"\x1B\[33m(\[Warning\] [^\n]*?)\x1B\[0m")
 ANSI_ESCAPE_REGEX = re.compile(r"\x1B\[[0-9;]*m")
 SANITIZER_REPORT_REGEX = re.compile(r"==\d+==ERROR: (AddressSanitizer|LeakSanitizer)")
 
-# File extensions of the output containers on the host, like getOutputFileExtension in src/util/system-util.spice
+# File extensions of the output containers on the host, like getOutputFileExtension in src/driver/options/option-resolver.spice
 OUTPUT_CONTAINER_EXTENSIONS = {
     "exec": EXE_SUFFIX,
     "obj": ".obj" if IS_WINDOWS else ".o",
@@ -182,7 +181,6 @@ class Options:
     tpde: bool
     timeout: int
     sources: Path  # Source root of the compiler under test and of the builtin tests
-    variant: str  # "legacy" or "next". With "next", the -next variants of the reference files win
 
 
 OPTS: Options  # Set in main()
@@ -423,13 +421,7 @@ def erase_gdb_header(gdb_output: str) -> str:
 def expand_ref_paths(ref_path: str) -> list[str]:
     """Get all variants of the given ref file, ordered from the most to the least specific one"""
     stem, ext = os.path.splitext(ref_path)
-    base_variants = [f"{stem}-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-{TARGET_OS}{ext}", ref_path]
-    if OPTS.variant != "next":
-        return base_variants
-    # The compiler re-implementation prefers its own variants of the refs, e.g. symbol-table-next.json
-    next_stem = f"{stem}-next"
-    return [f"{next_stem}-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{next_stem}-{TARGET_OS}{ext}", f"{next_stem}{ext}",
-            *base_variants]
+    return [f"{stem}-{TARGET_OS}-{TARGET_ARCH}{ext}", f"{stem}-{TARGET_OS}{ext}", ref_path]
 
 
 def does_ref_exist(ref_path: str) -> bool:
@@ -448,38 +440,6 @@ def is_compared_in_current_mode(ref_path: str) -> bool:
     return True
 
 
-def update_ref(ref_path: str, original_ref_path: str, actual_output: str,
-               modify_output: Callable[[str, str], tuple[str, str]] | None) -> None:
-    """
-    Write the actual output into the given ref file. With --variant next, the base refs stay unchanged until the cutover:
-    an output, that differs from the base ref, goes into the -next variant instead, and a -next variant, that is equal to
-    the base ref again, is removed. The outputs are compared like check_ref_match does, so modify_output applies
-    """
-    def equals(base_ref_path: str) -> bool:
-        expected_output = read_file(base_ref_path)
-        actual = actual_output
-        if modify_output is not None:
-            expected_output, actual = modify_output(expected_output, actual)
-        return expected_output == actual
-
-    if OPTS.variant != "next":
-        write_file(ref_path, actual_output)
-        return
-    stem, ext = os.path.splitext(original_ref_path)
-    # The -next variant keeps the OS and arch suffix of the matched ref, so it does not shadow the refs of other platforms
-    suffix = os.path.splitext(ref_path)[0][len(stem):]
-    next_ref_path = f"{stem}-next{suffix}{ext}"
-    if "-next" in os.path.basename(ref_path):
-        base_ref_path = next((path for path in expand_ref_paths(original_ref_path)
-                              if os.path.exists(path) and "-next" not in os.path.basename(path)), None)
-        if base_ref_path is not None and equals(base_ref_path):
-            os.remove(ref_path)
-        else:
-            write_file(ref_path, actual_output)
-    elif not equals(ref_path):
-        write_file(next_ref_path, actual_output)
-
-
 def check_ref_match(result: TestResult, original_ref_path: str, get_actual_output: Callable[[], str],
                     modify_output: Callable[[str, str], tuple[str, str]] | None = None, x86_only: bool = False) -> bool:
     """
@@ -495,12 +455,10 @@ def check_ref_match(result: TestResult, original_ref_path: str, get_actual_outpu
         # Get the actual output. This also drives the compiler runs, that produce it
         actual_output = get_actual_output()
         # Cancel early, before comparing or updating the refs
-        # The -next variant without a platform suffix stands in for the base ref, so it is x86-only like the base ref is
-        stem, ext = os.path.splitext(original_ref_path)
-        if x86_only and not IS_X86_64 and ref_path in (original_ref_path, f"{stem}-next{ext}"):
+        if x86_only and not IS_X86_64 and ref_path == original_ref_path:
             return True
         if OPTS.update_refs:
-            update_ref(ref_path, original_ref_path, actual_output, modify_output)
+            write_file(ref_path, actual_output)
         elif is_compared_in_current_mode(original_ref_path):
             expected_output = read_file(ref_path)
             if modify_output is not None:
@@ -560,8 +518,6 @@ def is_disabled(test_case: TestCase) -> bool:
         return os.path.exists(test_case.file(file_name))
 
     if exists(CTL_SKIP_DISABLED):
-        return True
-    if OPTS.variant != "next" and exists(CTL_NEXT_ONLY):
         return True
     if OPTS.is_github_actions and exists(CTL_SKIP_GH):
         return True
@@ -928,14 +884,14 @@ def build_compiler_sources(compiler: Path, output_dir: Path, executable_name: st
 
 def exec_builtin_tests(result: TestResult) -> None:
     """
-    Build the compiler sources in test build mode and run their builtin tests (#[test] functions, e.g. in src/driver.spice),
+    Build the compiler sources in test build mode and run their builtin tests (#[test] functions, e.g. in src/driver/cli/cli-test.spice),
     with the same instrumentation as the compiler under test. They are built by the compiler, that built the compiler under
     test, or by the compiler under test itself, if it was built elsewhere.
     """
     compiler = OPTS.build_compiler or OPTS.compiler
     try:
         # The directory name is short on purpose: stage0 links with all object paths on the command line, and with the
-        # ~480 objects of src-next the CreateProcess limit of 32,767 characters is close on Windows (long CI checkout path)
+        # ~480 objects of the compiler the CreateProcess limit of 32,767 characters is close on Windows (long CI checkout path)
         executable_path = build_compiler_sources(compiler, OPTS.work_dir / "ct", "spice-tests", True)
     except RuntimeError as error:
         result.fail(f"Could not build the builtin tests of the compiler sources: {error}")
@@ -1039,10 +995,7 @@ def parse_args() -> argparse.Namespace:
                                      "'fetch-stage0.py' in build/stage0/)")
     parser.add_argument("--sources", type=Path, default=Path("src"),
                         help="Source root of the compiler under test and the builtin tests, relative to the repo root "
-                             "(default: src, the compiler re-implementation is in src-next)")
-    parser.add_argument("--variant", choices=["legacy", "next"], default="legacy",
-                        help="next: prefer the -next variants of the reference files, run the next-only test cases, and let "
-                             "--update-refs write -next variants only, instead of changing the base refs (default: legacy)")
+                             "(default: src)")
     parser.add_argument("--build-only", action="store_true",
                         help="Only build the compiler under test into <work-dir>/compiler, without running any test")
     parser.add_argument("--instrument", choices=["coverage", "asan"], default=None,
@@ -1118,7 +1071,6 @@ def main() -> None:
         tpde=is_tpde_available(),
         timeout=args.timeout,
         sources=(ROOT_DIR / args.sources).resolve(),
-        variant=args.variant,
     )
     prepare_work_dir()
 
