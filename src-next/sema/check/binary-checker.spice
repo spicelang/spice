@@ -275,8 +275,21 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
         this.ctx.softError(SemanticErrorType::OPERATOR_WRONG_DATA_TYPE, node.condition, String("Condition operand in ternary must be a bool"));
         return this.unresolved();
     }
-    const QualType trueNoRef = removeReferenceWrapper(store, trueSide.valueType);
-    const QualType falseNoRef = removeReferenceWrapper(store, falseSide.valueType);
+    // An RValue reference operand (the result of `move()`) refers to a value that has a name. Next to an LValue it is treated like a reference to that value, so that the
+    // result never moves from the LValue. Next to another RValue it stays an RValue
+    // legacy: TC:3993-4003
+    QualType trueType = trueSide.valueType;
+    QualType falseType = falseSide.valueType;
+    const bool trueIsMoved = isRValueRef(store, trueType);
+    const bool falseIsMoved = isRValueRef(store, falseType);
+    const bool trueIsLValue = !isRValueArg(store, trueType, trueSide.isTemporary);
+    const bool falseIsLValue = !isRValueArg(store, falseType, falseSide.isTemporary);
+    if (trueIsMoved && falseIsLValue) || (falseIsMoved && trueIsLValue) {
+        trueType = toLValueRef(store, trueType);
+        falseType = toLValueRef(store, falseType);
+    }
+    const QualType trueNoRef = removeReferenceWrapper(store, trueType);
+    const QualType falseNoRef = removeReferenceWrapper(store, falseType);
     if !matchesQual(store, trueNoRef, falseNoRef, false, true, false) {
         String message = String("True and false operands in ternary must be of same data type. Got ");
         message += this.printer.getName(trueSide.valueType, true);
@@ -289,11 +302,11 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     // operand is an anonymous temporary before the structs (5c)
     QualType resultType = trueNoRef;
     // A side with a temporary of a struct is left out before (`hasStructOperand`), so only the guard of legacy (`isTemporaryTernaryOperand`) is kept for the structs of 5c
-    if !trueSide.hasTemp() && !falseSide.hasTemp() && (isRef(store, trueSide.valueType) || isRef(store, falseSide.valueType)) {
-        resultType = isRef(store, trueSide.valueType) ? trueSide.valueType : falseSide.valueType;
+    if !trueSide.hasTemp() && !falseSide.hasTemp() && (isRef(store, trueType) || isRef(store, falseType)) {
+        resultType = isRef(store, trueType) ? trueType : falseType;
     } else if this.isTernaryVariable(trueSide) && this.isTernaryVariable(falseSide) {
         DerivationError derivationError = DerivationError::NONE;
-        resultType = toRef(store, trueSide.valueType, false, derivationError);
+        resultType = toRef(store, trueType, false, derivationError);
     }
     // The struct rules of the ternary: a side that is a variable or a reference needs a copy of the struct if the result is no reference. A temporary is taken
     // over by the result, and a value without an entry (the result of a call of a struct that needs no destructor) needs nothing
@@ -302,16 +315,18 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     const bool resultIsRef = isRef(store, resultType);
     const bool trueCopies = sideIsStruct && !resultIsRef && this.sideNeedsCopy(trueSide, isShortened);
     const bool falseCopies = sideIsStruct && !resultIsRef && this.sideNeedsCopy(falseSide, false);
-    const bool anySideRValueRef = isRValueRef(store, trueSide.valueType) || isRValueRef(store, falseSide.valueType);
-    // The result of `move()` is moved instead of copied, a reference result that refers to a temporary leaks it: both are left to a later work package
-    if sideIsStruct && (((trueCopies || falseCopies) && anySideRValueRef) ||
-        (resultIsRef && (trueSide.hasTemp() || falseSide.hasTemp() || anySideRValueRef))) {
+    // A reference result that refers to a temporary leaks it, which legacy accepts as the safe choice: it is left to a later work package
+    if sideIsStruct && resultIsRef && (trueSide.hasTemp() || falseSide.hasTemp()) {
         this.ctx.markUnsupported();
         return this.unresolved();
     }
     FunctionInstanceId copyCtor = noFunctionInstanceId();
     if trueCopies || falseCopies {
-        copyCtor = this.structs.implicitCopyCtor(removeReferenceWrapper(store, trueSide.valueType), id);
+        // If only moved values (the results of `move()`) are copied, they are moved instead
+        // legacy: TC:4093-4097
+        const bool onlyMovedSides = (!trueCopies || trueIsMoved) && (!falseCopies || falseIsMoved);
+        const QualType structType = removeReferenceWrapper(store, trueSide.valueType);
+        copyCtor = onlyMovedSides ? this.structs.implicitMoveCtor(structType, id) : this.structs.implicitCopyCtor(structType, id);
         if !isFunctionInstanceId(copyCtor) {
             this.ctx.markUnsupported();
             return this.unresolved();
