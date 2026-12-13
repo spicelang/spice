@@ -168,7 +168,15 @@ f<bool> LinkerRunner.findToolchain(ToolPath& invoker, ToolPath& linker, LinkFail
         const String linkerOption = this.settings.triple.isWasm() && this.settings.linker == "lld" ? String("wasm-ld") : this.settings.linker;
         return resolveToolOption(*this.locator, ToolKind::LINKER, linkerOption, linker, failure);
     }
-    return findLinker(*this.locator, *this.settings, invoker.name == "gcc", linker, failure);
+    if !findLinker(*this.locator, *this.settings, invoker.name == "gcc", linker, failure) {
+        return false;
+    }
+    // The targets that need lld (freestanding cross builds, WebAssembly) cannot be linked by GCC, which selects the linker by name only
+    if invoker.name == "gcc" && linker.name != "ld" {
+        failure.setLinkerError(LinkerErrorType::LINKER_ERROR, String("The linker invoker gcc cannot select the linker '") + linker.name + "', which this target requires. Use --linker-invoker=clang for it");
+        return false;
+    }
+    return true;
 }
 
 /**

@@ -171,6 +171,20 @@ f<bool> testLinkWithOverriddenTools() {
     assert failure.message == "The linker invoker gcc cannot select the linker '" + root + "mold' of the option --linker. Use --linker-invoker=clang for it";
     assert toolRunner.commands.getSize() == 1ul;
 
+    // The targets that need lld cannot be linked by GCC either, also without the option for the linker
+    LinkSettings wasmGccSettings = hostedSettings();
+    wasmGccSettings.triple = llvm::Triple("wasm32-unknown-unknown");
+    wasmGccSettings.linkerInvoker = String("gcc-13");
+    Vector<string> wasmTools;
+    wasmTools.pushBack("gcc-13");
+    wasmTools.pushBack("wasm-ld");
+    const ToolLocator wasmLocator = toolchainIn(dir, wasmTools);
+    LinkerRunner wasmGcc = LinkerRunner(&wasmGccSettings, &request, &wasmLocator, &toolRunner, &console);
+    assert !wasmGcc.run(failure);
+    assert failure.code == cast<unsigned int>(LinkerErrorType::LINKER_ERROR);
+    assert failure.message == "The linker invoker gcc cannot select the linker 'wasm-ld', which this target requires. Use --linker-invoker=clang for it";
+    assert toolRunner.commands.getSize() == 1ul;
+
     // A tool that does not exist is reported with the option
     LinkSettings missingSettings = hostedSettings();
     missingSettings.linkerInvoker = String("no-such-invoker");
