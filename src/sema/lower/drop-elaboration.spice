@@ -460,9 +460,32 @@ p DropElaborator.visitBlock(SirId id) {
     this.body.store.getBlock(id).exitCleanups = range;
 }
 
+// The initializer of the item of a foreach loop is evaluated in the scope of the body, and its temporaries belong to the plan of the body. A jump from inside it
+// (an error propagation) leaves the body scope too: the temporaries that exist at the jump are destructed, the item that is not constructed yet is not
+p DropElaborator.visitForeachChildren(SirId id) {
+    Vector<SirId> children;
+    collectSirChildren(this.body.store, id, children);
+    const SirId itemInit = this.body.store.getForeach(id).itemInit;
+    const SirId loopBody = this.body.store.getForeach(id).body;
+    for unsigned long i = 0ul; i < children.getSize(); i++ {
+        const SirId child = children.get(i);
+        if isSirId(itemInit) && child == itemInit {
+            this.pushFrame(FrameKind::BLOCK, loopBody, noSirId(), UINT_MAX_VALUE);
+            this.visitChild(id, child);
+            this.frames.popBack();
+        } else {
+            this.visitChild(id, child);
+        }
+    }
+}
+
 p DropElaborator.visitLoop(SirId id) {
     this.pushFrame(FrameKind::LOOP, id, noSirId(), UINT_MAX_VALUE);
-    this.visitChildren(id);
+    if this.body.store.getKind(id) == SirKind::FOREACH {
+        this.visitForeachChildren(id);
+    } else {
+        this.visitChildren(id);
+    }
     this.frames.popBack();
     const SirKind kind = this.body.store.getKind(id);
     if kind == SirKind::FOR || kind == SirKind::FOREACH {

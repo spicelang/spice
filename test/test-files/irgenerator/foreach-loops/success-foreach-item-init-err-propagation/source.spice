@@ -1,0 +1,25 @@
+import "std/iterator/array-iterator";
+
+type Owner struct {
+    int v
+}
+
+p Owner.ctor(int v) { this.v = v; }
+p Owner.dtor() { printf("dtor\n"); }
+f<int> Owner.consume(int x) { return x; }
+
+f<Result<int>> fallible() { return err<int>("boom"); }
+
+f<Result<int>> run() {
+    int[2] numbers = [1, 2];
+    foreach int item = Owner(3).consume(fallible()!) : numbers {
+        printf("%d\n", item);
+    }
+    return ok<int>(0);
+}
+
+f<int> main() {
+    Result<int> r = run();
+    assert r.isErr();
+    return 0;
+}
