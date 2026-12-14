@@ -383,10 +383,11 @@ p ImplicitMemberLowering.lowerMember(FunctionInstanceId member) {
 // A constructor that starts with a call of another constructor of its struct leaves the preamble to that one
 f<bool> ImplicitMemberLowering.startsWithCtorCall(const SirBody& userBody) {
     const BlockNode& root = userBody.store.getBlock(userBody.root);
-    if root.statements.count == 0u {
+    // The initializations of the omitted optional parameters come first
+    if root.statements.count <= userBody.omittedParamDecls {
         return false;
     }
-    const SirId first = userBody.store.getChild(root.statements, 0u);
+    const SirId first = userBody.store.getChild(root.statements, userBody.omittedParamDecls);
     if userBody.store.getKind(first) != SirKind::EXPR_STMT {
         return false;
     }
