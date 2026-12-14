@@ -324,17 +324,75 @@ f<bool> testRejectedArguments() {
     assert !missingFile.run(3, missingFileArgs);
     assert missingFile.exitCode != 0;
 
-    // The source file is required
-    CliRun noFile;
-    string[2] noFileArgs = ["spice", "build"];
-    assert !noFile.run(2, noFileArgs);
-    assert noFile.exitCode != 0;
+    // Without a source file, the entry of the manifest is needed
+    CliRun noManifest;
+    noManifest.environment.hasManifest = false;
+    string[2] noManifestArgs = ["spice", "build"];
+    assert !noManifest.run(2, noManifestArgs);
+    assert noManifest.exitCode != 0;
 
     // Unknown arguments are rejected. Nothing is compiled then
     CliRun unknownOption;
     string[4] unknownOptionArgs = ["spice", "build", "--unknown-option", "x.spice"];
     assert !unknownOption.run(4, unknownOptionArgs);
     assert unknownOption.exitCode != 0 && !unknownOption.declaration.raw.shouldCompile;
+    return true;
+}
+
+#[test]
+f<bool> testMainSourceFileFromManifest() {
+    // Every command, that takes a main source file, uses the entry of the manifest, if none is given
+    string[2] buildArgs = ["spice", "build"];
+    CliRun build;
+    assert build.run(2, buildArgs);
+    assert build.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+    assert build.options.outputPath.toGenericString() == expectedOutputPath("./main");
+
+    string[2] runArgs = ["spice", "run"];
+    CliRun runCmd;
+    assert runCmd.run(2, runArgs);
+    assert runCmd.options.execute && runCmd.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+
+    string[2] testArgs = ["spice", "test"];
+    CliRun testCmd;
+    assert testCmd.run(2, testArgs);
+    assert testCmd.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+
+    string[2] lintArgs = ["spice", "lint"];
+    CliRun lint;
+    assert lint.run(2, lintArgs);
+    assert lint.options.lintOnly && lint.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+
+    string[2] installArgs = ["spice", "install"];
+    CliRun install;
+    assert install.run(2, installArgs);
+    assert install.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+    assert install.options.outputPath.toGenericString() == expectedOutputPath("/usr/local/bin/main");
+
+    string[2] uninstallArgs = ["spice", "uninstall"];
+    CliRun uninstall;
+    assert uninstall.run(2, uninstallArgs);
+    assert uninstall.declaration.raw.shouldUninstall && uninstall.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+
+    // Options without a source file work as well, and a source file wins over the manifest
+    string[4] optionsArgs = ["spice", "build", "-m", "release"];
+    CliRun withOptions;
+    assert withOptions.run(4, optionsArgs);
+    assert withOptions.options.buildMode == BuildMode::RELEASE && withOptions.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+    string[3] explicitArgs = ["spice", "build", "main-file.spice"];
+    CliRun explicitFile;
+    assert explicitFile.run(3, explicitArgs);
+    assert explicitFile.options.mainSourceFile.toGenericString() == "main-file.spice";
+
+    // Without a manifest, no command can determine its source file
+    string[2] noManifestCommands = ["build", "uninstall"];
+    for int commandNo = 0; commandNo < 2; commandNo++ {
+        CliRun noManifest;
+        noManifest.environment.hasManifest = false;
+        string[2] args = ["spice", noManifestCommands[commandNo]];
+        assert !noManifest.run(2, args);
+        assert noManifest.exitCode != 0;
+    }
     return true;
 }
 
@@ -539,14 +597,21 @@ f<bool> testArgumentsAfterTheDoubleDash() {
     assert none.run(3, noneArgs);
     assert none.options.programArgs.isEmpty();
 
-    // A command that does not execute rejects them, and the required source file is still required
+    // A command that does not execute rejects them
     CliRun build;
     string[5] buildArgs = ["spice", "build", "main-file.spice", "--", "foo"];
     assert !build.run(5, buildArgs);
     assert build.exitCode == 1;
+
+    // The source file can be left out, if the manifest has an entry. Without a manifest, it is still required
+    CliRun fromManifest;
+    string[4] fromManifestArgs = ["spice", "run", "--", "foo"];
+    assert fromManifest.run(4, fromManifestArgs);
+    assert fromManifest.options.mainSourceFile.toGenericString() == "/project/src/main.spice";
+    assert fromManifest.options.programArgs.getSize() == 1l;
     CliRun missing;
-    string[4] missingArgs = ["spice", "run", "--", "foo"];
-    assert !missing.run(4, missingArgs);
+    missing.environment.hasManifest = false;
+    assert !missing.run(4, fromManifestArgs);
     return true;
 }
 

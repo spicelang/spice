@@ -313,8 +313,8 @@ p CliDeclaration.addUninstallSubcommand() {
         this.ensureNotDockerized();
     });
 
-    // Source file
-    subCmd.addOption("main-source-file", this.raw.options.mainSourceFile, "Main source file");
+    // Source file. Optional, the entry of the manifest is the default
+    subCmd.addOption("main-source-file", this.raw.options.mainSourceFile, "Main source file. Default: the entry of the spice.toml").makeOptional();
 }
 
 /**
@@ -390,8 +390,8 @@ p CliDeclaration.addFrontEndOptions(CliSubcommand& subCmd) {
     // --dump-stats
     subCmd.addOption("--dump-stats", this.raw.options.dump.statsFile, "Write compile statistics (stage times, peak memory usage, counters) as JSON to the given file");
 
-    // Source file. The parser requires positional options, and the existence of the file is checked after parsing
-    subCmd.addOption("main-source-file", this.raw.options.mainSourceFile, "Main source file");
+    // Source file. The existence of the file is checked after parsing. Without it, the entry of the manifest is the main source file
+    subCmd.addOption("main-source-file", this.raw.options.mainSourceFile, "Main source file. Default: the entry of the spice.toml").makeOptional();
 }
 
 /**

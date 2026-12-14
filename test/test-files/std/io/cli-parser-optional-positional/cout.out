@@ -1,0 +1,10 @@
+Missing required positional argument(s).
+Check something
+
+Usage: prog check [options] [file]
+
+Positional arguments:
+  [file]                           File to check                                                                        
+
+Flags:
+  --help,-h                        Print this help message                                                              
