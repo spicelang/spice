@@ -1,0 +1,23 @@
+import "std/os/offset-allocator";
+
+f<int> main() {
+    OffsetAllocator original = OffsetAllocator(256u, 64u);
+    Allocation first = original.allocate(10u);
+
+    // The copy owns its own bookkeeping storage: freeing in the original does not touch the copy
+    OffsetAllocator copy = OffsetAllocator(original);
+    original.free(first);
+    printf("copy=%u original=%u\n", copy.getStorageReport().totalFreeSpace, original.getStorageReport().totalFreeSpace);
+
+    // Assigning replaces the bookkeeping storage of an allocator that has a different pool size
+    OffsetAllocator assigned = OffsetAllocator(16u, 8u);
+    assigned = copy;
+    Allocation second = assigned.allocate(20u);
+    printf("offset=%u free=%u\n", second.offset, assigned.getStorageReport().totalFreeSpace);
+
+    // Self-assignment leaves the allocator as it is
+    assigned = assigned;
+    assigned.free(second);
+    printf("free=%u\n", assigned.getStorageReport().totalFreeSpace);
+    return 0;
+}

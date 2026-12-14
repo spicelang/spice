@@ -15,10 +15,6 @@ const unsigned int MANTISSA_BITS = 3;
 const unsigned int MANTISSA_VALUE = 8; // 1 << MANTISSA_BITS
 const unsigned int MANTISSA_MASK = 7;  // MANTISSA_VALUE - 1
 
-// External functions
-ext f<heap byte*> malloc(unsigned long);
-ext p free(heap byte*);
-
 public type Allocation struct {
     public unsigned int offset = NO_SPACE
     unsigned int metadata = NO_SPACE // internal: node index, opaque to callers; pass the whole Allocation back to free()
@@ -80,8 +76,8 @@ public type OffsetAllocator struct {
     unsigned int usedBinsTop
     byte[NUM_TOP_BINS] usedBins
     unsigned int[NUM_LEAF_BINS] binIndices
-    Node* nodes
-    unsigned int* freeNodes
+    heap Node* nodes = nil<heap Node*>                // Node pool, maxAllocas entries
+    heap unsigned int* freeNodes = nil<heap unsigned int*> // Stack of the indices of the unused nodes, maxAllocas entries
     unsigned int freeOffset
 }
 
@@ -107,10 +103,7 @@ public p OffsetAllocator.ctor(unsigned int size, unsigned int maxAllocas = 128 *
         this.binIndices[i] = UNUSED_NODE;
     }
 
-    unsafe {
-        this.nodes = cast<Node*>(malloc(sizeof<Node>() * cast<unsigned long>(maxAllocas)));
-        this.freeNodes = cast<unsigned int*>(malloc(sizeof<unsigned int>() * cast<unsigned long>(maxAllocas)));
-    }
+    this.allocateBookkeeping();
 
     // Freelist is a stack. Nodes are in inverse order, so that [0] pops first.
     for unsigned int i = 0u; i < maxAllocas; i++ {
@@ -144,23 +137,12 @@ public p OffsetAllocator.ctor(const OffsetAllocator& original) {
         this.binIndices[i] = original.binIndices[i];
     }
 
+    this.allocateBookkeeping();
     unsafe {
-        this.nodes = cast<Node*>(malloc(sizeof<Node>() * cast<unsigned long>(this.maxAllocas)));
-        this.freeNodes = cast<unsigned int*>(malloc(sizeof<unsigned int>() * cast<unsigned long>(this.maxAllocas)));
         for unsigned int i = 0u; i < this.maxAllocas; i++ {
             this.nodes[i] = original.nodes[i];
             this.freeNodes[i] = original.freeNodes[i];
         }
-    }
-}
-
-/**
- * Destruct the allocator, releasing its internal bookkeeping storage
- */
-public p OffsetAllocator.dtor() {
-    unsafe {
-        free(cast<heap byte*>(this.nodes));
-        free(cast<heap byte*>(this.freeNodes));
     }
 }
 
@@ -172,11 +154,29 @@ public p OffsetAllocator.dtor() {
 public p operator=(OffsetAllocator& this, const OffsetAllocator& newValue) {
     // Self-assignment: leave the allocator as is, the ctor would reset the fields to copy from
     if &this == &newValue { return; }
+    // The heap fields are released by the generated dtor, but the copy ctor overwrites them, so they have to be released here
     unsafe {
-        free(cast<heap byte*>(this.nodes));
-        free(cast<heap byte*>(this.freeNodes));
+        heap byte*& oldNodes = cast<heap byte*>(this.nodes);
+        sDealloc(oldNodes);
+        this.nodes = nil<heap Node*>;
+        heap byte*& oldFreeNodes = cast<heap byte*>(this.freeNodes);
+        sDealloc(oldFreeNodes);
+        this.freeNodes = nil<heap unsigned int*>;
     }
     this.ctor(newValue);
+}
+
+/**
+ * Allocate the node pool and the free list for `maxAllocas` entries. The memory is uninitialized
+ */
+p OffsetAllocator.allocateBookkeeping() {
+    const unsigned long count = cast<unsigned long>(this.maxAllocas);
+    unsafe {
+        Result<heap byte*> nodesResult = sAlloc(sizeof<Node>() * count);
+        this.nodes = cast<heap Node*>(nodesResult.unwrapAndMove());
+        Result<heap byte*> freeNodesResult = sAlloc(sizeof<unsigned int>() * count);
+        this.freeNodes = cast<heap unsigned int*>(freeNodesResult.unwrapAndMove());
+    }
 }
 
 /**
