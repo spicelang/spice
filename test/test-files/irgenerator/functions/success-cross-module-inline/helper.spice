@@ -1,25 +1,79 @@
 // An inline function of this module is emitted into the module that calls it when the build is optimized, so that it is inlined without LTO.
 // That only works for a function that uses nothing private to this module.
 
-public f<int> scaled(int x) {
-    return x * 3 + 1;
+type Speaker interface {
+    p speak();
+}
+
+type Hidden struct : Speaker {
+    int v
+}
+
+p Hidden.speak() {
+    printf("speak %d\n", this.v);
 }
 
 f<int> hidden(int x) {
     return x - 1;
 }
 
-// Uses nothing but its parameter: inlined into the caller
+/**
+ * A public function of this module, which the copies of the inline functions can call
+ *
+ * @param x The value to scale
+ * @return The scaled value
+ */
+public f<int> scaled(int x) {
+    return x * 3 + 1;
+}
+
+/**
+ * Uses nothing but its parameter: inlined into the caller
+ *
+ * @param x The value to double
+ * @return The doubled value
+ */
 public inline f<int> twice(int x) {
     return x + x;
 }
 
-// Calls a public function of this module: inlined, the call of `scaled` is left
+/**
+ * Calls a public function of this module: inlined, the call of `scaled` is left
+ *
+ * @param x The value to scale
+ * @return The scaled value plus one
+ */
 public inline f<int> viaPublic(int x) {
     return scaled(x) + 1;
 }
 
-// Calls a private function of this module: the caller could not reach `hidden`, so the function stays a call
+/**
+ * Calls a private function of this module: the caller could not reach `hidden`, so the function stays a call
+ *
+ * @param x The value to decrement
+ * @return The decremented value plus one
+ */
 public inline f<int> viaPrivate(int x) {
     return hidden(x) + 1;
+}
+
+/**
+ * Declares an array of a private struct with a vtable: the copy does not refer to the vtable, so it links
+ *
+ * @return A constant
+ */
+public inline f<int> viaPrivateArray() {
+    Hidden[2] arr;
+    return 7;
+}
+
+/**
+ * Declares a private struct with a vtable: its implicit constructor is public, so the copy can call it
+ *
+ * @return The value of a field plus one
+ */
+public inline f<int> viaPrivateStruct() {
+    Hidden h;
+    h.v = 3;
+    return h.v + 1;
 }

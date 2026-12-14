@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/data/unordered-map";
 import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
@@ -254,10 +255,16 @@ f<bool> ModuleEmitter.canCopyForeignInline(FunctionInstanceId id) {
     if body.hasErrors || !isSirId(body.root) {
         return false;
     }
+    // The SIR is a graph: the place of a compound assignment is the child of two nodes. A node is checked once, so that the walk stays linear
+    UnorderedMap<unsigned int, bool> visited;
     Vector<SirId> pending;
     pending.pushBack(body.root);
     while !pending.isEmpty() {
         const SirId node = pending.popBack();
+        if visited.contains(node.index) {
+            continue;
+        }
+        visited.upsert(node.index, true);
         if !this.isCopyableNode(body.store, node) {
             return false;
         }

@@ -4,6 +4,8 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 @printf.str.1 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 @printf.str.2 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
+@printf.str.3 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
+@printf.str.4 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
 define dso_local noundef i32 @main() #0 {
@@ -13,6 +15,10 @@ define dso_local noundef i32 @main() #0 {
   %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %3)
   %5 = call noundef i32 @_Z10viaPrivatei(i32 noundef 5)
   %6 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %5)
+  %7 = call noundef i32 @_Z15viaPrivateArrayv()
+  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %7)
+  %9 = call noundef i32 @_Z16viaPrivateStructv()
+  %10 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %9)
   ret i32 0
 }
 
@@ -24,6 +30,10 @@ declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unna
 declare i32 @_Z9viaPublici(i32)
 
 declare i32 @_Z10viaPrivatei(i32)
+
+declare i32 @_Z15viaPrivateArrayv()
+
+declare i32 @_Z16viaPrivateStructv()
 
 attributes #0 = { mustprogress noinline norecurse nounwind optnone uwtable }
 attributes #1 = { nofree nounwind }
