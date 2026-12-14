@@ -109,6 +109,9 @@ public p IrOptimizer.ctor(const TargetInfo* target, const TargetSettings* settin
     this.target = target;
     this.settings = settings;
     this.options.setVerifyEach(settings.verifyEachPass);
+    // Merge structurally identical functions, e.g. the instances of a generic, whose body does not depend on the type argument. Not at O0: debug builds keep one
+    // function per source function, so stack traces and debuggers show the function that was called
+    this.options.setMergeFunctions(settings.optLevel != TargetOptLevel::O0);
 }
 
 /**
