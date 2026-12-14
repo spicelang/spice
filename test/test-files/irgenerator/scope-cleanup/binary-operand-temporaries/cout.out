@@ -1,0 +1,8 @@
+leftTemporary: err=1 live=0
+rightTemporary: err=1 live=0
+relationalLeftTemporary: err=1 live=0
+relationalRightTemporary: err=1 live=0
+overloadLeftTemporary: err=1 live=0
+overloadRightTemporary: err=1 live=0
+arithmeticLeftTemporary: err=1 live=0
+arithmeticRightTemporary: err=1 live=0
