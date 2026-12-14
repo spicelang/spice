@@ -155,6 +155,7 @@ PARAM_NAME_MISMATCH = Parameter name mismatch
 MANUAL_LIFETIME_FIELD_TYPE = Invalid manual lifetime field
 MANUAL_LIFETIME_DEFAULT_VALUE = Manual lifetime field with default value
 DTOR_REQUIRED = Missing mandatory dtor
+FIELD_NOT_CONSTRUCTED = Struct field not constructed
 
 [Compiler]
 enum = CompilerErrorType

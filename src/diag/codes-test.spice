@@ -27,12 +27,12 @@ f<bool> testParserErrorTypeCodes() {
 
 #[test]
 f<bool> testSemanticErrorTypeCodes() {
-    assert getSemanticErrorTypeCount() == 132u;
+    assert getSemanticErrorTypeCount() == 133u;
     for unsigned int i = 0u; i < getSemanticErrorTypeCount(); i++ {
         assert len(getSemanticErrorTypePrefix(cast<SemanticErrorType>(i))) > 0l;
     }
     assert String(getSemanticErrorTypePrefix(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION)) == "Referenced undefined function";
-    assert String(getSemanticErrorTypePrefix(SemanticErrorType::DTOR_REQUIRED)) == "Missing mandatory dtor";
+    assert String(getSemanticErrorTypePrefix(SemanticErrorType::FIELD_NOT_CONSTRUCTED)) == "Struct field not constructed";
     return true;
 }
 

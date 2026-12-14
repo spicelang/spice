@@ -193,6 +193,15 @@ user-defined `Slot<T>` and `Buffer`.
 - The four reproducers of #1812 with `Result` and `Optional` themselves wait for the adoption in the std (see above).
 - The SIR dump of the corpus was unchanged when the mechanism landed (checked with the differential harness, which was removed at the cutover).
 
+## Interim check until the std adopts the attribute
+
+Until `Result` and `Optional` can use the attribute (the pinned stage0 cannot parse it), the compiler rejects the problem at its source (issue #1812): a
+constructor has to construct every field whose declared type is a template parameter of the struct, if that type has a destructor or a copy constructor that is not
+trivial and no constructor that can be called without arguments (`Struct field not constructed`). The constructor constructs the field with an assignment to it or
+with a call of one of its constructors. The check ignores constructors that delegate to another constructor and constructors that call a method of the struct or pass
+`this` on, because such a call may construct the field. It does not apply to the fields of a concrete type, which are also built by an init method in practice
+(two-phase initialization). With the attribute, the field is exempt from the check, as it is from the preamble.
+
 ## Alternatives considered
 
 | Alternative                                                                       | Why not                                                                                                      |

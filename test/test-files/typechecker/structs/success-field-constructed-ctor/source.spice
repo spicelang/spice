@@ -1,0 +1,88 @@
+type T dyn;
+
+import "std/data/optional";
+
+type Buffer struct {
+    int size
+}
+
+p Buffer.ctor(int size) {
+    this.size = size;
+}
+
+p Buffer.dtor() {
+    printf("release %d\n", this.size);
+}
+
+type Slot<T> struct {
+    T value
+    bool filled
+}
+
+// The value is constructed by the assignment
+p Slot.ctor(const T& value) {
+    this.value = value;
+    this.filled = true;
+}
+
+// The value of a type with a trivial destructor and copy does not need a constructor
+p Slot.ctor() {
+    this.filled = false;
+}
+
+type Assigned struct {
+    Buffer buf
+}
+
+p Assigned.ctor(int size) {
+    this.buf = Buffer(size);
+}
+
+type Called struct {
+    Buffer buf
+}
+
+p Called.ctor(int size) {
+    this.buf.ctor(size);
+}
+
+type Delegating struct {
+    Buffer buf
+    int extra
+}
+
+p Delegating.ctor(int size) {
+    this.buf = Buffer(size);
+    this.extra = 0;
+}
+
+p Delegating.ctor() {
+    this.ctor(7);
+}
+
+// A field of a concrete type may be built after the constructor: only the fields of the type of a template parameter are checked
+type TwoPhase struct {
+    Buffer buf
+    bool ready
+}
+
+p TwoPhase.ctor() {
+    this.ready = false;
+}
+
+p TwoPhase.init(int size) {
+    this.buf = Buffer(size);
+    this.ready = true;
+}
+
+f<int> main() {
+    Assigned a = Assigned(1);
+    Called c = Called(2);
+    Delegating d = Delegating();
+    TwoPhase two;
+    two.init(3);
+    Slot<Buffer> full = Slot<Buffer>(Buffer(4));
+    Slot<int> empty;
+    Optional<int> o = Optional<int>(5);
+    printf("%d %d %d %d %d %d %d\n", a.buf.size, c.buf.size, d.buf.size, two.buf.size, full.value.size, empty.filled, o.get());
+}

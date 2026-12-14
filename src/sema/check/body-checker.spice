@@ -500,6 +500,82 @@ p BodyChecker.warnAboutParamByValue(FnCheckContext& ctx, NodeId declNode, Symbol
         "Consider passing it by reference instead.");
 }
 
+/**
+ * A constructor has to construct every field that the preamble does not, if the field has the type of a template parameter and that type has a destructor or a copy that is not trivial and no constructor that is callable without arguments. Such a field is
+ * constructed by an assignment to it or by a call of one of its constructors somewhere in the body. Without that, a destructor or a copy would run on memory
+ * that was never constructed, e.g. the payload of an error `Result` (issue #1812). A constructor that delegates to another one of its struct is not checked
+ *
+ * @param unconstructed The indices of the fields that the preamble leaves unconstructed
+ */
+p BodyChecker.checkFieldsConstructed(FnCheckContext& ctx, NodeId def, const QualType& thisType, const SirBody& checked, const Vector<unsigned long>& unconstructed) {
+    StructInstanceId id;
+    if !this.sema.instances.findStruct(thisType.id, id) {
+        return;
+    }
+    const StructInstance instance = this.sema.instances.structs.get(id); // A copy
+    const unsigned long base = instance.interfaceTypes.getSize();
+    const SirStore& sir = checked.store;
+    Vector<bool> constructed;
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        constructed.pushBack(false);
+    }
+    for unsigned int n = 0u; n < sir.getNodeCount(); n++ {
+        const SirId node = makeSirId(n);
+        SirId place = noSirId();
+        if sir.getKind(node) == SirKind::ASSIGN {
+            place = sir.getAssign(node).lhs;
+        } else if sir.getKind(node) == SirKind::CALL {
+            // A method of the struct may construct the field: the check is not made across functions
+            const SirId receiver = sir.getCall(node).receiver;
+            if isSirId(receiver) && this.isThisPlace(sir, receiver, checked.thisLocal) {
+                return;
+            }
+        } else if sir.getKind(node) == SirKind::ARG {
+            if this.isThisPlace(sir, sir.getArg(node).expr, checked.thisLocal) {
+                return; // Hands the struct to another function
+            }
+        } else if sir.getKind(node) == SirKind::CTOR_CALL {
+            place = sir.getCtorCall(node).targetPlace;
+            if isSirId(place) && this.isThisPlace(sir, place, checked.thisLocal) {
+                return; // Delegates to another constructor
+            }
+        }
+        if !isSirId(place) || sir.getKind(place) != SirKind::FIELD_ACCESS {
+            continue;
+        }
+        const FieldAccessNode& access = sir.getFieldAccess(place);
+        if access.fieldPath.count != 1u || !this.isThisPlace(sir, access.base, checked.thisLocal) {
+            continue;
+        }
+        const unsigned long index = cast<unsigned long>(sir.getFieldIndex(access.fieldPath, 0u).index);
+        if index >= base && index - base < constructed.getSize() {
+            bool& flag = constructed.get(index - base);
+            flag = true;
+        }
+    }
+    TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
+    const StructDecl structDecl = this.sema.decls.getStruct(instance.decl);
+    for unsigned long i = 0ul; i < unconstructed.getSize(); i++ {
+        const unsigned long index = unconstructed.get(i);
+        if constructed.get(index) {
+            continue;
+        }
+        const QualType fieldType = instance.fieldTypes.get(index);
+        ctx.softError(SemanticErrorType::FIELD_NOT_CONSTRUCTED, def, String("Field '") + String(this.interner.get(structDecl.fields.get(index).name)) +
+            "' of type '" + printer.getName(fieldType, false) + "' is not constructed by this constructor, and its type has no constructor that can be called without arguments. " +
+            "Assign the field or call one of its constructors in every constructor of '" + printer.getName(thisType, false) + "'");
+    }
+}
+
+// Whether the place is the `this` variable of the body
+f<bool> BodyChecker.isThisPlace(const SirStore& sir, SirId place, LocalId thisLocal) {
+    switch sir.getKind(place) {
+        case SirKind::THIS: { return true; }
+        case SirKind::LOCAL_REF: { return sir.getLocalRef(place).local == thisLocal; }
+        default: { return false; }
+    }
+}
+
 // The parameter of a function or procedure type has the capture flag of the lambda argument that the instance was made for. A parameter of another type that has
 // such a type inside (a reference or a pointer to it) is not annotated in legacy: the matcher puts the flag on the base of the type, which the body does not get
 f<QualType> BodyChecker.getParamTypeOfBody(const QualType& paramType) {
@@ -674,11 +750,13 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     }
     Vector<OmittedParam> omittedParams;
     this.declareParams(ctx, decl, paramLst, paramTypes, arity, binding, instantiator, omittedParams);
+    Vector<unsigned long> unconstructedFields;
     if ctx.isCtorBody {
         StructChecker structs = StructChecker(this.ast, this.sema, this.interner, this.sink, this.module, this.file);
         structs.setRuntimeHooks(this.runtimeHooks);
         structs.checkCtorPreamble(function.owner, thisType);
         this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
+        unconstructedFields = structs.unconstructedFields;
     }
     // The omitted optional parameters are initialized before the first statement of the body
     Vector<SirId> defaultDecls;
@@ -701,6 +779,9 @@ f<SirBodyId> BodyChecker.checkBody(NodeId def, AstNodeKind kind, DeclId decl, co
     checked.thisLocal = ctx.lookupThisVar();
     checked.scopes = ctx.scopeRecords;
     checked.locals = ctx.exportLocals();
+    if !unconstructedFields.isEmpty() && !checked.hasErrors {
+        this.checkFieldsConstructed(ctx, def, thisType, checked, unconstructedFields);
+    }
     this.hardErrorReported = this.hardErrorReported || ctx.hardErrored || instantiator.hardErrorReported;
     ctx.collectUninferred(this.module.index, this.sema.analysis.uninferred);
     // A body that was not checked to its end has uses that nobody visited, so its variables are not reported
