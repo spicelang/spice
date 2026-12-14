@@ -15,6 +15,7 @@ import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/global-emitter";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/module-emitter";
+import "@/codegen/llvm/shard-plan";
 import "@/codegen/llvm/test-main-emitter";
 import "@/codegen/mangle/mangler";
 import "@/codegen/opt/ir-optimizer";
@@ -61,6 +62,7 @@ public type BackEndInputs struct {
     public Span rootSpan // The span of the ENTRY node of the main source file, which starts at its first token
     public IMicroClock* clock
     public CompileProgress* progress
+    public const ShardPlan* shardPlan // How the modules are split into shards, `nil` if none is
 }
 
 public p BackEndInputs.ctor() {}
@@ -120,11 +122,12 @@ public f<TargetSettings> createModuleSettings(const BackEndInputs& inputs, const
  *
  * @param inputs The inputs that all jobs share
  * @param module The module
+ * @param shard The shard of the module that the unit holds, 0 for a module that is not split
  * @param unit The code generation unit of the module, built in place and empty
  * @param jobResult Receives the error
  * @return Whether the module was generated. If not, the error is in the jobResult
  */
-public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, CodegenUnit& unit, BackEndResult& jobResult) {
+public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, unsigned int shard, CodegenUnit& unit, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;
     SemaContext& sema = *inputs.sema;
     Interner& interner = *inputs.interner;
@@ -137,8 +140,12 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
     ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler, inputs.consts);
     model.resolved = &sema.resolved;
     model.sources = inputs.sourceManager;
+    const bool sharded = inputs.shardPlan != nil<const ShardPlan*> && inputs.shardPlan.getShardCount(module) > 1u;
+    model.sharded = sharded;
+    model.shardedModule = module;
     GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
     globals.model = &model;
+    globals.shard = shard;
     globals.emitModule(module);
     if sema.special.panicHandler.isSet {
         model.panicHandler = Id<FunctionInstance>(sema.instances.getInstanceIndex(sema.special.panicHandler.decl, 0ul));
@@ -148,6 +155,10 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
     ModuleEmitter functions = ModuleEmitter(&emitter, &unit, &sema.types, &sema.decls, &sema.instances, &sema.analysis, &sema.resolved, &model, inputs.bodies,
         options.generateTestMain);
     // The runtime of the type information has no vtable of `TypeInfo` to point to
+    if sharded {
+        functions.shardPlan = inputs.shardPlan;
+        functions.shard = shard;
+    }
     functions.isLibcRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("libc_rt_freestanding.spice");
     functions.isRttiRuntime = graph.get(module).isStd && FilePath(modulePath).getFileName() == String("rtti_rt.spice");
     TestMainEmitter testMain = TestMainEmitter(&unit);
@@ -183,10 +194,11 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
  *
  * @param inputs The inputs that all jobs share
  * @param module The module
+ * @param shard The shard of the module, 0 for a module that is not split
  * @param objectPath Where its object file goes
  * @param jobResult Receives the outcome. A failure is in `jobResult.failure`, nothing else reaches the sink
  */
-public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const FilePath& objectPath, BackEndResult& jobResult) {
+public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, unsigned int shard, const FilePath& objectPath, BackEndResult& jobResult) {
     const ResolvedOptions& options = *inputs.options;
     SemaContext& sema = *inputs.sema;
     Interner& interner = *inputs.interner;
@@ -207,7 +219,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     ModelEnv shapes = ModelEnv(&sema.types, &sema.decls, &sema.instances);
     IAggregateShapes* shapePtr = &shapes;
     CodegenUnit unit = CodegenUnit(FilePath(modulePath).getFileName().getRaw(), &target, &settings, &sema.types, &interner, shapePtr);
-    if !generateModuleIr(inputs, module, unit, jobResult) {
+    if !generateModuleIr(inputs, module, shard, unit, jobResult) {
         return;
     }
     inputs.progress.finishBackEndStage(BackEndStage::IR_GENERATOR);

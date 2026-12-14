@@ -43,6 +43,7 @@ You can apply following options to the `install` subcommand:
 | `--freestanding`          | -            | Compile without hosted libc, crt0 and OS                                                                                                   |
 | `--jobs <n>`              | `-j <n>`     | Set number of jobs to parallelize compilation (Default is auto)                                                                            |
 | `--keep-frame-pointers`   | -            | Set up a frame pointer in every function, so profilers can walk the stack                                                                  |
+| `--module-shards <n>`     | -            | Largest number of object files that the generic code of a module is split into, to optimize it in parallel (default is auto, `1` disables the split)|
 | `--native-features`       | -            | Tune the output for the CPU of the compiling machine (output not portable)                                                                 |
 | `--no-red-zone`           | -            | Do not use the red zone below the stack pointer (x86_64), e.g. for kernel code                                                             |
 | -                         | `-O<n>`      | Set optimization level. <br> Valid options: `-O0` (default in `debug` mode), `-O1`, `-O2` (default in `release` mode), `-O3`, `-Os`, `-Oz` |

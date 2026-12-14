@@ -1,0 +1,276 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/modules/graph/module-graph";
+import "@/sema/model/analysis";
+import "@/sema/model/decl-id";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/sir/sir-body-table";
+import "@/syntax/ast/ast-node";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Sharding of the generic instances of a module. The instances of a generic declaration all live in the module of the declaration, so a module like `vector.spice`
+// holds the instances of every `Vector<T>` of the program, and its back end is a single job that dwarfs the others. A shard is a part of such a module with its own
+// LLVM module and object file, so that the parts can be optimized and emitted on different threads.
+//
+// A family is what is never split: all the instances of a generic struct with their methods, their implicit members and their vtables, or all instances of a generic
+// function. The members of one family refer to each other through the vtable and the code of the vtable emitter wants the methods in the module of the vtable, so
+// the families are the units of the assignment. Everything else (the non generic code, the globals, the interfaces, the main function, the test main) stays in
+// shard 0, which is the module as it is without sharding.
+
+/**
+ * Which shard emits what. The plan is read only while the jobs run
+ */
+public type ShardPlan struct {
+    public Vector<unsigned int> shardCounts // By module index: the number of shards, 1 for a module that is not split
+    public Vector<unsigned int> familyShards // By declaration index: the shard of the family that the declaration is the head of, 0 for any other declaration
+}
+
+public p ShardPlan.ctor() {}
+
+/**
+ * @param module A module
+ * @return The number of shards of the module, 1 if it is not split
+ */
+public f<unsigned int> ShardPlan.getShardCount(ModuleId module) {
+    const unsigned long index = cast<unsigned long>(module.index);
+    return index < this.shardCounts.getSize() ? this.shardCounts.get(index) : 1u;
+}
+
+/**
+ * @param family The head of a family
+ * @return The shard that emits the family
+ */
+public f<unsigned int> ShardPlan.getShard(DeclId family) {
+    const unsigned long index = cast<unsigned long>(family.index);
+    return index < this.familyShards.getSize() ? this.familyShards.get(index) : 0u;
+}
+
+/**
+ * @param decls The declarations
+ * @param decl A declaration of a function, a procedure or a struct
+ * @return The head of the family that the declaration belongs to, `noDeclId()` for a declaration that is not generic and always stays in shard 0. The members of a
+ *         generic struct belong to the family of the struct. A generic function that is a method of a struct that is not generic is a family of its own
+ */
+public f<DeclId> getShardFamily(const DeclTable& decls, DeclId decl) {
+    const DeclHeader& header = decls.get(decl);
+    switch header.kind {
+        case DeclKind::STRUCT: {
+            return decls.structs.get(header.slot).templateParams.isEmpty() ? noDeclId() : decl;
+        }
+        case DeclKind::FUNCTION, DeclKind::PROCEDURE: {
+            const FunctionDecl& function = decls.functions.get(header.slot);
+            if function.isMethod() {
+                const DeclHeader& owner = decls.get(function.owner);
+                if owner.kind == DeclKind::STRUCT && !decls.structs.get(owner.slot).templateParams.isEmpty() {
+                    return function.owner;
+                }
+            }
+            return function.templateParams.isEmpty() ? noDeclId() : decl;
+        }
+        default: {}
+    }
+    return noDeclId();
+}
+
+// Whether none of the template types has generic parts
+f<bool> isFullyInstantiated(const TypeStore& store, const Vector<QualType>& types) {
+    for unsigned long i = 0ul; i < types.getSize(); i++ {
+        if hasAnyGenericParts(store, types.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * The tables that the plan is made from
+ */
+public type ShardTables struct {
+    public const TypeStore* store
+    public const DeclTable* decls
+    public const InstanceTable* instances
+    public AnalysisTables* analysis
+    public const SirBodyTable* bodies
+}
+
+public p ShardTables.ctor(const TypeStore* store, const DeclTable* decls, const InstanceTable* instances, AnalysisTables* analysis, const SirBodyTable* bodies) {
+    this.store = store;
+    this.decls = decls;
+    this.instances = instances;
+    this.analysis = analysis;
+    this.bodies = bodies;
+}
+
+// The size of the body of a function instance, which stands for the time that the back end needs for it
+f<unsigned long> getInstanceCost(const ShardTables& tables, FunctionInstanceId id) {
+    const FunctionInstance& instance = tables.instances.functions.get(id);
+    if instance.body == noSirBodyId() {
+        return 0ul;
+    }
+    return cast<unsigned long>(tables.bodies.getConst(instance.body).store.getNodeCount()) + 8ul;
+}
+
+/**
+ * The estimated size of a family: the bodies of the instances that the module emits
+ */
+f<unsigned long> getFamilyCost(const ShardTables& tables, DeclId decl) {
+    const DeclTable& decls = *tables.decls;
+    const DeclHeader& header = decls.get(decl);
+    unsigned long cost = 0ul;
+    const unsigned long count = tables.instances.getInstanceCount(decl);
+    if header.kind == DeclKind::STRUCT {
+        // The implicit members of the struct instances, which are the only functions of a struct that have no declaration of their own
+        for unsigned long i = 0ul; i < count; i++ {
+            const StructInstanceId id = Id<StructInstance>(tables.instances.getInstanceIndex(decl, i));
+            const StructInstance& instance = tables.instances.structs.get(id);
+            if !isFullyInstantiated(*tables.store, instance.templateTypes) || (!header.isPublic && !tables.analysis.getStructState(id).used) {
+                continue;
+            }
+            for unsigned long k = 0ul; k < instance.methods.getSize(); k++ {
+                const FunctionInstanceId method = instance.methods.get(k);
+                if tables.instances.functions.get(method).implicitDefault && tables.analysis.getFunctionState(method).used {
+                    cost += getInstanceCost(tables, method);
+                }
+            }
+        }
+        return cost;
+    }
+    for unsigned long i = 0ul; i < count; i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(tables.instances.getInstanceIndex(decl, i));
+        const FunctionInstance& instance = tables.instances.functions.get(id);
+        if !isFullyInstantiated(*tables.store, instance.templateTypes) || (!header.isPublic && !tables.analysis.getFunctionState(id).used) {
+            continue;
+        }
+        cost += getInstanceCost(tables, id);
+    }
+    return cost;
+}
+
+/**
+ * Plan the shards of the modules
+ *
+ * @param tables The tables of the compilation
+ * @param moduleCount The number of modules
+ * @param maxShards The largest number of shards of a module
+ * @param minShardCost The size that a shard has to have at least, in nodes of the checked bodies. A module that cannot fill a second shard is not split
+ * @return The plan
+ */
+public f<ShardPlan> planShards(const ShardTables& tables, unsigned long moduleCount, unsigned int maxShards, unsigned long minShardCost) {
+    ShardPlan plan;
+    const DeclTable& decls = *tables.decls;
+    for unsigned long m = 0ul; m < moduleCount; m++ {
+        plan.shardCounts.pushBack(1u);
+    }
+    for unsigned long i = 0ul; i < decls.size(); i++ {
+        plan.familyShards.pushBack(0u);
+    }
+    if maxShards < 2u {
+        return plan;
+    }
+    // The size of what stays in shard 0, and the families of each module
+    Vector<unsigned long> fixedCost;
+    Vector<Vector<DeclId>> families;
+    Vector<Vector<unsigned long>> familyCosts;
+    for unsigned long m = 0ul; m < moduleCount; m++ {
+        fixedCost.pushBack(0ul);
+        families.pushBack(Vector<DeclId>());
+        familyCosts.pushBack(Vector<unsigned long>());
+    }
+    for unsigned long i = 0ul; i < decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = decls.get(decl);
+        if !isNodeId(header.node) || cast<unsigned long>(header.module.index) >= moduleCount {
+            continue;
+        }
+        if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE && header.kind != DeclKind::STRUCT {
+            continue;
+        }
+        const unsigned long module = cast<unsigned long>(header.module.index);
+        const DeclId family = getShardFamily(decls, decl);
+        if !isDeclId(family) {
+            fixedCost[module] = fixedCost.get(module) + getFamilyCost(tables, decl);
+        } else if family == decl {
+            families[module].pushBack(decl);
+            familyCosts[module].pushBack(getFamilyCost(tables, decl));
+        }
+    }
+    // The members of a generic struct are counted with the struct, but the family cost of the struct covers its implicit members only: add its methods
+    for unsigned long i = 0ul; i < decls.size(); i++ {
+        const DeclId decl = makeDeclId(cast<unsigned int>(i));
+        const DeclHeader& header = decls.get(decl);
+        if !isNodeId(header.node) || cast<unsigned long>(header.module.index) >= moduleCount {
+            continue;
+        }
+        if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE {
+            continue;
+        }
+        const DeclId family = getShardFamily(decls, decl);
+        if !isDeclId(family) || family == decl {
+            continue;
+        }
+        const unsigned long module = cast<unsigned long>(header.module.index);
+        const unsigned long cost = getFamilyCost(tables, decl);
+        for unsigned long fi = 0ul; fi < families.get(module).getSize(); fi++ {
+            if families.get(module).get(fi) == family {
+                familyCosts[module][fi] = familyCosts.get(module).get(fi) + cost;
+            }
+        }
+    }
+    for unsigned long m = 0ul; m < moduleCount; m++ {
+        const Vector<DeclId>& moduleFamilies = families.get(m);
+        unsigned long total = fixedCost.get(m);
+        for unsigned long fi = 0ul; fi < moduleFamilies.getSize(); fi++ {
+            total += familyCosts.get(m).get(fi);
+        }
+        // Not more shards than the module can fill
+        unsigned long shardCount = total / (minShardCost > 0ul ? minShardCost : 1ul);
+        if shardCount > cast<unsigned long>(maxShards) {
+            shardCount = cast<unsigned long>(maxShards);
+        }
+        if shardCount < 2ul || moduleFamilies.getSize() < 2ul {
+            continue;
+        }
+        // Largest family first into the shard with the least load. Shard 0 starts with what only it can hold
+        Vector<unsigned long> load;
+        for unsigned long s = 0ul; s < shardCount; s++ {
+            load.pushBack(s == 0ul ? fixedCost.get(m) : 0ul);
+        }
+        Vector<bool> placed;
+        for unsigned long fi = 0ul; fi < moduleFamilies.getSize(); fi++ {
+            placed.pushBack(false);
+        }
+        for unsigned long round = 0ul; round < moduleFamilies.getSize(); round++ {
+            unsigned long best = moduleFamilies.getSize();
+            for unsigned long fi = 0ul; fi < moduleFamilies.getSize(); fi++ {
+                if !placed.get(fi) && (best == moduleFamilies.getSize() || familyCosts.get(m).get(fi) > familyCosts.get(m).get(best)) {
+                    best = fi;
+                }
+            }
+            placed[best] = true;
+            unsigned long target = 0ul;
+            for unsigned long s = 1ul; s < shardCount; s++ {
+                if load.get(s) < load.get(target) {
+                    target = s;
+                }
+            }
+            load[target] = load.get(target) + familyCosts.get(m).get(best);
+            plan.familyShards[cast<unsigned long>(moduleFamilies.get(best).index)] = cast<unsigned int>(target);
+        }
+        // A shard that got no family would be an empty object file
+        unsigned int used = 1u;
+        for unsigned long s = 1ul; s < shardCount; s++ {
+            if load.get(s) > 0ul {
+                used = cast<unsigned int>(s) + 1u;
+            }
+        }
+        plan.shardCounts[m] = used;
+    }
+    return plan;
+}

@@ -76,7 +76,9 @@ public p VTableEmitter.emitInterfaceVTable(InterfaceInstanceId id, bool isPublic
 // The linkage of the vtable, the type info and its name: the duplicates of a public one are merged by the linker, a private one is local
 p VTableEmitter.setSymbolAttrs(llvm::Value global, const String& name, bool isPublic) {
     global.setConstant(true);
-    global.setLinkage(isPublic ? llvm::LLVMLinkage::WeakODRLinkage : llvm::LLVMLinkage::PrivateLinkage);
+    // The names of the types are unique in the compilation, so the symbol of a private vtable of a module that is split can be external: the other shards use it
+    const llvm::LLVMLinkage privateLinkage = this.model.sharded ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::PrivateLinkage;
+    global.setLinkage(isPublic ? llvm::LLVMLinkage::WeakODRLinkage : privateLinkage);
     // MachO does not support comdat annotations
     if isPublic && !this.unit.settings.triple.isMachO() {
         global.setComdat(this.unit.module.getOrInsertComdat(name.getRaw()));

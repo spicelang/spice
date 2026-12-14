@@ -1,7 +1,12 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/type/type-conversion";
+
 // Own imports
+import "@/base/interner";
 import "@/codegen/mangle/mangler";
+import "@/modules/graph/module-graph";
 import "@/source/source-manager";
 import "@/source/span";
 import "@/sema/model/const-pool";
@@ -26,6 +31,8 @@ public type ModelView struct {
     public const ResolvedTables* resolved // The types of the declarations, which an external function is described by, `nil` if there is none
     public const SourceManager* sources // The sources, for the lines of the debug info, `nil` if there are none
     public FunctionInstanceId panicHandler // The panic handler of a freestanding program, `noFunctionInstanceId()` if the program has none
+    public bool sharded // The module is split into shards, so the functions of one shard call the private functions of another one
+    public ModuleId shardedModule // The module that is split
 }
 
 public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, MemberQueries* queries, Mangler* mangler, const ConstPool* consts) {
@@ -37,6 +44,8 @@ public p ModelView.ctor(const DeclTable* decls, const InstanceTable* instances, 
     this.resolved = nil<const ResolvedTables*>;
     this.sources = nil<const SourceManager*>;
     this.panicHandler = noFunctionInstanceId();
+    this.sharded = false;
+    this.shardedModule = noModuleId();
 }
 
 /**
@@ -101,5 +110,30 @@ public f<String> ModelView.getFunctionName(FunctionInstanceId id) {
     if isFunctionInstanceId(instance.defaultMethod) {
         return this.getFunctionName(instance.defaultMethod);
     }
-    return this.mangler.mangleFunction(instance);
+    const String name = this.mangler.mangleFunction(instance);
+    if this.isPromoted(instance) {
+        // The symbol is visible to the other shards, and so to the linker: the module makes the name unique, because other modules have private functions of that name
+        return name + ".s" + toString(cast<long>(this.shardedModule.index));
+    }
+    return name;
+}
+
+/**
+ * @param instance A function instance
+ * @return Whether the function is private to its module, but called from several shards of the module. Its linkage is external then
+ */
+public f<bool> ModelView.isPromoted(const FunctionInstance& instance) {
+    if !this.sharded || instance.implicitDefault {
+        return false;
+    }
+    const DeclHeader& header = this.decls.get(instance.decl);
+    if header.module != this.shardedModule || header.isPublic {
+        return false;
+    }
+    const FunctionDecl& function = this.getFunctionDecl(instance);
+    const FunctionFlags& flags = function.flags;
+    if flags.isPanicHandler || flags.isAllocatorFunction || flags.isTest || !flags.mangleFunctionName || flags.predefinedMangledName != noSymbol() {
+        return false;
+    }
+    return !(flags.isInterfaceDefaultMethod && this.decls.get(function.owner).isPublic);
 }

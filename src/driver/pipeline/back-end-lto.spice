@@ -176,7 +176,7 @@ public f<bool> runLtoBackEnd(BackEndInputs& inputs, const ModuleGraph& graph, co
             modulesByIndex.pushBack(nil<llvm::Module*>);
         }
         modulesByIndex[cast<unsigned long>(module.index)] = &unit.module;
-        if !generateModuleIr(inputs, module, *unit, jobResult) {
+        if !generateModuleIr(inputs, module, 0u, *unit, jobResult) {
             return mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
         }
         inputs.progress.finishBackEndStage(BackEndStage::IR_GENERATOR);

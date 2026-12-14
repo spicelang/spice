@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
 // Own imports
@@ -28,6 +29,7 @@ public type GlobalEmitter struct {
     ResolvedTables* resolved
     const Interner* interner
     public const ModelView* model // For the debug info of the globals, `nil` without
+    public unsigned int shard // The shard of the unit. Only the shard 0 defines the globals of the module, the others declare them
 }
 
 public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const DeclTable* decls, ResolvedTables* resolved, const Interner* interner) {
@@ -37,6 +39,7 @@ public p GlobalEmitter.ctor(CodegenUnit* unit, const TypeStore* store, const Dec
     this.resolved = resolved;
     this.interner = interner;
     this.model = nil<const ModelView*>;
+    this.shard = 0u;
 }
 
 /**
@@ -61,13 +64,21 @@ public p GlobalEmitter.emitModule(ModuleId module) {
 public p GlobalEmitter.emitGlobal(DeclId decl) {
     const DeclHeader& header = this.decls.headers.get(decl.index);
     const QualType globalType = this.resolved.getDeclType(decl);
-    const string name = this.interner.get(header.name);
+    string name = this.interner.get(header.name);
+    // A module that is split: the other shards see its private globals, so they get a name that no other module has
+    const bool sharded = this.model != nil<const ModelView*> && this.model.sharded && header.module == this.model.shardedModule;
+    String promotedName;
+    if sharded && !globalType.quals.isPublic() {
+        promotedName = String(name) + ".s" + toString(cast<long>(header.module.index));
+        name = promotedName.getRaw();
+    }
     // The type of the entry decides, because the data type of the declaration might be dyn
     const llvm::Type varType = this.unit.types.lower(globalType.id);
     const llvm::Value varAddress = this.unit.module.getOrInsertGlobal(name, varType);
     llvm::Value var = this.unit.module.getNamedGlobal(name);
     var.setConstant(globalType.quals.isConst());
-    var.setLinkage(globalType.quals.isPublic() ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage);
+    const bool isExternal = globalType.quals.isPublic() || sharded;
+    var.setLinkage(isExternal ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage);
     // legacy: dso_local follows as soon as the LLVM C API allows it
     llvm::Value initializer;
     if this.resolved.hasGlobalInit(decl) {
@@ -76,10 +87,13 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     } else {
         initializer = emitDefaultValue(*this.unit, *this.store, nil<const ModelView*>, globalType);
     }
-    var.setInitializer(initializer);
+    // The other shards only declare the global, which the shard 0 defines
+    if this.shard == 0u {
+        var.setInitializer(initializer);
+    }
     this.unit.setGlobalInitializer(decl, initializer);
     this.unit.setGlobal(decl, varAddress);
-    if this.unit.debug.full && this.model != nil<const ModelView*> {
+    if this.shard == 0u && this.unit.debug.full && this.model != nil<const ModelView*> {
         DebugTypes types = DebugTypes(this.unit, this.store, this.model, this.model.sources);
         this.unit.debug.generateGlobalVarDebugInfo(var, types.getLine(header.span), types.getType(globalType), !globalType.quals.isPublic());
     }
