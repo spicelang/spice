@@ -255,6 +255,17 @@ f<bool> ModuleEmitter.canCopyForeignInline(FunctionInstanceId id) {
     if body.hasErrors || !isSirId(body.root) {
         return false;
     }
+    // A value of a private struct with a vtable gets the address of a vtable, that only its module can name
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        if this.holdsPrivateVTable(body.locals.get(i).valueType.id) {
+            return false;
+        }
+    }
+    for unsigned long i = 0ul; i < body.temps.getSize(); i++ {
+        if this.holdsPrivateVTable(body.temps.get(i).valueType.id) {
+            return false;
+        }
+    }
     // The SIR is a graph: the place of a compound assignment is the child of two nodes. A node is checked once, so that the walk stays linear
     UnorderedMap<unsigned int, bool> visited;
     Vector<SirId> pending;
@@ -271,6 +282,34 @@ f<bool> ModuleEmitter.canCopyForeignInline(FunctionInstanceId id) {
         collectSirChildren(body.store, node, pending);
     }
     return true;
+}
+
+/**
+ * Whether a local of the type has the address of the vtable of a private struct in its default value, which only the module of the struct can name. An array is
+ * filled with the default value of its items, while a struct is set up by its implicit constructor, which is public
+ */
+f<bool> ModuleEmitter.holdsPrivateVTable(TypeId typeId, bool inArray = false) {
+    const TypeNode& node = this.store.get(typeId);
+    if node.kind == TypeKind::ARRAY {
+        return this.holdsPrivateVTable(node.inner, true);
+    }
+    if !inArray || node.kind != TypeKind::STRUCT {
+        return false;
+    }
+    StructInstanceId id;
+    if !this.instances.findStruct(typeId, id) {
+        return false;
+    }
+    const StructInstance& instance = this.instances.structs.get(id);
+    if this.model.queries.emitsVTable(instance) && !this.decls.get(instance.decl).isPublic {
+        return true;
+    }
+    for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+        if this.holdsPrivateVTable(instance.fieldTypes.get(i).id, true) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /**

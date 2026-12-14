@@ -6,4 +6,5 @@ f<int> main() {
     printf("%d\n", viaPrivate(5));
     printf("%d\n", viaPrivateArray());
     printf("%d\n", viaPrivateStruct());
+    printf("%d\n", viaPrivateVtableArray());
 }

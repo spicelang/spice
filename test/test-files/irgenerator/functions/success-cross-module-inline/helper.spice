@@ -13,6 +13,11 @@ p Hidden.speak() {
     printf("speak %d\n", this.v);
 }
 
+#[core.compiler.alwaysEmitVTable]
+type HiddenVtable struct {
+    int v
+}
+
 f<int> hidden(int x) {
     return x - 1;
 }
@@ -76,4 +81,14 @@ public inline f<int> viaPrivateStruct() {
     Hidden h;
     h.v = 3;
     return h.v + 1;
+}
+
+/**
+ * Declares an array of a private struct that is forced to have a vtable: the default value of the items has the address of that vtable, so the function stays a call
+ *
+ * @return A constant
+ */
+public inline f<int> viaPrivateVtableArray() {
+    HiddenVtable[2] arr;
+    return 9;
 }

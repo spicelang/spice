@@ -4,22 +4,25 @@ source_filename = "source.spice"
 %struct.Hidden = type { %interface.Speaker, i32 }
 %interface.Speaker = type { ptr }
 
-@printf.str.4 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
+@printf.str.5 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 
 ; Function Attrs: noinline norecurse nounwind uwtable
 define dso_local noundef i32 @main() local_unnamed_addr #0 {
   %h.i = alloca %struct.Hidden, align 8
-  %1 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.4, i32 noundef 42)
+  %1 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.5, i32 noundef 42)
   %2 = tail call noundef i32 @_Z6scaledi(i32 noundef 2) #3
   %3 = add i32 %2, 1
-  %4 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.4, i32 noundef %3)
+  %4 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.5, i32 noundef %3)
   %5 = tail call noundef i32 @_Z10viaPrivatei(i32 noundef 5) #3
-  %6 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.4, i32 noundef %5)
-  %7 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.4, i32 noundef 7)
+  %6 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.5, i32 noundef %5)
+  %7 = tail call noundef i32 @_Z15viaPrivateArrayv() #3
+  %8 = tail call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.5, i32 noundef %7)
   call void @llvm.lifetime.start.p0(ptr nonnull %h.i)
   call void @_ZN6Hidden4ctorEv(ptr noundef nonnull align 8 dereferenceable(16) %h.i) #3
   call void @llvm.lifetime.end.p0(ptr nonnull %h.i)
-  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.4, i32 noundef 4)
+  %9 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.5, i32 noundef 4)
+  %10 = call noundef i32 @_Z21viaPrivateVtableArrayv() #3
+  %11 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.5, i32 noundef %10)
   ret i32 0
 }
 
@@ -27,6 +30,10 @@ define dso_local noundef i32 @main() local_unnamed_addr #0 {
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 declare i32 @_Z10viaPrivatei(i32) local_unnamed_addr
+
+declare i32 @_Z15viaPrivateArrayv() local_unnamed_addr
+
+declare i32 @_Z21viaPrivateVtableArrayv() local_unnamed_addr
 
 declare i32 @_Z6scaledi(i32) local_unnamed_addr
 

@@ -6,6 +6,7 @@ source_filename = "source.spice"
 @printf.str.2 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 @printf.str.3 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 @printf.str.4 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
+@printf.str.5 = private unnamed_addr constant [4 x i8] c"%d\0A\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
 define dso_local noundef i32 @main() #0 {
@@ -19,6 +20,8 @@ define dso_local noundef i32 @main() #0 {
   %8 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %7)
   %9 = call noundef i32 @_Z16viaPrivateStructv()
   %10 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %9)
+  %11 = call noundef i32 @_Z21viaPrivateVtableArrayv()
+  %12 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.5, i32 noundef %11)
   ret i32 0
 }
 
@@ -34,6 +37,8 @@ declare i32 @_Z10viaPrivatei(i32)
 declare i32 @_Z15viaPrivateArrayv()
 
 declare i32 @_Z16viaPrivateStructv()
+
+declare i32 @_Z21viaPrivateVtableArrayv()
 
 attributes #0 = { mustprogress noinline norecurse nounwind optnone uwtable }
 attributes #1 = { nofree nounwind }
