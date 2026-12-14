@@ -1,0 +1,420 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/unordered-map";
+import "std/data/vector";
+import "std/text/stringstream";
+import "std/type/impl/number-conversion";
+import "std/type/type-conversion";
+
+// Own imports
+import "@/base/interner";
+import "@/sema/model/analysis";
+import "@/sema/model/body-ids";
+import "@/sema/model/decl-id";
+import "@/sema/model/const-pool";
+import "@/sema/model/const-value";
+import "@/sema/model/decls";
+import "@/sema/model/instances";
+import "@/sema/model/member-queries";
+import "@/sema/model/resolved";
+import "@/sema/model/ops-enums";
+import "@/sema/model/ops-rules";
+import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-names";
+import "@/sema/sir/sir-node";
+import "@/sema/sir/sir-printer";
+import "@/sema/sir/sir-store";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
+
+// Shape based deduplication of the instances of generic functions. The instances of `Vector<int>.pushBack` and `Vector<long>.pushBack` are two functions of the
+// source, but if the code of the one is the code of the other one, the back end has no reason to generate, optimize and emit it twice. The instances of one
+// declaration all live in the module of the declaration, so that is where the time goes.
+//
+// Two instances are in one class if their checked bodies are the same, with every type reduced to its shape (what the code generation lowers a type to: the kind,
+// the width, the signedness, the shape of the pointee or of the fields) and every called function reduced to its class. The classes are found by a partition
+// refinement like the one of the minimization of an automaton, so a recursive function is no problem. The function with the lowest index of a class is the
+// representative: it is emitted, the others are not, and the code generation names the representative whenever it names one of the others.
+//
+// The analysis is conservative: an instance that is not public or that is a virtual method, a lambda holder, a method of a struct with a vtable and so on is in a class
+// of its own. A hash collision would merge two functions that are not the same, so the 64 bit hash is the weak point of the prototype.
+
+/**
+ * The tables of the compilation that the classes are made from
+ */
+public type InstanceTables struct {
+    public TypeStore* types
+    public const DeclTable* decls
+    public const InstanceTable* instances
+    public const AnalysisTables* analysis
+    public const ResolvedTables* resolved
+}
+
+/**
+ * The classes of the function instances of a compilation
+ */
+public type InstanceClasses struct {
+    public Vector<unsigned int> representative // By the index of a function instance: the index of the representative of its class, the own index if it has none
+    public unsigned long candidates // The number of instances that were compared
+    public unsigned long merged // The number of instances that another instance represents
+}
+
+public p InstanceClasses.ctor() {
+    this.candidates = 0ul;
+    this.merged = 0ul;
+}
+
+/**
+ * @param index The index of a function instance
+ * @return The index of the instance that is emitted for it
+ */
+public f<unsigned int> InstanceClasses.getRepresentative(unsigned int index) {
+    if cast<unsigned long>(index) >= this.representative.getSize() {
+        return index;
+    }
+    return this.representative.get(index);
+}
+
+f<unsigned long> hashText(const String& text) {
+    unsigned long hash = 1469598103934665603ul;
+    const string raw = text.getRaw();
+    const unsigned long length = text.getLength();
+    for unsigned long i = 0ul; i < length; i++ {
+        hash = (hash ^ cast<unsigned long>(cast<int>(raw[i]))) * 1099511628211ul;
+    }
+    return hash;
+}
+
+f<unsigned long> mixHash(unsigned long hash, unsigned long value) {
+    unsigned long mixed = (hash ^ value) * 1099511628211ul;
+    mixed = mixed ^ (mixed >> 29ul);
+    return mixed * 1099511628211ul;
+}
+
+/**
+ * Builds the text of a body that two instances of one class share, and the functions that the body calls
+ */
+type InstanceFingerprinter struct : ISirNames {
+    InstanceTables* tables
+    const ConstPool* consts
+    const OpRuleTable* ops
+    MemberQueries* queries
+    UnorderedMap<unsigned int, String> structShapes // The shape of the structs, by type id. A struct that is being shaped is in it by its own id
+    Vector<unsigned int> callees // The function instances that the printed text refers to, in the order of the text
+    bool unmergeable // The body holds something that is bound to the instance: a lambda
+}
+
+p InstanceFingerprinter.ctor(InstanceTables* tables, const ConstPool* consts, const OpRuleTable* ops, MemberQueries* queries) {
+    this.tables = tables;
+    this.consts = consts;
+    this.ops = ops;
+    this.queries = queries;
+    this.unmergeable = false;
+}
+
+// The shape of a type: the same text for two types that the code generation lowers and handles in the same way. What is not known is the type itself
+f<String> InstanceFingerprinter.shape(const QualType& qualType) {
+    if !isTypeId(qualType.id) {
+        return String("-");
+    }
+    const TypeNode& node = this.tables.types.get(qualType.id);
+    String text = String("k") + toString(cast<long>(getKindOrdinal(node.kind))) + "q" + toString(cast<long>(qualType.quals.getKeyBits()));
+    switch node.kind {
+        case TypeKind::DOUBLE, TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::STRING, TypeKind::BOOL: {
+            return text;
+        }
+        case TypeKind::PTR, TypeKind::REF: {
+            return text + "(" + this.shape(QualType(node.inner, Qualifiers(0u))) + ")" + (node.flag ? "&&" : "");
+        }
+        case TypeKind::ARRAY: {
+            return text + "[" + toString(cast<long>(node.arraySize)) + "](" + this.shape(QualType(node.inner, Qualifiers(0u))) + ")";
+        }
+        case TypeKind::STRUCT: {
+            return text + this.structShape(qualType.id);
+        }
+        default: {
+            return text + "#" + toString(cast<long>(qualType.id.index));
+        }
+    }
+}
+
+f<String> InstanceFingerprinter.structShape(TypeId typeId) {
+    const unsigned int key = typeId.index;
+    if this.structShapes.contains(key) {
+        return this.structShapes.get(key);
+    }
+    this.structShapes.upsert(key, String("#") + toString(cast<long>(key))); // A struct that contains a pointer to itself is exact at the pointer
+    StructInstanceId id;
+    String text;
+    if !this.tables.instances.findStruct(typeId, id) {
+        text = String("#") + toString(cast<long>(key));
+    } else {
+        const StructInstance& instance = this.tables.instances.structs.get(id);
+        text = String("{");
+        for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
+            text += this.shape(instance.fieldTypes.get(i)) + ",";
+        }
+        text += String("|") + toString(cast<long>(instance.interfaceTypes.getSize()));
+        text += this.queries.emitsVTable(instance) ? "v" : "";
+        text += this.queries.hasDtor(instance) ? "d" : "";
+        text += this.queries.hasCtor(instance, CtorQuery::COPY) ? "c" : "";
+        text += this.queries.hasCtor(instance, CtorQuery::MOVE) ? "m" : "";
+        text += "}";
+    }
+    this.structShapes.upsert(key, text);
+    return text;
+}
+
+public f<String> InstanceFingerprinter.getFunctionName(FunctionInstanceId id) {
+    this.callees.pushBack(id.index);
+    return String("F");
+}
+
+public f<String> InstanceFingerprinter.getStructName(StructInstanceId id) {
+    return String("S") + toString(cast<long>(id.index));
+}
+
+public f<String> InstanceFingerprinter.getInterfaceName(InterfaceInstanceId id) {
+    return String("I") + toString(cast<long>(id.index));
+}
+
+public f<String> InstanceFingerprinter.getDeclName(DeclId id) {
+    return String("D") + toString(cast<long>(id.index));
+}
+
+public f<String> InstanceFingerprinter.getOpRuleName(OpRuleId id) {
+    const OpRule& rule = this.ops.get(id);
+    return String(getOpKindName(rule.op)) + "/" + getLoweringKindName(rule.lowering);
+}
+
+public f<String> InstanceFingerprinter.getConstText(ConstId id) {
+    const ConstValue& value = this.consts.get(id);
+    switch value.kind {
+        case ConstKind::BOOL: { return String(value.asBool() ? "true" : "false"); }
+        case ConstKind::DOUBLE: { return String("double(") + toString(cast<long>(cast<long>(value.asDouble() * 1000000.0))) + ")"; }
+        case ConstKind::STRING: { return this.getStringText(value.asStringId()); }
+        case ConstKind::CHAR: { return String("char(") + toString(value.asInt()) + ")"; }
+        case ConstKind::BYTE: { return String("byte(") + toString(value.asInt()) + ")"; }
+        case ConstKind::SHORT: { return String("short(") + toString(cast<int>(value.asShort())) + ")"; }
+        case ConstKind::INT: { return String("int(") + toString(cast<long>(value.asInt())) + ")"; }
+        case ConstKind::LONG: { return String("long(") + toString(value.asLong()) + ")"; }
+        default: { this.unmergeable = true; return String("?"); }
+    }
+}
+
+public f<String> InstanceFingerprinter.getStringText(StringId id) {
+    const String& text = this.consts.getString(id);
+    return String("\"") + text + "\"" + toString(cast<long>(text.getLength()));
+}
+
+public f<String> InstanceFingerprinter.getTypeText(const QualType& qualType) {
+    return this.shape(qualType);
+}
+
+public f<String> InstanceFingerprinter.getBodyName(SirBodyId _id) {
+    this.unmergeable = true;
+    return String("lambda");
+}
+
+/**
+ * Prints the text of the instance: its signature, the variables of its body and the nodes of its body in the order in which they are found, from the root, each
+ * with the numbers of its children
+ *
+ * @param instance The function instance
+ * @param body The body of the instance
+ * @return The text, empty if the instance cannot be merged
+ */
+f<String> InstanceFingerprinter.print(const FunctionInstance& instance, const SirBody& body) {
+    this.callees.clear();
+    this.unmergeable = false;
+    StringStream out;
+    const FunctionDecl& function = this.tables.decls.getFunction(instance.decl);
+    out << "sig " << this.shape(instance.thisType) << " " << this.shape(instance.returnType) << " (";
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        out << this.shape(instance.paramTypes.get(i)) << ",";
+    }
+    out << ") ";
+    const bool isInline = this.tables.resolved.hasDeclType(instance.decl) && this.tables.resolved.getDeclType(instance.decl).quals.isInline();
+    out << (isInline ? "inline " : "") << (instance.implicitDefault ? "implicit " : "") << (function.flags.redZoneSet ? "rz " : "")
+        << (function.flags.redZone ? "R " : "") << (function.flags.noBuiltins ? "nb " : "") << (body.resultInitialized ? "ri " : "") << "\n";
+    for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
+        const LocalRecord& local = body.locals.get(i);
+        out << "local " << this.shape(local.valueType) << (local.isParam ? " p" : "") << (local.isResult ? " r" : "") << "\n";
+    }
+    for unsigned long i = 0ul; i < body.temps.getSize(); i++ {
+        out << "temp " << this.shape(body.temps.get(i).valueType) << "\n";
+    }
+    const SirStore& store = body.store;
+    UnorderedMap<unsigned int, unsigned int> numbers;
+    Vector<SirId> order;
+    numbers.upsert(body.root.index, 0u);
+    order.pushBack(body.root);
+    ISirNames* names = this;
+    for unsigned long i = 0ul; i < order.getSize(); i++ {
+        const SirId node = order.get(i);
+        if store.getKind(node) == SirKind::LAMBDA {
+            return String("");
+        }
+        printSirNodeTo(out, names, store, node);
+        const SirHeader* header = getSirHeader(store, node);
+        out << " : " << this.shape(header.valueType) << " f" << toString(cast<long>(header.flags)) << " <";
+        Vector<SirId> children;
+        collectSirChildren(store, node, children);
+        for unsigned long c = 0ul; c < children.getSize(); c++ {
+            const SirId child = children.get(c);
+            if !numbers.contains(child.index) {
+                numbers.upsert(child.index, cast<unsigned int>(order.getSize()));
+                order.pushBack(child);
+            }
+            out << toString(cast<long>(numbers.get(child.index))) << ",";
+        }
+        out << ">\n";
+        if this.unmergeable {
+            return String("");
+        }
+    }
+    return out.str();
+}
+
+/**
+ * Whether a value of the type is passed and returned as a primitive or a pointer. The LLVM types of the structs are named, so a function that takes one by value has
+ * a function type that only the instances of the struct itself match
+ */
+f<bool> isPlainValue(const TypeStore& store, const QualType& qualType) {
+    if !isTypeId(qualType.id) {
+        return true; // No type: a procedure has no return type
+    }
+    switch store.get(qualType.id).kind {
+        case TypeKind::DOUBLE, TypeKind::INT, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::STRING, TypeKind::BOOL, TypeKind::PTR,
+            TypeKind::REF, TypeKind::ENUM: { return true; }
+        default: { return false; }
+    }
+}
+
+/**
+ * Whether the function of the instance is emitted once, by name and with external linkage, so that a call can name another instance of its class instead
+ */
+f<bool> isDeduplicable(InstanceTables& tables, const SirBodyTable& bodies, FunctionInstanceId id, const FunctionInstance& instance) {
+    if !isSirBodyId(instance.body) || instance.templateTypes.isEmpty() || instance.isVirtual || isFunctionInstanceId(instance.defaultMethod) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(*tables.types, instance.templateTypes.get(i)) {
+            return false;
+        }
+    }
+    if !isPlainValue(*tables.types, instance.returnType) {
+        return false;
+    }
+    for unsigned long i = 0ul; i < instance.paramTypes.getSize(); i++ {
+        if !isPlainValue(*tables.types, instance.paramTypes.get(i)) {
+            return false;
+        }
+    }
+    const SirBody& body = bodies.getConst(instance.body);
+    if body.hasErrors || !isSirId(body.root) {
+        return false;
+    }
+    const DeclHeader& header = tables.decls.get(instance.decl);
+    if header.kind != DeclKind::FUNCTION && header.kind != DeclKind::PROCEDURE {
+        return false;
+    }
+    const FunctionDecl& function = tables.decls.getFunction(instance.decl);
+    const FunctionFlags& flags = function.flags;
+    if flags.isVararg || flags.isNoReturn || flags.isCold || flags.isPanicHandler || flags.isAllocatorFunction || !flags.mangleFunctionName || flags.isInterfaceDefaultMethod
+        || flags.isTest || flags.testSkip || flags.isDll || function.isMain || flags.predefinedMangledName != noSymbol() {
+        return false;
+    }
+    if instance.implicitDefault {
+        // The implicit members of a struct are always public, but the module emits them only if they are used
+        return tables.analysis.getFunctionState(id).used;
+    }
+    return header.isPublic;
+}
+
+/**
+ * Find the classes of the function instances of the compilation
+ *
+ * @param tables The tables of the analysis
+ * @param bodies The checked bodies
+ * @param consts The constants of the bodies
+ * @param ops The rules of the operators
+ * @param interner The interner of the symbols
+ * @return The classes
+ */
+public f<InstanceClasses> computeInstanceClasses(InstanceTables& tables, const SirBodyTable& bodies, const ConstPool* consts, const OpRuleTable* ops, Interner& interner) {
+    InstanceClasses classesOut;
+    const unsigned long count = tables.instances.functions.size();
+    for unsigned long i = 0ul; i < count; i++ {
+        classesOut.representative.pushBack(cast<unsigned int>(i));
+    }
+    MemberQueries queries = MemberQueries(tables.types, tables.decls, tables.instances, &interner);
+    InstanceFingerprinter fingerprinter = InstanceFingerprinter(&tables, consts, ops, &queries);
+    Vector<unsigned long> base; // The hash of the text of every instance
+    Vector<bool> candidate;
+    Vector<Vector<unsigned int>> callees;
+    for unsigned long i = 0ul; i < count; i++ {
+        const FunctionInstanceId id = Id<FunctionInstance>(cast<unsigned int>(i));
+        const FunctionInstance& instance = tables.instances.functions.get(id);
+        unsigned long hash = mixHash(0ul, i + 1ul); // A class of its own, unless the text is found
+        bool isCandidate = false;
+        Vector<unsigned int> calls;
+        if isDeduplicable(tables, bodies, id, instance) {
+            const String text = fingerprinter.print(instance, bodies.getConst(instance.body));
+            if text.getLength() > 0ul {
+                hash = hashText(text);
+                calls = fingerprinter.callees;
+                isCandidate = true;
+                classesOut.candidates++;
+            }
+        }
+        base.pushBack(hash);
+        candidate.pushBack(isCandidate);
+        callees.pushBack(calls);
+    }
+    // The partition refinement: the class of an instance is its text and the classes of the functions that it calls, until the number of classes stops growing
+    Vector<unsigned long> classes = base;
+    unsigned long previous = 0ul;
+    for unsigned int round = 0u; round < 64u; round++ {
+        Vector<unsigned long> next = base;
+        UnorderedMap<unsigned long, bool> distinct;
+        for unsigned long i = 0ul; i < count; i++ {
+            if !candidate.get(i) {
+                continue;
+            }
+            unsigned long hash = base.get(i);
+            const Vector<unsigned int>& calls = callees.get(i);
+            for unsigned long c = 0ul; c < calls.getSize(); c++ {
+                hash = mixHash(hash, classes.get(calls.get(c)));
+            }
+            next[i] = hash;
+            distinct.upsert(hash, true);
+        }
+        classes = next;
+        const unsigned long size = distinct.getSize();
+        if size == previous {
+            break;
+        }
+        previous = size;
+    }
+    UnorderedMap<unsigned long, unsigned int> firstOfClass;
+    for unsigned long i = 0ul; i < count; i++ {
+        if !candidate.get(i) {
+            continue;
+        }
+        const unsigned long key = classes.get(i);
+        if firstOfClass.contains(key) {
+            classesOut.representative[i] = firstOfClass.get(key);
+            classesOut.merged++;
+        } else {
+            firstOfClass.upsert(key, cast<unsigned int>(i));
+        }
+    }
+    return classesOut;
+}

@@ -22,6 +22,7 @@ import "@/driver/observers/dot-dump";
 import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end";
+import "@/codegen/llvm/instance-classes";
 import "@/driver/pipeline/back-end-job";
 import "@/driver/pipeline/link-step";
 import "@/driver/pipeline/pipeline-hooks";
@@ -311,6 +312,14 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         inputs.rootSpan = getHeader(rootSyntax.store, rootSyntax.entry).span;
         inputs.clock = this.context.clock;
         inputs.progress = &this.context.progress;
+        InstanceClasses instanceClasses;
+        if sharesInstanceCode(options) {
+            instanceClasses = findInstanceClasses(inputs);
+            inputs.classes = &instanceClasses;
+            if options.printDebugOutput {
+                printf("Instances: %lu compared, %lu emitted for another one\n", instanceClasses.candidates, instanceClasses.merged);
+            }
+        }
         if !runBackEnd(inputs, loader.graph, backEndSink, this.context.stageTimers, this.backEndCounters, linkStep.request, backEndAborted) {
             this.context.backEndTimer.stop();
             this.context.progress.clear(); // The error prints to the console

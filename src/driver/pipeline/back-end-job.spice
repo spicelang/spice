@@ -13,6 +13,7 @@ import "@/codegen/emit/tpde-object-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/global-emitter";
+import "@/codegen/llvm/instance-classes";
 import "@/codegen/llvm/model-view";
 import "@/codegen/llvm/module-emitter";
 import "@/codegen/llvm/test-main-emitter";
@@ -58,12 +59,44 @@ public type BackEndInputs struct {
     public const SirBodyTable* bodies
     public const ConstPool* consts
     public const OpRuleTable* ops
+    public const InstanceClasses* classes // The function instances whose code is emitted once, `nil` if the compilation has no such
     public Span rootSpan // The span of the ENTRY node of the main source file, which starts at its first token
     public IMicroClock* clock
     public CompileProgress* progress
 }
 
-public p BackEndInputs.ctor() {}
+public p BackEndInputs.ctor() {
+    this.classes = nil<const InstanceClasses*>;
+}
+
+/**
+ * Whether the instances of generic functions with the same code are emitted once. The IR of a test and the debug info name every instance, so they are left alone
+ *
+ * @param options The options of the compilation
+ * @return Whether the back end shares the code
+ */
+public f<bool> sharesInstanceCode(const ResolvedOptions& options) {
+    const TargetSettings settings = createTargetSettings(options);
+    return options.backend == Backend::LLVM && settings.optLevel != TargetOptLevel::O0 && settings.debugInfo == 0 && !settings.comparableOutput &&
+        !settings.errorReturnTracing;
+}
+
+/**
+ * Find the instances of generic functions that have the code of another instance
+ *
+ * @param inputs The inputs that all jobs share
+ * @return The classes of the instances
+ */
+public f<InstanceClasses> findInstanceClasses(const BackEndInputs& inputs) {
+    SemaContext& sema = *inputs.sema;
+    InstanceTables tables;
+    tables.types = &sema.types;
+    tables.decls = &sema.decls;
+    tables.instances = &sema.instances;
+    tables.analysis = &sema.analysis;
+    tables.resolved = &sema.resolved;
+    return computeInstanceClasses(tables, *inputs.bodies, inputs.consts, inputs.ops, *inputs.interner);
+}
 
 /**
  * The outcome of the back end of one module. It is the diagnostic sink of its job: the first error that the job reports ends it
@@ -136,6 +169,7 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, Co
     Mangler mangler = Mangler(&sema.types, &sema.decls, &interner, &sema.typeNames);
     ModelView model = ModelView(&sema.decls, &sema.instances, &queries, &mangler, inputs.consts);
     model.resolved = &sema.resolved;
+    model.classes = inputs.classes;
     model.sources = inputs.sourceManager;
     GlobalEmitter globals = GlobalEmitter(&unit, &sema.types, &sema.decls, &sema.resolved, &interner);
     globals.model = &model;

@@ -171,6 +171,10 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     const FunctionInstance& instance = this.instances.functions.get(id);
     const FunctionDecl& function = this.model.getFunctionDecl(instance);
     assert instance.body != noSirBodyId();
+    // The code of the instance is the one of another instance, which is emitted
+    if this.model.isDuplicate(id) {
+        return;
+    }
     FunctionSpec spec;
     spec.name = this.model.getFunctionName(id);
     spec.isFunction = isFunctionInstance(instance);
