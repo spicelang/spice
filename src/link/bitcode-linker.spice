@@ -8,9 +8,9 @@ import "@/spice_packages/llvm/llvm" as llvm;
  * Link the modules of all source files into the LTO module. The modules are consumed: LLVM moves their contents into the LTO module
  *
  * Linking a module scans all types of the module that receives it (the `IRMover` of LLVM does that on every call). Linking the modules one after the other into
- * the LTO module would scan the growing LTO module once per module, which is quadratic in the number of modules. So neighbouring modules are linked in pairs, round
+ * the LTO module would scan the growing LTO module once per module, which is quadratic in the number of modules. So neighboring modules are linked in pairs, round
  * by round, until one module is left, which goes into the LTO module. Every module is then scanned about once per round, and there are only log2(n) rounds. A
- * module always receives its right neighbour, so the order of the modules stays the order of the definitions
+ * module always receives its right neighbor, so the order of the modules stays the order of the definitions
  *
  * @param ltoModule The module that receives the others
  * @param modules The modules in the order of their creation: the link order shows in the LTO module, so it must not depend on the hash of a map
@@ -26,14 +26,14 @@ public f<bool> linkBitcodeModules(llvm::Module& ltoModule, const Vector<llvm::Mo
         unsigned long i = 0ul;
         while i + 1ul < round.getSize() {
             llvm::Module* receiver = round.get(i);
-            llvm::Module* neighbour = round.get(i + 1ul);
-            if receiver.linkInModule(*neighbour) {
+            llvm::Module* neighbor = round.get(i + 1ul);
+            if receiver.linkInModule(*neighbor) {
                 return false;
             }
             nextRound.pushBack(receiver);
             i += 2ul;
         }
-        // The module without a neighbour waits for the next round
+        // The module without a neighbor waits for the next round
         if i < round.getSize() {
             nextRound.pushBack(round.get(i));
         }
