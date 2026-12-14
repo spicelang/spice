@@ -64,6 +64,26 @@ f<bool> testLinkTimePipelines() {
     return true;
 }
 
+#[test]
+f<bool> testMergeFunctionsOnlyInOptimizedBuildsWithoutCoverage() {
+    // Every optimized level merges identical functions
+    assert shouldMergeFunctions(TargetOptLevel::O1, false);
+    assert shouldMergeFunctions(TargetOptLevel::O2, false);
+    assert shouldMergeFunctions(TargetOptLevel::O3, false);
+    assert shouldMergeFunctions(TargetOptLevel::Os, false);
+    assert shouldMergeFunctions(TargetOptLevel::Oz, false);
+    // O0 keeps one function per source function
+    assert !shouldMergeFunctions(TargetOptLevel::O0, false);
+    assert !shouldMergeFunctions(TargetOptLevel::O0, true);
+    // The gcov pass runs after the pipeline: merged functions would take over the line counts of the surviving one, at every opt level
+    assert !shouldMergeFunctions(TargetOptLevel::O1, true);
+    assert !shouldMergeFunctions(TargetOptLevel::O2, true);
+    assert !shouldMergeFunctions(TargetOptLevel::O3, true);
+    assert !shouldMergeFunctions(TargetOptLevel::Os, true);
+    assert !shouldMergeFunctions(TargetOptLevel::Oz, true);
+    return true;
+}
+
 // int x = 10; x = 20; return x;
 f<String> irOfMain(TestBodyBuilder& builder) {
     Vector<SirId> statements;
