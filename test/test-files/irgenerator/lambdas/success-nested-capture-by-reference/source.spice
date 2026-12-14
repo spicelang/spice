@@ -1,0 +1,29 @@
+f<int> main() {
+    int x = 3;
+    long y = 4l;
+    p() outer = p() {
+        x = 8;
+        y = 20l;
+        // By-value capture of a variable that the enclosing lambda captures by reference: the value, not the capture slot
+        f<int>() inner = f<int>() { return x + cast<int>(y); };
+        printf("%d\n", inner());
+        // By-reference capture: the write reaches the variable, not the capture slot
+        p() inner2 = p() { x = 9; y = 21l; };
+        inner2();
+        p() inner3 = p() { printf("%d %ld\n", x, y); };
+        inner3();
+    };
+    outer();
+    printf("%d %ld\n", x, y);
+
+    int z = 1;
+    p() single = p() {
+        z = 5;
+        f<int>() read = f<int>() { return z; };
+        printf("%d\n", read());
+        p() write = p() { z = 6; };
+        write();
+    };
+    single();
+    printf("%d\n", z);
+}

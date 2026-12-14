@@ -1053,12 +1053,31 @@ f<ExprResult> ExprEmitter.emitLambda(SirId id) {
     // The address of the slot of each captured variable, also for a reference variable
     Vector<llvm::Value> addresses;
     for unsigned int i = 0u; i < node.captures.count; i++ {
-        const ExprResult source = this.emit(ctx.body.store.getCaptureInit(ctx.body.store.getChild(node.captures, i)).source);
-        addresses.pushBack(source.refPtr.isNull() ? source.ptr : source.refPtr);
+        const SirId sourceId = ctx.body.store.getCaptureInit(ctx.body.store.getChild(node.captures, i)).source;
+        ExprResult source = this.emit(sourceId);
+        if this.isByRefCapture(sourceId) {
+            // The slot of a capture by reference of the enclosing lambda holds the address of the variable: that address is captured, not the slot
+            addresses.pushBack(resolveAddress(ctx, source));
+        } else {
+            addresses.pushBack(source.refPtr.isNull() ? source.ptr : source.refPtr);
+        }
     }
     ExprResult res;
     res.ptr = emitFatPointer(ctx, layout, addresses, lambda);
     return res;
+}
+
+/**
+ * @param id The source of a capture of a lambda
+ * @return Whether the source is a variable that the enclosing lambda captures by reference, and that is no reference itself
+ */
+f<bool> ExprEmitter.isByRefCapture(SirId id) {
+    const SirStore& store = this.fnCtx.body.store;
+    if store.getKind(id) != SirKind::CAPTURE_REF {
+        return false;
+    }
+    const CaptureRefNode& node = store.getCaptureRef(id);
+    return this.fnCtx.captureLayout.modes.get(node.index) == CaptureMode::BY_REFERENCE && this.fnCtx.store.get(node.header.valueType.id).kind != TypeKind::REF;
 }
 
 /**
