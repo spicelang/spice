@@ -1,37 +1,18 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
-// Std imports
-import "std/io/dir";
-
 // Own imports. The builtin tests in the other source files are found by `spice test` and the test build mode
 import "@/base/id";
 import "@/diag/codes";
 import "@/driver/cli/cli-declaration";
 import "@/driver/cli/command-line";
+import "@/driver/commands/apply-plan";
 import "@/driver/commands/front-end-command";
 import "@/driver/commands/run-command";
-import "@/driver/commands/uninstall-command";
 import "@/driver/host/real-environment";
 import "@/driver/options/host-queries";
 import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/tools/format/format-command";
-
-/**
- * Create the directories of the plan. A failure is fatal, like in legacy
- *
- * @param plan Plan of the option resolver
- * @return Whether all directories exist
- */
-f<bool> createPlannedDirectories(const ResolvePlan& plan) {
-    foreach const String& directory : plan.directoriesToCreate {
-        if mkDirs(directory.getRaw(), MODE_ALL_RWX) != 0 {
-            printf("Could not create directory '%s'\n", directory.getRaw());
-            return false;
-        }
-    }
-    return true;
-}
 
 /**
  * Entry point of the Spice compiler. It parses the command line, resolves the options and runs the command.
@@ -59,11 +40,8 @@ f<int> main(int argc, string[] argv) {
         const FormatOptions& formatOptions = declaration.formatOptions;
         return runFormatCommand(FormatCommandOptions(formatOptions.path, formatOptions.check, formatOptions.toStdout));
     }
-    if !createPlannedDirectories(plan) {
+    if !applyPlan(plan) {
         return 1;
-    }
-    if plan.uninstall {
-        uninstallExecutable(plan.uninstallPath);
     }
     if !raw.shouldCompile {
         return 0; // The parser handled the command, e.g. it printed the help
