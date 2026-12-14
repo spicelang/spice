@@ -10,18 +10,18 @@ assert.exit.L6:
   ret i32 0
 }
 
-; Function Attrs: nofree nounwind
-declare noundef i32 @puts(ptr noundef readonly captures(none)) local_unnamed_addr #1
-
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(none) uwtable
-define dso_local noundef i32 @_Z17functionInModuleBii(i32 noundef %0, i32 noundef %1) local_unnamed_addr #2 !guid !7 {
+define dso_local noundef i32 @_Z17functionInModuleBii(i32 noundef %0, i32 noundef %1) local_unnamed_addr #1 !guid !7 {
   %3 = add i32 %1, %0
   ret i32 %3
 }
 
+; Function Attrs: nofree nounwind
+declare noundef i32 @puts(ptr noundef readonly captures(none)) local_unnamed_addr #2
+
 attributes #0 = { mustprogress nofree noinline norecurse nounwind uwtable }
-attributes #1 = { nofree nounwind }
-attributes #2 = { mustprogress nofree norecurse nosync nounwind willreturn memory(none) uwtable }
+attributes #1 = { mustprogress nofree norecurse nosync nounwind willreturn memory(none) uwtable }
+attributes #2 = { nofree nounwind }
 
 !llvm.ident = !{!1}
 !llvm.module.flags = !{!2, !3, !4, !5}
