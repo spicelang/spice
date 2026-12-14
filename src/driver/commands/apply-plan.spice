@@ -1,0 +1,41 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/dir";
+
+// Own imports
+import "@/driver/commands/uninstall-command";
+import "@/driver/options/option-resolver";
+
+/**
+ * Create the directories of the plan. A failure is fatal, like in legacy
+ *
+ * @param plan Plan of the option resolver
+ * @return Whether all directories exist
+ */
+f<bool> createPlannedDirectories(const ResolvePlan& plan) {
+    foreach const String& directory : plan.directoriesToCreate {
+        if mkDirs(directory.getRaw(), MODE_ALL_RWX) != 0 {
+            printf("Could not create directory '%s'\n", directory.getRaw());
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * Apply the side effects, that the option resolver recorded in the plan instead of doing them itself: create the directories
+ * and, if requested, delete the installed executable
+ *
+ * @param plan Plan of the option resolver
+ * @return Whether the plan was applied. If not, the driver ends with exit code 1
+ */
+public f<bool> applyPlan(const ResolvePlan& plan) {
+    if !createPlannedDirectories(plan) {
+        return false;
+    }
+    if plan.uninstall {
+        uninstallExecutable(plan.uninstallPath);
+    }
+    return true;
+}

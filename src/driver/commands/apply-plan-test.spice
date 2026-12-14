@@ -1,0 +1,88 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/io/dir";
+import "std/io/file";
+import "std/io/filepath";
+import "std/os/filesystem";
+
+// Own imports
+import "@/driver/commands/apply-plan";
+import "@/driver/options/option-resolver";
+
+// Tests of the application of the plan of the option resolver
+
+#[test]
+f<bool> testEmptyPlanIsApplied() {
+    ResolvePlan plan;
+    assert applyPlan(plan);
+    return true;
+}
+
+#[test]
+f<bool> testPlanCreatesNestedDirectoriesInOrder() {
+    FilePath root = FilePath(getTempDir()) / "spice-next-apply-plan-test-nested";
+    FilePath first = root / "a" / "b";
+    FilePath second = root / "c";
+    ResolvePlan plan;
+    plan.directoriesToCreate.pushBack(String(first.toString()));
+    plan.directoriesToCreate.pushBack(String(second.toString()));
+    assert applyPlan(plan);
+    assert dirExists(first.toString());
+    assert dirExists(second.toString());
+    // Applying the plan again is fine, the directories exist already
+    assert applyPlan(plan);
+    assert rmDir(first.toString()) == 0;
+    assert rmDir((root / "a").toString()) == 0;
+    assert rmDir(second.toString()) == 0;
+    assert rmDir(root.toString()) == 0;
+    return true;
+}
+
+#[test]
+f<bool> testPlanFailsIfADirectoryCannotBeCreated() {
+    // A directory below a regular file cannot be created
+    FilePath file = FilePath(getTempDir()) / "spice-next-apply-plan-test-file";
+    assert writeFile(file.toString(), "x").isOk();
+    FilePath blocked = file / "dir";
+    ResolvePlan plan;
+    plan.directoriesToCreate.pushBack(String(blocked.toString()));
+    assert !applyPlan(plan);
+    assert deleteFile(file.toString());
+    return true;
+}
+
+#[test]
+f<bool> testPlanUninstallsTheExecutable() {
+    FilePath path = FilePath(getTempDir()) / "spice-next-apply-plan-test-uninstall";
+    assert writeFile(path.toString(), "x").isOk();
+    ResolvePlan plan;
+    plan.uninstall = true;
+    plan.uninstallPath = path;
+    assert applyPlan(plan);
+    assert !path.exists();
+    return true;
+}
+
+#[test]
+f<bool> testPlanWithoutUninstallKeepsTheExecutable() {
+    FilePath path = FilePath(getTempDir()) / "spice-next-apply-plan-test-keep";
+    assert writeFile(path.toString(), "x").isOk();
+    ResolvePlan plan;
+    plan.uninstallPath = path;
+    assert applyPlan(plan);
+    assert path.exists();
+    assert deleteFile(path.toString());
+    return true;
+}
+
+#[test]
+f<bool> testMissingExecutableDoesNotFailThePlan() {
+    FilePath path = FilePath(getTempDir()) / "spice-next-apply-plan-test-missing";
+    assert !path.exists();
+    ResolvePlan plan;
+    plan.uninstall = true;
+    plan.uninstallPath = path;
+    assert applyPlan(plan);
+    return true;
+}
