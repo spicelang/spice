@@ -44,12 +44,12 @@ f<bool> testEnableComputesStepsPerModule() {
         assert progress.stepsLtoObjectEmitter == 0ul;
         assert progress.stepsLinking == 0ul;
     }
-    { // O0 skips the optimizer, the parallel back end divides the serial steps by the job count
+    { // O0 skips the optimizer, the parallel back end divides the serial steps by the speedup
         CompileProgress progress;
         progress.enable(true, true, false, false, 4ul);
         assert progress.stepsIrGenerator == 2ul;
         assert progress.stepsIrOptimizer == 0ul;
-        assert progress.stepsObjectEmitter == 2ul;
+        assert progress.stepsObjectEmitter == 5ul;
         assert progress.stepsLtoIrOptimizer == 0ul;
         assert progress.stepsLtoObjectEmitter == 0ul;
         assert progress.stepsLinking == STEPS_LINKING;
@@ -57,9 +57,9 @@ f<bool> testEnableComputesStepsPerModule() {
     { // The speedup is capped for many jobs
         CompileProgress progress;
         progress.enable(true, false, true, false, 32ul);
-        assert progress.stepsIrGenerator == 1ul;
-        assert progress.stepsIrOptimizer == 4ul;
-        assert progress.stepsObjectEmitter == 4ul;
+        assert progress.stepsIrGenerator == 2ul;
+        assert progress.stepsIrOptimizer == 16ul;
+        assert progress.stepsObjectEmitter == 15ul;
         assert progress.stepsLinking == 0ul;
     }
     { // No jobs count as one job
@@ -100,11 +100,34 @@ f<bool> testDisabledProgressIgnoresReports() {
 }
 
 #[test]
+f<bool> testBackEndPhaseMovesOnWithHalfOfTheModules() {
+    CompileProgress progress;
+    progress.enable(true, false, true, false, 4ul);
+    for unsigned long i = 0ul; i < 4ul; i++ {
+        progress.addModule();
+    }
+    progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+    assert progress.backEndPhase == 0;
+    progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+    assert progress.backEndPhase == 1; // Half of the modules generated
+    assert progress.bar.format(0l).startsWith(COMPILE_PHASE_OPTIMIZING);
+    progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+    assert progress.backEndPhase == 1;
+    progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
+    assert progress.backEndPhase == 2;
+    assert progress.bar.format(0l).startsWith(COMPILE_PHASE_EMITTING);
+    // The label never goes back
+    progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
+    assert progress.bar.format(0l).startsWith(COMPILE_PHASE_EMITTING);
+    return true;
+}
+
+#[test]
 f<bool> testProgressCompletesWithoutLTO() {
     CompileProgress progress;
     progress.enable(true, true, true, false, 1ul);
     // Every module adds the steps of all its stages to the total
-    const unsigned long stepsPerModule = 2ul + 2ul + 10ul + 5ul + 21ul + 19ul + 2ul;
+    const unsigned long stepsPerModule = 1ul + 1ul + 4ul + 4ul + 46ul + 44ul + 2ul;
     for unsigned long i = 0ul; i < 3ul; i++ {
         progress.addModule();
     }
@@ -117,7 +140,7 @@ f<bool> testProgressCompletesWithoutLTO() {
         progress.finishTypeCheckerPre();
         progress.finishTypeCheckerPost();
     }
-    assert progress.bar.getCurrent() == 3ul * 14ul;
+    assert progress.bar.getCurrent() == 3ul * 6ul;
 
     for unsigned long i = 0ul; i < 3ul; i++ {
         progress.startBackEndStage(BackEndStage::IR_GENERATOR);
@@ -128,6 +151,7 @@ f<bool> testProgressCompletesWithoutLTO() {
         progress.finishBackEndStage(BackEndStage::OBJECT_EMITTER);
         assert progress.heartbeatThreads.isEmpty(); // Stages per module need no heartbeat
     }
+    assert progress.bar.format(0l).startsWith(COMPILE_PHASE_EMITTING);
     assert progress.bar.getCurrent() == 3ul * (stepsPerModule - STEPS_LINKING);
 
     // Linking runs on a heartbeat and completes the steps of all modules
@@ -148,7 +172,7 @@ f<bool> testProgressCompletesWithLTO() {
     progress.enable(true, false, true, true, 4ul);
     progress.addModule();
     progress.addModule();
-    const unsigned long stepsPerModule = 2ul + 2ul + 10ul + 5ul + 21ul + 30ul + 30ul;
+    const unsigned long stepsPerModule = 1ul + 1ul + 4ul + 4ul + 46ul + 60ul + 60ul;
     assert progress.bar.getTotal() == 2ul * stepsPerModule;
 
     // Front end, type checker and the stages per module
@@ -159,7 +183,7 @@ f<bool> testProgressCompletesWithLTO() {
         progress.finishBackEndStage(BackEndStage::IR_GENERATOR);
         progress.finishBackEndStage(BackEndStage::IR_OPTIMIZER);
     }
-    assert progress.bar.getCurrent() == 2ul * (14ul + 5ul + 21ul);
+    assert progress.bar.getCurrent() == 2ul * (6ul + 4ul + 46ul);
 
     // The stages for the whole program run on a heartbeat and complete the steps of all modules at once
     progress.startBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
@@ -168,7 +192,7 @@ f<bool> testProgressCompletesWithLTO() {
     progress.finishBackEndStage(BackEndStage::LTO_IR_OPTIMIZER);
     assert !progress.heartbeatRunning;
     assert progress.heartbeatThreads.isEmpty();
-    assert progress.bar.getCurrent() == 2ul * (14ul + 5ul + 21ul + 30ul);
+    assert progress.bar.getCurrent() == 2ul * (6ul + 4ul + 46ul + 60ul);
 
     progress.startBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
     progress.finishBackEndStage(BackEndStage::LTO_OBJECT_EMITTER);
