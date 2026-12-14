@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ../../../../../std/data/optional.spice:16:1:
+Struct field not constructed: Field 'data' of type 'public Buffer' is not constructed by this constructor, and its type has no constructor that can be called without arguments. Assign the field or call one of its constructors in every constructor of 'public Optional<public Buffer>'
+
+16  public inline p Optional.ctor() {}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -55,7 +55,7 @@ public f<string> getParserErrorTypePrefix(const ParserErrorType code) {
     }
 }
 
-// Semantic: 132 code(s)
+// Semantic: 133 code(s)
 public type SemanticErrorType enum {
     REFERENCED_UNDEFINED_FUNCTION,
     REFERENCED_UNDEFINED_VARIABLE,
@@ -188,12 +188,13 @@ public type SemanticErrorType enum {
     PARAM_NAME_MISMATCH,
     MANUAL_LIFETIME_FIELD_TYPE,
     MANUAL_LIFETIME_DEFAULT_VALUE,
-    DTOR_REQUIRED
+    DTOR_REQUIRED,
+    FIELD_NOT_CONSTRUCTED
 }
 
 // Number of codes of SemanticErrorType
 public f<unsigned int> getSemanticErrorTypeCount() {
-    return 132u;
+    return 133u;
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -331,6 +332,7 @@ public f<string> getSemanticErrorTypePrefix(const SemanticErrorType code) {
         case SemanticErrorType::MANUAL_LIFETIME_FIELD_TYPE: { return "Invalid manual lifetime field"; }
         case SemanticErrorType::MANUAL_LIFETIME_DEFAULT_VALUE: { return "Manual lifetime field with default value"; }
         case SemanticErrorType::DTOR_REQUIRED: { return "Missing mandatory dtor"; }
+        case SemanticErrorType::FIELD_NOT_CONSTRUCTED: { return "Struct field not constructed"; }
         default: { panic(Error("Unknown diagnostic code")); }
     }
 }

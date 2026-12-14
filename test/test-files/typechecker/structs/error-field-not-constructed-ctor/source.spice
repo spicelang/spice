@@ -1,0 +1,28 @@
+type T dyn;
+
+public type Buffer struct {
+    int size
+}
+
+public p Buffer.ctor(int size) {
+    this.size = size;
+}
+
+public p Buffer.dtor() {
+    printf("release %d\n", this.size);
+}
+
+type Slot<T> struct {
+    T value
+    bool filled
+}
+
+// The constructor leaves the value unconstructed, but its type has a destructor, which would run on it
+p Slot.ctor() {
+    this.filled = false;
+}
+
+f<int> main() {
+    Slot<Buffer> slot;
+    printf("%d\n", slot.filled);
+}
