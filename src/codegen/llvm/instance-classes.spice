@@ -160,7 +160,8 @@ f<String> InstanceFingerprinter.structShape(TypeId typeId) {
         for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
             text += this.shape(instance.fieldTypes.get(i)) + ",";
         }
-        text += String("|") + toString(cast<long>(instance.interfaceTypes.getSize()));
+        const StructDecl& structDecl = this.tables.decls.getStruct(instance.decl);
+        text += String("|") + toString(cast<long>(instance.interfaceTypes.getSize())) + (structDecl.isPacked ? "P" : "") + (structDecl.hasSynthesizedVTablePtr() ? "V" : "");
         text += this.queries.emitsVTable(instance) ? "v" : "";
         text += this.queries.hasDtor(instance) ? "d" : "";
         text += this.queries.hasCtor(instance, CtorQuery::COPY) ? "c" : "";
@@ -197,7 +198,7 @@ public f<String> InstanceFingerprinter.getConstText(ConstId id) {
     const ConstValue& value = this.consts.get(id);
     switch value.kind {
         case ConstKind::BOOL: { return String(value.asBool() ? "true" : "false"); }
-        case ConstKind::DOUBLE: { return String("double(") + toString(cast<long>(cast<long>(value.asDouble() * 1000000.0))) + ")"; }
+        case ConstKind::DOUBLE: { return String("double(") + toString(value.asLong()) + ")"; } // The exact bits
         case ConstKind::STRING: { return this.getStringText(value.asStringId()); }
         case ConstKind::CHAR: { return String("char(") + toString(value.asInt()) + ")"; }
         case ConstKind::BYTE: { return String("byte(") + toString(value.asInt()) + ")"; }
@@ -210,7 +211,13 @@ public f<String> InstanceFingerprinter.getConstText(ConstId id) {
 
 public f<String> InstanceFingerprinter.getStringText(StringId id) {
     const String& text = this.consts.getString(id);
-    return String("\"") + text + "\"" + toString(cast<long>(text.getLength()));
+    // The bytes as numbers: the text of the body must tell any two strings apart, whatever they hold
+    String escaped = String("\"");
+    const string raw = text.getRaw();
+    for unsigned long i = 0ul; i < text.getLength(); i++ {
+        escaped += toString(cast<long>(cast<int>(raw[i]))) + ".";
+    }
+    return escaped + "\"";
 }
 
 public f<String> InstanceFingerprinter.getTypeText(const QualType& qualType) {
@@ -243,6 +250,18 @@ f<String> InstanceFingerprinter.print(const FunctionInstance& instance, const Si
     const bool isInline = this.tables.resolved.hasDeclType(instance.decl) && this.tables.resolved.getDeclType(instance.decl).quals.isInline();
     out << (isInline ? "inline " : "") << (instance.implicitDefault ? "implicit " : "") << (function.flags.redZoneSet ? "rz " : "")
         << (function.flags.redZone ? "R " : "") << (function.flags.noBuiltins ? "nb " : "") << (body.resultInitialized ? "ri " : "") << "\n";
+    // The default values of the fields are no part of the nodes that set them up: the struct that the method belongs to is
+    if function.isMethod() && this.tables.decls.get(function.owner).kind == DeclKind::STRUCT {
+        const StructDecl& owner = this.tables.decls.getStruct(function.owner);
+        for unsigned long i = 0ul; i < owner.fields.getSize(); i++ {
+            const FieldDecl& field = owner.fields.get(i);
+            out << "default ";
+            if field.defaultConst != noConstId() {
+                out << this.getConstText(field.defaultConst);
+            }
+            out << " " << toString(cast<long>(field.defaultGlobal.index)) << "\n";
+        }
+    }
     for unsigned long i = 0ul; i < body.locals.getSize(); i++ {
         const LocalRecord& local = body.locals.get(i);
         out << "local " << this.shape(local.valueType) << (local.isParam ? " p" : "") << (local.isResult ? " r" : "") << "\n";
@@ -357,6 +376,7 @@ public f<InstanceClasses> computeInstanceClasses(InstanceTables& tables, const S
     MemberQueries queries = MemberQueries(tables.types, tables.decls, tables.instances, &interner);
     InstanceFingerprinter fingerprinter = InstanceFingerprinter(&tables, consts, ops, &queries);
     Vector<unsigned long> base; // The hash of the text of every instance
+    Vector<String> texts; // The text of the candidates, which the final check compares
     Vector<bool> candidate;
     Vector<Vector<unsigned int>> callees;
     for unsigned long i = 0ul; i < count; i++ {
@@ -365,9 +385,11 @@ public f<InstanceClasses> computeInstanceClasses(InstanceTables& tables, const S
         unsigned long hash = mixHash(0ul, i + 1ul); // A class of its own, unless the text is found
         bool isCandidate = false;
         Vector<unsigned int> calls;
+        String candidateText;
         if isDeduplicable(tables, bodies, id, instance) {
             const String text = fingerprinter.print(instance, bodies.getConst(instance.body));
             if text.getLength() > 0ul {
+                candidateText = text;
                 hash = hashText(text);
                 calls = fingerprinter.callees;
                 isCandidate = true;
@@ -375,13 +397,16 @@ public f<InstanceClasses> computeInstanceClasses(InstanceTables& tables, const S
             }
         }
         base.pushBack(hash);
+        texts.pushBack(candidateText);
         candidate.pushBack(isCandidate);
         callees.pushBack(calls);
     }
     // The partition refinement: the class of an instance is its text and the classes of the functions that it calls, until the number of classes stops growing
     Vector<unsigned long> classes = base;
     unsigned long previous = 0ul;
-    for unsigned int round = 0u; round < 64u; round++ {
+    bool stable = false;
+    // A refinement splits classes and so ends within as many rounds as there are instances
+    for unsigned long round = 0ul; round <= count; round++ {
         Vector<unsigned long> next = base;
         UnorderedMap<unsigned long, bool> distinct;
         for unsigned long i = 0ul; i < count; i++ {
@@ -399,9 +424,14 @@ public f<InstanceClasses> computeInstanceClasses(InstanceTables& tables, const S
         classes = next;
         const unsigned long size = distinct.getSize();
         if size == previous {
+            stable = true;
             break;
         }
         previous = size;
+    }
+    if !stable {
+        classesOut.candidates = 0ul;
+        return classesOut; // Not converged: nothing is merged
     }
     UnorderedMap<unsigned long, unsigned int> firstOfClass;
     for unsigned long i = 0ul; i < count; i++ {
@@ -411,9 +441,36 @@ public f<InstanceClasses> computeInstanceClasses(InstanceTables& tables, const S
         const unsigned long key = classes.get(i);
         if firstOfClass.contains(key) {
             classesOut.representative[i] = firstOfClass.get(key);
-            classesOut.merged++;
         } else {
             firstOfClass.upsert(key, cast<unsigned int>(i));
+        }
+    }
+    // The hashes only propose the classes. An instance stays with its representative if its text is the same, and the functions that it calls have the same
+    // representatives, whatever the hashes say. If one does not, it is a class of its own, which can split the instances that call it: so check until none does
+    bool changed = true;
+    while changed {
+        changed = false;
+        for unsigned long i = 0ul; i < count; i++ {
+            const unsigned long representative = cast<unsigned long>(classesOut.representative.get(i));
+            if representative == i {
+                continue;
+            }
+            bool same = texts.get(i) == texts.get(representative);
+            const Vector<unsigned int>& calls = callees.get(i);
+            const Vector<unsigned int>& representativeCalls = callees.get(representative);
+            same = same && calls.getSize() == representativeCalls.getSize();
+            for unsigned long c = 0ul; same && c < calls.getSize(); c++ {
+                same = classesOut.representative.get(calls.get(c)) == classesOut.representative.get(representativeCalls.get(c));
+            }
+            if !same {
+                classesOut.representative[i] = cast<unsigned int>(i);
+                changed = true;
+            }
+        }
+    }
+    for unsigned long i = 0ul; i < count; i++ {
+        if cast<unsigned long>(classesOut.representative.get(i)) != i {
+            classesOut.merged++;
         }
     }
     return classesOut;
