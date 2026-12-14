@@ -43,6 +43,111 @@ f<bool> testLinkBitcodeModules() {
     return true;
 }
 
+/**
+ * Define `void <name>() { <callee>(); }` in the module, where the callee is only declared there
+ */
+p defineCaller(llvm::LLVMContext& context, llvm::Module& module, string name, string callee) {
+    llvm::IRBuilder builder = llvm::IRBuilder(context);
+    Vector<llvm::Type> noArgs;
+    const llvm::Type fctType = llvm::getFunctionType(builder.getVoidTy(), noArgs);
+    llvm::Function calleeDecl = llvm::Function(module, callee, fctType);
+    calleeDecl.setLinkage(llvm::LLVMLinkage::ExternalLinkage);
+    llvm::Function function = llvm::Function(module, name, fctType);
+    function.setLinkage(llvm::LLVMLinkage::ExternalLinkage);
+    llvm::BasicBlock entry = llvm::BasicBlock(context, "");
+    function.pushBack(entry);
+    builder.setInsertPoint(entry);
+    Vector<llvm::Value> noValues;
+    builder.createCall(calleeDecl, noValues);
+    builder.createRetVoid();
+}
+
+#[test]
+f<bool> testLinkBitcodeModulesWithoutModules() {
+    llvm::LLVMContext context;
+    llvm::Module lto = llvm::Module("lto", context);
+    Vector<llvm::Module*> modules;
+    assert linkBitcodeModules(lto, modules);
+    assert lto.getDefinedFunctionCount() == 0ul;
+    return true;
+}
+
+#[test]
+f<bool> testLinkBitcodeModulesWithOneModule() {
+    llvm::LLVMContext context;
+    llvm::Module only = llvm::Module("only", context);
+    llvm::Module lto = llvm::Module("lto", context);
+    defineEmptyFunction(context, only, "fromOnly");
+    Vector<llvm::Module*> modules;
+    modules.pushBack(&only);
+    assert linkBitcodeModules(lto, modules);
+    assert lto.getDefinedFunctionCount() == 1ul;
+    assert lto.printToString().contains("@fromOnly");
+    return true;
+}
+
+#[test]
+f<bool> testLinkBitcodeModulesKeepsTheOrderOfAnOddNumberOfModules() {
+    // Five modules take the rounds 5 -> 3 -> 2 -> 1: the module without a neighbor waits twice, and the order must survive that
+    llvm::LLVMContext context;
+    llvm::Module m0 = llvm::Module("m0", context);
+    llvm::Module m1 = llvm::Module("m1", context);
+    llvm::Module m2 = llvm::Module("m2", context);
+    llvm::Module m3 = llvm::Module("m3", context);
+    llvm::Module m4 = llvm::Module("m4", context);
+    llvm::Module lto = llvm::Module("lto", context);
+    defineEmptyFunction(context, m0, "fn0");
+    defineEmptyFunction(context, m1, "fn1");
+    defineEmptyFunction(context, m2, "fn2");
+    defineEmptyFunction(context, m3, "fn3");
+    defineEmptyFunction(context, m4, "fn4");
+    Vector<llvm::Module*> modules;
+    modules.pushBack(&m0);
+    modules.pushBack(&m1);
+    modules.pushBack(&m2);
+    modules.pushBack(&m3);
+    modules.pushBack(&m4);
+    assert linkBitcodeModules(lto, modules);
+    assert lto.getDefinedFunctionCount() == 5ul;
+    const String text = lto.printToString();
+    assert text.find("@fn0") < text.find("@fn1");
+    assert text.find("@fn1") < text.find("@fn2");
+    assert text.find("@fn2") < text.find("@fn3");
+    assert text.find("@fn3") < text.find("@fn4");
+    return true;
+}
+
+#[test]
+f<bool> testLinkBitcodeModulesResolvesADeclarationAcrossRounds() {
+    // The first module only declares the callee, which the last one defines: the two meet in the last round
+    llvm::LLVMContext context;
+    llvm::Module m0 = llvm::Module("m0", context);
+    llvm::Module m1 = llvm::Module("m1", context);
+    llvm::Module m2 = llvm::Module("m2", context);
+    llvm::Module m3 = llvm::Module("m3", context);
+    llvm::Module m4 = llvm::Module("m4", context);
+    llvm::Module lto = llvm::Module("lto", context);
+    defineCaller(context, m0, "caller", "callee");
+    defineEmptyFunction(context, m1, "other1");
+    defineEmptyFunction(context, m2, "other2");
+    defineEmptyFunction(context, m3, "other3");
+    defineEmptyFunction(context, m4, "callee");
+    Vector<llvm::Module*> modules;
+    modules.pushBack(&m0);
+    modules.pushBack(&m1);
+    modules.pushBack(&m2);
+    modules.pushBack(&m3);
+    modules.pushBack(&m4);
+    assert linkBitcodeModules(lto, modules);
+    // The declaration became the definition: five definitions, and no remaining declaration of the callee
+    assert lto.getDefinedFunctionCount() == 5ul;
+    const String text = lto.printToString();
+    assert !text.contains("declare void @callee");
+    assert text.contains("define void @callee");
+    assert text.contains("call void @callee()");
+    return true;
+}
+
 #[test]
 f<bool> testLinkBitcodeModulesFailsOnADuplicateDefinition() {
     llvm::LLVMContext context;
