@@ -1053,10 +1053,12 @@ f<ExprResult> ExprEmitter.emitLambda(SirId id) {
     // The address of the slot of each captured variable, also for a reference variable
     Vector<llvm::Value> addresses;
     for unsigned int i = 0u; i < node.captures.count; i++ {
-        const SirId sourceId = ctx.body.store.getCaptureInit(ctx.body.store.getChild(node.captures, i)).source;
-        ExprResult source = this.emit(sourceId);
-        if this.isByRefCapture(sourceId) {
-            // The slot of a capture by reference of the enclosing lambda holds the address of the variable: that address is captured, not the slot
+        const CaptureInitNode& capture = ctx.body.store.getCaptureInit(ctx.body.store.getChild(node.captures, i));
+        ExprResult source = this.emit(capture.source);
+        // A reference that is captured by reference is an alias of its referent: the capture holds the address of the referent
+        const bool aliasesReferent = capture.mode == CaptureMode::BY_REFERENCE && ctx.store.get(capture.header.valueType.id).kind == TypeKind::REF;
+        if aliasesReferent || this.isByRefCapture(capture.source) {
+            // The slot of a capture by reference of the enclosing lambda, and the slot of a reference, hold the address of the variable: that address is captured, not the slot
             addresses.pushBack(resolveAddress(ctx, source));
         } else {
             addresses.pushBack(source.refPtr.isNull() ? source.ptr : source.refPtr);
