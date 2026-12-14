@@ -341,6 +341,9 @@ f<bool> testRejectedArguments() {
 
 #[test]
 f<bool> testMainSourceFileFromManifest() {
+    // The guard of install and uninstall reads the real environment, which has the variable in the Docker image
+    const Result<string> originalDockerized = getEnv(ENV_VAR_DOCKERIZED);
+    assert setEnv(ENV_VAR_DOCKERIZED, "false");
     // Every command, that takes a main source file, uses the entry of the manifest, if none is given
     string[2] buildArgs = ["spice", "build"];
     CliRun build;
@@ -393,6 +396,7 @@ f<bool> testMainSourceFileFromManifest() {
         assert !noManifest.run(2, args);
         assert noManifest.exitCode != 0;
     }
+    restoreDockerized(originalDockerized);
     return true;
 }
 
