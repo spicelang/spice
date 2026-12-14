@@ -32,17 +32,17 @@ assert.then.L12:                                  ; preds = %0
 
 assert.exit.L12:                                  ; preds = %0
   call void @_ZN5Timer5startEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  call void @_Z5delayi(i32 noundef 10) #4
+  %6 = call noundef i32 @usleep(i32 noundef 10000)
   call void @_ZN5Timer4stopEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  %6 = call noundef i64 @_ZN5Timer11getDurationEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  %7 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.0, i64 noundef 10, i32 noundef 3, i64 noundef %6)
-  %8 = add i64 %6, -7
-  %land_phi.i = icmp ult i64 %8, 7
+  %7 = call noundef i64 @_ZN5Timer11getDurationEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
+  %8 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.0, i64 noundef 10, i32 noundef 3, i64 noundef %7)
+  %9 = add i64 %7, -7
+  %land_phi.i = icmp ult i64 %9, 7
   br i1 %land_phi.i, label %assert.exit.L16, label %assert.then.L16, !prof !5
 
 assert.then.L16:                                  ; preds = %assert.exit.L12
-  %9 = load ptr, ptr @stderr, align 8
-  %10 = call i64 @fwrite(ptr nonnull @anon.string.1, i64 85, i64 1, ptr %9) #5
+  %10 = load ptr, ptr @stderr, align 8
+  %11 = call i64 @fwrite(ptr nonnull @anon.string.1, i64 85, i64 1, ptr %10) #5
   call void @exit(i32 1)
   unreachable
 
@@ -50,49 +50,49 @@ assert.exit.L16:                                  ; preds = %assert.exit.L12
   store i64 0, ptr %duration, align 8
   call void @_ZN5Timer4ctorEiPm(ptr noundef nonnull align 8 dereferenceable(32) %1, i32 noundef 0, ptr noundef nonnull align 8 %duration) #4
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(32) %t, ptr noundef nonnull align 8 dereferenceable(32) %1, i64 32, i1 false)
-  %11 = call noundef i64 @_ZN5Timer11getDurationEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  %12 = icmp eq i64 %11, 0
-  br i1 %12, label %assert.exit.L21, label %assert.then.L21, !prof !5
+  %12 = call noundef i64 @_ZN5Timer11getDurationEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
+  %13 = icmp eq i64 %12, 0
+  br i1 %13, label %assert.exit.L21, label %assert.then.L21, !prof !5
 
 assert.then.L21:                                  ; preds = %assert.exit.L16
-  %13 = load ptr, ptr @stderr, align 8
-  %14 = call i64 @fwrite(ptr nonnull @anon.string.2, i64 72, i64 1, ptr %13) #5
+  %14 = load ptr, ptr @stderr, align 8
+  %15 = call i64 @fwrite(ptr nonnull @anon.string.2, i64 72, i64 1, ptr %14) #5
   call void @exit(i32 1)
   unreachable
 
 assert.exit.L21:                                  ; preds = %assert.exit.L16
-  %15 = load i64, ptr %duration, align 8
-  %16 = icmp eq i64 %15, 0
-  br i1 %16, label %assert.exit.L22, label %assert.then.L22, !prof !5
+  %16 = load i64, ptr %duration, align 8
+  %17 = icmp eq i64 %16, 0
+  br i1 %17, label %assert.exit.L22, label %assert.then.L22, !prof !5
 
 assert.then.L22:                                  ; preds = %assert.exit.L21
-  %17 = load ptr, ptr @stderr, align 8
-  %18 = call i64 @fwrite(ptr nonnull @anon.string.3, i64 65, i64 1, ptr %17) #5
+  %18 = load ptr, ptr @stderr, align 8
+  %19 = call i64 @fwrite(ptr nonnull @anon.string.3, i64 65, i64 1, ptr %18) #5
   call void @exit(i32 1)
   unreachable
 
 assert.exit.L22:                                  ; preds = %assert.exit.L21
   call void @_ZN5Timer5startEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  call void @_Z5delayi(i32 noundef 10) #4
+  %20 = call noundef i32 @usleep(i32 noundef 10000)
   call void @_ZN5Timer5pauseEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  call void @_Z5delayi(i32 noundef 100) #4
+  %21 = call noundef i32 @usleep(i32 noundef 100000)
   call void @_ZN5Timer6resumeEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  call void @_Z5delayi(i32 noundef 10) #4
+  %22 = call noundef i32 @usleep(i32 noundef 10000)
   call void @_ZN5Timer4stopEv(ptr noundef nonnull align 8 dereferenceable(32) %t) #4
-  %19 = load i64, ptr %duration, align 8
-  %20 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.0, i64 noundef 20000, i32 noundef 5000, i64 noundef %19)
-  %21 = add i64 %19, -15000
-  %land_phi.i2 = icmp ult i64 %21, 10001
+  %23 = load i64, ptr %duration, align 8
+  %24 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.0, i64 noundef 20000, i32 noundef 5000, i64 noundef %23)
+  %25 = add i64 %23, -15000
+  %land_phi.i2 = icmp ult i64 %25, 10001
   br i1 %land_phi.i2, label %assert.exit.L30, label %assert.then.L30, !prof !5
 
 assert.then.L30:                                  ; preds = %assert.exit.L22
-  %22 = load ptr, ptr @stderr, align 8
-  %23 = call i64 @fwrite(ptr nonnull @anon.string.4, i64 84, i64 1, ptr %22) #5
+  %26 = load ptr, ptr @stderr, align 8
+  %27 = call i64 @fwrite(ptr nonnull @anon.string.4, i64 84, i64 1, ptr %26) #5
   call void @exit(i32 1)
   unreachable
 
 assert.exit.L30:                                  ; preds = %assert.exit.L22
-  %24 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.1)
+  %28 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.1)
   ret i32 0
 }
 
@@ -105,8 +105,6 @@ declare void @exit(i32) local_unnamed_addr #2
 
 declare void @_ZN5Timer5startEv(ptr) local_unnamed_addr
 
-declare void @_Z5delayi(i32) local_unnamed_addr
-
 declare void @_ZN5Timer4stopEv(ptr) local_unnamed_addr
 
 declare void @_ZN5Timer4ctorEiPm(ptr, i32, ptr) local_unnamed_addr
@@ -117,6 +115,9 @@ declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr no
 declare void @_ZN5Timer5pauseEv(ptr) local_unnamed_addr
 
 declare void @_ZN5Timer6resumeEv(ptr) local_unnamed_addr
+
+; Function Attrs: nounwind
+declare noundef i32 @usleep(i32 noundef) local_unnamed_addr #4
 
 ; Function Attrs: nofree nounwind
 declare noundef i64 @fwrite(ptr noundef readonly captures(none), i64 noundef, i64 noundef, ptr noundef captures(none)) local_unnamed_addr #0

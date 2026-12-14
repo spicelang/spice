@@ -72,6 +72,7 @@ public type TargetSettings struct {
     public bool useLifetimeMarkers = false // `llvm.lifetime.start/end` for the stack slots. The address and the memory sanitizer need them
     public bool verifyEachPass = false // Test mode: the optimizer verifies the module after each pass
     public bool errorReturnTracing = false // Not a release build and not freestanding: a panic prints the recorded error return trace
+    public bool inlineAcrossModules = false // An `inline` function of another module is emitted into the module that calls it, so that LLVM can inline it without LTO
 }
 
 /**

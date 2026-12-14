@@ -1,0 +1,25 @@
+// An inline function of this module is emitted into the module that calls it when the build is optimized, so that it is inlined without LTO.
+// That only works for a function that uses nothing private to this module.
+
+public f<int> scaled(int x) {
+    return x * 3 + 1;
+}
+
+f<int> hidden(int x) {
+    return x - 1;
+}
+
+// Uses nothing but its parameter: inlined into the caller
+public inline f<int> twice(int x) {
+    return x + x;
+}
+
+// Calls a public function of this module: inlined, the call of `scaled` is left
+public inline f<int> viaPublic(int x) {
+    return scaled(x) + 1;
+}
+
+// Calls a private function of this module: the caller could not reach `hidden`, so the function stays a call
+public inline f<int> viaPrivate(int x) {
+    return hidden(x) + 1;
+}

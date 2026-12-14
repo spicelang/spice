@@ -77,7 +77,7 @@ main:                                   # @main
 	leaq	.Lstr(%rip), %rdi
 	callq	puts@PLT
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
@@ -85,238 +85,190 @@ main:                                   # @main
 	movq	%r14, %rdi
 	xorl	%esi, %esi
 	callq	memset@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
 	movaps	%xmm0, 96(%rsp)
 	movaps	%xmm1, 112(%rsp)
 	movaps	%xmm2, 128(%rsp)
-	leaq	72(%rsp), %rbx
+	leaq	24(%rsp), %rdi
 	leaq	96(%rsp), %rsi
-	movq	%rbx, %rdi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%rbx, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
 	movl	$1, %ebx
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.1:                                # %for.head.L13
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
 	movups	%xmm2, 32(%r14)
 	movups	%xmm1, 16(%r14)
 	movups	%xmm0, (%r14)
-	leaq	72(%rsp), %r15
-	movq	%r15, %rdi
+	leaq	24(%rsp), %rdi
 	movq	%r14, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%r15, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.2:                                # %for.head.L13.1
 	leaq	192(%rsp), %r15
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
 	movups	%xmm2, 32(%r15)
 	movups	%xmm1, 16(%r15)
 	movups	%xmm0, (%r15)
-	leaq	72(%rsp), %r12
-	movq	%r12, %rdi
+	leaq	24(%rsp), %rdi
 	movq	%r15, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%r12, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.3:                                # %for.head.L13.2
 	leaq	240(%rsp), %r12
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
 	movups	%xmm2, 32(%r12)
 	movups	%xmm1, 16(%r12)
 	movups	%xmm0, (%r12)
-	leaq	72(%rsp), %r13
-	movq	%r13, %rdi
+	leaq	24(%rsp), %rdi
 	movq	%r12, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%r13, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.4:                                # %for.head.L13.3
 	leaq	288(%rsp), %r13
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
 	movups	%xmm2, 32(%r13)
 	movups	%xmm1, 16(%r13)
 	movups	%xmm0, (%r13)
-	leaq	72(%rsp), %rbp
-	movq	%rbp, %rdi
+	leaq	24(%rsp), %rdi
 	movq	%r13, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%rbp, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.5:                                # %for.head.L13.4
-	leaq	336(%rsp), %r13
+	leaq	336(%rsp), %rbp
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
-	movups	%xmm2, 32(%r13)
-	movups	%xmm1, 16(%r13)
-	movups	%xmm0, (%r13)
-	leaq	72(%rsp), %rbp
-	movq	%rbp, %rdi
-	movq	%r13, %rsi
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
+	movups	%xmm2, 32(%rbp)
+	movups	%xmm1, 16(%rbp)
+	movups	%xmm0, (%rbp)
+	leaq	24(%rsp), %rdi
+	movq	%rbp, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%rbp, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.6:                                # %for.head.L13.5
-	leaq	384(%rsp), %r13
+	leaq	384(%rsp), %rbp
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
-	movups	%xmm2, 32(%r13)
-	movups	%xmm1, 16(%r13)
-	movups	%xmm0, (%r13)
-	leaq	72(%rsp), %rbp
-	movq	%rbp, %rdi
-	movq	%r13, %rsi
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
+	movups	%xmm2, 32(%rbp)
+	movups	%xmm1, 16(%rbp)
+	movups	%xmm0, (%rbp)
+	leaq	24(%rsp), %rdi
+	movq	%rbp, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%rbp, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.7:                                # %for.head.L13.6
-	leaq	432(%rsp), %r13
+	leaq	432(%rsp), %rbp
 	leaq	_Z15lambda.L14C29.0v(%rip), %rsi
-	movq	%rsp, %rdi
+	leaq	48(%rsp), %rdi
 	xorl	%edx, %edx
 	xorl	%ecx, %ecx
 	callq	_ZN6Thread4ctorEPFvE@PLT
-	movups	(%rsp), %xmm0
-	movups	16(%rsp), %xmm1
-	movups	32(%rsp), %xmm2
-	movups	%xmm2, 32(%r13)
-	movups	%xmm1, 16(%r13)
-	movups	%xmm0, (%r13)
-	leaq	72(%rsp), %rbp
-	movq	%rbp, %rdi
-	movq	%r13, %rsi
+	movups	48(%rsp), %xmm0
+	movups	64(%rsp), %xmm1
+	movups	80(%rsp), %xmm2
+	movups	%xmm2, 32(%rbp)
+	movups	%xmm1, 16(%rbp)
+	movups	%xmm0, (%rbp)
+	leaq	24(%rsp), %rdi
+	movq	%rbp, %rsi
 	callq	_ZN6Thread3runEv@PLT
-	movq	%rbp, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 32(%rsp)
 	jne	.LBB1_17
 # %bb.8:                                # %for.head.L13.7
-	leaq	48(%rsp), %rbp
+	movq	%rsp, %rdi
 	leaq	96(%rsp), %rsi
-	movq	%rbp, %rdi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%rbp, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.9:                                # %for.head.L22
-	leaq	48(%rsp), %rbp
-	movq	%rbp, %rdi
+	movq	%rsp, %rdi
 	movq	%r14, %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%rbp, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.10:                               # %for.head.L22.1
-	leaq	48(%rsp), %r14
-	movq	%r14, %rdi
+	movq	%rsp, %rdi
 	movq	%r15, %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%r14, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.11:                               # %for.head.L22.2
-	leaq	48(%rsp), %r14
-	movq	%r14, %rdi
+	movq	%rsp, %rdi
 	movq	%r12, %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%r14, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.12:                               # %for.head.L22.3
-	leaq	48(%rsp), %r14
-	movq	%r14, %rdi
-	leaq	288(%rsp), %rsi
+	movq	%rsp, %rdi
+	movq	%r13, %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%r14, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.13:                               # %for.head.L22.4
-	leaq	48(%rsp), %r14
-	movq	%r14, %rdi
+	movq	%rsp, %rdi
 	leaq	336(%rsp), %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%r14, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.14:                               # %for.head.L22.5
-	leaq	48(%rsp), %r14
-	movq	%r14, %rdi
+	movq	%rsp, %rdi
 	leaq	384(%rsp), %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%r14, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.15:                               # %for.head.L22.6
-	leaq	48(%rsp), %r14
-	movq	%r14, %rdi
-	leaq	432(%rsp), %rsi
+	movq	%rsp, %rdi
+	movq	%rbp, %rsi
 	callq	_ZN6Thread4joinEv@PLT
-	movq	%r14, %rdi
-	callq	_ZN6ResultIbE5isErrEv@PLT
-	testb	%al, %al
+	cmpl	$0, 8(%rsp)
 	jne	.LBB1_17
 # %bb.16:                               # %for.head.L22.7
 	leaq	.Lprintf.str.2(%rip), %rdi

@@ -53,6 +53,13 @@ a function or procedure as inlineable, the compiler is forced to always inline i
     Marking private functions/procedures with the `inline` keyword is not necessary in most of the cases, because the compiler
     inlines smaller, private scoped functions automatically when compiling with an optimization level >= O1.
 
+!!! note "Inlining across modules"
+    A function of another module is only visible to the compiler as a declaration. To inline it without link-time optimization (`-lto`),
+    the compiler emits a copy of an `inline` function into every module that calls it, when compiling with an optimization level >= O1
+    without debug info (`--debug-info`) and not for a freestanding target. This only works for functions that use nothing private to their module:
+    a call of a private function or the use of a private global keeps the function a regular call, unless `-lto` is used. A build with
+    `-O0` keeps all calls, so that debuggers and stack traces show the functions that were written.
+
 ### Applicable for
 
 - Functions

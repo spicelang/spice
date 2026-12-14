@@ -81,6 +81,10 @@ public f<llvm::Function> declareFunction(FnEmitContext& ctx, FunctionInstanceId 
     if returnABI.isIndirect() {
         addSRetParamAttrs(*ctx.unit, fct, returnABI.memoryType);
     }
+    // The module emitter defines the `inline` functions of other modules in this module, so that they can be inlined without LTO
+    if ctx.unit.settings.inlineAcrossModules {
+        ctx.unit.declaredFunctions.pushBack(id);
+    }
     return fct;
 }
 

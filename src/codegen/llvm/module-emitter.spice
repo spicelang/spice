@@ -20,6 +20,15 @@ import "@/sema/model/instances";
 import "@/sema/model/member-queries";
 import "@/sema/model/resolved";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-children";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-call";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-nodes-temp";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
@@ -76,6 +85,7 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
  */
 public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
     this.vtables.isRttiRuntime = this.isRttiRuntime;
+    this.unit.moduleIndex = module.index;
     // The declarations are in the order of the definitions in the source. The members that the compiler adds have no syntax node, and no definition to visit
     for unsigned long i = 0ul; i < this.decls.size(); i++ {
         const DeclId decl = makeDeclId(cast<unsigned int>(i));
@@ -90,6 +100,10 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
             case DeclKind::EXT: { this.functions.declareExt(decl); }
             default: {}
         }
+    }
+    // The `inline` functions that this module calls from other modules are defined here, behind the functions that call them
+    if this.unit.settings.inlineAcrossModules {
+        this.emitForeignInlineFunctions();
     }
     // The test main follows the functions of the main module
     if this.testMain != nil<TestMainEmitter*> {
@@ -166,8 +180,9 @@ p ModuleEmitter.emitFunctions(ModuleId module, DeclId decl, const DeclHeader& he
  * @param isExported Whether the function has external linkage
  * @param isImplicit Whether the compiler added the function
  * @param manifestationIndex The index of the instance among the instances of its declaration
+ * @param isCopy Whether the function belongs to another module. This module holds an internal copy of it, which LLVM inlines
  */
-p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImplicit, unsigned long manifestationIndex = 0ul) {
+p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImplicit, unsigned long manifestationIndex = 0ul, bool isCopy = false) {
     const FunctionInstance& instance = this.instances.functions.get(id);
     const FunctionDecl& function = this.model.getFunctionDecl(instance);
     assert instance.body != noSirBodyId();
@@ -175,8 +190,8 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.name = this.model.getFunctionName(id);
     spec.isFunction = isFunctionInstance(instance);
     spec.returnType = instance.returnType;
-    spec.linkage = isExported ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage;
-    if isExported && this.isLibcRuntime && this.decls.get(instance.decl).isPublic {
+    spec.linkage = isExported && !isCopy ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage;
+    if isExported && !isCopy && this.isLibcRuntime && this.decls.get(instance.decl).isPublic {
         spec.linkage = llvm::LLVMLinkage::WeakAnyLinkage;
     }
     spec.isInline = this.resolved.hasDeclType(instance.decl) && this.resolved.getDeclType(instance.decl).quals.isInline();
@@ -202,6 +217,109 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
         return;
     }
     this.functions.emit(spec, this.bodies.getConst(instance.body));
+}
+
+/**
+ * Define the `inline` functions of other modules that this module calls. A function of another module is only a declaration to LLVM, so it cannot be inlined
+ * without LTO. An internal copy of it in this module can: it has `alwaysinline`, so no call of it is left, and LLVM drops it afterwards. The functions that the
+ * copies call are declared on the way, which is why the list of the declared functions grows while it is walked. A function that cannot be copied stays a call
+ */
+p ModuleEmitter.emitForeignInlineFunctions() {
+    unsigned long next = 0ul;
+    while next < this.unit.declaredFunctions.getSize() {
+        const FunctionInstanceId id = this.unit.declaredFunctions.get(next);
+        next++;
+        if this.canCopyForeignInline(id) {
+            this.emitInstance(id, false, false, 0ul, true);
+        }
+    }
+}
+
+/**
+ * Whether the function is `inline`, belongs to another module and can be emitted into this one: its body uses nothing that is private to its module
+ * and nothing that the module emitter has to bring along. The check is conservative: a kind of node that it does not know, a call of a function that the other
+ * module does not export, or a node that refers to a struct, a global, a lambda or a runtime function makes the function stay a call
+ */
+f<bool> ModuleEmitter.canCopyForeignInline(FunctionInstanceId id) {
+    const FunctionInstance& instance = this.instances.functions.get(id);
+    const DeclHeader& header = this.decls.get(instance.decl);
+    if header.module.index == this.unit.moduleIndex || instance.body == noSirBodyId() || !this.resolved.hasDeclType(instance.decl) ||
+        !this.resolved.getDeclType(instance.decl).quals.isInline() {
+        return false;
+    }
+    if !this.isSubstantiatedFunction(instance.templateTypes) || instance.defaultMethod != noFunctionInstanceId() {
+        return false;
+    }
+    const SirBody& body = this.bodies.getConst(instance.body);
+    if body.hasErrors || !isSirId(body.root) {
+        return false;
+    }
+    Vector<SirId> pending;
+    pending.pushBack(body.root);
+    while !pending.isEmpty() {
+        const SirId node = pending.popBack();
+        if !this.isCopyableNode(body.store, node) {
+            return false;
+        }
+        collectSirChildren(body.store, node, pending);
+    }
+    return true;
+}
+
+/**
+ * Whether a function that is called from another module can be reached by name, which is what its copy needs: it is public, so the module of it defines it with
+ * external linkage
+ */
+f<bool> ModuleEmitter.isCallable(FunctionInstanceId id) {
+    if !isFunctionInstanceId(id) {
+        return true; // No function at all, e.g. the copy constructor of a trivial type
+    }
+    const FunctionInstance& instance = this.instances.functions.get(id);
+    if instance.defaultMethod != noFunctionInstanceId() {
+        return false;
+    }
+    const DeclHeader& header = this.decls.get(instance.decl);
+    // The symbol of an implicit member of a struct is always public
+    if !isNodeId(header.node) {
+        return true;
+    }
+    const FunctionDecl& function = this.decls.functions.get(header.slot);
+    return header.isPublic && !function.flags.isPanicHandler && !function.flags.isAllocatorFunction && !function.flags.isInterfaceDefaultMethod;
+}
+
+/**
+ * Whether a node can be part of a copy of a function: it refers to no function, global or type information of its own module, and to functions that are public only
+ */
+f<bool> ModuleEmitter.isCopyableNode(const SirStore& store, SirId id) {
+    switch store.getKind(id) {
+        case SirKind::LOCAL_REF, SirKind::THIS, SirKind::FIELD_ACCESS, SirKind::DEREF, SirKind::ADDR_OF, SirKind::CONST, SirKind::STRING_LIT, SirKind::NIL,
+            SirKind::PRIM_BINARY, SirKind::PRIM_UNARY, SirKind::INC_DEC, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR, SirKind::CAST, SirKind::CONVERT,
+            SirKind::LIFETIME_START, SirKind::LIFETIME_END, SirKind::EXPR_SCOPE, SirKind::BLOCK, SirKind::EXPR_STMT, SirKind::IF, SirKind::WHILE,
+            SirKind::DO_WHILE, SirKind::FOR, SirKind::BREAK, SirKind::CONTINUE, SirKind::UNREACHABLE, SirKind::ZERO_INIT: { return true; }
+        case SirKind::INDEX: { return !store.getIndex(id).boundsCheck; }
+        case SirKind::TERNARY: { return this.isCallable(store.getTernary(id).copyCtor); }
+        case SirKind::ASSIGN: {
+            const AssignNode& node = store.getAssign(id);
+            return this.isCallable(node.fnInstance) && this.isCallable(node.dtorFn);
+        }
+        case SirKind::DECL: { return this.isCallable(store.getDecl(id).ctorFn); }
+        case SirKind::ARG: { return this.isCallable(store.getArg(id).ctorFn); }
+        case SirKind::RETURN: { return this.isCallable(store.getReturn(id).ctorFn); }
+        case SirKind::DROP: { return this.isCallable(store.getDrop(id).dtorFn); }
+        case SirKind::CALL: { return this.isCallable(store.getCall(id).callee); }
+        case SirKind::CTOR_CALL: { return this.isCallable(store.getCtorCall(id).ctorFn); }
+        case SirKind::OP_OVERLOAD_CALL: { return this.isCallable(store.getOpOverloadCall(id).fnInstance); }
+        case SirKind::GLOBAL_REF: {
+            // A public global variable is defined with external linkage by its module. A function that is used as a value is no global variable
+            const DeclHeader& header = this.decls.get(store.getGlobalRef(id).global);
+            return header.kind == DeclKind::GLOBAL_VAR && header.isPublic;
+        }
+        case SirKind::BUILTIN: {
+            const BuiltinKind kind = store.getBuiltin(id).kind;
+            return kind == BuiltinKind::SIZEOF || kind == BuiltinKind::ALIGNOF || kind == BuiltinKind::LEN;
+        }
+        default: { return false; }
+    }
 }
 
 /**

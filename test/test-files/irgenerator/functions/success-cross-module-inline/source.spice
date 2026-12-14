@@ -1,0 +1,7 @@
+import "helper";
+
+f<int> main() {
+    printf("%d\n", twice(21));
+    printf("%d\n", viaPublic(2));
+    printf("%d\n", viaPrivate(5));
+}

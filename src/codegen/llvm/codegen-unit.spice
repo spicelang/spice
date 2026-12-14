@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/unordered-map";
+import "std/data/vector";
 import "std/type/type-conversion";
 import "@/spice_packages/llvm/llvm" as llvm;
 
@@ -15,6 +16,7 @@ import "@/codegen/llvm/type-lowering";
 import "@/codegen/target/target-info";
 import "@/codegen/target/target-settings";
 import "@/sema/model/decl-id";
+import "@/sema/model/instances";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-store";
 
@@ -38,6 +40,8 @@ public type CodegenUnit struct {
     public const TargetInfo* target
     public const TargetSettings* settings
     public bool requestsLibMath = false // The module needs libm: LLVM turns a double `%` into a call to fmod on Linux. The driver passes it on to the link step
+    public unsigned int moduleIndex = 0u // The index of the module id of the source module that the unit emits
+    public Vector<FunctionInstanceId> declaredFunctions // The function instances that the unit declared, in the order of their first use. The module emitter looks for the `inline` functions of other modules among them
     UnorderedMap<unsigned int, llvm::Value> globals // The global variables of the module by the `DeclId` of their declaration
     UnorderedMap<unsigned int, llvm::Value> globalInitializers // The initial values of the global variables, by the `DeclId`: the compile-time values of the `case` labels
 }

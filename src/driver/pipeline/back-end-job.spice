@@ -194,7 +194,11 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, const Fi
     IDiagnosticSink* sink = &jobResult;
     const String modulePath = graph.get(module).path;
     jobResult.objectPath = objectPath;
-    const TargetSettings settings = createModuleSettings(inputs, modulePath);
+    TargetSettings settings = createModuleSettings(inputs, modulePath);
+    // An `inline` function of another module is emitted into the module that calls it, so that it is inlined without LTO. A build without optimization keeps the
+    // calls, like a build with debug info does: the functions are what the debugger and the stack traces show
+    // Not in a freestanding build, whose entry point is entered with an unaligned stack: more inlined code makes it use aligned stack accesses that crash there
+    settings.inlineAcrossModules = options.backend == Backend::LLVM && settings.optLevel != TargetOptLevel::O0 && settings.debugInfo == 0 && !settings.freestanding;
     // The target machine is not shared between the jobs: legacy has one per source file as well
     TargetInfo target;
     String error;

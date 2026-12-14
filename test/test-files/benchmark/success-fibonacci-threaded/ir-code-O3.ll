@@ -34,7 +34,7 @@ if.exit.L4:                                       ; preds = %1, %if.exit.L4
   br i1 %8, label %common.ret.loopexit, label %if.exit.L4
 }
 
-; Function Attrs: mustprogress noinline norecurse nounwind uwtable
+; Function Attrs: noinline norecurse nounwind uwtable
 define noundef range(i32 0, 2) i32 @main() local_unnamed_addr #1 {
 for.body.L13:
   %threads = alloca [8 x %struct.Thread], align 8
@@ -49,67 +49,78 @@ for.body.L13:
   %.fca.6.0.0.0.gep = getelementptr inbounds nuw i8, ptr %threads, i64 288
   %.fca.7.0.0.0.gep = getelementptr inbounds nuw i8, ptr %threads, i64 336
   %puts = tail call i32 @puts(ptr nonnull dereferenceable(1) @str)
+  %1 = getelementptr inbounds nuw i8, ptr %started, i64 8
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
-  %1 = getelementptr inbounds nuw i8, ptr %threads, i64 48
-  call void @llvm.memset.p0.i64(ptr noundef nonnull align 8 dereferenceable(336) %1, i8 0, i64 336, i1 false)
+  %2 = getelementptr inbounds nuw i8, ptr %threads, i64 48
+  call void @llvm.memset.p0.i64(ptr noundef nonnull align 8 dereferenceable(336) %2, i8 0, i64 336, i1 false)
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %threads, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %threads) #6
-  %2 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %2, label %common.ret, label %for.head.L13
+  %3 = load i32, ptr %1, align 8
+  %.not9 = icmp eq i32 %3, 0
+  br i1 %.not9, label %for.head.L13, label %common.ret
 
 for.head.L13:                                     ; preds = %for.body.L13
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.1.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.1.0.0.0.gep) #6
-  %3 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %3, label %common.ret, label %for.head.L13.1
+  %4 = load i32, ptr %1, align 8
+  %.not9.1 = icmp eq i32 %4, 0
+  br i1 %.not9.1, label %for.head.L13.1, label %common.ret
 
 for.head.L13.1:                                   ; preds = %for.head.L13
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.2.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.2.0.0.0.gep) #6
-  %4 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %4, label %common.ret, label %for.head.L13.2
+  %5 = load i32, ptr %1, align 8
+  %.not9.2 = icmp eq i32 %5, 0
+  br i1 %.not9.2, label %for.head.L13.2, label %common.ret
 
 for.head.L13.2:                                   ; preds = %for.head.L13.1
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.3.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.3.0.0.0.gep) #6
-  %5 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %5, label %common.ret, label %for.head.L13.3
+  %6 = load i32, ptr %1, align 8
+  %.not9.3 = icmp eq i32 %6, 0
+  br i1 %.not9.3, label %for.head.L13.3, label %common.ret
 
 for.head.L13.3:                                   ; preds = %for.head.L13.2
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.4.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.4.0.0.0.gep) #6
-  %6 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %6, label %common.ret, label %for.head.L13.4
+  %7 = load i32, ptr %1, align 8
+  %.not9.4 = icmp eq i32 %7, 0
+  br i1 %.not9.4, label %for.head.L13.4, label %common.ret
 
 for.head.L13.4:                                   ; preds = %for.head.L13.3
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.5.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.5.0.0.0.gep) #6
-  %7 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %7, label %common.ret, label %for.head.L13.5
+  %8 = load i32, ptr %1, align 8
+  %.not9.5 = icmp eq i32 %8, 0
+  br i1 %.not9.5, label %for.head.L13.5, label %common.ret
 
 for.head.L13.5:                                   ; preds = %for.head.L13.4
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.6.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.6.0.0.0.gep) #6
-  %8 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %8, label %common.ret, label %for.head.L13.6
+  %9 = load i32, ptr %1, align 8
+  %.not9.6 = icmp eq i32 %9, 0
+  br i1 %.not9.6, label %for.head.L13.6, label %common.ret
 
 for.head.L13.6:                                   ; preds = %for.head.L13.5
   call void @_ZN6Thread4ctorEPFvE(ptr noundef nonnull align 8 dereferenceable(48) %0, { ptr, ptr, i64 } noundef { ptr @_Z15lambda.L14C29.0v, ptr null, i64 0 }) #6
   call void @llvm.memcpy.p0.p0.i64(ptr noundef nonnull align 8 dereferenceable(48) %.fca.7.0.0.0.gep, ptr noundef nonnull align 8 dereferenceable(48) %0, i64 48, i1 false)
   call void @_ZN6Thread3runEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %started, ptr noundef nonnull align 8 dereferenceable(48) %.fca.7.0.0.0.gep) #6
-  %9 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %started) #6
-  br i1 %9, label %common.ret, label %for.head.L13.7
+  %10 = load i32, ptr %1, align 8
+  %.not9.7 = icmp eq i32 %10, 0
+  br i1 %.not9.7, label %for.head.L13.7, label %common.ret
 
 for.head.L13.7:                                   ; preds = %for.head.L13.6
+  %11 = getelementptr inbounds nuw i8, ptr %joined, i64 8
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %threads) #6
-  %10 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %10, label %common.ret, label %for.head.L22
+  %12 = load i32, ptr %11, align 8
+  %.not = icmp eq i32 %12, 0
+  br i1 %.not, label %for.head.L22, label %common.ret
 
 common.ret:                                       ; preds = %for.body.L13, %for.head.L13, %for.head.L13.1, %for.head.L13.2, %for.head.L13.3, %for.head.L13.4, %for.head.L13.5, %for.head.L13.6, %for.head.L13.7, %for.head.L22, %for.head.L22.1, %for.head.L22.2, %for.head.L22.3, %for.head.L22.4, %for.head.L22.5, %for.head.L22.6, %for.head.L22.7
   %common.ret.op = phi i32 [ 0, %for.head.L22.7 ], [ 1, %for.head.L13.7 ], [ 1, %for.head.L22.6 ], [ 1, %for.head.L22.5 ], [ 1, %for.head.L22.4 ], [ 1, %for.head.L22.3 ], [ 1, %for.head.L22.2 ], [ 1, %for.head.L22.1 ], [ 1, %for.head.L22 ], [ 1, %for.head.L13.6 ], [ 1, %for.head.L13.5 ], [ 1, %for.head.L13.4 ], [ 1, %for.head.L13.3 ], [ 1, %for.head.L13.2 ], [ 1, %for.head.L13.1 ], [ 1, %for.head.L13 ], [ 1, %for.body.L13 ]
@@ -117,41 +128,48 @@ common.ret:                                       ; preds = %for.body.L13, %for.
 
 for.head.L22:                                     ; preds = %for.head.L13.7
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.1.0.0.0.gep) #6
-  %11 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %11, label %common.ret, label %for.head.L22.1
+  %13 = load i32, ptr %11, align 8
+  %.not.1 = icmp eq i32 %13, 0
+  br i1 %.not.1, label %for.head.L22.1, label %common.ret
 
 for.head.L22.1:                                   ; preds = %for.head.L22
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.2.0.0.0.gep) #6
-  %12 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %12, label %common.ret, label %for.head.L22.2
+  %14 = load i32, ptr %11, align 8
+  %.not.2 = icmp eq i32 %14, 0
+  br i1 %.not.2, label %for.head.L22.2, label %common.ret
 
 for.head.L22.2:                                   ; preds = %for.head.L22.1
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.3.0.0.0.gep) #6
-  %13 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %13, label %common.ret, label %for.head.L22.3
+  %15 = load i32, ptr %11, align 8
+  %.not.3 = icmp eq i32 %15, 0
+  br i1 %.not.3, label %for.head.L22.3, label %common.ret
 
 for.head.L22.3:                                   ; preds = %for.head.L22.2
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.4.0.0.0.gep) #6
-  %14 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %14, label %common.ret, label %for.head.L22.4
+  %16 = load i32, ptr %11, align 8
+  %.not.4 = icmp eq i32 %16, 0
+  br i1 %.not.4, label %for.head.L22.4, label %common.ret
 
 for.head.L22.4:                                   ; preds = %for.head.L22.3
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.5.0.0.0.gep) #6
-  %15 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %15, label %common.ret, label %for.head.L22.5
+  %17 = load i32, ptr %11, align 8
+  %.not.5 = icmp eq i32 %17, 0
+  br i1 %.not.5, label %for.head.L22.5, label %common.ret
 
 for.head.L22.5:                                   ; preds = %for.head.L22.4
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.6.0.0.0.gep) #6
-  %16 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %16, label %common.ret, label %for.head.L22.6
+  %18 = load i32, ptr %11, align 8
+  %.not.6 = icmp eq i32 %18, 0
+  br i1 %.not.6, label %for.head.L22.6, label %common.ret
 
 for.head.L22.6:                                   ; preds = %for.head.L22.5
   call void @_ZN6Thread4joinEv(ptr dead_on_unwind nonnull writable sret(%struct.Result) align 8 %joined, ptr noundef nonnull align 8 dereferenceable(48) %.fca.7.0.0.0.gep) #6
-  %17 = call noundef zeroext i1 @_ZN6ResultIbE5isErrEv(ptr noundef nonnull align 8 dereferenceable(24) %joined) #6
-  br i1 %17, label %common.ret, label %for.head.L22.7
+  %19 = load i32, ptr %11, align 8
+  %.not.7 = icmp eq i32 %19, 0
+  br i1 %.not.7, label %for.head.L22.7, label %common.ret
 
 for.head.L22.7:                                   ; preds = %for.head.L22.6
-  %18 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.2)
+  %20 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.2)
   br label %common.ret
 }
 
@@ -172,8 +190,6 @@ declare void @llvm.memcpy.p0.p0.i64(ptr noalias writeonly captures(none), ptr no
 
 declare void @_ZN6Thread3runEv(ptr dead_on_unwind noalias writable sret(%struct.Result) align 8, ptr) local_unnamed_addr
 
-declare i1 @_ZN6ResultIbE5isErrEv(ptr) local_unnamed_addr
-
 declare void @_ZN6Thread4joinEv(ptr dead_on_unwind noalias writable sret(%struct.Result) align 8, ptr) local_unnamed_addr
 
 ; Function Attrs: nofree nounwind
@@ -183,7 +199,7 @@ declare noundef i32 @puts(ptr noundef readonly captures(none)) local_unnamed_add
 declare void @llvm.memset.p0.i64(ptr writeonly captures(none), i8, i64, i1 immarg) #5
 
 attributes #0 = { nofree nosync nounwind memory(none) uwtable }
-attributes #1 = { mustprogress noinline norecurse nounwind uwtable }
+attributes #1 = { noinline norecurse nounwind uwtable }
 attributes #2 = { nofree nounwind }
 attributes #3 = { nofree nounwind uwtable }
 attributes #4 = { mustprogress nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
