@@ -1,0 +1,21 @@
+int COUNTER = 5;
+
+f<int&> getRef() {
+    return COUNTER;
+}
+
+type Holder struct {
+    int& ref = getRef()
+}
+
+p Holder.ctor() {}
+
+f<int> main() {
+    Holder holder;
+    printf("%d\n", holder.ref);
+    // The field holds the address of COUNTER, not its value
+    COUNTER = 9;
+    printf("%d\n", holder.ref);
+    holder.ref = 11;
+    printf("%d\n", COUNTER);
+}
