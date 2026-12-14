@@ -13,6 +13,7 @@ import "@/spice_packages/llvm/llvm" as llvm;
 
 public type TestEnvironment struct : ITargetQueries, IHostEnvironment {
     public bool tpdeAvailable = false
+    public bool hasManifest = true
 }
 
 public f<llvm::Triple> TestEnvironment.getDefaultTriple() {
@@ -45,4 +46,14 @@ public f<FilePath> TestEnvironment.getSpiceBinDir() {
 
 public f<bool> TestEnvironment.fileExists(const FilePath& path) {
     return !String(path.toGenericString()).contains("does-not-exist");
+}
+
+// The project of the tests has the entry 'src/main.spice' below the dir '/project', unless a test says that there is no manifest
+public f<bool> TestEnvironment.findManifestEntry(FilePath& entry, String& error) {
+    if !this.hasManifest {
+        error = String("No spice.toml found");
+        return false;
+    }
+    entry = FilePath("/project/src/main.spice");
+    return true;
 }

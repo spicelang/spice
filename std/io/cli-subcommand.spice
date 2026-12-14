@@ -93,7 +93,7 @@ f<bool> CliSubcommand.nameOrAliasMatches(const String& name, const Vector<String
 public f<int> CliSubcommand.parse(unsigned int argc, string[] argv, int layer = 1) {
     // Check if we have any arguments
     if argc == layer {
-        if !this.positionalTypeTags.isEmpty() {
+        if this.getRequiredPositionalCount() > 0u {
             printf("Missing required positional argument(s).\n");
             return EXIT_CODE_ERROR;
         }
@@ -317,7 +317,7 @@ public f<int> CliSubcommand.parse(unsigned int argc, string[] argv, int layer = 
     }
 
     // Ensure all positional arguments were supplied
-    if positionalConsumed < cast<unsigned int>(this.positionalTypeTags.getSize()) {
+    if positionalConsumed < this.getRequiredPositionalCount() {
         printf("Missing required positional argument(s).\n");
         return EXIT_CODE_ERROR;
     }
@@ -334,7 +334,7 @@ public f<int> CliSubcommand.parse(unsigned int argc, string[] argv, int layer = 
 /**
  * Check if the argument after the given one can be taken as another value of an option, that accepts multiple values.
  * This is the case, if it does not look like an option and enough arguments remain for the positional arguments, that are
- * still missing.
+ * still missing, the optional ones included.
  *
  * @param argc Number of arguments
  * @param argv Array of argument strings
@@ -347,6 +347,7 @@ f<bool> CliSubcommand.hasAnotherValue(unsigned int argc, string[] argv, unsigned
     if nextArgNo >= argc || this.isOptionLike(argv[nextArgNo]) {
         return false;
     }
+    // The optional positional arguments are reserved as well. Otherwise, an option with multiple values would take their values
     const unsigned int missingPositionals = cast<unsigned int>(this.positionalTypeTags.getSize()) - positionalConsumed;
     return this.countPositionalCandidates(argc, argv, nextArgNo) > missingPositionals;
 }
@@ -424,6 +425,40 @@ f<unsigned int> CliSubcommand.countPositionalCandidates(unsigned int argc, strin
         argNo++;
     }
     return count;
+}
+
+/**
+ * Count the positional arguments, that the command line has to contain, i.e. the ones that are not optional
+ *
+ * @return Number of required positional arguments. They come first, as the optional ones are registered last
+ */
+f<unsigned int> CliSubcommand.getRequiredPositionalCount() {
+    unsigned int count = 0u;
+    for unsigned int slot = 0u; slot < cast<unsigned int>(this.positionalTypeTags.getSize()); slot++ {
+        if !this.isPositionalOptional(slot) {
+            count++;
+        }
+    }
+    return count;
+}
+
+/**
+ * Check whether the positional argument at the given slot is optional
+ *
+ * @param slot Index in the positional argument registry
+ * @return true if the argument is optional, false otherwise
+ */
+f<bool> CliSubcommand.isPositionalOptional(unsigned int slot) {
+    unsigned int typeTag = this.positionalTypeTags.get(slot);
+    unsigned int idx = this.positionalIndices.get(slot);
+    if typeTag == POSITIONAL_TAG_STRING {
+        return this.stringOptions.get(idx).isOptional();
+    } else if typeTag == POSITIONAL_TAG_STRING_OBJ {
+        return this.stringObjOptions.get(idx).isOptional();
+    } else if typeTag == POSITIONAL_TAG_INT {
+        return this.intOptions.get(idx).isOptional();
+    }
+    return this.filePathOptions.get(idx).isOptional();
 }
 
 f<const String&> CliSubcommand.getPositionalName(unsigned int slot) {
@@ -725,7 +760,11 @@ p CliSubcommand.printHelp(string[] argv, int layer) {
     StringStream usage;
     usage << "Usage: " << subcommand << " [options]";
     for unsigned int i = 0u; i < cast<unsigned int>(this.positionalTypeTags.getSize()); i++ {
-        usage << " <" << this.getPositionalName(i) << ">";
+        if this.isPositionalOptional(i) {
+            usage << " [" << this.getPositionalName(i) << "]";
+        } else {
+            usage << " <" << this.getPositionalName(i) << ">";
+        }
     }
     printf("%s\n\n%s\n", this.description, usage.str());
     // Print subcommands

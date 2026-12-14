@@ -11,12 +11,12 @@ The `run` subcommand can be used to compile your Spice project to an executable 
 === "Long form"
     Use the `run` subcommand by executing:
     ```sh
-    $ spice run [options] <main-source-file>
+    $ spice run [options] [main-source-file]
     ```
 === "Short form"
     Use the `run` subcommand by executing:
     ```sh
-    $ spice r [options] <main-source-file>
+    $ spice r [options] [main-source-file]
     ```
 
 ## Arguments for the program
@@ -42,6 +42,11 @@ shell, exits with 128 + signal number, e.g. 139 for a segmentation fault:
 ```
 
 If compiling the program fails, `spice run` exits with 1.
+
+## Main source file
+The main source file is optional. If you leave it out, the `entry` of the `spice.toml` manifest of your project is used. The manifest is
+searched in the current directory and its parent directories, so the subcommand also works from a subdirectory of the project. Without the `entry`
+key, the entry is `src/main.spice`, relative to the directory of the manifest.
 
 ## Options
 You can apply following options to the `run` subcommand:

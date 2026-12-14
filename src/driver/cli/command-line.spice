@@ -1,6 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // Std imports
+import "std/io/filepath";
 
 // Own imports
 import "@/driver/cli/cli-declaration";
@@ -15,7 +16,7 @@ import "@/driver/options/options-types";
  *
  * @param declaration Declaration of the command line, which the arguments are parsed with
  * @param resolver Option resolver
- * @param host Host environment, for the check of the main source file
+ * @param host Host environment, for the check of the main source file and the entry of the manifest
  * @param options Options, as they are after `finalizeOptions`
  * @param plan What the driver has to do for the options
  * @param argc Argument count
@@ -45,9 +46,22 @@ public f<int> parseCommandLine(CliDeclaration& declaration, OptionResolver& reso
         }
     }
 
+    // Without a main source file, the entry of the manifest of the project is the main source file. This also applies to the unit
+    // tests (dry run), which fake the host
+    const RawOptions& raw = declaration.raw;
+    if (raw.shouldCompile || raw.shouldInstall || raw.shouldUninstall) && raw.options.mainSourceFile.isEmpty() {
+        FilePath entry;
+        String error;
+        if !host.findManifestEntry(entry, error) {
+            printf("<main-source-file>: Not given, and the entry of the project cannot be determined: %s\n", error.getRaw());
+            printf("Run with --help for more information.\n");
+            return 1;
+        }
+        declaration.raw.options.mainSourceFile = entry;
+    }
+
     // The main source file has to exist. In --test-mode, a missing file is reported by the pipeline instead, so the compile path
     // skips the check here. So do the unit tests (dry run), which parse made-up file names.
-    const RawOptions& raw = declaration.raw;
     const bool checkCompileSourceFile = (raw.shouldCompile || raw.shouldInstall) && !raw.dryRun && !raw.options.testMode;
     if (checkCompileSourceFile || raw.shouldUninstall) && !host.fileExists(raw.options.mainSourceFile) {
         printf("<main-source-file>: File does not exist: %s\n", raw.options.mainSourceFile.toString());

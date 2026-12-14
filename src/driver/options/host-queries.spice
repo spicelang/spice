@@ -56,4 +56,14 @@ public type IHostEnvironment interface {
      * @return Whether the file exists
      */
     public f<bool> fileExists(const FilePath& path);
+
+    /**
+     * Find the entry of the project the working dir belongs to: the 'entry' of the nearest spice.toml in the working dir or a
+     * parent dir, or its default, relative to the dir of that manifest.
+     *
+     * @param entry Receives the path of the entry source file
+     * @param error Receives the reason, if there is no usable manifest
+     * @return Whether the entry was found
+     */
+    public f<bool> findManifestEntry(FilePath& entry, String& error);
 }

@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/io/dir";
+import "std/data/vector";
 import "std/io/filepath";
 import "std/os/filesystem";
 import "std/time/time";
@@ -9,6 +10,8 @@ import "std/time/time";
 // Own imports
 import "@/base/system";
 import "@/driver/options/host-queries";
+import "@/spice_packages/manifest/manifest";
+import "@/spice_packages/manifest/manifest-file";
 import "@/spice_packages/llvm/llvm" as llvm;
 import "@/spice_packages/tpde/tpde" as tpde;
 
@@ -48,4 +51,20 @@ public f<FilePath> RealEnvironment.getSpiceBinDir() {
 
 public f<bool> RealEnvironment.fileExists(const FilePath& path) {
     return path.exists();
+}
+
+public f<bool> RealEnvironment.findManifestEntry(FilePath& entry, String& error) {
+    const FilePath manifestPath = findManifest(FilePath(getCurrentWorkingDir()));
+    if manifestPath.isEmpty() {
+        error = String("No " + String(MANIFEST_FILE) + " found in the working dir or one of its parent dirs");
+        return false;
+    }
+    Manifest manifest;
+    Vector<String> errors;
+    if !loadManifest(String(manifestPath.toString()), String(MANIFEST_FILE), manifest, errors) {
+        error = errors.isEmpty() ? String("Could not read " + String(MANIFEST_FILE)) : errors.get(0l);
+        return false;
+    }
+    entry = getAbsoluteParentDir(manifestPath) / FilePath(manifest.getEntry());
+    return true;
 }

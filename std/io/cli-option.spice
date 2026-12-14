@@ -26,6 +26,7 @@ public type CliOption<T> struct {
     T& targetVariable
     Lambda<p(const T&)> callback
     bool multipleValues = false
+    bool optional = false
 }
 
 /**
@@ -126,7 +127,7 @@ public const f<const Vector<String>&> CliOption.getAliases() {
 
 /**
  * Allow the option to take multiple values. All arguments after the option are taken as its values, up to the next option
- * or the positional arguments, that are still missing. Each value is passed to the option separately.
+ * or the positional arguments, that are still missing, the optional ones included. Each value is passed to the option separately.
  */
 public p CliOption.allowMultipleValues() {
     this.multipleValues = true;
@@ -139,6 +140,23 @@ public p CliOption.allowMultipleValues() {
  */
 public const f<bool> CliOption.acceptsMultipleValues() {
     return this.multipleValues;
+}
+
+/**
+ * Mark a positional option as optional. The parser does not fail, if the argument is missing, and leaves the target variable as it
+ * is. Optional positional options have to be registered after the required ones.
+ */
+public p CliOption.makeOptional() {
+    this.optional = true;
+}
+
+/**
+ * Check whether the option is optional, i.e. whether the parser accepts the command line without it
+ *
+ * @return true if the option is optional, false otherwise
+ */
+public const f<bool> CliOption.isOptional() {
+    return this.optional;
 }
 
 /**
@@ -188,7 +206,11 @@ public const p CliOption.printHelpItem() {
     // Print name and aliases
     StringStream ss;
     if this.isPositional() {
-        ss << "  <" << this.name << ">";
+        if this.optional {
+            ss << "  [" << this.name << "]";
+        } else {
+            ss << "  <" << this.name << ">";
+        }
     } else {
         ss << "  " << this.name;
         foreach const String& optionAlias : this.aliases {

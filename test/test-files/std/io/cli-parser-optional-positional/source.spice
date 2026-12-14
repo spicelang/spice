@@ -1,0 +1,53 @@
+import "std/os/os";
+import "std/io/cli-parser";
+import "std/io/cli-subcommand";
+
+f<int> main() {
+    string input = "default-input";
+    string output = "default-output";
+    bool verbose = false;
+
+    CliParser parser = CliParser("Test Program", "This is a simple test program");
+    CliSubcommand& build = parser.addSubcommand("build", "Build something");
+    build.addFlag("--verbose", verbose, "Verbose output");
+    build.addOption("input", input, "Required input");
+    build.addOption("output", output, "Optional output").makeOptional();
+    build.setCallback(p() {});
+
+    // Both positionals given
+    string[4] bothArgs = ["prog", "build", "in.txt", "out.txt"];
+    assert parser.parse(4u, bothArgs) == EXIT_CODE_SUCCESS;
+    assert input == "in.txt" && output == "out.txt";
+
+    // The optional positional is left untouched, if it is missing
+    input = "default-input";
+    output = "default-output";
+    string[3] requiredOnlyArgs = ["prog", "build", "in.txt"];
+    assert parser.parse(3u, requiredOnlyArgs) == EXIT_CODE_SUCCESS;
+    assert input == "in.txt" && output == "default-output";
+
+    // Options can be given without the optional positional
+    string[4] flagArgs = ["prog", "build", "--verbose", "in.txt"];
+    assert parser.parse(4u, flagArgs) == EXIT_CODE_SUCCESS;
+    assert verbose;
+
+    // The required positional is still required
+    string[2] noArgs = ["prog", "build"];
+    assert parser.parse(2u, noArgs) == EXIT_CODE_ERROR;
+
+    // A subcommand with only optional positionals can be called without arguments
+    string file = "default-file";
+    CliSubcommand& check = parser.addSubcommand("check", "Check something");
+    check.addOption("file", file, "File to check").makeOptional();
+    check.setCallback(p() {});
+    string[2] checkArgs = ["prog", "check"];
+    assert parser.parse(2u, checkArgs) == EXIT_CODE_SUCCESS;
+    assert file == "default-file";
+    string[3] checkFileArgs = ["prog", "check", "a.txt"];
+    assert parser.parse(3u, checkFileArgs) == EXIT_CODE_SUCCESS;
+    assert file == "a.txt";
+
+    // The help shows the optional positionals in brackets
+    string[3] helpArgs = ["prog", "check", "--help"];
+    assert parser.parse(3u, helpArgs) == EXIT_CODE_SUCCESS;
+}

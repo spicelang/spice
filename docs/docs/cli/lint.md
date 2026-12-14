@@ -14,16 +14,21 @@ all compile errors, but it does not generate any code.
 === "Long form"
     Use the `lint` subcommand by executing:
     ```sh
-    $ spice lint [options] <main-source-file>
+    $ spice lint [options] [main-source-file]
     ```
 === "Short form"
     Use the `lint` subcommand by executing:
     ```sh
-    $ spice l [options] <main-source-file>
+    $ spice l [options] [main-source-file]
     ```
 
 The subcommand lints the main source file and all source files of your project, that it imports. The source files of the
 standard library and of [external packages](../language/modules.md) are left out.
+
+## Main source file
+The main source file is optional. If you leave it out, the `entry` of the `spice.toml` manifest of your project is used. The manifest is
+searched in the current directory and its parent directories, so the subcommand also works from a subdirectory of the project. Without the `entry`
+key, the entry is `src/main.spice`, relative to the directory of the manifest.
 
 ## Options
 You can apply following options to the `lint` subcommand:
