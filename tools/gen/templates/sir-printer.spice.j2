@@ -75,7 +75,13 @@ p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
 }
 
 {% for n in nodes %}
-p write{{ n.name }}(StringStream& out, ISirNames* {{ "names" if n.members else "_names" }}, const SirStore& {{ "store" if n.members else "_store" }}, SirId {{ "id" if n.members else "_id" }}) {
+{% set uses = namespace(names=false) %}
+{% for m in n.members %}
+{% if m.print in ["child", "children", "span", "qualtype"] or m.print.startswith("name") %}
+{% set uses.names = true %}
+{% endif %}
+{% endfor %}
+p write{{ n.name }}(StringStream& out, ISirNames* {{ "names" if uses.names else "_names" }}, const SirStore& {{ "store" if n.members else "_store" }}, SirId {{ "id" if n.members else "_id" }}) {
 {% if n.members %}
     const {{ n.struct }}& node = store.get{{ n.name }}(id);
 {% endif %}

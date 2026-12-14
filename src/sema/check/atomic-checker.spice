@@ -22,7 +22,6 @@ import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 import "@/sema/resolve/constant-decode";
-import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
 import "@/sema/types/qualifiers";
@@ -73,14 +72,6 @@ public p AtomicChecker.ctor(FnCheckContext* ctx, SemaContext* sema, const Source
 
 public f<String> AtomicChecker.getSourceText(NodeId id) {
     return this.sources.getText(this.ctx.getSpan(id));
-}
-
-f<TypedExpr> AtomicChecker.makeConstantExpr(SirId node, const QualType& valueType, const ConstValue& value, bool containsDouble) {
-    TypedExpr expr = makeTemporaryExpr(node, valueType);
-    expr.isConstant = true;
-    expr.constant = this.ctx.consts.add(value);
-    expr.containsDouble = containsDouble;
-    return expr;
 }
 
 f<TypedExpr> AtomicChecker.makeIntegerConstant(NodeId id, const astn::ConstantNode& node, TypeKind kind, const ConstValue& value) {

@@ -210,7 +210,7 @@ public f<llvm::Value> emitSyscallAsm(FnEmitContext& ctx, Vector<llvm::Value>& ar
     }
     if passNumberViaMemory {
         const llvm::Value sysCallNumberPtr = ctx.insertAlloca(regTy, String("syscall.number"));
-        builder.createStore(argValues.front(), sysCallNumberPtr);
+        storeValue(builder, argValues.front(), sysCallNumberPtr);
         llvm::Value& firstArg = argValues.front();
         firstArg = sysCallNumberPtr;
         llvm::Type& firstElementType = elementTypes.front();

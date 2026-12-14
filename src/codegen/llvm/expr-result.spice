@@ -105,6 +105,6 @@ public f<llvm::Value> resolveAddress(FnEmitContext& ctx, ExprResult& res) {
     }
     assert !res.value.isNull();
     res.ptr = ctx.insertAlloca(res.value.getType());
-    ctx.unit.builder.createStore(res.value, res.ptr);
+    storeValue(ctx.unit.builder, res.value, res.ptr);
     return res.ptr;
 }

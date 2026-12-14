@@ -59,8 +59,8 @@ class GenerateTest(unittest.TestCase):
         self.assertTrue(out.split("\n", 1)[0].endswith("do not edit"))
         self.assertIn("public type CliErrorType enum {\n    INCOMPATIBLE_OPTIONS,\n    INVALID_SANITIZER\n}", out)
         self.assertIn('case CliErrorType::INVALID_SANITIZER: { return "Invalid sanitizer"; }', out)
-        self.assertIn("public f<unsigned int> getCliErrorTypeCount() {\n    return 2u;", out)
         self.assertNotIn("#[test]", out)
+        self.assertIn("public f<unsigned int> getCliErrorTypeCount() {\n    return 2u;", generate(GOOD, gen.TEST_UTIL_OUT_PATH))
         self.assertIn("f<bool> testLexerErrorTypeCodes()", generate(GOOD, gen.TEST_OUT_PATH))
 
     def test_generation_is_deterministic(self):

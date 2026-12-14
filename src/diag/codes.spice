@@ -8,11 +8,6 @@ public type LexerErrorType enum {
     TOKENIZING_FAILED
 }
 
-// Number of codes of LexerErrorType
-public f<unsigned int> getLexerErrorTypeCount() {
-    return 1u;
-}
-
 // Text before the message of a diagnostic with a code of LexerErrorType
 public f<string> getLexerErrorTypePrefix(const LexerErrorType code) {
     switch code {
@@ -32,11 +27,6 @@ public type ParserErrorType enum {
     INVALID_ATTR_VALUE_TYPE,
     RESERVED_KEYWORD,
     RESERVED_TYPENAME
-}
-
-// Number of codes of ParserErrorType
-public f<unsigned int> getParserErrorTypeCount() {
-    return 9u;
 }
 
 // Text before the message of a diagnostic with a code of ParserErrorType
@@ -190,11 +180,6 @@ public type SemanticErrorType enum {
     MANUAL_LIFETIME_DEFAULT_VALUE,
     DTOR_REQUIRED,
     FIELD_NOT_CONSTRUCTED
-}
-
-// Number of codes of SemanticErrorType
-public f<unsigned int> getSemanticErrorTypeCount() {
-    return 133u;
 }
 
 // Text before the message of a diagnostic with a code of SemanticErrorType
@@ -354,11 +339,6 @@ public type CompilerErrorType enum {
     INVALID_MANIFEST
 }
 
-// Number of codes of CompilerErrorType
-public f<unsigned int> getCompilerErrorTypeCount() {
-    return 13u;
-}
-
 // Text before the message of a diagnostic with a code of CompilerErrorType
 public f<string> getCompilerErrorTypePrefix(const CompilerErrorType code) {
     switch code {
@@ -388,11 +368,6 @@ public type LinkerErrorType enum {
     SANITIZER_NOT_SUPPORTED_BY_LINKER_INVOKER
 }
 
-// Number of codes of LinkerErrorType
-public f<unsigned int> getLinkerErrorTypeCount() {
-    return 5u;
-}
-
 // Text before the message of a diagnostic with a code of LinkerErrorType
 public f<string> getLinkerErrorTypePrefix(const LinkerErrorType code) {
     switch code {
@@ -420,11 +395,6 @@ public type CliErrorType enum {
     INVALID_RELOCATION_MODEL,
     INVALID_CODE_MODEL,
     INVALID_CPU_FEATURE
-}
-
-// Number of codes of CliErrorType
-public f<unsigned int> getCliErrorTypeCount() {
-    return 13u;
 }
 
 // Text before the message of a diagnostic with a code of CliErrorType
@@ -472,11 +442,6 @@ public type CompilerWarningType enum {
     UNINSTALL_FAILED,
     BACKEND_WARNING,
     CONST_VIOLATION
-}
-
-// Number of codes of CompilerWarningType
-public f<unsigned int> getCompilerWarningTypeCount() {
-    return 23u;
 }
 
 // Text before the message of a diagnostic with a code of CompilerWarningType

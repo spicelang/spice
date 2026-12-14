@@ -1,8 +1,5 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
-// Std imports
-import "std/text/json/json-value";
-
 // buildVersionInfo() is not ported: it needs the llvm package, and base may only import
 // std. It moves to the driver layer.
 
@@ -39,22 +36,4 @@ public f<bool> isStringLess(const String& lhs, const String& rhs) {
         }
     }
     return lhsLength < rhsLength;
-}
-
-/**
- * Add a field to a JSON object, keeping the fields sorted by key.
- * The object takes ownership of the heap-allocated field value.
- *
- * @param object JSON object
- * @param key Field key
- * @param value Field value
- */
-public p setJsonField(JsonValue* object, const String& key, JsonValue* value) {
-    const unsigned long size = object.getObjectSize();
-    unsigned long idx = 0l;
-    while idx < size && isStringLess(object.getObjectKey(idx), key) {
-        idx++;
-    }
-    assert idx == size || object.getObjectKey(idx) != key; // Overwriting fields is not supported
-    object.insertObjectField(idx, key, value);
 }

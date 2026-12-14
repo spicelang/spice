@@ -4,6 +4,29 @@
 import "@/base/id";
 import "@/base/id-vec";
 
+public type Probe struct {
+    public heap int* payload
+    public int tag
+}
+
+public p Probe.ctor(int tag) {
+    this.tag = tag;
+    unsafe {
+        Result<heap byte*> allocResult = sAlloc(sizeof<int>());
+        this.payload = cast<heap int*>(allocResult.unwrapAndMove());
+    }
+    *this.payload = tag * 10;
+}
+
+public p Probe.ctor(const Probe& other) {
+    this.tag = other.tag;
+    unsafe {
+        Result<heap byte*> allocResult = sAlloc(sizeof<int>());
+        this.payload = cast<heap int*>(allocResult.unwrapAndMove());
+    }
+    *this.payload = *other.payload;
+}
+
 #[test]
 f<bool> testIdVecPushGetAndReallocation() {
     IdVec<Probe> probes;

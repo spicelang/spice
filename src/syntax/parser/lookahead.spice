@@ -59,8 +59,6 @@ public type Lookahead struct {
     ParserState* state = nil<ParserState*>
 }
 
-public p Lookahead.ctor() {}
-
 public p Lookahead.ctor(ParserState* state) {
     this.state = state;
 }

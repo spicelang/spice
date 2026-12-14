@@ -65,6 +65,16 @@ f<NodeId> AstStore.claimNode(NodeId reserved, AstNodeKind kind, unsigned int ind
 
 {% for n in nodes %}
 // Add a {{ n.kind }} node. The header is completed here: the id, unless it was reserved, and the span
+{% if n.nontrivial %}
+public f<NodeId> AstStore.add{{ n.name }}(const {{ n.struct }}& node, const Span& span) {
+    const NodeId id = this.claimNode(node.header.id, AstNodeKind::{{ n.kind }}, cast<unsigned int>(this.{{ n.var }}.size()));
+    const Id<{{ n.struct }}> stored = this.{{ n.var }}.push(node);
+    {{ n.struct }}& entry = this.{{ n.var }}.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
+    return id;
+}
+{% else %}
 public f<NodeId> AstStore.add{{ n.name }}({{ n.struct }} node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::{{ n.kind }}, cast<unsigned int>(this.{{ n.var }}.size()));
     node.header.id = id;
@@ -72,6 +82,7 @@ public f<NodeId> AstStore.add{{ n.name }}({{ n.struct }} node, const Span& span)
     const Id<{{ n.struct }}> _ = this.{{ n.var }}.push(node);
     return id;
 }
+{% endif %}
 public const f<{{ n.struct }}&> AstStore.get{{ n.name }}(NodeId id) {
     assert this.nodes.get(id).kind == AstNodeKind::{{ n.kind }};
     return this.{{ n.var }}.get(Id<{{ n.struct }}>(this.nodes.get(id).index));

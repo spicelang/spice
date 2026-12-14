@@ -39,8 +39,6 @@ public type ParserState struct {
     public bool isParsingFieldType = false // Data types are parsed for a struct or union field
 }
 
-public p ParserState.ctor() {}
-
 /**
  * @param stream Tokens of the file. The cursor skips the leading comments
  * @param sourceManager Manager that holds the source of the stream

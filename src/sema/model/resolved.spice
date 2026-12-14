@@ -26,12 +26,6 @@ public type GenericTypeEntry struct {
     public bool used // Set when a declaration lists the generic type (`isCoveredByGenericTypeList`)
 }
 
-public p GenericTypeEntry.ctor() {
-    this.module = noModuleId();
-    this.name = noSymbol();
-    this.used = false;
-}
-
 public p GenericTypeEntry.ctor(ModuleId module, Symbol name, const Vector<QualType>& conditions) {
     this.module = module;
     this.name = name;
@@ -82,17 +76,6 @@ f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
  */
 public p ResolvedTables.setNodeType(ModuleId module, NodeId node, const QualType& qualType) {
     this.nodeTypes.upsert(getNodeKey(module, node), qualType);
-}
-
-public f<bool> ResolvedTables.hasNodeType(ModuleId module, NodeId node) {
-    return this.nodeTypes.contains(getNodeKey(module, node));
-}
-
-/**
- * @return The type of the node. It was resolved before
- */
-public f<QualType> ResolvedTables.getNodeType(ModuleId module, NodeId node) {
-    return this.nodeTypes.get(getNodeKey(module, node));
 }
 
 public p ResolvedTables.setDeclType(DeclId decl, const QualType& qualType) {

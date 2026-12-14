@@ -246,7 +246,7 @@ public f<llvm::Function> FunctionEmitter.emit(const FunctionSpec& spec, const Si
         // The pointer to the captures gets a slot of its own behind the parameters, the captures are bound to it
         const unsigned int capturesArgIdx = argOffset + cast<unsigned int>(paramLocals.getSize());
         const llvm::Value capturesSlot = ctx.insertAlloca(llvm::getPtrTy(*this.unit.context), String("captures"));
-        ctx.unit.builder.createStore(fct.getArg(capturesArgIdx), capturesSlot);
+        storeValue(ctx.unit.builder, fct.getArg(capturesArgIdx), capturesSlot);
         if spec.captureLayout.hasCaptures() {
             unpackCaptures(ctx, capturesSlot);
         }
@@ -474,7 +474,7 @@ p FunctionEmitter.bindParam(FnEmitContext& ctx, llvm::Function fct, unsigned int
         ctx.setLocation(record.declSpan);
     }
     ctx.declareLocalAt(local, address, declSpan, cast<unsigned long>(argNumber - argOffset) + 1ul);
-    ctx.unit.builder.createStore(arg, address);
+    storeValue(ctx.unit.builder, arg, address);
 }
 
 /**

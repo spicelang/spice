@@ -155,7 +155,7 @@ p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
     out << "]";
 }
 
-p writeLocalRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
+p writeLocalRef(StringStream& out, ISirNames* _names, const SirStore& store, SirId id) {
     const LocalRefNode& node = store.getLocalRef(id);
     out << "LocalRef(";
     out << "local=";
@@ -171,7 +171,7 @@ p writeGlobalRef(StringStream& out, ISirNames* names, const SirStore& store, Sir
     out << ")";
 }
 
-p writeCaptureRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
+p writeCaptureRef(StringStream& out, ISirNames* _names, const SirStore& store, SirId id) {
     const CaptureRefNode& node = store.getCaptureRef(id);
     out << "CaptureRef(";
     out << "index=";
@@ -184,7 +184,7 @@ p writeThis(StringStream& out, ISirNames* _names, const SirStore& _store, SirId 
     out << ")";
 }
 
-p writeTempRef(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
+p writeTempRef(StringStream& out, ISirNames* _names, const SirStore& store, SirId id) {
     const TempRefNode& node = store.getTempRef(id);
     out << "TempRef(";
     out << "temp=";
@@ -615,7 +615,7 @@ p writeFree(StringStream& out, ISirNames* names, const SirStore& store, SirId id
     out << ")";
 }
 
-p writeLifetimeStart(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
+p writeLifetimeStart(StringStream& out, ISirNames* _names, const SirStore& store, SirId id) {
     const LifetimeStartNode& node = store.getLifetimeStart(id);
     out << "LifetimeStart(";
     out << "local=";
@@ -623,7 +623,7 @@ p writeLifetimeStart(StringStream& out, ISirNames* names, const SirStore& store,
     out << ")";
 }
 
-p writeLifetimeEnd(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
+p writeLifetimeEnd(StringStream& out, ISirNames* _names, const SirStore& store, SirId id) {
     const LifetimeEndNode& node = store.getLifetimeEnd(id);
     out << "LifetimeEnd(";
     out << "local=";

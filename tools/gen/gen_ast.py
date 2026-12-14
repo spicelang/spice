@@ -174,6 +174,7 @@ def member_view(d: Definition, m: Member) -> dict:
 def node_view(d: Definition, n: Node) -> dict:
     members = [member_view(d, m) for m in n.members]
     return {"kind": n.kind, "name": n.name, "struct": n.struct, "var": n.var, "members": members,
+            "nontrivial": any(m["type"].startswith(("SmallVec<", "Vector<")) for m in members),
             "pushes": [m for m in members if m["form"] in ("child", "list")]}
 
 

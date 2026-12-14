@@ -71,7 +71,7 @@ public f<llvm::Value> emitUnionFieldAddress(FnEmitContext& ctx, TypeId unionType
     // The GEP of the first element is left out (insertStructGEP), the tag sits at the address of the union
     const llvm::Value tagAddress = unionAddress;
     if !node.tagCheck {
-        builder.createStore(builder.getInt32(tag), tagAddress);
+        storeValue(builder, builder.getInt32(tag), tagAddress);
     } else {
         // The check is always on, as it protects the invariant of the union type itself
         const llvm::Value tagValue = builder.createLoad(tagAddress, llvm::getInt32Ty(*ctx.unit.context));

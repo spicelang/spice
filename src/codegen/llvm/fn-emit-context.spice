@@ -448,6 +448,16 @@ public p FnEmitContext.insertJump(llvm::BasicBlock target) {
 }
 
 /**
+ * Store the value to the pointer, for the many places that do not need the store instruction
+ *
+ * @return The store instruction
+ */
+#[ignoreUnusedReturnValue]
+public f<llvm::Value> storeValue(llvm::IRBuilder& builder, llvm::Value value, llvm::Value ptr, bool isVolatile = false) {
+    return builder.createStore(value, ptr, isVolatile);
+}
+
+/**
  * Branch on the condition, unless the current block ends already
  *
  * @return The branch, `Value()` if the block ended already

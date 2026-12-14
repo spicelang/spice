@@ -32,7 +32,6 @@ f<bool> testEveryRuleIsFoundByItsKey() {
 #[test]
 f<bool> testRowCountsOfTheOperators() {
     OpRuleTable table;
-    assert getOpKindCount() == 37u;
     assert countRulesOf(table, OpKind::ASSIGN) == 8ul;
     assert countRulesOf(table, OpKind::PLUS_EQUAL) == 14ul;
     assert countRulesOf(table, OpKind::MINUS_EQUAL) == 14ul;

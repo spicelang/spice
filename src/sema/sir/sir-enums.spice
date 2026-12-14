@@ -278,13 +278,6 @@ public type SirKind enum {
 }
 
 /**
- * @return Number of node kinds without INVALID
- */
-public f<unsigned int> getSirKindCount() {
-    return 63u;
-}
-
-/**
  * Name of a kind in the text form of the SIR, e.g. PrimBinary
  *
  * @param kind Node kind

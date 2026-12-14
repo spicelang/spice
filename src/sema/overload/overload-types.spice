@@ -59,10 +59,6 @@ public type RequestedArg struct {
     public bool isTemporary
 }
 
-public p RequestedArg.ctor() {
-    this.isTemporary = false;
-}
-
 public p RequestedArg.ctor(const QualType& valueType, bool isTemporary) {
     this.valueType = valueType;
     this.isTemporary = isTemporary;

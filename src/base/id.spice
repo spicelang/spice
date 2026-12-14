@@ -25,7 +25,3 @@ public f<bool> operator==<T>(const Id<T>& lhs, const Id<T>& rhs) {
 public f<bool> operator!=<T>(const Id<T>& lhs, const Id<T>& rhs) {
     return lhs.index != rhs.index;
 }
-
-public f<bool> operator<<T>(const Id<T>& lhs, const Id<T>& rhs) {
-    return lhs.index < rhs.index;
-}

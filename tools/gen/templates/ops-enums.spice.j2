@@ -1,13 +1,6 @@
 {% from "_macros.j2" import enum_block, enum_name_fn %}
 {% include "_file-start.j2" %}
 {{ enum_block("OpKind", op_names, "An operator that the rule table covers. Prefix and postfix `++` and `--` are four operators") -}}
-/**
- * @return Number of operator kinds
- */
-public f<unsigned int> getOpKindCount() {
-    return {{ ops | length }}u;
-}
-
 {{ enum_block("LoweringKind", lowering, "The recipe that codegen switches over to emit an operator (IR:225-1027)") -}}
 {{ enum_block("OperandPrep", preps, "How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for LHS_FIRST, LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 573-610, 873)") -}}
 {{ enum_block("ResultSel", ["KIND", "LHS_TYPE", "RHS_TYPE"], "What the result of a row is: a type of the default qualifiers of `resultKind`, or the whole type of an operand") -}}
@@ -49,4 +42,3 @@ public f<OpInfo> getOpInfo(OpKind op) {
 
 {{ enum_name_fn("OpKind", op_names) -}}
 {{ enum_name_fn("LoweringKind", lowering) -}}
-{{ enum_name_fn("OperandPrep", preps) -}}

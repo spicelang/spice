@@ -79,16 +79,6 @@ public type TypeNode struct {
     public bool hasGenericParts // Whether the type is, or contains, a generic type (filled when the type is created)
 }
 
-public p TypeNode.ctor() {
-    this.kind = TypeKind::INVALID;
-    this.inner = noTypeId();
-    this.flag = false;
-    this.arraySize = 0ul;
-    this.name = noSymbol();
-    this.typeId = 0ul;
-    this.hasGenericParts = false;
-}
-
 public p TypeNode.ctor(TypeKind kind) {
     this.kind = kind;
     this.inner = noTypeId();

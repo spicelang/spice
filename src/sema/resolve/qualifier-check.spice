@@ -20,13 +20,6 @@ public type QualifierContext struct {
     public bool isReturn
 }
 
-public p QualifierContext.ctor() {
-    this.isParam = false;
-    this.isGlobal = false;
-    this.isField = false;
-    this.isReturn = false;
-}
-
 public p QualifierContext.ctor(bool isParam, bool isGlobal, bool isField, bool isReturn) {
     this.isParam = isParam;
     this.isGlobal = isGlobal;

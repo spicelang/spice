@@ -230,11 +230,12 @@ public const f<QualifierLstNode&> AstStore.getQualifierLst(NodeId id) {
 }
 
 // Add a CUSTOM_DATA_TYPE node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addCustomDataType(CustomDataTypeNode node, const Span& span) {
+public f<NodeId> AstStore.addCustomDataType(const CustomDataTypeNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::CUSTOM_DATA_TYPE, cast<unsigned int>(this.customDataTypeNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<CustomDataTypeNode> _ = this.customDataTypeNodes.push(node);
+    const Id<CustomDataTypeNode> stored = this.customDataTypeNodes.push(node);
+    CustomDataTypeNode& entry = this.customDataTypeNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<CustomDataTypeNode&> AstStore.getCustomDataType(NodeId id) {
@@ -256,11 +257,12 @@ public const f<BaseDataTypeNode&> AstStore.getBaseDataType(NodeId id) {
 }
 
 // Add a DATA_TYPE node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addDataType(DataTypeNode node, const Span& span) {
+public f<NodeId> AstStore.addDataType(const DataTypeNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::DATA_TYPE, cast<unsigned int>(this.dataTypeNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<DataTypeNode> _ = this.dataTypeNodes.push(node);
+    const Id<DataTypeNode> stored = this.dataTypeNodes.push(node);
+    DataTypeNode& entry = this.dataTypeNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<DataTypeNode&> AstStore.getDataType(NodeId id) {
@@ -269,11 +271,12 @@ public const f<DataTypeNode&> AstStore.getDataType(NodeId id) {
 }
 
 // Add a TYPE_LST node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addTypeLst(TypeLstNode node, const Span& span) {
+public f<NodeId> AstStore.addTypeLst(const TypeLstNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::TYPE_LST, cast<unsigned int>(this.typeLstNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<TypeLstNode> _ = this.typeLstNodes.push(node);
+    const Id<TypeLstNode> stored = this.typeLstNodes.push(node);
+    TypeLstNode& entry = this.typeLstNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<TypeLstNode&> AstStore.getTypeLst(NodeId id) {
@@ -295,11 +298,12 @@ public const f<MainFctDefNode&> AstStore.getMainFctDef(NodeId id) {
 }
 
 // Add a FCT_NAME node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addFctName(FctNameNode node, const Span& span) {
+public f<NodeId> AstStore.addFctName(const FctNameNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FCT_NAME, cast<unsigned int>(this.fctNameNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<FctNameNode> _ = this.fctNameNodes.push(node);
+    const Id<FctNameNode> stored = this.fctNameNodes.push(node);
+    FctNameNode& entry = this.fctNameNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<FctNameNode&> AstStore.getFctName(NodeId id) {
@@ -776,11 +780,12 @@ public const f<LambdaAttrNode&> AstStore.getLambdaAttr(NodeId id) {
 }
 
 // Add a CASE_CONSTANT node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addCaseConstant(CaseConstantNode node, const Span& span) {
+public f<NodeId> AstStore.addCaseConstant(const CaseConstantNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::CASE_CONSTANT, cast<unsigned int>(this.caseConstantNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<CaseConstantNode> _ = this.caseConstantNodes.push(node);
+    const Id<CaseConstantNode> stored = this.caseConstantNodes.push(node);
+    CaseConstantNode& entry = this.caseConstantNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<CaseConstantNode&> AstStore.getCaseConstant(NodeId id) {
@@ -971,11 +976,12 @@ public const f<RelationalExprNode&> AstStore.getRelationalExpr(NodeId id) {
 }
 
 // Add a SHIFT_EXPR node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addShiftExpr(ShiftExprNode node, const Span& span) {
+public f<NodeId> AstStore.addShiftExpr(const ShiftExprNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::SHIFT_EXPR, cast<unsigned int>(this.shiftExprNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<ShiftExprNode> _ = this.shiftExprNodes.push(node);
+    const Id<ShiftExprNode> stored = this.shiftExprNodes.push(node);
+    ShiftExprNode& entry = this.shiftExprNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<ShiftExprNode&> AstStore.getShiftExpr(NodeId id) {
@@ -984,11 +990,12 @@ public const f<ShiftExprNode&> AstStore.getShiftExpr(NodeId id) {
 }
 
 // Add a ADDITIVE_EXPR node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addAdditiveExpr(AdditiveExprNode node, const Span& span) {
+public f<NodeId> AstStore.addAdditiveExpr(const AdditiveExprNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ADDITIVE_EXPR, cast<unsigned int>(this.additiveExprNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<AdditiveExprNode> _ = this.additiveExprNodes.push(node);
+    const Id<AdditiveExprNode> stored = this.additiveExprNodes.push(node);
+    AdditiveExprNode& entry = this.additiveExprNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<AdditiveExprNode&> AstStore.getAdditiveExpr(NodeId id) {
@@ -997,11 +1004,12 @@ public const f<AdditiveExprNode&> AstStore.getAdditiveExpr(NodeId id) {
 }
 
 // Add a MULTIPLICATIVE_EXPR node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addMultiplicativeExpr(MultiplicativeExprNode node, const Span& span) {
+public f<NodeId> AstStore.addMultiplicativeExpr(const MultiplicativeExprNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::MULTIPLICATIVE_EXPR, cast<unsigned int>(this.multiplicativeExprNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<MultiplicativeExprNode> _ = this.multiplicativeExprNodes.push(node);
+    const Id<MultiplicativeExprNode> stored = this.multiplicativeExprNodes.push(node);
+    MultiplicativeExprNode& entry = this.multiplicativeExprNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<MultiplicativeExprNode&> AstStore.getMultiplicativeExpr(NodeId id) {
@@ -1049,11 +1057,12 @@ public const f<PostfixUnaryExprNode&> AstStore.getPostfixUnaryExpr(NodeId id) {
 }
 
 // Add a ATOMIC_EXPR node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addAtomicExpr(AtomicExprNode node, const Span& span) {
+public f<NodeId> AstStore.addAtomicExpr(const AtomicExprNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::ATOMIC_EXPR, cast<unsigned int>(this.atomicExprNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<AtomicExprNode> _ = this.atomicExprNodes.push(node);
+    const Id<AtomicExprNode> stored = this.atomicExprNodes.push(node);
+    AtomicExprNode& entry = this.atomicExprNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<AtomicExprNode&> AstStore.getAtomicExpr(NodeId id) {
@@ -1075,11 +1084,12 @@ public const f<ValueNode&> AstStore.getValue(NodeId id) {
 }
 
 // Add a FCT_CALL node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addFctCall(FctCallNode node, const Span& span) {
+public f<NodeId> AstStore.addFctCall(const FctCallNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::FCT_CALL, cast<unsigned int>(this.fctCallNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<FctCallNode> _ = this.fctCallNodes.push(node);
+    const Id<FctCallNode> stored = this.fctCallNodes.push(node);
+    FctCallNode& entry = this.fctCallNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<FctCallNode&> AstStore.getFctCall(NodeId id) {
@@ -1101,11 +1111,12 @@ public const f<ArrayInitializationNode&> AstStore.getArrayInitialization(NodeId 
 }
 
 // Add a STRUCT_INSTANTIATION node. The header is completed here: the id, unless it was reserved, and the span
-public f<NodeId> AstStore.addStructInstantiation(StructInstantiationNode node, const Span& span) {
+public f<NodeId> AstStore.addStructInstantiation(const StructInstantiationNode& node, const Span& span) {
     const NodeId id = this.claimNode(node.header.id, AstNodeKind::STRUCT_INSTANTIATION, cast<unsigned int>(this.structInstantiationNodes.size()));
-    node.header.id = id;
-    node.header.span = span;
-    const Id<StructInstantiationNode> _ = this.structInstantiationNodes.push(node);
+    const Id<StructInstantiationNode> stored = this.structInstantiationNodes.push(node);
+    StructInstantiationNode& entry = this.structInstantiationNodes.get(stored);
+    entry.header.id = id;
+    entry.header.span = span;
     return id;
 }
 public const f<StructInstantiationNode&> AstStore.getStructInstantiation(NodeId id) {
