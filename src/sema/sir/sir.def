@@ -150,7 +150,7 @@ node ARG call
   field ctorFn: FunctionInstanceId
 
 # `traceOrigin`: a direct call of `err<T>(...)`, or of the error constructor of `Result<T>`, while the error return tracing is on: the lowering starts a fresh
-# trace at the call (legacy: `isErrorTraceOrigin` of the call node, TC:5236-5246). The `CtorCall` of `Result<T>(error)` has it too
+# trace at the call. The `CtorCall` of `Result<T>(error)` has it too
 node CALL call
   child receiver?: EXPR
   list args: ARG
@@ -213,7 +213,7 @@ node ERR_PROPAGATE call
   field errCtorFn: FunctionInstanceId
 
 # `source` is the place that the capture is initialized from, in the body that creates the lambda: a `LocalRef`, the `CaptureRef` of that body if it is a lambda too,
-# or a `GlobalRef` (legacy captures the global variables of the file as well, 5f.4)
+# or a `GlobalRef`
 node CAPTURE_INIT call
   child source: EXPR
   field mode: CaptureMode
@@ -323,7 +323,6 @@ node FALLTHROUGH stmt
   field target: SirId
 
 # `handedLocal` is the local that the return passes on to the caller without a copy (the return value optimization): its destructor is not called on this path
-# (legacy: `returnedLocal`, TC:3039-3051)
 node RETURN stmt
   child value?: EXPR
   list cleanups: DROP|FREE|LIFETIME_END
@@ -338,21 +337,20 @@ node ASSERT stmt
 node UNREACHABLE stmt
 
 # The statements of the implicit members and of the preamble of a constructor (5i.3). `target` is the place that the vtable pointer is stored to: the struct itself
-# (element 0) if it has no interface, else the implicit field of the interface at position `segment` (legacy: `getVTableAddressPoint`). The copy and the move
-# constructor take the pointer from `source`, the struct that is copied, and not from the vtable of the struct (legacy: `generateCopyCtorBodyPreamble`)
+# (element 0) if it has no interface, else the implicit field of the interface at position `segment`. The copy and the move
+# constructor take the pointer from `source`, the struct that is copied, and not from the vtable of the struct
 node VTABLE_STORE stmt
   child target: EXPR
   child source?: EXPR
   field structInstance: StructInstanceId
   field segment: unsigned int
 
-# Store the default value of the type of the place: zero, nil, the unset tag of a union. Legacy does this for the fields without a default value in the debug and
-# test builds (`getDefaultValueForSymbolType`)
+# Store the default value of the type of the place: zero, nil, the unset tag of a union.
 node ZERO_INIT stmt
   child place: EXPR
 
 # Store the default value of the field with the position `fieldIndex` among the fields of the struct: the expression of the declaration is evaluated in the
-# constructor. `value` is the expression, checked in the constructor like legacy resolves it there (7.4b). It is unset if the default folded to a constant or
+# constructor. `value` is the expression, checked in the constructor (7.4b). It is unset if the default folded to a constant or
 # to a global, which the field records (`FieldDecl.defaultConst`, `defaultGlobal`)
 node DEFAULT_VALUE_INIT stmt
   child place: EXPR
@@ -360,7 +358,7 @@ node DEFAULT_VALUE_INIT stmt
   field fieldIndex: unsigned int
 
 # The copy or move of a heap pointer field: a move stores the pointer and nils the source, a copy allocates the memory of the pointee, if the source is no nil,
-# and copies it shallowly (legacy: `nullptrcheck.then` and `nullptrcheck.exit`)
+# and copies it shallowly
 node HEAP_TRANSFER stmt
   child dst: EXPR
   child src: EXPR

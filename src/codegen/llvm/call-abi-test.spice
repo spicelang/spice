@@ -17,7 +17,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // Tests of the return ABI in the definitions: a struct is returned directly, coerced to the registers of the target or through the first parameter. The expected
-// IR is the one that legacy writes for `f<A> fa() { A r; return r; }` and the like (x86-64 Linux, -O0, `--test-mode`).
+// IR is the one for `f<A> fa() { A r; return r; }` and the like (x86-64 Linux, -O0, `--test-mode`).
 
 /**
  * Emit `f<T> name() { T r; return r; }` for the struct type with the fields

@@ -32,7 +32,7 @@ import "@/syntax/ast/ast-node";
 // syntax node, like the implicit members, so the lookups of the calls find it as a method of the struct.
 
 /**
- * Whether two lists of types have the same types. The qualifiers of the top level do not count, like in legacy: `const int` is `int`
+ * Whether two lists of types have the same types. The qualifiers of the top level do not count: `const int` is `int`
  */
 public f<bool> haveSameTypes(const Vector<QualType>& lhs, const Vector<QualType>& rhs) {
     if lhs.getSize() != rhs.getSize() {

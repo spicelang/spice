@@ -25,9 +25,9 @@ import "@/syntax/ast/ast-node";
  * parameters that are passed by value live in the frame of the function, so a reference to them or their address would dangle as soon as the function returns. A
  * returned reference to one is a soft error, a returned address too, except in an unsafe block, where it is a warning.
  *
- * Legacy walks the AST of the value. The port walks the SIR of the checked value, which has the same shape for what the check looks at: a place of a local, the
- * access of a field or an item of it, `move`, the address-of operator and the ternary. A value that goes through a pointer or a reference parameter, a global or a
- * captured variable is stored outside of the frame, and the walk ends there. The parentheses of the AST leave no node
+ * The port walks the SIR of the checked value, which has the same shape for what the check looks at: a place of a local, the access of a field or an item of it,
+ * `move`, the address-of operator and the ternary. A value that goes through a pointer or a reference parameter, a global or a captured variable is stored outside
+ * of the frame, and the walk ends there. The parentheses of the AST leave no node
  */
 public type ReturnEscape struct {
     FnCheckContext* ctx
@@ -185,7 +185,7 @@ f<LocalId> ReturnEscape.getAddressedLocal(SirId node) {
     switch sir.getKind(node) {
         case SirKind::ADDR_OF: { return this.getReferencedLocal(sir.getAddrOf(node).place); }
         case SirKind::TERNARY: {
-            // A ternary that selects one of two addresses. The shortened form is no such ternary for legacy, which looks at neither of its arms
+            // A ternary that selects one of two addresses. The shortened form is no such ternary, which looks at neither of its arms
             const TernaryNode& ternary = sir.getTernary(node);
             if ternary.thenExpr == ternary.cond {
                 return noLocalId();

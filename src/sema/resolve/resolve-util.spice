@@ -6,7 +6,7 @@
 import "@/syntax/literal/literal";
 
 /**
- * Decode the text of an int literal as the parser of legacy does: a sign and the suffix are no part of the digits, and the value is narrowed to 32 bits
+ * Decode the text of an int literal as the parser does: a sign and the suffix are no part of the digits, and the value is narrowed to 32 bits
  *
  * @param literalText The text of the literal as it is written
  * @param isNegative Whether the literal has a minus sign

@@ -41,11 +41,11 @@ import "@/syntax/ast/nodes-stmt" as asts;
  * The checks of the atomic expressions that need no call, struct or lambda: the literals, the name of a local or global variable, the name of an enum item, the
  * typed `nil` and the parenthesized expression. The literals were validated by the parser, so they are decoded here without checks.
  *
- * A name with a scope (`Enum::ITEM`, `alias::GLOBAL`) is no special case, like in legacy: it skips the lookup of the locals and is found in the name registry
+ * A name with a scope (`Enum::ITEM`, `alias::GLOBAL`) is no special case: it skips the lookup of the locals and is found in the name registry
  * under its qualified text.
  *
  * In the body of a method, a name without a scope that is no local can be a field of the struct of the method: that is an error, the field is accessed through
- * `this.` only. Legacy finds it in the scope of the struct, between the body and the global scope, so a field hides a global of the same name.
+ * `this.` only.
  *
  * Not here: a function as a value (5f) and the capture of a variable by a lambda (5f). The calls, the struct instantiations, the array initializers and the
  * lambdas have checkers of their own.
@@ -156,21 +156,20 @@ f<bool> AtomicChecker.isAlwaysConstructedLocal(LocalId local, const QualType& lo
 }
 
 /**
- * The type gate of an atomic expression in `isAlwaysConstructedLvalue`: legacy wraps every literal, call, instantiation, parenthesis and name in an atomic
- * node, and each of them is constructed when its value is a reference or a struct
+ * The type gate of an atomic expression in `isAlwaysConstructedLvalue`.
  */
 public f<bool> AtomicChecker.isConstructedAtom(const QualType& valueType) {
     return isRef(*this.ctx.types, valueType) || is(*this.ctx.types, valueType, TypeKind::STRUCT);
 }
 
 /**
- * The name of a variable: a local of the body, or a global of the module. The checks run in the order of legacy, and each of them ends the visit with an error
+ * The name of a variable: a local of the body, or a global of the module. The checks run in the order, and each of them ends the visit with an error
  * of its own. The result is a place
  */
 public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::AtomicExprNode& node = this.ctx.ast.getAtomicExpr(id);
-    // A name with a scope skips the locals: legacy looks up the scopes for a single fragment only (TC:4805)
+    // A name with a scope skips the locals.
     LocalId local;
     unsigned int captureIndex = 0u;
     bool isCapture = false;
@@ -186,7 +185,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
             this.ctx.markLocalUsed(local);
             localType = this.ctx.getLocal(local).valueType;
         } else {
-            // A variable of a body that the lambda sits in is captured, recorded before the checks of the variable, like in legacy (5f.4)
+            // A variable of a body that the lambda sits in is captured, recorded before the checks of the variable (5f.4)
             const OuterLookup outer = this.ctx.captureOuter(node.fqIdentifier, captureIndex);
             if outer == OuterLookup::NOT_CAPTURED { // A function or procedure of a body around: the lambda has no way to refer to it yet
                 this.ctx.markUnsupported();
@@ -203,7 +202,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
         if isUnresolvedType(store, localType) {
             return makeUnresolvedExpr(store);
         }
-        // A struct variable without the constructor that it needs keeps the invalid type of its declaration (legacy: TC:4836-4839)
+        // A struct variable without the constructor that it needs keeps the invalid type of its declaration
         if getKind(store, localType.id) == TypeKind::INVALID {
             this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(node.fqIdentifier) + "' was used before declared.");
             return makeUnresolvedExpr(store);
@@ -245,7 +244,7 @@ public f<TypedExpr> AtomicChecker.checkIdentifier(NodeId id) {
 }
 
 /**
- * A field of the struct of the method, named without `this.`. The checks of legacy for the entry of a variable run in their order, so a field that is no
+ * A field of the struct of the method, named without `this.`. The checks for the entry of a variable run in their order, so a field that is no
  * extended primitive is reported as a symbol that cannot be accessed. The last one is always an error: the field is accessed through `this` only
  *
  * @param name The name of the field
@@ -254,7 +253,7 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
     TypeStore& store = *this.ctx.types;
     this.sema.analysis.markFieldUsed(field.ownerType, field.orderIndex);
     const QualType fieldType = field.fieldType;
-    // A field whose type was never set (legacy: the invalid type) is used before it is declared, one whose type failed to resolve gives no error of its own
+    // A field whose type was never set is used before it is declared, one whose type failed to resolve gives no error of its own
     if fieldType.id == noTypeId() || getKind(store, fieldType.id) == TypeKind::INVALID {
         this.ctx.softError(SemanticErrorType::USED_BEFORE_DECLARED, id, String("Symbol '") + this.text(name) + "' was used before declared.");
         return makeUnresolvedExpr(store);
@@ -275,21 +274,18 @@ f<TypedExpr> AtomicChecker.checkFieldWithoutThis(NodeId id, Symbol name, const F
 
 /**
  * @param entry The entry of a global variable or an enum item
- * @return Whether the default value of a field is checked and the module declares the entry behind it: legacy prepares the struct, and with it the default
- * value, before the declaration that comes later in the file, so the entry has no type yet
+ * @return Whether the default value of a field is checked and the module declares the entry behind it.
  */
 f<bool> AtomicChecker.isDeclaredBehindPrepare(const NameEntry& entry) {
     return this.ctx.hasPrepareSpan && entry.owner == this.module && this.sema.decls.get(entry.decl).span.isAfter(this.ctx.prepareSpan);
 }
 
 /**
- * The value of an enum item: a `Const` of type `int`. The type of the entry of an item is `int` in legacy, not the enum, and the checker sets no compile-time
+ * The value of an enum item: a `Const` of type `int`. The type of the entry of an item is `int`, not the enum, and the checker sets no compile-time
  * value on it, so the operators and the compile-time `if` do not fold it. The code generation takes the value from the node
  *
  * @param itemName The last fragment of the name
  */
-// legacy: TC:2091-2101 (the type and the value of an item, visitEnumDefPrepare), TC:4835-4839 (the item of an enum that is not prepared yet),
-// IRG:4365-4373 (the constant)
 f<TypedExpr> AtomicChecker.checkEnumItem(NodeId id, const NameEntry& entry, Symbol itemName) {
     TypeStore& store = *this.ctx.types;
     // The use counts before the checks of the entry, also if the enum is not prepared yet
@@ -345,7 +341,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         }
         return makeUnresolvedExpr(store);
     }
-    this.sema.analysis.markDeclUsed(entry.decl); // legacy: TC:4824, before every later check
+    this.sema.analysis.markDeclUsed(entry.decl);
     if entry.kind == DeclKind::ENUM_ITEM {
         return this.checkEnumItem(id, entry, entryName);
     }
@@ -370,7 +366,7 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         return makeUnresolvedExpr(store);
     }
     const QualType globalType = this.sema.resolved.getDeclType(entry.decl);
-    // Legacy finds a global variable of the file in the scopes behind the bodies, so the lambda captures it. One of another file comes from the registry (5f.4)
+    // One of another file comes from the registry (5f.4)
     unsigned int captureIndex = 0u;
     const bool isCapture = name == entryName && entry.owner == this.module && this.ctx.captureGlobal(name, entry.decl, globalType, captureIndex);
     if isUnresolvedType(store, globalType) {
@@ -410,8 +406,6 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
  * @param name The full name, as the registry knows it
  * @param entryName The last fragment: the name of the declaration, which the messages print
  */
-// legacy: TC:4841-4855 (the function branch of visitAtomicExpr), TC:4870-4876 (the visibility), TC:1413-1415 (the type of the entry of a function: its qualifiers
-// have the `inline` flag too, which the type here does not get, the code generation reads it from the declaration)
 f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& entry, Symbol _name, Symbol entryName) {
     TypeStore& store = *this.ctx.types;
     const unsigned long count = this.sema.instances.getInstanceCount(entry.decl);
@@ -429,7 +423,7 @@ f<TypedExpr> AtomicChecker.checkFunctionReference(NodeId id, const NameEntry& en
         this.ctx.softError(SemanticErrorType::REFERENCED_OVERLOADED_FCT, id, String("Generic functions cannot be referenced"));
         return makeUnresolvedExpr(store);
     }
-    this.sema.analysis.functionState(instanceId).used = true; // legacy: TC:4853-4854, the `used` mark of the function and of its entry
+    this.sema.analysis.functionState(instanceId).used = true;
     // The type of the entry: the return type and the parameter types of the declaration, with its qualifiers. A procedure has `dyn` as return type
     const bool isFunction = entry.kind == DeclKind::FUNCTION;
     Vector<QualType> signature;
@@ -486,7 +480,7 @@ f<TypedExpr> AtomicChecker.finishFunctionReference(NodeId id, const NameEntry& e
  * access: there is no visibility check, and no check for a type or a use before the declaration. The value has to be of an integer-like type
  *
  * The parser accepts only a name with an uppercase first letter here, which a local variable or a field never has. The lookup of a local is ported, but
- * unreachable for now. Legacy also finds the fields of the surrounding struct through the scope, the port reads the registry only
+ * unreachable for now.
  *
  * @param id A `CASE_CONSTANT` node
  */
@@ -521,7 +515,7 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
         }
         return makeUnresolvedExpr(store);
     }
-    this.sema.analysis.markDeclUsed(entry.decl); // legacy: TC:3488
+    this.sema.analysis.markDeclUsed(entry.decl);
     if entry.kind == DeclKind::ENUM_ITEM {
         return this.checkEnumItem(id, entry, node.nameFragments.get(node.nameFragments.size() - 1u));
     }

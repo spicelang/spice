@@ -9,7 +9,7 @@ import "@/sema/check/call-checker-test";
 import "@/sema/warnings/unused-warnings";
 
 // Tests of the warnings for what is never used (WP 5h-b). The expectations are the cases of test/test-files/typechecker/warnings, the order of the checks of
-// `Scope.collectWarnings` (SC:122-242) and the legacy output of the corpus.
+// `Scope.collectWarnings`.
 
 /**
  * The warnings that the collector reports for the module of a run, as the texts without a position
@@ -75,7 +75,7 @@ f<bool> testUnusedVariable() {
     return true;
 }
 
-// Writing to a variable counts as a use, like in legacy, where the left side goes through the atomic expression
+// Writing to a variable counts as a use, where the left side goes through the atomic expression
 #[test]
 f<bool> testAssignmentCountsAsUse() {
     CallRun run = CallRun("f<int> main() {\n    int x = 0;\n    x = 1;\n    return 0;\n}\n");

@@ -10,7 +10,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
 // The match of the requested template types against the template types of a struct, interface or union (`matchTemplateTypes` of `struct-manager`,
-// `interface-manager` and `union-manager`). The three of legacy are the same function. The result is the mapping from the generic types to the concrete ones
+// `interface-manager` and `union-manager`). The three are the same function. The result is the mapping from the generic types to the concrete ones
 // and the template types of the instance: the types that the conditions of the parameters chose, which can differ from the requested ones (`const int` for
 // the condition `int`).
 
@@ -19,7 +19,7 @@ import "@/sema/types/type-store";
  * is checked against the conditions of its parameter and enters the mapping
  *
  * @param env The environment of the relations. The candidate parameters are set for the match
- * @param params The parameters of the preset (`getTemplateParams`). They are replaced by the concrete types, one after the other, like legacy does
+ * @param params The parameters of the preset (`getTemplateParams`). They are replaced by the concrete types, one after the other
  * @param requested The requested template types
  * @param mapping Receives the concrete type of each generic type
  * @param concrete Receives the template types of the instance, one per parameter

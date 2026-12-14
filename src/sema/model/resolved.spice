@@ -14,8 +14,7 @@ import "@/sema/types/type-store";
 import "@/source/span";
 import "@/syntax/ast/ast-node";
 
-// The results of the resolution of the declarations (plan section 5.7). Legacy writes them into the AST (`setEvaluatedSymbolType`, the item values of the
-// enums) and into the symbol table entries (`updateType`). Here they are side tables: the declarations stay immutable.
+// The results of the resolution of the declarations (plan section 5.7). Here they are side tables: the declarations stay immutable.
 
 /**
  * A generic type of a module (`type T int|double;`), with the types of its conditions. Generic types are names of the whole file, not of one declaration
@@ -77,7 +76,7 @@ f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
 }
 
 /**
- * Record the type of a node of a data type. Legacy: `setEvaluatedSymbolType`
+ * Record the type of a node of a data type.
  *
  * @param module The module whose syntax has the node
  */

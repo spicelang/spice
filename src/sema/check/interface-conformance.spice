@@ -140,8 +140,7 @@ public p InterfaceConformanceChecker.check(StructInstanceId structId) {
                 this.report(String(structName), "does not implement method '" + signatureText + "'. The parameter types do not match.");
                 continue;
             }
-            // The syntax of a method of another module is not at hand, and legacy needs the method in the file of its struct anyway (a method of an imported struct
-            // is `Struct could not be found`)
+            // The syntax of a method of another module is not at hand
             if !isInherited && this.sema.decls.get(implementation.decl).module == this.module {
                 InterfaceMethodChecker names = InterfaceMethodChecker(this.ast, this.sema, this.interner, this.sink, this.file);
                 names.checkParamNamesMatchSignature(signature, this.sema.decls.get(implementation.decl).node);

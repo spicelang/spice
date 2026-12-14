@@ -75,7 +75,7 @@ public type CodeModel enum {
 }
 
 /**
- * Parse the value of the --build-mode flag. The comparison ignores the case, like legacy lowercases the input first.
+ * Parse the value of the --build-mode flag. The comparison ignores the case.
  *
  * @param input Value of the flag
  * @param value Parsed value, if the input is valid
@@ -213,7 +213,7 @@ public const f<bool> InstrumentationSettings.emitsFullDebugInfo() {
 
 /**
  * The compiler options, as the cli parser fills them in and as the option resolver completes them. The target triple is the
- * `Triple` of the `llvm` package, like in legacy.
+ * `Triple` of the `llvm` package.
  */
 public type ResolvedOptions struct {
     public FilePath mainSourceFile // e.g. main.spice
@@ -247,7 +247,7 @@ public type ResolvedOptions struct {
     public bool discoverTests = false // Load all source files below the dir of the main source file as well, to find their tests (`spice test`)
     public bool staticLinking = false
     public InstrumentationSettings instrumentation
-    public bool disableVerifier = !__get_build_var<bool>("spice.is_debug") // The default depends on the build of the compiler, like in legacy
+    public bool disableVerifier = !__get_build_var<bool>("spice.is_debug") // The default depends on the build of the compiler
     public bool testMode = false
     public bool comparableOutput = false
     public Map<String, String> buildVars
@@ -303,7 +303,7 @@ public const f<bool> ResolvedOptions.isPositionIndependent() {
 }
 
 /**
- * What the command line says. The "set explicitly" flags of legacy are optionals: an empty optional means that the flag was not
+ * What the command line says. The "set explicitly" flags are optionals: an empty optional means that the flag was not
  * given, so the resolver may pick the default.
  */
 public type RawOptions struct {

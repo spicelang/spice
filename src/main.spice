@@ -56,7 +56,7 @@ f<int> main(int argc, string[] argv) {
     if frontEndExitCode != 0 {
         return frontEndExitCode;
     }
-    // A dump with --abort-after-dump ends the compilation, whatever else was asked (legacy sets the flag that every stage checks)
+    // A dump with --abort-after-dump ends the compilation, whatever else was asked
     if aborted {
         return 0;
     }

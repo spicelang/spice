@@ -7,7 +7,7 @@ import "std/data/vector";
 import "@/modules/graph/module-graph";
 import "@/modules/graph/module-graph-orders";
 
-// Tests of the module graph. There is no legacy test for the graph part of SourceFile, so these cover its rules: the order of the dependencies by
+// Tests of the module graph. These cover its rules: the order of the dependencies by
 // name, the dependants with duplicates, the flags, the orders of the traversals and the dependency graph case of test/test-files/typechecker/imports.
 
 f<ModuleId> addUserModule(ModuleGraph& graph, const string name, ModuleId parent) {

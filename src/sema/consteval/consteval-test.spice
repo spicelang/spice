@@ -9,8 +9,8 @@ import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 
-// Tests of the constant values and their folding. The expectations are the behavior of legacy (AST:3404-3659), also where it looks wrong:
-// the plan reproduces a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`.
+// Tests of the constant values and their folding. The expectations are the behavior, also where it looks wrong:
+// the plan reproduces a bug first and fixes it as a recorded deviation (section 8.8).
 
 f<ConstValue> fold(FoldOp op, const ConstValue& lhs, const ConstValue& rhs) {
     const FoldResult folded = foldBinary(op, lhs, rhs);
@@ -126,8 +126,7 @@ f<bool> testUnaryOperators() {
 }
 
 #[test]
-f<bool> testLegacyQuirkNegativeNarrowValuesCompareAsUnsigned() {
-    // legacy quirk (negative narrow values compare as unsigned): the int -1 reads as 4294967295, so -1 < 0 folds to false and a folded 1 - 2 is not equal to the literal -1
+f<bool> testQuirkNegativeNarrowValuesCompareAsUnsigned() {
     assert !fold(FoldOp::LESS, makeConstInt(-1), makeConstInt(0)).asBool();
     assert fold(FoldOp::GREATER, makeConstInt(-1), makeConstInt(0)).asBool();
     const ConstValue difference = fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2));
@@ -139,8 +138,7 @@ f<bool> testLegacyQuirkNegativeNarrowValuesCompareAsUnsigned() {
 }
 
 #[test]
-f<bool> testLegacyQuirkDoublesFoldAsIntegerBits() {
-    // legacy quirk (doubles fold as integer bits): identical doubles are equal, but the comparison is one of the bit patterns
+f<bool> testQuirkDoublesFoldAsIntegerBits() {
     assert fold(FoldOp::EQUAL, makeConstDouble(1.34), makeConstDouble(1.34)).asBool();
     assert !fold(FoldOp::EQUAL, makeConstDouble(0.0), makeConstDouble(-0.0)).asBool();
     assert !fold(FoldOp::LESS, makeConstDouble(-2.0), makeConstDouble(-1.0)).asBool();
@@ -155,7 +153,6 @@ f<bool> testStringsAreNeverInterned() {
     const StringId second = pool.addString(String("a"));
     assert first != second && pool.getStringCount() == 2ul;
     assert pool.getString(first) == "a" && pool.getString(second) == "a";
-    // legacy quirk (strings fold as offsets): equal literals compare unequal, because the fold compares the offsets
     assert !fold(FoldOp::EQUAL, makeConstString(first), makeConstString(second)).asBool();
     assert fold(FoldOp::EQUAL, makeConstString(first), makeConstString(first)).asBool();
     assert makeConstString(second).asStringId() == second;
@@ -192,7 +189,7 @@ f<bool> testLogicalOperatorsReadTheLowByteOfNonBools() {
 }
 
 #[test]
-f<bool> testShortCircuitingDecidesLikeLegacy() {
+f<bool> testShortCircuitingDecides() {
     assert shortCircuits(FoldOp::LOGICAL_OR, makeConstBool(true));
     assert !shortCircuits(FoldOp::LOGICAL_OR, makeConstBool(false));
     assert shortCircuits(FoldOp::LOGICAL_AND, makeConstBool(false));
@@ -221,7 +218,6 @@ f<bool> testRemainderAndShiftsOfNegativeOperands() {
     assert fold(FoldOp::REM, makeConstLong(7l), makeConstLong(-2l)).asLong() == 1l;
     assert fold(FoldOp::DIV, makeConstLong(-7l), makeConstLong(2l)).asLong() == -3l;
     assert fold(FoldOp::SHIFT_LEFT, makeConstLong(-1l), makeConstInt(3)).asLong() == -8l;
-    // legacy quirk (negative narrow values are zero-extended): the prefix operators of a negative int start from 4294967295
     assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(-1)).asLong() == 4294967296l;
     assert foldUnary(FoldUnaryOp::DECREMENT, makeConstShort(-1s)).asLong() == 65534l;
     assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(-1)).asLong() == -4294967295l;

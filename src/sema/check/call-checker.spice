@@ -57,11 +57,11 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-expr" as astn;
 
-const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
-const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
-const string ERROR_NAME = "Error"; // legacy: symboltablebuilder/qual-type.spice:30 (ERROBJ_NAME)
-const string STRING_NAME = "String"; // legacy: symboltablebuilder/qual-type.spice (STROBJ_NAME)
-const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spice:29 (RESULTOBJ_NAME)
+const string THIS_NAME = "this";
+const string CTOR_NAME = "ctor";
+const string ERROR_NAME = "Error";
+const string STRING_NAME = "String";
+const string RESULT_NAME = "Result";
 
 /**
  * The checker of the call of a function or procedure by its name, of the call of a method and of the call of a constructor (plan section 5.10). It evaluates the
@@ -75,7 +75,7 @@ const string RESULT_NAME = "Result"; // legacy: symboltablebuilder/qual-type.spi
  * A constructor is called by the name of its struct (`S(1)`, or an alias of the module that names it), which constructs a temporary of the struct, or as a
  * method on a struct (`s.ctor(1)`, and the delegation `this.ctor(1)` as first statement of a constructor). Both are a `CtorCall`, the second one with the
  * receiver as its target. A struct that is passed by value to a parameter that owns it is copied or moved by the constructor of the `Arg`, or taken over if it is
- * a temporary. The lifetimes of the temporaries and the copies (`insertAnonymous` and `deleteAnonymous` of legacy) are tracked by `LifetimeTracker`, and
+ * a temporary. The lifetimes of the temporaries and the copies (`insertAnonymous` and `deleteAnonymous`) are tracked by `LifetimeTracker`, and
  * `TypedExpr.temp` names the temporary that needs a destructor.
  *
  * A generic function or method is matched like any other: the explicit template types are the hints, and the instances that the match needs are made by the
@@ -292,8 +292,7 @@ f<bool> CallChecker.checkCtorDelegation(NodeId call, const astn::FctCallNode& no
 
 /**
  * An argument that a later work package checks (`sizeof` while the target layout is not injected) ends the call before the name is asked for: the call leaves
- * the body incomplete, but legacy resolves the argument and then loads the runtime module that declares the name, so it is loaded here at the same point. An
- * argument that ended with an error does not load anything, like in legacy
+ * the body incomplete. An argument that ended with an error does not load anything
  */
 p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool applies) {
     if !applies || node.nameFragments.size() != 1u {
@@ -303,8 +302,7 @@ p CallChecker.requestRuntimeOfUnfinishedCall(const astn::FctCallNode& node, bool
 }
 
 // The arguments, evaluated in order. An argument that is unresolved ends the call without a message of its own. So does one that involves a struct, if the call
-// does not take struct arguments, and a struct without an instance (5d: the manifestation of a generic struct). Legacy maps the type of a struct argument to the
-// module of the callee (`mapLocalTypeToImportedScopeType`), which a type of the `TypeStore` does not need: it is the same in every module
+// does not take struct arguments, and a struct without an instance (5d: the manifestation of a generic struct).
 f<bool> CallChecker.checkArgs(const astn::FctCallNode& node, Vector<TypedExpr>& args, Vector<NodeId>& argNodes, bool allowStructs) {
     if !isNodeId(node.argLst) {
         return true;
@@ -402,7 +400,7 @@ f<SirId> CallChecker.makeTargetRef(NodeId call, const CallTarget& target) {
 
 /**
  * The fragments between the receiver and the name of the method are fields, found in the struct and its composed fields, each of them a struct or interface,
- * or a pointer or reference to one. They extend the receiver by a field access each. Their visibility is not checked, like in legacy
+ * or a pointer or reference to one. They extend the receiver by a field access each. Their visibility is not checked
  *
  * @param receiver The receiver, which is extended
  * @return Whether all fields were found. An error was reported, or the body was marked as incomplete, otherwise
@@ -413,7 +411,7 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
         const Symbol identifier = node.nameFragments.get(i);
         const QualType currentBase = getBase(store, receiver.valueType);
         FieldRef field;
-        // A struct without an instance (a module that is not prepared yet). 5e: an interface has no fields (legacy asserts a struct here)
+        // A struct without an instance (a module that is not prepared yet). 5e: an interface has no fields
         if !is(store, currentBase, TypeKind::STRUCT) {
             this.ctx.markUnsupported();
             return false;
@@ -445,7 +443,7 @@ f<bool> CallChecker.checkMethodPath(NodeId call, const astn::FctCallNode& node, 
         access.base = receiver.node;
         access.fieldPath = this.ctx.sir.addIds(path);
         receiver.node = this.ctx.sir.addFieldAccess(access, field.fieldType, this.ctx.getSpan(call));
-        // A field of a const struct, or of the object of a const method, is const too. Legacy keeps the type of the field, so the constness is carried along
+        // A field of a const struct, or of the object of a const method, is const too.
         receiver.constAccess = this.ctx.isConstObjectPart(receiver) || isConst(store, currentBase) || field.throughConst;
         receiver.valueType = field.fieldType;
         receiver.local = noLocalId();
@@ -477,7 +475,7 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
         return this.checkInterfaceCall(call, name, thisType, place, args, argNodes, templateTypes);
     }
     if !this.sema.instances.findStruct(getBase(store, thisType).id, structId) {
-        // A manifestation that fails its conditions: legacy asserts on the method call, the error is a recorded deviation (5d.4)
+        // A manifestation that fails its conditions: the error is a recorded deviation (5d.4)
         if reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, call, getBase(store, thisType)) {
             return this.unresolved();
         }
@@ -515,8 +513,6 @@ f<TypedExpr> CallChecker.checkMethodCall(NodeId call, const astn::FctCallNode& n
  * to be no interface by value, because a method of a struct that returns the struct for the interface is no implementation that the vtable can call. The
  * signatures of a generic interface are matched with the generic lookup (5d.6c)
  */
-// legacy: TC:5143-5156, 5188-5234 (visitFctCall: the match in the interface, INTERFACE_RETURNED_BY_VALUE), 5538-5541 (the interface by value stays in
-// `checkMethodCall`), function-manager.spice:366-546 (matchFunction)
 f<TypedExpr> CallChecker.checkInterfaceCall(NodeId call, Symbol name, const QualType& thisType, const TypedExpr& place, const Vector<TypedExpr>& args,
     const Vector<NodeId>& argNodes, const Vector<QualType>& templateTypes) {
     TypeStore& store = *this.ctx.types;
@@ -636,8 +632,7 @@ f<TypedExpr> CallChecker.reportNotFound(NodeId call, Symbol name, const QualType
 }
 
 /**
- * A method of a struct of another module has to be public. Legacy asks whether the module of the struct is a direct import of the module of the body: a struct
- * that is reached through another module is not checked
+ * A method of a struct of another module has to be public.
  */
 f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const OverloadMatch& match) {
     const ModuleId structModule = this.sema.decls.get(structDecl).module;
@@ -651,7 +646,7 @@ f<bool> CallChecker.isMethodVisible(NodeId call, DeclId structDecl, const Overlo
 
 /**
  * The call of a function or procedure by its name, up to the match and everything that follows it. A struct as target makes it a constructor call. An alias of
- * the module is replaced by the name of the struct that it names. An alias of another module is looked up as a function, like in legacy, which does not find it
+ * the module is replaced by the name of the struct that it names. An alias of another module is looked up as a function, which does not find it
  */
 f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode& node, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes,
     const Vector<QualType>& templateTypes) {
@@ -669,7 +664,7 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
     const Symbol name = node.nameFragments.get(node.nameFragments.size() - 1u);
     NameEntry entry;
     if !this.sema.names.lookup(this.module, targetName, entry) {
-        // The request above loads the runtime module that declares the name, so a name that is still not found is unknown, like in legacy. Without hooks nothing
+        // The request above loads the runtime module that declares the name, so a name that is still not found is unknown. Without hooks nothing
         // is loaded (a check outside the pipeline): the body is left incomplete then, because the module would have declared the name
         if !this.resolver.hasRuntimeHooks() && node.nameFragments.size() == 1u && this.isRuntimeName(targetName) {
             return this.unsupported();
@@ -685,7 +680,7 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
     if entry.kind == DeclKind::STRUCT {
         return this.checkCtorCall(call, entry, args, argNodes, hints);
     }
-    // 5e: an interface as target is a constructor call in legacy, which fails an assertion
+    // 5e: an interface as target is a constructor call, which fails an assertion
     if entry.kind == DeclKind::INTERFACE {
         return this.unsupported();
     }
@@ -699,7 +694,7 @@ f<TypedExpr> CallChecker.checkOrdinaryCall(NodeId call, const astn::FctCallNode&
 
 /**
  * An alias of the module as the target of a call names the struct of a constructor call. The alias brings its own template types, so the call must not have
- * any: they replace the ones of the call. An alias of a type that is no struct fails an assertion in legacy, which leaves the body incomplete, and so does an
+ * any: they replace the ones of the call. An alias of a type that is no struct fails an assertion, which leaves the body incomplete, and so does an
  * alias that failed
  *
  * @param targetName The name of the target, which is replaced by the name of the struct
@@ -788,7 +783,7 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     ctorCall.ctorFn = match.instance;
     ctorCall.traceOrigin = this.traceOrigins.isOrigin(match);
     TypedExpr ctorExpr = makeTemporaryExpr(this.ctx.sir.addCtorCall(ctorCall, structType, this.ctx.getSpan(call)), structType);
-    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327, `returnType = thisType` of a constructor call)
+    // A struct that needs a destructor is a temporary with an anonymous entry
     if !isTriviallyDestructible(this.structs.queries, structType) {
         ctorExpr.temp = this.ctx.addTemp(call, structType, ctorExpr.node);
     }
@@ -841,8 +836,7 @@ f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
 
 /**
  * The constructor of a struct that `__new` or `__placement_new` constructs: the match among its constructors, like the call of a method, but without a check of
- * its visibility (legacy matches the function directly). Without a match, a struct that needs no constructor takes the single value of its own type, or none.
- * Legacy takes it for a struct that is trivially constructible whatever the arguments are, which stores the first argument (`__new<Empty>(5)`)
+ * its visibility. Without a match, a struct that needs no constructor takes the single value of its own type, or none.
  *
  * @param first The index of the first argument that goes to the constructor
  * @param ctor Receives the constructor, none for a struct that needs none
@@ -904,9 +898,8 @@ f<bool> CallChecker.checkNewCtor(const BuiltinCall& call, const QualType& struct
 }
 
 /**
- * The `Arg` of each argument of the constructor of `__new` and `__placement_new`. Legacy does not decide the copies per argument like a call: a reference
- * parameter takes the argument by reference, and a parameter that owns its struct always gets a copy, which the copy constructor makes, also from a temporary. The
- * copy constructors are looked up for all parameters first, with the hard error of their visibility
+ * The `Arg` of each argument of the constructor of `__new` and `__placement_new`. The copy constructors are looked up for all parameters first, with the hard
+ * error of their visibility
  *
  * @param argIds Receives the `Arg` nodes
  * @return Whether all arguments are built. The body was marked as incomplete otherwise (a struct without an instance as parameter, 5d)
@@ -958,7 +951,7 @@ public f<bool> CallChecker.checkDefaultCtor(NodeId node, const QualType& structT
     ctor = noFunctionInstanceId();
     StructInstanceId instanceId;
     if !this.sema.instances.findStruct(structType.id, instanceId) {
-        // A manifestation that fails its conditions has no instance: legacy asserts on it here, the error is a recorded deviation (5d.4)
+        // A manifestation that fails its conditions has no instance: the error is a recorded deviation (5d.4)
         if reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, node, structType) {
             return false;
         }
@@ -1041,7 +1034,7 @@ p CallChecker.reportAmbiguity(NodeId call, const OverloadRequest& request, const
     this.ctx.hardError(SemanticErrorType::FUNCTION_AMBIGUITY, call, message);
 }
 
-// The signature of a matched function, as legacy prints it in a message: with the return type, the type of `this` and the template types
+// The signature of a matched function
 f<String> CallChecker.getSignature(const OverloadMatch& match) {
     const Symbol name = this.sema.decls.get(match.decl).name;
     if isFunctionInstanceId(match.instance) {
@@ -1143,7 +1136,7 @@ f<TypedExpr> CallChecker.buildCall(NodeId call, const OverloadMatch& match, cons
     callNode.calleeDecl = match.decl;
     callNode.traceOrigin = this.traceOrigins.isOrigin(match);
     TypedExpr callExpr = makeTemporaryExpr(this.ctx.sir.addCall(callNode, returnType, this.ctx.getSpan(call)), returnType);
-    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5323-5327). A reference is no struct and has none
+    // A struct that needs a destructor is a temporary with an anonymous entry. A reference is no struct and has none
     if is(store, returnType, TypeKind::STRUCT) && !isTriviallyDestructible(this.structs.queries, returnType) {
         callExpr.temp = this.ctx.addTemp(call, returnType, callExpr.node);
     }

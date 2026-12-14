@@ -73,7 +73,7 @@ public f<Vector<QualType>> TestShapes.getUnionFields(TypeId unionType) {
 }
 
 /**
- * The settings of x86-64 Linux, like the test mode of legacy has them: PIE, comparable output, names for IR values
+ * The settings of x86-64 Linux, like the test mode has them: PIE, comparable output, names for IR values
  */
 public f<TargetSettings> linuxSettings(bool comparable) {
     TargetSettings settings;

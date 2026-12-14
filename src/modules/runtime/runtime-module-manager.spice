@@ -14,26 +14,24 @@ import "@/modules/runtime/runtime-catalog";
 
 // The runtime modules are std/runtime files that the compiler loads when a module needs a type or a function of them. They are loaded in the middle
 // of the type checking, because the set of loaded modules is visible in the IR and in the dependency graph. The manager ports
-// `RuntimeModuleManager` and `SourceFile.requestRuntimeModule` of legacy. The steps of sema (merging the name registries, the first type checker
+// `RuntimeModuleManager` and `SourceFile.requestRuntimeModule`. The steps of sema (merging the name registries, the first type checker
 // run) are done by the hook, so `modules` needs no sema.
 
 /**
- * The steps of sema that legacy does while a runtime module is requested. The modules layer knows nothing about names, so the caller does them.
+ * The steps of sema that are done while a runtime module is requested. The modules layer knows nothing about names, so the caller does them.
  */
 public type IRuntimeModuleHooks interface {
     /**
-     * Called by `requestModule` after the front end of a runtime module ran, where legacy merges the registries of the dependencies of the module and
-     * runs its first type checker run (`loadModule`). The edge from the requester does not exist yet, and the module is not available yet. The module
-     * is not always new: if the file was imported explicitly before, the module exists and has gone through its front end, but legacy runs these
-     * steps for it as well, so they have to be idempotent. The modules that the runtime module imports come before it in the graph.
+     * Called by `requestModule` after the front end of a runtime module ran. The edge from the requester does not exist yet, and the module is not
+     * available yet. The module is not always new: if the file was imported explicitly before, the module exists and has gone through its front end.
+     * The modules that the runtime module imports come before it in the graph.
      */
     public p afterLoad(ModuleId module);
 
     /**
-     * Called by `requestModule` after the edge was added and the module was remembered, and before the requester is marked as having imported it.
-     * Legacy merges the name registry of the runtime module (the loaded one, also if the user holds the import name with another module) into the one
-     * of the requester here, for every request, also if the module was loaded for another requester. The merge is done under the import name of the
-     * runtime module (`__rt_...`), also if the requester or another module holds that name for a different module.
+     * Called by `requestModule` after the edge was added and the module was remembered, and before the requester is marked as having imported it. The
+     * merge is done under the import name of the runtime module (`__rt_...`), also if the requester or another module holds that name for a different
+     * module.
      */
     public p afterRequest(ModuleId parent, ModuleId runtimeModule, const String& importName);
 }
@@ -158,8 +156,7 @@ public f<bool> RuntimeModuleManager.isRuntimeModule(ModuleId id, RuntimeModule m
 }
 
 /**
- * Find out which runtime module a module is. Legacy registers a new std file when it creates it. The answer depends only on the path of the file,
- * so it is computed when it is asked for, and kept.
+ * Find out which runtime module a module is. The answer depends only on the path of the file, so it is computed when it is asked for, and kept.
  *
  * @param id Module
  * @return The value of the RuntimeModule that the module is, or 0 if it is none

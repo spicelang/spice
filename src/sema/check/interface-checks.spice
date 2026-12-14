@@ -34,7 +34,7 @@ public type InterfaceMethodChecker struct {
     Interner* interner
     IDiagnosticSink* sink
     FileId file
-    public bool hardErrorReported // A default method implements no signature: legacy ends the compilation behind the visit of the module
+    public bool hardErrorReported // A default method implements no signature
 }
 
 public p InterfaceMethodChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, FileId file) {

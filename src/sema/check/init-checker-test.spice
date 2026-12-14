@@ -11,7 +11,7 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
-// Tests of the struct instantiation `Struct{...}` (legacy TC:5644-5805). The expectations are the diagnostics of legacy and the cases
+// Tests of the struct instantiation `Struct{...}`. The expectations are the diagnostics and the cases
 // `typechecker/structs/error-struct-*` and `error-reference-field-without-initializer` of the corpus. The structs of the tests are declared before their use, like
 // the file of a case.
 
@@ -40,7 +40,7 @@ f<bool> testInstantiationWithoutValues() {
     return true;
 }
 
-// legacy case structs/error-struct-passed-too-many-less-values: pass either none or all of the fields. The count is checked before any value is visited
+// The count is checked before any value is visited
 #[test]
 f<bool> testNumberOfFieldsHasToMatch() {
     BuiltinRunOptions options;
@@ -54,7 +54,6 @@ f<bool> testNumberOfFieldsHasToMatch() {
     return true;
 }
 
-// legacy case structs/error-struct-fields-match-declaration: a hard error with the types of the field and of the value
 #[test]
 f<bool> testValueOfTheWrongType() {
     BuiltinRunOptions options;
@@ -73,7 +72,6 @@ f<bool> testUnresolvedValueEndsTheCheck() {
     return true;
 }
 
-// legacy case structs/error-referenced-undefined-struct
 #[test]
 f<bool> testUndefinedStruct() {
     BuiltinRunOptions options;
@@ -84,7 +82,6 @@ f<bool> testUndefinedStruct() {
     return true;
 }
 
-// legacy case structs/error-reference-field-without-initializer
 #[test]
 f<bool> testReferenceFieldNeedsAValue() {
     BuiltinRunOptions options;
@@ -93,13 +90,11 @@ f<bool> testReferenceFieldNeedsAValue() {
     assert none.reported("The struct takes at least one reference field. You need to instantiate it with all fields.");
     BuiltinRun all = BuiltinRun((String(reference) + "p test(int x) {\n    R r = R{x};\n}\n").getRaw(), options);
     assert all.isClean() && all.isComplete(0u);
-    // A legacy quirk, kept (D1): a reference that is passed to a reference field is no match, the rule of `=` sees two references
     BuiltinRun twoRefs = BuiltinRun((String(reference) + "p test(int& x) {\n    R r = R{x};\n}\n").getRaw(), options);
     assert twoRefs.reported("Given type of the field value does not match declaration. Expected int& but got int&");
     return true;
 }
 
-// legacy case structs/error-inheriting-struct-instantiation: the constructor, that would set the vtable pointer, is not called
 #[test]
 f<bool> testInheritingStructCannotBeInstantiated() {
     BuiltinRunOptions options;
@@ -143,7 +138,7 @@ f<bool> testFieldOfAReference() {
     return true;
 }
 
-// Only the conversions of legacy run for a value that is no struct: a function pointer is no match for a function pointer field (legacy quirk), and an rvalue reference is no match for a
+// Only the conversions run for a value that is no struct: a function pointer is no match for a function pointer field, and an rvalue reference is no match for a
 // reference field (the full rules of the assignment would take them)
 #[test]
 f<bool> testFieldValueOfAnotherKindIsAnError() {
@@ -175,7 +170,6 @@ f<bool> testAliasOfAStructInstantiates() {
 }
 
 // The instantiation of a generic struct takes the template types and makes the instance of the manifestation (5d.2)
-// legacy case generics/success-generics
 #[test]
 f<bool> testGenericStructInstantiation() {
     BuiltinRunOptions options;
@@ -219,7 +213,6 @@ f<bool> testNestedGenericLiteralMakesItsInstanceInTheFieldCheck() {
     return true;
 }
 
-// legacy cases generics/error-struct-instantiation-template-not-matching, error-expected-non-generic-type-struct-instantiation
 #[test]
 f<bool> testGenericStructInstantiationErrors() {
     BuiltinRunOptions options;
@@ -243,7 +236,7 @@ f<bool> testInstantiationMarksTheStructAsUsed() {
     return true;
 }
 
-// legacy: a pointer or an array field that is initialized with a pointer of the same type takes the value, whatever the qualifiers of the pointer are (`==` of
+// A pointer or an array field that is initialized with a pointer of the same type takes the value, whatever the qualifiers of the pointer are (`==` of
 // `QualType` compares the type chains only): `byte*` field of a `const byte*` value
 #[test]
 f<bool> testPointerFieldTakesAConstPointerOfTheSameType() {

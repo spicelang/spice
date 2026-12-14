@@ -13,10 +13,10 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/driver/options/test-environment";
 
-// Tests of the command line. They port the tests of Driver (src/driver.spice:1174-1763) that parse arguments: the arguments are the
-// ones of legacy, the host is the one of `TestEnvironment`, and the expectations were read from the legacy tests. The resolver
-// part of these tests is in `option-resolver-test`. A value that a flag does not accept is a fatal error in the compiler, so these
-// tests read it from `failure` of the declaration. The legacy binary was not run for the expectations of the new cases.
+// Tests of the command line. They port the tests of Driver (src/) that parse arguments: the arguments are the
+// ones, the host is the one of `TestEnvironment`, and the expectations were read from the tests. The resolver part of these
+// tests is in `option-resolver-test`. A value that a flag does not accept is a fatal error in the compiler, so these tests read it
+// from `failure` of the declaration.
 
 /**
  * One run of the command line: the declaration, the resolver and everything they fill. It is filled in place, because the callbacks

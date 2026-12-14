@@ -15,7 +15,7 @@ import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-store";
 import "@/sema/types/type-store";
 
-// Tests of the member access on structs and unions. The expectations are the diagnostics of legacy (TC:4587-4676) and the cases of test/test-files/typechecker
+// Tests of the member access on structs and unions. The expectations are the diagnostics and the cases of test/test-files/typechecker
 // (structs, unions, operators, interfaces). The module of a run is the only one, so the visibility of a field of another module (`isImportedBy`) is not covered here: no case of the corpus reaches it through the member access either, a two-module case comes with the first work package that has a module graph in its tests.
 
 // The paths of the `FieldAccess` nodes of a body in the order of their creation, as texts like `1,0`
@@ -89,7 +89,6 @@ f<bool> testChainOfFieldAccesses() {
 }
 
 // The field of the struct itself wins. A field of a composed struct is found behind the fields of the struct, depth first, and the path holds the composed field
-// legacy: model/struct.spice:119-155, test case structs/success-access-composed-fields
 #[test]
 f<bool> testFieldOfAComposedStruct() {
     BuiltinRunOptions options;
@@ -111,7 +110,6 @@ f<bool> testComposedFieldsAreSearchedInOrder() {
 }
 
 // A struct with a synthesized vtable pointer has it as element 0, so the elements of the fields are shifted by one
-// legacy: model/struct.spice:95-110, test case structs/success-synthesized-vtable-field-access
 #[test]
 f<bool> testSynthesizedVTablePointerShiftsTheFields() {
     BuiltinRunOptions options;
@@ -135,7 +133,6 @@ f<bool> testImplicitInterfaceFieldCountsInTheOrder() {
 }
 
 // The type of the result is the type of the field with its qualifiers. A field of a const struct is const, except pointers and references
-// legacy: TC:4672-4674, test cases structs/error-const-struct-field-assign, structs/success-const-struct
 #[test]
 f<bool> testFieldOfAConstStructIsConst() {
     BuiltinRunOptions options;
@@ -153,7 +150,6 @@ f<bool> testFieldOfAConstStructIsConst() {
 
 // A manifestation of a generic struct or union has no instance before the instantiation (5d), and the preset has the generic parameters in its field types: the
 // access is left to that package, without a message, and the body is incomplete. A field of a composed generic struct is the same
-// legacy case unions/success-generic-instantiation
 #[test]
 f<bool> testFieldOfAGenericManifestationIsLeftToTheInstantiation() {
     BuiltinRunOptions options;
@@ -178,7 +174,6 @@ f<bool> testStructFieldIsCopiedWhateverItsQualifiers() {
 
 // ─── the errors of a struct ───────────────────────────────────────────────────
 
-// legacy case structs/error-referenced-undefined-struct-field
 #[test]
 f<bool> testUnknownFieldOfAStruct() {
     BuiltinRunOptions options;
@@ -187,7 +182,7 @@ f<bool> testUnknownFieldOfAStruct() {
     return true;
 }
 
-// The composed structs are searched too, and the message names the struct that was asked. legacy case structs/error-referenced-undefined-struct-field-composed
+// The composed structs are searched too, and the message names the struct that was asked.
 #[test]
 f<bool> testUnknownFieldOfAStructWithComposedFields() {
     BuiltinRunOptions options;
@@ -205,7 +200,7 @@ f<bool> testUnknownFieldThroughAPointer() {
     return true;
 }
 
-// legacy case operators/error-member-access-only-struct. The message prints the type of the operand as it is, with the pointer
+// The message prints the type of the operand as it is, with the pointer
 #[test]
 f<bool> testMemberAccessOnNoStruct() {
     BuiltinRunOptions options;
@@ -216,7 +211,7 @@ f<bool> testMemberAccessOnNoStruct() {
     return true;
 }
 
-// An interface is no struct: legacy case interfaces/error-default-method-field-access prints the pointer to the interface
+// An interface is no struct.
 #[test]
 f<bool> testMemberAccessOnAnInterface() {
     BuiltinRunOptions options;
@@ -237,7 +232,6 @@ f<bool> testOperandIsCheckedFirst() {
 // ─── unions ───────────────────────────────────────────────────────────────────
 
 // A union field is a plain lookup by name. A read checks the tag, the left side of a plain assignment sets it
-// legacy: TC:4596-4633, IR:4167-4175, test case unions
 #[test]
 f<bool> testFieldOfAUnionChecksOrSetsTheTag() {
     BuiltinRunOptions options;
@@ -249,7 +243,7 @@ f<bool> testFieldOfAUnionChecksOrSetsTheTag() {
     return true;
 }
 
-// legacy case unions/error-unknown-field. The code reports a variable that is referenced, not a field
+// The code reports a variable that is referenced, not a field
 #[test]
 f<bool> testUnknownFieldOfAUnion() {
     BuiltinRunOptions options;
@@ -277,7 +271,7 @@ f<bool> testAccessMarksTheFieldAsUsed() {
     assert plain.isClean() && isStructFieldUsed(plain, 0u, 1ul) && !isStructFieldUsed(plain, 0u, 0ul);
     BuiltinRun composed = BuiltinRun("type B struct {\n    int y\n}\n\ntype C struct {\n    int shared\n    compose B b\n}\n\nf<int> test(C c) {\n    return c.y;\n}\n", options);
     assert composed.isClean() && isStructFieldUsed(composed, 0u, 0ul);
-    // The composed field itself is only a way to the field, legacy does not mark it
+    // The composed field itself is only a way to the field.
     assert !isStructFieldUsed(composed, 1u, 0ul) && !isStructFieldUsed(composed, 1u, 1ul);
     BuiltinRun unionRun = BuiltinRun("type U union {\n    int a\n    double b\n}\n\nf<double> test(U& u) {\n    return u.b;\n}\n", options);
     assert unionRun.isClean() && isUnionFieldUsed(unionRun, 0u, 1ul) && !isUnionFieldUsed(unionRun, 0u, 0ul);

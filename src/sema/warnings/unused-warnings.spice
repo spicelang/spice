@@ -29,15 +29,13 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 
-// The warnings for declarations that no name resolved to (plan 5h-b). Legacy collects them in `Scope.collectWarnings` at the end of a successful compilation, from
-// the `used` flags of the symbol table entries. Here the flags are side tables (`AnalysisTables`: the locals of the bodies, the declarations, the enum items, the
-// fields, the instances) and the imports (`ImportRecord.used`), and the collector reads them per module.
+// The warnings for declarations that no name resolved to (plan 5h-b). Here the flags are side tables (`AnalysisTables`: the locals of the bodies, the
+// declarations, the enum items, the fields, the instances) and the imports (`ImportRecord.used`), and the collector reads them per module.
 //
-// What differs from legacy (deviations log, 5h-b):
-// - The order. Legacy walks the scope tree: the symbols of a scope ordered by their keys, then the child scopes ordered by their names (`fct:L12C1`, `struct:Name`,
-//   `if:L15C5`, compared as texts). There is no tree of the bodies here, so the warnings come in groups: the symbols of the module scope (by key), the members of the
-//   structs, unions and interfaces, the items of the enums, and the variables of the bodies by the position of their function, then by name. The text of every warning
-//   is the one of legacy, and so is the set of the warnings.
+// Deviations (deviations log, 5h-b):
+// - The order. There is no tree of the bodies here, so the warnings come in groups: the symbols of the module scope (by key), the members of the structs, unions and
+// interfaces, the items of the enums, and the variables of the bodies by the position of their function, then by name. The text of every warning is the one, and so is
+// the set of the warnings.
 
 /**
  * A warning that is not reported yet, with what orders it
@@ -149,7 +147,7 @@ public p UnusedWarnings.collect(IDiagnosticSink* sink) {
 
 // The indices of the candidates in the order of the report: an insertion sort, as the number of warnings of a module is small, and the order of equal keys is
 // the one of the collection. It moves indices and not candidates: assigning a candidate to an item of the vector copy-constructs over the old one and leaks it
-// with the stage0 compiler (legacy semantics)
+// with the stage0 compiler
 f<Vector<unsigned long>> UnusedWarnings.sortedOrder() {
     Vector<unsigned long> order;
     for unsigned long i = 0ul; i < this.found.getSize(); i++ {
@@ -356,7 +354,7 @@ p UnusedWarnings.checkLocals() {
 }
 
 /**
- * The fields and the methods of a struct or union. A generic one is reported through its manifestations, which have a symbol table of their own in legacy: a
+ * The fields and the methods of a struct or union. A generic one is reported through its manifestations, which have a symbol table of their own: a
  * field that one manifestation never reads is reported, the methods are shared by the manifestations (`getFctManifestations`)
  */
 p UnusedWarnings.checkMembers(DeclId id, const DeclHeader& header) {
@@ -389,7 +387,7 @@ p UnusedWarnings.checkMembers(DeclId id, const DeclHeader& header) {
             if isGeneric && isPreset {
                 continue;
             }
-            // Every manifestation has a scope of its own in legacy, so the exemption of the API applies to the field of that manifestation
+            // Every manifestation has a scope of its own, so the exemption of the API applies to the field of that manifestation
             if !this.sema.analysis.isFieldUsed(typeId, implicitFields + fieldIndex) && !this.isApiEntry(fields.get(fieldIndex).isPublic, fieldType) {
                 unused = true;
                 break;

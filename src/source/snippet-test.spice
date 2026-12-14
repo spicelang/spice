@@ -24,7 +24,7 @@ f<bool> testSnippetOfAWordInALine() {
     return true;
 }
 
-// The expected snippet was produced by the legacy compiler for this source (an undefined variable at 'anotherLongIdentifierName')
+// The expected snippet was produced by the compiler for this source (an undefined variable at 'anotherLongIdentifierName')
 #[test]
 f<bool> testSnippetKeepsContextAndDoesNotCutIdentifiers() {
     SourceManager sourceManager;
@@ -85,7 +85,7 @@ f<bool> testSnippetOfASpanAtTheEndOfTheFileHasNoMarker() {
     return true;
 }
 
-// The offsets are bytes, so the marker below a line with a multibyte character is one column too far right, like in legacy
+// The offsets are bytes, so the marker below a line with a multibyte character is one column too far right
 #[test]
 f<bool> testSnippetMarkerIsMisalignedBelowMultibyteCharacters() {
     SourceManager sourceManager;

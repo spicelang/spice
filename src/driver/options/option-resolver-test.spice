@@ -12,9 +12,9 @@ import "@/driver/options/options-types";
 import "@/driver/options/test-environment";
 import "@/spice_packages/llvm/llvm" as llvm;
 
-// Tests of the option resolver. They port the tests of Driver (src/driver.spice:1174-1763) that do not need the argument parser, with
-// expectations read from the legacy code (the legacy binary was not run for them):
-// the cli tests of the next work package pass the same arguments through the parser. The fake answers the questions that legacy
+// Tests of the option resolver. They port the tests of Driver (src/) that do not need the argument parser, with
+// expectations read:
+// the cli tests of the next work package pass the same arguments through the parser. The fake answers the questions that the resolver
 // asks LLVM: it normalizes the short triple 'x86_64-linux-gnu' to 'x86_64-unknown-linux-gnu' and leaves every other triple as it is.
 
 /**
@@ -424,7 +424,7 @@ f<bool> testEnumValueParsers() {
 }
 
 #[test]
-f<bool> testResolveKeepsLegacyQuirks() {
+f<bool> testResolveKeepsQuirks() {
     ResolvedOptions options;
     ResolvePlan plan;
     OptionFailure failure;

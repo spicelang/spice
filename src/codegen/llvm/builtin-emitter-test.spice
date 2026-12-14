@@ -12,7 +12,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 import "@/source/span";
 
-// Tests of the builtins and of the shallow copy of a struct with hand-built SIR. The expected IR is the one that legacy writes for the same program (x86-64 Linux,
+// Tests of the builtins and of the shallow copy of a struct with hand-built SIR. The expected IR is the one for the same program (x86-64 Linux,
 // -O0, `--test-mode`)
 
 // Whether the IR contains the text (a text of several pieces is a `String`)

@@ -11,7 +11,7 @@ import "@/codegen/target/target-settings";
 
 /**
  * Generates the debug info of a module: the compile unit, the subprograms of the functions, the lexical blocks and the source locations. It uses the LLVM C API, which
- * represents every debug info node as an `llvm::Metadata`. A few capabilities of the C++ DIBuilder have no C-API equivalent and are not supported, like in legacy:
+ * represents every debug info node as an `llvm::Metadata`. A few capabilities of the C++ DIBuilder have no C-API equivalent and are not supported:
  *   - Methods use createFunction (the C API has no createMethod).
  *   - Subprogram virtuality flags cannot be set (the C API createFunction exposes only IsLocalToUnit/IsDefinition, not DISPFlags).
  *   - Global strings are emitted as a char array type (the C API has no createStringType).

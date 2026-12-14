@@ -207,7 +207,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, unsigned
     const String modulePath = graph.get(module).path;
     jobResult.objectPath = objectPath;
     const TargetSettings settings = createModuleSettings(inputs, modulePath);
-    // The target machine is not shared between the jobs: legacy has one per source file as well
+    // The target machine is not shared between the jobs.
     TargetInfo target;
     String error;
     if !target.init(settings, error) {
@@ -234,7 +234,7 @@ public p runModuleBackEnd(const BackEndInputs& inputs, ModuleId module, unsigned
             return;
         }
     }
-    // legacy: source-file.spice:563-595 (runDefaultIROptimizer): the pipelines run at -O0 as well, for the sanitizer and the coverage passes
+    // The pipelines run at -O0 as well, for the sanitizer and the coverage passes
     IrOptimizer optimizer = IrOptimizer(&target, &settings);
     String optimizeError;
     const long irOptimizerStart = inputs.clock.getMicros();

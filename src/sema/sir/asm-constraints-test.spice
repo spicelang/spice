@@ -6,7 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/sema/sir/asm-constraints";
 
-// Tests of the parser of the constraints and of the template. The first three are the unit tests of `typechecker/inline-asm.spice`.
+// Tests of the parser of the constraints and of the template.
 
 #[test]
 f<bool> testParseAsmConstraints() {
@@ -74,7 +74,7 @@ f<bool> testVerifyAsmTemplate() {
 
 // A `${:` that is not closed, and an operand modifier behind the operand number
 #[test]
-f<bool> testVerifyAsmTemplateKeepsTheLegacyMessages() {
+f<bool> testVerifyAsmTemplateKeepsMessages() {
     String message;
     assert !verifyAsmTemplate(String("${:uid"), 0ul, message);
     assert message == "Unterminated '${:' expression";

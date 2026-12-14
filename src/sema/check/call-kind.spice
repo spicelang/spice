@@ -101,7 +101,7 @@ public f<CallKind> getCallKind(FnCheckContext* ctx, SemaContext* sema, FieldLook
         if isUnresolvedType(store, globalType) {
             return CallKind::UNRESOLVED;
         }
-        // A global variable of a function type is no function pointer call: the call looks for a function of the name and finds none, like in legacy
+        // A global variable of a function type is no function pointer call: the call looks for a function of the name and finds none
         if isBase(store, globalType, TypeKind::STRUCT) || isBase(store, globalType, TypeKind::INTERFACE) {
             return CallKind::LATER_PACKAGE;
         }

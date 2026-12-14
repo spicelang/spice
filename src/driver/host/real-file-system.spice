@@ -8,7 +8,7 @@ import "std/io/filepath";
 import "@/modules/fs/file-system";
 
 /**
- * The file system of the host, for the module loader. The paths are the ones of `FilePath`, so the answers are the ones of legacy.
+ * The file system of the host, for the module loader. The paths are the ones of `FilePath`, so the answers are the ones.
  */
 public type RealFileSystem struct : IFileSystem {}
 

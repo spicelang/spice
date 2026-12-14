@@ -92,7 +92,7 @@ public f<DecodedConstant> decodeConstant(const ConstantNode& node, const String&
         case PrimitiveValueType::TYPE_DOUBLE: {
             double number = toDouble(getNumberLiteralText(text, node.isNegative).getRaw());
             if node.isNegative {
-                number = -number; // The negation keeps the sign of a zero, like the unary minus of legacy
+                number = -number; // The negation keeps the sign of a zero, like the unary minus
             }
             decoded.value = makeConstDouble(number);
         }

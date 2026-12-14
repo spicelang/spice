@@ -6,7 +6,7 @@ import "std/data/vector";
 // Own imports
 import "@/modules/graph/module-graph";
 
-// The traversal orders of the legacy compiler, as lists of module ids. The scheduler and the tools walk them instead of recursing over the graph
+// The traversal orders, as lists of module ids. The scheduler and the tools walk them instead of recursing over the graph
 // themselves. All of them visit the dependencies in the order of their import names and guard against cycles with a visited flag that is set
 // before the recursion, so a back edge is skipped, like the guard flags of SourceFile.
 
@@ -29,13 +29,9 @@ public type DependencyGraphEvent struct {
 }
 
 /**
- * Dependencies first, then the module, each module once. Legacy runs this walk for the type checker PRE (`runTypeCheckerPre`), the back end
- * (`collectBackEndSourceFiles`, which is also the order of `concludeCompilation` and the linker inputs), the exported symbol collisions
- * (`registerExportedSymbols`) and, without the std modules, for the warnings and lint findings (`collectAndPrintWarnings`). In a cycle the
- * module that is reached first comes last.
+ * Dependencies first, then the module, each module once. In a cycle the module that is reached first comes last.
  *
- * The walk starts fresh at the root. Legacy PRE also skips modules whose PRE has run, which matters for a runtime module requested later: the
- * scheduler (WP 3.2) filters the result for that.
+ * The walk starts fresh at the root.
  *
  * @param root Module to start at
  * @param skipStd Do not enter std modules. The walk of the warnings does not descend into them

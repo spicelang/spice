@@ -69,7 +69,7 @@ public f<bool> writeDotDump(const ResolvedOptions& options, IDiagnosticSink* sin
     dotArgs.pushBack(String("-o"));
     dotArgs.pushBack(String(svgFilePath.toString()));
     dotArgs.pushBack(String(dotBasePath.toString()));
-    // If `dot` cannot be started, legacy aborts with an I/O error (`exec`)
+    // If `dot` cannot be started
     const Result<ExecResult> execResult = exec(String("dot"), dotArgs);
     if execResult.isErr() {
         reportIoError(sink, String("Failed to execute 'dot'"));

@@ -30,7 +30,7 @@ f<bool> testFatalErrorsKeepTheFirst() {
     engine.report(file, makeTestError(file, 4u, 7u, "second", false));
     assert engine.mustStop();
     assert engine.renderStop(sourceManager) == "[Error|Semantic] source.spice:1:1:\nDuplicate symbol: first\n\n1  abc\n   ^^^";
-    // A fatal error that comes later beats the hard error, because legacy printed it right away
+    // A fatal error that comes later beats the hard error.
     engine.report(file, makeDiagnostic(DiagnosticFamily::PARSER, 0u, Span(file, 4u, 5u), String("one")));
     engine.report(file, makeDiagnostic(DiagnosticFamily::LEXER, 0u, Span(file, 0u, 1u), String("two")));
     assert engine.renderStop(sourceManager) == "[Error|Parser] source.spice:2:1: Parsing failed: one";
@@ -50,7 +50,6 @@ f<bool> testSoftErrorsAreCollectedForAllModules() {
     // The same offset in another file is another position
     engine.report(second, makeTestError(second, 0u, 3u, "other module", true));
     assert !engine.mustStop() && engine.hasSoftErrors();
-    // Legacy has one ErrorManager: the checkpoint of the second module prints the soft errors of the first one as well
     engine.flushSoftErrors(sourceManager);
     assert engine.mustStop();
     assert engine.renderStop(sourceManager) == "[Error|Compiler]:\nUnresolved soft errors: There are unresolved errors. Please fix them and recompile.\n\n" +
@@ -76,7 +75,7 @@ f<bool> testSoftErrorsWinOverAHardErrorAtAFlush() {
     DiagnosticEngine engine;
     engine.report(file, makeTestError(file, 0u, 3u, "soft", true));
     engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
-    // Without a checkpoint for the hard error in between, legacy aborted with the soft errors (type-checker.spice:1804)
+    // Without a checkpoint for the hard error in between, the compilation aborts with the soft errors
     engine.flushSoftErrors(sourceManager);
     assert engine.renderStop(sourceManager).startsWith("[Error|Compiler]:\nUnresolved soft errors:");
     return true;
@@ -113,7 +112,6 @@ f<bool> testImmediateSemanticErrorIsFatal() {
     const FileId file = sourceManager.addString(String("source.spice"), String("aaa\nbbb\n"));
     DiagnosticEngine engine;
     engine.report(file, makeTestError(file, 0u, 3u, "hard", false));
-    // legacy abortWithSemanticError prints right away, so it wins over the hard error that was recorded before
     Diagnostic immediate = makeTestError(file, 4u, 7u, "immediate", false);
     immediate.immediate = true;
     engine.report(file, immediate);

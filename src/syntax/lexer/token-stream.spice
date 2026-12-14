@@ -106,7 +106,7 @@ public const f<unsigned long> TokenStream.getTokenIndex() {
 }
 
 /**
- * Get the text of a token. The EOF token has the text `EOF`, like in legacy.
+ * Get the text of a token. The EOF token has the text `EOF`.
  *
  * @param sourceManager Manager that holds the source of the stream
  * @param token Token of this stream
@@ -160,7 +160,7 @@ public const f<String> TokenStream.getSourceCode(const SourceManager& sourceMana
 }
 
 /**
- * Get the span of the current token, which the legacy lexer exposed as the code location of the current token
+ * Get the span of the current token.
  *
  * @return Span of the current token
  */

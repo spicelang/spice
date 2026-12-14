@@ -18,7 +18,7 @@ import "@/syntax/parser/parser-state";
 import "@/syntax/parser/stmt-parser";
 import "@/syntax/parser/type-parser";
 
-// The mangled names of the overloadable operators. The node keeps the names of legacy (decision of WP 2.3)
+// The mangled names of the overloadable operators. The node keeps the names (decision of WP 2.3)
 const string OP_FCT_PLUS = "op.plus";
 const string OP_FCT_MINUS = "op.minus";
 const string OP_FCT_MUL = "op.mul";
@@ -48,8 +48,7 @@ const string OP_FCT_ASSIGN = "op.assign";
  * Parser of the module level: the entry, the imports and the top-level definitions (functions, procedures, structs, interfaces,
  * unions, enums, aliases, generic types, global variables and external declarations)
  *
- * Legacy hands out the type id of a struct, interface, union, enum and alias while it parses them, and applies the attribute
- * `core.compiler.fixedTypeId`. The syntax layer does neither, `sema/collect` assigns the ids in the same order (parse order).
+ * The syntax layer does neither, `sema/collect` assigns the ids in the same order (parse order).
  */
 public type DeclParser struct {
     ParserState* state = nil<ParserState*>
@@ -75,7 +74,7 @@ public p DeclParser.ctor(ParserState* state, Lookahead* lookahead, LiteralChecke
 
 /**
  * entry: (modAttr | importDef | topLevelDef)* EOF
- * The node has three separate lists, so legacy's regrouping of its children (`groupEntryChildren`) is not needed.
+ * The node has three separate lists, so regrouping of its children (`groupEntryChildren`) is not needed.
  *
  * @return ENTRY
  */
@@ -110,7 +109,7 @@ p DeclParser.parseTopLevelDef(Vector<NodeId>& modAttrs, Vector<NodeId>& importDe
         return;
     }
 
-    // Look past the attribute and the qualifiers. A result of -1 (an attribute that is not closed) is not checked, like in legacy
+    // Look past the attribute and the qualifiers. A result of -1 (an attribute that is not closed) is not checked
     long offset = 0l;
     if this.state.tokenAt(0l) == TokenType::FCT_ATTR_PREAMBLE {
         offset++;
@@ -285,8 +284,7 @@ f<NodeId> DeclParser.parseFctName() {
 /**
  * overloadableOp: PLUS | MINUS | MUL | DIV | EQUAL | NOT_EQUAL | LESS | GREATER | LESS_EQUAL | GREATER_EQUAL | SHL | SHR |
  * BITWISE_AND | BITWISE_OR | BITWISE_XOR | BITWISE_NOT | PLUS_EQUAL | MINUS_EQUAL | MUL_EQUAL | DIV_EQUAL | PLUS_PLUS |
- * MINUS_MINUS | LBRACKET RBRACKET | ASSIGN
- * The lexer merges '<<' and '>>' into single tokens. Legacy swallows a token that is no operator and returns an empty name.
+ * MINUS_MINUS | LBRACKET RBRACKET | ASSIGN The lexer merges '<<' and '>>' into single tokens.
  *
  * @return The mangled name of the operator function
  */
@@ -618,9 +616,7 @@ f<NodeId> DeclParser.parseEnumItemLst() {
 }
 
 /**
- * enumItem: TYPE_IDENTIFIER (ASSIGN INT_LIT)?
- * Legacy checks the value of the current token before it checks that this is an integer literal, so the checks of the value come
- * first. The value itself is decoded by sema.
+ * enumItem: TYPE_IDENTIFIER (ASSIGN INT_LIT)? The value itself is decoded by sema.
  *
  * @return ENUM_ITEM
  */

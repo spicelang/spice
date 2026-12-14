@@ -27,9 +27,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the instantiation of structs, interfaces and unions (WP 5d.2). The legacy compiler has no builtin tests for it: the expectations come from `matchStruct`,
-// `matchInterface` and `matchUnion` (struct-manager.spice, interface-manager.spice, union-manager.spice) and from the cases of test/test-files/typechecker/generics,
-// that the test suite runs through the binary. The instances come from the types of fields, which the preparation resolves.
+// Tests of the instantiation of structs, interfaces and unions (WP 5d.2). The instances come from the types of fields, which the preparation resolves.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation, with the instantiation switched on. It is built in place
@@ -184,7 +182,6 @@ f<bool> testConditionsChooseTheTemplateTypes() {
 #[test]
 f<bool> testFailedConditionMakesNoInstance() {
     InstRun run = InstRun("type N int|double;\ntype Box<N> struct {\n    N value\n}\ntype Use struct {\n    Box<bool> flag\n}\n");
-    // Legacy accepts that silently: the type stays, nothing is made
     assert run.ok;
     assert run.count("Box") == 1ul;
     return true;
@@ -223,7 +220,7 @@ f<bool> testInterfaceManifestationsHaveSignaturesOfTheirOwn() {
     assert run.isSimple(intGet.returnType, TypeKind::INT) && run.isSimple(intPut.paramTypes.get(0ul), TypeKind::INT);
     assert run.isSimple(doubleGet.returnType, TypeKind::DOUBLE);
     assert intGet.isVirtual && intGet.vtableIndex == 0ul && intPut.vtableIndex == 1ul && intGet.thisType.id == ints.typeId;
-    // The preset keeps its generic signatures: legacy changes them for the first manifestation (a legacy bug, see the deviations log)
+    // The preset keeps its generic signatures
     const FunctionInstance& presetGet = run.sema.instances.functions.get(run.interfaceAt("IBox", 0ul).methods.get(0ul));
     assert run.isSimple(presetGet.returnType, TypeKind::GENERIC);
     return true;
@@ -251,7 +248,7 @@ f<bool> testUnionManifestationSubstitutesTheFields() {
     return true;
 }
 
-// A field of the own declaration with other template types does not make manifestations of ever growing types (legacy does not end for it)
+// A field of the own declaration with other template types does not make manifestations of ever growing types
 #[test]
 f<bool> testPolymorphicSelfReferenceTerminates() {
     InstRun run = InstRun("type T dyn;\ntype Node<T> struct {\n    T value\n    Node<T*>* next\n}\ntype Use struct {\n    Node<int> head\n}\n");

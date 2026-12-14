@@ -21,7 +21,7 @@ import "@/syntax/parser/lookahead";
 import "@/syntax/parser/parser";
 import "@/syntax/parser/parser-state";
 
-// Tests of the parser. The expectations come from the legacy parser (src/parser/parser.spice): every text of these tests was run
+// Tests of the parser. The expectations come from the parser (src/parser/parser.spice): every text of these tests was run
 // through both compilers and gave the same tree or the same message. The ParserTests suite runs in-process here, because the new
 // binary has no command that parses a file yet. The cases joined the test suite once the binary has `--dump-ast` (WP 2.5).
 
@@ -172,7 +172,6 @@ f<bool> testParserNegativeConstantsAndPrefixOperators() {
     assert run.store.getPrefixUnaryExpr(prefixes.get(1l)).op == PrefixUnaryOp::OP_DEREFERENCE;
     assert run.store.getPrefixUnaryExpr(prefixes.get(2l)).op == PrefixUnaryOp::OP_ADDRESS_OF;
     assert run.store.getPrefixUnaryExpr(prefixes.get(3l)).op == PrefixUnaryOp::OP_NOT;
-    // Legacy quirks: `&&x` is no double address-of and a cast cannot be negated
     assert parseError("f<int> main() { return &&x; }") == "[Error|Parser] ./source.spice:1:24: Parsing failed: Unexpected token '&&'";
     assert parseError("f<int> main() { -cast<int>(x); }") == "[Error|Parser] ./source.spice:1:18: Parsing failed: Unexpected token 'cast'";
     return true;
@@ -254,7 +253,7 @@ f<bool> testParserDeclarations() {
 
 #[test]
 f<bool> testParserOperatorFunctions() {
-    // The operator names are mangled like in legacy
+    // The operator names are mangled
     ParseRun run = ParseRun("p operator+(int a) {} f<int> operator[](int i) {} f<int> operator<<(int i) {} p operator==(int a) {}");
     assert run.ok();
     const Vector<NodeId> names = run.nodesOf(AstNodeKind::FCT_NAME);
@@ -269,7 +268,7 @@ f<bool> testParserOperatorFunctions() {
     const Vector<NodeId> lessNames = lessWithTemplates.nodesOf(AstNodeKind::FCT_NAME);
     assert String(lessWithTemplates.interner.get(lessWithTemplates.store.getFctName(lessNames.get(0l)).name)) == "op.less";
     assert isNodeId(lessWithTemplates.store.getProcDef(lessWithTemplates.nodesOf(AstNodeKind::PROC_DEF).get(0l)).templateTypeLst);
-    // A token behind `operator` that is no operator is swallowed, as in legacy
+    // A token behind `operator` that is no operator is swallowed
     ParseRun swallowed = ParseRun("p operator foo() {}");
     assert swallowed.ok();
     assert String(swallowed.interner.get(swallowed.store.getFctName(swallowed.nodesOf(AstNodeKind::FCT_NAME).get(0l)).name)) == "";
@@ -347,7 +346,7 @@ f<bool> testParserDataTypes() {
     }
     assert sawSize && sawName;
     assert run.nodesOf(AstNodeKind::FUNCTION_DATA_TYPE).getSize() == 2l;
-    // The array size is read with a plain toInt in legacy: a hexadecimal size is 0
+    // The array size is read with a plain toInt: a hexadecimal size is 0
     ParseRun hex = ParseRun("f<int> main() { int[0x10] a; }");
     assert hex.ok() && hex.store.getDataType(hex.nodesOf(AstNodeKind::DATA_TYPE).get(0l)).tmQueue.get(0u).hardcodedSize == 0u;
     return true;
@@ -392,7 +391,7 @@ f<bool> testParserSpansAndClosingBrace() {
 }
 
 #[test]
-f<bool> testParserIdsFollowTheOrderOfLegacy() {
+f<bool> testParserIdsFollowTheOrder() {
     // A node has a smaller id than its descendants, and a node that wraps its first operand gets its id behind that operand
     ParseRun run = ParseRun("f<int> main() { a + b; }");
     assert run.ok();
@@ -430,8 +429,8 @@ f<bool> testParserLinksParents() {
 }
 
 #[test]
-f<bool> testParserDotOutputMatchesLegacy() {
-    // The output of `spice build --dump-ast` of legacy for this text, without the preamble
+f<bool> testParserDotOutputMatches() {
+    // The output of `spice build --dump-ast` for this text, without the preamble
     ParseRun run = ParseRun("f<int> main() {\n    int x = 1 + 2 * 3;\n    return x;\n}\n");
     assert run.ok();
     const String dot = printAstDot(run.store, run.sourceManager, run.root);
@@ -586,8 +585,7 @@ f<bool> testParserReservedNames() {
     return true;
 }
 
-// Fix of #1835: a keyword token where a declaration expects the name is the reserved keyword error at the keyword. Legacy reported
-// "Unexpected token 'int'" at the type of the declaration
+// Fix of #1835: a keyword token where a declaration expects the name is the reserved keyword error at the keyword.
 #[test]
 f<bool> testParserKeywordAsName() {
     const String suffix = String("' is a reserved keyword. Please use another name instead");
@@ -607,7 +605,7 @@ f<bool> testParserKeywordAsName() {
 
 #[test]
 f<bool> testParserErrorMessageEndsAtANulByte() {
-    // The text of a token ends at a NUL byte of the source, like in legacy, where the message was passed on as a C string
+    // The text of a token ends at a NUL byte of the source, where the message was passed on as a C string
     String text = String("f<int> main() { x = 5 \"a");
     text += cast<char>(0);
     text += "b\"; }";
@@ -618,8 +616,6 @@ f<bool> testParserErrorMessageEndsAtANulByte() {
 
 #[test]
 f<bool> testParserStrayQualifierTokenIsAnError() {
-    // Legacy failed an assertion in `parseQualifier`, when `parseQualifierLst` was called on a token that is no qualifier: where a
-    // signature of an interface should start and in front of an enum or alias with an attribute (#1911, fixed in both parsers)
     assert parseError("type I interface {\n    5;\n}\nf<int> main() {}") == "[Error|Parser] ./source.spice:2:5: Parsing failed: Unexpected token '5'";
     assert parseError("#[x] type E enum { A }") == "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token '#'";
     assert parseError("#[x] type A alias int;") == "[Error|Parser] ./source.spice:1:1: Parsing failed: Unexpected token '#'";

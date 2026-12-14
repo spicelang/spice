@@ -18,8 +18,8 @@ import "@/source/source-manager";
 import "@/syntax/ast/ast-node";
 
 // Tests of the module loader against a fake file system. The expected texts are the ones of the `exception.out` files of the cases of
-// test/test-files/typechecker/imports and typechecker/freestanding, which the legacy front end printed. `testPackageFilesAreMarked` is the port
-// of the builtin test of the same name in src/source-file.spice. The corpus cases run through the binary once it has a command that loads files.
+// test/test-files/typechecker/imports and typechecker/freestanding. `testPackageFilesAreMarked` is the port of the builtin test of the same name
+// in src/source-file.spice. The corpus cases run through the binary once it has a command that loads files.
 
 /**
  * Records the events of the observer as text: `c<index>` for a created module, `+<stage>@<index>` and `-<stage>@<index>` for a stage
@@ -115,7 +115,7 @@ p LoadRun.start(bool freestanding) {
  * @return The text that the compiler prints for the error that stopped the front end
  */
 f<String> LoadRun.errorText() {
-    // The pretty path is made relative with the real file system, which does not know the fake /proj. Legacy printed './source.spice'
+    // The pretty path is made relative with the real file system, which does not know the fake /proj.
     String text = this.engine.renderStop(this.sourceManager);
     const unsigned long replaced = text.replaceAll("/proj/", "./");
     return text;
@@ -134,7 +134,7 @@ f<ModuleId> LoadRun.find(const string name) {
 }
 
 #[test]
-f<bool> testLoadsTheImportsInTheOrderOfLegacy() {
+f<bool> testLoadsTheImportsInTheOrder() {
     // typechecker/imports/success-valid-import1: source -> s1 -> s3, source -> s2 -> s3
     LoadRun run;
     run.fs.addFile("/proj/source.spice", "import \"source1\" as s1;\nimport \"source2\" as s2;\n\nf<int> main() {}\n");
@@ -445,7 +445,7 @@ f<bool> testAfterParseRunsInTheOrderOfTheParses() {
 
 #[test]
 f<bool> testFrontEndEndsWhereAfterParseAsks() {
-    // Like --abort-after-dump of legacy: the imports of the main file are not collected, no module is created, and the front end is no error
+    // Like --abort-after-dump: the imports of the main file are not collected, no module is created, and the front end is no error
     LoadRun run;
     run.hooks.abortAfterParse = true;
     run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\n");
@@ -458,7 +458,7 @@ f<bool> testFrontEndEndsWhereAfterParseAsks() {
 
 #[test]
 f<bool> testFailingHookEndsTheFrontEndAtOnce() {
-    // A hook that fails after the second parse: like a dump that cannot be written in legacy, nothing is parsed behind it, and the front end fails
+    // A hook that fails after the second parse: like a dump that cannot be written, nothing is parsed behind it, and the front end fails
     LoadRun run;
     run.hooks.failAfterParse = 2ul;
     run.fs.addFile("/proj/source.spice", "import \"first\" as first;\nimport \"second\" as second;\n");
@@ -471,7 +471,7 @@ f<bool> testFailingHookEndsTheFrontEndAtOnce() {
 
 #[test]
 f<bool> testFailingStageAfterTheFrontEndEndsTheFrontEnd() {
-    // The stage behind the front end of a module (legacy: the symbol table builder, then checkForHardError) reports an error: the front end ends with it
+    // The stage behind the front end of a module reports an error: the front end ends with it
     // and the importer is not called
     LoadRun run;
     run.hooks.failAfterFrontEnd = 1ul;
@@ -486,7 +486,7 @@ f<bool> testFailingStageAfterTheFrontEndEndsTheFrontEnd() {
 
 #[test]
 f<bool> testMissingStdDirIsAnErrorOfTheFirstStdImport() {
-    // Legacy aborts when it resolves the first import of the std without a std dir, after the checks of the path. The imports behind it are not visited
+    // The imports behind it are not visited
     LoadRun run;
     run.noStdDir = true;
     run.fs.addFile("/proj/source.spice", "import \"lib\" as lib;\nimport \"std/io/file\" as file;\nimport \"nothing\" as nothing;\n");

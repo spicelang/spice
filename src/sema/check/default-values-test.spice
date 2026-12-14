@@ -17,7 +17,7 @@ import "@/sema/sir/sir-ids";
 // Tests of the default values: the omitted optional parameters of a manifestation are initialized by their default, and the default value of a field that folds
 // to a constant is recorded at the field for the code generation
 
-// legacy: the manifestation of a function with optional parameters declares the omitted ones, initialized by their default value
+// The manifestation of a function with optional parameters declares the omitted ones, initialized by their default value
 #[test]
 f<bool> testOmittedOptionalParameterIsInitializedByItsDefault() {
     CallRun run = CallRun("p optional(int a, int b = 2) {}\n\np test() {\n    optional(1);\n}\n");
@@ -39,7 +39,7 @@ f<bool> testOmittedOptionalParameterIsInitializedByItsDefault() {
     return true;
 }
 
-// legacy: typechecker/type-checker.spice:2389-2403 (visitField): a default value that folds to a constant is recorded at the field
+// A default value that folds to a constant is recorded at the field
 #[test]
 f<bool> testFieldDefaultValueThatFoldsIsRecordedAtTheField() {
     CallRun run = CallRun("type Test struct {\n    int a = 2 + 3\n    bool b = 2 == 2\n    string c = \"x\"\n    int d\n}\n\np test() {\n    Test t;\n}\n");
@@ -52,7 +52,7 @@ f<bool> testFieldDefaultValueThatFoldsIsRecordedAtTheField() {
     return true;
 }
 
-// legacy: typechecker/type-checker.spice:2389-2403 (visitField): the default value of a generic field never matches the generic type, whatever the manifestation is
+// The default value of a generic field never matches the generic type, whatever the manifestation is
 #[test]
 f<bool> testNonConstantDefaultValueOfAGenericFieldDoesNotMatch() {
     CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value = 1 + 0\n}\n\np test() {\n    Box<string> b;\n}\n");

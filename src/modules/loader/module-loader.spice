@@ -22,11 +22,10 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// The module loader: it creates the modules of a compilation from the main file, in the order and with the checks of the front end of legacy
-// (`SourceFile.runFrontEnd`, `ImportCollector`, `GlobalResourceManager.createSourceFile`). It reads, lexes and parses a file, collects its imports,
-// and recurses into the imported files. The symbol table builder is a later phase: the loader calls the hook where legacy runs it.
+// The module loader: it creates the modules of a compilation from the main file, in the order and with the checks of the front end. It reads, lexes and parses a file, collects its imports,
+// and recurses into the imported files. The symbol table builder is a later phase: the loader calls the hook.
 
-const string MAIN_MODULE_NAME = "root"; // MAIN_FILE_NAME of legacy (global/global-resource-manager.spice:47), the import name of the main file
+const string MAIN_MODULE_NAME = "root"; // MAIN_FILE_NAME, the import name of the main file
 
 // The stages of a module. A module is left in the stage that it reached, which guards a cycle of imports
 const int STAGE_NONE = 0;
@@ -49,35 +48,33 @@ public type LoaderOptions struct {
  */
 public type ParseHookResult enum {
     CONTINUE, // Go on with the imports of the file
-    ABORT, // End the front end without an error, like legacy after a dump with `--abort-after-dump` (it sets `abortCompilation`)
-    FAILED // The hook failed and reported the error to the sink. The front end ends with an error right away, like legacy that exits in `abortWithError`
+    ABORT, // End the front end without an error
+    FAILED // The hook failed and reported the error to the sink. The front end ends with an error right away
 }
 
 /**
- * What the front end tells its owner. `afterParse` stands where legacy runs the AST visualizer, and `afterFrontEnd` where it runs the symbol table
- * builder of a module. The hooks run in the middle of the load, so they must not keep a reference into `ModuleLoader.graph` beyond the call: the next
- * modules grow that vector.
+ * What the front end tells its owner. `afterParse` stands. The hooks run in the middle of the load, so they must not keep a reference into
+ * `ModuleLoader.graph` beyond the call: the next modules grow that vector.
  */
 public type IFrontEndHooks interface {
     /**
-     * Called after the file of a module was parsed, before its imports are collected (legacy: `runASTVisualizer`). The syntax of the module is in
+     * Called after the file of a module was parsed, before its imports are collected. The syntax of the module is in
      * `ModuleLoader.syntax`.
      */
     public f<ParseHookResult> afterParse(ModuleId module);
 
     /**
-     * Called after the imports of a module were collected, its dependencies went through their front ends and the check for imports that need an OS
-     * (legacy: the symbol table builder). In a cycle of imports the module that was reached first is called inside the front end of its dependency,
-     * before that one, as legacy does. Each module is called once.
+     * Called after the imports of a module were collected, its dependencies went through their front ends and the check for imports that need an OS.
+     * In a cycle of imports the module that was reached first is called inside the front end of its dependency,
+     * before that one. Each module is called once.
      *
-     * @return Whether the stage went through. False means that it reported an error to the sink, and the front end ends with that error right away, where
-     * legacy calls `checkForHardError` behind the symbol table builder
+     * @return Whether the stage went through. False means that it reported an error to the sink, and the front end ends with that error right away.
      */
     public f<bool> afterFrontEnd(ModuleId module);
 }
 
 /**
- * The stages of the front end of a module that an observer sees. They are the stages of legacy that have a timer: the parser, the AST visualizer
+ * The stages of the front end of a module that an observer sees. They are the stages that have a timer: the parser, the AST visualizer
  * (the `afterParse` hook), the import collector (which includes the front ends of the dependencies) and the symbol table builder (the
  * `afterFrontEnd` hook)
  */
@@ -89,13 +86,12 @@ public type FrontEndStage enum {
 }
 
 /**
- * Watches the front end without influencing it: the scheduler times the stages and counts the modules with it (legacy: `startStageTimer`,
- * `stopStageTimer` and the calls of the compile progress in `SourceFile`). A stage that is skipped, because the module reached it before, is not
- * reported. Every start is followed by its stop, also if the stage fails.
+ * Watches the front end without influencing it: the scheduler times the stages and counts the modules with it. A stage that is skipped, because
+ * the module reached it before, is not reported. Every start is followed by its stop, also if the stage fails.
  */
 public type IFrontEndObserver interface {
     /**
-     * Called when a module was created (legacy: `createSourceFile`), before its front end runs
+     * Called when a module was created, before its front end runs
      */
     public p onModuleCreated(ModuleId module);
 
@@ -150,8 +146,8 @@ public type ModuleLoader struct {
     IFileSystem* fs
     IFrontEndHooks* hooks // May be nil
     LoaderOptions options
-    bool errorReported // An error of the current stage was reported already. Like legacy, only the first one is kept
-    bool fatalError // An error that ends the compilation at once, where legacy exits in `abortWithError`. The imports that follow are not visited
+    bool errorReported // An error of the current stage was reported already. Only the first one is kept
+    bool fatalError // An error that ends the compilation at once. The imports that follow are not visited
     public bool aborted // A hook asked to end the front end (`afterParse` returned false)
     public ModuleId root // The main file, set by `load`
     public IFrontEndObserver* observer // May be nil. Set it before `load`
@@ -204,8 +200,8 @@ public f<ModuleId> ModuleLoader.loadRuntimeModule(ModuleId parent, const String&
     const ModuleId id = this.createModule(importName, resolved, parent);
     this.graph.get(id).isMainFile = false;
     this.errorReported = false;
-    // An error in the file of a runtime module is reported to the sink, which ends the compilation at its next checkpoint, where legacy exits in
-    // `checkForHardError`. The caller gets no module then and must not go on with the request
+    // An error in the file of a runtime module is reported to the sink, which ends the compilation at its next checkpoint. The caller gets no
+    // module then and must not go on with the request
     if !this.runFrontEnd(id) {
         return noModuleId();
     }
@@ -261,7 +257,7 @@ f<ModuleId> ModuleLoader.createModule(const String& name, const ResolvedImport& 
 }
 
 /**
- * Report a hard error. Like legacy, only the first one is kept
+ * Report a hard error. Only the first one is kept
  */
 p ModuleLoader.reportHardError(ModuleId module, const Span& span, SemanticErrorType code, const String& message) {
     if this.errorReported {
@@ -298,7 +294,6 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
                 this.aborted = true;
             }
         }
-        // Legacy checks the abort flag after the stage, so the front end of every module that is reached later still parses and ends here as well
         if this.aborted {
             return true;
         }
@@ -329,7 +324,7 @@ f<bool> ModuleLoader.runFrontEnd(ModuleId id) {
 
 /**
  * The import collector of a module: collect the imports, run the front ends of the dependencies in the order of their names and check for imports
- * that need an OS. The front ends of the dependencies run inside, like in legacy
+ * that need an OS. The front ends of the dependencies run inside
  */
 f<bool> ModuleLoader.runImportCollector(ModuleId id) {
     this.errorReported = false;
@@ -374,7 +369,7 @@ f<bool> ModuleLoader.parseModule(ModuleId id) {
 
 /**
  * Collect the imports of a module: first its module attributes, then its imports in source order. A hard error ends the visit of an import
- * only: the next ones are visited, but only the first error is reported, like legacy.
+ * only: the next ones are visited, but only the first error is reported.
  */
 p ModuleLoader.collectImports(ModuleId id) {
     const NodeId entryId = this.syntax.get(id.index).entry;
@@ -416,8 +411,7 @@ p ModuleLoader.addExtraFiles(ModuleId id) {
 /**
  * Read the module attributes of one `#![...]` line. The last attribute of a name within a line counts, and a later line overwrites an earlier one.
  * The value is read as a bool before it is validated (the attribute checker of a later phase reports a wrong value type): an attribute without a
- * value is true, a bool is its value, and every other value reads as false. Legacy reads the low byte of the storage of the value instead, so
- * `= 1` is true there. That is not reproduced yet (see the plan, results of WP 3.3c).
+ * value is true, a bool is its value, and every other value reads as false. That is not reproduced yet (see the plan, results of WP 3.3c).
  */
 p ModuleLoader.visitModAttr(ModuleId id, NodeId modAttrId) {
     const ModAttrNode modAttr = this.syntax.get(id.index).store.getModAttr(modAttrId);
@@ -458,7 +452,7 @@ p ModuleLoader.visitImportDef(ModuleId id, NodeId importDefId) {
     const Span span = node.header.span;
     const String importPath = String(this.interner.get(node.importPath));
     const String importName = String(this.interner.get(node.importName));
-    // The std dir is looked up when the first import of the std is resolved, after the checks of the path. Legacy aborts if there is none
+    // The std dir is looked up when the first import of the std is resolved, after the checks of the path.
     const FilePath importPathAsFile = FilePath(importPath);
     if importPath.startsWith("std/") && this.options.roots.stdDir.isEmpty() && !importPathAsFile.hasRootPath() && !importPathAsFile.hasParentDirComponent() {
         this.errorReported = true;

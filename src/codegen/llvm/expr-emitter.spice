@@ -45,7 +45,7 @@ import "@/source/span";
 
 /**
  * Emits the expressions of a body. `emit` visits a node and yields an `ExprResult`, `resolveValue` and `resolveAddress` yield the value or the address of a node.
- * The order of the visits and the loads is the one of legacy: the operands are visited left to right, a place is loaded when its value is used, and a binary
+ * The order of the visits and the loads is the one: the operands are visited left to right, a place is loaded when its value is used, and a binary
  * operator loads its right operand first
  */
 public type ExprEmitter struct {
@@ -170,8 +170,7 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
 }
 
 /**
- * Store the value of an assignment or a declaration. The store carries the TBAA tag of the type of the right side, except for a decayed array, which legacy stores
- * to a pointer without one
+ * Store the value of an assignment or a declaration. The store carries the TBAA tag of the type of the right side, except for a decayed array.
  *
  * @param value The value
  * @param address The address
@@ -366,12 +365,12 @@ public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, 
             // The preamble loads the this pointer once
             if ctx.preambleThis.isNull() {
                 ExprResult res = this.emit(base);
-                // The preamble loads the pointer without a type, like the implicit members of legacy do
+                // The preamble loads the pointer without a type, like the implicit members do
                 ctx.preambleThis = !res.value.isNull() ? res.value : ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(*ctx.unit.context));
             }
             address = ctx.preambleThis;
         } else {
-            // legacy: the pointer is taken from its address, a pointer that a call returned gets a stack slot first
+            // The pointer is taken from its address, a pointer that a call returned gets a stack slot first
             ExprResult res = this.emit(base);
             // The generated members load the pointer without a type, a statement of the source with the type of the pointer
             address = ctx.privateThis ? ctx.unit.builder.createLoad(resolveAddress(ctx, res), llvm::getPtrTy(*ctx.unit.context)) : ctx.insertLoad(baseType, resolveAddress(ctx, res));
@@ -380,7 +379,7 @@ public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, 
     } else {
         ExprResult res = this.emit(base);
         if baseNode.kind == TypeKind::REF && ctx.unnamedFieldGeps && res.ptr.isNull() && !res.refPtr.isNull() {
-            // legacy: the reference of a name path is dereferenced with the type of the reference (autoDeReferencePtr)
+            // The reference of a name path is dereferenced with the type of the reference (autoDeReferencePtr)
             address = ctx.insertLoad(baseType, res.refPtr);
         } else {
             address = resolveAddress(ctx, res);
@@ -473,7 +472,7 @@ f<ExprResult> ExprEmitter.emitIndex(SirId id) {
 
 f<ExprResult> ExprEmitter.emitPrimBinary(SirId id) {
     const PrimBinaryNode& node = this.fnCtx.body.store.getPrimBinary(id);
-    // legacy: the lhs is visited before the rhs, the loads follow the order of the rule
+    // The lhs is visited before the rhs, the loads follow the order of the rule
     ExprResult lhs = this.emit(node.lhs);
     ExprResult rhs = this.emit(node.rhs);
     return this.opEmitter.emitBinary(this.fnCtx.ops.get(node.opRule), lhs, this.getType(node.lhs), rhs, this.getType(node.rhs));
@@ -527,7 +526,7 @@ f<ExprResult> ExprEmitter.emitCast(SirId id) {
 
 /**
  * A chain of `&&` or `||`. The operands are in blocks, which jump to the exit as soon as the result is known, and a phi collects the values. The steps of a chain
- * are nested nodes with the span of the chain, and they make one chain, like in legacy. An operand in parentheses has a span of its own and starts a new one
+ * are nested nodes with the span of the chain, and they make one chain. An operand in parentheses has a span of its own and starts a new one
  */
 f<ExprResult> ExprEmitter.emitLogical(SirId id, bool isOr) {
     FnEmitContext& ctx = *this.fnCtx;
@@ -657,12 +656,12 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     const AssignNode& node = ctx.body.store.getAssign(id);
     // The kinds that the lowering of the checker leaves unused are not produced
     assert node.kind != AssignKind::DTOR_THEN_COPY && node.kind != AssignKind::SELF_ASSIGN_GUARDED;
-    // A compound assignment is the store of an operator on its own place. The rhs is visited first, then the place, like in legacy
+    // A compound assignment is the store of an operator on its own place. The rhs is visited first, then the place
     if ctx.body.store.getKind(node.rhs) == SirKind::PRIM_BINARY && ctx.body.store.getPrimBinary(node.rhs).lhs == node.lhs {
         return this.emitCompoundAssign(node);
     }
     if ctx.elideFieldGeps && node.kind == AssignKind::MEMCPY {
-        // legacy: a generated copy or move constructor takes the address of the field of the original before the one of the new object
+        // A generated copy or move constructor takes the address of the field of the original before the one of the new object
         ExprResult original = this.emit(node.rhs);
         if ctx.store.get(this.getType(node.lhs).id).kind == TypeKind::REF {
             // A reference field is copied as the pointer that it holds: the new object refers to the same referent
@@ -767,7 +766,6 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
  * @param kind The kind of an expression
  * @return Whether the expression makes a value that has no place of its own, which a variable takes over
  */
-// legacy: llvm-expr-result.spice (isTemporary), the place category of the SIR (5a.5 decision)
 public f<bool> ExprEmitter.isTemporaryNode(SirId id) {
     const SirKind kind = this.fnCtx.body.store.getKind(id);
     return kind == SirKind::CALL || kind == SirKind::FN_PTR_CALL || kind == SirKind::CTOR_CALL || kind == SirKind::OP_OVERLOAD_CALL || kind == SirKind::STRUCT_LIT;
@@ -878,7 +876,7 @@ f<ExprResult> ExprEmitter.emitCall(SirId id) {
         thisPtr = this.emitStructAddress(node.receiver, false, structTypeId);
         ctx.unnamedFieldGeps = false;
         // A method that is inherited from an interface default method expects a pointer to the interface part of the struct
-        if isFunctionInstanceId(instance.defaultMethod) { // legacy: ir-generator.spice:4564-4567
+        if isFunctionInstanceId(instance.defaultMethod) {
             thisPtr = upcastStructPtr(ctx, thisPtr, ctx.model.getInstance(instance.defaultMethod).thisType, QualType(structTypeId, QualType().quals));
         }
         args.pushBack(thisPtr);
@@ -900,7 +898,7 @@ f<ExprResult> ExprEmitter.emitExtCallNode(SirId id, const CallNode& node) {
     const ExtSignature sig = getExtSignature(ctx, node.calleeDecl);
     Vector<llvm::Value> args;
     Vector<QualType> callParamTypes;
-    // The arguments beyond the declared parameters belong to the variadic part. Legacy substantiates the function with their types
+    // The arguments beyond the declared parameters belong to the variadic part.
     for unsigned int i = 0u; i < node.args.count; i++ {
         const SirId arg = ctx.body.store.getChild(node.args, i);
         QualType paramType;
@@ -931,7 +929,7 @@ f<llvm::Value> ExprEmitter.resolveFnPtrCallee(ExprResult& calleeResult, QualType
     TypeNode calleeNode = ctx.store.get(calleeType.id);
     llvm::Value fatPtr;
     if calleeNode.kind == TypeKind::REF && calleeResult.ptr.isNull() && !calleeResult.refPtr.isNull() {
-        // legacy: autoDeReferencePtr loads the address of the referent with the type of the reference
+        // `autoDeReferencePtr` loads the address of the referent with the type of the reference
         fatPtr = ctx.insertLoad(calleeType, calleeResult.refPtr);
         calleeType = QualType(calleeNode.inner, calleeType.quals);
         calleeNode = ctx.store.get(calleeType.id);
@@ -963,7 +961,7 @@ f<ExprResult> ExprEmitter.emitFnPtrCall(SirId id) {
     llvm::Value fatPtr;
     if !symbolCallee {
         calleeResult = this.emit(node.callee);
-        // legacy: the address of the fat pointer is resolved before the arguments, so its loads carry the location of the callee
+        // The address of the fat pointer is resolved before the arguments, so its loads carry the location of the callee
         fatPtr = this.resolveFnPtrCallee(calleeResult, calleeType);
     }
     // The type of the function after the pointers and references
@@ -1026,7 +1024,7 @@ f<ExprResult> ExprEmitter.emitCtorCall(SirId id) {
         this.emitArgs(node.args, instance.paramTypes, args);
     }
     if ctx.elideFieldGeps || ctx.inPreamble {
-        // legacy: the preamble of a generated member calls the constructors of the fields with the attributes of `this` only (generateCtorOrDtorCall)
+        // The preamble of a generated member calls the constructors of the fields with the attributes of `this` only (generateCtorOrDtorCall)
         args.removeAt(0ul);
         emitCtorOrDtorCall(ctx, thisPtr, node.ctorFn, args);
     } else {
@@ -1120,7 +1118,7 @@ f<SirId> ExprEmitter.operandExpr(SirId operand) {
 
 /**
  * A call of the function of an overloaded operator. A reference parameter takes the address of the operand, any other parameter its value. The call carries no
- * attributes of its arguments, like in legacy
+ * attributes of its arguments
  */
 f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
@@ -1132,7 +1130,7 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
     // the right side, a constant is stored after the load of the left side. The operands of the subscript are visited and resolved one by one
     Vector<ExprResult> results;
     if node.rhsFirst {
-        // legacy: an assignment visits the right side first
+        // An assignment visits the right side first
         assert node.visitsFirst && node.operands.count == 2u;
         const ExprResult right = this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, 1u)));
         const ExprResult left = this.emit(this.operandExpr(ctx.body.store.getChild(node.operands, 0u)));
@@ -1145,8 +1143,7 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
             }
         }
     }
-    // legacy: ir-generator.spice:4094-4111 (a postfix increment or decrement resolves the value of its operand before the call, even if the operator takes a
-    // reference)
+    // A postfix increment or decrement resolves the value of its operand before the call, even if the operator takes a reference
     const String fnName = ctx.model.getDeclName(instance.decl);
     if fnName == "op.plusplus.post" || fnName == "op.minusminus.post" {
         resolveValue(ctx, results.get(0u), this.getType(this.operandExpr(ctx.body.store.getChild(node.operands, 0u))));
@@ -1159,7 +1156,7 @@ f<ExprResult> ExprEmitter.emitOpOverloadCall(SirId id) {
             results.pushBack(this.emit(expr));
         }
         ExprResult& res = results.get(i);
-        // legacy: a by-value parameter that owns its argument gets a copy of it, which the called function destructs (generateOwnedArgValue)
+        // A by-value parameter that owns its argument gets a copy of it, which the called function destructs (generateOwnedArgValue)
         if expr != operand {
             const ArgNode& arg = ctx.body.store.getArg(operand);
             const llvm::Type valueType = lowerReferenced(ctx, this.getType(expr));
@@ -1201,7 +1198,6 @@ f<ExprResult> ExprEmitter.emitTempRef(SirId id) {
  * An expression with temporaries: the value is evaluated, then the temporaries are destructed. A value is resolved before, because the destructors may change what
  * it is loaded from
  */
-// legacy: ir-generator.spice:6271-6400 (generateScopeCleanup), the expression scopes of the checker
 f<ExprResult> ExprEmitter.emitExprScope(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
     const ExprScopeNode& node = ctx.body.store.getExprScope(id);
@@ -1295,7 +1291,7 @@ f<llvm::Value> ExprEmitter.getPlaceAddressOrNull(SirId place) {
 p ExprEmitter.emitDrop(SirId id) {
     FnEmitContext& ctx = *this.fnCtx;
     const DropNode& node = ctx.body.store.getDrop(id);
-    // legacy: ir-generator.spice:7077-7085 (generateDtorBodyPreamble): the destructor of a field loads the this pointer on its own
+    // The destructor of a field loads the this pointer on its own
     ctx.privateThis = ctx.elideFieldGeps;
     // The scope end of a destructor of the source cleans the fields up like a generated one: their GEPs have no name
     const bool isFieldPlace = ctx.body.store.getKind(node.place) == SirKind::FIELD_ACCESS;
@@ -1418,7 +1414,7 @@ f<ExprResult> ExprEmitter.emitPanic(const BuiltinNode& node) {
         emitFreestandingPanic(ctx, errorMessage, node.header.span);
     } else {
         emitPanicReport(ctx, stdErr, globalString, errorMessage);
-        // legacy: the statement list of the panic is cleaned up before the exit
+        // The statement list of the panic is cleaned up before the exit
         this.emitCleanups(node.cleanups);
         // The cleanup code is attributed to the closing brace of the scope, the exit to the panic call
         ctx.setLocation(node.header.span);

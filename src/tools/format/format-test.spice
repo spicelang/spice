@@ -14,8 +14,7 @@ import "@/tools/format/format-config";
 import "@/tools/format/format-source";
 import "@/tools/format/format-token";
 
-// Tests of the formatter. They port the builtin tests of formatter/formatter.spice and the test of the format config of
-// util/manifest.spice. The cases of the FormatterTests suite run through the `format` command (WP 2.6b).
+// Tests of the formatter. The cases of the FormatterTests suite run through the `format` command (WP 2.6b).
 
 /**
  * Format the given source code
@@ -132,7 +131,7 @@ f<bool> testFormatterStatuses() {
     return true;
 }
 
-// Reserved type names are allowed, because legacy passed no source file to the parser
+// Reserved type names are allowed.
 #[test]
 f<bool> testFormatterAllowsReservedTypeNames() {
     const String formatted = formatForTest("type  Result  struct{int x}\n");

@@ -30,7 +30,7 @@ f<bool> testSaveAndRestoreAcceptsNewValueThatAliasesTheVariable() {
     return true;
 }
 
-// The only user of the legacy compiler, the AST visualizer, saves a String
+// The only user, the AST visualizer, saves a String
 #[test]
 f<bool> testSaveAndRestoreWorksForStrings() {
     String text = String("outer");

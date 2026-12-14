@@ -8,15 +8,13 @@ import "@/base/id";
 import "@/sema/model/body-ids";
 
 /**
- * A compile-time value (media/specs/compiler-reimplementation.md, section 5.8). It replaces `CompileTimeValue` of legacy, a struct with eight
+ * A compile-time value (media/specs/compiler-reimplementation.md, section 5.8). It replaces `CompileTimeValue`, a struct with eight
  * raw bytes, whose members (`int`, `short`, `char`, `bool`, `double`, `long` and the string offset) are views on the same bytes.
  *
- * The value keeps what the legacy views did: the bits. The kind says which view produced them. A narrow value (int, short, char, byte,
- * bool) stores its bits zero-extended, because legacy values always start from zeroed storage, and a read of width `n` is the low `n`
- * bits of the storage. So `asLong` of the int -1 is 4294967295, exactly like the legacy `getLongValue()`. Folded results are full longs.
- * The conversions of the cross-member reads of legacy are therefore masks and truncations of one `long`.
+ * The value keeps what the views did: the bits. The kind says which view produced them. A narrow value (int, short, char, byte,
+ * bool) stores its bits zero-extended. So `asLong` of the int -1 is 4294967295, exactly. Folded results are full longs. The conversions
+ * of the cross-member reads are therefore masks and truncations of one `long`.
  */
-// legacy: AST:73-165 (CompileTimeValue), the cross-member reads of AST:3404-3659 and IR:808-848
 
 /**
  * The view that produced the bits of a value
@@ -68,7 +66,7 @@ public f<ConstValue> makeConstBool(bool value) {
 }
 
 /**
- * @param value Double to store. Its IEEE bit pattern is the storage, like in legacy
+ * @param value Double to store. Its IEEE bit pattern is the storage
  */
 public f<ConstValue> makeConstDouble(double value) {
     double copy = value;
@@ -81,7 +79,7 @@ public f<ConstValue> makeConstDouble(double value) {
 }
 
 /**
- * @param id String of the string table. Legacy stores the offset of the string in the global list of string values
+ * @param id String of the string table.
  */
 public f<ConstValue> makeConstString(StringId id) {
     return ConstValue(ConstKind::STRING, cast<long>(id.index));
@@ -91,17 +89,17 @@ public const f<long> ConstValue.asLong() {
     return this.bits;
 }
 
-// legacy: AST:97-108 (getIntValue): the low 4 bytes
+// The low 4 bytes
 public const f<int> ConstValue.asInt() {
     return cast<int>(this.bits);
 }
 
-// legacy: AST:110-121 (getShortValue): the low 2 bytes
+// The low 2 bytes
 public const f<short> ConstValue.asShort() {
     return cast<short>(this.bits);
 }
 
-// legacy: AST:130-141 (getCharValue): the low byte
+// The low byte
 public const f<char> ConstValue.asChar() {
     return cast<char>(cast<int>(this.bits));
 }
@@ -110,12 +108,12 @@ public const f<byte> ConstValue.asByte() {
     return cast<byte>(cast<int>(this.bits));
 }
 
-// legacy: AST:158-165 (getBoolValue): the low byte is not zero
+// The low byte is not zero
 public const f<bool> ConstValue.asBool() {
     return (this.bits & cast<long>(BYTE_MAX_VALUE)) != 0l;
 }
 
-// legacy: AST:84-95 (getDoubleValue): the bits as an IEEE double
+// The bits as an IEEE double
 public const f<double> ConstValue.asDouble() {
     long storage = this.bits;
     double value = 0.0;

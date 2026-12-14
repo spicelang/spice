@@ -133,7 +133,6 @@ f<Vector<OpKind>> repeatOp(OpKind op, unsigned int count) {
  * @return The checked expression. A node that only passes its operand on (a chain with one operand, a prefix operator that is none) returns the result of the
  * operand as it is
  */
-// legacy: TC:143-146 (visitExpr) and the visit methods of the expression nodes
 public f<TypedExpr> ExprChecker.checkExpr(NodeId expr) {
     const AstStore& ast = *this.ctx.ast;
     switch ast.getKind(expr) {
@@ -238,13 +237,13 @@ f<TypedExpr> ExprChecker.checkAtomic(NodeId expr) {
     return this.atomic.checkIdentifier(expr);
 }
 
-// The atomic node of legacy wraps a call, an instantiation and a parenthesis too: it is an always constructed lvalue by its type, whatever it holds inside
+// The atomic node wraps a call, an instantiation and a parenthesis too: it is an always constructed lvalue by its type, whatever it holds inside
 f<TypedExpr> ExprChecker.markConstructedAtom(TypedExpr expr) {
     expr.alwaysConstructed = !isUnresolvedExpr(*this.ctx.types, expr) && this.atomic.isConstructedAtom(expr.valueType);
     return expr;
 }
 
-// legacy: TC:4906-4948 (visitValue): the call, the array initialization, the struct instantiation, the lambdas and the typed nil
+// The call, the array initialization, the struct instantiation, the lambdas and the typed nil
 f<TypedExpr> ExprChecker.checkValue(NodeId expr) {
     const ValueNode& node = this.ctx.ast.getValue(expr);
     if isNodeId(node.fctCall) {
@@ -331,7 +330,7 @@ public f<TypedExpr> ExprChecker.checkConditionExpr(NodeId expr) {
     const unsigned int scope = this.ctx.getScopeId();
     const TypedExpr checked = this.checkExpr(expr);
     this.ctx.leaveScope();
-    // An expression that is not resolved yet is visited again in legacy, which is when its temporaries are known
+    // An expression that is not resolved yet is visited again, which is when its temporaries are known
     if !isUnresolvedExpr(*this.ctx.types, checked) {
         this.cleanup.closeExpression(scope, checked.node);
     }
@@ -363,7 +362,6 @@ public f<String> ExprChecker.getAliasWithTemplateListMessage(const QualType& ali
 /**
  * The assignment of a declaration and of a return statement: a declaration has no prefix for the error, a return names the statement
  */
-// legacy: OR:631-734 with isDecl or isReturn set (TC:2900, 3029)
 public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node, const QualType& target, const TypedExpr& value, StructAssignment& outcome) {
     if mode == AssignmentMode::DECLARATION {
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "", outcome);
@@ -372,7 +370,7 @@ public f<QualType> ExprChecker.checkAssignment(AssignmentMode mode, NodeId node,
     if mode == AssignmentMode::FOREACH_ITEM {
         return this.assign.getAssignResultType(node, target, false, noEntry(), value, true, false, "Passed wrong data type to foreach item", outcome);
     }
-    // A capturing lambda keeps its captures in the frame that is left by the return. The check comes before the rules of the assignment, like in legacy
+    // A capturing lambda keeps its captures in the frame that is left by the return. The check comes before the rules of the assignment
     if !this.escape.checkReturn(node, value) {
         return this.ops.getUnresolved();
     }

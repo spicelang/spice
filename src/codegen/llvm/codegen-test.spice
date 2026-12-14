@@ -17,7 +17,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
-// Tests of the target, the lowering of types and the module of a codegen unit. The expected IR is the one of legacy for x86-64 Linux: the header of a module in
+// Tests of the target, the lowering of types and the module of a codegen unit. The expected IR is the one for x86-64 Linux: the header of a module in
 // test/test-files/irgenerator, with the triple and the data layout that comparable output leaves out
 
 #[test]

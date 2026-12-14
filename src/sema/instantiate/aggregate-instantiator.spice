@@ -29,17 +29,16 @@ import "@/source/span";
 const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifestations that the structs of fields make
 
 // The instantiation of structs, interfaces and unions (plan section 5.8, WP 5d.2): the instance behind a type like `Box<int>`. It is `matchStruct`,
-// `matchInterface` and `matchUnion` of legacy, which find the preset of the declaration, match the template types, substitute the fields (or the signatures) and
+// `matchInterface` and `matchUnion`, which find the preset of the declaration, match the template types, substitute the fields (or the signatures) and
 // insert the manifestation. The instance of a type is made once, and the instances of one declaration are in creation order, which is the order of the IR.
 //
-// What differs from legacy, none of which changes a diagnostic:
-// - The cache and the signature of legacy are the interned type: a manifestation is found by the type id of its concrete template types. A request that
+// What differs, none of which changes a diagnostic:
+// - The cache and the signature are the interned type: a manifestation is found by the type id of its concrete template types. A request that
 //   differs from them (`Box<const int>` for the condition `int`) is an alias of the instance (`InstanceTable.addStructAlias`).
 // - There is no copy of the scope, so the fields of a manifestation are its `fieldTypes`. The body scope of a type is the instance.
-// - A manifestation that is created right now is no candidate for the types in its own fields (`inProgress`). Legacy skips the self-referencing structs.
-// - The implicit members are decided behind the creation (`IManifestationHooks`, 5d.6a), the vtable is left to 5d.6c. The methods of a manifestation are made on demand by `FunctionInstantiator` (5d.3b), the constraints
-//   that legacy checks while it matches are the conditions of the parameters only. A request that fails them makes no instance, and the checks report it
-//   where the instance is needed (`reportUnmadeManifestation`, 5d.4).
+// - A manifestation that is created right now is no candidate for the types in its own fields (`inProgress`).
+// - The implicit members are decided behind the creation (`IManifestationHooks`, 5d.6a), the vtable is left to 5d.6c. The methods of a manifestation are made on demand by `FunctionInstantiator` (5d.3b). A request that
+// fails them makes no instance, and the checks report it where the instance is needed (`reportUnmadeManifestation`, 5d.4).
 
 public type AggregateInstantiator struct : IAggregateInstantiator {
     SemaContext* sema
@@ -126,7 +125,7 @@ public f<bool> AggregateInstantiator.getStruct(const QualType& structType, const
  */
 f<bool> AggregateInstantiator.matchRequest(DeclId decl, const Vector<QualType>& presetTemplateTypes, const Vector<QualType>& requested, TypeMapping& mapping,
     Vector<QualType>& concrete) {
-    // A request with generic parts makes no instance: legacy matches it against the preset, but never uses the result (deviation of 5d.2)
+    // A request with generic parts makes no instance
     if this.hasGenericParts(requested) {
         return false;
     }
@@ -149,7 +148,7 @@ public f<bool> AggregateInstantiator.hasGenericParts(const Vector<QualType>& tem
 }
 
 /**
- * The hard error of a derivation that legacy raises in `Type.toPtr` when it visits the substituted type of an instance: a pointer to a reference
+ * The hard error of a derivation that `Type.toPtr` raises when it visits the substituted type of an instance: a pointer to a reference
  */
 public p AggregateInstantiator.reportRefPointer(const Span& span) {
     this.hardErrorReported = true;
@@ -170,9 +169,8 @@ p AggregateInstantiator.reportNotFound(const String& kindName, Symbol name, cons
 }
 
 /**
- * Whether the struct has a field of its own type, directly, behind a pointer, a reference or an array, or in a struct that it holds by value. Legacy does not
- * make the manifestation of such a struct while it substitutes a type. It compares the types, which here is the declaration: the types of the fields are the
- * ones of the preset
+ * Whether the struct has a field of its own type, directly, behind a pointer, a reference or an array, or in a struct that it holds by value. It compares the
+ * types, which here is the declaration: the types of the fields are the ones of the preset
  *
  * @param structType A type of the kind struct, that has generic parts
  * @param compareWith The type that is searched in the fields
@@ -233,7 +231,7 @@ p AggregateInstantiator.instantiateNested(const QualType& original, const QualTy
         }
     } else if node.kind == TypeKind::UNION {
         UnionInstanceId out;
-        const bool _found = this.matchUnion(decl, node.templateTypes, span, out); // Legacy leaves the type as it is
+        const bool _found = this.matchUnion(decl, node.templateTypes, span, out);
     } else {
         InterfaceInstanceId out;
         if !this.matchInterface(decl, node.templateTypes, span, out) && !quiet {
@@ -383,9 +381,9 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     instance.interfaceTypes = preset.interfaceTypes;
     this.sema.analysis.structState(id).used = true;
 
-    // The structs of the fields, which are made by now except the ones that legacy skipped for being self-referencing. A field of the own declaration with other
+    // The structs of the fields, which are made by now except the ones that are skipped for being self-referencing. A field of the own declaration with other
     // template types (`Node<T*>* next` in `Node<T>`) would make a new manifestation of ever growing types, so it is skipped like them, and so is any nesting that
-    // gets too deep (deviation of 5d.2: legacy does not end for such a struct)
+    // gets too deep (deviation of 5d.2
     const unsigned long ownTypeId = this.sema.types.get(manifestationType).typeId;
     this.fieldDepth++;
     for unsigned long i = 0ul; i < fieldTypes.getSize() && this.fieldDepth <= MAX_FIELD_DEPTH; i++ {
@@ -417,7 +415,7 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     StructInstance& finalInstance = this.sema.instances.structs.get(id);
     finalInstance.interfaceTypes = interfaceTypes;
 
-    // The implicit members of the struct are decided here, if its module is prepared. Legacy does it at the end of the same block
+    // The implicit members of the struct are decided here, if its module is prepared.
     if this.sema.manifestations != nil<IManifestationHooks*> {
         this.sema.manifestations.afterStructManifested(id);
     }
@@ -569,7 +567,7 @@ public f<bool> AggregateInstantiator.matchInterface(DeclId decl, const Vector<Qu
 
 /**
  * The signatures of an interface manifestation: the instances of the signatures of the preset with the substituted types. A manifestation has instances of its
- * own, where legacy changes the ones of the preset in place and so serves only the first manifestation (a legacy bug, see the deviations log)
+ * own
  */
 f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId decl, const InterfaceInstance& preset, TypeId manifestationType,
     const Vector<QualType>& concrete, const TypeMapping& mapping, const Span& span) {
@@ -583,7 +581,7 @@ f<InterfaceInstanceId> AggregateInstantiator.makeInterfaceManifestation(DeclId d
         if isTypeId(signature.returnType.id) && hasAnyGenericParts(store, signature.returnType) {
             signature.returnType = this.substituteNested(signature.returnType, mapping, span);
         }
-        // A parameter whose base type is generic (legacy leaves a parameter like `Box<T>` as it is)
+        // A parameter whose base type is generic
         for unsigned long j = 0ul; j < signature.paramTypes.getSize(); j++ {
             if isBase(store, signature.paramTypes.get(j), TypeKind::GENERIC) {
                 signature.paramTypes[j] = this.substituteNested(signature.paramTypes.get(j), mapping, span);

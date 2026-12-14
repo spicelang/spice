@@ -38,15 +38,15 @@ import "@/sema/resolve/resolve-util";
 import "@/sema/resolve/template-binding";
 
 // The type expression resolver (plan section 5.7): it turns the `DATA_TYPE` nodes of a module into `QualType`s. It is `visitDataType`, `visitBaseDataType`,
-// `visitCustomDataType` and `visitFunctionDataType` of the type checker of legacy, with the order of the checks and the texts of the messages. Every error
-// of the resolution is soft, so the result is the unresolved type and the caller bails out. The three that legacy raises in `Type.toPtr`, `toRef` and
+// `visitCustomDataType` and `visitFunctionDataType` of the type checker, with the order of the checks and the texts of the messages. Every error
+// of the resolution is soft, so the result is the unresolved type and the caller bails out. The three that `Type.toPtr`, `toRef` and
 // `toArr` end the compilation at once (`immediate`).
 //
 // Differences that the model implies, none of which changes a diagnostic:
 // - A struct, interface or union is a nominal type of the store from the start, so there is no deferred opaque type (`assignDeferredOpaqueType`): the type of
-//   a declaration that is not prepared yet is the same interned type that its preparation uses. An alias is prepared on demand, as legacy does.
+//   a declaration that is not prepared yet is the same interned type that its preparation uses. An alias is prepared on demand.
 // - The body scope is no part of a type, so `matchStruct`, `matchInterface` and `matchUnion` have nothing to deliver here.
-// - The result of a node is recorded in the `ResolvedTables` (`setEvaluatedSymbolType` of legacy).
+// - The result of a node is recorded in the `ResolvedTables` (`setEvaluatedSymbolType`).
 
 const string UNKNOWN_DATATYPE_PREFIX = "Unknown datatype '";
 
@@ -144,7 +144,7 @@ public p TypeResolver.setBinding(const TemplateBinding* binding) {
 
 /**
  * The name of the struct that a generic type name stands for in the body of an instance, for a call or a struct instantiation by that name (`T()`). A name that
- * is no bound generic type, or is bound to another kind of type, stays as it is. Like in legacy, the name is all that is taken over: the template types of a
+ * is no bound generic type, or is bound to another kind of type, stays as it is. Like, the name is all that is taken over: the template types of a
  * manifestation are not
  */
 // The same substitution of `visitStructInstantiation` (5658-5664) is not ported: `T{}` is a bail
@@ -176,8 +176,7 @@ public f<bool> TypeResolver.isRuntimeItself(RuntimeModule kind) {
 }
 
 /**
- * A reference to a struct that the module declares by this name, for `__err_trace_buffer`, which legacy looks up in the root scope. The struct is not generic,
- * so its first instance is the one
+ * A reference to a struct that the module declares by this name, for `__err_trace_buffer`. The struct is not generic, so its first instance is the one
  *
  * @param name The name of the struct
  * @param out Receives the lvalue reference to the struct
@@ -206,7 +205,7 @@ public f<bool> TypeResolver.hasRuntimeHooks() {
 }
 
 /**
- * Ask for a runtime module of the module that is resolved (`requestRuntimeModule` of legacy). Nothing happens without hooks. The hooks decide whether the module
+ * Ask for a runtime module of the module that is resolved (`requestRuntimeModule`). Nothing happens without hooks. The hooks decide whether the module
  * itself is the one that is requested
  */
 public p TypeResolver.requestRuntimeModule(RuntimeModule module) {
@@ -269,7 +268,7 @@ public f<QualType> TypeResolver.softError(SemanticErrorType code, const Span& sp
     return this.getUnresolved();
 }
 
-// An error that ends the compilation at once. legacy: exception/semantic-error.spice:170 (abortWithSemanticError)
+// An error that ends the compilation at once.
 public p TypeResolver.abortWithError(SemanticErrorType code, const Span& span, const String& message) {
     this.errorReported = true;
     this.fatal = true;
@@ -278,7 +277,7 @@ public p TypeResolver.abortWithError(SemanticErrorType code, const Span& span, c
     this.sink.report(this.file, diagnostic);
 }
 
-// The error of a derivation that legacy raises in `Type.toPtr`, `toRef` and `toArr`: it ends the compilation at once
+// The error of a derivation that `Type.toPtr`, `toRef` and `toArr` raise: it ends the compilation at once
 public p TypeResolver.reportDerivationError(DerivationError error, const Span& span) {
     SemanticErrorType code = SemanticErrorType::DYN_POINTERS_NOT_ALLOWED;
     switch error {
@@ -367,8 +366,7 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
         this.softError(SemanticErrorType::REFERENCED_UNDEFINED_VARIABLE, span, "Could not find global variable '" + this.text(sizeVarName) + "' ");
         return false;
     }
-    // The global is prepared in the order of the source: a global behind the use has no type yet, which legacy reads as a type that is not const
-    // Another kind of name has no type of a variable, which legacy reads as a type that is not const
+    // The global is prepared in the order of the source: a global behind the use has no type yet.
     const bool prepared = entry.kind == DeclKind::GLOBAL_VAR && this.sema.resolved.hasDeclType(entry.decl);
     if !prepared || !this.sema.resolved.getDeclType(entry.decl).quals.isConst() {
         this.softError(SemanticErrorType::EXPECTED_CONST_VARIABLE, span, String("The size of the array must be known at compile time"));
@@ -384,7 +382,7 @@ f<bool> TypeResolver.readArraySizeOfGlobal(Symbol sizeVarName, const Span& span,
 
 /**
  * @param constant A `CONSTANT` node of an int
- * @return Its value, narrowed to an unsigned int like legacy does
+ * @return Its value, narrowed to an unsigned int
  */
 f<unsigned int> TypeResolver.readIntConstant(NodeId constant) {
     if !isNodeId(constant) {
@@ -507,7 +505,6 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
         assert node.nameFragments.size() == 1u;
         QualType bound;
         if this.binding != nil<TemplateBinding*> && this.binding.find(firstFragment, bound) {
-            // Legacy asks for the runtime module of the struct that the generic type stands for, by the name of the struct (`ensureLoadedRuntimeForTypeName`).
             if this.runtimeHooks != nil<ITypeRuntimeHooks*> && is(this.sema.types, bound, TypeKind::STRUCT) {
                 StructInstanceId structId;
                 if this.sema.instances.findStruct(bound.id, structId) {
@@ -533,9 +530,9 @@ public f<QualType> TypeResolver.resolveCustomDataType(NodeId customDataType) {
         return this.softError(SemanticErrorType::UNKNOWN_DATATYPE, span, String(UNKNOWN_DATATYPE_PREFIX) + this.text(node.fqTypeName) + "'");
     }
 
-    this.sema.analysis.markDeclUsed(entry.decl); // legacy: TC:2690
+    this.sema.analysis.markDeclUsed(entry.decl);
 
-    // An enum is an int. Legacy returns before it records the type of the node, the base data type does it
+    // An enum is an int.
     if entry.kind == DeclKind::ENUM {
         return this.getSimpleType(TypeKind::INT);
     }
@@ -558,7 +555,7 @@ f<QualType> TypeResolver.reportNotAType(const NameEntry& entry, const Span& span
     return this.softError(SemanticErrorType::EXPECTED_TYPE, span, String("Used type before declared"));
 }
 
-// A struct, interface or union with its template types. legacy: typechecker/type-checker.spice:2707-2757
+// A struct, interface or union with its template types.
 f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const CustomDataTypeNode& node, const NameEntry& entry, const Span& span) {
     const DeclHeader header = this.sema.decls.get(entry.decl);
     unsigned long requiredCount = 0ul;
@@ -583,8 +580,8 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
         kindName = String("Union");
     }
 
-    // A generic type that is declared behind its use has no type yet while the declarations are prepared, legacy does not forward declare it
-    // (`assignDeferredOpaqueType` skips template types). The bodies are checked behind the preparation of all declarations
+    // A generic type that is declared behind its use has no type yet while the declarations are prepared. The bodies are checked behind the
+    // preparation of all declarations
     if this.preparing && requiredCount > 0ul && header.module == this.module && this.getSpan(header.node).isAfter(span) {
         return this.softError(SemanticErrorType::EXPECTED_TYPE, span, String("Used type before declared"));
     }
@@ -620,7 +617,7 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
         return this.softError(SemanticErrorType::REFERENCED_UNDEFINED_UNION, span, String("Unions must be defined before usage"));
     }
 
-    // The instance of the type. A hard error of the instantiation is in the sink: legacy leaves the type as it is and the compilation ends behind the stage
+    // The instance of the type. A hard error of the instantiation is in the sink.
     if this.instantiator != nil<IAggregateInstantiator*> {
         const bool _noHardError = this.instantiator.instantiate(entry.decl, templateTypes, span);
     }
@@ -633,7 +630,7 @@ f<QualType> TypeResolver.resolveAggregateType(NodeId customDataType, const Custo
     return aggregateType;
 }
 
-// The use of an alias: its aliased type. legacy: typechecker/type-checker.spice:2759-2766
+// The use of an alias: its aliased type.
 f<QualType> TypeResolver.resolveAliasUse(NodeId customDataType, const CustomDataTypeNode& node, const NameEntry& entry) {
     QualType aliased;
     if !this.getAliasedType(entry.decl, aliased) {
@@ -677,7 +674,7 @@ public f<String> TypeResolver.getAliasWithTemplateListMessage(const QualType& al
 }
 
 /**
- * Get the aliased type of an alias. An alias that is not prepared yet is prepared now (`assignDeferredOpaqueType` of legacy does the same), if it is in this
+ * Get the aliased type of an alias. An alias that is not prepared yet is prepared now (`assignDeferredOpaqueType` does the same), if it is in this
  * module, or by the hook of the driver if it is in another one
  *
  * @param aliasDecl The alias
@@ -707,7 +704,7 @@ public f<bool> TypeResolver.getAliasedType(DeclId aliasDecl, QualType& out) {
     const QualType aliased = this.resolveDataType(this.sema.decls.getAlias(aliasDecl).aliasedTypeExpr);
     this.aliasesInProgress.popBack();
     if this.isUnresolved(aliased) {
-        // The error is reported. Like in legacy, the alias has an invalid type from now on, and a use of it reports nothing
+        // The error is reported. Like, the alias has an invalid type from now on, and a use of it reports nothing
         const QualType invalid = QualType(this.sema.types.getSimple(TypeKind::INVALID), Qualifiers(0u));
         this.sema.resolved.setDeclType(aliasDecl, invalid);
         out = invalid;

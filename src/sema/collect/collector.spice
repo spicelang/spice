@@ -30,15 +30,15 @@ import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-type";
 
-// The declaration collector (plan section 5.7). It is the symbol table builder of legacy as far as it is about declarations: it registers every top-level
+// The declaration collector (plan section 5.7). It is the symbol table builder as far as it is about declarations: it registers every top-level
 // declaration of a module in the module scope and the name registry, builds the member tables, creates the declarations of the model, assigns the custom
-// type ids and checks for duplicates and illegal qualifiers, in the order of legacy (`SymbolTableBuilder.visitEntry`). Like legacy, only the first error of
-// the compilation counts: the sink keeps it, the collector goes on and the front end ends after the stage.
+// type ids and checks for duplicates and illegal qualifiers, in the order (`SymbolTableBuilder.visitEntry`). Only the first error of the
+// compilation counts: the sink keeps it, the collector goes on and the front end ends after the stage.
 //
 // The bodies of the functions are walked in place by the `BodyWalker`: the local variables, the implicit result variable and the lambda attributes.
 
-const string ALIAS_CONTAINER_SUFFIX = ".container"; // legacy: symboltablebuilder/qual-type.spice:35
-const string IMPLICIT_FIELD_PREFIX = "this."; // legacy: symboltablebuilder/symbol-table-builder.spice:335-347
+const string ALIAS_CONTAINER_SUFFIX = ".container";
+const string IMPLICIT_FIELD_PREFIX = "this.";
 
 /**
  * What the collector needs to know about the module that it collects
@@ -47,7 +47,7 @@ public type CollectInput struct {
     public ModuleId module
     public NodeId entry // The `ENTRY` node of the module
     public FileId file // For the diagnostics
-    public bool requireMain // The module is the main file of an executable: legacy raises `MISSING_MAIN_FUNCTION` if it has no main function
+    public bool requireMain // The module is the main file of an executable
     public const SourceManager* sourceManager // Reads the values of the attributes
     public IFileSystem* fs // Looks for the additional source files of the module attributes
     public String filePath // The path of the file of the module: the additional sources are relative to its directory
@@ -75,7 +75,7 @@ public type DeclCollector struct {
     IDiagnosticSink* sink
     CollectInput input
     bool errorReported
-    bool fatal // An error that ends the compilation at once, where legacy exits in `abortWithError`: nothing after it is visited
+    bool fatal // An error that ends the compilation at once
     bool hasMainFunction
     Vector<DeclId> manualStructs // The structs that have a field with a manual lifetime: each needs a destructor, which is checked after all definitions
     BodyWalker walker // Walks the body of a function behind its declaration
@@ -131,7 +131,7 @@ public f<bool> DeclCollector.collect() {
  * A struct with a field of a manual lifetime has to declare its destructor: nothing else would release the field. The methods are declared outside of the struct,
  * possibly behind it, so the check runs after all definitions
  */
-// New in spice-next (issue #1812): legacy has no fields with a manual lifetime
+// New in spice-next (issue #1812).
 p DeclCollector.checkManualStructsHaveDtor() {
     const Symbol dtorName = this.interner.intern("dtor");
     for unsigned long i = 0ul; i < this.manualStructs.getSize(); i++ {
@@ -182,7 +182,7 @@ f<bool> DeclCollector.isDuplicate(Symbol name, NodeId node) {
 }
 
 /**
- * A field or an enum item that has the name of a module-scope name (an import, a global, a type) shadows it, like the insert into the symbol table of legacy warns
+ * A field or an enum item that has the name of a module-scope name (an import, a global, a type) shadows it, like the insert into the symbol table warns
  */
 p DeclCollector.warnIfShadowing(Symbol name, NodeId node) {
     if this.names().scope.contains(name) {
@@ -298,7 +298,7 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
     flags.isNoReturn = attrs.getBool(ATTR_CORE_COMPILER_NO_RETURN);
     flags.isCold = attrs.getBool(ATTR_CORE_COMPILER_COLD);
     flags.isPanicHandler = attrs.getBool(ATTR_CORE_COMPILER_PANIC_HANDLER);
-    // Legacy registers each kind that is set. A function has one kind here, the last one wins: only a program that sets several differs
+    // A function has one kind here, the last one wins: only a program that sets several differs
     if attrs.getBool(ATTR_CORE_COMPILER_ALLOC_FUNCTION) {
         flags.allocatorKind = AllocatorKind::ALLOC;
     }
@@ -312,9 +312,8 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
     flags.redZone = attrs.getBool(ATTR_CORE_COMPILER_RED_ZONE, true);
     flags.redZoneSet = attrs.has(ATTR_CORE_COMPILER_RED_ZONE);
     flags.noBuiltins = attrs.getBool(ATTR_CORE_COMPILER_NO_BUILTINS);
-    // Legacy asks whether the attribute is there, not for its value (type-checker.spice:5348)
     flags.ignoreUnusedReturnValue = attrs.has(ATTR_IGNORE_UNUSED_RETURN_VALUE);
-    // Only a function can be a test: a procedure with the attribute is left alone, like in legacy (type-checker.spice:1481)
+    // Only a function can be a test: a procedure with the attribute is left alone
     flags.isTest = !isProcedure && attrs.getBool(ATTR_TEST);
     flags.testSkip = attrs.getBool(ATTR_TEST_SKIP);
     String testName;
@@ -326,8 +325,7 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
 }
 
 /**
- * The type id of a struct, interface or union: the next number, or the one that `core.compiler.fixedTypeId` asks for. The number is taken in both cases,
- * like legacy does
+ * The type id of a struct, interface or union: the next number, or the one that `core.compiler.fixedTypeId` asks for. The number is taken in both cases
  */
 f<unsigned long> DeclCollector.takeTypeId(NodeId attrLst) {
     const unsigned long next = this.sema.getNextCustomTypeId();
@@ -388,7 +386,7 @@ p DeclCollector.collectModAttr(NodeId modAttrId) {
 }
 
 /**
- * Walk the body of a function in place, like legacy: behind its declaration and before the next top-level definition, so the first error of the
+ * Walk the body of a function in place: behind its declaration and before the next top-level definition, so the first error of the
  * compilation is the first one in that order
  */
 p DeclCollector.walkBody(NodeId paramLst, NodeId body, DeclId owner, bool isMethod, bool hasResult) {
@@ -400,7 +398,7 @@ p DeclCollector.walkBody(NodeId paramLst, NodeId body, DeclId owner, bool isMeth
 
 // ─── imports and the top level ────────────────────────────────────────────────
 
-// The imports are names of the module scope, like legacy inserts them in the import collector. A name that the module imported twice is reported there
+// The imports are names of the module scope. A name that the module imported twice is reported there
 p DeclCollector.collectImports(const EntryNode& entry) {
     for unsigned int i = 0u; i < entry.importDefs.count; i++ {
         const NodeId importNode = this.store.getChild(entry.importDefs, i);
@@ -429,7 +427,7 @@ p DeclCollector.collectTopLevelDef(NodeId def) {
 }
 
 /**
- * Register a name of the module in its scope and its name registry. An own name replaces an existing registry entry, like in legacy
+ * Register a name of the module in its scope and its name registry. An own name replaces an existing registry entry
  */
 p DeclCollector.registerName(Symbol name, DeclId decl, DeclKind kind) {
     this.names().scope.insert(ScopeEntry(name, decl, kind));
@@ -480,15 +478,12 @@ p DeclCollector.collectProcDef(NodeId def) {
 }
 
 /**
- * A function, procedure or method. It is no name of the module scope: legacy inserts it as `name:codeLoc`, so it never collides with another name. A second
- * declaration of the same signature is found when the signatures are resolved (4.4). The name registry holds the last overload of a name, because the guard that
- * should share one entry between the overloads never holds in legacy
+ * A function, procedure or method. It is no name of the module scope. A second declaration of the same signature is found when the signatures are resolved
+ * (4.4). The name registry holds the last overload of a name, because the guard that should share one entry between the overloads never holds
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:146-225 (visitFctOrProcDef), 59-61, 210 (the entry name `name:codeLoc`), typechecker/function-manager.spice:83,
-// 92-103 (insertFunction: the key of the manifestation list, and the instances of the optional-parameter arities, which the instantiation creates, not the collector)
 p DeclCollector.collectFunction(NodeId def, NodeId attrs, NodeId qualifierLst, NodeId nameNode, bool isMethod, NodeId templateTypeLst, NodeId paramLst, NodeId returnType,
     NodeId body, const string what) {
-    // The attributes come first. The body is walked at the end, in place (legacy: lines 192-209)
+    // The attributes come first. The body is walked at the end, in place
     const NodeId attrLst = this.getAttrLstOf(attrs);
     this.checkAttrs(attrLst, AttrTarget::FCT_PROC);
     if !this.checkQualifiers(qualifierLst, true, what) {
@@ -558,7 +553,7 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
  * @param ofStruct Whether the field belongs to a struct
  * @param decl The declaration of the field, receives the flag
  */
-// New in spice-next (issue #1812): legacy has no attribute on a field
+// New in spice-next (issue #1812).
 p DeclCollector.collectFieldAttrs(NodeId fieldId, const FieldNode& field, bool ofStruct, FieldDecl& decl) {
     if !isNodeId(field.attrs) {
         return;
@@ -724,7 +719,7 @@ p DeclCollector.collectEnumDef(NodeId def) {
         return;
     }
     this.sema.names.setMemberTable(id, members);
-    // No claim for the name: legacy disambiguates structs, interfaces and unions only, an enum never prints a suffix
+    // No claim for the name.
     this.registerName(node.enumName, id, DeclKind::ENUM);
 }
 
@@ -753,7 +748,7 @@ p DeclCollector.collectAliasDef(NodeId def) {
     const DeclId id = this.sema.decls.addAlias(node.aliasName, this.input.module, def, declHasQualifier(*this.store, node.qualifierLst, QualifierType::PUBLIC), decl);
     this.sema.decls.setSpan(id, this.getSpan(def));
     this.registerName(node.aliasName, id, DeclKind::ALIAS);
-    // The container of the aliased type, that legacy looks up to resolve an alias
+    // The container of the aliased type.
     this.names().scope.insert(ScopeEntry(this.interner.intern(this.text(node.aliasName) + ALIAS_CONTAINER_SUFFIX), id, DeclKind::ALIAS));
 }
 
@@ -780,7 +775,7 @@ p DeclCollector.collectExtDecl(NodeId def) {
         return;
     }
     ExtDecl decl;
-    // An external function is not mangled unless the attribute says so (legacy: type-checker.spice:2296)
+    // An external function is not mangled unless the attribute says so
     decl.flags = this.readFunctionFlags(attrLst, !isNodeId(node.returnType), false);
     decl.returnTypeExpr = node.returnType;
     if isNodeId(node.argTypeLst) {

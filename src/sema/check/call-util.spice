@@ -13,7 +13,7 @@ import "@/syntax/ast/nodes-expr";
 
 // Helpers of the call checker that read the syntax only.
 
-// The number of children that a node has in the legacy AST: the children of `collectChildren` are the ones of legacy, in its order
+// The number of children that a node has in the AST: the children of `collectChildren` are the ones, in its order
 f<unsigned long> getChildCount(const AstStore& ast, NodeId node) {
     Vector<NodeId> children;
     collectChildren(ast, node, children);

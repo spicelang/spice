@@ -40,10 +40,8 @@ f<long> getIntervalLength(long start, long stop) {
  * Get the snippet of a span for diagnostics: the source code line of the span with some context around it, and a marker below
  * the code of the span. Of a span over several lines, only the first line is shown.
  *
- * The snippet is cut from the text that the SourceManager holds, where legacy `ASTNode.getErrorMessage` read the file from
- * disk again for every snippet. For a source that the manager got from memory (stdin), there is a snippet, where legacy had
- * none, because it could not read the file. The offsets are bytes, so the marker of a line with multibyte characters is
- * misaligned, like in legacy.
+ * The snippet is cut from the text that the SourceManager holds. For a source that the manager got from memory (stdin),
+ * there is a snippet. The offsets are bytes, so the marker of a line with multibyte characters is misaligned.
  *
  * @param sourceManager Manager of the file the span lies in
  * @param span Span to show. Without a file, or in a source without a path, the snippet is empty
@@ -55,13 +53,11 @@ public f<String> getSnippet(const SourceManager& sourceManager, const Span& span
         return String();
     }
     const SourceFile& file = sourceManager.getFile(span.file);
-    // Legacy had no snippet for a source without a path
     if file.path.isEmpty() {
         return String();
     }
     const String& sourceCode = file.text;
     const long inputSize = cast<long>(sourceCode.getLength());
-    // The legacy interval ends at the last byte (inclusive), the span after it
     const long sourceIntervalStart = cast<long>(span.start);
     const long sourceIntervalStop = cast<long>(span.stop) - 1l;
     long extStart = sourceIntervalStart;

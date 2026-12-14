@@ -33,7 +33,7 @@ import "@/syntax/ast/nodes-expr" as astn;
  * The checks of the casts and of the prefix and postfix operators (plan section 5.10): the cast, `-`, `++`, `--`, `!`, `~`, the dereference and the address of,
  * the subscript, and the postfix `++` and `--`. The member access is checked by the `MemberChecker`, `!` by the `ErrPropagationChecker` (5g.2).
  *
- * The result of an operator is a temporary: legacy lets `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
+ * The result of an operator is a temporary: `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
  * a temporary (5a.5 decision, see the deviations log). A dereference and a subscript are places.
  */
 public type UnaryChecker struct {
@@ -81,7 +81,6 @@ f<bool> isIntegerOrBoolKind(TypeKind kind) {
 /**
  * @return The kind of conversion of an explicit cast. The classification serves the lowering (5i) and the code generation, which refine it
  */
-// legacy: IR:visitCastExpr (the conversion that the code generator picks from the types)
 f<ConvKind> UnaryChecker.getCastKind(const QualType& dst, const QualType& src) {
     TypeStore& store = *this.ctx.types;
     const TypeKind dstKind = getKind(store, dst.id);
@@ -129,7 +128,7 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     if this.isUnresolved(src) {
         return src;
     }
-    // Inside a manifestation the cast may be an identity cast for some substitutions only, so legacy raises it for the other bodies (the type mapping is empty)
+    // Inside a manifestation the cast may be an identity cast for some substitutions only
     if src.valueType.id == dstType.id && src.valueType.quals.equals(dstType.quals) && !this.ctx.hasTypeMapping {
         this.ctx.addWarning(CompilerWarningType::IDENTITY_CAST, id, String("You cast from a type to itself. Thus, this can be simplified."));
     }
@@ -154,18 +153,18 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
     castNode.expr = src.node;
     castNode.kind = this.getCastKind(dstNoRef, srcNoRef);
     TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addCast(castNode, check.result, this.ctx.getSpan(id)), check.result);
-    // The entry of the operand goes on when the cast changes nothing of the type or stays in the same container (legacy: `typesMatch || sameContainerType`)
+    // The entry of the operand goes on when the cast changes nothing of the type or stays in the same container
     if matchesQual(store, dstType, src.valueType, false, true, true) || isSameContainerTypeAs(store, src.valueType.id, dstType.id) {
         outExpr.entry = src.entry;
         // The place stays the one of the operand, so a field with a manual lifetime stays one: assigning to it still calls no destructor (issue #1812)
         outExpr.manualField = src.manualField;
-        // The expression is a temporary if the entry is none or anonymous (legacy: `ExprResult.isTemporary()`), so a cast that keeps the entry of an operand with a
+        // The expression is a temporary if the entry is none or anonymous, so a cast that keeps the entry of an operand with a
         // place of its own has that place: `heap byte*& x = cast<heap byte*>(this.contents)` binds the reference to the field
         outExpr.isTemporary = src.isTemporary;
-        // An item of a subscript stays one: legacy returns the operand of an identity cast unchanged
+        // An item of a subscript stays one.
         outExpr.isSubscriptItem = src.isSubscriptItem;
     }
-    // A cast does not convert the value of a constant (legacy folds the operand unchanged)
+    // A cast does not convert the value of a constant
     outExpr.isConstant = src.isConstant;
     outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
     outExpr.divZeroNode = src.divZeroNode;
@@ -212,7 +211,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             TypedExpr outExpr;
             outExpr.node = this.ctx.sir.addDeref(deref, contained, span);
             outExpr.valueType = contained;
-            // The entry of the pointer: the state of a place that is reached through it is the one of the variable (legacy: `operandEntry` is returned as it is)
+            // The entry of the pointer: the state of a place that is reached through it is the one of the variable
             outExpr.entry = operand.entry;
             outExpr.constAccess = this.ctx.isConstObjectPart(operand); // `*this` of a const method is its object, the pointee of any other pointer is not
             return outExpr;
@@ -227,7 +226,7 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             AddrOfNode addr;
             addr.place = operand.node;
             TypedExpr outExpr = makeTemporaryExpr(this.ctx.sir.addAddrOf(addr, pointer, span), pointer);
-            outExpr.entry = operand.entry; // Legacy returns the entry of the operand from every prefix operator but `~`
+            outExpr.entry = operand.entry;
             return outExpr;
         }
         case PrefixUnaryOp::OP_PLUS_PLUS, PrefixUnaryOp::OP_MINUS_MINUS: {
@@ -289,10 +288,9 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
 }
 
 /**
- * The postfix operators `[index]`, `++` and `--`. The subscript checks, in the order of legacy: the index type, the type of the operand, the unsafe block for a
+ * The postfix operators `[index]`, `++` and `--`. The subscript checks, in the order: the index type, the type of the operand, the unsafe block for a
  * pointer and the compile-time bounds of an array. Each of them ends the visit
  */
-// legacy: TC:4516-4779 (visitPostfixUnaryExpr), without the member access (`MemberChecker`) and the error propagation
 public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
     TypeStore& store = *this.ctx.types;
     const astn::PostfixUnaryExprNode& node = this.ctx.ast.getPostfixUnaryExpr(id);
@@ -351,7 +349,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     TypedExpr overloaded;
     const OpOverloadVerdict verdict = this.overloads.find(id, "op.subscript", operands, overloaded);
     if verdict != OpOverloadVerdict::NONE {
-        // The result carries the entry of the operand, so `v[i] = x` assigns (legacy: TC:4666, `ExprResult{operandType, operandEntry}`)
+        // The result carries the entry of the operand, so `v[i] = x` assigns
         if verdict == OpOverloadVerdict::FOUND {
             overloaded.isTemporary = false;
             overloaded.entry = operand.entry;
@@ -359,7 +357,7 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
         return overloaded;
     }
     const QualType operandType = removeReferenceWrapper(store, operand.valueType);
-    // The index is not unwrapped from its reference (legacy quirk)
+    // The index is not unwrapped from its reference
     const TypeKind indexKind = getKind(store, index.valueType.id);
     if indexKind != TypeKind::INT && indexKind != TypeKind::LONG {
         this.ctx.softError(SemanticErrorType::ARRAY_INDEX_NOT_INT_OR_LONG, id, String("Array index must be of type int or long"));
@@ -397,9 +395,9 @@ f<TypedExpr> UnaryChecker.checkSubscript(NodeId id, const astn::PostfixUnaryExpr
     TypedExpr outExpr;
     outExpr.node = this.ctx.sir.addIndex(indexNode, itemType, this.ctx.getSpan(id));
     outExpr.valueType = itemType;
-    // The entry of the array or pointer: writing an element initializes the variable (legacy: `operandEntry` is returned as it is)
+    // The entry of the array or pointer: writing an element initializes the variable
     outExpr.entry = operand.entry;
-    outExpr.isSubscriptItem = true; // legacy: ir-generator.spice:4039 (the IR generator resets the entry of the item)
+    outExpr.isSubscriptItem = true;
     outExpr.constAccess = operandKind == TypeKind::ARRAY && this.ctx.isConstObjectPart(operand); // The elements of an array that is held by value, not the pointee of a pointer
     return outExpr;
 }

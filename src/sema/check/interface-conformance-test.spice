@@ -8,7 +8,7 @@ import "@/sema/check/builtin-checker-test";
 import "@/sema/model/instances";
 
 // Tests of the check that a struct implements the methods of its interfaces, and of the default methods that it inherits. The expectations are the diagnostics of
-// legacy (TC:1075-1145, 7153-7226) and the cases interfaces/error-struct-interface-method-not-found* and error-default-method-* of test/test-files/typechecker.
+// the cases interfaces/error-struct-interface-method-not-found* and error-default-method-* of test/test-files/typechecker.
 
 // The struct with the name, `noStructInstanceId()` is not there: the tests only look for structs that they declare
 f<StructInstanceId> findStruct(BuiltinRun& run, const string name) {

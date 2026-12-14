@@ -7,7 +7,7 @@ import "@/base/id";
 import "@/sema/check/call-checker-test";
 import "@/sema/model/instances";
 
-// Tests of a function or procedure as a value (WP 5f.1). The expectations are the diagnostics of legacy (TC:4841-4855) and the cases
+// Tests of a function or procedure as a value (WP 5f.1). The expectations are the diagnostics and the cases
 // function-pointers/error-overloaded-fct, error-generic-param-types and error-type-mismatch1..3 of test/test-files/typechecker.
 
 // A function or procedure with one instance is a value of the function type of its signature
@@ -62,7 +62,7 @@ f<bool> testReferencedFunctionCountsAsUsed() {
     return true;
 }
 
-// The name registry names one definition of an overloaded function, the last one like in legacy: a reference to the name has its type
+// The name registry names one definition of an overloaded function, the last one: a reference to the name has its type
 #[test]
 f<bool> testReferenceToAnOverloadedNameTakesTheLastDefinition() {
     const string overloads = "p take(int a) {}\n\np take(long a) {}\n\n";

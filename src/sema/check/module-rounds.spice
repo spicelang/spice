@@ -19,7 +19,7 @@ public type IModuleVisitor interface {
     public f<bool> visit(ModuleId module, bool first);
 
     /**
-     * @return Whether soft errors were reported so far, in any module. Legacy ends the compilation with them behind the loop of every module
+     * @return Whether soft errors were reported so far, in any module.
      */
     public f<bool> hasSoftErrors();
 
@@ -34,19 +34,18 @@ public type IModuleVisitor interface {
 
 /**
  * The rounds of the check of the bodies (plan section 5.8): the order in which the modules are visited, and when one is visited again. It is the post stage of the
- * type checker of legacy without the fixpoint inside a body: a module is visited as long as an instance of one of its declarations waits for its check, the modules
+ * type checker without the fixpoint inside a body: a module is visited as long as an instance of one of its declarations waits for its check, the modules
  * that it imports are visited in between, and a module is not visited before every module that imports it has had its first visit (the dependants gate), except
  * the ones in the same import cycle. A last sweep over all modules in the order of their creation visits the ones that were asked for a visit after they were done.
  *
  * The loop of a module ends the compilation if soft errors were reported by then, in any module (`checkForSoftErrors` behind the loop). The modules behind the
- * first one that finishes are not visited then: a body of theirs can ask for runtime modules that legacy never loads.
+ * first one that finishes are not visited then: a body of theirs can ask for runtime modules that are never loaded.
  *
- * Differences to legacy, none of which changes a result:
- * - The sweep ends if no visit was possible, where legacy keeps looping for a module that the gate refuses. The gate cannot refuse for good (a module that nobody
- *   imports has no dependants to wait for), so this is not observable.
- * - A call of an external function asks for no visit, where legacy requests one until the module visits the declaration (it has no instance here). Only visits
- *   that check nothing are omitted.
- * - A module that the loader adds while the rounds run (a runtime module) is visited by the sweep like in legacy, the size of the graph is checked behind each sweep.
+ * Differences, none of which changes a result:
+ * - The sweep ends if no visit was possible. The gate cannot refuse for good (a module that nobody imports has no dependants to wait for), so this is not
+ * observable.
+ * - A call of an external function asks for no visit. Only visits that check nothing are omitted.
+ * - A module that the loader adds while the rounds run (a runtime module) is visited by the sweep, the size of the graph is checked behind each sweep.
  */
 public type ModuleRounds struct {
     ModuleGraph* graph

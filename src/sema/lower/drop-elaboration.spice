@@ -57,7 +57,7 @@ p LowerFrame.ctor() {
  * block where the loop is left (`headCleanups`), a condition or operand with temporaries in an expression scope that wraps it, and each jump (`break`,
  * `continue`, `fallthrough`, `return`, and an error propagation) in a list of its own, for the scopes that it leaves. It also sets the target of the jumps.
  *
- * The order of the lists is the one of legacy: all destructors of a scope in the reverse order of the declarations, then the frees, then the lifetime ends. A jump
+ * The order of the lists is the one: all destructors of a scope in the reverse order of the declarations, then the frees, then the lifetime ends. A jump
  * leaves the scopes from the inside out. The head of the loop that a `break` or `continue` targets is not left, the heads of the loops in between are. A `return`
  * and an error propagation leave all scopes of the body. A local that a `return` hands to the caller is not destructed on that path.
  *
@@ -113,13 +113,12 @@ public p DropElaborator.run() {
     this.visit(this.body.root);
 }
 
-// A jump cleans up what has been constructed when it is reached: legacy generates the code in the order of the source, and a local that is declared later has no
-// address yet, which makes the destructor call, the free and the lifetime end of it a no-op (`generateCtorOrDtorCall`, `generateScopeCleanup`)
+// A jump cleans up what has been constructed when it is reached
 f<bool> DropElaborator.isConstructed(LocalId local) {
     return !this.inJump || !this.pendingLocals.contains(local.index) || this.declared.contains(local.index);
 }
 
-// legacy: scope.spice:652-691 (getVarsGoingOutOfScope): the implicit `result` and `this` live on, and the parameters are left to the code generation
+// The implicit `result` and `this` live on, and the parameters are left to the code generation
 f<bool> DropElaborator.endsLifetime(LocalId local) {
     if local == this.body.thisLocal || cast<unsigned long>(local.index) >= this.body.locals.getSize() || !this.isConstructed(local) {
         return false;

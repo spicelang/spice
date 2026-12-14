@@ -13,7 +13,7 @@ const string COLOR_YELLOW = "\033[33m";
 const string COLOR_CYAN = "\033[36m";
 
 /**
- * Render a diagnostic as the legacy compiler printed it, without color and without the final line break:
+ * Render a diagnostic
  *
  * - lexer and parser error: `[Error|Lexer] <loc>: <prefix>: <message>` on one line
  * - semantic error: `[Error|Semantic] <loc>:\n<prefix>: <message>`, and `\n\n<snippet>` if there is one
@@ -26,12 +26,10 @@ const string COLOR_CYAN = "\033[36m";
  * @param diagnostic Diagnostic to render
  * @return Text of the diagnostic
  */
-// legacy: exception/semantic-error.spice:141-158, exception/compiler-error.spice, exception/parser-error.spice, exception/lexer-error.spice,
-// exception/linker-error.spice, exception/cli-error.spice, util/compiler-warning.spice:45-65, linter/lint-finding.spice:33-37
 public f<String> renderDiagnostic(const SourceManager& sourceManager, const Diagnostic& diagnostic) {
     const String prefix = getPrefix(diagnostic);
     const bool hasLocation = diagnostic.span.isValid();
-    // An invalid span formats as 0:0, like the default CodeLoc of legacy
+    // An invalid span formats as 0:0, like the default CodeLoc
     const String location = formatPrettyLocation(sourceManager, diagnostic.span);
     switch diagnostic.family {
         case DiagnosticFamily::LEXER: { return "[Error|Lexer] " + location + ": " + prefix + ": " + diagnostic.message; }
@@ -75,7 +73,7 @@ public f<String> renderDiagnostic(const SourceManager& sourceManager, const Diag
 /**
  * Render a diagnostic as the compiler writes it to stdout: warnings in yellow, lint findings in the color of their severity
  * (info cyan, warning yellow, error red), errors uncolored, followed by a line break. The output of a diagnostic is
- * `printf("%s", renderDiagnosticLine(...))`, so a component that wants it on the terminal has the same bytes as legacy.
+ * `printf("%s", renderDiagnosticLine(...))`, so a component that wants it on the terminal has the same bytes.
  *
  * @param sourceManager Manager of the files
  * @param diagnostic Diagnostic to render

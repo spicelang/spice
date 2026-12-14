@@ -9,7 +9,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/graph/module-graph-orders";
 import "@/source/location";
 
-// The dot code of the dependency graph dump (`--dump-dependency-graph`), over the `ModuleGraph` (legacy: visualizer/dependency-graph-visualizer.spice).
+// The dot code of the dependency graph dump (`--dump-dependency-graph`), over the `ModuleGraph`.
 // One node per module, one edge per import, the walk and its order are the ones of `getDependencyGraphWalk`.
 
 /**
@@ -39,7 +39,7 @@ public f<String> buildDependencyGraphDotCode(ModuleGraph& graph, ModuleId root) 
 
 /**
  * @param mainSourceFile Path of the main source file
- * @return The name of the dot file of `--dump-to-files`. Legacy names it after the caption in lower case, with the space
+ * @return The name of the dot file of `--dump-to-files`.
  */
 public f<String> getDependencyGraphDumpFileName(const FilePath& mainSourceFile) {
     return mainSourceFile.getBaseName() + "-dependency graph.dot";

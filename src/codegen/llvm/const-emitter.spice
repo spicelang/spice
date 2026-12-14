@@ -20,7 +20,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The LLVM value of a compile-time constant of the type. The kind of the type decides, not the kind of the constant, like in legacy: an enum item is an `i32`. A
+ * The LLVM value of a compile-time constant of the type. The kind of the type decides, not the kind of the constant: an enum item is an `i32`. A
  * string is a global
  *
  * @param ctx The context of the function
@@ -28,7 +28,6 @@ import "@/syntax/ast/ast-node";
  * @param value The constant
  * @return The constant, or the address of the global of a string
  */
-// legacy: ir-generator.spice:~800-840 (getConst)
 public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualType, const ConstValue& value, const Span& span) {
     String text;
     if ctx.store.get(qualType.id).kind == TypeKind::STRING {
@@ -48,7 +47,6 @@ public f<llvm::Value> emitConstValue(FnEmitContext& ctx, const QualType& qualTyp
  * @param line The line of the constant for the debug info of a string
  * @return The constant, or the address of the global of a string
  */
-// legacy: ir-generator.spice:~800-840 (getConst)
 public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, const QualType& qualType, const ConstValue& value, const String& text, unsigned int line) {
     const TypeKind kind = store.get(qualType.id).kind;
     switch kind {
@@ -63,7 +61,7 @@ public f<llvm::Value> emitConstValue(CodegenUnit& unit, const TypeStore& store, 
         // The only constant of a function or procedure is nil: the null fat pointer
         case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return llvm::getNullValue(unit.types.getFatPtrType()); }
         default: {
-            // legacy: a compiler panic, the checker folds nothing else
+            // A compiler panic, the checker folds nothing else
             assert false;
             return llvm::Value();
         }
@@ -133,7 +131,7 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
             return llvm::getConstNamedStruct(unit.types.lower(qualType.id), fieldValues);
         }
         default: {
-            // legacy: "Cannot determine default value for symbol type" (a compiler panic)
+            // "Cannot determine default value for symbol type" (a compiler panic)
             assert false;
             return llvm::Value();
         }
@@ -155,7 +153,6 @@ f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, 
         return llvm::getNullValue(unionType);
     }
     const FieldDecl& field = model.decls.getUnion(instance.decl).fields.get(instance.defaultFieldIndex);
-    // legacy evaluates the default of a union field at compile time, so a default that is no constant stops the compiler there as well
     if field.defaultConst == noConstId() {
         panic(Error("The default value of a union field is no constant"));
     }
@@ -191,7 +188,7 @@ f<llvm::Value> packConstantAsByteArray(CodegenUnit& unit, llvm::Value value, llv
             bits = *bitsPtr;
         }
     } else {
-        // legacy: the value of a pointer is only known at link time, so it does not fit a byte array
+        // The value of a pointer is only known at link time, so it does not fit a byte array
         panic(Error("Unsupported default value for a union field of this type"));
     }
     const bool isLittleEndian = unit.module.isLittleEndian();

@@ -17,8 +17,8 @@ import "@/tools/lint/lint-rules";
 /**
  * The lint pass walks the AST of one module and fans out to every rule that is interested in the kind of a node, so a new rule only
  * needs its call in `LintPass.visitNode`, never a new walk. Each rule gets its configuration from the manifest (LintConfig), which
- * can disable it, change the severity of its findings or adjust its threshold. Legacy implements the walk as a visitor with the
- * same fan-out. The findings are in the order of the source, per node in the order naming, parameters, complexity.
+ * can disable it, change the severity of its findings or adjust its threshold. The findings are in the order of the source, per
+ * node in the order naming, parameters, complexity.
  */
 public type LintPass struct {
     const AstStore* store

@@ -21,7 +21,7 @@ import "@/tools/lint/lint-config";
 import "@/tools/lint/lint-pass";
 import "@/tools/lint/lint-rules";
 
-// Tests of the linter. They port the builtin tests of linter/ and the lint part of the manifest test (util/manifest.spice). The rendered
+// Tests of the linter. The rendered
 // text of the findings is the one of the LinterTests suite, which runs through the `lint` command.
 
 /**

@@ -18,7 +18,7 @@ import "@/sema/types/type-ops";
 
 // The captures of a lambda: the lambda is a function that takes the pointer to its captures as the last parameter, and a fat pointer holds the function and that
 // pointer. The captures live in a struct on the stack of the function that holds the lambda, or, for a single capture that is a pointer, in the slot of the fat
-// pointer itself. The order of the captures in the struct is the order of the names of the captured variables, like the ordered map of legacy
+// pointer itself. The order of the captures in the struct is the order of the names of the captured variables, like the ordered map
 
 /**
  * The seam to emit the function of a lambda in the middle of the function that holds it. The function emitter implements it: the expression emitter cannot call it,
@@ -73,7 +73,7 @@ f<Span> getCaptureDeclSpan(FnEmitContext& ctx, SirId source) {
 }
 
 /**
- * Whether the first name sorts lexicographically before the second one, like the keys of the map of legacy
+ * Whether the first name sorts lexicographically before the second one, like the keys of the map
  */
 f<bool> isNameLess(const String& lhs, const String& rhs) {
     const unsigned long commonLength = lhs.getLength() < rhs.getLength() ? lhs.getLength() : rhs.getLength();
@@ -206,7 +206,6 @@ public p unpackCaptures(FnEmitContext& ctx, llvm::Value capturesSlot) {
     for unsigned long i = 0ul; i < layout.names.getSize(); i++ {
         ctx.captureAddrs.pushBack(llvm::Value());
     }
-    // legacy walks the captures in the order of their names, which is the order of the struct
     for unsigned int position = 0u; position < cast<unsigned int>(layout.names.getSize()); position++ {
         unsigned long i = 0ul;
         while layout.positions.get(i) != position {

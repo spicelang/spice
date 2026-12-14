@@ -23,7 +23,7 @@ public p {{ s.name }}.ctor({{ s.fields | map(attribute="decl") | join(", ") }}) 
 }
 
 {% endfor %}
-{{ enum_block("AstNodeKind", ["INVALID"] + kinds, "Kind of an AST node. The order is the order of the legacy ASTNodeKind. INVALID stands for no node") -}}
+{{ enum_block("AstNodeKind", ["INVALID"] + kinds, "Kind of an AST node. INVALID stands for no node") -}}
 /**
  * @return Number of node kinds without INVALID
  */
@@ -32,7 +32,7 @@ public f<unsigned int> getAstNodeKindCount() {
 }
 
 /**
- * Name of a kind in the dot output of the AST: the legacy class name without the AST prefix, e.g. EntryNode
+ * Name of a kind in the dot output of the AST: the class name without the AST prefix, e.g. EntryNode
  *
  * @param kind Node kind
  * @return Name

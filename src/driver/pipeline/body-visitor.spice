@@ -25,7 +25,7 @@ import "@/syntax/ast/ast-children";
 
 /**
  * The visit of a module in the rounds: the check of the bodies of its instances that are not checked yet. The bodies of a std module are checked like the others,
- * only the escape checks of the capturing lambdas and the lookup of the struct of the runtime without a module graph use the flag (legacy: `SourceFile.isStdFile`)
+ * only the escape checks of the capturing lambdas and the lookup of the struct of the runtime without a module graph use the flag
  */
 public type BodyVisitor struct : IModuleVisitor {
     ModuleLoader* loader

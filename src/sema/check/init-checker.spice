@@ -106,7 +106,7 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
         return false;
     }
     QualType aliasedType;
-    if entry.kind == DeclKind::ALIAS { // The aliased type brings the struct and its template types (legacy: TC:5654-5666, lookupWithAliasResolution)
+    if entry.kind == DeclKind::ALIAS { // The aliased type brings the struct and its template types
         this.sema.analysis.markDeclUsed(entry.decl);
         TypeStore& store = *this.ctx.types;
         QualType aliased;
@@ -119,7 +119,7 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
         structName = store.get(aliased.id).name;
         aliasedType = aliased;
         if !this.sema.names.lookup(this.module, structName, entry) {
-            // The struct is looked up by its own name in this module (legacy: TC:5667-5672)
+            // The struct is looked up by its own name in this module
             if this.sema.names.isAmbiguous(this.module, structName) {
                 failure = this.softError(SemanticErrorType::AMBIGUOUS_SYMBOL, id, getAmbiguousNameMessage(this.sema.names, *this.interner, this.module, structName));
                 return false;
@@ -133,12 +133,11 @@ f<bool> InitChecker.findStruct(NodeId id, const astn::StructInstantiationNode& n
         return false;
     }
     const DeclHeader header = this.sema.decls.get(entry.decl);
-    // Legacy asks the direct imports only
     if !header.isPublic && header.module != this.module && this.graph != nil<ModuleGraph*> && this.graph.imports(this.module, header.module) {
         failure = this.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Struct '") + String(this.interner.get(structName)) + "' has insufficient visibility");
         return false;
     }
-    // The alias provides all template types itself, so the struct instantiation may not specify any. This is checked behind the visibility (legacy: TC:5688-5694)
+    // The alias provides all template types itself, so the struct instantiation may not specify any. This is checked behind the visibility
     if viaAlias && isNodeId(node.templateTypeLst) {
         failure = this.softError(SemanticErrorType::ALIAS_WITH_TEMPLATE_LIST, node.templateTypeLst, this.ctx.exprs.getAliasWithTemplateListMessage(aliasedType));
         return false;
@@ -177,7 +176,7 @@ f<bool> InitChecker.collectTemplateTypes(const astn::StructInstantiationNode& no
 }
 
 /**
- * The instance of the struct for the template types. It is made if it does not exist (`getStructAndAdjustType` of legacy). A struct of a module that is not
+ * The instance of the struct for the template types. It is made if it does not exist (`getStructAndAdjustType`). A struct of a module that is not
  * prepared yet is left to a later pass: its body is incomplete
  *
  * @param instanceId Receives the instance
@@ -206,7 +205,7 @@ f<bool> InitChecker.getInstance(NodeId id, DeclId decl, const Vector<QualType>& 
 
 /**
  * The array initialization `[1, 2, 3]`: the values have to be of one type, which the first one decides. The result is a temporary of the array type with the
- * number of values as its size. Legacy applies no struct rules to the values: the code generation loads the value of every item
+ * number of values as its size.
  *
  * @param id An `ARRAY_INITIALIZATION` node
  * @return The array, or the unresolved result after an error that was reported
@@ -298,7 +297,7 @@ public f<TypedExpr> InitChecker.checkStructInstantiation(NodeId id) {
     literal.fieldInits = this.ctx.sir.addChildren(fieldInits);
     literal.structInstance = instanceId;
     TypedExpr literalExpr = makeTemporaryExpr(this.ctx.sir.addStructLit(literal, structType, this.ctx.getSpan(id)), structType);
-    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: TC:5794-5798)
+    // A struct that needs a destructor is a temporary with an anonymous entry
     if !isTriviallyDestructible(this.structs.queries, structType) {
         literalExpr.temp = this.ctx.addTemp(id, structType, literalExpr.node);
     }
@@ -344,7 +343,7 @@ f<bool> InitChecker.checkFields(NodeId fieldLst, StructInstanceId instanceId, Ve
         const QualType assigned = this.assign.getFieldAssignResultType(valueNode, fieldType, value, value.isConstant, outcome);
         const bool leftToLater = this.ctx.unsupported;
         this.ctx.unsupported = unsupportedBefore || leftToLater;
-        // The field takes the temporary over, which the struct rules did already for a struct (legacy: TC:5771-5776)
+        // The field takes the temporary over, which the struct rules did already for a struct
         this.ctx.takeOverTemp(value.temp);
         if isUnresolvedType(*this.ctx.types, assigned) && leftToLater {
             continue; // The rule is left to a later work package: the body is incomplete

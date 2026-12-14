@@ -11,11 +11,10 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
 
-// Where the object file of each module goes. The main module keeps the place of legacy: the output file for `--output-container obj`, `<outputDir>/<name>.o` otherwise.
-// Every other module gets the path of its source file below its root in the output dir: `<outputDir>/a/util.o` for `a/util.spice` below the dir of the main source file,
-// `<outputDir>/std/text/print.o` for a module of the std. Legacy puts all object files into the output dir and numbers the names that occur twice (`util.o`, `util-2.o`,
-// `reserveObjectFileStem`). The new scheme needs no numbering, so the names do not depend on the order in which the modules were created, and it is deterministic and free of
-// races for the parallel back end (the directories are created before the first worker starts).
+// Where the object file of each module goes. The main module keeps the place: the output file for `--output-container obj`, `<outputDir>/<name>.o` otherwise. Every other
+// module gets the path of its source file below its root in the output dir: `<outputDir>/a/util.o` for `a/util.spice` below the dir of the main source file,
+// `<outputDir>/std/text/print.o` for a module of the std. The new scheme needs no numbering, so the names do not depend on the order in which the modules were created, and
+// it is deterministic and free of races for the parallel back end (the directories are created before the first worker starts).
 
 const string STD_OBJECT_DIR = "std/";
 const string OUTSIDE_OBJECT_DIR = "__"; // Replaces a leading `..` component of a path that leaves its root
@@ -157,7 +156,7 @@ public f<FilePath> getMainObjectFilePath(const ResolvedOptions& options, const S
 
 /**
  * Plan the object files of the modules of the back end. The names are compared case-insensitively, since the file systems of Windows and macOS are case-insensitive
- * by default: a name that is taken already gets a numeric suffix (`-2`, `-3`), like in legacy
+ * by default: a name that is taken already gets a numeric suffix (`-2`, `-3`)
  *
  * @param options Resolved options
  * @param graph The module graph

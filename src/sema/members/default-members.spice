@@ -35,17 +35,16 @@ import "@/syntax/ast/ast-node";
 // before the struct itself. Which of them a struct gets decides the triviality of its type, and the code generator calls them.
 //
 // The decisions of a module are taken behind its preparation, in the order of the declarations. A struct whose field struct is not decided yet waits in a queue and
-// is decided when that one is. The members are methods of the struct instance, with `implicitDefault` set, and declarations without a syntax node: legacy puts
-// them into the scope of the struct the same way. All of them are public.
+// is decided when that one is. The members are methods of the struct instance, with `implicitDefault` set, and declarations without a syntax node. All of them are
+// public.
 //
 // Differences that the model implies:
 // - The decisions of the name registry (the declared constructors and destructors, also the ones that are not prepared yet) are the `declaresMethod` scan of the
-//   declarations. Legacy overwrites the registry entry of the constructor with the one of the implicit copy constructor, which has no counterpart here.
-// - A manifestation of a generic struct (`Box<int>`) is decided like the preset, on its concrete fields (`matchStruct` of legacy). Legacy does that when it is made
-//   if the module of the struct is prepared, else with the sweep of the module, in the order of the manifestation list (the order of creation here), and a
-//   manifestation that is made while the sweep runs is decided at once. The methods that the source declares are the ones of the preset, so a manifestation
-//   sees them (`MemberQueries.getMethods`); the callees that the decisions look up are not made as instances (5d.6b).
-// - A field of a heap type that is no pointer asserts in legacy. It is skipped here.
+// declarations.
+// - A manifestation of a generic struct (`Box<int>`) is decided like the preset, on its concrete fields (`matchStruct`). The methods that the source
+// declares are the ones of the preset, so a manifestation sees them (`MemberQueries.getMethods`); the callees that the decisions look up are not made as
+// instances (5d.6b).
+// - A field of a heap type that is no pointer asserts. It is skipped here.
 
 /**
  * A struct that waits for the decisions about the structs of its fields
@@ -86,7 +85,7 @@ public p DefaultMembers.ctor() {
 }
 
 /**
- * Let the decisions make the callee instances that they look up, like legacy does with its function manager. Without a sink they only scan
+ * Let the decisions make the callee instances that they look up. Without a sink they only scan
  *
  * @param sink Receives the errors of the instantiation
  */
@@ -250,7 +249,7 @@ p DefaultMembers.drain() {
 }
 
 /**
- * Decide the members of a struct whose field structs are decided, in the order of legacy: constructor, copy constructor, move constructor, destructor
+ * Decide the members of a struct whose field structs are decided, in the order: constructor, copy constructor, move constructor, destructor
  */
 public p DefaultMembers.decide(StructInstanceId instance, bool withMoveCtor) {
     this.sema.analysis.structState(instance).implicitDefaultMembersDecided = true;
@@ -288,8 +287,7 @@ f<FileId> DefaultMembers.getFileOf(StructInstanceId instance) {
 // ─── the decisions ────────────────────────────────────────────────────────────
 
 // The struct of a field type that the decisions look into, of the kind struct only: an array or a pointer of structs is no field to construct
-// A manifestation that has no instance yet (the module of the struct was not prepared when the type was resolved, circular imports) is made now, like `getStruct` of
-// legacy does
+// A manifestation that has no instance yet (the module of the struct was not prepared when the type was resolved, circular imports) is made now
 f<bool> DefaultMembers.getFieldStruct(StructInstanceId decided, const QualType& fieldType, StructInstanceId& out) {
     if !is(this.sema.types, fieldType, TypeKind::STRUCT) {
         return false;
@@ -310,7 +308,7 @@ f<bool> DefaultMembers.getFieldStruct(StructInstanceId decided, const QualType& 
 }
 
 // The method of a field struct that a lookup finds. The decisions match strictly and mark what they find as used. The callee of a manifestation is made as an
-// instance, like the function manager of legacy does inside `matchFunction`; the lookups that cannot (no sink) only scan
+// instance, like the function manager does inside `matchFunction`; the lookups that cannot (no sink) only scan
 f<FunctionInstanceId> DefaultMembers.lookupInField(StructInstanceId decided, StructInstanceId fieldStruct, Symbol name, const QualType& fieldType,
     const Vector<RequestedArg>& args) {
     IRelationsEnv* relations = &this.env;

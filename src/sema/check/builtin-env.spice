@@ -34,7 +34,7 @@ import "@/syntax/ast/ast-node";
 /**
  * The options of the compilation that the builtins ask about. The sema layer may not import the driver, so the pipeline hands over the few values
  */
-// legacy: `cliOptions` of the type checker (freestanding, targetHasOs, backend, buildVars, printsStackTraceOnAbort, targetTriple)
+// `cliOptions` of the type checker (freestanding, targetHasOs, backend, buildVars, printsStackTraceOnAbort, targetTriple)
 public type BuiltinOptions struct {
     public bool freestanding // No hosted libc: `printf` and `__stderr` are errors
     public bool targetHasOs // False for a target without an OS kernel: `syscall` is an error
@@ -59,7 +59,7 @@ public p BuiltinOptions.ctor() {
 }
 
 /**
- * A call of a builtin function whose arguments and template types are evaluated (`visitFctCall` does that before it looks for the builtin, TC:5034-5071)
+ * A call of a builtin function whose arguments and template types are evaluated (`visitFctCall` does that before it looks for the builtin)
  */
 public type BuiltinCall struct {
     public NodeId node // The `FCT_CALL` node
@@ -109,7 +109,7 @@ public p BuiltinEnv.ctor(FnCheckContext* ctx, TypeResolver* resolver, TypePrinte
 }
 
 /**
- * @return The name of a type as legacy prints it (`QualType.getName`)
+ * @return The name of a type as it (`QualType.getName`)
  */
 public f<String> BuiltinEnv.typeName(const QualType& qualType, bool withSize = false) {
     return this.printer.getName(qualType, withSize);
@@ -137,7 +137,7 @@ public f<TypedExpr> BuiltinEnv.unresolved() {
 
 /**
  * The result of a builtin that folds to a constant: a `Const` node, and the value on the expression, so that the operators and the compile-time `if` fold it
- * further (legacy: `setCompileTimeValue` on the call node). The arguments are not part of the SIR, the code generation uses the value as soon as there is one
+ * further. The arguments are not part of the SIR, the code generation uses the value as soon as there is one
  *
  * @param call The call
  * @param resultType The type of the call

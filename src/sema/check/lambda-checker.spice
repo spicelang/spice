@@ -45,11 +45,10 @@ public p LambdaOutcome.ctor() {
  * declares.
  *
  * The variables of the bodies around that the lambda uses are captured (5f.4, `FnCheckContext.captureOuter`). A function or procedure of a body around is left incomplete
- * (`markUnsupported`): legacy does not capture it. The escape checks of a capturing lambda are in `lambda-escape.spice` (5f.5). Not yet: the dangling
- * reference check of the value of a lambda expression (`checkReturnValueOutlivesFunction`, with the dangling checks of 5h), the warning for a parameter that is
- * passed by value and not trivially copyable (5h) and the `used` marks (5h). The value of a lambda expression is returned as it is: the ownership of a
- * struct temporary and the copy of a struct that is returned (the return mode of `StmtChecker.checkReturnStmt`) are decided with the lowering (5i) and the code
- * generation of lambdas (6e).
+ * (`markUnsupported`). The escape checks of a capturing lambda are in `lambda-escape.spice` (5f.5). Not yet: the dangling reference check of the value of a lambda
+ * expression (`checkReturnValueOutlivesFunction`, with the dangling checks of 5h), the warning for a parameter that is passed by value and not trivially copyable (5h)
+ * and the `used` marks (5h). The value of a lambda expression is returned as it is: the ownership of a struct temporary and the copy of a struct that is returned (the
+ * return mode of `StmtChecker.checkReturnStmt`) are decided with the lowering (5i) and the code generation of lambdas (6e).
  */
 public type LambdaChecker struct {
     FnCheckContext* ctx
@@ -77,7 +76,7 @@ public f<LambdaOutcome> LambdaChecker.check(NodeId lambda) {
     }
 }
 
-// The marking of the unreachable statements in advance (step 1 of legacy) is the check of the statement lists
+// The marking of the unreachable statements in advance (step 1) is the check of the statement lists
 f<LambdaOutcome> LambdaChecker.checkFunc(NodeId id) {
     const astn::LambdaFuncNode& node = this.ctx.ast.getLambdaFunc(id);
     LambdaOutcome outcome;
@@ -116,7 +115,7 @@ f<LambdaOutcome> LambdaChecker.checkProc(NodeId id) {
 
 /**
  * The expression is the value that the lambda returns. Its type is the return type, and `dyn` is an error. A lambda expression has no `result` variable, no check
- * for a missing return and no cleanup of its scope, like legacy
+ * for a missing return and no cleanup of its scope
  */
 f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
     const astn::LambdaExprNode& node = this.ctx.ast.getLambdaExpr(id);
@@ -137,7 +136,7 @@ f<LambdaOutcome> LambdaChecker.checkExpr(NodeId id) {
     sirn::ReturnNode ret;
     ret.value = expr.node;
     Vector<SirId> items;
-    // The implicit return has no position: legacy sets no source location for it
+    // The implicit return has no position.
     items.pushBack(this.ctx.sir.addReturn(ret, QualType(), Span()));
     sirn::BlockNode block;
     block.statements = this.ctx.sir.addChildren(items);

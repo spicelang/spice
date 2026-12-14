@@ -20,7 +20,7 @@ import "@/modules/graph/module-graph";
 import "@/source/source-manager";
 
 // Tests of the rules of the back end that do not need LLVM: when it runs on several threads, that every job runs exactly once and writes only its own slot, and that the
-// results are merged in the order of the modules, whichever job was faster. The jobs themselves are compared with legacy by the IR gate and the differential scan, the
+// results are merged in the order of the modules, whichever job was faster. The jobs themselves are checked by the IR gate, the
 // byte-identical output of the serial and the parallel run by the end-to-end checks.
 
 type CountingJobs struct : IBackEndJobs {

@@ -108,7 +108,7 @@ public f<TypedExpr> ErrPropagationChecker.check(NodeId id, const TypedExpr& oper
             String("The error propagation operator '!' can only be used inside a function that itself returns Result<U>"));
         return this.unresolved();
     }
-    // The manifestation of the operand: the scope of its helper methods. One that is not made yet belongs to a later package (legacy asserts)
+    // The manifestation of the operand: the scope of its helper methods. One that is not made yet belongs to a later package
     StructInstanceId structId;
     if !this.sema.instances.findStruct(getBase(store, resultType).id, structId) {
         this.ctx.markUnsupported();

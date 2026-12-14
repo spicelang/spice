@@ -10,15 +10,13 @@ import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 
 /**
- * The constants of a compilation: the folded values that `Const` nodes refer to by `ConstId`, and the string literals that a string value refers
- * to by `StringId`. It replaces `GlobalResourceManager.compileTimeStringValues`. Like that list, there is one pool for all modules, owned by the
- * sema context, so a string value that crosses a module (a string const global that another module reads) stays valid. A `StringId` is 32 bits wide,
- * where the legacy offset was an `unsigned long`.
+ * The constants of a compilation: the folded values that `Const` nodes refer to by `ConstId`, and the string literals that a string value refers to
+ * by `StringId`. There is one pool for all modules, owned by the sema
+ * context, so a string value that crosses a module (a string const global that another module reads) stays valid. A `StringId` is 32 bits wide.
  *
- * Strings are not interned: every call of `addString` gives a new id, like legacy gives every literal occurrence its own offset. The folding
- * compares the ids, so `"a" == "a"` is false, as in legacy (plan section 8.8: the bug is reproduced first).
+ * Strings are not interned: every call of `addString` gives a new id. The folding compares the ids, so `"a" == "a"` is false
+ * (plan section 8.8: the bug is reproduced first).
  */
-// legacy: AST:571-576 (ASTConstantNode), global resource manager:61 and 192-194 (compileTimeStringValues)
 public type ConstPool struct {
     IdVec<ConstValue> values
     Vector<String> strings

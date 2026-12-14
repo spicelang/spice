@@ -17,7 +17,7 @@ import "@/syntax/ast/ast-node";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
-// Tests of the external functions, the function pointers and the globals of other modules with hand-built SIR. The expected IR is the one that legacy writes for the
+// Tests of the external functions, the function pointers and the globals of other modules with hand-built SIR. The expected IR is the one for the
 // same program (x86-64 Linux, -O0, `--test-mode`)
 
 f<Vector<QualType>> params1(const QualType& first) {

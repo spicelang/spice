@@ -12,9 +12,9 @@ import "@/sema/names/module-scope";
 import "@/sema/names/name-tables";
 import "@/sema/types/type-store";
 
-// The lookup of the fields of structs and unions by the check of the member access and of `__offsetof` (plan section 5.9). Legacy asks the symbol table of the
-// scope of the struct (`lookupStrict`, `lookupField`) and `Struct.lookupInComposedFields`. The member table of the declaration and the instance hold the same
-// facts: the members in the order of the declaration, with the implicit fields of the interfaces in front, and the types of the explicit fields.
+// The lookup of the fields of structs and unions by the check of the member access and of `__offsetof` (plan section 5.9). The member table of the declaration
+// and the instance hold the same facts: the members in the order of the declaration, with the implicit fields of the interfaces in front, and the types of the
+// explicit fields.
 
 /**
  * A field that was found, with the way to it
@@ -111,7 +111,7 @@ public f<FieldLookupResult> FieldLookup.lookupStructField(const QualType& struct
 }
 
 /**
- * Find a field of the struct itself, not of its composed fields: the names that the scope of the struct holds in legacy. The body of a method sees them, so that
+ * Find a field of the struct itself, not of its composed fields: the names that the scope of the struct holds. The body of a method sees them, so that
  * the checker can tell that `this.` is missing
  *
  * @param structType A type of the kind struct
@@ -166,7 +166,7 @@ public f<FieldLookupResult> FieldLookup.lookupUnionField(const QualType& unionTy
 
 /**
  * @param aggregate A struct or union type that has an instance
- * @return The name of the declaration of the type, without template types (legacy: `getSubType`)
+ * @return The name of the declaration of the type, without template types
  */
 public f<Symbol> FieldLookup.getDeclName(const QualType& aggregate) {
     StructInstanceId structId;

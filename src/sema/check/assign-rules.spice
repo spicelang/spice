@@ -19,7 +19,7 @@ import "@/syntax/ast/ast-node";
 
 /**
  * The result type of an assignment, a declaration with initializer and a return statement (plan section 5.8). It is the shared core of `visitAssignExpr`,
- * `visitDeclStmt` and `visitReturnStmt` of legacy. The rules for structs (`performStructAssign`: taking over a temporary, the return value optimization and the
+ * `visitDeclStmt` and `visitReturnStmt`. The rules for structs (`performStructAssign`: taking over a temporary, the return value optimization and the
  * copy and move constructors) are the ones of `StructAssign`. Their decision is returned with the type: the statements and the `InitChecker` put it into the SIR.
  */
 public type AssignRules struct {
@@ -175,7 +175,7 @@ p AssignRules.moveHeapPointer(const QualType& lhsType, const TypedExpr& rhs) {
 public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualType& lhsType, const TypedExpr& rhs, bool imm, StructAssignment& outcome) {
     TypeStore& store = *this.ctx.types;
     const QualType rhsType = rhs.valueType;
-    // Pointers and arrays of the same type, whatever their qualifiers: legacy compares the type chains only (`operator==` of `QualType`). A heap pointer on the right hand side is moved from
+    // Pointers and arrays of the same type, whatever their qualifiers. A heap pointer on the right hand side is moved from
     if (isPtr(store, lhsType) || isArray(store, lhsType)) && lhsType.id == rhsType.id {
         this.moveHeapPointer(lhsType, rhs);
         return rhsType;
@@ -210,7 +210,7 @@ public f<QualType> AssignRules.getFieldAssignResultType(NodeId node, const QualT
     if isConstRef(store, lhsType) && imm {
         return rhsType;
     }
-    // The conversions that need no operator rule, then the rule of `=`. Legacy does not run the full assignment rules here (OR:794-802)
+    // The conversions that need no operator rule, then the rule of `=`.
     if needsMissingStructInstance(store, this.env, lhsType, rhsType) {
         this.ctx.markUnsupported();
         return this.ops.getUnresolved();

@@ -10,8 +10,8 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
-// Tests of the check of inline assembly. The first three are the unit tests of `typechecker/inline-asm.spice`, the others have the diagnostics of the cases of
-// test/test-files/typechecker/builtins (error-asm-*) and TC:6493-6591.
+// Tests of the check of inline assembly. The others have the diagnostics of the cases of
+// test/test-files/typechecker/builtins (error-asm-*).
 
 // ─── the check of the call ───────────────────────────────────────────────────
 
@@ -45,7 +45,6 @@ f<bool> testAsmWithOperandsIsAnInlineAsmNode() {
     return true;
 }
 
-// legacy case builtins/error-asm-safe-context
 #[test]
 f<bool> testAsmNeedsAnUnsafeBlock() {
     BuiltinRunOptions options;
@@ -54,7 +53,6 @@ f<bool> testAsmNeedsAnUnsafeBlock() {
     return true;
 }
 
-// legacy case builtins/error-asm-compile-time
 #[test]
 f<bool> testAsmStringsHaveToBeKnownAtCompileTime() {
     BuiltinRunOptions options;
@@ -74,7 +72,7 @@ f<bool> testAsmStringsHaveToBeKnownAtCompileTime() {
     return true;
 }
 
-// A const global with a literal value is read like a string literal (legacy: `getCompileTimeValueOrConstRef`), also in parentheses
+// A const global with a literal value is read like a string literal, also in parentheses
 #[test]
 f<bool> testAsmReadsConstGlobalStrings() {
     BuiltinRunOptions options;
@@ -88,7 +86,6 @@ f<bool> testAsmReadsConstGlobalStrings() {
     return true;
 }
 
-// legacy case builtins/error-asm-constraints
 #[test]
 f<bool> testAsmReportsInvalidConstraintsAtTheConstraintString() {
     BuiltinRunOptions options;
@@ -115,7 +112,6 @@ f<bool> testAsmReportsInvalidConstraintsAtTheConstraintString() {
     return true;
 }
 
-// legacy case builtins/error-asm-template
 #[test]
 f<bool> testAsmReportsInvalidTemplatesAtTheTemplateString() {
     BuiltinRunOptions options;
@@ -132,7 +128,6 @@ f<bool> testAsmReportsInvalidTemplatesAtTheTemplateString() {
     return true;
 }
 
-// legacy case builtins/error-asm-signature
 #[test]
 f<bool> testAsmChecksTheResultTypeAgainstTheDirectOutput() {
     BuiltinRunOptions options;
@@ -145,7 +140,6 @@ f<bool> testAsmChecksTheResultTypeAgainstTheDirectOutput() {
     return true;
 }
 
-// legacy case builtins/error-asm-operands
 #[test]
 f<bool> testAsmChecksTheOperandsAgainstTheirConstraints() {
     BuiltinRunOptions options;
@@ -173,7 +167,6 @@ f<bool> testAsmAcceptsAPointerToConstForInputs() {
     return true;
 }
 
-// legacy case builtins/error-asm-tpde: the check comes last, so the other errors win
 #[test]
 f<bool> testAsmIsRejectedByTheTpdeBackend() {
     BuiltinRunOptions options;
@@ -196,9 +189,9 @@ f<bool> testAsmCountsComeFirst() {
     return true;
 }
 
-// The locations of the errors: the constraint string, the template, the template type, the call and the operand, like the nodes of legacy
+// The locations of the errors: the constraint string, the template, the template type, the call and the operand, like the nodes
 #[test]
-f<bool> testAsmErrorsAreReportedAtTheNodesOfLegacy() {
+f<bool> testAsmErrorsAreReportedAtTheNodes() {
     BuiltinRunOptions options;
     // The line of the call is 3, the arguments and the template type follow the indentation of 8 columns
     BuiltinRun constraints = BuiltinRun("p test() {\n    unsafe {\n        asm(\"nop\", \"r,,r\");\n    }\n}\n", options);

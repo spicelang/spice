@@ -37,7 +37,7 @@ public type Likelihood enum {
 
 /**
  * The captures of a lambda, in the order of its `Lambda` node (the order of first use). The layout of the captures struct follows the order of the names of the
- * captured variables, like the map of legacy: `position` says where each capture sits in the struct
+ * captured variables, like the map: `position` says where each capture sits in the struct
  */
 public type CaptureLayout struct {
     public Vector<Symbol> names // The name of the captured variable, by the index of the capture
@@ -182,7 +182,7 @@ public f<llvm::Value> FnEmitContext.getLocalAddr(LocalId local) {
 }
 
 /**
- * Bind a variable to its address. The variable gets its name, like legacy names the allocas of variables
+ * Bind a variable to its address. The variable gets its name
  */
 public p FnEmitContext.setLocalAddr(LocalId local, llvm::Value address) {
     assert !address.isNull();
@@ -241,8 +241,8 @@ public f<llvm::Value> FnEmitContext.insertAlloca(llvm::Type allocaType, const St
 
 /**
  * @param localIndex The index of a local variable of the body
- * @return The name that legacy sorts the variables of a scope by: the name of the variable, or `anon.L<line>C<column>` for the anonymous entry of a temporary or of the
- *         iterator of a loop. The node id that legacy appends only separates anonymous entries at the same place, and the sort is stable
+ * @return The name that the variables of a scope are sorted by: the name of the variable, or `anon.L<line>C<column>` for the anonymous entry of a temporary or of the
+ *         iterator of a loop. The node id that is appended only separates anonymous entries at the same place, and the sort is stable
  */
 f<String> FnEmitContext.getSortName(unsigned int localIndex) {
     const LocalRecord& local = this.body.locals.get(localIndex);
@@ -257,8 +257,8 @@ f<String> FnEmitContext.getSortName(unsigned int localIndex) {
 }
 
 /**
- * End the lifetime of the locals of a scope. The run of `LIFETIME_END` cleanups that starts at `index` is emitted, ordered by the name of the local: legacy walks the
- * symbol table of the scope, which is ordered by name. The run ends at the first cleanup of another kind or of another scope
+ * End the lifetime of the locals of a scope. The run of `LIFETIME_END` cleanups that starts at `index` is emitted, ordered by the name of the local. The run ends at
+ * the first cleanup of another kind or of another scope
  *
  * @param cleanups The cleanups of a scope exit
  * @param index The index of the first `LIFETIME_END` of the run. Receives the index of the last one

@@ -56,7 +56,7 @@ public type TargetSettings struct {
     public TargetOptLevel optLevel = TargetOptLevel::O0
     public TargetReloc relocModel = TargetReloc::PIE
     public TargetCodeModel codeModel = TargetCodeModel::DEFAULT
-    public bool isNativeTarget = true // Without it, the triple and the data layout stay in the printed IR (driver.spice:380-384)
+    public bool isNativeTarget = true // Without it, the triple and the data layout stay in the printed IR
     public bool freestanding = false // No hosted libc, crt0 or OS: no `uwtable` flag
     public bool keepFramePointers = false
     public bool noRedZone = false // `noredzone` on every function, unless its `core.compiler.redZone` attribute says otherwise

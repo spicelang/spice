@@ -15,10 +15,9 @@ import "@/base/interner";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 
-// The type store: every type of a compilation exists once, and a type is a `TypeId` (plan section 4.4). The legacy compiler describes a type as a chain
-// of elements (`int*&` is `[int, *, &]`) and interns the chain. Here a wrapper holds the type it wraps, so `int*&` is `Ref(Ptr(Int))`. Identity is the
-// equality of ids. A type with nested types (template arguments, parameters) is identified by the types and the qualifiers of the nested types, like the
-// hash of legacy does.
+// The type store: every type of a compilation exists once, and a type is a `TypeId` (plan section 4.4). Here a wrapper holds the type it wraps, so
+// `int*&` is `Ref(Ptr(Int))`. Identity is the equality of ids. A type with nested types (template arguments, parameters) is identified by the types and
+// the qualifiers of the nested types, like the hash does.
 
 // The tag of the ids: the id has to be declared before the node, which holds qualified types, which hold ids
 public type TypeTag struct {}
@@ -59,12 +58,12 @@ public p QualType.ctor(TypeId id, const Qualifiers& quals) {
 }
 
 // The size of an array whose size is not known, e.g. the parameter `int[]`
-public const unsigned long ARRAY_SIZE_UNKNOWN = 0ul; // legacy: type-chain.spice:15
+public const unsigned long ARRAY_SIZE_UNKNOWN = 0ul;
 
 /**
  * One type of the store. Which fields count depends on the kind:
  * - PTR, REF, ARRAY: `inner`. REF also `flag` (an rvalue reference), ARRAY also `arraySize`
- * - FUNCTION, PROCEDURE: `paramTypes` (index 0 is the return type, a procedure has `dyn` there, like in legacy: type-checker.spice:5880) and `flag` (has lambda captures)
+ * - FUNCTION, PROCEDURE: `paramTypes` (index 0 is the return type, a procedure has `dyn` there: ) and `flag` (has lambda captures)
  * - STRUCT, INTERFACE, UNION: `name`, `typeId` and `templateTypes`. ENUM: `name` and `typeId`
  * - GENERIC, ALIAS: `name`
  */
@@ -73,8 +72,8 @@ public type TypeNode struct {
     public TypeId inner
     public bool flag
     public unsigned long arraySize
-    public Symbol name // `subType` of legacy
-    public unsigned long typeId // The custom type id of legacy (the ordinal of the kind for the other kinds)
+    public Symbol name // `subType`
+    public unsigned long typeId // The custom type id (the ordinal of the kind for the other kinds)
     public Vector<QualType> templateTypes
     public Vector<QualType> paramTypes
     public bool hasGenericParts // Whether the type is, or contains, a generic type (filled when the type is created)
@@ -124,7 +123,7 @@ f<Hash> hashQualTypes(Hash seed, const Vector<QualType>& types) {
 /**
  * @return The key of a type: the hash over everything that identifies it
  */
-// The values differ from legacy, see the plan
+// The values differ, see the plan
 f<Hash> hashNode(const TypeNode& node) {
     result = hashMix(getKindOrdinal(node.kind));
     result = combineHashes(result, hashMix(cast<Hash>(node.inner.index)));
@@ -147,8 +146,7 @@ f<bool> haveSameKey(const TypeNode& lhs, const TypeNode& rhs) {
 /**
  * Interns the types of a compilation. The store only grows: a type id stays valid and refers to the same type until the end. The nodes live in a
  * vector, so a reference from `get` is invalid after the next `intern`. The lock keeps two threads from interning at the same time, but it does not
- * make a read safe against an insert: the store has to be complete before the parallel back end starts, which then only reads (plan 5.12). Legacy
- * had stable addresses in a block allocator.
+ * make a read safe against an insert: the store has to be complete before the parallel back end starts, which then only reads (plan 5.12).
  */
 public type TypeStore struct {
     public Vector<TypeNode> nodes
@@ -232,7 +230,7 @@ public f<TypeId> TypeStore.getRef(TypeId inner, bool isRValueRef) {
     return this.intern(node);
 }
 
-// The size is an `unsigned long` here, legacy has an `unsigned int`
+// The size is an `unsigned long` here.
 public f<TypeId> TypeStore.getArray(TypeId inner, unsigned long size) {
     TypeNode node = TypeNode(TypeKind::ARRAY);
     node.inner = inner;
@@ -283,7 +281,7 @@ public f<TypeId> TypeStore.getNamed(TypeKind kind, Symbol name) {
  * @param store The type store
  * @param id A type
  * @return The hash that `typeid` returns. A pointer, reference and array hashes its kind and the hash of the type it wraps, and a primitive its kind, so these
- * do not depend on the order in which the types were made. Any other type is hashed by its key, which contains ids. The values differ from the ones of legacy
+ * do not depend on the order in which the types were made. Any other type is hashed by its key, which contains ids. The values differ from the ones
  */
 public f<Hash> getTypeHash(const TypeStore& store, TypeId id) {
     TypeId base = id;

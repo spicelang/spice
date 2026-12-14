@@ -21,7 +21,7 @@ import "@/link/bitcode-linker";
 import "@/sema/types/target-layout";
 
 // Tests of the back end with LTO that need no whole compilation: the units of the modules live in one context until they are linked, the modules are linked in the order of
-// their creation, and the dumps end the compilation by the rules of legacy. The whole run is compared with legacy by the differential scan of the post-link dump.
+// their creation, and the dumps end the compilation by the rules.
 
 p defineEmptyFunction(CodegenUnit& unit, string name) {
     llvm::IRBuilder builder = llvm::IRBuilder(*unit.context);

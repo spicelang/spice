@@ -15,10 +15,10 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 
 /**
- * What the module attributes ask of the linker: the flags, in the order of legacy, and the additional source files that are compiled and linked in. The
+ * What the module attributes ask of the linker: the flags, in the order, and the additional source files that are compiled and linked in. The
  * back end (phase 7) hands them to the linker
  */
-// The duplicates are dropped here, the linker of legacy does it
+// The duplicates are dropped here, the linker does it
 public type LinkInputs struct {
     public Vector<String> linkerFlags
     public Vector<String> additionalSources // The canonical paths of the files that exist, each once
@@ -71,7 +71,7 @@ public type SemaContext struct {
     public unsigned long nextCustomTypeId // The id of the next struct, interface, union, enum or alias. The numbers below are the ordinals of the type kinds
 }
 
-// The first custom type id: the ids of the primitive kinds come before it. legacy: global/global-resource-manager.spice:107 (BYTE_MAX_VALUE + 1)
+// The first custom type id: the ids of the primitive kinds come before it. (BYTE_MAX_VALUE + 1)
 public const unsigned long FIRST_CUSTOM_TYPE_ID = 256ul;
 
 public p SemaContext.ctor() {

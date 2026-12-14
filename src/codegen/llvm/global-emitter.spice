@@ -79,7 +79,7 @@ public p GlobalEmitter.emitGlobal(DeclId decl) {
     var.setConstant(globalType.quals.isConst());
     const bool isExternal = globalType.quals.isPublic() || sharded;
     var.setLinkage(isExternal ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage);
-    // legacy: dso_local follows as soon as the LLVM C API allows it
+    // Dso_local follows as soon as the LLVM C API allows it
     llvm::Value initializer;
     if this.resolved.hasGlobalInit(decl) {
         const GlobalInit& init = this.resolved.getGlobalInit(decl);

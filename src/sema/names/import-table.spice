@@ -10,9 +10,8 @@ import "@/base/interner";
 import "@/modules/graph/module-graph";
 import "@/syntax/ast/ast-node";
 
-// The imports of the modules as sema sees them. Legacy keeps an import as a symbol in the global scope of the importer, under the import name, and the
-// name registry entries that come through the import point to that symbol. It carries the `used` mark (for the warning of an unused import) and the
-// import node that the message of an ambiguity names. Here an import is a record with an id.
+// The imports of the modules as sema sees them. It carries the `used` mark (for the warning of an unused import) and the import node that the message
+// of an ambiguity names. Here an import is a record with an id.
 
 /**
  * One import of a module

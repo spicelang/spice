@@ -14,7 +14,7 @@ import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
-// Tests of the function emitter with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0 (the references in test/test-files/irgenerator,
+// Tests of the function emitter with hand-built SIR. The expected IR is the one for x86-64 Linux at -O0 (the references in test/test-files/irgenerator,
 // without the `dso_local` markers that the test runner erases): the unnamed instructions, the allocas of the variables in the entry block and `ret i32 0` at the
 // end of `main`
 
@@ -157,7 +157,7 @@ f<bool> testProcedureReturnsVoid() {
     return true;
 }
 
-// An array that goes to a pointer decays to the address of its first item, in a return, a declaration and an assignment (legacy: array-return-decay)
+// An array that goes to a pointer decays to the address of its first item, in a return, a declaration and an assignment
 #[test]
 f<bool> testSizedArrayDecaysToAPointer() {
     TestBodyBuilder builder;

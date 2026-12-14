@@ -43,7 +43,7 @@ public f<String> getNonZeroExitMessage(int exitCode) {
 }
 
 /**
- * Print a diagnostic of the CLI family to stdout, like `printCliError` of legacy: the compilation goes on
+ * Print a diagnostic of the CLI family to stdout, like `printCliError`: the compilation goes on
  *
  * @param code Code of the error
  * @param message Message of the error
@@ -59,7 +59,7 @@ p printCliError(CliErrorType code, const String& message) {
  * reported with a CLI error. The compiler passes on the exit code of the executable
  *
  * @param options Resolved options of a command that executes (run, test)
- * @return Exit code of the executable. 1 if it could not be started (legacy aborts with an I/O error then)
+ * @return Exit code of the executable. 1 if it could not be started
  */
 public f<int> runExecutable(const ResolvedOptions& options) {
     if options.printDebugOutput {

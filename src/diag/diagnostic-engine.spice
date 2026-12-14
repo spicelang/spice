@@ -26,29 +26,24 @@ public p ModuleDiagnostic.ctor(FileId module, const Diagnostic& diagnostic) {
 }
 
 /**
- * Collects the diagnostics of a compilation and applies the policies of the legacy compiler. The engine never prints and never
+ * Collects the diagnostics of a compilation and applies the policies. The engine never prints and never
  * exits. The driver asks it where the pipeline has to stop and prints the text it renders.
  *
  * Policies:
- * - Lexer, parser, CLI, compiler and linker errors are fatal. The legacy compiler aborted at the first one, so the first one is
- *   kept and the later ones are dropped.
- * - A semantic error with `immediate` set is fatal like the errors above (legacy `abortWithSemanticError`).
- * - A hard semantic error is kept if it is the first one. The legacy compiler recorded it and aborted at the next checkpoint,
- *   so the pipeline stops at `mustStop()`, and the code between the report and the checkpoint still runs.
- * - A soft semantic error is collected for the whole compilation, like the one `ErrorManager` of legacy, and dropped if there is
+ * - Lexer, parser, CLI, compiler and linker errors are fatal.
+ * - A semantic error with `immediate` set is fatal like the errors above.
+ * - A hard semantic error is kept if it is the first one.
+ * - A soft semantic error is collected for the whole compilation, like the one `ErrorManager`, and dropped if there is
  *   one at the same position already. At `flushSoftErrors`, all soft errors collected so far, also those of other modules, become
  *   one fatal `UNRESOLVED_SOFT_ERRORS` compiler error.
  * - Warnings are collected per module, in the order of the reports. `collectWarnings` renders them without duplicates.
  * - Lint findings are collected per module and are not deduplicated.
  *
- * What stops the pipeline first, wins: a fatal error beats a hard error, because the legacy compiler printed a fatal error
- * right away and a hard error at the next checkpoint.
+ * What stops the pipeline first, wins: a fatal error beats a hard error.
  *
- * The driver and the scheduler own what legacy decided per source file around the printing: no warnings and lint findings for
+ * The driver and the scheduler own what is decided per source file around the printing: no warnings and lint findings for
  * std and package files or with `ignoreWarnings`, and the guard against visiting a module twice (circular imports).
  */
-// legacy: exception/error-manager.spice, source-file.spice:1275-1280 (checkForHardError), source-file.spice:1479-1489 (checkForSoftErrors),
-// source-file.spice:1509-1540 (collectAndPrintWarnings), source-file.spice:1550-1580 (collectAndPrintLintFindings)
 public type DiagnosticEngine struct : IDiagnosticSink {
     bool fatalReported = false
     Diagnostic fatal
@@ -89,7 +84,7 @@ public p DiagnosticEngine.report(FileId module, const Diagnostic& diagnostic) {
     }
 }
 
-// Keep the first fatal error. Legacy aborted at it, so no later one could occur
+// Keep the first fatal error.
 p DiagnosticEngine.reportFatal(const Diagnostic& diagnostic) {
     if !this.fatalReported {
         this.fatalReported = true;
@@ -119,9 +114,9 @@ public const f<bool> DiagnosticEngine.mustStop() {
 
 /**
  * Checkpoint for the soft errors. If there are any, all of them turn into the fatal `UNRESOLVED_SOFT_ERRORS` error, in the order
- * of the reports. A hard error does not prevent that: legacy calls `checkForSoftErrors` also at places without a check for hard
- * errors before (e.g. type-checker.spice:1804), and the scheduler does the `mustStop()` checkpoint where legacy has
- * `checkForHardError`. Only an earlier fatal error stays, because legacy aborted at it.
+ * of the reports. A hard error does not prevent that: the soft errors are also checked at places without a check for hard
+ * errors before (e.g. ), and the scheduler does the `mustStop` checkpoint where `checkForHardError`.
+ * Only an earlier fatal error stays.
  *
  * @param sourceManager Manager of the files, the soft errors are rendered when they are combined
  */

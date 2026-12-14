@@ -31,9 +31,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the decisions about the implicit members of the structs and of the triviality queries. The legacy compiler has no builtin tests for them: the expectations
-// come from its code (type-checker.spice, `createDefault*IfRequired`, and qual-type.spice, `isTrivially*`) and from the cases of test/test-files/irgenerator/structs,
-// that the test suite runs through the binary.
+// Tests of the decisions about the implicit members of the structs and of the triviality queries.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation, and whose structs are decided. It is built in place
@@ -188,7 +186,6 @@ f<bool> testUserCtorDeclaredLaterBlocksTheDefaultCtor() {
 
 #[test]
 f<bool> testUserCopyCtorBlocksTheDefaultCtor() {
-    // Legacy counts any constructor, also a copy constructor
     MemberRun run = MemberRun("type S struct {\n    int x = 1\n}\np S.ctor(const S& other) {}\n");
     assert run.ok;
     assert !run.hasImplicitDefaultCtor("S");
@@ -225,7 +222,6 @@ f<bool> testFieldStructWithoutNoArgsCtorPreventsTheDefaultCtor() {
 
 #[test]
 f<bool> testArrayOfStructsIsNoFieldToConstruct() {
-    // Legacy only looks at fields whose type is a struct, not at arrays of them
     MemberRun run = MemberRun("type Inner struct {\n    int x\n}\np Inner.ctor() {}\ntype Outer struct {\n    Inner[2] inners\n}\n");
     assert run.ok;
     assert !run.hasImplicitDefaultCtor("Outer");
@@ -421,7 +417,6 @@ f<bool> testOwnedByValueParam() {
 
 #[test]
 f<bool> testStructThatHoldsItselfBehindAnArrayOfPointersTerminates() {
-    // Legacy looks through the pointers of an array type and would run in circles
     MemberRun run = MemberRun("type Node struct {\n    Node*[2] next\n}\n");
     assert run.ok;
     MemberQueries& queries = run.members.getQueries();

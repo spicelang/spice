@@ -88,7 +88,7 @@ f<bool> testManifestReaderErrorMessagesStayTheSame() {
     TomlValue* format = root.getTableValue(0l);
     const Vector<String> severities = severityNames();
 
-    // The messages are the ones of legacy, with the display path in front
+    // The messages are the ones, with the display path in front
     long number = 0l;
     assert !reader.readInteger(format.getFieldOrNil("indent-width"), String("format.indent-width"), 1l, 16l, number);
     assert reader.getError() == "./spice.toml: 'format.indent-width' has to be an integer from 1 to 16";

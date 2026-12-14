@@ -5,7 +5,7 @@ import "std/data/vector";
 import "std/type/type-conversion";
 
 // The syntax of inline assembly in the LLVM syntax: the constraint string and the operand references of the template. LLVM does not verify them when it builds the
-// assembly, so an invalid one would only be an assertion or a crash in the back end. This is the port of `typechecker/inline-asm.spice`. It needs nothing but the
+// assembly, so an invalid one would only be an assertion or a crash in the back end. It needs nothing but the
 // std, and it lives next to the `InlineAsm` node because the check (`sema/check/asm-checker`) and the code generation (phase 6) both read it.
 
 /**

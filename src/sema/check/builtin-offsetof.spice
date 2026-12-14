@@ -23,8 +23,7 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
-// `__offsetof(s, s.a.b)`: the offset of a field of a struct in bytes, a `long` constant. Legacy checks it and folds it in the type checker, the code generation only
-// emits the constant, so the result is a `Const` node like the one of `sizeof`.
+// `__offsetof(s, s.a.b)`: the offset of a field of a struct in bytes, a `long` constant.
 
 /**
  * One member access of the chain `s.a.b`: the name of the field, and the struct that the field is looked up in
@@ -88,7 +87,7 @@ f<QualType> unwrapOperand(TypeStore& store, const QualType& qualType) {
 /**
  * The types that the accesses of the chain are applied to. The second argument is checked already, so its SIR is a nest of `FieldAccess` nodes (`UnionFieldAccess`
  * for a union), one for each access, and the type of the operand of an access is the type of the `base` of its node. The types are not required to be structs
- * here: the check of the root comes first in legacy, and the assertion that the operand is a struct is part of the loop over the accesses
+ * here: the check of the root comes first, and the assertion that the operand is a struct is part of the loop over the accesses
  *
  * @param secondArg The checked second argument
  * @param chain The accesses, the leaf first
@@ -156,7 +155,7 @@ public f<TypedExpr> checkOffsetOf(BuiltinEnv& env, const BuiltinCall& call) {
     for unsigned long i = 0ul; i < steps.getSize(); i++ {
         const OffsetOfStep step = steps.get(i);
         if !is(store, step.structType, TypeKind::STRUCT) {
-            return env.unsupported(); // A union on the way: legacy fails an assertion
+            return env.unsupported(); // A union on the way
         }
         FieldRef field;
         const FieldLookupResult found = env.fields.lookupStructField(step.structType, step.field, field);

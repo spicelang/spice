@@ -10,9 +10,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
-// Tests of the type store, the qualifiers and the operations on types. The legacy compiler has no builtin tests for these files: the facts come from the
-// reading of symboltablebuilder/{type, type-chain, type-qualifiers, qual-type}.spice and global/type-registry.spice, and they are compared with the
-// diagnostics of the corpus in the later work packages.
+// Tests of the type store, the qualifiers and the operations on types.
 
 // ─── qualifiers ───────────────────────────────────────────────────────────────
 
@@ -37,7 +35,7 @@ f<bool> testQualifierEqualityIgnoresPublicInlineAndComposition() {
     assert !plain.equals(Qualifiers(QUAL_SIGNED | QUAL_CONST));
     assert !plain.equals(Qualifiers(QUAL_SIGNED | QUAL_HEAP));
     assert !plain.equals(Qualifiers(QUAL_UNSIGNED));
-    // The hash of legacy folds in inline and composition, but not public
+    // The hash folds in inline and composition, but not public
     assert plain.getKeyBits() != Qualifiers(QUAL_SIGNED | QUAL_INLINE).getKeyBits();
     assert plain.getKeyBits() == Qualifiers(QUAL_SIGNED | QUAL_PUBLIC).getKeyBits();
     return true;
@@ -117,7 +115,7 @@ f<bool> testNominalTypesAreIdentifiedByTypeIdAndTemplateTypes() {
     assert store.getNominal(TypeKind::STRUCT, boxName, 300ul, longArgs) != boxOfInt; // Another manifestation
     assert store.getNominal(TypeKind::STRUCT, boxName, 301ul, intArgs) != boxOfInt; // Another struct of the same name
     assert store.getNominal(TypeKind::INTERFACE, boxName, 300ul, intArgs) != boxOfInt;
-    // The qualifiers of a template type are part of the identity, like in the hash of legacy
+    // The qualifiers of a template type are part of the identity, like in the hash
     Vector<QualType> constIntArgs;
     QualType constInt = intType;
     constInt.quals.set(QUAL_CONST, true);
@@ -143,7 +141,7 @@ f<bool> testFunctionTypes() {
     const TypeId fct = store.getFunction(TypeKind::FUNCTION, params, false);
     assert store.getFunction(TypeKind::FUNCTION, params, false) == fct;
     assert store.getFunction(TypeKind::PROCEDURE, params, false) != fct;
-    // Captures are part of the type here, the hash of legacy has them as well
+    // Captures are part of the type here, the hash has them as well
     const TypeId withCaptures = getWithLambdaCaptures(store, fct, true);
     assert withCaptures != fct;
     assert store.get(withCaptures).flag;
@@ -314,7 +312,7 @@ f<bool> testReplaceBase() {
     const QualType intRef = toRef(store, intType, false, error);
     const QualType genericRef = toRef(store, generic, false, error);
     assert replaceBaseType(store, genericRef, intRef).id == intRef.id;
-    // T* with T = int& puts the pointer on the reference, like the chain of legacy does
+    // T* with T = int& puts the pointer on the reference, like the chain does
     assert getTypeChainDepth(store, replaceBaseType(store, toPtr(store, generic, error), intRef).id) == 3ul;
     return true;
 }
@@ -370,7 +368,7 @@ f<bool> testReplaceBaseDropsTheWrapperNextToTheBase() {
     const QualType generic = QualType(store.getNamed(TypeKind::GENERIC, interner.intern("T")), getDefaultQualifiers(TypeKind::GENERIC));
     const QualType intType = makeSimpleQualType(store, TypeKind::INT);
     const QualType intRef = toRef(store, intType, false, error);
-    // T*& with T = int&: the chain of legacy is [T, *, &], the element at index 1 (the pointer) is dropped, so the result is int&&, i.e. [int, &, &]
+    // T*& with T = int&: the chain is [T, *, &], the element at index 1 (the pointer) is dropped, so the result is int&&, i.e. [int, &, &]
     const QualType genericPtrRef = toRef(store, toPtr(store, generic, error), false, error);
     const TypeId replaced = replaceBaseType(store, genericPtrRef, intRef).id;
     assert is(store, QualType(replaced, Qualifiers(0u)), TypeKind::REF);
@@ -431,7 +429,7 @@ f<bool> testProcedureTypesHaveDynAsReturnSlot() {
     const QualType dynType = makeSimpleQualType(store, TypeKind::DYN);
     const QualType intType = makeSimpleQualType(store, TypeKind::INT);
     Vector<QualType> params;
-    params.pushBack(dynType); // Like the type checker of legacy
+    params.pushBack(dynType); // Like the type checker
     params.pushBack(intType);
     const TypeId procedure = store.getFunction(TypeKind::PROCEDURE, params, false);
     assert store.get(procedure).paramTypes.get(0ul).id == dynType.id;

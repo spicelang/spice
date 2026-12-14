@@ -15,21 +15,19 @@ import "@/syntax/ast/ast-node";
 
 /**
  * The tracker of the lifetimes of the locals of one body (plan section 5.9). It owns the state of every local: declared, initialized or moved. The checkers
- * call it at the points where legacy updates the lifecycle of a symbol table entry, so the state is not scattered over the places that happen to touch it.
+ * call it at the points.
  *
- * The state is flow-insensitive, like in legacy: it changes in the order in which the checkers visit the body, with no join at an `if`, a loop or a `switch`.
- * Nothing here reports a diagnostic. The two errors of `Lifecycle.update` are internal ones of legacy (a local is never set to dead), and the only
+ * The state is flow-insensitive: it changes in the order in which the checkers visit the body, with no join at an `if`, a loop or a `switch`.
+ * Nothing here reports a diagnostic. The two errors of `Lifecycle.update` are internal ones (a local is never set to dead), and the only
  * diagnostic that depends on the state, `Return without value, but result variable is not initialized yet`, is the one of the statement checker, which asks
  * `isInitialized`. What the state decides is mostly data for the code generation: whether a local is destructed or freed at the end of its scope, and whether the
  * function assigns its `result`.
  *
- * The anonymous temporaries are tracked by `TempId`: a call or an instantiation that makes a struct with a destructor inserts one in the scope that it is checked
- * in, and whoever takes the value over (a declaration, an assignment, a field, a return, a by-value argument) removes it from the tracking again. What is left
- * at the end of a scope is destructed there (`CleanupPlanner`, 5c.3c). Legacy finds an entry by its name and inserts it once per node, because it checks a body more than once.
- * Here a body is checked once, so every insert makes a new temporary.
+ * The anonymous temporaries are tracked by `TempId`: a call or an instantiation that makes a struct with a destructor inserts one in the scope that it is checked in, and
+ * whoever takes the value over (a declaration, an assignment, a field, a return, a by-value argument) removes it from the tracking again. What is left at the end of a scope is
+ * destructed there (`CleanupPlanner`, 5c.3c). Here a body is checked once, so every insert makes a new temporary.
  *
- * The state of a field is not the one of a body: legacy keeps it in the entry of the field in the scope of the struct manifestation, so every body of the struct sees
- * what the bodies before it left, until the struct definition resets it. It lives in the `AnalysisTables` of the compilation, that `bindFields` hands over.
+ * The state of a field is not the one of a body. It lives in the `AnalysisTables` of the compilation, that `bindFields` hands over.
  */
 public type LifetimeTracker struct {
     Vector<Lifecycle> locals // By the index of the local, in the order of the declarations
@@ -207,7 +205,7 @@ public f<TempId> LifetimeTracker.insertTemp(NodeId declNode, unsigned int suffix
 }
 
 /**
- * Stop tracking a temporary that somebody took over. The call has to name the scope that the temporary was inserted in: legacy deletes the entry by its name in the
+ * Stop tracking a temporary that somebody took over. The call has to name the scope that the temporary was inserted in: the entry is deleted by its name in the
  * scope that is current, and does nothing if that scope has no such entry (`SymbolTable.deleteAnonymous`). So a temporary of another scope stays tracked
  *
  * @param temp The temporary

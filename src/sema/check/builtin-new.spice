@@ -77,7 +77,7 @@ public f<bool> checkPlacementPointer(BuiltinEnv& env, const BuiltinCall& call, c
 /**
  * @param isHeap Whether the pointer is a heap pointer: the result of `__new`, which allocates, and not the one of `__placement_new`
  * @param pointerType Receives the pointer to the template type
- * @return Whether the type can be pointed to. An error that ends the compilation at once was reported otherwise, like `Type.toPtr` of legacy
+ * @return Whether the type can be pointed to. An error that ends the compilation at once was reported otherwise, like `Type.toPtr`
  */
 public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const QualType& templateType, bool isHeap, QualType& pointerType) {
     DerivationError error = DerivationError::NONE;
@@ -95,7 +95,7 @@ public f<bool> getNewResultType(BuiltinEnv& env, const BuiltinCall& call, const 
 }
 
 /**
- * The argument of a construction that needs no constructor: the single value that is stored. Legacy takes the first argument only and ignores the others
+ * The argument of a construction that needs no constructor: the single value that is stored.
  *
  * @param first The index of the first argument that goes to the constructor
  * @param argIds Receives the `Arg` node of the value, none for a type that is initialized with its default value

@@ -25,7 +25,6 @@ public const string ANON_GLOBAL_STRING_NAME = "anon.string.";
  * The LLVM state of one module of the source code: the context, the module, the builder and the type lowering (plan 6.6). A unit owns its context, so units can
  * be built in parallel. The target (machine and data layout) is shared and read-only. Build a unit in place: the type lowering points into it, so it must not move
  */
-// legacy: source-file.spice:231-250, 529-545 (the context, builder and module of a SourceFile), ir-generator.spice:~144-190 (the constructor of the IRGenerator)
 public type CodegenUnit struct {
     llvm::LLVMContext ownContext // Created for a unit that stands alone. Unused if the unit works in the context of another one (LTO)
     public llvm::LLVMContext* context // `ownContext`, or the shared context of the LTO modules

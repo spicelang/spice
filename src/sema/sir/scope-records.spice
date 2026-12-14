@@ -6,7 +6,7 @@ import "@/sema/types/type-store";
 import "@/source/span";
 
 /**
- * The kinds of lexical scopes of a body. They are the scope types of legacy that decide a check: the loop nesting depth, the case branch, the unsafe block and
+ * The kinds of lexical scopes of a body. They are the scope types that decide a check: the loop nesting depth, the case branch, the unsafe block and
  * the function that a `return` belongs to. The scopes live as long as the check of the body (plan section 4.4), not in a global tree
  */
 public type ScopeKind enum {
@@ -26,7 +26,7 @@ public type ScopeKind enum {
 
 /**
  * A lexical scope of a checked body, by its serial number in the order of the opening. The scope of the body itself is the first and has no parent. The record
- * is what the symbol table dump shows of the scope tree of legacy
+ * is what the symbol table dump shows of the scope tree
  */
 public type ScopeRecord struct {
     public ScopeKind kind

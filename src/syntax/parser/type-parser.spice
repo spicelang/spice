@@ -80,7 +80,7 @@ f<NodeId> TypeParser.parseQualifier() {
     } else if this.state.consumeIf(TokenType::COMPOSE) {
         node.qualifierType = QualifierType::COMPOSE;
     } else {
-        // Legacy: `assert false`, a crash instead of a diagnostic. A stray token where a signature starts (e.g. in an interface
+        // `assert false`, a crash instead of a diagnostic. A stray token where a signature starts (e.g. in an interface
         // body) reaches it. The new parser reports the token (see the deviations log)
         this.state.failUnexpectedToken();
     }
@@ -126,7 +126,6 @@ public f<NodeId> TypeParser.parseDataType() {
             Symbol sizeVarName = noSymbol();
             if this.state.currentTokenIs(TokenType::INT_LIT) {
                 hasSize = true;
-                // Legacy reads the size with a plain toInt, without base or range check (`[0x10]` gives 0)
                 const String sizeStr = this.state.currentText();
                 hardcodedSize = cast<unsigned int>(toInt(sizeStr.getRaw()));
                 this.state.expect(TokenType::INT_LIT);

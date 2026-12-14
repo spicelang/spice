@@ -96,7 +96,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     ctx.resultName = this.interner.intern("result");
     ctx.isStdFile = parent.isStdFile;
     ctx.hasTypeMapping = parent.hasTypeMapping;
-    ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes of legacy
+    ctx.ownerType = parent.ownerType; // The fields of the struct of a method are found by name in the lambda too, like in the scopes
     ExprChecker exprs = ExprChecker(&ctx, this.sema, this.resolver, this.sources, this.interner, this.printer, this.module, this.ops, this.env, this.matcher,
         this.builtins, this.runtime, this.options, this.graph);
     ILambdaBodies* self = this;
@@ -111,7 +111,7 @@ public f<LambdaResult> LambdaFactory.checkLambda(FnCheckContext* parent, NodeId 
     ctx.collectUnused(this.module.index, ctx.getSpan(lambda).start, this.sema.analysis.unusedLocals);
     // An error in the lambda is an error of the body around it too: the compilation fails, and a hard error stops it behind the module. A construct that is not
     // checked yet (`unsupported`) stays in the body of the lambda, which is incomplete then (`SirBody.hasErrors`): the checks of the body around it, like the one
-    // for a missing return, still run, as they do in legacy
+    // for a missing return, still run, as they do
     parent.errored = parent.errored || ctx.errored;
     parent.hardErrored = parent.hardErrored || ctx.hardErrored;
     // A lambda that ends without a type but with a construct left to a later work package leaves a hole in the body around it. That is a marker of its own, so

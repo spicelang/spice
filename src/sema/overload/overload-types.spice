@@ -71,8 +71,8 @@ public p RequestedArg.ctor(const QualType& valueType, bool isTemporary) {
 /**
  * A request for a function, procedure or method: where to look, the name, the type of `this` and the arguments
  *
- * The scope is the module that declares a free function, or the struct or interface that declares a method: legacy searches exactly the scope that the caller
- * names, and no scope above it. The template type hints of a call belong to the generic functions (5d)
+ * The scope is the module that declares a free function, or the struct or interface that declares a method. The template type hints of a call belong to the
+ * generic functions (5d)
  */
 public type OverloadRequest struct {
     public ModuleId module // The module of a free function, `noModuleId()` for a method
@@ -83,7 +83,7 @@ public type OverloadRequest struct {
     public bool strict // Match the qualifiers strictly (`strictQualifierMatching`)
     public Vector<QualType> templateHints // The explicit template types of the call (`foo<int>(...)`), concrete
     public bool matchGenerics // Match the generic candidates as well (5d.3). Without it they are skipped, and the answer says so with `skippedGeneric`
-    public Span span // The call, for the errors of the instantiation (5d.3b). It is not part of the key: a cached answer reports nothing again, like legacy
+    public Span span // The call, for the errors of the instantiation (5d.3b). It is not part of the key: a cached answer reports nothing again
 }
 
 public p OverloadRequest.ctor() {
@@ -101,17 +101,17 @@ public f<bool> OverloadRequest.isMethod() {
     return isDeclId(this.owner);
 }
 
-// The qualifiers that identify a type in a cache key: the ones that the hash of legacy folds in
+// The qualifiers that identify a type in a cache key: the ones that the hash folds in
 f<unsigned int> getKeyBitsOf(const QualType& valueType) {
     Qualifiers quals = valueType.quals;
     return quals.getKeyBits();
 }
 
 /**
- * Compare two requests completely. The cache of the matcher uses this, and not only the hash: a hash collision of legacy returns the function of another
- * request, and the key of legacy leaves out `strictQualifierMatching`
+ * Compare two requests completely. The cache of the matcher uses this, and not only the hash: a hash collision returns the function of another
+ * request, and the key leaves out `strictQualifierMatching`
  */
-// The key of legacy is a hash without comparison and misses the strictness
+// The key is a hash without comparison and misses the strictness
 public f<bool> isSameRequest(const OverloadRequest& lhs, const OverloadRequest& rhs) {
     if lhs.module != rhs.module || lhs.owner != rhs.owner || lhs.name != rhs.name || lhs.strict != rhs.strict || lhs.matchGenerics != rhs.matchGenerics {
         return false;
@@ -191,9 +191,9 @@ public p OverloadMatch.ctor() {
  */
 public type OverloadResult struct {
     public Vector<OverloadMatch> matches // After the tie-break
-    public Vector<OverloadMatch> considered // Every candidate that matched, before the tie-break: legacy marks each of them as used
+    public Vector<OverloadMatch> considered // Every candidate that matched, before the tie-break
     public BindingRejection rejection // Only set if nothing matches
-    public bool skippedGeneric // A generic function, or a method of a generic struct, was not looked at because the request did not ask for generics (5d.3): legacy matches them, so the call is no "not found" if nothing matched
+    public bool skippedGeneric // A generic function, or a method of a generic struct, was not looked at because the request did not ask for generics (5d.3)
 }
 
 public p OverloadResult.ctor() {

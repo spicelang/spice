@@ -17,17 +17,17 @@ import "@/sema/types/type-store";
 import "@/source/span";
 
 // The instantiation of functions, procedures and methods (plan section 5.8, WP 5d.3b): the instance that a call needs when the matcher found a generic preset, or a
-// function that needs an instance of its own. It is the second half of `matchFunction` of legacy (the first one, the generic matching, is `sema/overload`): the
+// function that needs an instance of its own. It is the second half of `matchFunction` (the first one, the generic matching, is `sema/overload`): the
 // instance is found by its signature or inserted, in the order of the candidates, between the match of one candidate and the next. The structs of the substituted
 // types come first, from the same matching, through `AggregateInstantiator`.
 //
-// What differs from legacy, none of which changes a diagnostic:
+// What differs, none of which changes a diagnostic:
 // - There is no copy of a scope and of its symbol table entry. The instance is a `FunctionInstance` with its own body (4.4).
-// - An instance is found by the declaration and the signature, where legacy searches all lists of the scope (deviations log, 5d.3b).
+// - An instance is found by the declaration and the signature.
 // - The `used` mark of the symbol table entry of the preset is not kept, and the one of an external function is not set (no instance): the unused warnings
 //   (5h) are derived from the instances, the call checker (5d.3d) marks the external functions.
-// - A method of a struct manifestation is an instance of the declaration of the method, like any other (its `thisType` is the manifestation). Legacy keeps it in
-//   the copied scope of the manifestation. The implicit members of the manifestation are made by `DefaultMembers` (5d.6a), `StructInstance.methods` is left to 5d.6b.
+// - A method of a struct manifestation is an instance of the declaration of the method, like any other (its `thisType` is the manifestation). The implicit members of
+// the manifestation are made by `DefaultMembers` (5d.6a), `StructInstance.methods` is left to 5d.6b.
 
 /**
  * The hooks of the matcher: what the call needs besides the match. It must outlive the matcher that it is given to, and it does not move
@@ -85,7 +85,6 @@ public p FunctionInstantiator.release(const OverloadMatch& match) {
         return;
     }
     FunctionInstanceState& state = this.sema.analysis.functionState(match.instance);
-    // Legacy visits the parameters of the instance, after the overloads are decided: an instance that lost the tie-break reports nothing
     if state.isNewlyInserted && this.sema.instances.functions.get(match.instance).isSubstantiation {
         this.checkRefPointers(match.decl, this.sema.instances.functions.get(match.instance).paramTypes);
     }
@@ -160,8 +159,7 @@ f<bool> FunctionInstantiator.findInstance(const OverloadMatch& match, FunctionIn
  * @return The new instance
  */
 /**
- * A reference as template type of `T*` makes a pointer to a reference, which cannot be. Legacy visits the parameters of the instance again, and `Type.toPtr` fails at
- * the type of the parameter
+ * A reference as template type of `T*` makes a pointer to a reference, which cannot be.
  *
  * @param decl The declaration of the function
  * @param paramTypes The parameter types of the instance

@@ -48,7 +48,7 @@ public f<TypedExpr> checkMove(BuiltinEnv& env, const BuiltinCall& call) {
     DerivationError error = DerivationError::NONE;
     const QualType resultType = toRef(store, argType, true, error);
     if error != DerivationError::NONE {
-        // `Type.toRef` ends the compilation at once in legacy
+        // `Type.toRef` ends the compilation at once
         env.ctx.hardError(SemanticErrorType::DYN_REFERENCES_NOT_ALLOWED, call.node, String(getDerivationErrorMessage(error)));
         return env.unresolved();
     }
@@ -80,7 +80,7 @@ public f<TypedExpr> checkPanic(BuiltinEnv& env, const BuiltinCall& call) {
 
 /**
  * `syscall`: the number is a `short` between 0 and 439 (if it is known), the backend supports inline assembly, and the target has an OS kernel. The other
- * arguments are not checked. The order of the checks is the one of legacy
+ * arguments are not checked. The order of the checks is the one
  */
 public f<TypedExpr> checkSyscall(BuiltinEnv& env, const BuiltinCall& call) {
     TypeStore& store = *env.ctx.types;
@@ -191,7 +191,7 @@ public f<TypedExpr> checkVolatileStore(BuiltinEnv& env, const BuiltinCall& call)
 
 /**
  * `__err_trace_buffer()` is a reference to the `ErrorTraceBuffer` of the thread, a struct that `std/runtime/error_trace_rt` declares and the builtin is only used
- * in. It reports nothing: legacy asserts that the struct is in the scope of the file by its name, which a file that does not declare it leaves incomplete here
+ * in. It reports nothing.
  */
 public f<TypedExpr> checkErrTraceBuffer(BuiltinEnv& env, const BuiltinCall& call) {
     QualType bufferType;

@@ -178,7 +178,7 @@ f<bool> testGenericTypeBoundToAStructAsksForTheStructName() {
 }
 
 // The name of a function of a runtime module is asked for before the call is looked up. With hooks that load the module the name is found afterwards. The hooks
-// of this test load nothing, so the name stays unknown and is reported like in legacy. Without hooks the check leaves the body incomplete instead of reporting it
+// of this test load nothing, so the name stays unknown and is reported. Without hooks the check leaves the body incomplete instead of reporting it
 #[test]
 f<bool> testCallOfARuntimeNameAsksBeforeTheLookup() {
     const string text = "p test() {\n    ok(1);\n}\n";
@@ -194,8 +194,7 @@ f<bool> testCallOfARuntimeNameAsksBeforeTheLookup() {
     return true;
 }
 
-// `sizeof` waits for the layout of the target (phase 6): the call that has it as an argument is left incomplete, but legacy has resolved the argument and loaded the
-// runtime module of the name by then, so the name is asked for. An argument with an error asks for nothing
+// `sizeof` waits for the layout of the target (phase 6): the call that has it as an argument is left incomplete. An argument with an error asks for nothing
 #[test]
 f<bool> testCallWithAnArgumentOfALaterPackageStillAsksForTheName() {
     RecordingHooks hooks;

@@ -7,11 +7,10 @@ import "std/data/vector";
 import "@/base/interner";
 import "@/sema/model/decl-id";
 
-// The module scope and the member tables. Legacy keeps the top-level names of a file in the symbol table of its global scope, and the members of a
-// struct, an interface, a union or an enum in the symbol table of the scope of the declaration. Here they are flat tables of symbols.
+// The module scope and the member tables. Here they are flat tables of symbols.
 //
-// A function or a procedure is not in the module scope. Legacy inserts it under `name:codeLoc` (symbol-table-builder.spice:59-61), so it never
-// collides with another name. The overloads of a function are found through the candidate index (plan 5.8), and the methods through the owner.
+// A function or a procedure is not in the module scope. The overloads of a function are found through the candidate index (plan 5.8), and the
+// methods through the owner.
 
 /**
  * One top-level name of a module
@@ -82,7 +81,7 @@ public f<bool> ModuleScope.contains(Symbol name) {
 }
 
 /**
- * Insert a name. The collector checks for a duplicate beforehand and reports it: legacy asserts here (symbol-table.spice:97)
+ * Insert a name. The collector checks for a duplicate beforehand and reports it
  *
  * @param entry Entry to insert
  * @return False if the name exists, nothing is inserted then
@@ -155,7 +154,7 @@ f<unsigned long> MemberTable.findPosition(Symbol name) {
 }
 
 /**
- * Insert a member after the existing ones. The order index is the number of members before it, like legacy counts the named symbols
+ * Insert a member after the existing ones. The order index is the number of members before it
  *
  * @param name Name of the member
  * @param isImplicit Whether it is an implicit field

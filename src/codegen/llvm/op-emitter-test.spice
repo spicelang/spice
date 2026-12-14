@@ -13,9 +13,9 @@ import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/source/span";
 
-// Tests of the emission of the operators with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: the operands in the order of
+// Tests of the emission of the operators with hand-built SIR. The expected IR is the one for x86-64 Linux at -O0: the operands in the order of
 // the preparation of the rule (the rhs is loaded first for most of them), and the blocks and phis of the
-// short-circuit operators and the ternary with the names that legacy gives them
+// short-circuit operators and the ternary with the names them
 
 f<String> emitStatements(TestBodyBuilder& builder, const Vector<SirId>& statements) {
     builder.setRoot(statements);

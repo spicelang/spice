@@ -21,9 +21,8 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// The instance dump (`--dump-instances`): the definitions of each module that the code generation emits, in the order in which it emits them. The legacy
-// compiler prints the same lines (`visualizer/instance-dumper.spice`), so that the differential harness compares the creation order of the instances before the
-// code generation exists. The lines are the ones of the plan, row 5d.1:
+// The instance dump (`--dump-instances`): the definitions of each module that the code generation emits, in the order in which it emits them. The lines are the
+// ones of the plan, row 5d.1:
 //
 //   Module <file name>:
 //     function <signature>          // a function, a procedure or a method, per instance in creation order

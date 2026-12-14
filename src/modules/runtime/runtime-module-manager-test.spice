@@ -17,8 +17,7 @@ import "@/modules/runtime/runtime-catalog";
 import "@/modules/runtime/runtime-module-manager";
 import "@/source/source-manager";
 
-// Tests of the catalog and the manager of the runtime modules. The expectations are the ones of the legacy `RuntimeModuleManager`
-// (src/global/runtime-module-manager.spice) and of `SourceFile.requestRuntimeModule`. The corpus cases that load runtime modules (all of them
+// Tests of the catalog and the manager of the runtime modules. The corpus cases that load runtime modules (all of them
 // that use a String, a Result or a function of the memory runtime) run through the binary once the type checker requests them.
 
 /**
@@ -126,7 +125,7 @@ f<bool> testCatalogNames() {
     assert getRuntimeModuleInfo(RuntimeModule::ERROR_TRACE_RT).importName == "__rt_error_trace" && getRuntimeModuleInfo(RuntimeModule::MEMORY_RT).fileName == "memory_rt";
     assert getRuntimeModuleInfo(RuntimeModule::RTTI_RT).importName == "__rt_rtti" && getRuntimeModuleInfo(RuntimeModule::STACK_TRACE_RT).fileName == "stack_trace_rt";
     assert getRuntimeModuleInfo(RuntimeModule::LIBC_RT).importName == "__rt_libc" && getRuntimeModuleInfo(RuntimeModule::LIBC_RT).fileName == "libc_rt";
-    // The values are bits that do not overlap, and the modules come in the order of the registration of legacy
+    // The values are bits that do not overlap, and the modules come in the order of the registration
     unsigned int all = 0u;
     for unsigned int i = 0u; i < RUNTIME_MODULE_COUNT; i++ {
         const unsigned int bit = cast<unsigned int>(getRuntimeModuleAt(i));
@@ -190,7 +189,6 @@ f<bool> testHookRunsBeforeTheEdgeIsAdded() {
     assert run.ok;
     const ModuleId root = makeModuleId(0u);
     const ModuleId resultRt = run.manager.requestRuntimeModule(root, RuntimeModule::RESULT_RT);
-    // Legacy runs the merge of the registries and the first type checker run of the new module inside loadModule, before it adds the edge
     assert run.recorder.loaded.getSize() == 1ul && run.recorder.loaded.get(0ul) == resultRt;
     assert !run.recorder.requesterHadEdge.get(0ul);
     // The module is not available while it loads, and the parent is not marked yet when the registry of the module is merged into its own
@@ -301,7 +299,7 @@ f<bool> testSeveralRuntimeModulesOfOneParentSetSeparateBits() {
 
 #[test]
 f<bool> testNameOfARuntimeModuleThatTheUserTook() {
-    // The edge keeps the name of the user, so the module that holds the name counts as the requested runtime module, like in legacy
+    // The edge keeps the name of the user, so the module that holds the name counts as the requested runtime module
     RuntimeRun run;
     run.fs.addFile("/proj/lib.spice", "");
     run.start("import \"lib\" as __rt_result;\n", false);
@@ -320,7 +318,7 @@ f<bool> testNameOfARuntimeModuleThatTheUserTook() {
 
 #[test]
 f<bool> testRuntimeFileThatAStdFileImportsRelativelyIsNoRuntimeModule() {
-    // A std file that is reached with a relative import counts as a user file (the first import decides), so legacy does not register it
+    // A std file that is reached with a relative import counts as a user file (the first import decides).
     RuntimeRun run;
     run.stringRtText = String("import \"memory_rt\" as m;\n");
     run.start("f<int> main() {}\n", false);
@@ -338,7 +336,7 @@ f<bool> testRuntimeFileThatAStdFileImportsRelativelyIsNoRuntimeModule() {
 
 #[test]
 f<bool> testRuntimeModuleThatFailsToLoad() {
-    // An error in the file of a runtime module is reported, the request gives no module and does nothing else (legacy exits with the message)
+    // An error in the file of a runtime module is reported, the request gives no module and does nothing else
     RuntimeRun run;
     run.stringRtText = String("f<int> broken( {");
     run.start("f<int> main() {}\n", false);

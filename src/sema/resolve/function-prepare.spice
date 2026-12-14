@@ -35,17 +35,17 @@ import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 
 // The preparation of functions, procedures, methods and the main function (`visitMainFctDefPrepare`, `visitFctDefPrepare`, `visitProcDefPrepare` and
-// `prepareFctOrProcDef` of legacy): the template list, the type of `this`, the parameters and the return type, the checks on them, the duplicate check and
-// the checks of the attributes, in the order of legacy. The result is one function instance per arity of the optional parameters (`InstanceTable`), with the
+// `prepareFctOrProcDef`): the template list, the type of `this`, the parameters and the return type, the checks on them, the duplicate check and
+// the checks of the attributes, in the order. The result is one function instance per arity of the optional parameters (`InstanceTable`), with the
 // function type of the declaration in `ResolvedTables.declTypes`.
 //
 // Hard errors end the compilation at once (`resolver.fatal`), soft errors go to the sink.
 //
 // Differences that the model implies:
-// - A body is no part of the preparation: legacy marks unreachable statements here, the body walk (phase 5) has no use for it.
+// - A body is no part of the preparation.
 // - A default value of a parameter is typed if it is a constant. Other expressions need the expression checker (phase 5).
 // - The flags of the attributes were read by the collector, so the checks work on `FunctionFlags`.
-// - A scope is no part of the model, so the legacy quirk, that a failed preparation leaves `currentScope` at the body, has no counterpart.
+// - A scope is no part of the model.
 
 /**
  * The options of the compilation that the checks of the attributes need
@@ -397,7 +397,7 @@ p FunctionPreparer.prepareFctOrProc(NodeId def, DeclId decl, NodeId paramLst, No
 }
 
 /**
- * An external function takes part in the duplicate check of the functions of the module, like a definition. Legacy inserts it with `insertFunction`
+ * An external function takes part in the duplicate check of the functions of the module, like a definition.
  *
  * @param signature The return type (dyn for a procedure), then the argument types
  * @return Whether the signature is new. The hard error ended the compilation otherwise
@@ -458,7 +458,7 @@ f<bool> FunctionPreparer.isSizeParam(const FunctionInstance& instance, unsigned 
 
 /**
  * @param attrs The `TOP_LEVEL_DEF_ATTR` node
- * @return The span of its attribute list, which does not cover the `#[` and the `]` (legacy reports at the list)
+ * @return The span of its attribute list, which does not cover the `#[` and the `]`
  */
 f<Span> FunctionPreparer.getAttrListSpan(NodeId attrs) {
     return this.getSpan(this.store.getTopLevelDefAttr(attrs).attrLst);

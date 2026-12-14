@@ -11,8 +11,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
-// Tests of the relations between types. The legacy compiler has no builtin tests for them: the facts come from the reading of qual-type.spice, type-chain.spice,
-// type-matcher.spice and op-rule-manager.spice, and they are compared with the diagnostics of the corpus in the later work packages.
+// Tests of the relations between types.
 
 /**
  * The environment of the tests: the interfaces of every struct, the first fields of some structs and one generic parameter
@@ -90,7 +89,7 @@ f<bool> testMatchesTypeIgnoresNestedQualifiersAndCaptures() {
     withConst.pushBack(constInt);
     const QualType boxPlain = makeStruct(store, interner.intern("Box"), 5ul, withPlain);
     const QualType boxConst = makeStruct(store, interner.intern("Box"), 5ul, withConst);
-    // Two types in the store, because the store tells apart the qualifiers of the template types, but one type for the matching, like in legacy
+    // Two types in the store, because the store tells apart the qualifiers of the template types, but one type for the matching
     assert boxPlain.id != boxConst.id;
     assert matchesType(store, boxPlain.id, boxConst.id, false);
     // Another custom type id or another list of template types is another type
@@ -142,11 +141,11 @@ f<bool> testMatchesQualQualifiers() {
 }
 
 #[test]
-f<bool> testStringIsNotEquivalentToConstCharPointerInLegacy() {
+f<bool> testStringIsNotEquivalentToConstCharPointer() {
     TypeStore store;
     const QualType str = simple(store, TypeKind::STRING);
     QualType charPtr = QualType(store.getPtr(store.getSimple(TypeKind::CHAR)), Qualifiers(QUAL_CONST | QUAL_UNSIGNED));
-    // The special case of legacy needs `isConst`, which is false for a pointer. It never applies, and the kinds differ
+    // The special case needs `isConst`, which is false for a pointer. It never applies, and the kinds differ
     assert !isConst(store, charPtr);
     assert !matchesQual(store, str, charPtr, false, true, true);
     assert !matchesQual(store, charPtr, str, false, true, true);

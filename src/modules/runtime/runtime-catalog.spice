@@ -7,7 +7,7 @@ import "std/data/vector";
 import "@/base/interner";
 
 // The catalog of the runtime modules: which std/runtime file belongs to which module, and which type and function names need one. It is data, so the
-// type checker asks the catalog instead of keeping lists of names (legacy: global/runtime-module-manager.spice).
+// type checker asks the catalog instead of keeping lists of names.
 
 /**
  * The runtime modules. The values are bits, so that a module can keep the set that it requested in one number.
@@ -38,7 +38,7 @@ public type RuntimeModuleInfo struct {
 
 /**
  * @param index Index below RUNTIME_MODULE_COUNT
- * @return The runtime modules in the order of the registration of legacy (`registerIfRuntimeModule`), which is the order of their bits
+ * @return The runtime modules in the order of the registration (`registerIfRuntimeModule`), which is the order of their bits
  */
 public f<RuntimeModule> getRuntimeModuleAt(unsigned int index) {
     assert index < RUNTIME_MODULE_COUNT;

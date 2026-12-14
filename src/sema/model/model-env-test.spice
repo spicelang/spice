@@ -19,7 +19,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // Tests of the environment that the declarations and the instances give to the relations and the layout. The facts come from the reading of qual-type.spice,
-// type-matcher.spice and type.spice (toLLVMType) in legacy, and are compared with the corpus when the type checker lands (phase 5).
+// type-matcher.spice and type.spice (toLLVMType), and are compared with the corpus when the type checker lands (phase 5).
 
 /**
  * The scalars of x86-64
@@ -108,7 +108,7 @@ f<bool> testInterfaceTypesAndFirstField() {
     QualType first;
     assert run.env.getFirstFieldType(withMembers, first) && first.id == intType.id;
     assert !run.env.getFirstFieldType(empty, first);
-    // A type without an instance has no first field (legacy answers false, it asserts only for the interfaces)
+    // A type without an instance has no first field
     assert !run.env.getFirstFieldType(run.store.getSimple(TypeKind::INT), first);
     return true;
 }

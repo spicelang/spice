@@ -22,7 +22,6 @@ f<bool> testIsCommandAvailable() {
     return true;
 }
 
-// The legacy tests testIsWildSupportedTarget and the Triple part of testResolvePlatformSpecificSourceFile need llvm::Triple.
 // They move with findLinker (link) and the target derivation (driver). New: the tests of exec(), run() and the renderer
 #[test]
 f<bool> testExecCapturesOutputAndExitCode() {
@@ -119,7 +118,7 @@ f<bool> testExpandLinkerFlag() {
     return true;
 }
 
-// New: the edge cases of the expansion, which legacy did not test
+// New: the edge cases of the expansion.
 #[test]
 f<bool> testExpandLinkerFlagEdgeCases() {
     if isWindows() {
@@ -148,7 +147,7 @@ f<bool> testExpandLinkerFlagEdgeCases() {
     return true;
 }
 
-// New: the command substitution of a flag, which legacy did not test (it needs the Unix tools echo and false)
+// New: the command substitution of a flag
 #[test]
 f<bool> testExpandLinkerFlagWithCommandSubstitution() {
     if isWindows() {
@@ -305,7 +304,7 @@ f<String> resolveTestSourceFile(const FilePath& basePath, const string osName, c
     return resolvedPath.isEmpty() ? String() : resolvedPath.getFileName();
 }
 
-// The targets are given as the OS and arch name the triples of legacy lead to
+// The targets are given as the OS and arch name the triples lead to
 #[test]
 f<bool> testResolvePlatformSpecificSourceFile() {
     const FilePath dir = makeUniqueTestDir("spice-test-platform-specific-source");

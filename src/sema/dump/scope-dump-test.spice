@@ -5,7 +5,7 @@ import "@/sema/check/call-checker-test";
 import "@/sema/dump/symbol-table-dump";
 
 // Tests of the lexical scopes in the symbol table dump (WP 5h-b). They are part of the instances of the functions and of the main function, the scope tree of
-// legacy is not reconstructed (plan section 8.6, decision D2).
+// The scope structure of the old compiler is not reconstructed (plan section 8.6, decision D2).
 
 f<String> dumpScopes(CallRun& run) {
     SymbolTableDumper dumper = SymbolTableDumper(&run.sema, &run.interner, &run.sourceManager, &run.bodies);

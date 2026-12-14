@@ -6,7 +6,7 @@
 import "@/sema/check/call-checker-test";
 
 // Tests of the `const` qualifier of methods (issue #1827): a method that is not const, called on a const receiver, and a write to a part of the object of a const
-// method are warnings for now. Legacy ignores the qualifier, so the cases are new in spice-next. The warnings do not make the body incomplete.
+// method are warnings for now. The warnings do not make the body incomplete.
 
 const string WRITE_TEXT = "The const method modifies a part of its object";
 const string CALL_BUMP = "The method 'bump' is not const, but its receiver is";
@@ -90,7 +90,7 @@ f<bool> testCallsOnConstReceivers() {
     return true;
 }
 
-// The field of a const struct is const, unless it is a pointer. Legacy loses the constness of the struct on the way to the method
+// The field of a const struct is const, unless it is a pointer.
 #[test]
 f<bool> testCallsOnFieldsOfConstReceivers() {
     CallRun run = CallRun(String(BOX) + "p test(const Box& ref) {\n    ref.inner.bump();\n    int total = ref.inner.get();\n    ref.ptr.bump();\n}\n");

@@ -16,19 +16,18 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
-// The spelling of types, as the diagnostics, the dumps and the names of the IR show them (legacy: `TypeChainElement.getName`, `Type.getName`,
-// `QualType.getName`, `TypeRegistry.dump` and the type name disambiguator). The text is the one of legacy, character for character.
+// The spelling of types, as the diagnostics, the dumps and the names of the IR show them. The text is the one, character for character.
 
 /**
  * Tells two structs of the same name apart: the first one keeps its name, the next ones get `.1`, `.2` and so on (issue #1253, package-private
- * structs of the same name). Legacy claims a name when it is printed first, so the suffix depends on the order of the output. Here the names are
- * claimed once when the declarations are collected, and `finalize` ranks the claims by type id: the struct with the lowest id keeps its name, in
- * every run and with every number of threads. A name that is printed without a claim is claimed on the spot, behind the others.
+ * structs of the same name). Here the names are claimed once when the declarations are collected, and `finalize` ranks the claims by type id:
+ * the struct with the lowest id keeps its name, in every run and with every number of threads. A name that is printed without a claim is claimed
+ * on the spot, behind the others.
  */
 public type NameDisambiguator struct {
     UnorderedMap<unsigned int, Vector<unsigned long>> claimed // By the index of the name symbol: the claimed type ids
     Vector<unsigned int> names // The names with claims, in the order of their first claim
-    RecursiveMutex mutex // Names are printed on several threads in the back end, so a claim is locked there, like in legacy
+    RecursiveMutex mutex // Names are printed on several threads in the back end, so a claim is locked there
 }
 
 public p NameDisambiguator.ctor() {}
@@ -117,7 +116,7 @@ f<String> TypePrinter.getSymbolText(Symbol symbol) {
  */
 public f<String> TypePrinter.getTypeName(TypeId id, bool withSize = false, bool ignorePublic = false, bool withAliases = true) {
     const TypeNode& node = this.store.get(id);
-    // The wrappers print behind the type they wrap, like the chain of legacy from its base to its outermost element
+    // The wrappers print behind the type they wrap, like the chain from its base to its outermost element
     if isContainerKind(node.kind) {
         String text = this.getTypeName(node.inner, withSize, ignorePublic, withAliases);
         if node.kind == TypeKind::PTR {
@@ -226,7 +225,7 @@ public f<String> TypePrinter.getTemplateArgName(const QualType& qt, bool withSiz
  * @return The dump of all types of the store (`--dump-types`): the name of each type (without qualifiers and without `public`), one per line, sorted
  * by name. A name that several types have is printed once per type
  */
-// Like in legacy, printing claims the names that are not claimed yet, in the order of the store
+// Like, printing claims the names that are not claimed yet, in the order of the store
 public f<String> TypePrinter.dumpTypes() {
     Map<String, unsigned long> counts;
     for unsigned long i = 0ul; i < this.store.getTypeCount(); i++ {

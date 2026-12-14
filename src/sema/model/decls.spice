@@ -21,7 +21,6 @@ import "@/syntax/ast/ast-node";
 /**
  * The part of a declaration that every kind has
  */
-// legacy: symboltablebuilder/symbol-table-entry.spice:28-42 (name, declNode), model/*.spice (name, declNode)
 public type DeclHeader struct {
     public DeclKind kind
     public unsigned int slot // Index into the table of the kind
@@ -201,7 +200,7 @@ public type StructDecl struct {
     public Vector<FieldDecl> fields // In the order of declaration, the explicit fields only
     public Vector<NodeId> interfaceExprs // The interfaces that the struct implements, in the order of declaration
     public Vector<DeclId> methods // In the order of declaration
-    public bool emitVTable // `core.compiler.alwaysEmitVTable`, or implied by the interfaces (`emitVTable || hasInterfaces`, type-checker.spice:1840-1846)
+    public bool emitVTable // `core.compiler.alwaysEmitVTable`, or implied by the interfaces (`emitVTable || hasInterfaces`)
     public bool isPacked // `core.compiler.packed`
 }
 
@@ -265,7 +264,7 @@ public p EnumDecl.ctor() {
 }
 
 public type AliasDecl struct {
-    public unsigned long customTypeId // Legacy gives an alias a type id as well. No type is keyed with it, but the numbering of the other ids depends on it
+    public unsigned long customTypeId // an alias a type id as well. No type is keyed with it, but the numbering of the other ids depends on it
     public NodeId aliasedTypeExpr
 }
 
@@ -306,7 +305,6 @@ f<unsigned long> getNodeKey(ModuleId module, NodeId node) {
 /**
  * All declarations of a compilation, in the order in which the collector added them
  */
-// legacy: symboltablebuilder/symbol-table.spice (the symbol tables of the scopes), model/*.spice
 public type DeclTable struct {
     public Vector<DeclHeader> headers
     public Vector<FunctionDecl> functions

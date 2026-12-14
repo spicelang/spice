@@ -8,9 +8,9 @@ import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
-// The operations on types and qualified types (legacy: symboltablebuilder/qual-type.spice and type.spice): the predicates, the derivations (pointer,
+// The operations on types and qualified types: the predicates, the derivations (pointer,
 // reference, array, contained, base, replaced base) and the unwrapping of two types. They are free functions over the store, because a type is an id.
-// The derivations that can fail return a `DerivationError`, and the caller reports the legacy message with `getDerivationErrorMessage`.
+// The derivations that can fail return a `DerivationError`, and the caller reports the message with `getDerivationErrorMessage`.
 
 /**
  * Why a type cannot be turned into a pointer, reference or array
@@ -26,7 +26,7 @@ public type DerivationError enum {
 
 /**
  * @param error The error of a derivation
- * @return The message of legacy
+ * @return The message
  */
 public f<string> getDerivationErrorMessage(DerivationError error) {
     switch error {
@@ -42,7 +42,7 @@ public f<string> getDerivationErrorMessage(DerivationError error) {
 // ─── types ────────────────────────────────────────────────────────────────────
 
 /**
- * @return The type that a pointer, reference or array wraps, or the type itself, until it is none of them: the first element of the chain of legacy
+ * @return The type that a pointer, reference or array wraps, or the type itself, until it is none of them: the first element of the chain
  */
 public f<TypeId> getBaseType(const TypeStore& store, TypeId id) {
     result = id;
@@ -52,7 +52,7 @@ public f<TypeId> getBaseType(const TypeStore& store, TypeId id) {
 }
 
 /**
- * @return The number of elements of the chain of legacy: 1 plus the number of wrappers
+ * @return The number of elements of the chain: 1 plus the number of wrappers
  */
 public f<unsigned long> getTypeChainDepth(const TypeStore& store, TypeId id) {
     result = 1ul;
@@ -68,7 +68,7 @@ public f<TypeKind> getKind(const TypeStore& store, TypeId id) {
 }
 
 /**
- * Put the wrappers of a type on another base. `skipInnermost` leaves out the wrapper next to the base, which is the element at index 1 of the chain of legacy
+ * Put the wrappers of a type on another base. `skipInnermost` leaves out the wrapper next to the base, which is the element at index 1 of the chain
  */
 f<TypeId> rebuildOnBase(TypeStore& store, TypeId id, TypeId newBase, bool skipInnermost) {
     // The wrappers, from the outermost to the innermost
@@ -93,7 +93,7 @@ f<TypeId> rebuildOnBase(TypeStore& store, TypeId id, TypeId newBase, bool skipIn
  * @return The type with its base replaced, the wrappers stay. If both types end in a reference, the innermost wrapper of the first type is dropped
  * to avoid a reference to a reference
  */
-// The skipped element is the one at index 1 of the chain, like in legacy
+// The skipped element is the one at index 1 of the chain
 public f<TypeId> replaceBase(TypeStore& store, TypeId id, TypeId newBase) {
     const bool doubleRef = store.get(newBase).kind == TypeKind::REF && store.get(id).kind == TypeKind::REF;
     return rebuildOnBase(store, id, newBase, doubleRef);

@@ -9,10 +9,10 @@ import "std/os/process";
 import "std/text/analysis";
 import "std/text/stringstream";
 
-// Only what needs std and nothing of the compiler is ported here. The rest moves to the layer
-// that owns the type it needs: findLinker, getOutputFileExtension and exportStdTPDEFlags need the CLI options and the target
-// (driver and link), findLinkerInvoker and findArchiver raise a LinkerError (link), getStdDir and the aborting variants of
-// exec() and run() raise a CompilerError (diag). The functions, that legacy aborts in, return a Result here.
+// Only what needs std and nothing of the compiler is ported here. The rest moves to the layer that owns the type it needs:
+// findLinker, getOutputFileExtension and exportStdTPDEFlags need the CLI options and the target (driver and link),
+// findLinkerInvoker and findArchiver raise a LinkerError (link), getStdDir and the aborting variants of exec() and run()
+// raise a CompilerError (diag). The functions.
 
 /**
  * OS part of the platform specific file suffix in freestanding mode, e.g. memory_rt_freestanding.spice
@@ -142,7 +142,7 @@ public f<unsigned long> getCommandLineLength(const String& program, const Vector
  * @param flag Raw linker flag, as configured via a 'core.[os.]linker.flag' attribute
  * @param staticLinking Whether the flag is expanded for a static link
  * @param failedCommand Receives the program, if it could not be started, or the whole command, if it exited with an error.
- *                      The caller builds the diagnostic from it (legacy: IO_ERROR and LINKER_ERROR)
+ *                      The caller builds the diagnostic from it
  * @return One or more expanded flags (an expansion can result in several whitespace-separated flags), or an error if the
  *         command of a command substitution failed
  */
@@ -298,8 +298,7 @@ public f<FilePath> getStdRuntimeLibDir() {
     if stdDir.isEmpty() {
         return FilePath();
     }
-    // A local instead of the result variable: returning another value after assigning it would leak the first one. Legacy leaked
-    // here, but nothing tested it
+    // A local instead of the result variable: returning another value after assigning it would leak the first one.
     const FilePath runtimeLibDir = stdDir / "runtime" / "lib";
     if !runtimeLibDir.exists() {
         return FilePath();

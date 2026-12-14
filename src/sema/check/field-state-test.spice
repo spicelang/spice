@@ -18,7 +18,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 // Tests of the state of the fields (plan 5.9, WP 5c.3d): the preamble of a constructor, the assignments, the destructor of a field that the assignment overwrites
-// and the cleanup of the fields in a destructor. The expectations are the ones of legacy, whose state of a field is kept per struct and outlives the body that
+// and the cleanup of the fields in a destructor. The expectations are the ones, whose state of a field is kept per struct and outlives the body that
 // changed it. The last struct of a source is the one that the states are asked for.
 
 // `D` has no constructor without arguments (it declares one with an argument), `E` has one. Both have a copy constructor and a destructor. `T` is trivial
@@ -79,7 +79,7 @@ f<bool> testConstructedFieldIsDestructedByTheAssignment() {
 }
 
 // The state outlives the body: a reference field that the first constructor bound counts as initialized in the next one, so the bind of a const reference is an
-// assignment to an immutable variable there (legacy quirk, the state is per struct and not per body)
+// assignment to an immutable variable there
 #[test]
 f<bool> testStateOutlivesTheBody() {
     BuiltinRunOptions options;
@@ -129,7 +129,7 @@ f<bool> testAssignmentThroughAPointer() {
     return true;
 }
 
-// The item of a subscript is taken bit by bit, like a temporary (legacy: the IR generator resets the entry of a subscript), the copy constructor is looked up all the same
+// The item of a subscript is taken bit by bit, like a temporary, the copy constructor is looked up all the same
 #[test]
 f<bool> testAssignmentOfASubscriptItemTakesTheBits() {
     BuiltinRunOptions options;
@@ -140,7 +140,7 @@ f<bool> testAssignmentOfASubscriptItemTakesTheBits() {
     return true;
 }
 
-// An identity cast returns its operand unchanged in legacy, so the item of a subscript behind it is taken bit by bit as well
+// An identity cast returns its operand unchanged, so the item of a subscript behind it is taken bit by bit as well
 #[test]
 f<bool> testAssignmentOfACastedSubscriptItemTakesTheBits() {
     BuiltinRunOptions options;
@@ -259,7 +259,7 @@ f<bool> testStructDefinitionResetsTheFields() {
 }
 
 // The `result` variable is only constructed by assigning it: the first temporary that is moved into it overwrites no value, the next ones and a copy destruct the
-// value that they overwrite (issue #1825. Legacy: the temporary steal needs a variable that was always constructed, which `result` never is, so it leaked)
+// value that they overwrite (issue #1825.
 #[test]
 f<bool> testResultIsNoAlwaysConstructedTarget() {
     BuiltinRunOptions options;
@@ -274,7 +274,7 @@ f<bool> testResultIsNoAlwaysConstructedTarget() {
 const string BASE_TYPES = "type Inner struct {\n    E e\n    D d\n}\n\ntype Outer struct {\n    Inner in\n}\n\ntype Fine struct {\n    E e\n}\n\ntype Wrap struct {\n    Fine fine\n}\n\nf<Inner&> getInner(Inner& in) {\n    return in;\n}\n\n";
 
 // The assignment of a temporary to a field that is not initialized yet, in a body that is no constructor: the target is overwritten when the value of the field is
-// always constructed, which the chain of the access decides (legacy: `isAlwaysConstructedLvalue`). `expected` is the number of destructed overwrites
+// always constructed, which the chain of the access decides. `expected` is the number of destructed overwrites
 f<bool> checkSteals(const string statement, unsigned long expected, bool allowErrors = false) {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun((String(FIELD_TYPES) + BASE_TYPES + "p test(Inner& in, Inner* ptr, Outer& out, Inner[2]& arr, Wrap& wrap) {\n    " + statement + "\n}\n").getRaw(), options);
@@ -294,13 +294,13 @@ f<bool> testChainsOfAlwaysConstructedFields() {
     assert checkSteals("wrap.fine.e = E{1};", 1ul);
     assert checkSteals("out.in.e = E{1};", 0ul);
     assert checkSteals("out.in.d = D{1};", 0ul);
-    // A call, a parenthesis and a variable of a struct type count as the atomic expression that legacy sees
+    // A call, a parenthesis and a variable of a struct type count as the atomic expression
     assert checkSteals("getInner(in).e = E{1};", 1ul);
     assert checkSteals("(in).e = E{1};", 1ul);
     // A pointer and an element do not: the type gate fails or the expression is no atomic one
     assert checkSteals("ptr.e = E{1};", 0ul);
     assert checkSteals("arr[0].e = E{1};", 0ul);
-    // The parenthesis is an atomic expression, whatever it holds: its type gate passes for the struct behind the pointer (legacy quirk)
+    // The parenthesis is an atomic expression, whatever it holds: its type gate passes for the struct behind the pointer
     assert checkSteals("(*ptr).e = E{1};", 1ul);
     return true;
 }
@@ -364,7 +364,7 @@ f<bool> testCastKeepsTheEntry() {
     return true;
 }
 
-// The prefix `++` and the postfix `++` give the entry of their operand on (legacy: `operandEntry`): the heap pointer that is read from their result is moved out of
+// The prefix `++` and the postfix `++` give the entry of their operand on: the heap pointer that is read from their result is moved out of
 // the variable. Without the entry, both pointers would be freed
 f<bool> checkMovesThrough(const string initializer) {
     BuiltinRunOptions options;
@@ -386,8 +386,7 @@ f<bool> testIncrementKeepsTheEntry() {
     return true;
 }
 
-// The address and the negation give the entry of their operand on too, so a `++` of the result writes the field (legacy quirk: it returns `operandEntry` for all
-// prefix operators but `~`, and the operand of `++` is not checked for being a variable)
+// The address and the negation give the entry of their operand on too, so a `++` of the result writes the field
 #[test]
 f<bool> testAddressAndNegationKeepTheEntry() {
     BuiltinRunOptions options;

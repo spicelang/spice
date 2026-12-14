@@ -22,7 +22,7 @@ import "@/sema/sir/sir-verifier";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 
-// Tests of the implicit members and of the preamble of the constructors (WP 5i). The expectations are the bodies of legacy: the members in the order of the
+// Tests of the implicit members and of the preamble of the constructors (WP 5i). The expectations are the bodies: the members in the order of the
 // declaration, the destructor in the reverse order, the vtable pointer first.
 
 // A struct with a nested struct, a heap pointer, a field with a default value and plain fields

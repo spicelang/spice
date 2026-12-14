@@ -15,7 +15,7 @@ import "@/sema/types/type-store";
 // The instances (plan section 4.4, 'Declarations and instances'). A struct, interface or union has an instance per list of template types (one, if it has no template
 // parameters), a function one per list of template types and arity (the optional parameters make arities). They are created on demand. Each declaration keeps its
 // instances in creation order, and codegen emits them in this order
-// (plan 8.3). The instances replace the `Function`, `Struct`, `Interface` and `Union` models of legacy, but not their copied scopes: the body of an instance is
+// (plan 8.3). The instances replace the `Function`, `Struct`, `Interface` and `Union` models, but not their copied scopes: the body of an instance is
 // checked into its own SIR (plan 4.4), so no scope is copied for it.
 
 // The tag of the SIR bodies. `sema/sir` uses the id, and `sema/model` does not know the body
@@ -43,7 +43,7 @@ public type FunctionInstance struct {
     public Vector<QualType> paramTypes
     public bool isVirtual
     public unsigned long vtableIndex // The slot of a virtual method in the vtable segment of its interface
-    public bool isSubstantiation // Made for a call (`FunctionInstantiator`, 5d.3b): from a generic preset, a vararg call with extra arguments, or a lambda with captures as argument. It is no candidate of the next call (legacy: `genericPreset`)
+    public bool isSubstantiation // Made for a call (`FunctionInstantiator`, 5d.3b): from a generic preset, a vararg call with extra arguments, or a lambda with captures as argument. It is no candidate of the next call
     public bool implicitDefault // A default constructor, copy constructor, move constructor or destructor that the compiler adds
     public Id<FunctionInstance> defaultMethod // The default method that this method inherits from an interface, `noFunctionInstanceId()` otherwise
     public SirBodyId body
@@ -96,7 +96,7 @@ public type InterfaceInstance struct {
     public DeclId decl
     public TypeId typeId
     public Vector<QualType> templateTypes
-    public Vector<FunctionInstanceId> methods // The substituted signatures, one per signature and arity, like legacy. The vtable slot is `FunctionInstance.vtableIndex`, all arities of a signature have the same
+    public Vector<FunctionInstanceId> methods // The substituted signatures, one per signature and arity. The vtable slot is `FunctionInstance.vtableIndex`, all arities of a signature have the same
     public bool isPreset
 }
 
@@ -139,7 +139,7 @@ public p InstanceList.ctor() {}
  * The arities of a function with optional parameters: a list of parameter counts, in the order of the instances. The first optional parameter gives an
  * instance without it (with the mandatory parameters before it), and each optional parameter one more with it. Without an optional parameter there is one
  * arity, with all parameters. A mandatory parameter behind the first optional one is counted in the later arities, but never gets an arity of its own.
- * Real input cannot reach that: the type checker reports `INVALID_PARAM_ORDER` and drops such a parameter before the arities are made (type-checker.spice:2362-2368,
+ * Real input cannot reach that: the type checker reports `INVALID_PARAM_ORDER` and drops such a parameter before the arities are made (
  * `visitParamLst`), so the signature resolver (4.4) has to report the same soft error and drop the parameter
  *
  * @param params The parameters of the declaration
@@ -248,7 +248,7 @@ public f<FunctionInstanceId> InstanceTable.addFunction(DeclId decl, const Vector
 
 /**
  * Add a copy of a complete instance to the table and to the list of its declaration. Use it instead of `addFunction` and an assignment to the new
- * instance: assigning to a reference does not destruct the old value with the stage0 compiler (legacy semantics) and leaks the old template types
+ * instance: assigning to a reference does not destruct the old value with the stage0 compiler and leaks the old template types
  *
  * @param instance The instance to copy
  * @return Id of the new instance
@@ -260,8 +260,8 @@ public f<FunctionInstanceId> InstanceTable.addFunctionCopy(const FunctionInstanc
 }
 
 /**
- * Take an instance out of the list of its declaration. The instance stays in its table, so ids stay valid, but the declaration does not list it anymore: nothing
- * emits it, and no call finds it by its signature. Legacy erases a generic instance that loses the tie-break and is still flagged newly inserted from the list of the declaration like this
+ * Take an instance out of the list of its declaration. The instance stays in its table, so ids stay valid, but the declaration does not list it anymore: nothing emits it, and no call
+ * finds it by its signature.
  *
  * @param decl The declaration of the instance
  * @param index Index of the instance in the table of its kind
@@ -416,7 +416,7 @@ public f<bool> InstanceTable.findUnion(TypeId typeId, UnionInstanceId& out) {
 /**
  * Register a type as another name of an instance. The instantiation of `Box<const int>` finds the instance of `Box<int>`, if the condition of the template
  * parameter makes `int` of it: the instance has the type with the template types that the conditions chose, and the requested type stays what the
- * program wrote (legacy finds the same manifestation through the signature of the candidate, and keeps the requested template types in the type)
+ * program wrote
  *
  * @param requested The requested type, which is not the type of the instance
  */

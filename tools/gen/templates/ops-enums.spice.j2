@@ -11,7 +11,7 @@ public f<unsigned int> getOpKindCount() {
 {{ enum_block("LoweringKind", lowering, "The recipe that codegen switches over to emit an operator (IR:225-1027)") -}}
 {{ enum_block("OperandPrep", preps, "How codegen prepares the operands: the conversion and the order of evaluation. The rhs is evaluated first, except for LHS_FIRST, LHS_TO_RHS, LHS_TO_FP, LHS_TO_I64 and LHS_TO_INT, which evaluate the lhs first (IR:122, 573-610, 873)") -}}
 {{ enum_block("ResultSel", ["KIND", "LHS_TYPE", "RHS_TYPE"], "What the result of a row is: a type of the default qualifiers of `resultKind`, or the whole type of an operand") -}}
-{{ enum_block("SignPolicy", ["NONE", "LHS", "BOTH"], "Which operands make the result unsigned (`applyIntegerSignedness` of legacy, L:1455-1468)") -}}
+{{ enum_block("SignPolicy", ["NONE", "LHS", "BOTH"], "Which operands make the result unsigned (`applyIntegerSignedness`)") -}}
 {% for f in flags %}
 public const unsigned int OPF_{{ f.name }} = {{ f.value }}u;
 {% endfor %}

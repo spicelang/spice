@@ -58,7 +58,7 @@ f<bool> testLifetimeMarkersAreOrderedByName() {
     TestBodyBuilder builder;
     builder.useLifetimeMarkers = true;
     const String ir = irOfTwoLocals(builder);
-    // The start marker follows the declaration at the position of the use, the end markers the order of the symbol table of legacy: by name
+    // The start marker follows the declaration at the position of the use, the end markers the order of the symbol table: by name
     assert ir.contains("call void @llvm.lifetime.start.p0(ptr %b)");
     assert ir.contains("call void @llvm.lifetime.start.p0(ptr %a)");
     const long endA = ir.find("call void @llvm.lifetime.end.p0(ptr %a)");

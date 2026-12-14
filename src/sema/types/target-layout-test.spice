@@ -12,8 +12,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 // Tests of the layout of types. The numbers are the ones of the LLVM data layout of x86-64 Linux, where `long` is 64 bits wide and `bool` is `i1` with the
-// alloc size 1. The legacy compiler has no builtin tests for them: the facts come from the reading of type.spice (toLLVMType) and are compared with the
-// `sizeof`, `alignof` and `offsetof` cases of the corpus in the later work packages.
+// alloc size 1.
 
 /**
  * The scalars of x86-64

@@ -15,8 +15,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// Tests of the declarations and the instances. The legacy compiler has no builtin tests for its models: the facts come from the reading of model/*.spice and
-// typechecker/function-manager.spice, and they are compared with the corpus when the type checker lands (phase 5).
+// Tests of the declarations and the instances.
 
 f<ParamDecl> mandatory(Interner& interner, const string name) {
     return ParamDecl(interner.intern(name), makeNodeId(1u));
@@ -189,9 +188,9 @@ f<bool> testParamAritiesOfOptionalParameters() {
 }
 
 #[test]
-f<bool> testMandatoryParameterBehindAnOptionalOneIsNotReachableInLegacy() {
-    // The function of legacy gives the arities 1 and 2 for (a, b?, c): the mandatory parameter c is counted by no arity. Real input cannot reach it, because the
-    // type checker drops such a parameter after INVALID_PARAM_ORDER (type-checker.spice:2362-2368). The test pins the function itself
+f<bool> testMandatoryParameterBehindAnOptionalOneIsNotReachable() {
+    // The function of the arities 1 and 2 for (a, b?, c): the mandatory parameter c is counted by no arity. Real input cannot reach it, because the
+    // type checker drops such a parameter after INVALID_PARAM_ORDER. The test pins the function itself
     Interner interner;
     Vector<ParamDecl> params;
     params.pushBack(mandatory(interner, "a"));

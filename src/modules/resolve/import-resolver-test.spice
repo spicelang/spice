@@ -14,7 +14,7 @@ import "@/modules/resolve/import-resolver";
 // Tests of the import resolver. They port `testGetPackageDir` of the import collector and `testResolvePlatformSpecificSourceFile` of
 // `util/system-util`, and cover the error cases of the import cases of the type checker suite (test/test-files/typechecker/imports and
 // freestanding) and the package cases against the fake file system. The expected messages were compared with the reference files and
-// with runs of the legacy compiler (the variant with the full paths, which has no reference file).
+// with runs compiler (the variant with the full paths, which has no reference file).
 
 /**
  * The compilation of the tests: the project is in /proj, the standard library in /std, on Linux x86_64

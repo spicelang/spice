@@ -13,8 +13,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 
-// Tests of the texts of signatures and scope names. The legacy compiler has no builtin tests for them: the expected texts are the examples of the doc comments
-// of model/function.spice and model/struct-base.spice and the spelling of the diagnostics of the corpus.
+// Tests of the texts of signatures and scope names.
 
 /**
  * The parts that a printer needs. It is built in place and never moved: the printer points into it
@@ -47,7 +46,7 @@ f<bool> testFunctionSignatureOfAMethodWithTemplateTypes() {
     Vector<QualType> params;
     params.pushBack(run.simple(TypeKind::DOUBLE));
     const Vector<bool> noOptional;
-    // The example of the doc comment of legacy: `string Vector<double>.setData<double>(double)`, with the `f<>` form of the return type
+    // The example of the doc comment: `string Vector<double>.setData<double>(double)`, with the `f<>` form of the return type
     const String text = getFunctionSignature(run.printer, run.store, run.interner, run.interner.intern("setData"), vector, run.simple(TypeKind::STRING), params,
         noOptional, doubleArg);
     assert text == "f<string> Vector<double>.setData<double>(double)";
@@ -125,7 +124,7 @@ f<bool> testStructSignatureAndScopeNames() {
     args.pushBack(run.simple(TypeKind::INT));
     args.pushBack(run.simple(TypeKind::DOUBLE));
     const Symbol pair = run.interner.intern("Pair");
-    // The example of the doc comment of legacy
+    // The example of the doc comment
     assert getStructSignature(run.printer, run.interner, pair, args) == "Pair<int,double>";
     assert getStructSignature(run.printer, run.interner, pair, Vector<QualType>()) == "Pair";
     // Only the last fragment of a qualified name counts
@@ -142,14 +141,14 @@ f<bool> testNominalScopeNameUsesTheFullNameOfAPreset() {
     Vector<QualType> args;
     args.pushBack(run.simple(TypeKind::INT));
     const Symbol name = run.interner.intern("std::Pair");
-    // A manifestation is named by its signature, the preset by its full name (legacy: `this.name`)
+    // A manifestation is named by its signature, the preset by its full name
     assert getNominalScopeName(run.printer, run.interner, "struct:", name, args, true) == "struct:Pair<int>";
     assert getNominalScopeName(run.printer, run.interner, "struct:", name, args, false) == "struct:std::Pair";
     return true;
 }
 
 /**
- * The name of the scope of a function instance, where its members and its body lived in legacy. Without the type of `this`, with the template types, the
+ * The name of the scope of a function instance, where its members and its body lived. Without the type of `this`, with the template types, the
  * aliases as they are not and the array sizes. Here it only names the instance in dumps and diagnostics
  */
 f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeStore& store, const Interner& interner, Symbol name, const FunctionInstance& instance) {
@@ -157,8 +156,7 @@ f<String> getFunctionInstanceScopeName(TypePrinter& printer, const TypeStore& st
 }
 
 /**
- * The name of the scope of a struct, from its name and concrete template types. Legacy needs it to find the scope in the symbol table builder, before a model
- * exists. The new collector needs no scope, the text is for dumps
+ * The name of the scope of a struct, from its name and concrete template types. The new collector needs no scope, the text is for dumps
  */
 f<String> getStructScopeName(TypePrinter& printer, const Interner& interner, Symbol name, const Vector<QualType>& templateTypes) {
     return String(STRUCT_SCOPE_PREFIX) + getStructSignature(printer, interner, name, templateTypes);
@@ -174,10 +172,10 @@ f<String> getUnionScopeName(TypePrinter& printer, const Interner& interner, Symb
 
 /**
  * The name of the scope of a struct, interface or union instance. The instance of generic types is named by its signature (with the template types), the
- * preset of a declaration without template types by its full name, like legacy does (`this.name`, not the last fragment)
+ * preset of a declaration without template types by its full name (`this.name`, not the last fragment)
  *
  * @param prefix `STRUCT_SCOPE_PREFIX` and the like
- * @param isManifestation Whether the instance has template types that were substituted: legacy `isGenericSubstantiation`
+ * @param isManifestation Whether the instance has template types that were substituted.
  */
 f<String> getNominalScopeName(TypePrinter& printer, const Interner& interner, const string prefix, Symbol name, const Vector<QualType>& templateTypes,
     bool isManifestation) {
@@ -185,6 +183,6 @@ f<String> getNominalScopeName(TypePrinter& printer, const Interner& interner, co
 }
 
 // The scope prefixes of the models
-const string STRUCT_SCOPE_PREFIX = "struct:"; // legacy: model/struct.spice:19
-const string INTERFACE_SCOPE_PREFIX = "interface:"; // legacy: model/interface.spice:18
-const string UNION_SCOPE_PREFIX = "union:"; // legacy: model/union.spice:18
+const string STRUCT_SCOPE_PREFIX = "struct:";
+const string INTERFACE_SCOPE_PREFIX = "interface:";
+const string UNION_SCOPE_PREFIX = "union:";

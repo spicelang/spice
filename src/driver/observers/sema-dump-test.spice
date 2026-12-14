@@ -12,7 +12,7 @@ import "@/driver/observers/sema-dump";
 import "@/driver/options/options-types";
 import "@/modules/graph/module-graph";
 
-// Tests of the output of the dumps of the symbol table and the type registry (legacy: source-file.spice, dumpOutput). The content of the dumps is tested
+// Tests of the output of the dumps of the symbol table and the type registry. The content of the dumps is tested
 // in sema/dump/dump-test.spice.
 
 #[test]
@@ -46,7 +46,7 @@ f<bool> testDumpToAnUnwritableDirectoryIsAnError() {
     options.outputDir = FilePath("/nonexistent-dir-of-the-dump-test");
     DiagnosticEngine engine;
     IDiagnosticSink* sink = &engine;
-    // Like legacy: the failure is reported as an I/O error and the dump does not go through
+    // The failure is reported as an I/O error and the dump does not go through
     assert !outputDump(options, sink, String("Symbol Table"), String("source-symbol-table.json"), String("{}"));
     assert engine.mustStop();
     return true;

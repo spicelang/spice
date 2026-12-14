@@ -13,8 +13,7 @@ import "@/driver/context/compile-context";
 import "@/driver/stats/stage-timers";
 import "@/sema/collect/sema-context";
 
-// Tests of what the link step takes from the resolved options and from the attributes of the modules. The commands are tested in link, the whole link is compared with
-// legacy by the differential harness.
+// Tests of what the link step takes from the resolved options and from the attributes of the modules. The commands are tested in link
 
 #[test]
 f<bool> testLinkSettingsFollowTheOptions() {

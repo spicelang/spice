@@ -8,8 +8,7 @@ import "@/base/interner";
 import "@/sema/check/builtin-data";
 import "@/sema/sir/sir-enums";
 
-// The builtin functions (plan section 5.10). Their names and counts are generated from `builtins.def` (`builtin-data`). Legacy finds a builtin by comparing the name
-// with a chain of strings at every call (`lookupBuiltinFunction`), here the names are interned once and each one maps to a `BuiltinKind`, which the SIR keeps.
+// The builtin functions (plan section 5.10). Their names and counts are generated from `builtins.def` (`builtin-data`).
 
 /**
  * The names of the builtin functions as symbols, to find a builtin by the name of a call

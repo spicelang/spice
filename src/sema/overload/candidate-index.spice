@@ -11,16 +11,15 @@ import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 
 // The candidate index (plan section 5.8): the functions, procedures and methods that a name can refer to in one scope. It replaces the scan over
-// `scope.functions` of legacy and is built once, after the collection. The scope of a free function is the module that declares it, the scope of a method is its
+// `scope.functions` and is built once, after the collection. The scope of a free function is the module that declares it, the scope of a method is its
 // owner, a struct or an interface.
 //
-// Legacy keeps the functions of a scope in a map by `name:codeLoc`, the name and the location of the definition as text (`L<line>C<col>`), and visits them in the
-// order of that text. Among the overloads of one name that is the order of the locations as text, so `L10C1` comes before `L9C1`. It decides which of several equal
-// matches the ambiguity error lists first and goes on with, and which binding rejection is reported when several candidates reject (the last one wins), so the
-// index sorts its lists the same way. The manifestations of one id are in the order of a hash map in legacy, which is no order to keep.
+// Among the overloads of one name that is the order of the locations as text, so `L10C1` comes before `L9C1`. It decides which of several equal matches the
+// ambiguity error lists first and goes on with, and which binding rejection is reported when several candidates reject (the last one wins), so the index sorts its
+// lists the same way. The manifestations of one id are in the order of a hash map, which is no order to keep.
 
 /**
- * The locations of the declarations, as the function ids of legacy have them
+ * The locations of the declarations, as the function ids have them
  */
 public type IDeclLocations interface {
     /**
@@ -131,7 +130,7 @@ public p CandidateIndex.build(const DeclTable& decls, IDeclLocations* locations)
 
 // A stable insertion sort of the overloads of one name by the text of their location. The lists are short.
 // The sort moves positions (unsigned long) instead of the texts: assigning a String to a vector item with a
-// lvalue source copy-constructs over the old item and leaks it with the stage0 compiler (legacy semantics).
+// lvalue source copy-constructs over the old item and leaks it with the stage0 compiler.
 p CandidateIndex.sortByLocation(CandidateList& list, IDeclLocations* locations) {
     const unsigned long size = list.decls.getSize();
     Vector<String> texts;

@@ -11,10 +11,9 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
 // The relations between types (plan 4.4): matching, binding, the conversions that need no rule table and the unification of a generic type with a requested
-// type. Legacy has them in qual-type.spice, type-chain.spice, type-matcher.spice and op-rule-manager.spice. The identity of two types is the equality of
-// their ids. `matchesType` is the looser `Type.matches` of legacy, which is no identity: it ignores the qualifiers of nested types and the captures of a
-// function. What a relation needs from the model (the interfaces of a struct, the generic parameters of a candidate) comes through `IRelationsEnv`, so this
-// layer does not depend on `sema/model`.
+// type. The identity of two types is the equality of their ids. `matchesType` is the looser `Type.matches`, which is no identity: it ignores the qualifiers
+// of nested types and the captures of a function. What a relation needs from the model (the interfaces of a struct, the generic parameters of a candidate)
+// comes through `IRelationsEnv`, so this layer does not depend on `sema/model`.
 
 /**
  * A generic parameter of a candidate: its generic type and the conditions that a type has to fulfill to replace it
@@ -39,7 +38,7 @@ public type IRelationsEnv interface {
     /**
      * @param structType A struct type
      * @return Whether the struct has an instance. A manifestation of a generic struct has none before the instantiation (plan 5d), and the questions about its
-     *         interfaces and fields must not be asked then. Legacy instantiates the struct first, so it asserts that it exists
+     * interfaces and fields must not be asked then.
      */
     f<bool> hasStructInstance(TypeId structType);
 
@@ -69,7 +68,7 @@ public type IRelationsEnv interface {
     /**
      * @param lhs A struct, interface or union type
      * @param rhs A struct, interface or union type
-     * @return Whether both are declared in the same scope (legacy: `getBodyScope().parent`)
+     * @return Whether both are declared in the same scope
      */
     f<bool> isDeclaredInSameScope(TypeId lhs, TypeId rhs);
 }
@@ -91,7 +90,7 @@ f<bool> haveSameTypeIds(const Vector<QualType>& lhs, const Vector<QualType>& rhs
 /**
  * Compare two wrappers or bases without the types they wrap. The qualifiers of nested types do not count, and neither do the captures of a function
  */
-// The enum compares the scope in legacy; an enum is unique per
+// The enum compares the scope; an enum is unique per
 // custom type id here (4.2 and 4.3 guarantee that, see 4.1a)
 f<bool> haveSameElement(const TypeStore& store, TypeId lhs, TypeId rhs) {
     const TypeNode& a = store.get(lhs);
@@ -143,8 +142,8 @@ public f<bool> matchesType(const TypeStore& store, TypeId lhs, TypeId rhs, bool 
  * @param ignoreQualifiers Ignore the qualifiers
  * @param allowConstify Match if the types are the same, but the lhs type is more const restrictive than the rhs type
  */
-// The special case of the string and `const char*` is dead in legacy, because `isConst` is
-// false for a pointer (qual-type.spice:1195-1197). It is ported as it is, so the behavior stays the same
+// The special case of the string and `const char*` is dead, because `isConst` is
+// false for a pointer. It is ported as it is, so the behavior stays the same
 public f<bool> matchesQual(TypeStore& store, const QualType& lhs, const QualType& rhs, bool ignoreArraySize, bool ignoreQualifiers, bool allowConstify) {
     if is(store, lhs, TypeKind::STRING) && isPtrTo(store, rhs, TypeKind::CHAR) && isConst(store, rhs) {
         return true;
@@ -292,7 +291,7 @@ public type CommonConversion enum {
 }
 
 /**
- * Why a conversion is rejected, with the message of legacy. Both are hard errors there
+ * Why a conversion is rejected, with the message. Both are hard errors there
  */
 public type ConversionError enum {
     NONE,
@@ -309,7 +308,7 @@ public f<string> getConversionErrorMessage(ConversionError error) {
 }
 
 /**
- * Check the conversions of an assignment that need no rule table. The checks run in the order of legacy, and a reference binding is the first one
+ * Check the conversions of an assignment that need no rule table. The checks run in the order, and a reference binding is the first one
  *
  * @param lhs Type of the target
  * @param rhs Type of the value
@@ -549,7 +548,7 @@ f<bool> unifyGenericBase(TypeStore& store, IRelationsEnv* env, const QualType& r
  * The candidate is no generic type, but its template types or its parameter types have generic parts
  */
 f<bool> unifyNested(TypeStore& store, IRelationsEnv* env, const QualType& candidate, const QualType& requested, TypeMapping& mapping, bool genericOnly, bool strictQualifiers) {
-    // The kinds of the outermost elements have to be equal, like `getSuperType` in legacy. After the unwrapping, equal kinds are no wrappers, so they are the
+    // The kinds of the outermost elements have to be equal, like `getSuperType`. After the unwrapping, equal kinds are no wrappers, so they are the
     // kinds of the bases
     const TypeKind kind = store.get(candidate.id).kind;
     if store.get(requested.id).kind != kind {
@@ -575,12 +574,11 @@ f<bool> unifyNested(TypeStore& store, IRelationsEnv* env, const QualType& candid
 
 /**
  * Replace the generic types of a type by the types of the mapping. A struct, interface or union keeps its custom type id: finding the concrete
- * manifestation of it is up to the instantiation (legacy attaches the scope of the manifestation here, type-matcher.spice:279-305)
+ * manifestation of it is up to the instantiation
  *
  * @param qualType A type with generic parts
  * @param mapping The mapping, which has to contain every generic type of the type
  */
-// legacy: typechecker/type-matcher.spice:224-307 (substantiateTypesWithTypeMapping, substantiateTypeWithTypeMapping), without the lookup of the manifestation
 public f<QualType> substituteType(TypeStore& store, const QualType& qualType, const TypeMapping& mapping) {
     assert hasAnyGenericParts(store, qualType);
     const QualType baseType = getBase(store, qualType);
