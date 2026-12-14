@@ -404,6 +404,8 @@ p CliDeclaration.addCodeGenOptions(CliSubcommand& subCmd) {
     // --jobs
     CliOption<int>& jobsOption = subCmd.addOption("--jobs", this.raw.options.compileJobCount, "Number of source files to compile in parallel in the back end (0 = auto)");
     jobsOption.addAlias("-j");
+    // --module-shards
+    subCmd.addOption("--module-shards", this.raw.options.moduleShards, "Largest number of object files that the generic code of a module is split into, to optimize it in parallel (0 = auto, 1 = no split)");
     // --linker-invoker, --linker and --archiver (#1832)
     subCmd.addOption("--linker-invoker", this.raw.options.linkerInvoker, "Program that invokes the linker: clang or gcc, or the path of one. Default: the first of clang and gcc that is found");
     subCmd.addOption("--linker", this.raw.options.linker, "Linker to use, e.g. mold, or the path of one. Default: the first supported linker that is found");

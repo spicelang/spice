@@ -18,7 +18,7 @@ import "@/source/source-manager";
 // stops the compilation do not depend on which job was faster.
 
 /**
- * Take over the outcome of the job of a module, on the main thread: print the warnings of the object emitter, report the error, sum the statistics and register the object file
+ * Take over the outcome of the job of a module or of one shard of it (the times of the shards add up), on the main thread: print the warnings of the object emitter, report the error, sum the statistics and register the object file
  *
  * @param module The module
  * @param jobResult Outcome of its job
@@ -33,11 +33,11 @@ import "@/source/source-manager";
 public f<bool> mergeResult(ModuleId module, const BackEndResult& jobResult, const SourceManager& sourceManager, IDiagnosticSink* sink, StageTimers& timers,
     CompileStatsCounters& counters, LinkRequest& linkRequest, bool& aborted) {
     const unsigned long timerModule = cast<unsigned long>(module.index);
-    timers.setStageTime(timerModule, StageKind::IR_GENERATOR, jobResult.irGeneratorMicros);
-    timers.setStageTime(timerModule, StageKind::IR_OPTIMIZER, jobResult.irOptimizerMicros);
-    timers.setStageTime(timerModule, StageKind::BITCODE_LINKER, jobResult.bitcodeLinkerMicros);
-    timers.setStageTime(timerModule, StageKind::LTO_OPTIMIZER, jobResult.ltoOptimizerMicros);
-    timers.setStageTime(timerModule, StageKind::OBJECT_EMITTER, jobResult.objectEmitterMicros);
+    timers.setStageTime(timerModule, StageKind::IR_GENERATOR, timers.getStageTime(timerModule, StageKind::IR_GENERATOR) + jobResult.irGeneratorMicros);
+    timers.setStageTime(timerModule, StageKind::IR_OPTIMIZER, timers.getStageTime(timerModule, StageKind::IR_OPTIMIZER) + jobResult.irOptimizerMicros);
+    timers.setStageTime(timerModule, StageKind::BITCODE_LINKER, timers.getStageTime(timerModule, StageKind::BITCODE_LINKER) + jobResult.bitcodeLinkerMicros);
+    timers.setStageTime(timerModule, StageKind::LTO_OPTIMIZER, timers.getStageTime(timerModule, StageKind::LTO_OPTIMIZER) + jobResult.ltoOptimizerMicros);
+    timers.setStageTime(timerModule, StageKind::OBJECT_EMITTER, timers.getStageTime(timerModule, StageKind::OBJECT_EMITTER) + jobResult.objectEmitterMicros);
     foreach const Diagnostic& warning : jobResult.warnings {
         printf("%s", renderDiagnosticLine(sourceManager, warning).getRaw());
     }

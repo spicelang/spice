@@ -6,13 +6,17 @@ import "std/io/dir";
 import "std/io/filepath";
 import "std/os/system";
 import "std/os/thread-pool";
+import "std/type/type-conversion";
 
 // Own imports
 import "@/base/concurrency";
 import "@/base/system";
+import "@/codegen/llvm/shard-plan";
 import "@/codegen/target/target-info";
+import "@/codegen/target/target-settings";
 import "@/diag/diagnostic";
 import "@/driver/observers/dot-dump";
+import "@/driver/pipeline/ir-dump";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/back-end-job";
 import "@/driver/pipeline/back-end-lto";
@@ -23,6 +27,8 @@ import "@/driver/stats/stage-timers";
 import "@/link/link-settings";
 import "@/modules/graph/module-graph";
 import "@/modules/graph/module-graph-orders";
+
+const unsigned long MIN_SHARD_COST = 20000ul; // The size of a shard in nodes of the checked bodies, below which the split costs more than it gains
 
 // The back end of the compilation: it runs the back end job of every module in the order of legacy (`SourceFile.runBackEnd`), hands the object files to the link step and
 // sums the statistics. The jobs of the modules run one after the other, or on a pool of worker threads (`shouldRunBackEndInParallel`). The merge of the results is always done on the main thread in the order of the modules, so
@@ -51,25 +57,85 @@ public type IBackEndJobs interface {
 }
 
 /**
- * The jobs of the back end of the compilation: `run(i)` runs the back end of the i-th module of the worklist into the i-th result
+ * What one job emits: a module, or a shard of it
+ */
+type BackEndJob struct {
+    ModuleId module
+    unsigned int shard
+    FilePath objectPath
+}
+
+p BackEndJob.ctor(ModuleId module, unsigned int shard, const FilePath& objectPath) {
+    this.module = module;
+    this.shard = shard;
+    this.objectPath = objectPath;
+}
+
+/**
+ * The jobs of the back end of the compilation: `run(i)` runs the back end of the i-th job of the list into the i-th result
  */
 type ModuleJobs struct : IBackEndJobs {
     const BackEndInputs* inputs
-    const Vector<ModuleId>* worklist
-    const ObjectFilePlan* plan
+    const Vector<BackEndJob>* jobList
+    const Vector<unsigned long>* order // The order in which the jobs start, the long ones first
     Vector<BackEndResult>* results
 }
 
-p ModuleJobs.ctor(const BackEndInputs* inputs, const Vector<ModuleId>* worklist, const ObjectFilePlan* plan, Vector<BackEndResult>* results) {
+p ModuleJobs.ctor(const BackEndInputs* inputs, const Vector<BackEndJob>* jobList, const Vector<unsigned long>* order, Vector<BackEndResult>* results) {
     this.inputs = inputs;
-    this.worklist = worklist;
-    this.plan = plan;
+    this.jobList = jobList;
+    this.order = order;
     this.results = results;
 }
 
 p ModuleJobs.run(unsigned long index) {
-    const ModuleId module = this.worklist.get(index);
-    runModuleBackEnd(*this.inputs, module, this.plan.paths.get(cast<unsigned long>(module.index)), this.results.get(index));
+    const unsigned long slot = this.order.get(index);
+    const BackEndJob& job = this.jobList.get(slot);
+    runModuleBackEnd(*this.inputs, job.module, job.shard, job.objectPath, this.results.get(slot));
+}
+
+/**
+ * The object file of a shard of a module: next to the object file of the module, with the number of the shard before the extension
+ *
+ * @param modulePath The object file of the module
+ * @param shard The shard, 1 or more
+ * @return The object file of the shard
+ */
+f<FilePath> getShardObjectPath(const FilePath& modulePath, unsigned int shard) {
+    const String generic = String(modulePath.toGenericString());
+    const unsigned long length = generic.getLength();
+    unsigned long dot = length;
+    while dot > 0ul && generic.getRaw()[dot - 1ul] != '.' && generic.getRaw()[dot - 1ul] != '/' {
+        dot--;
+    }
+    const String suffix = ".shard" + toString(cast<long>(shard));
+    if dot == 0ul || generic.getRaw()[dot - 1ul] == '/' {
+        return FilePath(generic + suffix);
+    }
+    return FilePath(generic.getSubstring(0ul, cast<long>(dot - 1ul)) + suffix + generic.getSubstring(dot - 1ul, cast<long>(length - dot + 1ul)));
+}
+
+/**
+ * @param options Resolved options
+ * @param jobCount Number of jobs that may run at the same time
+ * @return The largest number of shards of a module: 1 if the modules are not split. The split needs the jobs to run in parallel, no LTO (all modules share one module
+ *         then) and no dump. Without a request of the user, it is also left out wherever the shards would change what the user asks for: the unoptimized build with its
+ *         debug info and the error return trace, the output that is compared with a reference, and a back end other than LLVM
+ */
+public f<unsigned int> getMaxShards(const ResolvedOptions& options, unsigned long jobCount) {
+    const DumpSettings& dump = options.dump;
+    if options.useLTO || dump.dumpIR || dump.dumpAssembly || dump.dumpObjectFiles || options.moduleShards == 1u {
+        return 1u;
+    }
+    if options.moduleShards > 1u {
+        return options.moduleShards;
+    }
+    const TargetSettings settings = createTargetSettings(options);
+    if options.backend != Backend::LLVM || settings.optLevel == TargetOptLevel::O0 || settings.debugInfo != 0 || settings.comparableOutput || settings.errorReturnTracing ||
+        jobCount < 2ul {
+        return 1u;
+    }
+    return jobCount < 4ul ? cast<unsigned int>(jobCount) : 4u;
 }
 
 /**
@@ -162,23 +228,60 @@ public f<bool> runBackEnd(BackEndInputs& inputs, ModuleGraph& graph, IDiagnostic
     if jobs > 65535ul {
         jobs = 65535ul;
     }
-    if shouldRunBackEndInParallel(options, jobCount, worklist.getSize()) {
+    // The jobs: one per module, and one per shard of a module that is split
+    ShardPlan shardPlan;
+    const unsigned int maxShards = getMaxShards(options, jobCount);
+    if maxShards > 1u {
+        const ShardTables tables = ShardTables(&inputs.sema.types, &inputs.sema.decls, &inputs.sema.instances, &inputs.sema.analysis, inputs.bodies);
+        shardPlan = planShards(tables, graph.size(), maxShards, options.moduleShards > 1u ? 1ul : MIN_SHARD_COST);
+        inputs.shardPlan = &shardPlan;
+        if options.printDebugOutput {
+            foreach const ModuleId module : worklist {
+                if shardPlan.getShardCount(module) > 1u {
+                    printf("Shards: %s into %u\n", graph.get(module).path.getRaw(), shardPlan.getShardCount(module));
+                }
+            }
+        }
+    }
+    Vector<BackEndJob> jobList;
+    Vector<ModuleId> jobModules;
+    foreach const ModuleId module : worklist {
+        const FilePath& objectPath = plan.paths.get(cast<unsigned long>(module.index));
+        const unsigned int shardCount = shardPlan.getShardCount(module);
+        for unsigned int shard = 0u; shard < shardCount; shard++ {
+            jobList.pushBack(BackEndJob(module, shard, shard == 0u ? objectPath : getShardObjectPath(objectPath, shard)));
+            jobModules.pushBack(module);
+        }
+    }
+    if shouldRunBackEndInParallel(options, jobCount, jobList.getSize()) {
         Vector<BackEndResult> results;
-        results.reserve(worklist.getSize());
-        foreach const ModuleId _module : worklist {
+        results.reserve(jobList.getSize());
+        foreach const BackEndJob& _job : jobList {
             results.pushBack(BackEndResult());
         }
-        ModuleJobs moduleJobs = ModuleJobs(&inputs, &worklist, &plan, &results);
-        if runJobsInParallel(&moduleJobs, worklist.getSize(), jobs) {
+        // The shards start first, because they are the long jobs
+        Vector<unsigned long> order;
+        for unsigned long i = 0ul; i < jobList.getSize(); i++ {
+            if shardPlan.getShardCount(jobList.get(i).module) > 1u {
+                order.pushBack(i);
+            }
+        }
+        for unsigned long i = 0ul; i < jobList.getSize(); i++ {
+            if shardPlan.getShardCount(jobList.get(i).module) <= 1u {
+                order.pushBack(i);
+            }
+        }
+        ModuleJobs moduleJobs = ModuleJobs(&inputs, &jobList, &order, &results);
+        if runJobsInParallel(&moduleJobs, jobList.getSize(), jobs) {
             // Merge in the order of the modules, not in the order in which the jobs finished: the first failing module is the one that is reported
-            return mergeResults(worklist, results, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
+            return mergeResults(jobModules, results, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted);
         }
         // The worker threads did not start, so no job ran: run them one after the other
     }
-    foreach const ModuleId module : worklist {
+    foreach const BackEndJob& job : jobList {
         BackEndResult jobResult;
-        runModuleBackEnd(inputs, module, plan.paths.get(cast<unsigned long>(module.index)), jobResult);
-        if !mergeResult(module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted) {
+        runModuleBackEnd(inputs, job.module, job.shard, job.objectPath, jobResult);
+        if !mergeResult(job.module, jobResult, *inputs.sourceManager, sink, timers, counters, linkRequest, aborted) {
             return false;
         }
         if aborted {

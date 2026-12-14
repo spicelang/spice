@@ -231,6 +231,7 @@ public type ResolvedOptions struct {
     public BuildMode buildMode = BuildMode::DEBUG
     public OutputContainer outputContainer = OutputContainer::EXECUTABLE
     public unsigned int compileJobCount = 0u // 0 for auto
+    public unsigned int moduleShards = 0u // The largest number of object files that the generic code of one module is split into: 0 for auto, 1 for no split
     public String llvmArgs
     public bool printDebugOutput = false
     public bool quiet = false

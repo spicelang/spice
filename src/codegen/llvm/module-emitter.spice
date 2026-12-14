@@ -10,6 +10,7 @@ import "@/codegen/llvm/call-emitter";
 import "@/codegen/llvm/codegen-unit";
 import "@/codegen/llvm/function-emitter";
 import "@/codegen/llvm/model-view";
+import "@/codegen/llvm/shard-plan";
 import "@/codegen/llvm/test-main-emitter";
 import "@/codegen/llvm/vtable-emitter";
 import "@/modules/graph/module-graph";
@@ -44,6 +45,8 @@ public type ModuleEmitter struct {
     public bool isRttiRuntime // The module is the runtime of the type information, which has no vtable of `TypeInfo` to point to
     public bool isLibcRuntime // The module is the freestanding libc runtime, whose public functions are weak, so that the program can bring its own
     VTableEmitter vtables
+    public const ShardPlan* shardPlan // How the module is split, `nil` if it is not
+    public unsigned int shard // The shard that this unit holds. The shard 0 holds everything that no family claims
     public TestMainEmitter* testMain // Set for the main module of a test build: emits the test main
     public const Vector<TestSuiteSpec>* testSuites // The tests that the test main calls
     public Vector<String> incompleteBodies // The signatures of the functions whose body the checker could not finish (a construct of a later work package)
@@ -64,6 +67,8 @@ public p ModuleEmitter.ctor(FunctionEmitter* functions, CodegenUnit* unit, const
     this.isRttiRuntime = false;
     this.isLibcRuntime = false;
     this.vtables = VTableEmitter(functions, unit, instances, model);
+    this.shardPlan = nil<const ShardPlan*>;
+    this.shard = 0u;
     this.testMain = nil<TestMainEmitter*>;
     this.testSuites = nil<const Vector<TestSuiteSpec>*>;
 }
@@ -84,20 +89,42 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
             continue;
         }
         switch header.kind {
-            case DeclKind::FUNCTION, DeclKind::PROCEDURE: { this.emitFunctions(module, decl, header, emitsMain); }
-            case DeclKind::STRUCT: { this.emitStruct(decl, header); }
-            case DeclKind::INTERFACE: { this.emitInterface(decl, header); }
+            case DeclKind::FUNCTION, DeclKind::PROCEDURE: {
+                if this.isInShard(decl) {
+                    this.emitFunctions(module, decl, header, emitsMain);
+                }
+            }
+            case DeclKind::STRUCT: {
+                if this.isInShard(decl) {
+                    this.emitStruct(decl, header);
+                }
+            }
+            case DeclKind::INTERFACE: {
+                if this.shard == 0u {
+                    this.emitInterface(decl, header);
+                }
+            }
             case DeclKind::EXT: { this.functions.declareExt(decl); }
             default: {}
         }
     }
     // The test main follows the functions of the main module
-    if this.testMain != nil<TestMainEmitter*> {
+    if this.testMain != nil<TestMainEmitter*> && this.shard == 0u {
         this.testMain.emit(*this.testSuites);
     }
     // The vtables point to the methods of the module, so their initializers come last
     this.vtables.emitInitializers();
     this.unit.debug.finalize();
+}
+
+// Whether the shard of this unit emits the declaration
+f<bool> ModuleEmitter.isInShard(DeclId decl) {
+    if this.shardPlan == nil<const ShardPlan*> {
+        return true;
+    }
+    const DeclId family = getShardFamily(*this.decls, decl);
+    const unsigned int owner = isDeclId(family) ? this.shardPlan.getShard(family) : 0u;
+    return owner == this.shard;
 }
 
 /**
@@ -175,7 +202,8 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
     spec.name = this.model.getFunctionName(id);
     spec.isFunction = isFunctionInstance(instance);
     spec.returnType = instance.returnType;
-    spec.linkage = isExported ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage;
+    // A private function of a module that is split is called from the other shards, so the linker has to see it
+    spec.linkage = isExported || this.model.isPromoted(instance) ? llvm::LLVMLinkage::ExternalLinkage : llvm::LLVMLinkage::InternalLinkage;
     if isExported && this.isLibcRuntime && this.decls.get(instance.decl).isPublic {
         spec.linkage = llvm::LLVMLinkage::WeakAnyLinkage;
     }
