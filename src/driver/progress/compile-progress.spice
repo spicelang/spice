@@ -18,26 +18,29 @@ ext f<int> fprintf(byte* /*stream*/, string /*format*/, ...);
 // clears it before it prints an error, and the linker gets the bar passed (phase 7), where legacy calls `printAboveActiveCompileProgress`.
 
 // Labels of the compile phases. They are padded to the same width, so that the bar does not move when the phase changes
-public const string COMPILE_PHASE_FRONT_END =  "Parsing        ";
-public const string COMPILE_PHASE_MIDDLE_END = "Type checking  ";
-public const string COMPILE_PHASE_BACK_END =   "Generating code";
-public const string COMPILE_PHASE_LINKING =    "Linking        ";
+public const string COMPILE_PHASE_FRONT_END =  "Parsing sources ";
+public const string COMPILE_PHASE_MIDDLE_END = "Checking types  ";
+public const string COMPILE_PHASE_BACK_END =   "Generating code ";
+public const string COMPILE_PHASE_OPTIMIZING = "Optimizing code ";
+public const string COMPILE_PHASE_EMITTING =   "Emitting objects";
+public const string COMPILE_PHASE_LINKING =    "Linking         ";
 
-// Progress steps per module and stage, weighted by the time the stage takes for an average module (one step is roughly 2 ms). The back end
-// steps are measured for a serial back end and divided by the speedup of the parallel back end.
-public const unsigned long STEPS_FRONT_END = 2ul;
-public const unsigned long STEPS_TYPE_CHECKER_PRE = 2ul;
-public const unsigned long STEPS_TYPE_CHECKER_POST = 10ul;
-public const unsigned long STEPS_IR_GENERATOR = 5ul;
-public const unsigned long STEPS_IR_OPTIMIZER = 21ul; // Also the pre-link optimizer with LTO
-public const unsigned long STEPS_OBJECT_EMITTER_O0 = 5ul;
-public const unsigned long STEPS_OBJECT_EMITTER_OPTIMIZED = 19ul;
-public const unsigned long STEPS_LTO_IR_OPTIMIZER = 30ul; // Bitcode linker and post-link optimizer for the whole program
-public const unsigned long STEPS_LTO_OBJECT_EMITTER = 30ul; // Object emitter for the whole program
+// Progress steps per module and stage, weighted by the time the stage takes for a module (one step is roughly 0.5 ms). Measured with `--dump-stats`
+// on the self-build of the compiler (361 modules, Release build of the compiler, 32 cores). The back end steps are for a serial back end and are
+// divided by the speedup of the parallel back end.
+public const unsigned long STEPS_FRONT_END = 1ul;
+public const unsigned long STEPS_TYPE_CHECKER_PRE = 1ul;
+public const unsigned long STEPS_TYPE_CHECKER_POST = 4ul;
+public const unsigned long STEPS_IR_GENERATOR = 4ul;
+public const unsigned long STEPS_IR_OPTIMIZER = 46ul; // Also the pre-link optimizer with LTO
+public const unsigned long STEPS_OBJECT_EMITTER_O0 = 14ul;
+public const unsigned long STEPS_OBJECT_EMITTER_OPTIMIZED = 44ul;
+public const unsigned long STEPS_LTO_IR_OPTIMIZER = 60ul; // Bitcode linker and post-link optimizer for the whole program
+public const unsigned long STEPS_LTO_OBJECT_EMITTER = 60ul; // Object emitter for the whole program
 public const unsigned long STEPS_LINKING = 2ul;
 // The parallel back end does not scale with the number of jobs, because a few modules (e.g. with many generic manifestations) take much longer
-// than the others. This is about the speedup it reaches with many jobs.
-public const unsigned long MAX_BACK_END_SPEEDUP = 6ul;
+// than the others and the jobs compete for memory bandwidth. With 32 jobs, it reaches about this speedup.
+public const unsigned long MAX_BACK_END_SPEEDUP = 3ul;
 
 // Interval, in which the heartbeat thread refreshes the bar while a long-running stage reports no progress
 const int HEARTBEAT_INTERVAL_MILLIS = 50;
@@ -79,6 +82,9 @@ public type CompileProgress struct {
     public unsigned long moduleCount = 0ul
     public unsigned long typeCheckerPreDone = 0ul // Modules, that reported the pre-run of the type checker
     public unsigned long typeCheckerPostDone = 0ul
+    public unsigned long irGeneratorDone = 0ul // Modules, that finished the stage
+    public unsigned long irOptimizerDone = 0ul
+    public int backEndPhase = 0 // 0: generating, 1: optimizing, 2: emitting. Only ever increases
     public bool heartbeatRunning = false
     public Vector<Thread> heartbeatThreads // Holds the heartbeat thread while it runs
 }
@@ -186,6 +192,7 @@ public p CompileProgress.finishMiddleEnd() {
 public p CompileProgress.startBackEndStage(BackEndStage stage) {
     if !this.enabled { return; }
     if isWholeProgramStage(stage) {
+        this.setPhase(stage == BackEndStage::LTO_IR_OPTIMIZER ? COMPILE_PHASE_OPTIMIZING : COMPILE_PHASE_EMITTING);
         this.startHeartbeat();
     }
 }
@@ -202,6 +209,27 @@ public p CompileProgress.finishBackEndStage(BackEndStage stage) {
     }
     LockGuard _ = LockGuard(this.mutex);
     this.bar.tick(this.getBackEndStageSteps(stage));
+    if stage == BackEndStage::IR_GENERATOR { this.irGeneratorDone++; }
+    if stage == BackEndStage::IR_OPTIMIZER { this.irOptimizerDone++; }
+    this.showBackEndPhase();
+}
+
+/**
+ * Show the stage, that the typical module is in. The modules run their stages in parallel, so there is no single current stage, and following the
+ * stage of the last module that reports would make the label flicker. The label moves on to the next stage once half of the modules have finished
+ * the previous one and never goes back. The caller must hold the mutex.
+ */
+p CompileProgress.showBackEndPhase() {
+    if this.moduleCount == 0ul { return; }
+    const unsigned long half = (this.moduleCount + 1ul) / 2ul;
+    int phase = 0;
+    if this.irGeneratorDone >= half && this.stepsIrOptimizer > 0ul { phase = 1; }
+    if this.irOptimizerDone >= half && this.stepsLtoIrOptimizer == 0ul { phase = 2; } // With LTO, the stages for the whole program set the label
+    if this.irGeneratorDone >= half && this.stepsIrOptimizer == 0ul && this.stepsLtoIrOptimizer == 0ul { phase = 2; }
+    if phase <= this.backEndPhase { return; }
+    this.backEndPhase = phase;
+    this.bar.setLabel(phase == 1 ? COMPILE_PHASE_OPTIMIZING : COMPILE_PHASE_EMITTING);
+    this.bar.redraw();
 }
 
 /**
