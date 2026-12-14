@@ -40,7 +40,7 @@ jobs:
           # zlib, zstd and ncurses provide the static archives for linking the compiler (see the llvm package)
           packages: ninja-build uuid-dev zlib1g-dev libzstd-dev libncurses-dev checksec jq clang
           # Neither the faster linker nor the ccache is used for release builds
-          use-wild: "false"
+          use-mold: "false"
           use-ccache: "false"
 
       - name: Setup LLVM
