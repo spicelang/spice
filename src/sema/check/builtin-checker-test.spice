@@ -45,7 +45,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the checker of the builtin functions. The expectations are the diagnostics of legacy (TC:5986-7013) and the cases of
+// Tests of the checker of the builtin functions. The expectations are the diagnostics and the cases of
 // test/test-files/typechecker/builtins and typechecker/freestanding.
 
 public type BuiltinSink struct : IDiagnosticSink {
@@ -298,7 +298,6 @@ f<BuiltinRun*> noBuiltinRun() {
 
 // ─── the counts that every builtin shares ─────────────────────────────────────
 
-// legacy cases builtins/error-len, error-move, error-syscall-arg-count, error-typeid
 #[test]
 f<bool> testCountsOfTemplateTypesAndArguments() {
     BuiltinRunOptions options;
@@ -308,7 +307,7 @@ f<bool> testCountsOfTemplateTypesAndArguments() {
     assert move.reported("This builtin expects 1 argument(s), but got 2");
     BuiltinRun syscall = BuiltinRun("p test() {\n    syscall(1s, 1, 2, 3, 4, 5, 6, 7);\n}\n", options);
     assert syscall.reported("This builtin expects between 1 and 7 argument(s), but got 8");
-    // No maximum prints the largest unsigned int, like legacy
+    // No maximum prints the largest unsigned int
     BuiltinRun printfNone = BuiltinRun("p test() {\n    printf();\n}\n", options);
     assert printfNone.reported("This builtin expects between 1 and 4294967295 argument(s), but got 0");
     BuiltinRun noArgs = BuiltinRun("p test() {\n    __source_line(1);\n}\n", options);
@@ -318,7 +317,6 @@ f<bool> testCountsOfTemplateTypesAndArguments() {
     return true;
 }
 
-// legacy case builtins/error-typeid: the call takes either template types or arguments
 #[test]
 f<bool> testEitherTemplateTypesOrArguments() {
     BuiltinRunOptions options;
@@ -336,12 +334,10 @@ f<bool> testPrintfChecksThePlaceholders() {
     BuiltinRunOptions options;
     BuiltinRun ok = BuiltinRun("p test() {\n    printf(\"%d %s %f %c %p %5.2f %%\\n\", 1, \"x\", 1.0, 'c', \"s\", 2.5);\n    printf(\"100%\");\n}\n", options);
     assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::PRINTF);
-    // legacy case builtins/error-printf
     BuiltinRun more = BuiltinRun("p test() {\n    printf(\"%d %d\", 1);\n}\n", options);
     assert more.reported("The placeholder string contains more placeholders than arguments");
     BuiltinRun less = BuiltinRun("p test() {\n    printf(\"%d\", 1, 2);\n}\n", options);
     assert less.reported("The placeholder string contains less placeholders than arguments");
-    // legacy case builtins/error-printf-invalid-placeholder
     BuiltinRun invalid = BuiltinRun("p test() {\n    printf(\"%q\", 1);\n}\n", options);
     assert invalid.reported("The placeholder string contains an invalid placeholder");
     BuiltinRun incomplete = BuiltinRun("p test() {\n    printf(\"%5\", 1);\n}\n", options);
@@ -376,7 +372,6 @@ f<bool> testPrintfReportsTheTypeOfTheArgument() {
     return true;
 }
 
-// legacy case freestanding/error-printf
 #[test]
 f<bool> testPrintfNeedsALibcInFreestandingMode() {
     BuiltinRunOptions options;
@@ -416,7 +411,6 @@ f<bool> testMoveIsABuiltinOfTheValue() {
     return true;
 }
 
-// legacy case builtins/error-panic
 #[test]
 f<bool> testPanicNeedsAnError() {
     BuiltinRunOptions options;
@@ -432,7 +426,6 @@ f<bool> testSyscallChecksTheNumber() {
     BuiltinRunOptions options;
     BuiltinRun ok = BuiltinRun("f<long> test() {\n    return syscall(1s, 2, \"x\");\n}\n", options);
     assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::SYSCALL);
-    // legacy case builtins/error-syscall
     BuiltinRun wrongType = BuiltinRun("p test() {\n    syscall('c');\n}\n", options);
     assert wrongType.reported("Syscall number must be of type short");
     BuiltinRun range = BuiltinRun("p test() {\n    syscall(440s);\n}\n", options);
@@ -442,7 +435,6 @@ f<bool> testSyscallChecksTheNumber() {
     return true;
 }
 
-// legacy cases builtins/error-syscall-tpde and freestanding/error-syscall-without-os
 #[test]
 f<bool> testSyscallNeedsAnAssemblerAndAnOs() {
     BuiltinRunOptions tpdeOptions;
@@ -464,7 +456,7 @@ f<bool> testErrTraceBufferIsAReferenceToTheErrorTraceBuffer() {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun("type ErrorTraceBuffer struct {\n    int count\n}\n\np test() {\n    ErrorTraceBuffer& buffer = __err_trace_buffer();\n}\n", options);
     assert run.isClean() && run.isComplete(0u) && run.hasBuiltin(0u, BuiltinKind::ERR_TRACE_BUFFER);
-    // A file without the struct has nothing to refer to: legacy asserts, the body is left incomplete here
+    // A file without the struct has nothing to refer to.
     BuiltinRun missing = BuiltinRun("p test() {\n    __err_trace_buffer();\n}\n", options);
     assert missing.isClean() && !missing.isComplete(0u);
     return true;
@@ -475,7 +467,6 @@ f<bool> testStdErrAndFrameAddress() {
     BuiltinRunOptions options;
     BuiltinRun ok = BuiltinRun("p test() {\n    byte* a = __stderr();\n    byte* b = __frame_address();\n}\n", options);
     assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::STDERR) && ok.hasBuiltin(0u, BuiltinKind::FRAME_ADDRESS);
-    // legacy case freestanding/error-stderr
     BuiltinRunOptions freestanding;
     freestanding.freestanding = true;
     BuiltinRun error = BuiltinRun("p test() {\n    __stderr();\n}\n", freestanding);
@@ -488,7 +479,6 @@ f<bool> testVolatileLoadAndStore() {
     BuiltinRunOptions options;
     BuiltinRun ok = BuiltinRun("p test(int* ptr) {\n    int value = __volatile_load(ptr);\n    __volatile_store(ptr, value + 1);\n}\n", options);
     assert ok.isClean() && ok.isComplete(0u) && ok.hasBuiltin(0u, BuiltinKind::VOLATILE_LOAD) && ok.hasBuiltin(0u, BuiltinKind::VOLATILE_STORE);
-    // legacy case builtins/error-volatile-load-store
     BuiltinRun noPointer = BuiltinRun("p test() {\n    __volatile_load(5);\n}\n", options);
     assert noPointer.reported("__volatile_load expects a pointer to a primitive, enum or pointer type as its first argument, but got 'int'");
     BuiltinRun mismatch = BuiltinRun("p test(int* ptr) {\n    __volatile_store(ptr, 1.5);\n}\n", options);
@@ -515,7 +505,6 @@ f<bool> testSizeOfAndAlignOfUseTheLayoutOfTheTarget() {
     return true;
 }
 
-// legacy cases builtins/error-sizeof and error-alignof
 #[test]
 f<bool> testSizeOfNeedsAType() {
     BuiltinRunOptions options;
@@ -578,7 +567,6 @@ f<bool> testSourceLocation() {
     return true;
 }
 
-// legacy cases builtins/success-build-vars and error-get-build-var
 #[test]
 f<bool> testGetBuildVar() {
     BuiltinRunOptions options;

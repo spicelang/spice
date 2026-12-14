@@ -27,7 +27,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * Emits the functions of a module in the order of legacy: the definitions in the order of the source, the instances of one definition in the order of their
+ * Emits the functions of a module in the order: the definitions in the order of the source, the instances of one definition in the order of their
  * creation, a struct with its implicit members at its definition. A function is emitted if it is fully substantiated and exported or used. The linkage is external
  * for an exported function, internal for any other
  */
@@ -233,7 +233,7 @@ p ModuleEmitter.emitInstance(FunctionInstanceId id, bool isExported, bool isImpl
 }
 
 /**
- * The implicit members of the instances of a struct that are used, in the order of legacy: the constructor without parameters, the copy constructor, the move
+ * The implicit members of the instances of a struct that are used, in the order: the constructor without parameters, the copy constructor, the move
  * constructor and the destructor
  */
 p ModuleEmitter.emitStruct(DeclId decl, const DeclHeader& header) {

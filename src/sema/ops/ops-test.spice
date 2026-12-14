@@ -16,8 +16,8 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
-// Tests of the operator rules. The expectations are the behavior of legacy (`OpRuleManager`, `OpRuleConversionManager`), also where it looks wrong: the plan
-// reproduces a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`. The row counts of the legacy
+// Tests of the operator rules. The expectations are the behavior (`OpRuleManager`, `OpRuleConversionManager`), also where it looks wrong: the plan
+// reproduces a bug first and fixes it as a recorded deviation (section 8.8). The row counts
 // tables and the round trip of every row are tested by the generated `ops-rules-test`.
 
 /**
@@ -140,9 +140,8 @@ f<bool> testAssignAndCastKeepTheQualifiersOfTheLhs() {
 }
 
 #[test]
-f<bool> testShiftAndBitwiseCompoundAssignReproduceTheLegacyResultKind() {
+f<bool> testShiftAndBitwiseCompoundAssignReproduceResultKind() {
     OpsRun run;
-    // legacy quirk: `int <<= long` and `short &= long` are longs (the comments of legacy say int and short), a plain shift gives the lhs type
     assert isKindOf(run, run.result(OpKind::SHL_EQUAL, run.t(TypeKind::INT), run.t(TypeKind::LONG)), TypeKind::LONG);
     assert isKindOf(run, run.result(OpKind::AND_EQUAL, run.t(TypeKind::SHORT), run.t(TypeKind::LONG)), TypeKind::LONG);
     assert isKindOf(run, run.result(OpKind::SHL_EQUAL, run.t(TypeKind::LONG), run.t(TypeKind::INT)), TypeKind::LONG);
@@ -174,7 +173,7 @@ f<bool> testPointerArithmetic() {
     assert !run.has(OpKind::MINUS, longType, intPtr);
     assert !run.has(OpKind::MINUS, intPtr, intPtr);
     assert !run.has(OpKind::PLUS, intPtr, intPtr);
-    // `+=` and `-=` keep the expression of the lhs, with the other order of the negation than `-` (IR:294, 848)
+    // `+=` and `-=` keep the expression of the lhs, with the other order of the negation than `-`
     assert run.rule(OpKind::PLUS_EQUAL, intPtr, longType).hasFlag(OPF_KEEP_LHS_ENTRY);
     assert run.rule(OpKind::MINUS_EQUAL, intPtr, longType).lowering == LoweringKind::PTR_SUB_ASSIGN;
     assert !run.has(OpKind::MUL_EQUAL, intPtr, longType);
@@ -227,7 +226,7 @@ f<bool> testLoweringAndOperandPreparation() {
     assert run.rule(OpKind::EQUAL, run.t(TypeKind::CHAR), longType).prep == OperandPrep::LHS_TO_RHS;
     assert run.rule(OpKind::PLUS, intType, intType).prep == OperandPrep::NONE;
     assert run.rule(OpKind::PLUS, intType, intType).lowering == LoweringKind::IADD;
-    // The rows of a string and of a function evaluate the lhs first, without a conversion (IR:573-610)
+    // The rows of a string and of a function evaluate the lhs first, without a conversion
     assert run.rule(OpKind::EQUAL, run.t(TypeKind::STRING), run.t(TypeKind::STRING)).prep == OperandPrep::LHS_FIRST;
     assert run.rule(OpKind::NOT_EQUAL, run.t(TypeKind::PROCEDURE), run.t(TypeKind::PROCEDURE)).prep == OperandPrep::LHS_FIRST;
     assert run.rule(OpKind::EQUAL, run.t(TypeKind::FUNCTION), run.t(TypeKind::FUNCTION)).lowering == LoweringKind::FN_EQ;
@@ -242,12 +241,10 @@ f<bool> testLoweringAndOperandPreparation() {
     assert run.rule(OpKind::PLUS_EQUAL, intType, longType).prep == OperandPrep::RHS_TO_LHS;
     assert run.rule(OpKind::SHIFT_LEFT, shortType, longType).prep == OperandPrep::RHS_TO_LHS;
     assert run.rule(OpKind::PLUS_EQUAL, run.t(TypeKind::CHAR), intType).prep == OperandPrep::RHS_TO_LHS;
-    // legacy quirk: `/=` and `%=` with two kinds take the signedness of the lhs for both, `/` and `%` do not (IR:364, 393, 904)
     assert run.rule(OpKind::DIV_EQUAL, intType, longType).hasFlag(OPF_SIGN_FROM_LHS);
     assert run.rule(OpKind::REM_EQUAL, longType, shortType).hasFlag(OPF_SIGN_FROM_LHS);
     assert !run.rule(OpKind::DIV_EQUAL, intType, intType).hasFlag(OPF_SIGN_FROM_LHS);
     assert !run.rule(OpKind::DIV, intType, longType).hasFlag(OPF_SIGN_FROM_LHS);
-    // legacy quirk: `short >>= short` is always a logical shift, `short >> short` and `int >>= int` follow the sign (IR:438)
     assert run.rule(OpKind::SHR_EQUAL, shortType, shortType).lowering == LoweringKind::LSHR;
     assert run.rule(OpKind::SHR_EQUAL, intType, intType).lowering == LoweringKind::ASHR_OR_LSHR;
     assert run.rule(OpKind::SHIFT_RIGHT, shortType, shortType).lowering == LoweringKind::ASHR_OR_LSHR;
@@ -264,7 +261,7 @@ f<bool> testLoweringAndOperandPreparation() {
 
 #[test]
 f<bool> testOperatorProperties() {
-    // The names of the overload functions of legacy. The prefix `++` and `--` and `%` are not overloadable
+    // The names of the overload functions. The prefix `++` and `--` and `%` are not overloadable
     assert String(getOpInfo(OpKind::PLUS).overloadName) == "op.plus";
     assert String(getOpInfo(OpKind::PLUS_EQUAL).overloadName) == "op.plusequal";
     assert String(getOpInfo(OpKind::POSTFIX_PLUS_PLUS).overloadName) == "op.plusplus.post";

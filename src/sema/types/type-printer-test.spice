@@ -11,8 +11,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 
-// Tests of the type printer. The legacy compiler has no builtin test for it: the expected texts are the spellings of the diagnostics and of the
-// `type-registry.out` references of the corpus (e.g. benchmark/success-ackermann: `f<int>(int,int)`, `f()`, `f<int>()`, `string`, `dyn`, `invalid`).
+// Tests of the type printer.
 
 /**
  * The parts that a printer needs. It is built in place and never moved: the printer points into it
@@ -190,7 +189,7 @@ f<bool> testFunctionAndProcedureNames() {
 f<bool> testSameNamedStructsGetASuffixInTheOrderOfTheirTypeIds() {
     PrintRun run;
     const Symbol fooName = run.interner.intern("Foo");
-    // Without a claim, the first print claims the name: the order of the output decides, like in legacy
+    // Without a claim, the first print claims the name: the order of the output decides
     const QualType first = run.nominal(TypeKind::STRUCT, "Foo", 500ul, Vector<QualType>());
     const QualType second = run.nominal(TypeKind::STRUCT, "Foo", 300ul, Vector<QualType>());
     assert run.printer.getName(first) == "Foo";

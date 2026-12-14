@@ -15,7 +15,7 @@ import "@/sema/types/type-store";
 
 // The conversion of a struct to an interface that it implements, and to the struct that it embeds as its first field. A pointer or a reference to the struct
 // becomes a pointer or a reference to the interface subobject, which sits behind the other interface subobjects, or behind the fields that are embedded before.
-// Sema leaves the types as they are, so the emitters apply the conversion where the types of a source and of a destination differ, like legacy does
+// Sema leaves the types as they are, so the emitters apply the conversion where the types of a source and of a destination differ
 
 // The type without a reference wrapper
 f<TypeId> unwrapReference(FnEmitContext& ctx, TypeId typeId) {

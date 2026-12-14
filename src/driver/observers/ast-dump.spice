@@ -60,7 +60,7 @@ public f<ParseHookResult> AstDumpHooks.afterParse(ModuleId module) {
     const Module& file = this.loader.graph.get(module);
     const String dotCode = buildAstDotCode(file, this.loader.syntax.get(module.index), *this.sourceManager);
     if this.options.dump.dumpToFiles {
-        // A dump that cannot be written ends the compilation at once, like legacy that exits with the error
+        // A dump that cannot be written ends the compilation at once
         if !this.writeDumpFile(file, dotCode) {
             return ParseHookResult::FAILED;
         }

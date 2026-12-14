@@ -24,7 +24,7 @@ f<bool> testDiagnosticDefaults() {
 
 #[test]
 f<bool> testCodeCounts() {
-    // The numbers of the legacy enums
+    // The numbers of the enums
     assert getCodeCount(DiagnosticFamily::LEXER) == 1u;
     assert getCodeCount(DiagnosticFamily::PARSER) == 9u;
     assert getCodeCount(DiagnosticFamily::SEMANTIC) == 133u;

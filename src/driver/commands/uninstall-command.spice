@@ -13,7 +13,7 @@ import "@/source/span";
 
 /**
  * Remove the installed executable. If it exists and can be deleted, the command reports it. Otherwise it prints the warning
- * UNINSTALL_FAILED, and the command still ends successfully, like in legacy
+ * UNINSTALL_FAILED, and the command still ends successfully
  *
  * @param installPath Path of the installed executable in the Spice bin dir
  * @return Whether the executable was deleted

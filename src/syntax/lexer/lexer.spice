@@ -15,14 +15,13 @@ import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 
 /**
- * The scanner. It works on the bytes of the source file by offset, where the legacy lexer pulled the characters from a
- * Reader, and it produces the same tokens, in the same order, with the same errors. The ported functions keep the order of
- * their checks. Differences to legacy that are no behavior:
+ * The scanner. It works on the bytes of the source file by offset. The ported functions keep the order of their checks.
+ * Differences that are no behavior:
  * - The text of a token is a range of the source instead of a copy, see `Token`.
  * - The error is not thrown but remembered (`failed`, `errorStart`, `errorStop`, `errorMessage`), because the lexer layer
  *   reports to the DiagnosticSink instead of aborting the process. After an error, every function returns at once.
- * - The assertions of the legacy Reader (`advance` at the end of the input, `expect` of another char) are internal invariants
- *   here. No input reaches them: the legacy lexer reached them with `..` that no third '.' follows, with a string or a block
+ * - The assertions Reader (`advance` at the end of the input, `expect` of another char) are internal invariants
+ *   here. No input reaches them: the lexer reached them with `..` that no third '.' follows, with a string or a block
  *   comment that ends in the middle of an escape or at a '*', and these are lexer errors in both compilers (#1906).
  */
 type Lexer struct {
@@ -44,7 +43,6 @@ p Lexer.ctor(FileId file, const string data, unsigned int length) {
 
 // ---------------------------------------------- Reader replacement ----------------------------------------------
 
-// legacy: reader/reader.spice:65-69 (getChar), the char at the end of the input is '\0'
 inline f<char> Lexer.getChar() {
     return this.pos < this.length ? this.data[this.pos] : '\0';
 }
@@ -96,9 +94,8 @@ inline f<Token> Lexer.makeToken(TokenType tokenType, unsigned int start) {
     return Token(tokenType, Span(this.file, start, this.pos), start, this.pos);
 }
 
-// Remember the first error. The caller returns an INVALID token and everybody up to the token loop returns at once.
-// The message is `token recognition error at: '<content>'`. Legacy built it by concatenating Strings, and the concatenation reads
-// the right operand as a C string, so a NUL byte of the source cuts the content there, but the closing quote is kept
+// Remember the first error. The caller returns an INVALID token and everybody up to the token loop returns at once. The message
+// is `token recognition error at: '<content>'`.
 p Lexer.fail(unsigned int start, const String& content) {
     String message = String("token recognition error at: '");
     for unsigned long i = 0l; i < content.getLength() && content[i] != '\0'; i++ {
@@ -108,8 +105,7 @@ p Lexer.fail(unsigned int start, const String& content) {
     this.failWithMessage(start, message);
 }
 
-// The unknown char is appended as a char, so a NUL byte stays in the message. Legacy passed the message on as a C string
-// (`message.getRaw()`), so it ends at the NUL, behind the opening quote
+// The unknown char is appended as a char, so a NUL byte stays in the message.
 p Lexer.failUnknownChar(unsigned int start, char unknownChar) {
     if unknownChar == '\0' {
         this.failWithMessage(start, String("token recognition error at: '"));
@@ -313,8 +309,7 @@ f<Token> Lexer.consumeNumber(unsigned int start) {
 }
 
 /**
- * The legacy function also handled a leading '-', which no caller can reach: the lexer starts a number only at a digit or a
- * '.', and the parser applies the sign. The branch is not ported.
+ * The branch is not ported.
  */
 f<Token> Lexer.consumeNumberLiteral(unsigned int start) {
     // Check for different numeric literal formats
@@ -621,7 +616,7 @@ f<Token> Lexer.consumeLineComment(unsigned int start) {
 
 // The first '/' is consumed by the caller. '/**/' is an empty block comment, and a comment ends at its first '*/'. A comment that
 // is not closed before the end of the input is an error at its start, which shows only the opening delimiter
-// The legacy lexer got the same fix (#1906, #1907, #1908)
+// The lexer got the same fix (#1906, #1907, #1908)
 f<Token> Lexer.consumeBlockOrDocComment(unsigned int start) {
     this.expect('*'); // Consume '*' ('/' is consumed by the caller)
 
@@ -650,7 +645,7 @@ f<Token> Lexer.consumeBlockOrDocComment(unsigned int start) {
 
 /**
  * Tokenize a whole source file up front, so that lookahead is an O(1) index operation. The first error is reported to the sink
- * and ends the tokenizing, like legacy, which aborted at the first lexer error. The stream then ends with an EOF token at the
+ * and ends the tokenizing, which aborted at the first lexer error. The stream then ends with an EOF token at the
  * location of the error, and `failed` is set. The caller must not parse it.
  *
  * @param sourceManager Manager that holds the file

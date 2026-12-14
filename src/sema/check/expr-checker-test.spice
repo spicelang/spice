@@ -37,8 +37,7 @@ import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
 // Tests of the expression checker and the body driver. A text with functions is parsed, collected, prepared and checked as the one module of a compilation.
-// The expectations are the diagnostics of legacy (TC:3833-4779, OR:631-1541 and the cases of test/test-files/typechecker), also where it looks wrong. Those
-// cases are marked `legacy quirk`.
+// The expectations are the diagnostics (and the cases of test/test-files/typechecker), also where it looks wrong. Those
 
 /**
  * Collects what the checkers report
@@ -205,7 +204,7 @@ f<bool> testAssignmentToATemporary() {
     return true;
 }
 
-// legacy quirk: the operators keep the entry of their operand in legacy, so `-i = 1` passes the check. With the place categories of 5a.5 it is a temporary
+// With the place categories of 5a.5 it is a temporary
 #[test]
 f<bool> testResultOfAnOperatorIsATemporary() {
     ExprRun run = ExprRun("p test() {\n    int i = 1;\n    -i = 1;\n}\n");
@@ -366,7 +365,7 @@ f<bool> testMissingReturnIsNotReportedForAnIncompleteBody() {
     return true;
 }
 
-// A literal has no entry in legacy, so the reference comes from the variable on either side
+// A literal has no entry, so the reference comes from the variable on either side
 #[test]
 f<bool> testTernaryWithALiteralKeepsTheReferenceOfTheVariable() {
     ExprRun run = ExprRun("p test(int& r, bool b) {\n    int& first = b ? r : 0;\n    int& second = b ? 0 : r;\n}\n");
@@ -374,7 +373,7 @@ f<bool> testTernaryWithALiteralKeepsTheReferenceOfTheVariable() {
     return true;
 }
 
-// legacy: `QualType.isConst` is false for a reference, so the result of a ternary of two const references is not const and binds to a mutable reference. The
+// `QualType.isConst` is false for a reference, so the result of a ternary of two const references is not const and binds to a mutable reference. The
 // std relies on it (`Result.unwrapOr` returns such a ternary as `T&`)
 #[test]
 f<bool> testTernaryOfConstReferencesIsNotConst() {
@@ -388,7 +387,7 @@ f<bool> testTernaryOfConstReferencesIsNotConst() {
     return true;
 }
 
-// legacy: the result of a cast keeps the entry of its operand, so a cast of a variable is no temporary and binds to a mutable reference (the std passes the result of
+// The result of a cast keeps the entry of its operand, so a cast of a variable is no temporary and binds to a mutable reference (the std passes the result of
 // a cast of a field on)
 #[test]
 f<bool> testCastOfAVariableIsNoTemporary() {
@@ -439,7 +438,7 @@ f<bool> testBodyWithAReportedErrorIsMarked() {
     return true;
 }
 
-// legacy: the allocation of `result` depends on its state after the check (IRG:1794). A `return x` does not initialize it, an assignment and `++` do
+// The allocation of `result` depends on its state after the check. A `return x` does not initialize it, an assignment and `++` do
 #[test]
 f<bool> testResultIsInitializedByAssignmentOnly() {
     ExprRun returned = ExprRun("f<int> test() {\n    return 1;\n}\n");

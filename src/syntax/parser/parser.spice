@@ -22,8 +22,8 @@ import "@/syntax/parser/type-parser";
 
 /**
  * Parse the tokens of a file into an AST. The nodes go into the store, and the id of the ENTRY node is the result. The first
- * error is reported to the sink and ends the parse, like the legacy parser ended the process, and the result is then no node.
- * A stream that the lexer could not finish is not parsed, because the lexer already reported its error.
+ * error is reported to the sink and ends the parse. A stream that the lexer could not finish is not parsed, because the lexer
+ * already reported its error.
  *
  * @param sourceManager Manager that holds the source of the stream
  * @param stream Tokens of the file

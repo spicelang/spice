@@ -17,9 +17,8 @@ import "@/sema/types/type-store";
 /**
  * The instruction recipes of the operators on primitive operands. A rule of the table (`OpRule`) says which recipe (`LoweringKind`) and how the operands are
  * prepared (`OperandPrep`: the conversion and the order in which the operands are loaded). The emitter takes the operands as results of their emission, so it
- * loads them in the order of legacy: the rhs before the lhs, unless the rule says otherwise
+ * loads them in the order: the rhs before the lhs, unless the rule says otherwise
  *
- * Legacy builds all instructions without names, and the IR builder folds an operation on constants
  */
 public type OpEmitter struct {
     public FnEmitContext* fnCtx
@@ -30,7 +29,7 @@ public p OpEmitter.ctor(FnEmitContext* ctx) {
 }
 
 /**
- * @return The type that a reference refers to, any other type as it is. The qualifiers stay, like in legacy
+ * @return The type that a reference refers to, any other type as it is. The qualifiers stay
  */
 f<QualType> OpEmitter.removeReference(const QualType& qualType) {
     const TypeNode& node = this.fnCtx.store.get(qualType.id);
@@ -154,7 +153,7 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
     llvm::Value rhsV;
     this.resolveOperands(rule, lhs, lhsType, rhs, rhsType, lhsV, rhsV);
     llvm::IRBuilder& builder = this.fnCtx.unit.builder;
-    // The compound `/=` and `%=` take the signedness of the lhs (legacy passes the type of the lhs twice)
+    // The compound `/=` and `%=` take the signedness of the lhs
     const QualType signRhsType = rule.hasFlag(OPF_SIGN_FROM_LHS) ? lhsType : rhsType;
     llvm::Value res;
     switch rule.lowering {
@@ -203,7 +202,7 @@ public f<ExprResult> OpEmitter.emitBinary(const OpRule& rule, ExprResult& lhs, c
             res = builder.createGEP(this.getPointeeType(lhsType), lhsV, rhsV);
         }
         case LoweringKind::INT_PTR_ADD: {
-            // legacy: `int - ptr` does not exist, so the offset is positive
+            // `int - ptr` does not exist, so the offset is positive
             res = builder.createGEP(this.getPointeeType(rhsType), rhsV, lhsV);
         }
         case LoweringKind::STRING_EQ, LoweringKind::STRING_NE: {
@@ -294,8 +293,8 @@ public f<llvm::Value> OpEmitter.emitIncDec(const OpRule& rule, llvm::Value value
 }
 
 /**
- * The conversion of an explicit cast between two primitive types, pointers and strings. The kind of the SIR is too coarse for the recipe of legacy, so the types
- * decide, in the order of legacy
+ * The conversion of an explicit cast between two primitive types, pointers and strings. The kind of the SIR is too coarse for the recipe, so the types
+ * decide, in the order
  *
  * @param operand The operand
  * @param dstType The target type
@@ -359,12 +358,12 @@ public f<ExprResult> OpEmitter.emitCast(ExprResult& operand, const QualType& ori
     if dstKind == TypeKind::PTR && (srcKind == TypeKind::FUNCTION || srcKind == TypeKind::PROCEDURE) {
         return makeValueResult(builder.createLoad(resolveAddress(ctx, operand), llvm::getPtrTy(*ctx.unit.context)));
     }
-    // legacy: "Operator fallthrough: (cast)"
+    // "Operator fallthrough: (cast)"
     assert false;
     return ExprResult();
 }
 
-// The kinds that legacy handles as integers: not the bool
+// The kinds that are handled as integers: not the bool
 f<bool> isIntegerTypeKind(TypeKind kind) {
     return kind == TypeKind::INT || kind == TypeKind::SHORT || kind == TypeKind::LONG || kind == TypeKind::BYTE || kind == TypeKind::CHAR;
 }

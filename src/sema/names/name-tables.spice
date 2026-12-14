@@ -16,7 +16,7 @@ import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 
 // The names of all modules of a compilation: per module the scope, the member tables and the registry, and the table of the imports. The collector
-// (WP 4.3) fills the scopes and registers the own names. The merge builds the registries of the importers from them, in the order of legacy.
+// (WP 4.3) fills the scopes and registers the own names. The merge builds the registries of the importers from them, in the order.
 
 /**
  * The names of one module
@@ -24,7 +24,7 @@ import "@/sema/names/name-registry";
 public type ModuleNames struct {
     public ModuleScope scope
     public NameRegistry registry
-    public bool merged // `registriesMerged` of legacy
+    public bool merged // `registriesMerged`
 }
 
 public p ModuleNames.ctor() {
@@ -90,8 +90,7 @@ public f<bool> NameTables.hasMemberTable(DeclId decl) {
  * @param decl The declaration
  * @param kind Kind of the declaration
  */
-// legacy: symboltablebuilder/symbol-table-builder.spice:216, 365, 406, 448, 481, 519, 539, 570, 790 and typechecker/type-checker.spice:7300 (addNameRegistryEntry
-// with keepNewOnCollision=true). Functions, procedures and methods are in the registry (not in the module scope), under `name` and `Struct.method`
+// Functions, procedures and methods are in the registry (not in the module scope), under `name` and `Struct.method`
 public p NameTables.addOwnName(ModuleId module, Symbol name, DeclId decl, DeclKind kind) {
     this.get(module).registry.add(name, NameEntry(decl, kind, module), true);
 }
@@ -100,17 +99,16 @@ public p NameTables.addOwnName(ModuleId module, Symbol name, DeclId decl, DeclKi
  * @param module Module whose registry is asked
  * @param name The name
  * @param decl A declaration
- * @return Whether the name resolves to the declaration already. The collector does not use it: the guard of legacy that this is the port of never holds there,
+ * @return Whether the name resolves to the declaration already. The collector does not use it: the guard that this is the port of never holds there,
  * so the last overload of a name stays in the registry
  */
-// legacy: source-file.spice:1031-1034 (hasNameRegistryTarget), without the used mark that legacy sets as a side effect
 public f<bool> NameTables.hasNameTarget(ModuleId module, Symbol name, DeclId decl) {
     NameEntry entry;
     return this.peek(module, name, entry) && entry.decl == decl;
 }
 
 /**
- * Add a name after the merge, like the type checker does for the struct names that it meets (type-checker.spice:395, 444)
+ * Add a name after the merge, like the type checker does for the struct names that it meets
  *
  * @param module Module whose registry gets the name
  * @param name The name
@@ -126,7 +124,6 @@ public p NameTables.addLateName(ModuleId module, Symbol name, const NameEntry& e
  * @param decl A declaration
  * @return Whether some name of the registry resolves to the declaration. The qualified names count too
  */
-// Legacy counts the entries per target, which a scan replaces
 public f<bool> NameTables.knowsDecl(ModuleId module, DeclId decl) {
     const NameRegistry& registry = this.get(module).registry;
     for unsigned long i = 0ul; i < registry.slots.getSize(); i++ {
@@ -163,8 +160,7 @@ public p NameTables.teachDecl(ModuleId module, Symbol name, DeclId decl, ModuleI
 }
 
 /**
- * Look a name up in the registry of a module. Like legacy, a lookup marks the import that the entry came through as used. Use `peek` for a test that
- * must not
+ * Look a name up in the registry of a module. A lookup marks the import that the entry came through as used. Use `peek` for a test that must not
  *
  * @param module Module to look in
  * @param name The name, bare or qualified (`import::name`)

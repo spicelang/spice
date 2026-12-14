@@ -43,7 +43,7 @@ public type LocalInfo struct {
     public bool isParam
     public bool isResult
     public SirId referent // What a reference variable is bound to: the SIR of its initializer, or the iterable of a foreach item over an array. None otherwise
-    public bool used // A name resolved to the variable: a read, a write, a call through it or a capture (legacy: `SymbolTableEntry.used`)
+    public bool used // A name resolved to the variable: a read, a write, a call through it or a capture
     public unsigned int scope // The serial number of the scope that declared the variable
 }
 
@@ -61,14 +61,11 @@ public p LocalInfo.ctor() {
  * The state that the checkers of a body share (plan section 5.10): the scope stack with the locals, the unsafe, loop and case state that the scopes imply,
  * the services (types, AST, SIR, constants, diagnostics) and the expression checker that the statements ask. One context checks one body.
  *
- * The first scope is the one of the function, procedure or lambda. Its locals are `this` (of a method), `result`, the parameters and what the body declares in
- * it, in this order, like legacy inserts them. The scope of the struct, that legacy puts between the body of a method and the global scope, is the owner type: the
- * fields of the struct are found by name there, so that a field without `this.` is reported.
+ * The first scope is the one of the function, procedure or lambda. Its locals are `this` (of a method), `result`, the parameters and what the body declares in it,
+ * in this order. The scope of the struct.
  *
  * A lambda is a body of its own with a context of its own, whose `parent` is the context of the body around it. The queries of the loop nesting depth, the case
- * branch and the unsafe block go on in the parent, like legacy walks up through the scopes of the enclosing function: a `break` in a lambda inside a loop and a
- * lambda inside an unsafe block are accepted there (reproduced, deviations log). The queries of `result`, `this` and the constructor and destructor body stop at
- * the lambda, as they do in legacy.
+ * branch and the unsafe block go on in the parent. The queries of `result`, `this` and the constructor and destructor body stop at the lambda, as they do.
  */
 public type FnCheckContext struct {
     public TypeStore* types
@@ -96,14 +93,14 @@ public type FnCheckContext struct {
     bool lastScopeResult // `resultConstructed` at the end of the scope that was closed last, before a branch or loop gave the old state back
     unsigned int loopExits // The number of `break` and `continue` statements that were checked so far
     LocalId thisLocal
-    public QualType ownerType // The struct of a method, whose fields the body sees by name (legacy: the scope of the struct). `noTypeId()` for a function
-    public bool hasPrepareSpan // The default value of a field is checked: legacy checks it while it prepares the struct, so what the module declares behind `prepareSpan` has no type yet
+    public QualType ownerType // The struct of a method, whose fields the body sees by name. `noTypeId()` for a function
+    public bool hasPrepareSpan // The default value of a field is checked
     public Span prepareSpan
-    public bool isCtorBody // The body of a constructor of a struct (legacy: `isCtorScope`, a procedure method named `ctor`)
-    public bool hasTypeMapping // The body is the one of a manifestation of a generic function, or of a method of a manifestation of a generic struct (legacy: `typeMapping` is not empty)
-    public bool isStdFile // The body is in a file of the std, which the escape checks of the capturing lambdas exempt (legacy: `SourceFile.isStdFile`)
+    public bool isCtorBody // The body of a constructor of a struct
+    public bool hasTypeMapping // The body is the one of a manifestation of a generic function, or of a method of a manifestation of a generic struct
+    public bool isStdFile // The body is in a file of the std, which the escape checks of the capturing lambdas exempt
     public bool isConstMethod // The body of a method with the `const` qualifier: `this` and its fields are not to be modified (a warning for now, issue #1827)
-    public bool isDtorBody // The body of a destructor of a struct (legacy: `isDtorScope`, a procedure method named `dtor`): the scope end of its body cleans up the fields too
+    public bool isDtorBody // The body of a destructor of a struct: the scope end of its body cleans up the fields too
     public bool errored // An error was reported in this body: its SIR is incomplete
     public bool hardErrored // A hard error was reported in this body: the compilation stops behind the module, before the soft errors are flushed
     public bool unsupported // A construct that a later work package checks was met: the SIR of the body is incomplete and the checks that need all of it are skipped
@@ -189,7 +186,7 @@ public p FnCheckContext.leaveScope() {
 /**
  * Note that `result` was assigned: from here on, up to the end of the innermost branch or loop, it holds a value
  */
-// New in spice-next (issue #1825): legacy has no state for this, its `result` entry is initialized by the first assignment in the order of the source
+// New in spice-next (issue #1825).
 public p FnCheckContext.markResultConstructed() {
     this.resultConstructed = true;
 }
@@ -295,7 +292,7 @@ public f<TempId> FnCheckContext.addArgCopyTemp(NodeId argNode, const QualType& c
 
 /**
  * Take a temporary over: whoever stores it, passes it on or returns it makes it its own, so the scope end does not destruct it. Nothing happens for a value that is
- * no tracked temporary, or if the current scope is not the one of the temporary (legacy: `deleteAnonymous` of the current scope)
+ * no tracked temporary, or if the current scope is not the one of the temporary
  */
 public p FnCheckContext.takeOverTemp(TempId temp) {
     if temp != noTempId() {
@@ -304,7 +301,7 @@ public p FnCheckContext.takeOverTemp(TempId temp) {
 }
 
 /**
- * Take a temporary over in the scope that it lives in, like the by-value argument of a call does (legacy remembers the scope of the entry when it checks the argument)
+ * Take a temporary over in the scope that it lives in, like the by-value argument of a call does
  */
 public p FnCheckContext.takeOverTempInOwnScope(TempId temp) {
     if temp != noTempId() {
@@ -345,8 +342,7 @@ public f<LocalId> FnCheckContext.declareLocal(Symbol name, const QualType& local
 }
 
 /**
- * Announce a name that the innermost scope declares further down. Legacy builds the symbol table of a scope before the type checker visits it, so a use of the
- * name before the declaration finds the symbol of this scope, not the one of an outer scope
+ * Announce a name that the innermost scope declares further down.
  *
  * @param name The name of a variable that a statement of the scope declares
  */
@@ -381,7 +377,6 @@ p FnCheckContext.dropPending(unsigned int frame) {
  * @param name Name of a variable
  * @return Whether the lookup of the name from the innermost scope finds a name that a scope declares further down, before it finds a declared local
  */
-// legacy: scope.spice lookup (the symbol of the scope exists before its declaration is visited)
 public f<bool> FnCheckContext.isPending(Symbol name) {
     if this.pendingNames.isEmpty() {
         return false;
@@ -419,7 +414,7 @@ public f<LocalId> FnCheckContext.declareResult(Symbol name, const QualType& resu
 
 /**
  * Declare the `this` variable of a method in the scope of the method, as the first local of the body. It holds the pointer to the struct and is never set to
- * initialized, like in legacy
+ * initialized
  *
  * @param name The symbol `this`
  * @param thisType The pointer to the struct
@@ -442,7 +437,7 @@ public f<LocalId> FnCheckContext.lookupThisVar() {
  * @param base The value that the field is read from
  * @return Whether the field belongs to the object of a `const` method that is checked
  */
-// New in spice-next (issue #1827): legacy does not look at the `const` of a method
+// New in spice-next (issue #1827).
 public f<bool> FnCheckContext.isConstObjectPart(const TypedExpr& base) {
     if this.isConstMethod && base.local != noLocalId() && base.local == this.thisLocal {
         return true;
@@ -458,8 +453,7 @@ public f<bool> FnCheckContext.hasOwner() {
 }
 
 /**
- * @return Whether `result` is INITIALIZED at the end of the check. Legacy decides the allocation of `result` by this state, so a `result` that was moved from (a
- * heap pointer assigned to a heap pointer) is not
+ * @return Whether `result` is INITIALIZED at the end of the check.
  */
 public f<bool> FnCheckContext.isResultInitialized() {
     return this.resultLocal != noLocalId() && this.lifetime.isInitialized(this.resultLocal);
@@ -480,7 +474,7 @@ public f<unsigned long> FnCheckContext.getLocalCount() {
 }
 
 /**
- * Note that a name resolved to the local. Legacy sets the flag right behind the lookup, before the checks of the entry, so a use that is an error counts too
+ * Note that a name resolved to the local.
  */
 public p FnCheckContext.markLocalUsed(LocalId local) {
     this.getLocal(local).used = true;
@@ -497,7 +491,7 @@ public p FnCheckContext.markLocalUsed(LocalId local) {
 public p FnCheckContext.collectUnused(unsigned int module, unsigned int bodyStart, Vector<UnusedLocal>& out) {
     for unsigned long i = 0ul; i < this.locals.getSize(); i++ {
         const LocalInfo& info = this.locals.get(i);
-        // The hidden variables of a foreach loop have no name: they are anonymous entries of legacy, which nobody reports
+        // The hidden variables of a foreach loop have no name: they are anonymous entries, which nobody reports
         if info.used || info.isResult || !isNodeId(info.declNode) || info.name == noSymbol() {
             continue;
         }
@@ -529,7 +523,7 @@ public p FnCheckContext.inferCapturedType(unsigned int index, const QualType& in
 }
 
 /**
- * Remember the variables of the body whose type stayed `dyn`: a lambda is a scope of the body around it, so legacy goes through its variables too
+ * Remember the variables of the body whose type stayed `dyn`: a lambda is a scope of the body around it.
  *
  * @param module The index of the module of the body
  * @param out Receives the variables, in the order of their declarations
@@ -624,13 +618,13 @@ public f<bool> FnCheckContext.doesAllowUnsafeOperations() {
  */
 public type OuterLookup enum {
     NOT_FOUND, // No body around the lambda has a variable of the name
-    NOT_CAPTURED, // There is one, but it is a function or procedure, which legacy does not capture (5f.4 leaves the use of it incomplete)
+    NOT_CAPTURED, // There is one, but it is a function or procedure (5f.4 leaves the use of it incomplete)
     CAPTURED // The lambda has a capture of the name now
 }
 
 /**
  * Search the name in the bodies around the lambda, after the locals of the lambda itself, and capture the variable that is found. A lambda that sits in a lambda
- * makes the one around it capture the variable too, from the body that has it: that is the order of the lookup of legacy, which records the capture in the symbol
+ * makes the one around it capture the variable too, from the body that has it: that is the order of the lookup, which records the capture in the symbol
  * table of every lambda body that it passes. A variable of a function or procedure type is no capture. Neither is the `result` variable of the function around
  * the lambda: the search for it stops at the lambda, by its name
  *
@@ -681,8 +675,7 @@ public f<OuterLookup> FnCheckContext.captureOuter(Symbol name, unsigned int& ind
 }
 
 /**
- * Capture a global variable of the file, which legacy finds in the global scope behind the scopes of the bodies and captures like a local. The lambda in a lambda
- * captures it from the lambda around it
+ * Capture a global variable of the file. The lambda in a lambda captures it from the lambda around it
  *
  * @param name The name of the variable
  * @param global The declaration of the variable
@@ -732,9 +725,8 @@ f<unsigned int> FnCheckContext.addCapture(LambdaCapture& capture) {
 }
 
 /**
- * The place that an assignment, `++` or `--` wrote is initialized from now on, and a capture of its name is written: it is captured by reference. Legacy asks the
- * symbol tables by the name of the entry, from the scope of the write upwards, and takes the first lambda body that has a capture of the name, whichever
- * variable the name stands for there. A field has no name here, so it never writes a capture (legacy: a field of the name of a capture does)
+ * The place that an assignment, `++` or `--` wrote is initialized from now on, and a capture of its name is written: it is captured by reference. A field has no
+ * name here, so it never writes a capture
  *
  * @param place The entry of the place
  */
@@ -789,7 +781,7 @@ public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, cons
 }
 
 /**
- * Report a hard error: it is reported like a soft one, but the engine keeps only the first one. The check does not unwind: legacy goes on with an unresolved
+ * Report a hard error: it is reported like a soft one, but the engine keeps only the first one. The check does not unwind: it goes on with an unresolved
  * result (plan section 8.8, quirk of `throwSemanticError`)
  */
 public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, const String& message) {
@@ -800,7 +792,7 @@ public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, cons
 }
 
 /**
- * Report a fatal error: the compilation stops at once, pending soft errors are dropped (legacy: `abortWithSemanticError`)
+ * Report a fatal error: the compilation stops at once, pending soft errors are dropped
  */
 public p FnCheckContext.fatalError(SemanticErrorType errorType, NodeId node, const String& message) {
     this.errored = true;

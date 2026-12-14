@@ -33,10 +33,9 @@ public type DiagnosticFamily enum {
 
 /**
  * A message of the compiler as data. Components create diagnostics and give them to an IDiagnosticSink, they never print.
- * The renderers in render.spice turn a diagnostic into the legacy text. It replaces the exception classes, the CompilerWarning
- * and the LintFinding of the legacy compiler, which composed their texts in the constructor.
+ * The renderers in render.spice turn a diagnostic into the text. It replaces the exception classes, the CompilerWarning
+ * and the LintFinding, which composed their texts in the constructor.
  */
-// legacy: exception/*.spice, util/compiler-warning.spice, linter/lint-finding.spice
 public type Diagnostic struct {
     public Severity severity = Severity::ERROR
     public DiagnosticFamily family = DiagnosticFamily::COMPILER
@@ -45,7 +44,7 @@ public type Diagnostic struct {
     public String message // The text after the prefix, without the prefix
     public bool withSnippet = false // Show the source line below the message. Only semantic errors do
     public bool soft = false // Semantic errors only: a soft error does not stop the compilation right away, see DiagnosticEngine
-    public bool immediate = false // Semantic errors only: fatal at once like a lexer error, legacy abortWithSemanticError
+    public bool immediate = false // Semantic errors only: fatal at once like a lexer error
     public String rule // Lint findings only: the id of the rule, which stands where the prefix stands in other diagnostics
 }
 
@@ -54,7 +53,7 @@ public type Diagnostic struct {
 public p Diagnostic.ctor() {}
 
 /**
- * Create the diagnostic of a catalog code. The severity, the snippet and the hardness follow the legacy classes: semantic
+ * Create the diagnostic of a catalog code. The severity, the snippet and the hardness follow the classes: semantic
  * errors are hard and have a snippet, all other errors have none, and warnings are warnings.
  *
  * @param family Family with a catalog (not LINT)

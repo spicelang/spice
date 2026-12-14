@@ -24,24 +24,22 @@ public p LineAndColumn.ctor(unsigned long line, unsigned long col) {
 
 /**
  * Owns the text of all source files of a compilation. Every file is read once, and spans refer to it by id and offset. It
- * replaces the Reader of the legacy compiler, which consumed a file character by character and tracked line and column as it
+ * replaces the Reader, which consumed a file character by character and tracked line and column as it
  * went, and the re-reading of the file for every snippet of a diagnostic. The SourceManager is append-only: a file id and the
  * reference to its SourceFile stay valid until the manager is destructed, if no file is added meanwhile (an added file may move
  * the storage of the others, so do not keep a reference across addFile).
  */
 public type SourceManager struct {
     IdVec<SourceFile> files
-    // Path of the root source file of the compilation. The pretty file paths are relative to its directory. Legacy kept this
-    // in the global ROOT_SOURCE_FILE_PATH, that the GlobalResourceManager set when it created the root source file. It stays
-    // empty as long as the driver did not set it
+    // Path of the root source file of the compilation. The pretty file paths are relative to its directory. It stays empty
+    // as long as the driver did not set it
     String rootSourceFilePath
 }
 
 /**
  * Read a file into the manager. A path that was added before is not read again and yields the same id.
  *
- * Legacy aborts the compiler with `Source file at path '<path>' cannot be opened.` (IO_ERROR) in the ctor of the Reader. The
- * source layer has no diagnostics, so it returns an error with a constant message. The driver builds the legacy text.
+ * The source layer has no diagnostics, so it returns an error with a constant message. The driver builds the text.
  *
  * @param path Path of the file
  * @return Id of the file, or an error if the file cannot be opened
@@ -144,7 +142,7 @@ public const f<String> SourceManager.getText(const Span& span) {
 }
 
 /**
- * Compute line and column of the byte at the offset, with the numbers that the Reader of the legacy compiler attached to the
+ * Compute line and column of the byte at the offset, with the numbers that the Reader compiler attached to the
  * character:
  * - Lines and columns start at 1. The column counts code points: every byte except a UTF-8 continuation byte (0b10xxxxxx),
  *   up to and including the byte at the offset. There is no tab handling, and '\r' counts as a column.

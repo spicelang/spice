@@ -22,22 +22,21 @@ import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-stmt";
 
-// The walk over the bodies (plan section 5.7): the part of legacy's `SymbolTableBuilder` that visits the statements of a function, a procedure, a method and
-// the main function. It checks what legacy checks while it builds the scopes of the bodies: a variable that is declared twice in one scope or in the head of
+// The walk over the bodies (plan section 5.7): the part `SymbolTableBuilder` that visits the statements of a function, a procedure, a method and
+// the main function. It checks what is checked while it builds the scopes of the bodies: a variable that is declared twice in one scope or in the head of
 // the loop around it, the implicit `result` variable, and the attributes of lambdas. It gives the shadow warning of `SymbolTable.insert`.
 //
 // The lexical scopes of the bodies, with their symbols, are a matter of the type checker (phase 5), so the walker keeps no scope tree: a stack of frames with
-// the names that each scope has is enough to decide the checks. The frames are the scopes of legacy at the places where legacy creates them, because the
-// loop head rule and the shadow warning depend on which scope a name is in.
+// the names that each scope has is enough to decide the checks. The frames are the scopes at the places.
 //
-// Not walked, like in legacy: the iterator of a foreach loop, the initializers of the global variables and of the fields, the values of the enum items and
-// the types. A lambda there gets no scope in legacy.
+// Not walked: the iterator of a foreach loop, the initializers of the global variables and of the fields, the values of the enum items and
+// the types. A lambda there gets no scope.
 
-const string RESULT_NAME = "result"; // legacy: symboltablebuilder/symbol-table-entry.spice:24 (RETURN_VARIABLE_NAME)
-const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
+const string RESULT_NAME = "result";
+const string THIS_NAME = "this";
 
 /**
- * A name of a scope. An implicit one is the `this` or `result` variable that legacy inserts for the function node
+ * A name of a scope. An implicit one is the `this` or `result` variable that is inserted for the function node
  */
 type WalkEntry struct {
     Symbol name
@@ -193,7 +192,7 @@ p BodyWalker.visitDeclStmt(NodeId id) {
     const DeclStmtNode& node = this.store.getDeclStmt(id);
     const unsigned long count = this.frames.getSize();
     const unsigned long start = this.frames.get(count - 1ul).start;
-    // The parent scope has to be the head of a loop, whatever the scope is: legacy asks for the type of the parent
+    // The parent scope has to be the head of a loop, whatever the scope is.
     const bool isLoopBody = count >= 2ul && this.frames.get(count - 2ul).isLoopHead;
     const bool declaredInLoopHead = isLoopBody && this.find(node.varName, this.frames.get(count - 2ul).start, start) < start;
     const unsigned long existing = this.find(node.varName, start, this.entries.getSize());
@@ -241,7 +240,7 @@ p BodyWalker.visitRange(const ChildRange& range) {
     }
 }
 
-// Visit a node, if there is one. The default of legacy visits all children of a node, in the order of the parser
+// Visit a node, if there is one. The default visits all children of a node, in the order of the parser
 p BodyWalker.visit(NodeId id) {
     if !isNodeId(id) {
         return;

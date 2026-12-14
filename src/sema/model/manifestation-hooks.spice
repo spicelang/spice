@@ -9,8 +9,7 @@ import "@/sema/model/instances";
  */
 public type IManifestationHooks interface {
     /**
-     * Called at the end of the creation of a manifestation: its fields are substituted, the structs of its fields and its interfaces are made. Legacy decides the
-     * implicit members of the struct here, if the module of the struct is prepared already, else with the structs of the module (`matchStruct`)
+     * Called at the end of the creation of a manifestation: its fields are substituted, the structs of its fields and its interfaces are made.
      *
      * @param instance The new manifestation
      */

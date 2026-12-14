@@ -6,9 +6,7 @@
 import "@/driver/options/options-types";
 import "@/driver/progress/compile-progress";
 
-// Tests of the compile progress. They port the 8 tests of util/compile-progress.spice (lines 409-635). `testActiveCompileProgress` tests the
-// global active instance of legacy, which the new compiler does not have. Its facts (a fresh bar is disabled, printing above the bar keeps it
-// enabled, clearing disables it for good, both are no-ops on a disabled bar) are in `testPrintAboveAndClear`. The terminal check of
+// Tests of the compile progress. The terminal check of
 // `shouldShowCompileProgress` is a parameter, so the test does not depend on the machine.
 
 #[test]

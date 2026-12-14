@@ -21,14 +21,13 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 import "@/spice_packages/llvm/llvm" as llvm;
 
-// legacy: driver.spice:262-306, 700-1157 (Driver.ctor, the add*Subcommand and add*Options methods, setDebugInfoLevel,
-// ensureNotDockerized). The declaration of the subcommands and flags with `std/io/cli-parser`. The names, aliases, texts and the
-// order of the registration are the ones of legacy, because the help output has to be identical. That includes texts that look like
+// The declaration of the subcommands and flags with `std/io/cli-parser`. The names, aliases, texts and the
+// order of the registration are the ones, because the help output has to be identical. That includes texts that look like
 // typos ('-v key=value' for the alias '-b', the stray ')' after 'dylib', the em dash of '--backend') and the double registration of
 // '--debug-info' as option and as flag. They are fixed together with the cutover, not before.
 
 // Terminates the process, which flushes the console output. A value that a flag does not accept is fatal right when the parser reads it,
-// like in legacy, so this is a deliberate exit outside of main (a test turns it off with `abortOnError`)
+// so this is a deliberate exit outside of main (a test turns it off with `abortOnError`)
 ext p exit(int /*status*/);
 
 /**
@@ -70,7 +69,7 @@ public f<String> buildVersionInfo() {
  * The command line of the compiler: the declaration of all subcommands and flags, and the options and requests that they fill. The
  * callbacks of the parser refer to this object, so it must not be moved after the construction.
  *
- * A value that a flag does not accept is a fatal error in legacy: it is printed as `[Error|CLI] <prefix>: <message>` and the process
+ * A value that a flag does not accept is a fatal error: it is printed as `[Error|CLI] <prefix>: <message>` and the process
  * exits with 1, while the arguments are still parsed. `abortOnError` keeps that. A test turns it off to read the error from `failure`.
  */
 public type CliDeclaration struct {
@@ -169,7 +168,7 @@ p CliDeclaration.addBuildSubcommand() {
     targetOption.addAlias("--target-triple");
     targetOption.addAlias("-t");
     // --target-arch, --target-vendor and --target-os
-    // Callbacks assign the parts: the option would copy-construct the value over the default (`unknown`) with the stage0 compiler (legacy semantics) and leak it
+    // Callbacks assign the parts: the option would copy-construct the value over the default (`unknown`) with the stage0 compiler and leak it
     const p(const string&) targetArchCallback = p(const string& arch) {
         this.raw.options.targetArch = String(arch);
     };

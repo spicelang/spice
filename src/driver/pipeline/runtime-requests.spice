@@ -10,7 +10,7 @@ import "@/sema/resolve/type-resolver";
 
 /**
  * What the pipeline does for a module that a runtime module request loads in the middle of the middle end: the declarations of the new modules are prepared
- * at once, where legacy runs the first type checker run of a module when it creates it
+ * at once.
  */
 public type IModulePreparer interface {
     /**
@@ -23,7 +23,7 @@ public type IModulePreparer interface {
 
 /**
  * The requests for runtime modules of the checkers (`String` and `Result` and the functions of the memory runtime, the vtable, `len` of a string, the
- * freestanding runtime), handed to the runtime module manager. The steps of sema that legacy does while it loads a runtime module are done here: the names
+ * freestanding runtime), handed to the runtime module manager. The steps of sema that are done while a runtime module is loaded are done here: the names
  * of the module are merged, and its declarations are prepared before the request goes on.
  */
 public type RuntimeRequests struct : ITypeRuntimeHooks, IRuntimeModuleHooks {

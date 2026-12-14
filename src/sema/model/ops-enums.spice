@@ -134,7 +134,7 @@ public type ResultSel enum {
 }
 
 /**
- * Which operands make the result unsigned (`applyIntegerSignedness` of legacy, L:1455-1468)
+ * Which operands make the result unsigned (`applyIntegerSignedness`)
  */
 public type SignPolicy enum {
     NONE,

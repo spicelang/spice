@@ -17,7 +17,7 @@ import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-verifier";
 
-// Tests of the drop elaboration (WP 5i). The expectations are the cleanups of legacy: the destructors in the reverse order of the declarations, the frees, the
+// Tests of the drop elaboration (WP 5i). The expectations are the cleanups: the destructors in the reverse order of the declarations, the frees, the
 // lifetime ends, the scopes that a jump leaves and the temporaries of an expression scope.
 
 // A struct with a destructor, a function that makes one and a function that takes one by reference
@@ -252,8 +252,7 @@ f<unsigned int> countHandedReturns(BuiltinRun& run) {
 }
 
 // A local that the return passes on is handed over in the instance of a generic function and in the method of a generic struct as well. Each instance has its
-// own scopes, so the local is declared in the function of the instance. Legacy copies the local there, as the entries of the instance point to the scopes of
-// the generic declaration (issue #1868)
+// own scopes, so the local is declared in the function of the instance.
 #[test]
 f<bool> testReturnHandsOverTheLocalInGenericInstances() {
     BuiltinRunOptions options;
@@ -411,7 +410,7 @@ f<bool> testErrPropagationInForeachItemInitializerDestructsTheTemporaries() {
     return true;
 }
 
-// legacy: ir-generator.spice:5733-5735 (visitBuiltinPanicCall): the panic cleans up the statement list that it is in, not the ones around it
+// The panic cleans up the statement list that it is in, not the ones around it
 #[test]
 f<bool> testPanicCleansUpTheInnermostBlockOnly() {
     CallRun run = CallRun(String(DROP_TYPES) + "type Error struct {\n    string message\n}\n\np test(int v) {\n    D a = D{1};\n    if v > 1 {\n        D b = D{2};\n        D c = D{3};\n        panic(Error{\"x\"});\n    }\n}\n", true);

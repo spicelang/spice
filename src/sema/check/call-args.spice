@@ -85,7 +85,7 @@ public f<bool> buildArgNodes(FnCheckContext& ctx, SemaContext& sema, StructAssig
 }
 
 /**
- * The question whether a type is a struct of the std with a given name: `Result` (`isResultObj` of legacy) or `Error` (`isErrorObj`), a struct of that name that a
+ * The question whether a type is a struct of the std with a given name: `Result` (`isResultObj`) or `Error` (`isErrorObj`), a struct of that name that a
  * file of the std declares. A struct of the same name in a user file is an ordinary struct
  */
 public type StdStructQuery struct {
@@ -104,7 +104,7 @@ public p StdStructQuery.ctor(SemaContext* sema, const ModuleGraph* graph, Module
 
 /**
  * @param ctx The context of the body, which tells whether the body itself is in a file of the std if there is no graph
- * @param candidate A type, which may be a reference. Legacy asks the type without the reference, the callers do not have to
+ * @param candidate A type, which may be a reference.
  * @return Whether the type is a `Result` of the runtime, by value
  */
 public f<bool> StdStructQuery.isStdStruct(const FnCheckContext& ctx, const QualType& candidate) {
@@ -139,7 +139,7 @@ public p reportDiscardedResult(FnCheckContext& ctx, NodeId call, bool isFunction
         return;
     }
     // A discarded `Result` is a soft error, also through a reference (`isResultObj` of the type without the reference), and `ignoreUnusedReturnValue` does not
-    // weaken it: the error is reported before the attribute is looked at (the comment of legacy says hard, the code reports a soft error)
+    // weaken it: the error is reported before the attribute is looked at (the comment says hard, the code reports a soft error)
     const QualType unwrapped = removeReferenceWrapper(*ctx.types, returnType);
     if results.isStdStruct(ctx, unwrapped) {
         ctx.softError(SemanticErrorType::DISCARDED_RESULT_VALUE, call, String("A Result<T> returned from a call must be handled: bind it to a variable, propagate it with the '!' operator, handle it with '.unwrapOr(...)'/'.unwrapOrElse(...)', or explicitly discard it by binding it to a variable with a name starting with '_'"));

@@ -26,7 +26,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// Tests of the overload resolution. The facts come from the reading of function-manager.spice and type-matcher.spice in legacy, and they are compared with the
+// Tests of the overload resolution. The facts come from the reading of function-manager.spice and type-matcher.spice, and they are compared with the
 // diagnostics of the corpus when the call checker lands (plan 5b.2).
 
 /**
@@ -264,8 +264,6 @@ f<bool> testIndexOrdersTheOverloadsByTheTextOfTheirLocation() {
     run.setLine(onLine10, 10u);
     run.setLine(onLine100, 100u);
     run.buildIndex();
-    // Legacy orders its functions by `name:L<line>C<col>` as text, byte by byte: `L100C1` and `L10C1` come in front of `L9C1`, and `L100C1` in front of `L10C1`, because
-    // a digit is less than the `C`
     const CandidateList* list = run.index.findInModule(makeModuleId(0u), run.interner.intern("f"));
     assert list != nil<const CandidateList*> && list.decls.getSize() == 3ul;
     assert list.decls.get(0ul) == onLine100 && list.decls.get(1ul) == onLine10 && list.decls.get(2ul) == onLine9;
@@ -273,11 +271,10 @@ f<bool> testIndexOrdersTheOverloadsByTheTextOfTheirLocation() {
 }
 
 #[test]
-f<bool> testRejectionOfTheLastCandidateInLegacyOrderIsReported() {
+f<bool> testRejectionOfTheLastCandidateOrderIsReported() {
     OverloadRun run;
     const QualType intType = run.simple(TypeKind::INT);
-    // `f(int&, int)` on line 9 rejects the temporary in front, `f(int, int&&)` on line 10 rejects the lvalue behind it. Legacy visits line 10 first, so the rejection
-    // of line 9 is the last one
+    // `f(int&, int)` on line 9 rejects the temporary in front, `f(int, int&&)` on line 10 rejects the lvalue behind it.
     const DeclId onLine9 = run.addFree("f", 0u, params2(run.ref(intType), intType));
     const DeclId onLine10 = run.addFree("f", 0u, params2(intType, run.rvalueRef(intType)));
     run.setLine(onLine9, 9u);
@@ -413,7 +410,7 @@ f<bool> testInstanceOfACallIsNoCandidate() {
     const QualType intType = run.simple(TypeKind::INT);
     const DeclId declId = run.addFunction("log", 0u, noDeclId(), QualType(), params1(run.simple(TypeKind::STRING)), true);
     assert run.callFree("log", 0u, args1(run.simple(TypeKind::STRING))).matches.getSize() == 1ul;
-    // The instance that the call checker makes for a call with extra arguments has the types of that call, and is skipped like the substantiations of legacy
+    // The instance that the call checker makes for a call with extra arguments has the types of that call, and is skipped like the substantiations
     const FunctionInstanceId extended = run.instances.addFunction(declId, Vector<QualType>(), 2ul);
     run.instances.functions.get(extended).paramTypes = params2(run.simple(TypeKind::STRING), intType);
     run.instances.functions.get(extended).isSubstantiation = true;
@@ -773,7 +770,7 @@ f<bool> testNewInstanceVoidsTheCache() {
     const QualType intType = run.simple(TypeKind::INT);
     run.addFree("f", 0u, params1(intType));
     assert run.callFree("f", 0u, args2(intType, intType)).isFound() == false;
-    // The call is made again after another overload was declared: legacy invalidates its cache of mismatches in the same way
+    // The call is made again after another overload was declared.
     run.addFree("f", 0u, params2(intType, intType));
     assert run.callFree("f", 0u, args2(intType, intType)).isFound();
     assert run.matcher.hits == 0ul;

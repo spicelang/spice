@@ -68,7 +68,7 @@ public f<llvm::Value> emitUnionFieldAddress(FnEmitContext& ctx, TypeId unionType
     const long tag = cast<long>(node.fieldIndex.index) + 1l;
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Type unionType = ctx.unit.types.lower(unionTypeId);
-    // legacy: the GEP of the first element is left out (insertStructGEP), the tag sits at the address of the union
+    // The GEP of the first element is left out (insertStructGEP), the tag sits at the address of the union
     const llvm::Value tagAddress = unionAddress;
     if !node.tagCheck {
         builder.createStore(builder.getInt32(tag), tagAddress);

@@ -43,7 +43,7 @@ import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
 // Tests of the statement checker. A body is parsed, and a scripted expression checker stands in for the one of 5a.5: it types an expression by its text. The
-// expectations are the visit order, the diagnostics and the texts of legacy (TC:2848-3417), also where it looks wrong. Those cases are marked `legacy quirk`.
+// expectations are the visit order, the diagnostics and the texts, also where it looks wrong.
 
 /**
  * Collects what the checkers report
@@ -386,7 +386,6 @@ f<bool> testDeclarations() {
     assert run.local("c").valueType.quals.isConst();
     // A `dyn` variable takes the type of the value, but a copy is not const
     assert run.kindOf(run.local("d").valueType, TypeKind::INT) && !run.local("d").valueType.quals.isConst();
-    // legacy quirk: a variable is initialized as soon as it is declared, also without a value
     assert run.isInitialized("e") && run.isInitialized("a");
     const DeclNode& withValue = run.sir.getDecl(run.sir.getChild(run.sir.getBlock(block).statements, 0u));
     assert withValue.kind == InitKind::DIRECT && isSirId(withValue.init);
@@ -517,7 +516,6 @@ f<bool> testLoopsAndTheirScopes() {
     assert !loops.ctx.lookupLocal(loops.interner.intern("i"), unused);
     const WhileNode& whileNode = loops.sir.getWhile(loops.sir.getChild(loops.sir.getBlock(block).statements, 1u));
     assert loops.sir.getBlock(whileNode.body).locals.count == 1u;
-    // legacy quirk: the do-while loop checks its body before its condition, the for loop its step before its body
     assert loops.logIs("t:bool c:b t:int t:int c:b e:0 t:int a:decl c:b c:b t:int");
     return true;
 }
@@ -570,7 +568,7 @@ f<bool> testUnreachableStatements() {
     assert afterReturn.sink.warnings.get(0ul) && afterReturn.sink.codes.get(0ul) == cast<unsigned int>(CompilerWarningType::UNREACHABLE_CODE);
     assert afterReturn.saw("This statement is unreachable");
 
-    // After an assignment of `result` nothing is marked, the flag of legacy stays set
+    // After an assignment of `result` nothing is marked, the flag stays set
     StmtRun afterResult = StmtRun("f<int> test() {\n    result = 1;\n    int a;\n}\n", true);
     assert afterResult.statementCount(afterResult.check()) == 2u && afterResult.count() == 0ul;
 
@@ -579,7 +577,7 @@ f<bool> testUnreachableStatements() {
     assert afterLoop.statementCount(afterLoop.check()) == 1u && afterLoop.count() == 1ul;
     StmtRun afterIf = StmtRun("p test() {\n    bool b;\n    if b {\n        return;\n    } else {\n        return;\n    }\n    int a;\n}\n", false);
     assert afterIf.statementCount(afterIf.check()) == 2u && afterIf.count() == 1ul;
-    // Deviation from legacy (5a.4 decision): a call of a noReturn function and a folded condition end the path here, where legacy marks only after panic and literals
+    // A call of a noReturn function and a folded condition end the path here.
     StmtRun afterStop = StmtRun("p test() {\n    stop();\n    int a;\n}\n", false);
     assert afterStop.statementCount(afterStop.check()) == 1u && afterStop.count() == 1ul;
     StmtRun afterFolded = StmtRun("p test() {\n    if true {\n        return;\n    }\n    int a;\n}\n", false);
@@ -665,8 +663,7 @@ f<bool> testScopeQueries() {
 
 #[test]
 f<bool> testFailedReturnStaysInTheFlow() {
-    // legacy decides on the AST: a return ends the path, whatever its expression is. So the statements behind are not checked, and there is no missing
-    // return error on top of the error of the return
+    // So the statements behind are not checked, and there is no missing return error on top of the error of the return
     StmtRun run = StmtRun("f<int> test() {\n    return unresolved;\n    int a = true;\n}\n", true);
     const SirId block = run.check();
     assert run.statementCount(block) == 1u && run.statementKind(block, 0u) == SirKind::RETURN;
@@ -683,7 +680,7 @@ f<bool> testFailedReturnStaysInTheFlow() {
 
 #[test]
 f<bool> testLoopConditionThatFoldsButIsNoLiteral() {
-    // The checker stores a folded loop condition as a constant node, so the loop counts as running forever, like in legacy
+    // The checker stores a folded loop condition as a constant node, so the loop counts as running forever
     StmtRun run = StmtRun("p test() {\n    while 1 == 1 {\n        return;\n    }\n    int a;\n}\n", false);
     const SirId block = run.check();
     assert run.statementCount(block) == 1u && run.count() == 1ul && run.saw("This statement is unreachable");
@@ -764,7 +761,6 @@ f<bool> testSwitchStatement() {
     const SirId coveredBlock = covered.check();
     assert covered.sir.getSwitch(covered.sir.getChild(covered.sir.getBlock(coveredBlock).statements, 1u)).coversAllEnumItems;
 
-    // legacy quirk: the same constant in two branches is not reported
     StmtRun duplicate = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n        case 1: {\n        }\n    }\n}\n", false);
     assert duplicate.statementCount(duplicate.check()) == 2u && duplicate.count() == 0ul;
 

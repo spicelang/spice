@@ -10,9 +10,8 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
-// Tests of the struct rules of the assignment (`performStructAssign`, legacy OR:862-900) and of the decisions that the declarations, the assignments and the
-// returns take from them. The expectations are the order of legacy and the cases `typechecker/structs/*` of the corpus. The constructors and destructors of the
-// structs here have empty bodies. They are checked before the body of `test`, which is the last one.
+// Tests of the struct rules of the assignment (`performStructAssign`. The expectations are the order and the cases `typechecker/structs/*` of the corpus.
+// The constructors and destructors of the structs here have empty bodies. They are checked before the body of `test`, which is the last one.
 
 // A struct that needs no call to be copied or destructed
 const string TRIVIAL = "type T struct {\n    int x\n    bool y\n}\n\n";
@@ -114,7 +113,7 @@ f<bool> testDeclarationCopiesWithTheCopyCtor() {
     return true;
 }
 
-// The result of `move` is an rvalue reference: it is moved with the move constructor, or copied if the struct has none (legacy: the copy ctor accepts rvalues)
+// The result of `move` is an rvalue reference: it is moved with the move constructor, or copied if the struct has none
 #[test]
 f<bool> testMoveUsesTheMoveCtorOrFallsBackToTheCopyCtor() {
     BuiltinRunOptions options;
@@ -164,7 +163,7 @@ f<bool> testAssignmentDestructsTheOverwrittenValue() {
     BuiltinRun unsafeBlock = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a, D b) {\n    unsafe {\n        b = a;\n    }\n}\n").getRaw(), options);
     assert unsafeBlock.isClean() && unsafeBlock.isComplete(unsafeBlock.getLastBody());
     assert countAssigns(unsafeBlock, unsafeBlock.getLastBody(), AssignKind::COPY_ASSIGN, false) == 1ul;
-    // A declaration ends with the variable holding a value (legacy marks it INITIALIZED, whatever the initializer), so the assignment destructs the old one
+    // A declaration ends with the variable holding a value, so the assignment destructs the old one
     BuiltinRun first = BuiltinRun((String(DESTRUCTIBLE) + "p test(D a) {\n    D b;\n    b = a;\n}\n").getRaw(), options);
     assert first.isClean() && first.isComplete(first.getLastBody());
     assert countAssigns(first, first.getLastBody(), AssignKind::COPY_ASSIGN, true) == 1ul;
@@ -193,8 +192,8 @@ f<bool> testAssignmentOfResultDestructsTheFirstValue() {
     return true;
 }
 
-// The first assignment is in a branch or a loop, which may not run: `result` may hold no value at the next one, so it destructs nothing (legacy destructed the
-// garbage of the copy). The same is true for a branch of a ternary, for an if without an else and for an if-else where one branch does not assign
+// The first assignment is in a branch or a loop, which may not run: `result` may hold no value at the next one, so it destructs nothing. The same is true for
+// a branch of a ternary, for an if without an else and for an if-else where one branch does not assign
 #[test]
 f<bool> testAssignmentOfResultThatMayNotHoldAValue() {
     BuiltinRunOptions options;
@@ -281,8 +280,8 @@ f<bool> testAssignmentToAManualFieldCallsNoDestructor() {
     return true;
 }
 
-// `*this = other` in a method overwrites the object of the method, so it destructs the old value like `*p = other` does (issue #1901: legacy leaked it, `this` is
-// never marked initialized). The same holds for a temporary that is taken over. In a constructor, nothing is destructed, since its body may construct the fields
+// `*this = other` in a method overwrites the object of the method, so it destructs the old value like `*p = other` does (issue #1901. The same holds for a
+// temporary that is taken over. In a constructor, nothing is destructed, since its body may construct the fields
 #[test]
 f<bool> testAssignmentToThisDestructsTheOldValue() {
     BuiltinRunOptions options;
@@ -368,7 +367,6 @@ f<bool> testReturnOfStructs() {
     return true;
 }
 
-// legacy case structs/error-struct-types-not-matching: another struct is no match, the rule of `=` reports it
 #[test]
 f<bool> testAssignmentOfAnotherStructIsAnError() {
     BuiltinRunOptions options;
@@ -377,7 +375,6 @@ f<bool> testAssignmentOfAnotherStructIsAnError() {
     return true;
 }
 
-// legacy case structs/error-const-struct-reassign
 #[test]
 f<bool> testConstStructCannotBeReassigned() {
     BuiltinRunOptions options;
@@ -386,7 +383,7 @@ f<bool> testConstStructCannotBeReassigned() {
     return true;
 }
 
-// A conversion that does not reach the lookup of the interfaces keeps its diagnostic: the pointer depths differ, so legacy reports the wrong operand types
+// A conversion that does not reach the lookup of the interfaces keeps its diagnostic: the pointer depths differ.
 #[test]
 f<bool> testPointerDepthMismatchToInterfaceKeepsItsError() {
     BuiltinRunOptions options;
@@ -397,7 +394,7 @@ f<bool> testPointerDepthMismatchToInterfaceKeepsItsError() {
 }
 
 // The interfaces of a struct that has no instance are unknown: a manifestation of a generic struct has none before 5d. The conversion to an interface and the cast
-// leave it to that package, they neither ask (legacy asserts that the struct exists) nor report a mismatch
+// leave it to that package, they neither ask nor report a mismatch
 #[test]
 f<bool> testInterfaceConversionOfAStructWithoutInstance() {
     BuiltinRunOptions options;

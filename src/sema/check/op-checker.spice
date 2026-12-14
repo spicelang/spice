@@ -20,8 +20,7 @@ import "@/syntax/ast/ast-node";
  * The checks of the operators that have side effects and the raising of the diagnostics (plan section 5.8): the part of `OpRuleManager` that 5a.3 left to the
  * checker. The pure part, the lookup in the rule table and the result of a row, is in `sema/ops/op-check`.
  *
- * Every operand is unwrapped from its reference wrapper here, like legacy does before it asks for a rule. A hard error does not unwind the check: the caller
- * gets the unresolved type and goes on (legacy `throwSemanticError`).
+ * Every operand is unwrapped from its reference wrapper here. A hard error does not unwind the check: the caller gets the unresolved type and goes on.
  */
 public type OpChecker struct {
     FnCheckContext* ctx
@@ -65,7 +64,7 @@ public p OpChecker.ensureNoConstAssign(NodeId node, const QualType& lhs, bool is
  * @param node The assignment, `++` or `--`
  * @param lhs The place that is written
  */
-// New in spice-next (issue #1827): legacy does not look at the `const` of a method
+// New in spice-next (issue #1827).
 public p OpChecker.warnConstObjectWrite(NodeId node, const TypedExpr& lhs) {
     if !this.ctx.isConstMethod || !lhs.constAccess || isConst(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, lhs.valueType)) {
         return;

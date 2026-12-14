@@ -20,7 +20,7 @@ import "@/sema/types/type-store";
 import "@/source/span";
 
 // Tests of the check of the manifestations of generic structs (WP 5d.6b): the preambles of their implicit members make the instances of the callees, which count as
-// used. The expectations come from `visitStructDefCheck` (type-checker.spice:1030-1193), applied to the manifestations, and from the instance dumps of the cases
+// used. The expectations come from `visitStructDefCheck`, applied to the manifestations, and from the instance dumps of the cases
 // of test/test-files/irgenerator/generics, that the harness compares.
 
 // ─── the preambles of the implicit members (WP 5d.6b) ─────────────────────────
@@ -70,7 +70,7 @@ f<bool> checkManifestations(ManifestRun& run, const string name) {
 #[test]
 f<bool> testDecisionAndPreambleShareTheCalleeInstance() {
     // Outer<int> is made by the field of Holder, before the sweep: its decision looks the copy constructor of Inner<int> up, which makes the instance and counts as
-    // used, like the matcher of legacy. The preamble finds the same instance
+    // used, like the matcher. The preamble finds the same instance
     ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE + "type Holder struct {\n    Outer<int> outer\n}\n");
     assert run.ok && run.count("Outer") == 2ul && run.count("Inner") == 2ul;
     assert run.hasImplicit(run.at("Outer", 1ul), CtorQuery::COPY);
@@ -119,9 +119,8 @@ f<bool> testManifestationMadeLaterIsCheckedByTheNextPass() {
 
 #[test]
 f<bool> testCopyConstructorOfThePresetCallsTheFieldCopyConstructor() {
-    // A manifestation that is made after the sweep has the implicit members of the preset, whose copy constructor takes the struct of the preset: legacy does not
-    // find it in the check of the struct, but its IR generator makes the copy constructor of the field when it emits the copy constructor of the manifestation.
-    // The check of next makes it, so that the body of the callee is checked before the emission (7.2)
+    // A manifestation that is made after the sweep has the implicit members of the preset, whose copy constructor takes the struct of the preset. The check of
+    // next makes it, so that the body of the callee is checked before the emission (7.2)
     ManifestRun run = ManifestRun(String(INNER_SOURCE) + OUTER_SOURCE);
     assert run.ok && run.count("Outer") == 1ul;
     const StructInstanceId later = run.manifest("Outer", TypeKind::INT);

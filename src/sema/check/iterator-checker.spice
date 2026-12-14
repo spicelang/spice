@@ -42,23 +42,23 @@ type IteratorMatch enum {
     AMBIGUOUS
 }
 
-const string ARRAY_ITERATOR_NAME = "ArrayIterator"; // legacy: symboltablebuilder/qual-type.spice:33
+const string ARRAY_ITERATOR_NAME = "ArrayIterator";
 const string ITERATE_NAME = "iterate";
 const string GET_ITERATOR_NAME = "getIterator";
 const string GET_NAME = "get";
 const string GET_IDX_NAME = "getIdx";
 const string IS_VALID_NAME = "isValid";
 const string NEXT_NAME = "next";
-// The type ids that `std/iterator/iterator` and `std/iterator/iterable` ask for with `core.compiler.fixedTypeId`. Legacy compares an interface by its type id only
-const unsigned long ITERATOR_INTERFACE_TYPE_ID = 255ul; // legacy: symboltablebuilder/qual-type.spice:34 (TYPE_ID_ITERATOR_INTERFACE)
-const unsigned long ITERABLE_INTERFACE_TYPE_ID = 256ul; // legacy: symboltablebuilder/qual-type.spice:36 (TYPE_ID_ITERABLE_INTERFACE)
+// The type ids that `std/iterator/iterator` and `std/iterator/iterable` ask for with `core.compiler.fixedTypeId`.
+const unsigned long ITERATOR_INTERFACE_TYPE_ID = 255ul;
+const unsigned long ITERABLE_INTERFACE_TYPE_ID = 256ul;
 
 /**
- * The protocol of a foreach loop (plan section 5.10, WP 5g.4): an array or a struct that implements `IIterable<T>` is turned into its iterator (`getIterator()`
- * of the struct, `iterate(array, size)` of `std/iterator/array-iterator` for an array), and the iterator, a struct that implements `IIterator<T>`, is asked for
+ * The protocol of a foreach loop (plan section 5.10, WP 5g.4): an array or a struct that implements `IIterable<T>` is turned into its iterator (`getIterator()` of
+ * the struct, `iterate(array, size)` of `std/iterator/array-iterator` for an array), and the iterator, a struct that implements `IIterator<T>`, is asked for
  * `get()` (or `getIdx()` with an index), `isValid()` and `next()`. The checker finds the functions and the type of the item, and checks the assignment of the item
- * from the item of the iterator, which decides the copy constructor of the item. The statement checker drives the four steps, because it owns the scopes and
- * the body: the anonymous iterator lives in the scope around the loop, the index in the head, and the item in the body, where legacy declares them.
+ * from the item of the iterator, which decides the copy constructor of the item. The statement checker drives the four steps, because it owns the scopes and the
+ * body: the anonymous iterator lives in the scope around the loop, the index in the head, and the item in the body.
  */
 public type IteratorChecker struct {
     FnCheckContext* ctx
@@ -94,7 +94,7 @@ public p IteratorChecker.ctor(FnCheckContext* ctx, SemaContext* sema, FunctionMa
 }
 
 /**
- * Whether a struct implements the interface with the type id. A manifestation that is not made yet has no interfaces (legacy asserts), the answer is unknown then
+ * Whether a struct implements the interface with the type id. A manifestation that is not made yet has no interfaces, the answer is unknown then
  *
  * @param known Receives whether the struct has an instance
  */
@@ -153,7 +153,7 @@ f<IteratorMatch> IteratorChecker.matchMethod(NodeId node, DeclId owner, const Qu
     return this.match(node, request, out);
 }
 
-// The return type of a matched protocol function. A procedure has none, legacy sees `dyn` there
+// The return type of a matched protocol function. A procedure has none.
 f<QualType> IteratorChecker.returnTypeOf(const OverloadMatch& match) {
     return isTypeId(match.returnType.id) ? match.returnType : makeSimpleQualType(*this.ctx.types, TypeKind::DYN);
 }
@@ -189,8 +189,7 @@ f<IteratorMatch> IteratorChecker.matchArrayIterate(ModuleId module, NodeId itera
 
 /**
  * The first step: the expression, the iterator that it stands for, and the local that holds it. An iterable is turned into its iterator by an explicit call, and
- * the local holds that value. An iterator is bound by a reference, like legacy iterates the object itself and not a copy of it. The local is declared in the
- * scope around the loop, where legacy inserts the anonymous entry that destructs the iterator of an iterable once that scope ends
+ * the local holds that value. An iterator is bound by a reference. The local is declared in the scope around the loop.
  */
 public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
     TypeStore& store = *this.ctx.types;
@@ -275,7 +274,7 @@ public f<bool> IteratorChecker.checkIterator(NodeId id, ForeachParts& parts) {
     call.callee = getIterator.instance;
     call.calleeDecl = getIterator.decl;
     const SirId callId = this.ctx.sir.addCall(call, iteratorType, this.ctx.getSpan(node.iteratorAssign));
-    // The local takes the value over, like the anonymous entry of legacy that destructs it with the scope
+    // The local takes the value over, like the anonymous entry that destructs it with the scope
     decl.local = this.ctx.declareLocal(noSymbol(), iteratorType, node.iteratorAssign, false);
     decl.init = callId;
     decl.kind = InitKind::DIRECT;
@@ -293,7 +292,7 @@ f<TypedExpr> IteratorChecker.makeArraySize(NodeId _node, const QualType& arrayTy
     sizeType.quals.set(QUAL_SIGNED, false);
     ConstNode constNode;
     constNode.value = this.ctx.consts.add(makeConstLong(cast<long>(store.get(arrayType.id).arraySize)));
-    // The size is made by the compiler and has no position: legacy takes it from the array type and sets no source location for it
+    // The size is made by the compiler and has no position.
     TypedExpr size = makeTemporaryExpr(this.ctx.sir.addConst(constNode, sizeType, Span()), sizeType);
     size.isConstant = true;
     size.constant = constNode.value;
@@ -329,7 +328,7 @@ public f<bool> IteratorChecker.checkHead(NodeId id, ForeachParts& parts) {
 
 /**
  * The third step, in the head scope, behind the declaration of the index: the index of the loop is a `long`, and the functions are found on the struct of the
- * iterator. The first one that is not found ends the check without an error, like legacy (the body is not checked, and the code generation fails on it)
+ * iterator. The first one that is not found ends the check without an error
  */
 public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
     TypeStore& store = *this.ctx.types;
@@ -345,7 +344,7 @@ public f<bool> IteratorChecker.checkProtocol(NodeId id, ForeachParts& parts) {
     if !this.findStructDecl(iteratorType, owner) {
         return false;
     }
-    // Each match gets its own object: assigning a match to one that holds a match already does not destruct the old one with the stage0 compiler (legacy semantics)
+    // Each match gets its own object: assigning a match to one that holds a match already does not destruct the old one with the stage0 compiler
     OverloadMatch fct;
     if hasIdx {
         if this.matchMethod(id, owner, iteratorType, this.getIdxName, false, fct) != IteratorMatch::FOUND {
@@ -420,7 +419,6 @@ public f<bool> IteratorChecker.checkItem(NodeId id, ForeachParts& parts) {
     const astn::ForeachLoopNode& node = this.ctx.ast.getForeachLoop(id);
     const astn::DeclStmtNode& itemDecl = this.ctx.ast.getDeclStmt(node.itemVarDecl);
     const QualType iteratorItemType = parts.itemType;
-    // Legacy visits the declaration of the item as a declaration statement, so an initializer is checked first
     SirId initializer = noSirId();
     StructAssignment declOutcome;
     QualType itemType = isNodeId(itemDecl.assignExpr) ? this.checkItemInitializer(node.itemVarDecl, itemDecl, initializer, declOutcome) : this.ctx.exprs.resolveDataType(itemDecl.dataType);

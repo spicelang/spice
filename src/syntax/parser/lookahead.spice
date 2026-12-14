@@ -208,9 +208,8 @@ public f<long> Lookahead.matchDataType(long startOffset) {
 
 /**
  * A data type, that is followed by a keyword and the end of a declaration, is a declaration with a keyword as name, e.g. `int* p = &i;`.
- * The declaration parser reports the keyword (#1835). Legacy did not see a declaration here and failed at the type.
+ * The declaration parser reports the keyword (#1835).
  */
-// legacy: parser/parser.spice:417-420, extended for #1835
 public f<bool> Lookahead.isDeclStmtAhead() {
     const long afterType = this.matchDataType(0l);
     if afterType < 0l {

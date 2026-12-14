@@ -126,8 +126,8 @@ type SmallNode struct {
     bool value
 }
 
-// The legacy test interleaved objects of two types in one allocator. A typed arena holds one type, so the alignment is
-// checked across blocks, whose size is not a multiple of the object size, and two arenas stay apart
+// A typed arena holds one type, so the alignment is checked across blocks, whose size is not a multiple of the object
+// size, and two arenas stay apart
 #[test]
 f<bool> testArenaMixedAlignment() {
     DefaultMemoryManager memoryManager;

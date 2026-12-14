@@ -14,7 +14,7 @@ import "@/modules/graph/module-graph";
 import "@/modules/loader/module-loader";
 import "@/source/source-manager";
 
-// Tests of the AST dump. The dot code and the file names are the ones of legacy (source-file.spice, runASTVisualizer and dumpOutput). The dump
+// Tests of the AST dump. The dot code and the file names are the ones (source-file.spice, runASTVisualizer and dumpOutput). The dump
 // itself runs through the binary: the 29 ParserTests cases and the import cases compare it with the corpus.
 
 public type DumpRun struct {

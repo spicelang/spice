@@ -155,7 +155,7 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
             // A pointer to a struct might be stored as pointer to an interface, which the struct implements
             itemValue = convertToInterfacePtrIfRequired(ctx, resolveValue(ctx, fields.get(i), valueTypes.get(i)), fieldType, valueTypes.get(i));
         }
-        // legacy: insertStructGEP uses the base pointer for the field at offset 0
+        // `insertStructGEP` uses the base pointer for the field at offset 0
         const unsigned int elementIndex = cast<unsigned int>(interfaceCount + i) + (hasVTablePtr ? 1u : 0u);
         const llvm::Value fieldAddress = elementIndex == 0u ? structAddr : builder.createStructGEP(llvmStructType, structAddr, elementIndex);
         builder.createStore(itemValue, fieldAddress);

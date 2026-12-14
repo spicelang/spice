@@ -5,7 +5,7 @@ import "@/sema/model/const-value";
 
 /**
  * The folding of the operators of constant expressions (plan section 5.8), as pure functions over `ConstValue`. They port
- * `ASTNode.getCompileTimeValue` of legacy and keep its rules, bugs included (the plan reproduces a legacy bug first and fixes it as a recorded
+ * `ASTNode.getCompileTimeValue` and keep its rules, bugs included (the plan reproduces a bug first and fixes it as a recorded
  * deviation, section 8.8):
  *
  * - every operand is read with `asLong`, whatever its type. A narrow value is zero-extended, so the int -1 is 4294967295 for a comparison or
@@ -15,8 +15,8 @@ import "@/sema/model/const-value";
  *
  * Chains (`a + b - c`) are folded left-associatively by the caller, which applies `foldBinary` to the accumulator and the next operand.
  *
- * `||` and `&&` are lazy in legacy: the fold stops at the first operand that decides the result, so later operands are never evaluated, and
- * neither is a nested division by zero (a hard error in legacy). `foldBinary` gets operands that exist already, so the caller has to ask
+ * `||` and `&&` are lazy: the fold stops at the first operand that decides the result, so later operands are never evaluated, and
+ * neither is a nested division by zero (a hard error). `foldBinary` gets operands that exist already, so the caller has to ask
  * `shortCircuits` before it evaluates the next operand.
  */
 
@@ -50,8 +50,8 @@ public type FoldUnaryOp enum {
 }
 
 /**
- * Result of a fold. A division by zero has no value (`value` is a long 0 then): the caller reports the legacy diagnostic `Dividing by zero is not
- * allowed.` at the divisor (a hard error for the lazy fold of legacy, AST:3593 and 3599, a soft error in the check of the type checker, TC:515-540).
+ * Result of a fold. A division by zero has no value (`value` is a long 0 then): the caller reports the diagnostic `Dividing by zero is not
+ * allowed.` at the divisor (a hard error for the lazy fold,, a soft error in the check of the type checker).
  *
  * The flag is the rule of the lazy fold: the divisor read as a long is zero. The check of the type checker is different: it tests the divisor
  * in its own type (`isZeroInKind`) and skips a divisor that contains a double constant. The checker integration (5a.5) uses that one.
@@ -79,14 +79,13 @@ f<long> wrapMul(long a, long b) {
     return cast<long>(cast<unsigned long>(a) * cast<unsigned long>(b));
 }
 
-// The shift count is masked to six bits, like the x86 shift that the legacy compiler ran on. Legacy has no range check
+// The shift count is masked to six bits, like the x86 shift that the compiler ran on.
 const long SHIFT_COUNT_MASK = 63l;
 
 /**
  * Fold a binary operator
  *
- * Arithmetic wraps (two's complement), without relying on signed overflow, see `wrapAdd`. `MIN / -1` is MIN and `MIN % -1` is 0, where the
- * legacy compiler would trap.
+ * Arithmetic wraps (two's complement), without relying on signed overflow, see `wrapAdd`. `MIN / -1` is MIN and `MIN % -1` is 0.
  *
  * @param op Operator
  * @param lhs Left operand (the accumulator of a chain)
@@ -139,8 +138,7 @@ public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const ConstVal
 /**
  * @param op Operator
  * @param lhs Left operand, already evaluated
- * @return Whether `op` is `||` with a true or `&&` with a false left operand: legacy does not evaluate the right operand then, and the result is
- *         the left operand's truth value
+ * @return Whether `op` is `||` with a true or `&&` with a false left operand.
  */
 public f<bool> shortCircuits(FoldOp op, const ConstValue& lhs) {
     if op == FoldOp::LOGICAL_OR {
@@ -157,7 +155,7 @@ public f<bool> shortCircuits(FoldOp op, const ConstValue& lhs) {
  * from `1 << 32` is zero, although its long is not
  *
  * @param divisor Value of the divisor
- * @param kind Kind of the type of the divisor: long, int, short, or char for everything else (legacy: byte and char)
+ * @param kind Kind of the type of the divisor: long, int, short, or char for everything else
  * @return Whether the divisor is zero in that type
  */
 public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {

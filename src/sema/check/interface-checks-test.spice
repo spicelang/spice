@@ -4,7 +4,7 @@
 import "@/sema/check/builtin-checker-test";
 
 // Tests of the default methods of interfaces and the names of the parameters of a method that implements a signature. The expectations are the diagnostics of
-// legacy (TC:975-986, 996-1028) and the cases interfaces/error-default-method-* of test/test-files/typechecker.
+// the cases interfaces/error-default-method-* of test/test-files/typechecker.
 
 // ─── default methods ──────────────────────────────────────────────────────────
 
@@ -44,7 +44,7 @@ f<bool> testDefaultMethodReturnTypeMustMatch() {
     return true;
 }
 
-// The qualifiers of the top level do not count for the match, like in legacy: `const int` implements `int`
+// The qualifiers of the top level do not count for the match: `const int` implements `int`
 #[test]
 f<bool> testQualifiersOfTheTopLevelDoNotCount() {
     BuiltinRunOptions options;

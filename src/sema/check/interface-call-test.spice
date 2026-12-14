@@ -3,7 +3,7 @@
 // Own imports
 import "@/sema/check/call-checker-test";
 
-// Tests of the call of a method through an interface (WP 5e.4c). The expectations are the diagnostics of legacy (TC:5143-5156, 5188-5234) and the cases
+// Tests of the call of a method through an interface (WP 5e.4c). The expectations are the diagnostics and the cases
 // interfaces/error-interface-returned-by-value* of test/test-files/typechecker.
 
 // The method of a pointer to an interface is the signature of the interface, and the call is complete

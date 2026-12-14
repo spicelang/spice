@@ -37,7 +37,7 @@ import "@/source/span";
 /**
  * Emits the statements of a body: blocks, expression statements, declarations, returns, the statements with control flow (`if`, the loops, `switch`, `break`,
  * `continue` and `fallthrough`) and assertions. The jumps know their target from the SIR (drop elaboration names the loop or the switch), so no stack of
- * enclosing statements is needed, like legacy keeps in `breakTargets` and `continueTargets`
+ * enclosing statements is needed
  */
 public type StmtEmitter struct {
     public FnEmitContext* fnCtx
@@ -120,7 +120,7 @@ public p StmtEmitter.emitBlock(SirId id) {
 }
 
 /**
- * Open a lexical block of the debug info at the position, like the `ScopeHandle` of legacy does. The block ends with popScope()
+ * Open a lexical block of the debug info at the position, like the `ScopeHandle` does. The block ends with popScope()
  */
 p StmtEmitter.pushScope(const Span& span) {
     if !this.fnCtx.unit.debug.full {
@@ -134,7 +134,6 @@ p StmtEmitter.popScope() {
     this.fnCtx.unit.debug.popLexicalBlock();
 }
 
-// legacy: ir-generator.spice:visitExprStmt (the expression is visited, its value is dropped)
 p StmtEmitter.emitExprStmt(SirId id) {
     const ExprStmtNode& node = this.fnCtx.body.store.getExprStmt(id);
     // The constructor call of a field in the preamble of a constructor shares the this pointer of the preamble. The checker adds it, so it has no span
@@ -165,7 +164,7 @@ p StmtEmitter.emitDecl(SirId id) {
                 // The variable takes the storage of a temporary over, unless the address is a phi that merges two independent temporaries (a ternary): its lifetime
                 // markers need a real alloca. Any other struct is trivially copyable and is copied bit by bit
                 if this.fnCtx.body.store.getKind(node.init) == SirKind::TERNARY && rhs.ptr.isNull() && rhs.refPtr.isNull() && !rhs.value.isNull() {
-                    // The struct of a ternary that is a phi of two values is stored into the variable (legacy: the value of the result)
+                    // The struct of a ternary that is a phi of two values is stored into the variable
                     address = this.fnCtx.insertAlloca(localType);
                     this.fnCtx.setLocalAddr(node.local, address);
                     this.fnCtx.declareLocal(node.local, address);
@@ -206,7 +205,7 @@ p StmtEmitter.emitDecl(SirId id) {
             }
         }
         case InitKind::ZERO: {
-            // A variable without initializer. Legacy stores the default value in the debug and test builds
+            // A variable without initializer.
             address = this.fnCtx.insertAlloca(this.fnCtx.lower(localType));
             this.fnCtx.setLocalAddr(node.local, address);
             this.fnCtx.declareLocal(node.local, address);
@@ -237,7 +236,7 @@ p StmtEmitter.emitDecl(SirId id) {
             assert false;
         }
     }
-    // The variable name goes to the stack slot at the end, like legacy does, so LLVM numbers equal names in the order of the declarations
+    // The variable name goes to the stack slot at the end, so LLVM numbers equal names in the order of the declarations
     // The iterator of a `foreach` is an anonymous variable
     if local.name != noSymbol() {
         address.setName(this.fnCtx.interner.get(local.name));
@@ -306,7 +305,7 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     if defaultConst == noConstId() {
         // The value names a global: its load is stored
         this.fnCtx.setLocation(node.header.span);
-        // A function that is used as a value is a fat pointer (legacy: ir-generator.spice:4339-4356)
+        // A function that is used as a value is a fat pointer
         const DeclKind globalKind = this.fnCtx.model.decls.get(defaultGlobal).kind;
         const bool isFunction = globalKind == DeclKind::FUNCTION || globalKind == DeclKind::PROCEDURE;
         llvm::Value globalAddress;
@@ -321,7 +320,7 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
         this.fnCtx.unit.builder.createStore(globalValue, address);
         return;
     }
-    // legacy: the visit of the value of the field sets the location
+    // The visit of the value of the field sets the location
     this.fnCtx.setLocation(node.header.span);
     this.fnCtx.unit.builder.createStore(emitConstValue(*this.fnCtx, placeType, this.fnCtx.consts.get(defaultConst), node.header.span), address);
 }
@@ -437,7 +436,6 @@ f<String> StmtEmitter.getLine(SirId id) {
 /**
  * The value of a condition
  */
-// legacy: ir-generator.spice:resolveValueInExprScope (the temporaries of the condition follow with the calls)
 f<llvm::Value> StmtEmitter.emitCondition(SirId cond) {
     ExprResult res = this.exprs.emit(cond);
     return resolveValue(*this.fnCtx, res, this.exprs.getType(cond));
@@ -696,7 +694,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
     } else {
         itemAddress = ctx.insertAlloca(ctx.lower(item.valueType), String(ctx.interner.get(item.name)));
         ctx.setLocalAddr(node.itemBinding, itemAddress);
-        // legacy: visitDeclStmt of the item declares the variable behind its stack slot
+        // `visitDeclStmt` of the item declares the variable behind its stack slot
         ctx.declareLocal(node.itemBinding, itemAddress);
     }
     ExprResult itemResult;
@@ -727,11 +725,11 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
     const QualType itemRefType = hasIdx ? ctx.store.get(ctx.model.getInstance(node.getIdx).returnType.id).templateTypes.get(1ul) :
         ctx.model.getInstance(node.get).returnType;
     if kind == TypeKind::REF {
-        // legacy: doAssignment of a declaration binds a reference in a new stack slot, which replaces the one of the declaration
+        // `doAssignment` of a declaration binds a reference in a new stack slot, which replaces the one of the declaration
         // A reference to a struct might be bound to a reference to an interface, which the struct implements
         const llvm::Value refSlot = ctx.insertAlloca(llvm::getPtrTy(*ctx.unit.context));
         ctx.setLocalAddr(node.itemBinding, refSlot);
-        ctx.declareLocal(node.itemBinding, refSlot); // legacy: doAssignment of a reference declaration
+        ctx.declareLocal(node.itemBinding, refSlot);
         builder.createStore(convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, itemResult), item.valueType, itemRefType), refSlot);
     } else if kind == TypeKind::STRUCT {
         emitShallowCopy(ctx, resolveAddress(ctx, itemResult), ctx.lower(item.valueType), itemAddress);
@@ -864,7 +862,6 @@ p StmtEmitter.emitAssertFailure(const AssertNode& node) {
 
     RuntimeDecls stdFunctions = RuntimeDecls(this.fnCtx.unit);
     llvm::IRBuilder& builder = this.fnCtx.unit.builder;
-    // legacy declares `fprintf` before it loads `stderr`
     const llvm::Function fprintfFct = stdFunctions.getFPrintf();
     Vector<llvm::Value> fprintfArgs;
     fprintfArgs.pushBack(stdFunctions.getStdErr());

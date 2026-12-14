@@ -11,7 +11,7 @@ import "@/sema/types/type-store";
 /**
  * What the emission of an expression yields: the value, the address of the value, the address of the address of the value (a reference or a dereferenced
  * pointer), or a combination. A place (a variable, a field, an element, a dereference) yields its address, and the value is loaded when an operand needs it. The
- * loads therefore happen in the order in which the operands are resolved, which is the order of legacy (`LLVMExprResult` of the IRGenerator: `value`, `ptr` and
+ * loads therefore happen in the order in which the operands are resolved, which is the order (`LLVMExprResult` of the IRGenerator: `value`, `ptr` and
  * `refPtr`)
  */
 public type ExprResult struct {
@@ -54,7 +54,6 @@ public f<ExprResult> makePlaceResult(llvm::Value ptr) {
 /**
  * @return The LLVM type of the value that a type refers to: the referenced type for a reference, the type itself for any other
  */
-// legacy: qual-type.spice (removeReferenceWrapper), used by resolveValue
 public f<llvm::Type> lowerReferenced(FnEmitContext& ctx, const QualType& qualType) {
     const TypeNode& node = ctx.store.get(qualType.id);
     return ctx.unit.types.lower(node.kind == TypeKind::REF ? node.inner : qualType.id);
@@ -63,7 +62,6 @@ public f<llvm::Type> lowerReferenced(FnEmitContext& ctx, const QualType& qualTyp
 /**
  * @return The type that a reference refers to, the type itself for any other. The qualifiers stay
  */
-// legacy: qual-type.spice (removeReferenceWrapper), used by resolveValue
 public f<QualType> getReferencedType(FnEmitContext& ctx, const QualType& qualType) {
     const TypeNode& node = ctx.store.get(qualType.id);
     return node.kind == TypeKind::REF ? QualType(node.inner, qualType.quals) : qualType;

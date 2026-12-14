@@ -13,7 +13,7 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
 // Tests of the cleanup that the checker decides at the end of the scopes: which locals and temporaries are destructed and freed, in which order, and at which
-// scope. The expectations are `doScopeCleanup` and `doExprScopeCleanup` of legacy. The function `test` is the last body that is checked.
+// scope. The expectations are `doScopeCleanup` and `doExprScopeCleanup`. The function `test` is the last body that is checked.
 
 // A struct with a destructor, so a variable of it is destructed. `T` has none
 const string CLEANUP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype T struct {\n    int x\n}\n\nf<D> make() {\n    return D{1};\n}\n\nf<bool> check(const D& d) {\n    return true;\n}\n\n";
@@ -154,7 +154,7 @@ f<bool> testTernaryBranchTemporary() {
     return true;
 }
 
-// A heap pointer that was only declared owns nothing yet, but its state counts as owning, so it is freed (legacy: DECLARED and INITIALIZED)
+// A heap pointer that was only declared owns nothing yet, but its state counts as owning, so it is freed
 #[test]
 f<bool> testDeclaredHeapPointerIsFreed() {
     assert checkCleanup("p test() {\n    heap int* a;\n}\n", 1ul, 0ul, 1ul);

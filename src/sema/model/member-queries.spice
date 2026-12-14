@@ -14,8 +14,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // The questions that the decisions about the implicit members of a struct, the triviality of a type and the lookup of a constructor ask of the methods of a struct
-// instance (plan section 5.11). Legacy answers them with scans over the functions of the scope of the struct (`hasAnyCtor`, `hasCopyCtor`, `hasDtor`, ... in
-// function-manager.spice:841-1045). The instance holds the same functions, the ones of the source in the order of their preparation and the implicit ones that the
+// instance (plan section 5.11). The instance holds the same functions, the ones of the source in the order of their preparation and the implicit ones that the
 // decisions add behind them, so the scans are the same.
 
 /**
@@ -91,8 +90,7 @@ public f<bool> MemberQueries.isNamed(FunctionInstanceId method, Symbol name) {
 }
 
 /**
- * The methods of a struct that a scan looks at. The methods of a manifestation of a generic struct are the ones that the source declares (they belong to the preset:
- * legacy copies the scope of the preset, which has them) and its own implicit members, decided on its concrete fields
+ * The methods of a struct that a scan looks at. The methods of a manifestation of a generic struct are the ones that the source declares (they belong to the preset
  *
  * @param instance The struct
  * @return The methods in the order of the scan: the declared ones of the preset, then the ones of the instance
@@ -205,7 +203,7 @@ public f<bool> MemberQueries.hasDtor(const StructInstance& instance) {
 /**
  * @param structDecl A struct declaration
  * @param name The name of a method
- * @return Whether the source declares a method of the name, also one that is not prepared yet. This is the answer of the name registry of legacy, which the
+ * @return Whether the source declares a method of the name, also one that is not prepared yet. This is the answer of the name registry, which the
  *         collection fills before any preparation
  */
 public f<bool> MemberQueries.declaresMethod(DeclId structDecl, Symbol name) {

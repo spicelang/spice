@@ -36,7 +36,7 @@ const unsigned int LEVEL_CAST = 10u;
  *
  * A level without an operator returns its first operand unwrapped, so the slot of a node can hold any expression kind. The
  * nodes are built bottom-up: a node that wraps its first operand reserves its id after that operand was parsed, which is the
- * order of legacy (`createNodeWrappingLastChild`), and its span starts where the first operand starts.
+ * order (`createNodeWrappingLastChild`), and its span starts where the first operand starts.
  */
 public type ExprParser struct {
     ParserState* state = nil<ParserState*>
@@ -173,7 +173,7 @@ f<int> ExprParser.operatorIndex(unsigned int level, TokenType t) {
 }
 
 /**
- * Parse a binary level, which is one of the legacy functions `parseLogicalOrExpr` to `parseMultiplicativeExpr`. The equality and
+ * Parse a binary level, which is one functions `parseLogicalOrExpr` to `parseMultiplicativeExpr`. The equality and
  * the relational level take one operator, the others any number. A level without operator returns its first operand.
  *
  * @param level Precedence level
@@ -489,7 +489,7 @@ f<NodeId> ExprParser.parseValue() {
 
 /**
  * constant: MINUS? (DOUBLE_LIT | INT_LIT | SHORT_LIT | LONG_LIT) | CHAR_LIT | STRING_LIT | TRUE | FALSE
- * The literal is validated here, like legacy does. Sema decodes it later (`syntax/literal`).
+ * The literal is validated here. Sema decodes it later (`syntax/literal`).
  *
  * @return CONSTANT
  */

@@ -205,7 +205,7 @@ p VTableEmitter.emitInitializer(const PendingVTable& entry) {
         segment.pushBack(llvm::getNullValue(ptrTy));
         segment.pushBack(entry.typeInfo);
         for unsigned long k = 0ul; k < virtualMethods.getSize(); k++ {
-            // legacy: the functions of an interface are never registered with the code generation, so the vtable of an interface holds a nullptr for each of its
+            // The functions of an interface are never registered with the code generation, so the vtable of an interface holds a nullptr for each of its
             // methods, the default methods included
             llvm::Value target = llvm::getNullValue(ptrTy);
             if !isInterface {

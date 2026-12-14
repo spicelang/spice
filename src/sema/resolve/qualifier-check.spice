@@ -65,7 +65,7 @@ f<bool> isSignableKind(TypeKind kind) {
         kind == TypeKind::GENERIC;
 }
 
-// The name of what the data type belongs to. legacy: typechecker/type-checker.spice:2578-2590
+// The name of what the data type belongs to.
 f<String> getDefinitionName(const QualifierContext& context) {
     if context.isGlobal {
         return String("global variable");

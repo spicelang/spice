@@ -17,10 +17,9 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// Tests of the name mangling. The expected strings are the ones that the legacy compiler writes (checked with `build/spice build --dump-ir` on the same
+// Tests of the name mangling. The expected strings are the ones (checked with `build/spice build --dump-ir` on the same
 // declarations): `_ZN3BoxIiE3setERKi`, `_ZN2Pt3sumEi`, `_Z2idIiEii`, `_Z3cidIKiEii`, `_Z1wPiA4_iRKiOiPPKc`, `_Z1cPFiiEPFviE`, `_Z1ujtmh`, `_Z1hPVhPh`,
-// `_Z2pt2Pt3BoxI3BoxIiEE`, `_ZN3BoxIiE3putIiiEEvi`. The nested names and the enum element follow the algorithm of legacy (the legacy front end gives an enum
-// parameter the type `int`, so no program shows the enum element).
+// `_Z2pt2Pt3BoxI3BoxIiEE`, `_ZN3BoxIiE3putIiiEEvi`. The nested names and the enum element follow the algorithm.
 
 /**
  * The parts that a mangler needs. It is built in place and never moved: the mangler points into it

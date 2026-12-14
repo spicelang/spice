@@ -41,7 +41,7 @@ public const f<NodeId> AstStore.getChild(const ChildRange& range, unsigned int i
 
 /**
  * Reserve the id of a node, before the node exists. The parser reserves it when a rule starts and passes it in the header of the
- * node it adds later, so a node gets a smaller id than its descendants, like the ids of legacy (`Parser.createNode`)
+ * node it adds later, so a node gets a smaller id than its descendants
  */
 public f<NodeId> AstStore.reserveNode() {
     const NodeId id = makeNodeId(cast<unsigned int>(this.nodes.size()));

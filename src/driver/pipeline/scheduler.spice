@@ -38,7 +38,7 @@ import "@/source/span";
 import "@/syntax/ast/ast-children";
 import "@/tools/viz/dependency-graph";
 
-// The scheduler runs the stages of a compilation over the modules in the order of legacy (`compileProject` in main.spice and the `run*` methods of
+// The scheduler runs the stages of a compilation over the modules in the order (`compileProject` in main.spice and the `run*` methods of
 // `SourceFile`), and it owns the checkpoints. The stages behind the front end are not there yet, so the scheduler runs the front end only (WP 3.2).
 // The timers, the statistics and the progress bar are observers: the loader reports the stages of the front end to the scheduler, which hands the
 // events to them.
@@ -81,7 +81,7 @@ f<string> getStageDisplayName(StageKind stage) {
 /**
  * @param options Resolved options
  * @param stage Stage of the loader
- * @return Whether the stage is timed. Legacy times the AST visualizer only if it dumps (`dumpAST || testMode`)
+ * @return Whether the stage is timed.
  */
 f<bool> isStageTimed(const ResolvedOptions& options, FrontEndStage stage) {
     return stage != FrontEndStage::AST_VISUALIZER || options.dump.dumpAST || options.testMode;
@@ -129,7 +129,7 @@ public p Scheduler.onStageStop(ModuleId module, FrontEndStage stage) {
  * @return The exit code
  */
 f<int> Scheduler.failMiddleEnd() {
-    // The rounds of the bodies end with the soft errors, if no hard error was reported before (legacy: `checkForSoftErrors` behind the loop of a module)
+    // The rounds of the bodies end with the soft errors, if no hard error was reported before
     if !this.context.engine.mustStop() {
         this.context.engine.flushSoftErrors(this.context.sourceManager);
     }
@@ -184,7 +184,7 @@ f<bool> Scheduler.resolveLoaderOptions(LoaderOptions& loaderOptions) {
 
 /**
  * Run the front end of the compilation: load the main file and everything it imports, and dump the ASTs that were asked for. A fatal or hard error
- * is the last output (like `abortWithError` of legacy), and the statistics are written if they were asked for and the front end went through.
+ * is the last output (like `abortWithError`), and the statistics are written if they were asked for and the front end went through.
  *
  * @param aborted Receives whether the front end was ended on request (`--abort-after-dump`), which ends the compilation as well
  * @return The exit code: 0 if the front end went through, 1 for the error that stopped it
@@ -224,12 +224,12 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     const bool ok = loader.load(options.mainSourceFile);
     aborted = loader.aborted;
     if !ok {
-        // The message of the error that stopped the front end is the last output, like in legacy. The bar goes first
+        // The message of the error that stopped the front end is the last output. The bar goes first
         this.context.progress.clear();
         return this.failWithStop();
     }
-    // Every module is collected now: merge the names, prepare the declarations and check the bodies, which ends with a hard error where legacy stops. A load that
-    // was ended on request has not collected all modules
+    // Every module is collected now: merge the names, prepare the declarations and check the bodies, which ends with a hard error. A load that was ended on
+    // request has not collected all modules
     this.context.frontEndTimer.stop();
     this.context.middleEndTimer.start();
     if !aborted {
@@ -248,7 +248,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         return this.failWithStop();
     }
     if aborted {
-        // The statistics are not written for an aborted compilation, like in legacy
+        // The statistics are not written for an aborted compilation
         this.context.progress.clear();
         return EXIT_CODE_SUCCESS;
     }
@@ -258,7 +258,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         this.context.progress.clear(); // The dumps print to the console
     }
     if options.dump.dumpDependencyGraph {
-        // Legacy runs the visualizer at the end of the middle end. The type checker is not there, so it runs behind the front end
+        // The type checker is not there, so it runs behind the front end
         if !this.dumpDependencyGraph(loader) {
             return this.failWithStop();
         }
@@ -268,7 +268,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
         }
     }
     if options.dump.dumpSymbolTable || options.dump.dumpTypes || options.dump.dumpInstances || options.dump.dumpSir {
-        // Legacy dumps them in the type checker, at the end of the middle end and after the code generation. None of them is there, so they run behind the front end
+        // None of them is there, so they run behind the front end
         IDiagnosticSink* dumpSink = &this.context.engine;
         if !runSemaDumps(options, dumpSink, this.context.sema, this.context.interner, this.context.sourceManager, loader, &pipelineHooks.bodies, &pipelineHooks.consts, &pipelineHooks.ops) {
             return this.failWithStop();
@@ -294,7 +294,7 @@ public f<int> Scheduler.runFrontEnd(bool& aborted) {
     }
     bool backEndAborted = false;
     if backEndRuns {
-        // Legacy runs the back end per module behind the middle end. The new pipeline runs the back end of all modules behind the front end
+        // The new pipeline runs the back end of all modules behind the front end
         IDiagnosticSink* backEndSink = &this.context.engine;
         this.context.backEndTimer.start();
         this.context.progress.setPhase(COMPILE_PHASE_BACK_END);
@@ -375,7 +375,7 @@ f<int> Scheduler.finish(ModuleLoader& loader, const LintConfig& lintConfig, bool
 /**
  * @param options Resolved options
  * @return Whether the compilation reaches the back end: every compilation does, except for the lint run. A dump does not end the compilation, only
- * `--abort-after-dump` does, which the stages check on their own, like legacy
+ * `--abort-after-dump` does, which the stages check on their own
  */
 f<bool> needsBackEnd(const ResolvedOptions& options) {
     return !options.lintOnly;

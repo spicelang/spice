@@ -5,7 +5,7 @@ import "@/codegen/target/target-settings";
 import "@/driver/options/options-types";
 import "@/driver/pipeline/ir-dump";
 
-// Tests of what the IR dump takes from the resolved options. The IR itself is tested in codegen/llvm, the dump of a whole program is compared with legacy by the
+// Tests of what the IR dump takes from the resolved options. The IR itself is tested in codegen/llvm, the dump of a whole program is checked by the
 // differential harness (`--stages ir-O0`).
 
 #[test]

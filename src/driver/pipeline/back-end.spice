@@ -30,7 +30,7 @@ import "@/modules/graph/module-graph-orders";
 
 const unsigned long MIN_SHARD_COST = 20000ul; // The size of a shard in nodes of the checked bodies, below which the split costs more than it gains
 
-// The back end of the compilation: it runs the back end job of every module in the order of legacy (`SourceFile.runBackEnd`), hands the object files to the link step and
+// The back end of the compilation: it runs the back end job of every module in the order (`SourceFile.runBackEnd`), hands the object files to the link step and
 // sums the statistics. The jobs of the modules run one after the other, or on a pool of worker threads (`shouldRunBackEndInParallel`). The merge of the results is always done on the main thread in the order of the modules, so
 // the linker inputs, the warnings and the error that stops the compilation do not depend on which job was faster.
 

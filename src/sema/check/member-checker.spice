@@ -33,7 +33,7 @@ import "@/syntax/ast/nodes-expr" as astn;
  * looked through, and the field is found by name: a struct also looks into its composed fields, a union only in its own fields. The result is a place, a
  * `FieldAccess` with the path to the field, or a `UnionFieldAccess`.
  *
- * Every error of the access is a soft error and ends the visit with an unresolved result. The field entry that legacy returns with the result (for the lifecycle of
+ * Every error of the access is a soft error and ends the visit with an unresolved result. The field entry that is returned with the result (for the lifecycle of
  * the field in a constructor, `areAllFieldsInState`) and the request of the stack trace runtime module for a union come with the lifetimes (5c.3) and with the
  * runtime modules of the bodies (5g).
  */
@@ -68,8 +68,7 @@ f<String> MemberChecker.text(Symbol symbol) {
     return String(this.interner.get(symbol));
 }
 
-// Whether the module that declares the type is imported by the module of the body. Legacy asks the direct imports only: a struct that a module reaches through
-// another one, e.g. as the result of a call, is not checked
+// Whether the module that declares the type is imported by the module of the body.
 f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
     ModuleId declModule;
     if this.graph == nil<ModuleGraph*> || !this.fields.getDeclModule(aggregate, declModule) {
@@ -78,9 +77,8 @@ f<bool> MemberChecker.isImportedBy(const QualType& aggregate) {
     return this.graph.imports(this.module, declModule);
 }
 
-// Whether the field can be accessed from a module that imports the struct: its type is public. Legacy copies the `public` of the declaration into the qualifiers of
-// a type that names a struct, a union or an interface, so a pointer to a public struct is public, whatever the field says. An enum, an alias and every other
-// type carry only what the field declares
+// Whether the field can be accessed from a module that imports the struct: its type is public. An enum, an alias and every other type carry only what the field
+// declares
 f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
     if fieldType.quals.isPublic() {
         return true;
@@ -116,7 +114,6 @@ f<bool> MemberChecker.isFieldPublic(const QualType& fieldType) {
  * @param owner The struct or union that declares the field (not the one that was asked, if the field is composed)
  * @param fieldType The type of the field with its qualifiers
  */
-// legacy: TC:5597-5601 (visitFctPtrFieldCall), same condition as TC:4656-4659
 public f<bool> MemberChecker.isFieldHidden(const QualType& owner, const QualType& fieldType) {
     return this.isImportedBy(owner) && !this.isFieldPublic(fieldType);
 }
@@ -167,7 +164,7 @@ f<TypedExpr> MemberChecker.checkStructField(NodeId id, const astn::PostfixUnaryE
     TypeStore& store = *this.ctx.types;
     FieldRef field;
     const FieldLookupResult found = this.fields.lookupStructField(lhsBase, node.identifier, field);
-    if found == FieldLookupResult::NO_INSTANCE { // The type has no instance: the manifestation was not made (legacy asserts on one that fails its conditions, 5d.4)
+    if found == FieldLookupResult::NO_INSTANCE { // The type has no instance: the manifestation was not made
         if !reportUnmadeManifestation(*this.sema, *this.printer, *this.interner, *this.ctx, id, lhsBase) {
             this.ctx.markUnsupported();
         }

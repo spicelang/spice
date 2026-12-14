@@ -61,8 +61,7 @@ public f<FoldOp> getFoldOp(OpKind op) {
 
 /**
  * The fold of a chain of operands (`a + b - c`) from left to right. An expression has a compile-time value if all its operands have one. The value is
- * the legacy one: `||` and `&&` stop at the operand that decides, and a division by zero has no value (legacy aborts when something asks for the value,
- * the soft error of the check for a constant divisor comes first for the integer types)
+ * the one: `||` and `&&` stop at the operand that decides, and a division by zero has no value
  */
 public type ConstChain struct {
     bool structural // All operands so far are constants

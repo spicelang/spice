@@ -13,8 +13,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
-// Tests of the side tables, the lifecycle and the captures. The legacy compiler has no builtin tests for them: the facts come from the reading of lifecycle.spice,
-// capture.spice and symbol-table-entry.spice.
+// Tests of the side tables, the lifecycle and the captures.
 
 #[test]
 f<bool> testStatesStartWithTheDefaultsAndKeepWhatIsWritten() {
@@ -113,7 +112,7 @@ f<bool> testRevisitRequestsAreTakenOnceAndReadableWhenFrozen() {
 /**
  * @param error An error of a change of state
  * @param name Name of the variable
- * @return The message of legacy
+ * @return The message
  */
 f<String> getLifecycleErrorMessage(LifecycleError error, const String& name) {
     if error == LifecycleError::DESTROY_UNINITIALIZED {

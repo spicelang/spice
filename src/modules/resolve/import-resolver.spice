@@ -9,11 +9,9 @@ import "@/base/system";
 import "@/diag/codes";
 import "@/modules/fs/file-system";
 
-// legacy: importcollector/import-collector.spice:21-22, 56-158, 201-217 (visitImportDef, getPackageDir) and util/system-util.spice:417-438
-// (resolvePlatformSpecificSourceFile). The resolution of the path of an import: which file does `import "..."` mean? It is a pure function of
-// the import path, the importing file, the roots and the answers of `IFileSystem`. It reads no scope and creates no module: the duplicate
-// check of the import name and the creation of the module are the job of the loader, which calls the resolver first, like legacy checks the
-// path before the name.
+// The resolution of the path of an import: which file does `import "..."` mean? It is a pure function of the import path, the importing
+// file, the roots and the answers of `IFileSystem`. It reads no scope and creates no module: the duplicate check of the import name and the
+// creation of the module are the job of the loader, which calls the resolver first.
 
 const string PACKAGES_DIR_PREFIX = "spice_packages/";
 const string PACKAGES_DIR_INFIX = "/spice_packages/";
@@ -41,7 +39,7 @@ public type ResolvedImport struct {
 }
 
 /**
- * Why an import cannot be resolved. The message is the one of legacy.
+ * Why an import cannot be resolved. The message is the one.
  */
 public type ImportError struct {
     public SemanticErrorType code = SemanticErrorType::INVALID_IMPORT_PATH
@@ -126,7 +124,7 @@ public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, co
 }
 
 /**
- * Resolve the path of an import to a file. The checks run in the order of legacy: the path is relative, it has no '..' component, the
+ * Resolve the path of an import to a file. The checks run in the order: the path is relative, it has no '..' component, the
  * root is chosen ('std/', '@/' or the dir of the importer), a candidate file exists, and the file stays inside the permitted directory
  * tree (the dir of the root, or the dir of the package for a file in spice_packages: Spice Shaker installs path dependencies as symlinks).
  *
@@ -134,7 +132,7 @@ public f<FilePath> resolvePlatformSpecificCandidate(const ImportRoots& roots, co
  * @param importer Path of the importing file
  * @param roots Roots of the compilation
  * @param fs File system
- * @return The file, or the error with the message of legacy
+ * @return The file, or the error with the message
  */
 public f<ImportResolution> resolveImport(const String& importPath, const FilePath& importer, const ImportRoots& roots, IFileSystem* fs) {
     // Validate the import path before resolving it against any base directory. Import paths must be relative and

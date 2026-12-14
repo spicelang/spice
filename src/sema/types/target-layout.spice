@@ -7,10 +7,10 @@ import "std/data/vector";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
-// Size, alignment and field offsets of types, asked by sema for `sizeof`, `alignof` and `offsetof` (plan 4.4, 5.8 and 5.12). Legacy asks the LLVM data layout of
-// the lowered LLVM type (type.spice:770-806). Here sema needs no LLVM module: `ITargetLayout` gives the layout of the scalars of the target, and the layout of
-// the aggregates is computed here with the rules of the LLVM data layout, on the shapes that `toLLVMType` (type.spice:593-758) builds. `codegen/target`
-// implements `ITargetLayout` from the data layout string of the target, and `sema/model` implements `IAggregateShapes` from the struct and union instances.
+// Size, alignment and field offsets of types, asked by sema for `sizeof`, `alignof` and `offsetof` (plan 4.4, 5.8 and 5.12). Here sema needs no LLVM module:
+// `ITargetLayout` gives the layout of the scalars of the target, and the layout of the aggregates is computed here with the rules of the LLVM data layout, on
+// the shapes that `toLLVMType` (type.spice:593-758) builds. `codegen/target` implements `ITargetLayout` from the data layout string of the target, and
+// `sema/model` implements `IAggregateShapes` from the struct and union instances.
 
 /**
  * Size and alignment in bytes, of a scalar, an array or an aggregate. The size is the alloc size: it includes the padding up to the alignment
@@ -42,7 +42,7 @@ public type ITargetLayout interface {
 }
 
 /**
- * The element lists of the structs and unions, that the layout of an aggregate is made of. The lists are the ones of `toLLVMType` in legacy
+ * The element lists of the structs and unions, that the layout of an aggregate is made of. The lists are the ones of `toLLVMType`
  */
 public type IAggregateShapes interface {
     /**
@@ -54,7 +54,7 @@ public type IAggregateShapes interface {
     /**
      * @param structType A struct type
      * @return Whether the struct has a vtable pointer of its own, which is the first element of the LLVM struct (a struct without interfaces that emits a
-     * vtable). The layout adds the pointer itself: legacy asks LLVM for a pointer type and registers no type for it
+     * vtable). The layout adds the pointer itself.
      */
     public f<bool> hasVTablePtr(TypeId structType);
 
@@ -102,7 +102,6 @@ public f<unsigned long> alignTo(unsigned long offset, unsigned long align) {
  * @param packed Whether the struct is packed
  * @return The layout, with the offset of each element
  */
-// legacy: LLVM data layout of an LLVM struct type, built in symboltablebuilder/type.spice:660-692 (toLLVMType, struct case)
 public f<AggregateLayout> layoutStruct(const Vector<ScalarLayout>& elements, bool packed) {
     AggregateLayout layout;
     unsigned long offset = 0ul;
@@ -121,8 +120,7 @@ public f<AggregateLayout> layoutStruct(const Vector<ScalarLayout>& elements, boo
 }
 
 /**
- * Lay out a union. Legacy lowers it to `{ i32, [0 x MaxAlignType], [maxSize x i8] }`: the tag, then the payload, which is aligned like the field with the
- * greatest alignment, and as big as the biggest field. The offsets of the result are the ones of the three elements: the tag, the alignment array and the payload
+ * Lay out a union. The offsets of the result are the ones of the three elements: the tag, the alignment array and the payload
  *
  * @param tag Layout of the tag
  * @param fields Layouts of the fields
@@ -166,7 +164,7 @@ public f<ScalarLayout> layoutArray(const ScalarLayout& element, unsigned long co
  * @param store The type store
  * @param id The type. It must not have generic parts
  * @param out Receives the size and the alignment
- * @return Whether the type has a layout. A dyn, generic, alias, invalid or unresolved type has none (legacy: "Cannot determine LLVM type")
+ * @return Whether the type has a layout. A dyn, generic, alias, invalid or unresolved type has none
  */
 public f<bool> getTypeLayout(ITargetLayout* target, IAggregateShapes* shapes, const TypeStore& store, TypeId id, ScalarLayout& out) {
     const TypeNode& node = store.get(id);

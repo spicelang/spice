@@ -34,9 +34,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the implicit members of the manifestations of generic structs (WP 5d.6a). The legacy compiler has no builtin tests for them: the expectations come from
-// `matchStruct` (struct-manager.spice:249-262) and the decisions of `createImplicitDefaultMembers` (type-checker.spice:7084-7700), applied to the concrete fields of the
-// manifestation, and from the cases of test/test-files/irgenerator/generics, that the test suite runs through the binary.
+// Tests of the implicit members of the manifestations of generic structs (WP 5d.6a).
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation with the instantiation switched on, so the manifestations that it names are
@@ -234,7 +232,7 @@ f<bool> testManifestationAfterTheSweepIsDecidedWhenItIsMade() {
 
 #[test]
 f<bool> testMoveConstructorOnlyForTheManifestationsOfTheSweep() {
-    // A heap pointer needs a move constructor. The manifestation that exists at the sweep gets one, a later one is decided without it, like legacy: the move falls
+    // A heap pointer needs a move constructor. The manifestation that exists at the sweep gets one, a later one is decided without it: the move falls
     // back to the copy there
     ManifestRun run = ManifestRun("type T dyn;\ntype Box<T> struct {\n    heap byte* data\n    T value\n}\ntype Holder struct {\n    Box<int> box\n}\n");
     assert run.ok && run.count("Box") == 2ul;

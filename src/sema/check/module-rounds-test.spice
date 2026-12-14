@@ -308,7 +308,7 @@ f<bool> testAModuleThatIsLoadedWhileTheRoundsRunIsVisited() {
     return true;
 }
 
-// A variable without a type ends the rounds, behind the loop of its module and only if no soft error was reported (legacy: `ensureSuccessfulTypeInference`)
+// A variable without a type ends the rounds, behind the loop of its module and only if no soft error was reported
 #[test]
 f<bool> testAnUninferredVariableEndsTheRoundsBehindTheLoopOfItsModule() {
     ModuleGraph graph;

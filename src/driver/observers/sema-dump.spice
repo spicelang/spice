@@ -22,9 +22,8 @@ import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-printer";
 import "@/source/source-manager";
 
-// The observers that dump the symbol table (`--dump-symtab`), the type registry (`--dump-types`) and the instances (`--dump-instances`): to the console, or to files with `--dump-to-files`. All
-// are white-box dumps (plan section 8.6). Legacy dumps the symbol table of every file at the end of its type checker post stage and the type registry once,
-// after the code generation of the main file. The instances are dumped at the end of the middle end, before the code generation. The new pipeline dumps all of them behind the front end, once the declarations of all modules are prepared.
+// The observers that dump the symbol table (`--dump-symtab`), the type registry (`--dump-types`) and the instances (`--dump-instances`): to the console, or to files with `--dump-to-files`. All are white-box dumps (plan section 8.6). The
+// instances are dumped at the end of the middle end, before the code generation. The new pipeline dumps all of them behind the front end, once the declarations of all modules are prepared.
 
 /**
  * @param module The main file
@@ -54,7 +53,7 @@ public f<bool> outputDump(const ResolvedOptions& options, IDiagnosticSink* sink,
 }
 
 /**
- * Dump what `--dump-symtab`, `--dump-types` and `--dump-instances` ask for: the symbol table of each module in the order of the modules, then the instances, then the type registry (the order of legacy)
+ * Dump what `--dump-symtab`, `--dump-types` and `--dump-instances` ask for: the symbol table of each module in the order of the modules, then the instances, then the type registry (the order)
  *
  * @param options Resolved options
  * @param sink Sink for the error
@@ -77,7 +76,7 @@ public f<bool> runSemaDumps(const ResolvedOptions& options, IDiagnosticSink* sin
             if !outputDump(options, sink, String("Symbol Table"), getSymbolTableDumpFileName(loader.graph.get(module)), json) {
                 return false;
             }
-            // The flag ends the compilation after the first dump that was requested, like legacy (`dumpOutput`)
+            // The flag ends the compilation after the first dump that was requested
             if options.dump.abortAfterDump {
                 return true;
             }

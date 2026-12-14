@@ -13,8 +13,7 @@ import "@/base/id-vec";
 // stage. The loader (WP 3.3c) creates the modules and the edges, the scheduler walks the orders of module-graph-orders.
 
 /**
- * The attributes of a module (`#![core.compiler.<name> = true]`). The legacy names are the ones of ast/attributes.spice:15-20. Plan section 5.5
- * names the first two wrongly. A value is read as bool before it is validated, so a non-bool value reads as false. That is legacy behavior, reproduced first (plan, results of WP 3.3a, finding 6).
+ * The attributes of a module (`#![core.compiler.<name> = true]`). Plan section 5.5 names the first two wrongly. A value is read as bool before it is validated, so a non-bool value reads as false.
  */
 public const string ATTR_ALWAYS_KEEP_ON_NAME_COLLISION = "core.compiler.alwaysKeepOnNameCollision";
 public const string ATTR_WARNINGS_IGNORE = "core.compiler.warnings.ignore";
@@ -36,7 +35,7 @@ public type Module struct {
     public bool ignoreWarnings // core.compiler.warnings.ignore
     public bool requiresOs // core.compiler.requiresOs
     public unsigned int importedRuntimeModules // Bit mask of the runtime modules that this module requested (RuntimeModule values)
-    public Map<String, ModuleId> dependencies // Change it only through ModuleGraph.addDependency, which keeps the dependants and the cached components right. By import name, in byte order of the name (not in import order, like the std Map of legacy)
+    public Map<String, ModuleId> dependencies // Change it only through ModuleGraph.addDependency, which keeps the dependants and the cached components right. By import name, in byte order of the name (not in import order, like the std Map)
     public Vector<ModuleId> dependants // One entry per addDependency call, in call order. Duplicates stay
 }
 
@@ -103,7 +102,7 @@ public f<bool> Module.setAttribute(const String& attrName, bool value) {
 
 /**
  * The modules of one compilation and the edges between them. Single-threaded: the queries on components fill a cache on first use. Modules are never removed, so an id stays valid. The ids are dense in creation
- * order, which is the order of `sourceFilesInCreationOrder` of legacy.
+ * order, which is the order of `sourceFilesInCreationOrder`.
  */
 public type ModuleGraph struct {
     IdVec<Module> modules
@@ -188,7 +187,7 @@ public f<bool> ModuleGraph.imports(ModuleId importer, ModuleId imported) {
 }
 
 /**
- * @return The dependencies of the module in the order of legacy: by import name. A copy, so the caller may add modules while it walks them
+ * @return The dependencies of the module in the order: by import name. A copy, so the caller may add modules while it walks them
  */
 public f<Vector<ModuleDependency>> ModuleGraph.getDependencies(ModuleId id) {
     Vector<ModuleDependency> dependencies;
@@ -273,11 +272,10 @@ f<bool> ModuleGraph.findOsRequiringModuleRec(ModuleId id, Vector<bool>& visited,
 
 /**
  * @return Whether both modules are in the same strongly connected component, i.e. each reaches the other (a module is in its own component).
- * Computed once with Tarjan's algorithm and again only after an edge or a module was added. Legacy has no components: it asks
- * `dependsOn(dependant)` for every dependant that is not type-checked yet. The two agree only for a dependant that has an import edge to the
- * module: then "the module reaches the dependant" is the same as "same component". `addDependency` appends a dependant also if the import name
- * existed already and no edge was added, so a dependant can lack the edge. The readiness check of the scheduler therefore keeps asking
- * `dependsOn`, unless it first makes sure that each dependant has an edge (`imports`).
+ * Computed once with Tarjan's algorithm and again only after an edge or a module was added. The two agree only for a dependant that has an
+ * import edge to the module: then "the module reaches the dependant" is the same as "same component". `addDependency` appends a dependant also
+ * if the import name existed already and no edge was added, so a dependant can lack the edge. The readiness check of the scheduler therefore
+ * keeps asking `dependsOn`, unless it first makes sure that each dependant has an edge (`imports`).
  */
 public f<bool> ModuleGraph.isInSameComponent(ModuleId a, ModuleId b) {
     this.ensureComponents();

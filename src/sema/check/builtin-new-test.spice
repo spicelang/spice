@@ -11,7 +11,7 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
-// Tests of `__new` and `__placement_new`. The expectations are the order of legacy and the cases `typechecker/builtins/error-new` and `error-placement-new` of
+// Tests of `__new` and `__placement_new`. The expectations are the order and the cases `typechecker/builtins/error-new` and `error-placement-new` of
 // the corpus. The function `test` is the last body that is checked.
 
 // A struct with a constructor, which `__new<S>()` has no match for
@@ -71,7 +71,7 @@ f<bool> testNewOfAPrimitive() {
     return true;
 }
 
-// legacy case builtins/error-new, and the argument that does not match the template type. A `long` is no `int`: the types have to be the same
+// A `long` is no `int`: the types have to be the same
 #[test]
 f<bool> testNewOfAPrimitiveWithWrongArguments() {
     BuiltinRunOptions options;
@@ -92,8 +92,7 @@ f<bool> testNewOfAStructWithACtor() {
     return true;
 }
 
-// legacy case builtins/error-new: a struct that needs a constructor and has none for the arguments. Arguments that no constructor takes, for a struct that is
-// not trivially constructible, are not found either
+// Arguments that no constructor takes, for a struct that is not trivially constructible, are not found either
 #[test]
 f<bool> testNewOfAStructWithoutAMatchingCtor() {
     BuiltinRunOptions options;
@@ -115,7 +114,6 @@ f<bool> testNewOfATrivialStruct() {
     return true;
 }
 
-// Legacy takes the first argument of a struct that is trivially constructible, whatever the other arguments are, and ignores no argument that a constructor takes
 #[test]
 f<bool> testNewOfATrivialStructWithAnyArgument() {
     BuiltinRunOptions options;
@@ -126,7 +124,7 @@ f<bool> testNewOfATrivialStructWithAnyArgument() {
 }
 
 // A parameter that owns its struct gets a copy of the argument, made by the copy constructor, also of a temporary. A reference parameter takes the argument
-// as it is. Legacy looks the copy constructors up for all parameters
+// as it is.
 #[test]
 f<bool> testNewArgumentsOfTheCtor() {
     BuiltinRunOptions options;
@@ -160,8 +158,6 @@ f<bool> testPlacementNew() {
     return true;
 }
 
-// legacy case builtins/error-placement-new: the count of the arguments includes the pointer, the pointer is checked at its own node before the rest, and a
-// struct without a matching constructor is reported at the call
 #[test]
 f<bool> testPlacementNewErrors() {
     BuiltinRunOptions options;
@@ -177,7 +173,7 @@ f<bool> testPlacementNewErrors() {
     return true;
 }
 
-// `Type.toPtr` ends the compilation at once in legacy: a reference as template type has no pointer
+// `Type.toPtr` ends the compilation at once: a reference as template type has no pointer
 #[test]
 f<bool> testNewOfAReference() {
     BuiltinRunOptions options;

@@ -11,8 +11,8 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 
-// Tests of the metadata: the type of an alloca, the access tags of the loads and stores, the branch weights and `noredzone`. The expected IR is the one of legacy for
-// x86-64 Linux at -O0, except for the hash of the type, which differs from legacy's (plan decision of 5b.3)
+// Tests of the metadata: the type of an alloca, the access tags of the loads and stores, the branch weights and `noredzone`. The expected IR is the one for
+// x86-64 Linux at -O0, except for the hash of the type, which differs from (plan decision of 5b.3)
 
 f<String> irOfTypedLocals(bool tbaa) {
     // int i = 123; long j = i; int k = i;

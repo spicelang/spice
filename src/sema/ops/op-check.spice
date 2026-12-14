@@ -13,13 +13,13 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
 /**
- * The pure part of the operator checks of legacy (`OpRuleManager`, plan section 5.8): the lookup in the rule table, the result type of a row, the
+ * The pure part of the operator checks (`OpRuleManager`, plan section 5.8): the lookup in the rule table, the result type of a row, the
  * messages and the rules of the casts. The checker (5a.4 and 5a.5) calls them and does the rest of `OpRuleManager`: the operator overload lookup, the
  * constness and unsafe checks, the lifecycle side effects and the raising of the diagnostics. Every operand is a type without reference wrapper.
  */
 
 /**
- * `applyIntegerSignedness` of legacy: the result of an int, short or long operation is unsigned, if the lhs (and the rhs with `considerRhs`) has the
+ * `applyIntegerSignedness`: the result of an int, short or long operation is unsigned, if the lhs (and the rhs with `considerRhs`) has the
  * kind of the result and is unsigned. So `unsigned int + long` is a signed long, and `int + unsigned long` an unsigned long.
  *
  * @param resultType The result type of the rule
@@ -50,8 +50,7 @@ public f<QualType> applyIntegerSignedness(const TypeStore& store, const QualType
  * @param lhs Type of the lhs operand (the only one of a unary operator)
  * @param rhs Type of the rhs operand. Ignored for a unary operator
  * @return The id of the row, or `noOpRuleId()` if the operator does not apply to the types. The conditions of the row hold: an `RHS_UNSIGNED` row needs an
- * unsigned rhs, and a `POINTS_TO_CHAR` row a pointer operand to char. The legacy order of the special cases before the table does not matter, because
- * a pointer and a string never meet a row of the table
+ * unsigned rhs, and a `POINTS_TO_CHAR` row a pointer operand to char.
  */
 public f<OpRuleId> lookupOpRule(TypeStore& store, const OpRuleTable& table, OpKind op, const QualType& lhs, const QualType& rhs) {
     const bool isUnary = getOpInfo(op).isUnary;
@@ -175,8 +174,8 @@ public type CastVerdict enum {
 }
 
 /**
- * The result of `checkCast`. `heapMismatch` asks for the unsafe check of the heap qualifier, which is independent of the verdict: legacy reports it and
- * goes on with the rules. `result` is the target type without reference wrapper, and invalid if the cast is rejected
+ * The result of `checkCast`. `heapMismatch` asks for the unsafe check of the heap qualifier, which is independent of the verdict. `result` is the
+ * target type without reference wrapper, and invalid if the cast is rejected
  */
 public type CastCheck struct {
     public CastVerdict verdict
@@ -206,7 +205,7 @@ f<CastCheck> makeCastCheck(CastVerdict verdict, bool heapMismatch, const QualTyp
 }
 
 /**
- * The rules of `getCastResultType`, in the order of legacy: the identity (ignoring the qualifiers), a string and a pointer or array of char, the upcast of a
+ * The rules of `getCastResultType`, in the order: the identity (ignoring the qualifiers), a string and a pointer or array of char, the upcast of a
  * struct pointer to an interface or a composed base (safe), then the casts that need an unsafe block (pointer and string to each other, long to and from
  * a pointer or string, a function or procedure to a pointer to byte), and the table of the primitives.
  *
@@ -224,7 +223,7 @@ public f<CastCheck> checkCast(TypeStore& store, const OpRuleTable& table, IRelat
     const TypeKind lhsKind = getKind(store, lhs.id);
     const TypeKind rhsKind = getKind(store, rhs.id);
     const bool heapMismatch = lhs.quals.isHeap() != rhs.quals.isHeap();
-    // The identity: the same type, or a cast that changes only qualifiers. The string to `const char*` special case of `matches` is dead in legacy, so a
+    // The identity: the same type, or a cast that changes only qualifiers. The string to `const char*` special case of `matches` is dead, so a
     // string to `char*` is the rule below
     if matchesQual(store, lhs, rhs, false, true, true) {
         return makeCastCheck(CastVerdict::OK, heapMismatch, lhs);

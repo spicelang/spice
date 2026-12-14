@@ -14,7 +14,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
 /**
- * Prints the AST as the body of a dot graph, in the format of the legacy ASTVisualizer. The driver adds the preamble
+ * Prints the AST as the body of a dot graph, in the format of the ASTVisualizer. The driver adds the preamble
  * (`digraph {`, `rankdir`, `label`) and the closing brace, like SourceFile.runASTVisualizer.
  */
 public type AstDotPrinter struct {
@@ -42,12 +42,12 @@ p AstDotPrinter.printNode(NodeId id, const String& parentNodeId) {
         suffix++;
     }
     this.usedNodeIds.insert(nodeId);
-    // Every line carries one leading space, because the legacy visualizer prefixes the code of every child with one
+    // Every line carries one leading space.
     this.dot += " " + nodeId + " [color=\"lightgreen\",label=\"" + name + "\"];\n";
     if !parentNodeId.isEmpty() {
         this.dot += " " + parentNodeId + " -> " + nodeId + ";\n";
     }
-    // The children are visited in the order of `children` in the legacy AST
+    // The children are visited in the order of `children` in the AST
     Vector<NodeId> children;
     collectChildren(*this.store, id, children);
     foreach NodeId child : children {

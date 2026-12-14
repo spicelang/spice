@@ -91,7 +91,7 @@ f<OverloadMatch> makeManifestationMatch(TypeStore& store, const FunctionInstance
 
 /**
  * Find the method of a struct that matches the arguments. The candidates are matched in the order of the methods, the ties are broken like the matcher of the
- * calls does. Every candidate that matches counts as used, like legacy marks them
+ * calls does. Every candidate that matches counts as used
  *
  * @param store The type store
  * @param instances The instances of the compilation
@@ -104,7 +104,7 @@ f<OverloadMatch> makeManifestationMatch(TypeStore& store, const FunctionInstance
  * @param thisType The type of `this`, the type of the struct
  * @param args The arguments
  * @param strict Match the qualifiers strictly
- * @param markUsed Whether the match counts as used. Legacy's `lookupFunction` does not
+ * @param markUsed Whether the match counts as used.
  * @return The method, `noFunctionInstanceId()` if none matches
  */
 public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& instances, const DeclTable& decls, AnalysisTables& analysis, IRelationsEnv* env,
@@ -139,7 +139,7 @@ public f<FunctionInstanceId> lookupMethod(TypeStore& store, InstanceTable& insta
         if !outcome.matched {
             continue;
         }
-        // The instance of a method of a manifestation is made behind the match of each candidate, in the order of the candidates, like legacy does
+        // The instance of a method of a manifestation is made behind the match of each candidate, in the order of the candidates
         OverloadMatch match;
         if isDeclared && hooks != nil<IGenericHooks*> {
             match = makeManifestationMatch(store, method, mapping, hooks, span);

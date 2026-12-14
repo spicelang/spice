@@ -112,7 +112,7 @@ f<bool> testPrettyFilePathAndLocation() {
     // A source without a path has no prefix
     assert prettyNameless == "1:1";
     assert lineAndColumn == "L2C5" && prettyLine == "L2";
-    // The default CodeLoc of legacy had no path, line 0 and column 0
+    // The default CodeLoc had no path, line 0 and column 0
     assert formatLineAndColumn(sourceManager, Span()) == "L0C0";
     assert formatPrettyLine(sourceManager, Span()) == "L0";
     assert formatPrettyLocation(sourceManager, Span()) == "0:0";
@@ -123,7 +123,7 @@ f<bool> testPrettyFilePathAndLocation() {
  * Line of a span as `L<line>`, which the block names of the IR contain
  *
  * @param sourceManager Manager of the file the span lies in
- * @param span Span. An invalid span formats like the default CodeLoc of legacy
+ * @param span Span. An invalid span formats like the default CodeLoc
  * @return Line string
  */
 f<String> formatPrettyLine(const SourceManager& sourceManager, const Span& span) {

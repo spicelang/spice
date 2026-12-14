@@ -13,7 +13,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token";
 import "@/syntax/lexer/token-stream";
 
-// Tests of the lexer. The expectations come from the legacy lexer (src/lexer/lexer.spice), the LexerTests of the test suite
+// Tests of the lexer. The expectations come from the lexer (src/lexer/lexer.spice), the LexerTests of the test suite
 // and the quirks that the port has to keep. The error cases of the suite run in-process here, because the new binary has no
 // command that lexes a file yet. They joined the suite once the binary has `--dump-ast` (WP 2.5).
 
@@ -270,7 +270,7 @@ f<bool> testLexerStringLiterals() {
     return true;
 }
 
-// A '\r' ends a char literal, but not a string. An escaped line break is part of the string. Both are legacy behavior
+// A '\r' ends a char literal, but not a string. An escaped line break is part of the string.
 #[test]
 f<bool> testLexerStringQuirks() {
     LexResult lexed = LexResult("\"a\rb\" \"c\\\nd\"");
@@ -304,7 +304,7 @@ f<bool> testLexerLineCommentAtTheEndOfTheInput() {
     return true;
 }
 
-// '/**/' is an empty block comment, and a comment ends at its first '*/', also behind several '*' (legacy bug #1907)
+// '/**/' is an empty block comment, and a comment ends at its first '*/', also behind several '*'
 #[test]
 f<bool> testLexerBlockCommentEnds() {
     LexResult empty = LexResult("/**/ a */ b");
@@ -325,8 +325,8 @@ f<bool> testLexerBlockCommentEnds() {
     return true;
 }
 
-// A block or doc comment that is not closed before the end of the input is an error at its start (legacy bug #1908). The error
-// shows the opening delimiter. A '*' as the last byte is no assertion (legacy bug #1906)
+// A block or doc comment that is not closed before the end of the input is an error at its start. The error
+// shows the opening delimiter. A '*' as the last byte is no assertion
 #[test]
 f<bool> testLexerUnterminatedBlockComment() {
     assert lexError("a /* never closed") == "[Error|Lexer] source.spice:1:3: Tokenizing failed: token recognition error at: '/*'";
@@ -337,7 +337,7 @@ f<bool> testLexerUnterminatedBlockComment() {
     return true;
 }
 
-// '..' needs a third '.', else it is an error and no assertion (legacy bug #1906)
+// '..' needs a third '.', else it is an error and no assertion
 #[test]
 f<bool> testLexerTwoDotsAreAnError() {
     assert lexError("a = 1..x;") == "[Error|Lexer] source.spice:1:6: Tokenizing failed: token recognition error at: '..'";
@@ -348,7 +348,7 @@ f<bool> testLexerTwoDotsAreAnError() {
     return true;
 }
 
-// A string that ends in a '\' at the end of the input is an error and no assertion (legacy bug #1906)
+// A string that ends in a '\' at the end of the input is an error and no assertion
 #[test]
 f<bool> testLexerStringEndsInBackslash() {
     assert lexError("\"abc\\") == "[Error|Lexer] source.spice:1:1: Tokenizing failed: token recognition error at: '\"abc\\'";
@@ -457,7 +457,7 @@ f<bool> testLexerUnknownCharacter() {
     return true;
 }
 
-// Only the first byte of a multibyte character is shown, like in legacy
+// Only the first byte of a multibyte character is shown
 #[test]
 f<bool> testLexerUnknownMultibyteCharacterShowsOneByte() {
     LexResult lexed = LexResult("ä");
@@ -477,7 +477,6 @@ f<bool> testLexerErrorEndsTheTokensAtTheFirstError() {
     return true;
 }
 
-// Legacy handed the message on as a C string, so a NUL byte of the source cuts it
 #[test]
 f<bool> testLexerErrorMessageEndsAtANulByte() {
     String unknown = String("a ");

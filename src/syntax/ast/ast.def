@@ -3,20 +3,19 @@
 #
 #   enum <Name>: <MEMBER> ...          syntactic enum of a field. The members are used unchanged
 #   node <KIND> <group>                a node kind. The node name is the CamelCase form of the kind, e.g. FOR_LOOP -> ForLoop.
-#                                      The order of the nodes is the order of the legacy ASTNodeKind (INVALID is added in front).
+#                                      The order of the nodes is the order of the ASTNodeKind (INVALID is added in front).
 #                                      The group (misc, decl, stmt, expr, type) selects the generated file nodes-<group>.spice.
 #     child <name>[?]: <KIND>[|<KIND>] a single child. '?' marks an optional child, which is the invalid NodeId if it is missing
 #     list <name>: <KIND>[|<KIND>]     a list of children. They are stored as a range of the child array of the AstStore
 #     field <name>: <Spice type> [= <value>]  a syntactic fact that is not a child. Names are interned Symbols
 #
 # The kinds after a child are documentation of what the parser creates, and the generator checks only that they exist. EXPR stands for
-# any expression kind (the CONSTANT to LAMBDA_EXPR of the expression nodes), because the parse functions of legacy return the lower
+# any expression kind (the CONSTANT to LAMBDA_EXPR of the expression nodes), because the parse functions return the lower
 # level unwrapped when there is no operator, so a slot can hold any lower kind.
 #
-# The children of a node are visited in the order of their declaration. That is the order of `children` in the legacy AST,
-# which the dot output and the visitors depend on. Legacy regroups the children of ENTRY and moves the attribute child of the
-# lambdas to the end, and so does this order. Semantic fields of the legacy nodes (scopes, entries, symbol types, type ids,
-# manifestations, compile time values) are not part of the AST. Flags that only say whether a child exists are dropped.
+# The children of a node are visited in the order of their declaration. That is the order of `children` in the AST,
+# which the dot output and the visitors depend on. Semantic fields nodes (scopes, entries, symbol types, type
+# ids, manifestations, compile time values) are not part of the AST. Flags that only say whether a child exists are dropped.
 
 import "std/data/vector"
 import "@/base/small-vec"

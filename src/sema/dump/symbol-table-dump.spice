@@ -28,7 +28,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
 // The dump of the symbol table of a module (`--dump-symtab`). This is a white-box dump (plan section 8.6, decision D2): it serializes the new model, not the
-// scope tree of legacy. The dump has the module scope, the member tables, the instances and, with the checked bodies, the lexical scopes of the instances of the functions. The format is deterministic: the keys of an object and the symbols of the module scope are sorted by name, the other lists keep
+// scope tree. The dump has the module scope, the member tables, the instances and, with the checked bodies, the lexical scopes of the instances of the functions. The format is deterministic: the keys of an object and the symbols of the module scope are sorted by name, the other lists keep
 // the order of the declarations or of the creation.
 //
 // {
@@ -36,7 +36,7 @@ import "@/syntax/ast/ast-store";
 //   "symbols": [ { "codeLoc", "instances"?, "kind", "members"?, "name", "public", "type"? } ]
 // }
 //
-// `type` is printed like legacy's `getName(true)`, with array sizes. A function is not in the module scope (legacy inserts it under `name:codeLoc`), so the functions have a list of their own.
+// `type` is printed. A function is not in the module scope, so the functions have a list of their own.
 
 /**
  * @param kind Kind of a declaration
@@ -178,7 +178,7 @@ f<JsonValue*> SymbolTableDumper.buildSymbols(ModuleId module, const AstStore& st
 f<JsonValue*> SymbolTableDumper.buildSymbol(const String& name, const ScopeEntry& entry, const AstStore& store) {
     JsonValue* item = newObject();
     const bool hasDecl = isDeclId(entry.decl);
-    // An import has no declaration and no location, like the default CodeLoc of legacy
+    // An import has no declaration and no location, like the default CodeLoc
     setString(item, "codeLoc", hasDecl ? this.getLocation(store, this.sema.decls.get(entry.decl).node) : String("L0C0"));
     if hasDecl && (entry.kind == DeclKind::STRUCT || entry.kind == DeclKind::INTERFACE || entry.kind == DeclKind::UNION) {
         item.addObjectField(String("instances"), this.buildInstances(entry.decl));
@@ -242,7 +242,7 @@ f<JsonValue*> SymbolTableDumper.buildScopes(const SirBody& body) {
         JsonValue* locals = newArray();
         for unsigned long j = 0ul; j < body.locals.getSize(); j++ {
             const LocalRecord& local = body.locals.get(j);
-            // The iterator and the iterable of a foreach loop have no name: legacy keeps them as anonymous entries, which the dump leaves out
+            // The iterator and the iterable of a foreach loop have no name.
             if cast<unsigned long>(local.scope) != i || local.name == noSymbol() {
                 continue;
             }

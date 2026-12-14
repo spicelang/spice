@@ -9,7 +9,7 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-ops";
 
-// Tests of the lambdas without captures (WP 5f.3). The expectations are the diagnostics of legacy (TC:5807-5955) and the cases lambdas/error-dyn-return-type,
+// Tests of the lambdas without captures (WP 5f.3). The expectations are the diagnostics and the cases lambdas/error-dyn-return-type,
 // error-function-no-return-value, error-function-wrong-return-type, error-not-all-paths-return, error-optional-params, error-procedure-return-value and
 // references/error-lvalue-to-rvalue-ref-fct-ptr of test/test-files/typechecker. The body of a lambda is a body of its own: it comes into the table before the body
 // of the function around it, which is added when the check of that function is done.
@@ -44,7 +44,6 @@ f<bool> testLambdaInALambda() {
 }
 
 // A lambda has no types to infer: the return type must not be dyn
-// legacy case lambdas/error-dyn-return-type
 #[test]
 f<bool> testDynReturnTypeOfALambda() {
     CallRun run = CallRun("p test() {\n    dyn add = f<dyn>(int x, int y) {\n        return x + y;\n    };\n}\n");
@@ -53,7 +52,6 @@ f<bool> testDynReturnTypeOfALambda() {
 }
 
 // The return statements of a lambda are checked against its return type, and a lambda procedure returns no value
-// legacy cases lambdas/error-function-wrong-return-type, error-function-no-return-value, error-procedure-return-value
 #[test]
 f<bool> testReturnOfALambda() {
     CallRun wrong = CallRun("p test() {\n    dyn add = f<int>(int x) {\n        return \"String\";\n    };\n}\n");
@@ -66,7 +64,6 @@ f<bool> testReturnOfALambda() {
 }
 
 // The check for a missing return of a lambda function names it. A procedure and an expression have none
-// legacy case lambdas/error-not-all-paths-return
 #[test]
 f<bool> testMissingReturnOfALambdaFunction() {
     CallRun run = CallRun("p test() {\n    dyn fct = f<int>(bool flag) {\n        if flag {\n            return 1;\n        }\n    };\n}\n");
@@ -79,7 +76,6 @@ f<bool> testMissingReturnOfALambdaFunction() {
 }
 
 // A lambda has no optional parameters. The error is reported at the lambda, and a mandatory parameter behind an optional one is dropped with its own error first
-// legacy case lambdas/error-optional-params
 #[test]
 f<bool> testParametersOfALambda() {
     CallRun optional = CallRun("p test() {\n    dyn fct = p(int x, bool y = false) {\n        int z = x;\n    };\n}\n");
@@ -92,7 +88,6 @@ f<bool> testParametersOfALambda() {
 }
 
 // A parameter of a rvalue reference type is an lvalue in the body, but the type of the lambda keeps the rvalue reference
-// legacy case references/error-lvalue-to-rvalue-ref-fct-ptr
 #[test]
 f<bool> testRvalueReferenceParameterOfALambda() {
     CallRun run = CallRun("p test() {\n    p(int&&) consume = p(int&& value) {\n        int copy = value;\n    };\n    consume(1);\n}\n");
@@ -102,8 +97,7 @@ f<bool> testRvalueReferenceParameterOfALambda() {
     return true;
 }
 
-// Legacy walks up through the scopes of the function around the lambda, so a break, a continue and the unsafe state cross the lambda. The port reproduces it
-// (deviations log, 5f.3): the lambda inside a loop accepts a break, the one outside a loop does not
+// The port reproduces it (deviations log, 5f.3): the lambda inside a loop accepts a break, the one outside a loop does not
 #[test]
 f<bool> testScopeQueriesCrossTheBoundaryOfALambda() {
     CallRun inLoop = CallRun("p test() {\n    while true {\n        p() stop = p() {\n            break;\n        };\n        p() next = p() {\n            continue;\n        };\n    }\n}\n");
@@ -196,7 +190,7 @@ f<bool> testModeOfACapture() {
     CallRun decremented = CallRun("p test() {\n    int i = 1;\n    int j = 2;\n    int k = 3;\n    int l = 4;\n    p() dec = p() {\n        --i;\n        j--;\n        k = 0;\n        int m = l;\n    };\n}\n");
     assert decremented.isClean() && captureModes(decremented, 1u) == "RRRV";
     // The write through a pointer or an index writes the pointer too, a read of a struct field or of a global variable does not. The modes are those of the symbol
-    // table dump of legacy (`ptr` READ_WRITE, `box` BY_REFERENCE, `LIMIT` BY_VALUE), here in the order of the first use
+    // table dump (`ptr` READ_WRITE, `box` BY_REFERENCE, `LIMIT` BY_VALUE), here in the order of the first use
     CallRun through = CallRun("type Box struct {\n    int value\n}\n\nconst int LIMIT = 5;\n\np test() {\n    int i = 1;\n    int n = 6;\n    int* ptr = &n;\n    Box box = Box{ 1 };\n    p() all = p() {\n        --i;\n        *ptr = 7;\n        int v = box.value + LIMIT;\n    };\n}\n");
     assert through.isClean() && captureModes(through, 1u) == "RRRV";
     CallRun structs = CallRun("type Box struct {\n    int value\n}\n\np test() {\n    Box box = Box{ 1 };\n    p() show = p() {\n        int copy = box.value;\n    };\n}\n");
@@ -205,7 +199,7 @@ f<bool> testModeOfACapture() {
 }
 
 // The lambda in a lambda captures a variable of the function through the lambda around it: the one around captures it too
-// legacy: SymbolTable.lookup runs through the symbol table of every lambda body on the way
+// SymbolTable.lookup runs through the symbol table of every lambda body on the way
 #[test]
 f<bool> testNestedLambdaCapturesThroughTheLambdaAround() {
     CallRun run = CallRun("p test() {\n    int base = 1;\n    p() outer = p() {\n        p() inner = p() {\n            int copy = base;\n        };\n    };\n}\n");
@@ -216,7 +210,6 @@ f<bool> testNestedLambdaCapturesThroughTheLambdaAround() {
     return true;
 }
 
-// Legacy finds a global variable of the file in the scopes behind the bodies and captures it like a local, so the lambda that uses one has captures
 #[test]
 f<bool> testGlobalVariableOfTheFileIsCaptured() {
     CallRun run = CallRun("const int LIMIT = 5;\n\np test() {\n    f<int>() limit = f<int>() {\n        return LIMIT;\n    };\n}\n");
@@ -327,7 +320,7 @@ f<bool> testLocalsOfALambdaAreItsOwn() {
     return true;
 }
 
-// A function or procedure of a body around the lambda is no capture in legacy: it is found through the scopes of the functions, which the code generation
+// A function or procedure of a body around the lambda is no capture: it is found through the scopes of the functions, which the code generation
 // cannot read. The port leaves the lambda incomplete. The body around it is not incomplete because of it, so its own checks still run: the missing return here
 #[test]
 f<bool> testFunctionVariableOfTheBodyAroundLeavesTheLambdaIncomplete() {
@@ -472,8 +465,6 @@ f<bool> testCapturingLambdaArgumentInTheConditionOfAnIf() {
     return true;
 }
 
-// Legacy gives a local the type of its initializer, so a local that starts with a lambda without captures and is assigned a capturing one is no escape when it
-// is returned (reproduced, deviations log)
 #[test]
 f<bool> testReassignedLocalKeepsTheTypeOfItsInitializer() {
     CallRun run = CallRun("f<f<int>()> make(int value) {\n    f<int>() cb = f<int>() { return 1; };\n    cb = f<int>() { return value; };\n    return cb;\n}\n");
@@ -504,7 +495,7 @@ f<bool> testCapturingLambdaArgumentGetsAnInstanceOfItsOwn() {
     return true;
 }
 
-// The parameter of the instance has the type of the lambda with its flag (legacy: `annotateLambdaCaptureParams`), so the callee that returns it is an escape error in
+// The parameter of the instance has the type of the lambda with its flag, so the callee that returns it is an escape error in
 // that instance only: the function of the declaration has the plain function type
 #[test]
 f<bool> testParameterOfTheInstanceCarriesTheCaptureFlag() {
@@ -527,8 +518,6 @@ f<bool> testMethodConstructorAndGenericCallsWithACapturingLambda() {
     return true;
 }
 
-// Legacy annotates only a parameter whose own type is a function or procedure: a reference to one gets the flag in the signature of the instance, but the parameter
-// of the body keeps the plain type, so returning it is no escape (reproduced: the matcher puts the flag on the base of the type)
 #[test]
 f<bool> testReferenceParameterOfTheInstanceHasNoCaptureFlagInTheBody() {
     CallRun reference = CallRun("f<f<int>()> pass(const f<int>()& fct) {\n    return fct;\n}\n\np test() {\n    int a = 1;\n    f<int>() back = pass(f<int>() { return a; });\n}\n");

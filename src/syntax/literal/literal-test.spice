@@ -4,10 +4,9 @@
 import "@/diag/codes";
 import "@/syntax/literal/literal";
 
-// Tests of the literal decoders. The expectations were derived from the legacy code (src/parser/parser.spice) and, where a token can
-// reach the decoder, checked with the legacy compiler (messages, codes and limits). Decoder-only cases (junk after an escape, invalid
-// digits) come from reading the code, because the legacy lexer never produces such tokens. The error texts must stay byte for byte,
-// because the parser reports them.
+// Tests of the literal decoders. The expectations were derived from the code (src/parser/parser.spice) and, where a token can
+// reach the decoder, checked with the compiler (messages, codes and limits). Decoder-only cases (junk after an escape, invalid
+// digits) come from reading the code. The error texts must stay byte for byte, because the parser reports them.
 
 f<IntLiteral> decodeI32(const string text, bool isNegative) {
     return decodeInt(String(text), isNegative, 32u);

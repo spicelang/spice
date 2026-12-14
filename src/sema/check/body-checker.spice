@@ -55,9 +55,9 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
-const string THIS_NAME = "this"; // legacy: symboltablebuilder/symbol-table-entry.spice:23 (THIS_VARIABLE_NAME)
-const string CTOR_NAME = "ctor"; // legacy: model/function.spice (CTOR_FUNCTION_NAME)
-const string DTOR_NAME = "dtor"; // legacy: model/function.spice (DTOR_FUNCTION_NAME)
+const string THIS_NAME = "this";
+const string CTOR_NAME = "ctor";
+const string DTOR_NAME = "dtor";
 
 /**
  * Which callees do not return: the `noReturn` functions of the declarations
@@ -89,7 +89,7 @@ type OmittedParam struct {
 
 /**
  * The driver of the body check of one module (plan section 5.10): it checks the body of every function, procedure, method and main function that has
- * instances, in the order of the declarations, into a SIR body of its own. The sequence per instance is the one of legacy `checkFctOrProcDef`: the `this`
+ * instances, in the order of the declarations, into a SIR body of its own. The sequence per instance is the one `checkFctOrProcDef`: the `this`
  * variable of a method, the `result` variable, the parameters, the preamble of a constructor, the body and, for a function, the check for a missing return.
  *
  * The instances that the calls create are checked too, with the generic type names bound to their template types (5d.3e), also those that a call of another
@@ -110,7 +110,7 @@ public type BodyChecker struct {
     CallServices* calls // The candidates and the matcher of the calls
     ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
     public bool isStdFile // The bodies are in a file of the std, which the escape checks of the capturing lambdas exempt
-    public bool hardErrorReported // A body reported a hard error: legacy ends the compilation behind the visit of the module, before the soft errors are flushed
+    public bool hardErrorReported // A body reported a hard error
 }
 
 public p BodyChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, const SourceManager* sources, ModuleId module,
@@ -284,8 +284,8 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
 }
 
 /**
- * The default value of a field of a struct, checked into the store of a constructor: legacy resolves the expression in every constructor, with the manifestation of
- * the struct (`generateCtorBodyPreamble`). The check reports to the sink of the checker, which the caller discards: the check of the struct reported what is wrong
+ * The default value of a field of a struct, checked into the store of a constructor. The check reports to the sink of the checker, which the caller discards: the
+ * check of the struct reported what is wrong
  *
  * @param store The store of the body of the constructor
  * @param structDecl The declaration of the struct
@@ -306,7 +306,7 @@ public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId struct
 }
 
 // The check of one default value, with the services of a body that has no function around it. The default of a struct field is evaluated by its constructors, so a
-// constant that legacy does not fold is dropped (`dropsUnfolded`); a union has no constructor, and its default has to stay the constant
+// constant that is not folded is dropped (`dropsUnfolded`); a union has no constructor, and its default has to stay the constant
 f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded) {
     SirId unused = noSirId();
     return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, dropsUnfolded, nil<SirStore*>, unused);
@@ -363,11 +363,9 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
             const StringId text = store.getStringLit(value.node).stringId;
             defaultConst = this.consts.add(makeConstString(text));
         } else if store.getKind(value.node) == SirKind::GLOBAL_REF {
-            // legacy visits the value in every constructor: the load of a global (`unsigned int x = UNUSED`) is no constant
             defaultGlobal = store.getGlobalRef(value.node).global;
         }
     }
-    // legacy does not fold the logical operators and the increments: the constructor evaluates them
     if dropsUnfolded && defaultConst != noConstId() && containsLogicalOp(*this.ast, valueNode) {
         defaultConst = noConstId();
     }
@@ -376,7 +374,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     return defaultConst;
 }
 
-// Whether the expression has a `||`, `&&`, `++` or `--` anywhere: legacy does not fold them, the IR generator evaluates them (structs/success-field-default-value-folding)
+// Whether the expression has a `||`, `&&`, `++` or `--` anywhere
 f<bool> containsLogicalOp(const AstStore& ast, NodeId node) {
     const AstNodeKind kind = ast.getKind(node);
     if kind == AstNodeKind::LOGICAL_OR_EXPR || kind == AstNodeKind::LOGICAL_AND_EXPR {
@@ -417,8 +415,7 @@ f<bool> BodyChecker.isGenericDecl(const FunctionDecl& function) {
         (function.isMethod() && this.sema.decls.get(function.owner).kind == DeclKind::STRUCT && !this.sema.decls.getStruct(function.owner).templateParams.isEmpty());
 }
 
-// Whether the body of the instance is checked: legacy skips the manifestations that are not fully substantiated, which is the preset of a generic declaration
-// (its template types are the generic types). The instances of a declaration that is not generic are all checked
+// Whether the body of the instance is checked. The instances of a declaration that is not generic are all checked
 f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
     if !isGeneric {
         return true;
@@ -435,9 +432,8 @@ f<bool> BodyChecker.isCheckable(FunctionInstanceId instanceId, bool isGeneric) {
     return true;
 }
 
-// All parameters of the declaration are bound in the body, also the optional ones that this arity omits: legacy visits the whole parameter list for each
-// manifestation. The types of the first `arity` come from the instance, the others from the function type of the declaration. An rvalue reference is an lvalue
-// reference in the body
+// All parameters of the declaration are bound in the body, also the optional ones that this arity omits. The types of the first `arity` come from the
+// instance, the others from the function type of the declaration. An rvalue reference is an lvalue reference in the body
 p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, const Vector<QualType>& paramTypes, unsigned long arity,
     const TemplateBinding* binding, AggregateInstantiator& instantiator, Vector<OmittedParam>& omitted) {
     const FunctionDecl function = this.sema.decls.getFunction(decl); // A copy: the check makes manifestations, which add declarations (their implicit members)
@@ -469,7 +465,7 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
         if !isUnresolvedType(this.sema.types, paramType) {
             paramType = toLValueRef(this.sema.types, paramType);
         }
-        // A parameter by value of a manifestation that fails its conditions: legacy asserts on it in the visit of the parameter list (5d.4). The parameter is
+        // A parameter by value of a manifestation that fails its conditions (5d.4). The parameter is
         // unresolved then, so its uses report nothing more
         if isNodeId(declNode) && isUnmadeManifestation(*this.sema, this.sema.types, paramType) {
             TypePrinter printer = TypePrinter(&this.sema.types, this.interner, &this.sema.typeNames);
@@ -488,7 +484,7 @@ p BodyChecker.declareParams(FnCheckContext& ctx, DeclId decl, NodeId paramLst, c
 }
 
 // A parameter by value of a type that needs a copy constructor makes every call copy its argument. The warning is part of the check stage, so it names the types
-// of the manifestation (legacy: only in `TC_MODE_POST`, because the generic types of the prepare stage are not substituted yet)
+// of the manifestation
 p BodyChecker.warnAboutParamByValue(FnCheckContext& ctx, NodeId declNode, Symbol name, const QualType& paramType) {
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
     if isTriviallyCopyable(queries, paramType) {
@@ -578,7 +574,7 @@ f<bool> BodyChecker.isThisPlace(const SirStore& sir, SirId place, LocalId thisLo
 }
 
 // The parameter of a function or procedure type has the capture flag of the lambda argument that the instance was made for. A parameter of another type that has
-// such a type inside (a reference or a pointer to it) is not annotated in legacy: the matcher puts the flag on the base of the type, which the body does not get
+// such a type inside (a reference or a pointer to it) is not annotated: the matcher puts the flag on the base of the type, which the body does not get
 f<QualType> BodyChecker.getParamTypeOfBody(const QualType& paramType) {
     if isUnresolvedType(this.sema.types, paramType) || !hasLambdaCaptures(this.sema.types, paramType.id) {
         return paramType;
@@ -592,8 +588,7 @@ f<QualType> BodyChecker.getParamTypeOfBody(const QualType& paramType) {
 
 // An optional parameter that the instance omits has the declared type of the function type, which has the generic types of the declaration. They are replaced by
 // the bound types, also inside another type (`T*`, `const T&`, `Box<T>`: the substitution of the instantiation makes the manifestation of the last one). A type
-// that keeps a generic part (a name that is not bound) leaves the body incomplete and the parameter unresolved
-// No legacy counterpart: legacy visits the parameter list again with the type mapping mounted
+// that keeps a generic part (a name that is not bound) leaves the body incomplete and the parameter unresolved.
 f<QualType> BodyChecker.bindOmittedParamType(FnCheckContext& ctx, const QualType& declaredType, const TemplateBinding* binding,
     AggregateInstantiator& instantiator, NodeId node) {
     if isNodeId(node) {
@@ -602,7 +597,6 @@ f<QualType> BodyChecker.bindOmittedParamType(FnCheckContext& ctx, const QualType
             mapping.names.pushBack(binding.names.get(i));
             mapping.types.pushBack(binding.types.get(i));
         }
-        // Legacy visits the parameter list again with `getDataType`, which accepts a manifestation that cannot be made silently: so does the substitution here
         instantiator.silent = true;
         const QualType bound = instantiator.substituteNested(declaredType, mapping, ctx.getSpan(node));
         instantiator.silent = false;

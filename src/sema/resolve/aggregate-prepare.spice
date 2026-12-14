@@ -32,15 +32,15 @@ import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-type";
 
-// The preparation of structs, interfaces and unions (`visitStructDefPrepare`, `visitInterfaceDefPrepare`, `visitUnionDefPrepare` of legacy): the template
-// list, the interfaces, the types of the fields or signatures, and the checks on them, in the order of legacy. The result is the instance of the
+// The preparation of structs, interfaces and unions (`visitStructDefPrepare`, `visitInterfaceDefPrepare`, `visitUnionDefPrepare`): the template
+// list, the interfaces, the types of the fields or signatures, and the checks on them, in the order. The result is the instance of the
 // declaration (the preset, `InstanceTable`). A declaration that fails has no instance, which the resolver treats as "not manifested".
 //
 // Hard errors end the compilation at once (`resolver.fatal`), soft errors go to the sink. An unresolved field sets `aborted`, which is the
-// `checkForSoftErrors` of legacy: the stage ends and the soft errors are flushed.
+// `checkForSoftErrors`: the stage ends and the soft errors are flushed.
 //
 // Differences that the model implies:
-// - The by-value check compares nominal types, where legacy compares body scopes.
+// - The by-value check compares nominal types.
 // - Struct and union types are interned before the fields, but their instance is only added once all fields succeeded.
 // - A default value of a field is typed if it is a constant. Other expressions need the expression checker (phase 5).
 // - The triviality of a struct for a union field reads the declared methods, the prepared function instances come with 4.4c.
@@ -335,7 +335,7 @@ p AggregatePreparer.prepareStruct(NodeId def) {
 
 /**
  * Whether a union may hold the type: it must be constructible, copyable and destructible without calls. The methods that a struct has by now are the ones that
- * are prepared before the union, like in legacy, where the implicit members are not decided yet
+ * are prepared before the union, where the implicit members are not decided yet
  */
 f<bool> AggregatePreparer.isTrivial(const QualType& fieldType) {
     MemberQueries queries = MemberQueries(&this.sema.types, &this.sema.decls, &this.sema.instances, this.interner);
@@ -447,7 +447,7 @@ p AggregatePreparer.prepareInterface(NodeId def) {
 /**
  * The template types of a method: its own, then those of the interface that are missing. Every one marks the last generic type of the list as used
  */
-// legacy: typechecker/type-checker.spice:616-630 (addUsedTemplateType): it marks the last generic type, also if the one that is added was there before
+// It marks the last generic type, also if the one that is added was there before
 public p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTemplateTypes, const Vector<QualType>& interfaceTemplateTypes) {
     for unsigned long i = 0ul; i < interfaceTemplateTypes.getSize(); i++ {
         bool contained = false;
@@ -465,7 +465,7 @@ public p AggregatePreparer.addInterfaceTemplateTypes(Vector<QualType>& methodTem
  * A signature of an interface: the types of its return value and parameters, as a virtual method instance
  *
  * @param methods The methods of the interface so far. The new instance is added
- * @param signatureTexts The signatures of the methods so far, as legacy compares them
+ * @param signatureTexts The signatures of the methods so far
  * @return Whether the signature was prepared, false ends the preparation of the interface
  */
 f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& interfaceType, const Vector<QualType>& interfaceTemplateTypes, unsigned long vtableIndex,
@@ -509,8 +509,7 @@ f<bool> AggregatePreparer.prepareSignature(NodeId signature, const QualType& int
         }
     }
 
-    // A signature may be declared once per interface. Legacy checks it as the signature is inserted: `this` is dyn and the template types of the interface are
-    // not merged yet
+    // A signature may be declared once per interface.
     const DeclId signatureDecl = this.sema.decls.findByNode(this.module, signature);
     const FunctionInstanceId instanceId = this.sema.instances.addFunction(signatureDecl, templateTypes, paramTypes.getSize());
     FunctionInstance& instance = this.sema.instances.functions.get(instanceId);

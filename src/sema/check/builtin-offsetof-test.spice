@@ -7,7 +7,7 @@ import "std/data/vector";
 import "@/sema/check/builtin-checker-test";
 import "@/sema/model/const-value";
 
-// Tests of `__offsetof`. The expectations are the diagnostics of legacy (TC:6248-6329) and the cases `typechecker/builtins/error-offsetof*` and
+// Tests of `__offsetof`. The expectations are the diagnostics and the cases `typechecker/builtins/error-offsetof*` and
 // `irgenerator/builtins/success-offsetof` of the corpus. The layout of the tests is the x86-64 one of `X86Layout`.
 
 const string STRUCTS = "type Inner struct {\n    int a\n    long b\n}\n\ntype S struct {\n    int a\n    long b\n    Inner c\n    short d\n}\n\ntype O struct {\n    Inner[2] inners\n}\n\n";
@@ -25,7 +25,6 @@ f<bool> testOffsetOfFieldsOfAStruct() {
     return true;
 }
 
-// Legacy compares the types of the first argument and the base of the chain, not the variables
 #[test]
 f<bool> testOffsetOfAcceptsAnotherVariableOfTheSameStruct() {
     BuiltinRunOptions options;
@@ -36,7 +35,6 @@ f<bool> testOffsetOfAcceptsAnotherVariableOfTheSameStruct() {
     return true;
 }
 
-// legacy case builtins/error-offsetof: the first argument has to be a struct
 #[test]
 f<bool> testOffsetOfExpectsAStructAsFirstArgument() {
     BuiltinRunOptions options;
@@ -46,7 +44,6 @@ f<bool> testOffsetOfExpectsAStructAsFirstArgument() {
     return true;
 }
 
-// legacy case builtins/error-offsetof: the second argument has to be a member access
 #[test]
 f<bool> testOffsetOfExpectsAMemberAccessAsSecondArgument() {
     BuiltinRunOptions options;
@@ -59,7 +56,6 @@ f<bool> testOffsetOfExpectsAMemberAccessAsSecondArgument() {
     return true;
 }
 
-// legacy case builtins/error-offsetof-member-chain: a subscript on the way, and a base that is another struct
 #[test]
 f<bool> testOffsetOfAcceptsPlainMemberAccessesOnly() {
     BuiltinRunOptions options;
@@ -95,8 +91,7 @@ f<bool> testOffsetOfWithoutLayoutIsLeftToLater() {
     return true;
 }
 
-// legacy compares the root before it asserts that the operands are structs: a union as the base is the error of the root. A union on the way, with the right
-// root, is left to a later package (legacy fails an assertion)
+// A union on the way, with the right root, is left to a later package
 #[test]
 f<bool> testOffsetOfWithAUnionBase() {
     BuiltinRunOptions options;

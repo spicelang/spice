@@ -45,7 +45,7 @@ f<bool> testFindLinkerInvoker() {
     ToolLocator locator = locatorFor(dir);
     ToolPath tool;
     LinkFailure failure;
-    // Nothing there: the error of legacy
+    // Nothing there: the error
     assert !findLinkerInvoker(locator, tool, failure);
     assert failure.family == DiagnosticFamily::LINKER && failure.code == cast<unsigned int>(LinkerErrorType::LINKER_INVOKER_NOT_FOUND);
     assert failure.message == "No supported linker invoker was found on the system. Supported are: clang and gcc";

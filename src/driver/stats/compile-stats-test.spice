@@ -11,8 +11,7 @@ import "@/driver/stats/compile-stats";
 import "@/driver/stats/stage-timers";
 import "@/source/source-manager";
 
-// Tests of the stage timers and the compile statistics. They port the 2 tests of global/compile-stats.spice and `testGetTotalLineCount` of
-// global/global-resource-manager.spice. `testBuildCompileStats` of legacy runs the front end and the middle end on three files. The builder
+// Tests of the stage timers and the compile statistics. `testBuildCompileStats` runs the front end and the middle end on three files. The builder
 // takes the numbers as parameters here, so the test feeds it a fake clock and fixed counters, and the scheduler (3.2c) tests the integration.
 
 /**
@@ -185,7 +184,7 @@ f<bool> testWriteCompileStats() {
     const FilePath statsFile = dir / "stats.json";
     const bool written = writeCompileStats(statsFile, stats, error);
     const String content = readTestFile(statsFile);
-    // A file in a directory that does not exist fails with the message of legacy
+    // A file in a directory that does not exist fails with the message
     const FilePath missing = dir / "missing" / "stats.json";
     String missingError;
     const bool missingWritten = writeCompileStats(missing, stats, missingError);

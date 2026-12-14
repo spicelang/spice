@@ -35,7 +35,7 @@ type CacheEntry struct {
 /**
  * The overload resolution of functions, procedures and methods (plan section 5.8). Generic candidates are matched only if the request asks for it (`matchGenerics`, 5d.3). It finds the declarations of the requested name in the requested
  * scope through the `CandidateIndex`, matches every instance against the request and breaks the tie between several matches. It reports nothing: the caller
- * turns the answer into the diagnostics (a rejected binding, an ambiguity, a function that was not found), in the order of the legacy checks.
+ * turns the answer into the diagnostics (a rejected binding, an ambiguity, a function that was not found), in the order of the checks.
  *
  * Results are cached. The key is the whole request and it is compared completely, not only its hash. An entry is valid as long as no instance was added.
  *
@@ -77,7 +77,7 @@ public p FunctionMatcher.ctor(TypeStore* store, const DeclTable* decls, const In
 }
 
 /**
- * Let the matcher make the instances that its matches need, and the structs of the types that it substitutes, in the order of legacy: for each candidate that
+ * Let the matcher make the instances that its matches need, and the structs of the types that it substitutes, in the order: for each candidate that
  * matches, in the order of the candidates, before the next one is looked at
  *
  * @param hooks The instantiation, `nil` to match without making instances. It must outlive the matcher
@@ -106,7 +106,7 @@ public p FunctionMatcher.invalidate() {
  * @param module A module
  * @param name A function name
  * @return Whether the module declares a free function, procedure or external function of the name. The lookup of an overloaded operator asks it for every module
- * before it matches, like legacy asks the name registry of a source file (OR:1366-1368)
+ * before it matches
  */
 public f<bool> FunctionMatcher.hasModuleCandidates(ModuleId module, Symbol name) {
     if this.source != nil<ICandidateSource*> {
@@ -147,8 +147,8 @@ public f<OverloadResult> FunctionMatcher.match(const OverloadRequest& request) {
     const unsigned long sizeBefore = this.instances.functions.size();
     const OverloadResult answer = this.compute(request);
     // The instances that the hooks made for the request are no candidates if they are substantiations or have concrete template types (the signatures of an
-    // interface manifestation), so the answers stay valid. A request that is made again does not report the errors of the instantiation again, like the cache of
-    // legacy. Any other new instance (a default member of a manifestation, 5d.6) can be a candidate, and the next request makes the answers void
+    // interface manifestation), so the answers stay valid. A request that is made again does not report the errors of the instantiation again
+    // Any other new instance (a default member of a manifestation, 5d.6) can be a candidate, and the next request makes the answers void
     if this.areNoCandidates(sizeBefore) {
         this.validFor = this.instances.functions.size();
     }
@@ -204,7 +204,7 @@ f<OverloadResult> FunctionMatcher.compute(const OverloadRequest& request) {
             }
         }
     }
-    // The winner is not newly inserted anymore. The ones that lose keep the flag: legacy never resets it for them, so a loser stays flagged until a later request reuses it and wins
+    // The winner is not newly inserted anymore. The ones that lose keep the flag.
     if this.hooks != nil<IGenericHooks*> {
         this.hooks.release(answer.matches.get(0ul));
     }
@@ -225,9 +225,9 @@ f<bool> FunctionMatcher.areNoCandidates(unsigned long from) {
 // The instances of a function declaration. A generic function and an instance with generic template types (a preset) are matched only if the request asks for it,
 // else they are skipped and the answer says so. A substantiation (`isSubstantiation`) is no candidate and is skipped first. An instance with concrete template types
 // that is none is the signature of a manifestation of a generic interface (5d.2): it is no candidate either, the generic preset finds it again by its signature
-// (legacy matches those in the scope of the manifestation, `FunctionInstantiator` maps the match back). An interface method with a body is a default method, which
+// An interface method with a body is a default method, which
 // is reached through the signature of the interface
-// Legacy stops at the first match that needs a substantiation (function-manager.spice:458, 501). A declaration has one instance per arity, and only one arity takes a
+// The lookup stops at the first match that needs a substantiation. A declaration has one instance per arity, and only one arity takes a
 // given number of arguments, so this loop cannot find two of them. The count is taken before the loop: the instances that the hooks add are not visited
 p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, OverloadResult& answer, BindingRejection& rejection) {
     const FunctionDecl function = this.decls.getFunction(decl); // A copy: the hooks make manifestations, which add declarations
@@ -256,7 +256,6 @@ p FunctionMatcher.matchInstances(const OverloadRequest& request, DeclId decl, Ov
             continue;
         }
         // An implicit member of the preset of a generic struct (the default constructor, ...): it has no template types of its own, but the generic struct in `this`.
-        // Legacy has it in the scope of the preset only, a manifestation makes its own members (5d.6)
         if isTypeId(instance.thisType.id) && hasAnyGenericParts(*this.store, instance.thisType) {
             continue;
         }
@@ -297,7 +296,7 @@ f<bool> FunctionMatcher.hasGenericSlot(const FunctionInstance& instance) {
 }
 
 /**
- * Match a generic preset against the request, in the order of legacy: the explicit template types seed the mapping, then `this` and the arguments extend it, then
+ * Match a generic preset against the request, in the order: the explicit template types seed the mapping, then `this` and the arguments extend it, then
  * every generic type has to have a concrete type. The answer is the instance that the call needs, as types: the creation of it is up to the instantiation
  *
  * The hints are not counted and not checked against the conditions of their parameters: surplus hints are dropped, and a missing one is an unresolved generic
@@ -354,7 +353,7 @@ f<bool> FunctionMatcher.matchGenericTypes(const OverloadRequest& request, const 
     if mapping.names.getSize() < genericCount {
         return false;
     }
-    // The count above is the check of legacy. The lookup below finds every generic type in the mapping then, so the `else` is only a safeguard
+    // The count above is the check. The lookup below finds every generic type in the mapping then, so the `else` is only a safeguard
     for unsigned long i = 0ul; i < instance.templateTypes.getSize(); i++ {
         const QualType slot = instance.templateTypes.get(i);
         if !is(*this.store, slot, TypeKind::GENERIC) {

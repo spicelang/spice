@@ -8,7 +8,7 @@ import "@/driver/commands/uninstall-command";
 import "@/driver/options/option-resolver";
 
 /**
- * Create the directories of the plan. A failure is fatal, like in legacy
+ * Create the directories of the plan. A failure is fatal
  *
  * @param plan Plan of the option resolver
  * @return Whether all directories exist

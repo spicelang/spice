@@ -40,7 +40,7 @@ f<bool> isValidAsmOperandType(const TypeStore& store, const QualType& qualType) 
 /**
  * Read a string argument of a builtin call that has to be known at compile time
  *
- * Like legacy, it also accepts a direct reference to a const global with a literal value (`getCompileTimeValueOrConstRef`)
+ * It also accepts a direct reference to a const global with a literal value (`getCompileTimeValueOrConstRef`)
  *
  * @param env The services of the builtin checks
  * @param call The call

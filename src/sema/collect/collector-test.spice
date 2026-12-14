@@ -25,9 +25,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the declaration collector. The legacy compiler has no builtin tests for the symbol table builder: the expectations come from its code
-// (symbol-table-builder.spice) and from the cases of test/test-files/symboltablebuilder, that the test suite runs through the binary. They check the
-// declarations, the names, the numbering of the type ids and the order of the checks.
+// Tests of the declaration collector. They check the declarations, the names, the numbering of the type ids and the order of the checks.
 
 /**
  * Everything a test needs: a text is parsed and collected as the one module of a compilation. It is built in place, the collector points into it
@@ -167,7 +165,7 @@ f<bool> testDuplicateNamesAreDuplicateSymbols() {
 
 #[test]
 f<bool> testCollectorGoesOnAfterAnError() {
-    // Like legacy, the later declarations are collected, and only the first error of the compilation is kept. A struct with a duplicate field is not a name
+    // The later declarations are collected, and only the first error of the compilation is kept. A struct with a duplicate field is not a name
     CollectRun run = CollectRun("type A struct {\n    int a\n    int a\n}\ntype B struct {}\ntype B struct {}\n");
     assert !run.ok && run.error().startsWith("[Error|Semantic] ./source.spice:3:5:");
     assert run.inScope("A") && run.inScope("B");
@@ -197,7 +195,7 @@ f<bool> testIllegalQualifiers() {
     assert !unionConst.ok && unionConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on a union definition");
     CollectRun structInline = CollectRun("inline type S struct {}\n");
     assert !structInline.ok && structInline.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on a struct definition");
-    // The article of the message is the one of the legacy text: "an interface", "an enum" and "an alias"
+    // The article of the message is the one of the text: "an interface", "an enum" and "an alias"
     CollectRun interfaceConst = CollectRun("const type I interface {}\n");
     assert !interfaceConst.ok && interfaceConst.error().startsWith("[Error|Semantic] ./source.spice:1:1:\nQualifier at illegal context: Cannot use this qualifier on an interface definition");
     CollectRun enumConst = CollectRun("const type E enum {\n    A\n}\n");
@@ -236,7 +234,7 @@ f<bool> testMethodsNeedTheirStructBefore() {
 
 #[test]
 f<bool> testNameRegistryHoldsTheLastOverload() {
-    // Legacy: the guard that should share an entry between the overloads never holds, so the last overload of a name wins
+    // The guard that should share an entry between the overloads never holds, so the last overload of a name wins
     CollectRun run = CollectRun("f<int> run() {\n    return 0;\n}\nf<int> run(int a) {\n    return a;\n}\n");
     assert run.ok;
     NameEntry entry;
@@ -290,7 +288,7 @@ f<bool> testTypeNamesAreClaimedForTheDisambiguation() {
     assert run.sema.typeNames.getSuffix(run.sym("B"), FIRST_CUSTOM_TYPE_ID + 1ul) == "";
     assert run.sema.typeNames.getSuffix(run.sym("C"), FIRST_CUSTOM_TYPE_ID + 2ul) == "";
     // Those queries would claim the names on the spot, so they say nothing. A foreign id of a name comes behind the claim of the collector and gets a suffix,
-    // where it would be the first without the claim. Legacy disambiguates structs, interfaces and unions only: an enum or an alias name is not claimed
+    // where it would be the first without the claim.
     assert run.sema.typeNames.getSuffix(run.sym("A"), 9000ul) == ".1";
     assert run.sema.typeNames.getSuffix(run.sym("B"), 9001ul) == ".1";
     assert run.sema.typeNames.getSuffix(run.sym("C"), 9002ul) == ".1";
@@ -320,7 +318,7 @@ f<bool> testUnknownAttributeTargetAndMissingValueErrors() {
     // The main function accepts no attribute at all
     CollectRun onMain = CollectRun("#[core.compiler.cold]\nf<int> main() {\n    return 0;\n}\n");
     assert !onMain.ok && onMain.error().find("Attribute 'core.compiler.cold' cannot be used on this target") != -1l;
-    // A bool attribute needs no value, and the value type is not checked: a string for a bool is fine, like in legacy
+    // A bool attribute needs no value, and the value type is not checked: a string for a bool is fine
     CollectRun bools = CollectRun("#[core.compiler.cold, core.compiler.noReturn = \"yes\"]\np stop() {}\n");
     assert bools.ok;
     return true;
@@ -379,7 +377,7 @@ f<bool> testModuleAttributesFillTheLinkInputs() {
     assert flags.getSize() == 5ul;
     assert flags.get(0ul) == "-Wl,--start-group" && flags.get(1ul) == "-lm" && flags.get(2ul) == "-lz" && flags.get(3ul) == "-Wl,--end-group" && flags.get(4ul) == "-ldl";
     assert !hasFlag(flags, "ws2_32.lib");
-    // Every line is a module attribute of its own, and gets its own group, like in legacy
+    // Every line is a module attribute of its own, and gets its own group
     CollectRun lines = CollectRun("#![core.linker.flag = \"-lm\"]\n#![core.linker.flag = \"-lz\"]\nf<int> main() {\n    return 0;\n}\n");
     assert lines.ok && lines.sema.linkInputs.linkerFlags.getSize() == 6ul && lines.sema.linkInputs.linkerFlags.get(3ul) == "-Wl,--start-group";
     return true;
@@ -402,7 +400,7 @@ f<bool> testAdditionalSourceHasToExist() {
 }
 
 #[test]
-f<bool> testValuesAreDecodedLikeLegacy() {
+f<bool> testValuesAreDecoded() {
     // The escape sequences of a string are resolved and a number has its base. The parser takes no sign for the value of an attribute
     CollectRun run = CollectRun("#[core.compiler.mangledName = \"a\\\\b\\x41\"]\nf<int> conv() {\n    return 0;\n}\n#[core.compiler.fixedTypeId = 0x10]\ntype A struct {}\n");
     assert run.ok;
@@ -415,7 +413,7 @@ f<bool> testValuesAreDecodedLikeLegacy() {
 
 #[test]
 f<bool> testBoolAttributeValues() {
-    // The last value wins, a number counts as true if it is not zero (legacy reads the low byte), and the other values read as false
+    // The last value wins, a number counts as true if it is not zero, and the other values read as false
     CollectRun run = CollectRun("#[core.compiler.noReturn = true, core.compiler.noReturn = false]\np a() {}\n#[core.compiler.noReturn = 1]\np b() {}\n#[core.compiler.noReturn = 0]\np c() {}\n#[core.compiler.noReturn]\np d() {}\n");
     assert run.ok;
     NameEntry entry;
@@ -550,7 +548,7 @@ f<bool> testTheInitializerIsWalkedBeforeTheNameIsInserted() {
     assert lambda.ok;
     CollectRun skipped = CollectRun("p test() {\n    int a = 1;\n    p(int, int) a = p(int x, int x) {};\n}\n");
     assert !skipped.ok && skipped.error().startsWith("[Error|Semantic] ./source.spice:3:5:");
-    // The iterator of a foreach loop is not walked: a lambda there is never checked (legacy: the initializers of globals are no walk either, and a lambda cannot be one)
+    // The iterator of a foreach loop is not walked: a lambda there is never checked
     CollectRun iterator = CollectRun("p test() {\n    foreach int item : call(p() [[async]] {}) {\n    }\n}\n");
     assert iterator.ok;
     return true;

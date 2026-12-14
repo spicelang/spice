@@ -23,8 +23,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the dumps of the symbol table and the type registry. The legacy compiler has no builtin tests for them, and the format is new (plan section 8.6):
-// the JSON text comes from the serializer of the std, the expectations of the symbol table are the format that the dump documents.
+// Tests of the dumps of the symbol table and the type registry.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation, built in place

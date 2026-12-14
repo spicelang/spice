@@ -16,11 +16,11 @@ import "@/source/span";
  * of the symbol table.
  *
  * @param sourceManager Manager of the file the span lies in
- * @param span Span. An invalid span formats like the default CodeLoc of legacy
+ * @param span Span. An invalid span formats like the default CodeLoc
  * @return Location string
  */
 public f<String> formatLineAndColumn(const SourceManager& sourceManager, const Span& span) {
-    // A span without a file stands for the default CodeLoc of legacy, which formatted as L0C0
+    // A span without a file stands for the default CodeLoc, which formatted as L0C0
     if !span.isValid() {
         return String("L0C0");
     }
@@ -33,7 +33,7 @@ public f<String> formatLineAndColumn(const SourceManager& sourceManager, const S
  * that all diagnostics, lint findings and panic messages show.
  *
  * @param sourceManager Manager of the file the span lies in
- * @param span Span. An invalid span formats like the default CodeLoc of legacy
+ * @param span Span. An invalid span formats like the default CodeLoc
  * @return Pretty location
  */
 public f<String> formatPrettyLocation(const SourceManager& sourceManager, const Span& span) {

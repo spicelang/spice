@@ -92,7 +92,7 @@ f<bool> hasMessage(const CliErrorType errorType, const string message, const str
     return renderDiagnostic(SourceManager(), cliError) == expectedMessage;
 }
 
-// Ported from exception/cli-error.spice:82-101 (testCliErrorMessages). The driver reports cli errors by exiting the process, which a
+// The driver reports cli errors by exiting the process, which a
 // builtin test cannot observe. So the messages of the rejected cli arguments are checked here, at the level of the diagnostic
 #[test]
 f<bool> testCliErrorMessages() {

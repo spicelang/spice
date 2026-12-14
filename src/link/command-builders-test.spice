@@ -11,7 +11,7 @@ import "@/link/command-builders";
 import "@/link/link-settings";
 import "@/link/tool-finder";
 
-// Tests of the command builders: the four tests of the linker of legacy, and the command lines of legacy as golden data
+// Tests of the command builders: the four tests of the linker, and the command lines as golden data
 
 // Whether the linker flags of the request contain the given flag
 f<bool> hasLinkerFlag(const LinkRequest& request, string flag) {
@@ -37,7 +37,7 @@ f<LinkSettings> hostedLinuxSettings() {
 }
 
 /**
- * @return The arguments joined by a space, for the comparison with the command line of legacy
+ * @return The arguments joined by a space, for the comparison with the command line
  */
 f<String> joinArgs(const Vector<String>& args) {
     String joined;

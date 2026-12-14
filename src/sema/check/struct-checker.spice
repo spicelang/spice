@@ -39,10 +39,10 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 
-// The checks of a struct definition (plan section 5.11, `visitStructDefCheck` of legacy), as far as they concern the implicit members. The bodies of the
+// The checks of a struct definition (plan section 5.11, `visitStructDefCheck`), as far as they concern the implicit members. The bodies of the
 // implicit members are made of calls: the constructor of a struct calls the constructors of the fields that need one, the copy constructor their copy
 // constructors, the move constructor their move constructors and the destructor their destructors. A callee that is private to another module is an error at the
-// field, a hard one, like in legacy.
+// field, a hard one.
 //
 // The check that the struct implements its interfaces (5e.4b) runs before the preambles. Not in 5c.1: the SIR of the implicit bodies (the code generation builds
 // the calls itself, from the same decisions).
@@ -57,12 +57,12 @@ public type StructChecker struct {
     IDiagnosticSink* sink
     ModuleId module
     FileId file
-    Span hookSpan // Where the errors of the instantiation of a callee are reported: the struct definition, like legacy (the node of the struct)
+    Span hookSpan // Where the errors of the instantiation of a callee are reported: the struct definition
     MemberQueries queries
     ModelEnv env
     ITypeRuntimeHooks* runtimeHooks // May be nil: the requests for runtime modules
     public Vector<unsigned long> unconstructedFields // The fields (by index) that the preamble of a constructor leaves unconstructed, and that have the type of a template parameter with a destructor or a copy that is not trivial
-    public bool hardErrorReported // A callee of an implicit member is not visible: legacy ends the compilation behind the visit of the module
+    public bool hardErrorReported // A callee of an implicit member is not visible
 }
 
 public p StructChecker.ctor(const AstStore* ast, SemaContext* sema, Interner* interner, IDiagnosticSink* sink, ModuleId module, FileId file) {
@@ -149,7 +149,7 @@ f<bool> StructChecker.isFullySubstantiated(const StructInstance& instance) {
 
 /**
  * Check the preambles of the implicit copy constructors that are used by now and not checked yet. The copy constructor that a manifestation got from its preset
- * has the struct of the preset in its parameter, so the lookup of legacy, which matches the parameter strictly against the manifestation, does not find it: its
+ * has the struct of the preset in its parameter, so the lookup, which matches the parameter strictly against the manifestation, does not find it: its
  * preamble is not checked
  *
  * @param def The `STRUCT_DEF` node
@@ -208,7 +208,7 @@ p StructChecker.checkInstance(StructInstanceId id, const StructDefNode& node) {
         this.checkFieldCalls(instance, node, this.queries.dtorName, false, true, false);
         this.requestMemoryRuntime(instance);
     }
-    // The preambles of the implicit members mark the fields as initialized in legacy, and the check of the definition puts every member back to declared
+    // The preambles of the implicit members mark the fields as initialized, and the check of the definition puts every member back to declared
     // behind them. The bodies that follow in the source start from there, and the bodies that were checked before it lose what they left
     this.sema.analysis.resetFieldStates(instance.typeId, instance.interfaceTypes.getSize() + instance.fieldTypes.getSize());
 }

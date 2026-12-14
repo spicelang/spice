@@ -12,7 +12,7 @@ import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 
-// Tests of the pass pipelines: the textual pipelines that legacy builds, and a run of them on a module of hand-built SIR
+// Tests of the pass pipelines: the textual pipelines, and a run of them on a module of hand-built SIR
 
 /**
  * @return The passes of a pipeline, joined by a comma like the pass builder does

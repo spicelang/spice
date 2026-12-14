@@ -4,8 +4,7 @@
 import "std/data/vector";
 import "std/time/time";
 
-// The stage timers of a compilation (legacy: source-file.spice:90-103 TimerOutput, 1854-1878 startStageTimer/stopStageTimer, and the wall timers of
-// the GlobalResourceManager). They are observers of the scheduler. The clock is a parameter, so the tests do not depend on the machine.
+// The stage timers of a compilation. They are observers of the scheduler. The clock is a parameter, so the tests do not depend on the machine.
 
 /**
  * Source of the time in microseconds
@@ -24,7 +23,7 @@ public f<long> SystemClock.getMicros() {
 }
 
 /**
- * The stages that are timed. The order is the one of `TimerOutput` in legacy. `AST_VISUALIZER` and `DEP_GRAPH_VISUALIZER` are timed, but
+ * The stages that are timed. The order is the one of `TimerOutput`. `AST_VISUALIZER` and `DEP_GRAPH_VISUALIZER` are timed, but
  * `--dump-stats` does not report them.
  */
 public type StageKind enum {
@@ -65,7 +64,7 @@ type StageFrame struct {
  * The time of each stage of each module in microseconds.
  *
  * The stages of the front end and the middle end nest (the import collector runs the front end of the dependencies inside), so their times are
- * exclusive: a nested stage pauses the stage around it, like `startStageTimer` of legacy. The times accumulate over repeated runs of a stage.
+ * exclusive: a nested stage pauses the stage around it, like `startStageTimer`. The times accumulate over repeated runs of a stage.
  * The stages of the back end do not nest. They run on several threads, so they write their time with `setStageTime` into a slot of their own
  * module. The caller reserves the modules with `reserve` before the threads start, so the table does not grow while they run.
  */
@@ -124,7 +123,7 @@ public p StageTimers.stop(unsigned long module, StageKind stage) {
 }
 
 /**
- * Set the time of a stage of the back end (legacy writes the duration of its plain timer, that starts at zero)
+ * Set the time of a stage of the back end
  *
  * @param module Index of the module
  * @param stage Stage

@@ -26,7 +26,7 @@ KINDS = {"D": "DOUBLE", "I": "INT", "S": "SHORT", "L": "LONG", "B": "BYTE", "C":
 TYPE_KINDS = {"INVALID", "UNRESOLVED", "DOUBLE", "INT", "SHORT", "LONG", "BYTE", "CHAR", "STRING", "BOOL", "STRUCT", "INTERFACE", "ENUM",
               "GENERIC", "ALIAS", "DYN", "PTR", "REF", "ARRAY", "FUNCTION", "PROCEDURE", "IMPORT", "UNION"}
 INT_KINDS = {"INT", "SHORT", "LONG", "BYTE", "CHAR", "BOOL"}
-WIDTH = {"LONG": 64, "INT": 32, "SHORT": 16, "BYTE": 8, "CHAR": 8, "BOOL": 8}  # the widths of the bit sizes of legacy (IR:155-162)
+WIDTH = {"LONG": 64, "INT": 32, "SHORT": 16, "BYTE": 8, "CHAR": 8, "BOOL": 8}  # the widths of the bit sizes
 SIGNS = ("none", "lhs", "both")
 PREPS = ("none", "widen", "rhs-to-lhs")
 SPECIAL_RESULTS = {"lhs-type": "LHS_TYPE", "rhs-type": "RHS_TYPE"}

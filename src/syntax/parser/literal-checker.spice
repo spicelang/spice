@@ -6,10 +6,9 @@ import "@/syntax/literal/literal";
 import "@/syntax/parser/parser-state";
 
 /**
- * The literal checks of the parser. Legacy decodes a literal while it parses it and reports a malformed one as a parser error,
- * so the error family and the timing stay. The nodes of the new AST keep no value: the decoders of `syntax/literal` (WP 2.4) are
- * pure functions of the token text, and sema decodes the literals again for the values. The parser calls them here only to
- * validate, reports the first error at the start of the token and drops the decoded value.
+ * The literal checks of the parser. The nodes of the new AST keep no value: the decoders of `syntax/literal` (WP 2.4) are pure
+ * functions of the token text, and sema decodes the literals again for the values. The parser calls them here only to validate,
+ * reports the first error at the start of the token and drops the decoded value.
  */
 public type LiteralChecker struct {
     ParserState* state = nil<ParserState*>

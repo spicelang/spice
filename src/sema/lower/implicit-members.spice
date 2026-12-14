@@ -30,7 +30,7 @@ import "@/syntax/ast/ast-node";
 
 /**
  * The check of the expression of a field default in a constructor. The lowering has no expression checker of its own: the driver provides one, which checks the
- * expression in the module of the struct, like legacy resolves it in each constructor (`generateCtorBodyPreamble`)
+ * expression in the module of the struct
  */
 public type IFieldDefaultChecker interface {
     /**
@@ -44,10 +44,10 @@ public type IFieldDefaultChecker interface {
 
 /**
  * Lowers the implicit members of the structs to SIR bodies, and puts the preamble in front of the constructors that the source declares (plan section 5.11, step 2).
- * It replaces the two copies of legacy, the preparation of the preambles in the type checker and the generation of the bodies in the IR generator.
+ * It replaces the two copies, the preparation of the preambles in the type checker and the generation of the bodies in the IR generator.
  *
  * - The default constructor consists of the preamble: the vtable pointers, the default constructors of the fields that are structs, the values of the fields that
- *   have a default value, and the default value of the type for the rest, which legacy stores in the debug and test builds only.
+ * have a default value, and the default value of the type for the rest.
  * - The copy constructor and the move constructor take the vtable pointer from the source and transfer the members in the order of the declaration: a struct
  *   by its own constructor, a heap pointer by `HeapTransfer`, anything else bit by bit (`MEMCPY`).
  * - The destructor drops the fields in the reverse order: a struct by its destructor, a heap pointer by a free. It has no statement of its own, the drops are the
@@ -62,8 +62,6 @@ public type IFieldDefaultChecker interface {
  * nothing substantiated: the implicit members of `Box<int>` name the substantiation of a constructor or destructor of `Inner<int>` if the checker made one, else
  * the declared one of the preset, because the lookups of the member decisions do not record what they found (5d.6b).
  */
-// legacy: typechecker/type-checker.spice:7731-7932 (createCtorBodyPreamble, createCopyCtorBodyPreamble, createMoveCtorBodyPreamble, createDtorBodyPreamble),
-// irgenerator/ir-generator.spice:6743-7101 (generateCtorBodyPreamble, generateCopyCtorBodyPreamble, generateMoveCtorBodyPreamble, generateDtorBodyPreamble)
 public type ImplicitMemberLowering struct {
     SemaContext* sema
     SirBodyTable* bodies
@@ -256,7 +254,6 @@ p ImplicitMemberLowering.addTransfer(unsigned long member, bool isMove, Vector<S
             ctor = this.queries.findCtor(fieldInstance, CtorQuery::COPY);
         }
         ctor = this.resolveCallee(ctor, fieldStruct);
-        // Legacy asserts that a struct that is not trivially copyable has a copy constructor
         assert isFunctionInstanceId(ctor) || isTriviallyCopyable(this.queries, memberType);
         if isFunctionInstanceId(ctor) {
             ArgNode arg;
@@ -413,7 +410,7 @@ p ImplicitMemberLowering.prependPreamble(FunctionInstanceId member) {
         return;
     }
     const BlockNode& root = userBody.store.getBlock(userBody.root);
-    // The omitted optional parameters are initialized before the preamble (legacy: the prologue of the parameters comes before it)
+    // The omitted optional parameters are initialized before the preamble
     const unsigned int paramDecls = userBody.omittedParamDecls;
     Vector<SirId> merged;
     for unsigned int i = 0u; i < paramDecls; i++ {

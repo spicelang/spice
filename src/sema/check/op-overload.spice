@@ -36,11 +36,10 @@ import "@/syntax/ast/ast-node";
  * any module of the compilation, that matches the types of the operands, replaces the operator. The SIR of such an operator is an `OpOverloadCall` of its
  * operands, which are passed by reference or by value like the parameters ask. The result is the value of the function, a `bool` for a procedure.
  *
- * Legacy looks into the source files in the order of their creation, and the first one that has a match wins. The modules of the compilation are in that order.
- * A module that declares no function of the name is skipped before the match, like legacy skips a source file without a registry entry of the name.
+ * The modules of the compilation are in that order. A module that declares no function of the name is skipped before the match.
  *
  * An operand that goes to a by-value parameter that owns its argument (a struct with a copy constructor) is wrapped into an `Arg` that holds the copy
- * constructor: the operator call copies the operand, the function destructs the copy. Legacy copies a temporary too, unlike a call of a function by name.
+ * constructor: the operator call copies the operand, the function destructs the copy.
  */
 public type OpOverloads struct {
     FnCheckContext* ctx
@@ -107,7 +106,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
         request.module = candidate;
         answer = this.matcher.match(request);
         found = answer.isFound();
-        // A candidate whose parameters match, but that cannot bind an operand, is a hard error of the lookup in legacy (`matchFunction`)
+        // A candidate whose parameters match, but that cannot bind an operand, is a hard error of the lookup (`matchFunction`)
         if !found && answer.rejection != BindingRejection::NONE {
             this.ctx.hardError(getBindingRejectionErrorType(answer.rejection), node, String(getBindingRejectionMessage(answer.rejection)));
             out = makeUnresolvedExpr(store);
@@ -117,7 +116,7 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     if !found {
         return OpOverloadVerdict::NONE;
     }
-    // Ambiguous matches are no error of the lookup: legacy takes the first one (`matchFunction` reports it as a hard error of its own)
+    // Ambiguous matches are no error of the lookup
     if answer.isAmbiguous() {
         this.ctx.hardError(SemanticErrorType::FUNCTION_AMBIGUITY, node, this.getAmbiguityMessage(symbol, answer));
     }
@@ -176,12 +175,12 @@ public f<OpOverloadVerdict> OpOverloads.find(NodeId node, string name, const Vec
     OpOverloadCallNode call;
     call.operands = this.ctx.sir.addChildren(operandIds);
     call.fnInstance = match.instance;
-    // The operands of an operator are all visited before they are resolved, only those of the subscript one by one (legacy: callOperatorOverloadFct)
+    // The operands of an operator are all visited before they are resolved, only those of the subscript one by one
     call.visitsFirst = name != "op.subscript";
-    // legacy: an assignment visits the right side before the left one (doAssignment, visitAssignExpr)
+    // An assignment visits the right side before the left one (doAssignment, visitAssignExpr)
     call.rhsFirst = isAssignment;
     out = makeTemporaryExpr(this.ctx.sir.addOpOverloadCall(call, resultType, this.ctx.getSpan(node)), resultType);
-    // A struct that needs a destructor is a temporary with an anonymous entry (legacy: `insertAnonymous` with the index of the operator)
+    // A struct that needs a destructor is a temporary with an anonymous entry
     if isFunction && is(store, resultType, TypeKind::STRUCT) && !isTriviallyDestructible(*this.queries, resultType) {
         out.temp = this.ctx.addTemp(node, resultType, out.node);
     }

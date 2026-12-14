@@ -13,9 +13,9 @@ import "@/driver/options/options-types";
 // Link external functions
 ext f<int> fprintf(byte* /*stream*/, string /*format*/, ...);
 
-// The progress bar of a compilation (legacy: util/compile-progress.spice). It is an observer of the scheduler: the scheduler reports the finished
-// stages of each module, the bar draws them. There is no active instance in a global variable like in legacy. The scheduler owns the bar and
-// clears it before it prints an error, and the linker gets the bar passed (phase 7), where legacy calls `printAboveActiveCompileProgress`.
+// The progress bar of a compilation. It is an observer of the scheduler: the scheduler reports the finished stages of each module, the bar
+// draws them. There is no active instance in a global variable. The scheduler owns the bar and clears it before it prints an error, and
+// the linker gets the bar passed (phase 7).
 
 // Labels of the compile phases. They are padded to the same width, so that the bar does not move when the phase changes
 public const string COMPILE_PHASE_FRONT_END =  "Parsing sources ";

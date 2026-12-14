@@ -17,7 +17,6 @@ import "@/sema/types/type-store";
  * @param module Module of the caller
  * @param returnType Type that the call returns
  */
-// legacy: type-checker.spice:5318-5321 and op-rule-manager.spice:1439 (the callers of mapImportedScopeTypeToLocalType, TC:408-446)
 public p teachReturnedStruct(SemaContext& sema, TypeStore& store, ModuleId module, const QualType& returnType) {
     const QualType base = getBase(store, returnType);
     if !is(store, base, TypeKind::STRUCT) {

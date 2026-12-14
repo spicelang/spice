@@ -8,7 +8,7 @@ import "@/codegen/llvm/codegen-test-builder";
 import "@/codegen/llvm/test-main-emitter";
 import "@/modules/graph/module-graph";
 
-// Tests of the test main. The expected IR is the one of legacy for x86-64 Linux at -O0
+// Tests of the test main. The expected IR is the one for x86-64 Linux at -O0
 
 f<TestSuiteSpec> suiteOf(unsigned int module, string fileName) {
     return TestSuiteSpec(makeModuleId(module), String(fileName), 1u);

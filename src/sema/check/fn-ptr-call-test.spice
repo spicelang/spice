@@ -3,7 +3,7 @@
 // Own imports
 import "@/sema/check/call-checker-test";
 
-// Tests of the call through a function pointer (WP 5f.2). The expectations are the diagnostics of legacy (TC:5468-5499, 5577-5616) and the cases
+// Tests of the call through a function pointer (WP 5f.2). The expectations are the diagnostics and the cases
 // function-pointers/error-call-expr-arg-mismatch, error-call-non-callable-expr, error-fct-ptr-field-call-arg-mismatch, error-fct-ptr-field-call-private,
 // -private-composed and -template-types of test/test-files/typechecker. The case references/error-lvalue-to-rvalue-ref-fct-ptr needs the lambda of 5f.3.
 
@@ -17,7 +17,7 @@ f<bool> testCallOfALocalFunctionPointer() {
     return true;
 }
 
-// A call of a procedure pointer has the type bool, like in legacy
+// A call of a procedure pointer has the type bool
 #[test]
 f<bool> testCallOfAProcedurePointerHasTheTypeBool() {
     CallRun run = CallRun("p show() {}\n\np test() {\n    p() proc = show;\n    bool result = proc();\n}\n");
@@ -51,8 +51,7 @@ f<bool> testLvalueToRvalueReferenceParameter() {
     return true;
 }
 
-// Legacy does not check the other half of the binding for a pointer call: a temporary is bound to a non-const lvalue reference parameter without an error. The
-// port reproduces it (deviations log, 5f.2)
+// The port reproduces it (deviations log, 5f.2)
 #[test]
 f<bool> testTemporaryToNonConstReferenceParameterIsAccepted() {
     CallRun run = CallRun("p change(int& value) {}\n\np test() {\n    p(int&) fct = change;\n    fct(1);\n}\n");
@@ -81,7 +80,6 @@ f<bool> testCallOfTheValueOfAnExpression() {
     return true;
 }
 
-// legacy case function-pointers/error-call-non-callable-expr
 #[test]
 f<bool> testValueOfAnExpressionHasToBeCallable() {
     CallRun run = CallRun("f<int> getNumber() {\n    return 1;\n}\n\np test() {\n    int a = getNumber()(2);\n}\n");

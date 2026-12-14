@@ -11,7 +11,7 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-store";
 
 // Tests of the constructor calls (`S(1)`, `s.ctor(1)`, the delegation `this.ctor(1)`), of the structs that are passed to and returned from calls, and of the
-// constructor without arguments of a declaration. The expectations are the order of legacy and the cases `typechecker/structs/*` of the corpus. The function
+// constructor without arguments of a declaration. The expectations are the order and the cases `typechecker/structs/*` of the corpus. The function
 // `test` is the last body that is checked.
 
 // Two constructors, one without and one with arguments
@@ -73,7 +73,6 @@ f<bool> testCtorCallByTheNameOfTheStruct() {
     return true;
 }
 
-// legacy cases structs/error-constructor-not-found and error-constructor-wrong-args: the signature has the struct as type of `this`
 #[test]
 f<bool> testCtorThatIsNotFound() {
     BuiltinRunOptions options;
@@ -97,14 +96,13 @@ f<bool> testCtorCallWithTemplateTypes() {
     BuiltinRun wrongCount = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>(1, 2);\n}\n", options);
     assert wrongCount.reported("Function/procedure 'G<int>.ctor(int,int)' could not be found");
     BuiltinRun implicit = BuiltinRun("type T dyn;\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<int>();\n}\n", options);
-    // The default constructor is implicit only if a field needs one, so `G<int>` has none, like in legacy
+    // The default constructor is implicit only if a field needs one, so `G<int>` has none
     assert implicit.reported("Function/procedure 'G<int>.ctor()' could not be found");
     BuiltinRun decided = BuiltinRun("type T dyn;\n\ntype F struct {\n    int x\n}\n\np F.ctor() {}\n\ntype G<T> struct {\n    T value\n}\n\np test() {\n    dyn g = G<F>();\n}\n", options);
     assert decided.isClean() && decided.isComplete(decided.getLastBody());
     return true;
 }
 
-// legacy cases aliases/error-alias-with-template-list-*-ctor-call: an alias of the module names the struct, and brings its own template types
 #[test]
 f<bool> testAliasAsTargetOfACtorCall() {
     BuiltinRunOptions options;
@@ -112,7 +110,7 @@ f<bool> testAliasAsTargetOfACtorCall() {
     assert run.isClean() && run.isComplete(run.getLastBody()) && countCtorCalls(run, run.getLastBody(), false) == 1ul;
     BuiltinRun templateList = BuiltinRun((String(CTORS) + "type A alias S;\n\np test() {\n    dyn a = A<int>();\n}\n").getRaw(), options);
     assert templateList.reported("The aliased type 'S' does not take template types");
-    // An alias of a type that is no struct fails an assertion in legacy
+    // An alias of a type that is no struct fails an assertion
     BuiltinRun primitive = BuiltinRun("type A alias int;\n\np test() {\n    dyn a = A(1);\n}\n", options);
     assert primitive.isClean() && !primitive.isComplete(0u);
     return true;
@@ -131,7 +129,6 @@ f<bool> testCtorDelegation() {
     return true;
 }
 
-// legacy cases structs/error-ctor-delegation-*: only as first statement, not nested, and the arguments must not access `this`
 #[test]
 f<bool> testInvalidCtorDelegation() {
     BuiltinRunOptions options;
@@ -175,8 +172,7 @@ f<bool> testStructArgumentIsCopiedOrMoved() {
     return true;
 }
 
-// A temporary that needs a destructor is taken over by the called function, unless it is external. A temporary without a destructor has no anonymous entry
-// in legacy, so it is copied
+// A temporary that needs a destructor is taken over by the called function, unless it is external. A temporary without a destructor has no anonymous entry, so it is copied
 #[test]
 f<bool> testTemporaryArgumentIsTakenOver() {
     BuiltinRunOptions options;
@@ -197,7 +193,7 @@ f<bool> testTemporaryArgumentIsTakenOver() {
 }
 
 // The manifestation of a field has its implicit members (5d.6a), so the struct that holds it has a decided default constructor, or none. `Box<int>` has no
-// default constructor, so the declaration reports "No matching ctor found" like legacy, whether the field is direct, in an array or in a struct that the holder
+// default constructor, so the declaration reports "No matching ctor found", whether the field is direct, in an array or in a struct that the holder
 // contains
 #[test]
 f<bool> testDeclarationOfAStructWithAGenericField() {

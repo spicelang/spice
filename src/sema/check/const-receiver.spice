@@ -15,7 +15,7 @@ import "@/syntax/ast/ast-node";
 
 /**
  * A method without the `const` qualifier that is called on a const receiver is a warning: the receiver is a const struct, a const reference or pointer, or a part
- * of the object of a const method. The matcher ignores the qualifiers of the receiver, like in legacy, so the overload resolution is not affected. Constructors and
+ * of the object of a const method. The matcher ignores the qualifiers of the receiver, so the overload resolution is not affected. Constructors and
  * destructors are no subject of the check. A later change turns the warning into an error (issue #1827)
  *
  * @param ctx The context of the body that is checked
@@ -27,7 +27,7 @@ import "@/syntax/ast/ast-node";
  * @param thisType The struct of the receiver, without the pointers and references
  * @param place The receiver
  */
-// New in spice-next (issue #1827): legacy matches a const receiver to a method without `const` (function-manager.spice:612-629)
+// A const receiver matches a method without `const` (issue #1827)
 public p warnConstReceiver(FnCheckContext& ctx, const DeclTable& decls, const Interner& interner, NodeId call, Symbol name, DeclId callee, const QualType& thisType,
     const TypedExpr& place) {
     const FunctionDecl& function = decls.getFunction(callee);

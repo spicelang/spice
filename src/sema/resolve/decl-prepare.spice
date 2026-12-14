@@ -34,12 +34,12 @@ import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-type";
 
-// The preparation of the declarations of a module (`TypeCheckerMode::PRE` of legacy, `SourceFile.runTypeCheckerPre`): the top-level definitions are visited in
+// The preparation of the declarations of a module (`TypeCheckerMode::PRE`, `SourceFile.runTypeCheckerPre`): the top-level definitions are visited in
 // the order of the source, and every one resolves its types. This part covers generic types, enums, aliases, global variables and external functions. The
 // aggregates and the functions follow in 4.4b and 4.4c, they are skipped here. The dependencies are prepared before a module, which the front end
 // guarantees by calling the stage in the order of the modules.
 //
-// Like legacy, errors are soft and the preparation goes on with the next definition, except for an error that ends the compilation at once.
+// Errors are soft and the preparation goes on with the next definition, except for an error that ends the compilation at once.
 
 public type DeclPreparer struct {
     const AstStore* store
@@ -116,8 +116,8 @@ public f<bool> DeclPreparer.isFatal() {
     return this.resolver.fatal;
 }
 
-// Struct, interface and union. An unresolved field ends the stage of the module, like `checkForSoftErrors` of legacy. The soft errors are flushed behind the
-// load, so a module that is prepared later can add errors (legacy stops at once)
+// Struct, interface and union. An unresolved field ends the stage of the module, like `checkForSoftErrors`. The soft errors are flushed behind the
+// load, so a module that is prepared later can add errors
 p DeclPreparer.prepareAggregate(NodeId def) {
     AggregatePreparer aggregates = AggregatePreparer(this.store, this.sema, this.interner, this.sink, &this.resolver, this.module);
     aggregates.prepare(def);
@@ -213,8 +213,7 @@ f<bool> containsValue(const Vector<unsigned int>& values, unsigned int value) {
 }
 
 /**
- * An enum: the values of its items. An item without a value gets the next free one, counted from 0. The values go to the `ResolvedTables`, where legacy
- * writes them into the AST
+ * An enum: the values of its items. An item without a value gets the next free one, counted from 0. The values go to the `ResolvedTables`.
  */
 p DeclPreparer.prepareEnumDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);
@@ -275,7 +274,7 @@ p DeclPreparer.prepareAliasDef(NodeId def) {
 // ─── global variables ─────────────────────────────────────────────────────────
 
 /**
- * A global variable: its type, from the declaration or the value. The checks come in the order of legacy
+ * A global variable: its type, from the declaration or the value. The checks come in the order
  */
 p DeclPreparer.prepareGlobalVarDef(NodeId def) {
     const DeclId decl = this.sema.decls.findByNode(this.module, def);

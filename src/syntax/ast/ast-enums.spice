@@ -141,7 +141,7 @@ public p TypeModifier.ctor(TypeModifierType kind, bool hasSize, unsigned int har
 }
 
 /**
- * Kind of an AST node. The order is the order of the legacy ASTNodeKind. INVALID stands for no node
+ * Kind of an AST node. INVALID stands for no node
  */
 public type AstNodeKind enum {
     INVALID,
@@ -233,7 +233,7 @@ public f<unsigned int> getAstNodeKindCount() {
 }
 
 /**
- * Name of a kind in the dot output of the AST: the legacy class name without the AST prefix, e.g. EntryNode
+ * Name of a kind in the dot output of the AST: the class name without the AST prefix, e.g. EntryNode
  *
  * @param kind Node kind
  * @return Name

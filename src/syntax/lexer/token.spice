@@ -4,7 +4,7 @@
 import "@/source/span";
 
 /**
- * Kind of a token. The values are those of the legacy compiler, so dumps and tests can compare them.
+ * Kind of a token. The values are those, so dumps and tests can compare them.
  */
 public type TokenType enum {
     INVALID = 0,
@@ -138,9 +138,9 @@ public f<bool> isKeywordToken(TokenType t) {
  *   only select SHORT_LIT and LONG_LIT
  * - char and string literals: the content between the quotes, with its escape sequences as written
  * - line comments: without the line break that ends them
- * - EOF: empty. Use `getTokenText` of the stream to get the legacy text `EOF`
+ * - EOF: empty. Use `getTokenText` of the stream to get the text `EOF`
  *
- * The span covers all consumed bytes, so `span.stop` is the offset behind the last byte (the legacy `endOffset`).
+ * The span covers all consumed bytes, so `span.stop` is the offset behind the last byte.
  */
 public type Token struct {
     public TokenType tokenType = TokenType::INVALID

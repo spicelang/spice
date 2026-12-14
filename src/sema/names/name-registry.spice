@@ -9,8 +9,8 @@ import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/names/import-table";
 
-// The name registry (plan section 4.4, 'Names'). Legacy finds an imported name only through the `exportedNameRegistry` of the file. It holds the names of the
-// file itself and the names of its imports. A name that two imports expose becomes ambiguous and is recorded for the message.
+// The name registry (plan section 4.4, 'Names'). It holds the names of the file itself and the names of its imports. A name that two imports expose becomes
+// ambiguous and is recorded for the message.
 
 /**
  * What a name of the registry stands for
@@ -18,7 +18,7 @@ import "@/sema/names/import-table";
 public type NameEntry struct {
     public DeclId decl // Declaration that the name resolves to. The overloads of a function share the entry of the first one
     public DeclKind kind
-    public ModuleId owner // The module that declares it. It is the `targetScope.sourceFile` of legacy
+    public ModuleId owner // The module that declares it. It is the `targetScope.sourceFile`
     public ImportId importId // The import that the entry came through, `noImportId()` for an own name and for a runtime module
 }
 
@@ -103,7 +103,7 @@ public f<unsigned long> NameRegistry.findAmbiguity(Symbol name) {
 }
 
 /**
- * Add a name. The rules of legacy, in this order:
+ * Add a name. The rules, in this order:
  * - A name that imports collided on before is not in the registry. A further import that exposes it joins the colliding imports and does not register the
  *   name again (issue #1939). An entry without an import (a late name) does not take this branch
  * - With `keepNewOnCollision`, or if the name is free, the new entry replaces an existing one. With `keepNewOnCollision`, the name is no longer ambiguous

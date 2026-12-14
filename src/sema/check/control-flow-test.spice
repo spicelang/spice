@@ -22,8 +22,8 @@ import "@/sema/sir/sir-store";
 import "@/sema/types/type-store";
 import "@/source/span";
 
-// Tests of the control flow analysis. The expectations are `returnsOnAllControlPaths` of legacy (AST:3053-3214), also where it looks wrong: the plan reproduces
-// a legacy bug first and fixes it as a recorded deviation (section 8.8). Those cases are marked `legacy quirk`.
+// Tests of the control flow analysis. The expectations are `returnsOnAllControlPaths`, also where it looks wrong: the plan reproduces
+// a bug first and fixes it as a recorded deviation (section 8.8).
 
 // The function that does not return in these tests is the declaration with the index 9. The instance of a call is another one, so the tests show that the
 // declaration is what the analysis asks for
@@ -169,7 +169,6 @@ f<bool> testFoldedIfDecidesByOneBranch() {
 
 #[test]
 f<bool> testElseBranchIsOnlyLookedAtIfTheThenBranchReturns() {
-    // legacy quirk: the `&&` chain stops at a then branch that does not return, so an assignment of `result` in the else branch is not seen
     FlowRun run;
     const SirId cond = run.opaque();
     const SirId assigning = run.blockOf(run.exprStmt(run.assign(run.local(0u))));
@@ -191,7 +190,7 @@ f<bool> testLoops() {
     assert !run.flow.returnsOnAllPaths(run.whileStmt(run.constant(false), returning));
     assert !run.flow.returnsOnAllPaths(run.whileStmt(run.opaque(), returning));
     assert !run.flow.returnsOnAllPaths(run.whileStmt(run.constant(true), plain));
-    // legacy quirk: a break does not end the path. This function can fall off its end after the break, but it counts as returning
+    // This function can fall off its end after the break, but it counts as returning
     Vector<SirId> items;
     items.pushBack(run.ifStmt(run.opaque(), run.blockOf(run.breakStmt()), noSirId(), FoldedBranch::NONE));
     items.pushBack(run.ret());
@@ -222,7 +221,7 @@ f<bool> testCallsThatDoNotReturn() {
     BuiltinNode printf;
     printf.kind = BuiltinKind::PRINTF;
     assert !run.flow.returnsOnAllPaths(run.exprStmt(run.sir.addBuiltin(printf, QualType(), Span())));
-    // An assertion looks at its condition like at any statement with one child (legacy quirk): `assert(stop())` returns, `assert(false)` does not
+    // An assertion looks at its condition like at any statement with one child: `assert(stop())` returns, `assert(false)` does not
     AssertNode asserted;
     asserted.cond = run.call(9u);
     assert run.flow.returnsOnAllPaths(run.sir.addAssert(asserted, QualType(), Span()));
@@ -238,7 +237,7 @@ f<bool> testAssignmentOfResultEndsThePath() {
     assert !run.flow.hasResultAssignment();
     assert run.flow.returnsOnAllPaths(run.exprStmt(run.assign(run.local(0u))));
     assert run.flow.hasResultAssignment(); // The flag stays: nothing is marked unreachable from now on
-    // The field and the element of the result count as well (legacy: the atomic expression names `result`)
+    // The field and the element of the result count as well
     FlowRun other;
     FieldAccessNode field;
     field.base = other.local(0u);

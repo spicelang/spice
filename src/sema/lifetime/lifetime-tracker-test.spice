@@ -13,7 +13,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// Tests of the tracker of the lifetimes. The facts are the ones of legacy: a local is declared, initialized by its value and moved only by a heap pointer.
+// Tests of the tracker of the lifetimes. The facts are the ones: a local is declared, initialized by its value and moved only by a heap pointer.
 
 f<LocalId> makeLocalId(unsigned int index) {
     return Id<LocalTag>(index);

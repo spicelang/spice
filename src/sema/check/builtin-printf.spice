@@ -77,7 +77,7 @@ public f<TypedExpr> checkPrintf(BuiltinEnv& env, const BuiltinCall& call) {
     if env.options.freestanding {
         return env.softError(SemanticErrorType::UNSUPPORTED_IN_FREESTANDING_MODE, call.node, String("The printf builtin needs a hosted libc"));
     }
-    // The template string. Legacy asserts that the first argument is a string with a value (a variable as template string ends the compiler in an assertion)
+    // The template string.
     const TypedExpr first = call.args.get(0ul);
     assert is(store, first.valueType, TypeKind::STRING) && first.isConstant;
     const String templated = String(env.ctx.consts.getString(env.ctx.consts.get(first.constant).asStringId()));

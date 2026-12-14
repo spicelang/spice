@@ -10,7 +10,7 @@ import "@/driver/options/option-resolver";
 import "@/driver/options/options-types";
 
 /**
- * Parse the command line and prepare the options like the end of `Driver.parse` of legacy does: after the parser accepted the
+ * Parse the command line and prepare the options like the end of `Driver.parse` does: after the parser accepted the
  * arguments, the main source file has to exist, and the paths are derived (`finalizeOptions`). The driver applies the plan, handles
  * the `format` command, and calls `OptionResolver.enrich` for the commands that compile (`raw.shouldCompile`).
  *

@@ -164,9 +164,9 @@ f<unsigned long> benchmarkUnorderedMap(const Vector<String>& names, unsigned lon
     return getCurrentMicros() - start;
 }
 
-// Micro-benchmark of the gate of phase 1: the interner has to be at least as fast as the UnorderedMap<String, …>, that the
-// legacy compiler uses to deduplicate names. The workload is the one of a lexer: many lookups of few distinct names. The best of
-// three runs is printed, and only meaningful in a release build (spice test -O2 src/main.spice)
+// Micro-benchmark of the gate of phase 1: the interner has to be at least as fast as the UnorderedMap<String, …>. The workload
+// is the one of a lexer: many lookups of few distinct names. The best of three runs is printed, and only meaningful in a release
+// build (spice test -O2 src/main.spice)
 #[test]
 f<bool> testInternerBenchmarkAgainstUnorderedMap() {
     const unsigned long distinct = 20000l;

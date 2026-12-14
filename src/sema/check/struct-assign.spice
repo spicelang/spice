@@ -38,7 +38,7 @@ import "@/syntax/ast/ast-node";
  * `InitChecker` ask this one. It holds pointers to the state of the compilation and must not be moved after it is built.
  *
  * Not decided here, with the work package that decides it: an overloaded `operator=` (5b, the body is incomplete), and a generic struct (5d, its
- * manifestation has no instance). A temporary that the target takes over is no longer tracked by the lifetime tracker (`deleteAnonymous` of legacy).
+ * manifestation has no instance). A temporary that the target takes over is no longer tracked by the lifetime tracker (`deleteAnonymous`).
  */
 public type StructAssign struct {
     FnCheckContext* ctx
@@ -99,8 +99,8 @@ f<FunctionInstanceId> StructAssign.lookupImplicit(const QualType& structType, Sy
     if !this.findInstance(structType, id) {
         return noFunctionInstanceId();
     }
-    // The method of a manifestation of a generic struct gets the instance of its own behind the match, with the hooks, so its body is checked (matchFunction of
-    // legacy manifests the method). The errors of the instantiation are reported at the node, if there is one
+    // The method of a manifestation of a generic struct gets the instance of its own behind the match, with the hooks, so its body is checked.
+    // The errors of the instantiation are reported at the node, if there is one
     AggregateInstantiator aggregates = AggregateInstantiator(this.sema, this.interner, this.ctx.sink, this.ctx.file);
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &aggregates);
     IGenericHooks* hooks = &functions;
@@ -177,7 +177,7 @@ public f<bool> StructAssign.isReturnValueOptimizable(const TypedExpr& value) {
 }
 
 /**
- * Decide how a struct value is copied, moved or taken over, in the order of legacy: an overloaded `operator=`, the take over of a temporary, the return value
+ * Decide how a struct value is copied, moved or taken over, in the order: an overloaded `operator=`, the take over of a temporary, the return value
  * optimization, the move constructor of an rvalue reference, the copy constructor
  *
  * @param node The node of the error of the visibility
@@ -209,7 +209,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         }
     }
     outcome.isStruct = true;
-    // A temporary is taken over by the target: it stops being tracked, so its scope does not destruct it (legacy: `deleteAnonymous`, OR:873-879)
+    // A temporary is taken over by the target: it stops being tracked, so its scope does not destruct it
     if !isRef(store, value.valueType) && value.isTemporary {
         this.ctx.takeOverTemp(value.temp);
         outcome.stealsTemporary = true;
@@ -225,8 +225,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
         outcome.ctor = this.implicitCopyCtor(structType, node);
     }
     outcome.isMove = this.isMoveCtor(outcome.ctor);
-    // legacy: ir-generator.spice:961, 4039 (the IR generator resets the entry of a subscript, so an assignment of the item copies no struct but takes its bits;
-    // the type checker has looked up the constructor all the same). A declaration is left alone, where legacy would alias the item
+    // the type checker has looked up the constructor all the same). A declaration is left alone.
     outcome.takesBitwise = !isDecl && !isReturn && value.isSubscriptItem && !isRef(store, value.valueType);
     return structType;
 }
@@ -234,7 +233,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
 // Whether the target is the object of the method that is checked (`*this`), and a value to overwrite: outside of a constructor, whose body may be what constructs the
 // fields, and outside of a destructor, whose body the destructor would call again. A method may be called by a constructor before all fields are built, so the
 // object counts only if the preamble builds every field that needs a destructor (the rule of `this.field = value`, `isConstructedField`): a struct with a field
-// that has no constructor without arguments keeps the behavior of legacy
+// that has no constructor without arguments keeps the behavior
 // New in spice-next (issue #1901)
 f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsStruct) {
     const LocalId thisLocal = this.ctx.lookupThisVar();
@@ -289,18 +288,18 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     if !isFunctionInstanceId(outcome.ctor) && !takesTemporary {
         return noFunctionInstanceId();
     }
-    // A global, a call or a ternary as target: legacy has no entry for it here, or one that the checks of these constructs have to provide. A captured variable has
-    // the state of the variable in the body around the lambda, which the body of the lambda does not track (5f.4)
+    // A global, a call or a ternary as target. A captured variable has the state of the variable in the body around the lambda, which the body of the lambda does
+    // not track (5f.4)
     if lhs.entry.isNone() || lhs.entry.isCapture() {
         this.ctx.markUnsupported();
         return noFunctionInstanceId();
     }
     // `result` is constructed by its first assignment. It holds a value only where an earlier assignment is on every path to this one, which the context tracks
-    // (issue #1825: legacy did not destruct the value that a temporary replaces, and it destructed one that a branch may not have assigned)
+    // (issue #1825
     const bool isResult = this.ctx.lookupResultVar() != noLocalId() && lhs.local == this.ctx.lookupResultVar();
     bool overwrites = isResult ? this.ctx.isResultConstructed(lhs.local) : this.ctx.lifetime.isEntryInitialized(lhs.entry);
     // `*this = other` in a method overwrites the object of the method. `this` is never marked initialized, so its state does not tell, but the object is
-    // constructed whenever a method runs, if the preamble builds all its fields (issue #1901, legacy skipped the destructor)
+    // constructed whenever a method runs, if the preamble builds all its fields (issue #1901
     const bool isObject = this.isObjectOfMethod(lhs, lhsStruct);
     overwrites = overwrites || isObject;
     if isFieldDecl {

@@ -14,9 +14,7 @@ import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 import "@/sema/names/name-tables";
 
-// Tests of the module scope, the member tables and the name registry. The legacy compiler has no builtin tests for them: the facts come from the reading of
-// source-file.spice, symbol-table.spice and symbol-table-builder.spice, and from the corpus cases typechecker/imports/*ambiguous*, that the type checker
-// work packages compare.
+// Tests of the module scope, the member tables and the name registry.
 
 // The world of a test: a module graph with a root that imports modules, and the name tables
 type World struct {
@@ -220,7 +218,7 @@ f<bool> testThreeExposersAreAmbiguous() {
 }
 
 #[test]
-f<bool> testLateNameOfAnAmbiguousNameKeepsTheLegacyBehavior() {
+f<bool> testLateNameOfAnAmbiguousNameKeepsBehavior() {
     // Only an import joins the colliding ones. An entry without an import (the type checker teaching a struct name) registers the free name
     Interner interner;
     NameRegistry registry;
@@ -382,7 +380,7 @@ f<bool> testRuntimeRequestMergesUnderTheRuntimeImportName() {
     assert has(world, world.root, "__rt::panic") && !has(world, world.root, "rt::panic");
     NameEntry entry;
     assert world.tables.peek(world.root, world.interner.intern("panic"), entry) && !isImportId(entry.importId);
-    // Another module holds `__rt` in the requester: legacy merges under the name anyway, so there is no edge to the runtime module to look for
+    // Another module holds `__rt` in the requester.
     World other;
     const ModuleId holder = addImport(other, "__rt", "holder");
     const ModuleId loaded = other.graph.addModule(String("loaded"), String("loaded"), String("loaded"), other.root, true);

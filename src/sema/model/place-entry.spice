@@ -16,9 +16,8 @@ public type EntryKind enum {
 
 /**
  * The symbol table entry that an expression stands for, as far as the lifetimes are concerned (plan section 5.9): a local variable, or a field of a struct or
- * union. Legacy passes it on as `ExprResult.entry`: the member access replaces it with the entry of the field, and the subscript and the dereference keep the one
- * of the operand. The state of a field is the one of the field of its struct (manifestation), not of an instance, so the field is named by the type that declares
- * it and its position among the members, like the marks of the fields that were used.
+ * union. The state of a field is the one of the field of its struct (manifestation), not of an instance, so the field is named by the type that declares it and
+ * its position among the members, like the marks of the fields that were used.
  */
 public type PlaceEntry struct {
     public EntryKind kind
@@ -75,8 +74,7 @@ public f<PlaceEntry> makeFieldEntry(TypeId owner, unsigned long orderIndex) {
 
 /**
  * @param index The position of the capture among the captures of the lambda body
- * @return The entry of a variable of the body around the lambda that the lambda captures. Legacy has the entry of that variable itself, but the lifetimes of a
- * variable are tracked in its own body, so a write in the lambda body does not change its state there (5f.4)
+ * @return The entry of a variable of the body around the lambda that the lambda captures.
  */
 public f<PlaceEntry> makeCaptureEntry(unsigned int index) {
     PlaceEntry entry;

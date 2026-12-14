@@ -14,7 +14,7 @@ import "@/sema/sir/sir-ids";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
-// Tests of lambdas and their captures with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0
+// Tests of lambdas and their captures with hand-built SIR. The expected IR is the one for x86-64 Linux at -O0
 
 // A lambda `f<int>(int) cb = f<int>(int x) { return x; }` in main
 #[test]

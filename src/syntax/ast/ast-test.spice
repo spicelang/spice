@@ -132,7 +132,7 @@ f<bool> testVisitorDefaultsTraverseTheWholeTree() {
 }
 
 #[test]
-f<bool> testDotOutputMatchesTheLegacyFormat() {
+f<bool> testDotOutputMatchesFormat() {
     TestTree tree;
     const String expected = String(" L1C1_EntryNode [color=\"lightgreen\",label=\"EntryNode\"];\n")
         + " L1C1_ImportDefNode [color=\"lightgreen\",label=\"ImportDefNode\"];\n"

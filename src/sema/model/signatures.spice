@@ -12,9 +12,8 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 
-// The texts of signatures and scope names (plan section 4.4). They are the texts of legacy, because they show up in diagnostics, in the dumps and in the names
-// of manifestations. Legacy needs the type mapping to print a template type, here the instance holds the concrete types, so the texts need none. The
-// printing of the types is the one of `TypePrinter`.
+// The texts of signatures and scope names (plan section 4.4). They are the texts, because they show up in diagnostics, in the dumps and in the names
+// of manifestations. The printing of the types is the one of `TypePrinter`.
 
 // `<t1,t2>` for the template types of a name, nothing for none. The types print like template arguments, without `public`
 f<String> getTemplateArgList(TypePrinter& printer, const Vector<QualType>& templateTypes, bool withSize, bool ignorePublic, bool withTypeAliases) {

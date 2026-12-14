@@ -13,7 +13,7 @@ import "@/source/source-file";
 import "@/source/source-manager";
 import "@/spice_packages/llvm/llvm" as llvm;
 
-// The compile statistics of `--dump-stats` (legacy: global/compile-stats.spice), format version 1. The format is documented in
+// The compile statistics of `--dump-stats`, format version 1. The format is documented in
 // media/specs/benchmarks.md and read by benchmark/run-benchmarks.py.
 
 // Version of the compile statistics format. Adding fields does not require a version bump

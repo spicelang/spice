@@ -14,8 +14,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // The results of analysis that change while the type checker runs (plan section 4.4: 'Mutable analysis results are kept in side tables owned by sema, not in the
-// declarations'). Legacy keeps them as fields of the models (`used`, `alreadyTypeChecked`, `isNewlyInserted`, `implicitDefaultMembersDecided`), of the symbol table
-// entries (the lifecycle state) and of the captures. The declarations and the instances stay as they are, and the tables are frozen before the back end starts.
+// declarations'). The declarations and the instances stay as they are, and the tables are frozen before the back end starts.
 
 /**
  * What analysis knows about a function instance
@@ -39,7 +38,7 @@ public type NominalInstanceState struct {
     public bool used
     public bool isNewlyInserted
     public bool implicitDefaultMembersDecided // The default constructor, copy constructor, move constructor and destructor are decided (plan 5c)
-    public bool inheritsPresetMembers // A manifestation that was made after its preset was decided: it has the implicit members of the preset, legacy copies the scope of the preset (5d.6b)
+    public bool inheritsPresetMembers // A manifestation that was made after its preset was decided: it has the implicit members of the preset
     public bool inheritedCopyCtor // The implicit copy constructor of the manifestation is the one of its preset, with the struct of the preset as parameter (5d.6b)
     public bool alreadyTypeChecked // The check of the struct definition ran for the manifestation: the preambles of its implicit members (5d.6b)
     public bool copyPreambleChecked // The preamble of the implicit copy constructor was checked: the lookups of the copy constructors of the fields, which happen once the implicit copy constructor is used
@@ -58,7 +57,7 @@ public p NominalInstanceState.ctor() {
 }
 
 /**
- * The state of a variable in time. The order is the one of legacy
+ * The state of a variable in time. The order is the one
  */
 public type LifecycleState enum {
     DEAD, // The symbol is not alive yet (e.g. not declared yet)
@@ -97,8 +96,8 @@ public type AnalysisTables struct {
     Vector<NominalInstanceState> unions
     UnorderedMap<unsigned long, bool> usedFields // The fields that an access named, per struct or union type (a manifestation of a generic type has its own)
     UnorderedMap<unsigned long, LifecycleState> fieldStates // The state of the fields that left DECLARED, by the key of the field. Shared by all bodies of the compilation
-    Vector<bool> revisits // By the index of the module: an instance of a declaration of the module waits for its check (`reVisitRequested` of legacy, without the initial true)
-    UnorderedMap<unsigned long, bool> usedDecls // The declarations that a name resolved to: a global variable, a function, a type name or an alias (legacy: the `used` flag of the entry)
+    Vector<bool> revisits // By the index of the module: an instance of a declaration of the module waits for its check (`reVisitRequested`, without the initial true)
+    UnorderedMap<unsigned long, bool> usedDecls // The declarations that a name resolved to: a global variable, a function, a type name or an alias
     UnorderedMap<unsigned long, bool> usedEnumItems // The enum items that a name resolved to, by the key of the enum declaration and the position of the item
     public Vector<UnusedLocal> unusedLocals // The variables that no name resolved to, per body, in the order of the checks
     public Vector<UninferredVar> uninferred // The variables with the type `dyn` after the check of their body, in the order of the checks
@@ -195,8 +194,7 @@ f<unsigned long> getFieldKey(TypeId owner, unsigned long orderIndex) {
 }
 
 /**
- * Note that a field was accessed by name. Legacy copies the symbol table of a generic struct for each manifestation, so every manifestation has its own field
- * entries and its own mark. The warning for an unused field (5h) reads the mark
+ * Note that a field was accessed by name. The warning for an unused field (5h) reads the mark
  *
  * @param owner The struct or union type that declares the field
  * @param orderIndex The position of the field among the members of the type, the implicit fields of the interfaces included
@@ -211,8 +209,7 @@ public f<bool> AnalysisTables.isFieldUsed(TypeId owner, unsigned long orderIndex
 }
 
 /**
- * Note that a name resolved to a declaration. Legacy sets the flag of the entry in the registry of the file right behind the lookup, before the checks of the
- * entry, so a use that turns out to be an error counts too
+ * Note that a name resolved to a declaration.
  *
  * @param decl A global variable, function, procedure, struct, interface, union, enum, alias or external declaration
  */
@@ -245,8 +242,7 @@ public f<bool> AnalysisTables.isEnumItemUsed(DeclId decl, unsigned long position
 }
 
 /**
- * @return The state of the field of a struct or union: declared until a check changes it. Legacy keeps it in the entry of the field in the scope of the struct
- * manifestation, so it belongs to the type and not to an instance, and it outlives the body that changed it
+ * @return The state of the field of a struct or union: declared until a check changes it.
  */
 public f<LifecycleState> AnalysisTables.getFieldState(TypeId owner, unsigned long orderIndex) {
     const unsigned long key = getFieldKey(owner, orderIndex);
@@ -303,7 +299,7 @@ public f<NominalInstanceState> AnalysisTables.getUnionState(UnionInstanceId id) 
 }
 
 /**
- * What goes wrong with a change of the state. Legacy raises an internal compiler error for both
+ * What goes wrong with a change of the state.
  */
 public type LifecycleError enum {
     NONE,
@@ -312,8 +308,7 @@ public type LifecycleError enum {
 }
 
 /**
- * The lifecycle of a variable. Legacy keeps the whole history of events, but only the current state is ever read (the dump prints its name), so this keeps only
- * that. A variable without an event is dead
+ * The lifecycle of a variable. A variable without an event is dead
  */
 public type Lifecycle struct {
     LifecycleState state

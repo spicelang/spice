@@ -9,9 +9,9 @@ import "std/type/types";
 import "@/diag/codes";
 
 /**
- * Decoders of the number, char and string literals, with the range checks of the legacy parser. The decoders are pure functions of
+ * Decoders of the number, char and string literals, with the range checks parser. The decoders are pure functions of
  * the text of a literal token: they have no parser state and report no diagnostics. A malformed literal is returned as a
- * `LiteralError` (the code and the text after the prefix, byte for byte like legacy). The parser turns it into a diagnostic at the
+ * `LiteralError` (the code and the text after the prefix, byte for byte). The parser turns it into a diagnostic at the
  * start of the token, and sema (`ConstValue`) decodes the same text again to get the value. Both get the same literal.
  *
  * The escape handling is byte-based. UTF-8 is copied as is.
@@ -28,7 +28,7 @@ public type LiteralError struct {
 
 /**
  * Result of `decodeInt`. `value` is the sign-applied, range-checked value. The caller narrows it to the type of the literal with a
- * truncating cast, like legacy does (`4294967295u` is the int -1).
+ * truncating cast.
  */
 public type IntLiteral struct {
     public long value = 0l

@@ -132,7 +132,7 @@ f<bool> testForeachIndexAndItemTypesAreChecked() {
     return true;
 }
 
-// legacy quirk: a function of the protocol that is not found ends the check without an error, and the loop is left out. Here `getIdx` is missing
+// Here `getIdx` is missing
 #[test]
 f<bool> testForeachWithAMissingFunctionOfTheProtocolIsSilent() {
     CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach long i, int item : numbers {\n        int broken = true;\n    }\n}\n", true);
@@ -175,7 +175,7 @@ f<bool> testNamesOfTheLoopAreNotVisibleBehindIt() {
     return true;
 }
 
-// The index is checked like a declaration: a reference without an initializer is an error (legacy visits the declaration), and the type has to be a long
+// The index is checked like a declaration: a reference without an initializer is an error, and the type has to be a long
 #[test]
 f<bool> testForeachIndexIsCheckedLikeADeclaration() {
     CallRun run = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + INDEXED_PAIR + INDEXED_FUNCTIONS + "p test() {\n    Indexed<int> numbers;\n    foreach long& i, int item : numbers {\n    }\n}\n", true);
@@ -199,7 +199,6 @@ f<bool> testForeachItemIsCopiedWithTheCopyConstructor() {
     return true;
 }
 
-// legacy visits the declaration of the item as a declaration statement, so the initializer of an item is checked, and it can not be assigned to the item
 #[test]
 f<bool> testForeachItemInitializerIsChecked() {
     CallRun missing = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + NUMBERS + "p test() {\n    Numbers<int> numbers;\n    foreach int item = missing : numbers {\n    }\n}\n", true);
@@ -209,8 +208,7 @@ f<bool> testForeachItemInitializerIsChecked() {
     return true;
 }
 
-// A protocol function that is a procedure has no return type. Legacy sees `dyn` there, so the iterator of a procedure `getIterator()` is rejected by the head check
-// and a procedure `getIdx()` ends the check, instead of reading a type that does not exist
+// A protocol function that is a procedure has no return type.
 #[test]
 f<bool> testProtocolFunctionsThatAreProceduresDoNotAbort() {
     CallRun iterator = CallRun(String(ITERATOR_INTERFACE) + ITERABLE_INTERFACE + "type Bad<T> struct : IIterable<T> {\n    T value\n}\n\np Bad.getIterator() {}\n\np test() {\n    Bad<int> bad;\n    foreach dyn item : bad {\n    }\n}\n", true);

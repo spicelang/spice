@@ -4,7 +4,7 @@
 import "std/data/vector";
 import "@/spice_packages/llvm/llvm" as llvm;
 
-// How the values that a function returns are passed on the target (legacy: irgenerator/abi-info.spice). The classification works on LLVM types and
+// How the values that a function returns are passed on the target. The classification works on LLVM types and
 // needs no model: whether a type is non-trivial is decided by the caller (`codegen/llvm/call-abi`).
 
 public type ReturnABIKind enum {

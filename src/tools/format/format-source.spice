@@ -31,7 +31,7 @@ public type FormatStatus enum {
 
 /**
  * Format the source code of a file. The code has to be syntactically valid. Otherwise, the lexer or parser error is reported to
- * the sink, like in legacy, where it ended the process. The NUL char and the changed tokens are no diagnostics of the layers
+ * the sink, where it ended the process. The NUL char and the changed tokens are no diagnostics of the layers
  * below the tools, so the caller reports them with the texts of `getNulCharMessage` and `getTokensChangedMessage`.
  *
  * @param sourceManager Manager that holds the source of the file
@@ -41,7 +41,7 @@ public type FormatStatus enum {
  * @param formatted Receives the formatted source code, if the status is OK
  * @return Status
  */
-// The reserved type names are allowed, because legacy passed no source file to the parser
+// The reserved type names are allowed.
 public f<FormatStatus> formatSourceCode(const SourceManager& sourceManager, FileId file, const FormatConfig& config, IDiagnosticSink& sink, String& formatted) {
     const String sourceCode = sourceManager.getFile(file).text;
     // The formatted code is assembled from strings, which end at a NUL char. So source code with NUL chars cannot be formatted
@@ -67,8 +67,7 @@ public f<FormatStatus> formatSourceCode(const SourceManager& sourceManager, File
     DiagnosticEngine formattedEngine;
     const FileId formattedFile = formattedManager.addString(sourceManager.getFile(file).path, formatted);
     TokenStream formattedStream = lex(formattedManager, formattedFile, formattedEngine);
-    // A lexer error in the formatted code can only come from a bug of the formatter. Legacy reported the lexer error then, this reports
-    // the changed tokens, which is what happened
+    // A lexer error in the formatted code can only come from a bug of the formatter.
     if formattedStream.failed || !haveSameTokens(stream.getTokens(), sourceCode, formattedStream.getTokens(), formatted) {
         return FormatStatus::TOKENS_CHANGED;
     }

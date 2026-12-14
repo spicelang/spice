@@ -16,7 +16,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 
-// Name mangling (legacy: irgenerator/name-mangling.spice). The scheme is mostly compatible with the C++ Itanium ABI. The mangler reads the instances of the
+// Name mangling. The scheme is mostly compatible with the C++ Itanium ABI. The mangler reads the instances of the
 // model: it needs no LLVM, so the names can be tested, and the back end asks for them by instance.
 //
 // Names:
@@ -71,7 +71,7 @@ public f<String> Mangler.getSourceName(Symbol name) {
  * @param qt A type
  * @param withSize Whether arrays print their size
  * @param ignorePublic Whether the `public` qualifier is left out
- * @return The name of the type with its qualifiers, as legacy's `QualType.getName` prints it
+ * @return The name of the type with its qualifiers, as `QualType.getName` prints it
  */
 public f<String> Mangler.getTypeName(const QualType& qt, bool withSize, bool ignorePublic) {
     TypePrinter printer = TypePrinter(this.store, this.interner, this.names);

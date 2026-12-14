@@ -9,7 +9,7 @@ import "@/codegen/llvm/codegen-unit";
 
 /**
  * The declarations of the C functions, the intrinsics and the functions of the runtime that the generated code calls on its own: what the builtins, a failed assertion
- * and the copy of a struct need. The functions are declared on the first use, with the attributes of legacy. A runtime function of Spice is known by its mangled
+ * and the copy of a struct need. The functions are declared on the first use, with the attributes. A runtime function of Spice is known by its mangled
  * name here, not resolved from the declarations of the runtime module yet
  */
 public type RuntimeDecls struct {
@@ -95,7 +95,7 @@ public f<llvm::Function> RuntimeDecls.getMemcmp() {
 }
 
 /**
- * `declare i1 @_Z10isRawEqualPKcPKc(ptr, ptr)`: the comparison of two C strings, the function of the string runtime. The mangled name is the one that legacy builds
+ * `declare i1 @_Z10isRawEqualPKcPKc(ptr, ptr)`: the comparison of two C strings, the function of the string runtime. The mangled name is the one
  * with `mangleStdFunction("isRawEqual", bool, [string, string])`
  */
 public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
@@ -106,7 +106,7 @@ public f<llvm::Function> RuntimeDecls.getStringIsRawEqual() {
 }
 
 /**
- * `declare ptr @_Z12sAllocUnsafem(i64)`: the allocation of the memory runtime. The mangled name is the one that legacy builds with
+ * `declare ptr @_Z12sAllocUnsafem(i64)`: the allocation of the memory runtime. The mangled name is the one with
  * `mangleStdFunction("sAllocUnsafe", byte*, [unsigned long])`
  */
 public f<llvm::Function> RuntimeDecls.getAllocUnsafe() {
@@ -158,7 +158,7 @@ public f<llvm::Function> RuntimeDecls.getPanicHandler(const String& mangledName)
 }
 
 /**
- * `declare i64 @_Z12getRawLengthPKc(ptr)`: the raw length of a C string, the function of the runtime that `len()` calls. The mangled name is the one that legacy builds
+ * `declare i64 @_Z12getRawLengthPKc(ptr)`: the raw length of a C string, the function of the runtime that `len()` calls. The mangled name is the one
  * with `mangleStdFunction("getRawLength", long, [string])`
  */
 public f<llvm::Function> RuntimeDecls.getStringGetRawLength() {
@@ -168,7 +168,7 @@ public f<llvm::Function> RuntimeDecls.getStringGetRawLength() {
 }
 
 /**
- * `declare void @_Z13sErrTraceDumpv()`: prints the recorded error return trace, the runtime function of `error_trace_rt`. The mangled name is the one that legacy builds
+ * `declare void @_Z13sErrTraceDumpv()`: prints the recorded error return trace, the runtime function of `error_trace_rt`. The mangled name is the one
  * with `mangleStdFunction("sErrTraceDump", dyn, [])`
  */
 public f<llvm::Function> RuntimeDecls.getErrTraceDump() {
@@ -178,7 +178,7 @@ public f<llvm::Function> RuntimeDecls.getErrTraceDump() {
 
 /**
  * `declare void @_Z13sErrTracePushPKcPKcjj(ptr, ptr, i32, i32)`: records a hop of the error return trace, the runtime function of `error_trace_rt`. The mangled name is
- * the one that legacy builds with `mangleStdFunction("sErrTracePush", dyn, [string, string, unsigned int, unsigned int])`
+ * the one with `mangleStdFunction("sErrTracePush", dyn, [string, string, unsigned int, unsigned int])`
  */
 public f<llvm::Function> RuntimeDecls.getErrTracePush() {
     return this.getErrTraceFunction("_Z13sErrTracePushPKcPKcjj");

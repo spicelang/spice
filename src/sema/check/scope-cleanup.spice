@@ -40,7 +40,7 @@ p CleanupCandidate.ctor() {
 }
 
 /**
- * Decides what the end of a scope destructs and frees, where legacy decides it: at the end of a statement list, of the head of a loop and of an expression scope
+ * Decides what the end of a scope destructs and frees: at the end of a statement list, of the head of a loop and of an expression scope
  * (plan section 5.9). The decision depends on the state of the lifetimes at that moment, and the lookup of a destructor reports the hard error of a destructor
  * that is not visible, so both stay in the checker. The result is a `ScopeCleanup` in the context, which `sema/lower` turns into the drops of the exits.
  *
@@ -129,7 +129,7 @@ p CleanupPlanner.collectTemps(unsigned int scope, Vector<CleanupCandidate>& out)
     }
 }
 
-// legacy: type-checker.spice:8071-8079 (isDeclaredAfter): by the position of the declaration, then by the id of its node. The file is not compared, like legacy
+// By the position of the declaration, then by the id of its node. The file is not compared
 f<bool> CleanupPlanner.isDeclaredAfter(const CleanupCandidate& a, const CleanupCandidate& b) {
     const unsigned int aStart = isNodeId(a.declNode) ? this.ctx.getSpan(a.declNode).start : 0u;
     const unsigned int bStart = isNodeId(b.declNode) ? this.ctx.getSpan(b.declNode).start : 0u;
@@ -139,7 +139,7 @@ f<bool> CleanupPlanner.isDeclaredAfter(const CleanupCandidate& a, const CleanupC
     return a.declNode.index > b.declNode.index;
 }
 
-// legacy: type-checker.spice:8055-8069 (sortByReverseDeclarationOrder): a stable insertion sort, so that equal keys keep their order
+// A stable insertion sort, so that equal keys keep their order
 f<Vector<CleanupCandidate>> CleanupPlanner.sortByReverseDeclarationOrder(const Vector<CleanupCandidate>& candidates) {
     Vector<CleanupCandidate> sorted;
     for unsigned long i = 0ul; i < candidates.getSize(); i++ {
@@ -164,7 +164,7 @@ f<bool> CleanupPlanner.isFreedType(const QualType& localType) {
     return isPtr(store, localType) || is(store, localType, TypeKind::STRING) || is(store, localType, TypeKind::FUNCTION) || is(store, localType, TypeKind::PROCEDURE);
 }
 
-// The decision for one local or field, in the order of legacy: the free of a heap type, then the destructor of a struct. A local needs to be initialized to be
+// The decision for one local or field, in the order: the free of a heap type, then the destructor of a struct. A local needs to be initialized to be
 // destructed, a field does not: the scope of a struct is not asked for the state
 p CleanupPlanner.planPlace(const CleanupCandidate& candidate, NodeId errorNode, ScopeCleanup& plan) {
     TypeStore& store = *this.ctx.types;

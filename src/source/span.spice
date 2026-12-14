@@ -4,11 +4,11 @@
 import "@/source/source-file";
 
 /**
- * A range of bytes of a source file. It replaces the 40-byte CodeLoc of the legacy compiler, which carried the path, line,
+ * A range of bytes of a source file. It replaces the 40-byte CodeLoc, which carried the path, line,
  * column and the byte interval of a node and was copied into every token and node. Line and column are computed on demand by
  * the SourceManager.
  *
- * `start` is the offset of the first byte and `stop` the offset after the last byte. The CodeLoc interval of the legacy
+ * `start` is the offset of the first byte and `stop` the offset after the last byte. The CodeLoc interval
  * compiler held the offset of the last byte (inclusive), so `stop` is that value plus one. A span of a single character that
  * is missing, e.g. at the end of the file, is empty (`start == stop`).
  */
@@ -32,8 +32,7 @@ public p Span.ctor() {
 public p Span.ctor(FileId file, unsigned int start, unsigned int stop) {
     this.file = file;
     this.start = start;
-    // Legacy tolerates an interval that ends before its start, e.g. for a node that consumes no token (parser.spice:104: stop =
-    // end of the previous token - 1). It has the length 0, and so has the span
+    // It has the length 0, and so has the span
     this.stop = stop < start ? start : stop;
 }
 
@@ -55,7 +54,7 @@ public const f<unsigned int> Span.length() {
 }
 
 /**
- * Check if this span begins before the other one. Like legacy `CodeLoc.isBefore`, the file is not compared, because the callers
+ * Check if this span begins before the other one. The file is not compared, because the callers
  * work on spans of the same file. Within one file, the order of the offsets is the order of line and column.
  *
  * @param other Other span

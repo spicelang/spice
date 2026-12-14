@@ -10,7 +10,7 @@ import "@/sema/collect/sema-context";
 import "@/source/source-manager";
 
 /**
- * The state of one compilation, passed explicitly (plan section 4.5, principle P4). It replaces the `GlobalResourceManager` of legacy for what the
+ * The state of one compilation, passed explicitly (plan section 4.5, principle P4). It holds what the
  * driver owns: the source texts, the interned names, the diagnostics, the observers (timers, progress) and the stems of the object files. The
  * parts of the later layers (the module graph with the loader, the sema and back end contexts) join it with their phases.
  *

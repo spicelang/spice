@@ -79,7 +79,7 @@ public p SourceFormatter.ctor(const String& sourceCode, const Vector<Token>& lex
             break;
         }
 
-        // The span covers all consumed bytes, which is the range of the legacy token
+        // The span covers all consumed bytes, which is the range token
         const unsigned long startOffset = cast<unsigned long>(lexerToken.span.start);
         const unsigned long endOffset = cast<unsigned long>(lexerToken.span.stop);
         FmtToken token;
@@ -161,7 +161,6 @@ p advancePosition(char c, unsigned long& line, unsigned long& col) {
  * @param store Store of the syntax tree
  * @param id Root node of the syntax tree
  */
-// The legacy interval stop is the last byte, the span stop is behind it
 public p SourceFormatter.analyzeSyntaxTree(const AstStore& store, NodeId id) {
     const AstHeader* header = getHeader(store, id);
     const long start = cast<long>(header.span.start);

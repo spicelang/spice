@@ -9,7 +9,7 @@ import "@/base/id";
 
 /**
  * A source file or string, that the SourceManager holds. The text is read once and never changes afterwards. The line table
- * lets the SourceManager find the line of an offset by binary search, instead of the Reader of the legacy compiler, which
+ * lets the SourceManager find the line of an offset by binary search, instead of the Reader, which
  * counted lines and columns while it consumed the characters.
  */
 public type SourceFile struct {

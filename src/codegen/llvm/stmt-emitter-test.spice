@@ -14,7 +14,7 @@ import "@/sema/sir/sir-ids";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 
-// Tests of the statements with control flow with hand-built SIR. The expected IR is the one of legacy for x86-64 Linux at -O0: the names of the blocks end with the
+// Tests of the statements with control flow with hand-built SIR. The expected IR is the one for x86-64 Linux at -O0: the names of the blocks end with the
 // line of the statement, and LLVM numbers the unnamed values and the blocks in the order of their insertion
 
 #[test]
@@ -244,7 +244,7 @@ f<bool> testAssert() {
 
 #[test]
 f<bool> testAssertMessageEscapesPercent() {
-    // assert flag % 2: the condition is the format string of the call, so a `%` is doubled. Legacy does that with String.replaceAll, which stays as it is
+    // assert flag % 2: the condition is the format string of the call, so a `%` is doubled.
     TestBodyBuilder builder;
     Vector<SirId> statements;
     const SirId flag = builder.declared(statements, "flag", builder.simple(TypeKind::BOOL));

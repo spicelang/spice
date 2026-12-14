@@ -10,7 +10,7 @@ import "@/sema/model/instances";
 import "@/sema/model/temps";
 
 // Tests of the anonymous temporaries: which values the checkers track, who takes them over, and the scope that a condition gives them. The expectations are the
-// anonymous entries of legacy (`insertAnonymous` and `deleteAnonymous`). The function `test` is the last body that is checked.
+// anonymous entries (`insertAnonymous` and `deleteAnonymous`). The function `test` is the last body that is checked.
 
 // A struct with a destructor: a temporary of it is tracked. `T` has none
 const string TEMP_TYPES = "type D struct {\n    int x\n}\n\np D.ctor(const D& other) {}\n\np D.dtor() {}\n\ntype T struct {\n    int x\n}\n\nf<D> make() {\n    return D{1};\n}\n\nf<T> makeT() {\n    return T{1};\n}\n\nf<bool> check(const D& d) {\n    return true;\n}\n\n";
@@ -27,7 +27,7 @@ f<unsigned long> countTemps(BuiltinRun& run, bool taken) {
     return count;
 }
 
-// The body has to be checked without an error, unless `allowErrors`: legacy takes a temporary over after a failed assignment too
+// The body has to be checked without an error, unless `allowErrors`.
 f<bool> checkTemps(const string source, unsigned long tracked, unsigned long takenOver, bool allowErrors = false) {
     BuiltinRunOptions options;
     BuiltinRun run = BuiltinRun((String(TEMP_TYPES) + source).getRaw(), options);
@@ -71,14 +71,14 @@ f<bool> testTemporaryIsTakenOver() {
     return true;
 }
 
-// The assignment of a temporary to a struct takes it over, with the struct rules (legacy: OR:873)
+// The assignment of a temporary to a struct takes it over, with the struct rules
 #[test]
 f<bool> testAssignmentTakesTheTemporaryOver() {
     assert checkTemps("p test() {\n    D d = D{1};\n    d = make();\n}\n", 0ul, 2ul);
     return true;
 }
 
-// Legacy deletes the anonymous entry after the assignment, whether the assignment worked or not (TC:2930, 3041, 5771). A temporary that fails to be stored is gone
+// A temporary that fails to be stored is gone
 #[test]
 f<bool> testFailedAssignmentTakesTheTemporaryOver() {
     assert checkTemps("p test() {\n    int x = make();\n}\n", 0ul, 1ul, true);

@@ -3,7 +3,7 @@
 // Own imports
 import "@/sema/check/builtin-checker-test";
 
-// Tests of the case constants and of the enum coverage of a switch. The expectations are the diagnostics of legacy (TC:228-272, TC:3419-3499). The statement
+// Tests of the case constants and of the enum coverage of a switch. The expectations are the diagnostics. The statement
 // part of the check is covered by `stmt-checker-test`.
 
 const string FRUIT = "type Fruit enum {\n    APPLE,\n    BANANA,\n    CHERRY\n}\n\ntype Shade enum {\n    LIGHT,\n    DARK\n}\n\n";

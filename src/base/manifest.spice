@@ -11,20 +11,20 @@ import "std/type/type-conversion";
 // Own imports
 import "@/spice_packages/manifest/manifest-file";
 
-// Only the generic reader is ported here. readLintConfig and readFormatConfig need the LintConfig
-// and the FormatConfig, so they are re-created in the lint and the format tool (phase 2 and 4), on top of this reader. The
-// legacy reader aborts with a CompilerError (INVALID_MANIFEST) in every error case. Base has no diagnostics, so this reader
-// records the message of the first error instead, and the tool turns it into the diagnostic with hasError() and getError().
-// The manifest package (src/spice.toml) finds the manifest of a source file and has manifestDisplayPath and makeAbsolutePath
+// Only the generic reader is ported here. readLintConfig and readFormatConfig need the LintConfig and the FormatConfig, so
+// they are re-created in the lint and the format tool (phase 2 and 4), on top of this reader. Base has no diagnostics, so
+// this reader records the message of the first error instead, and the tool turns it into the diagnostic with hasError() and
+// getError(). The manifest package (src/spice.toml) finds the manifest of a source file and has manifestDisplayPath and
+// makeAbsolutePath
 
 /**
- * Maximum for ManifestReader.readInteger, that means there is none. As in legacy, an upper bound of -1 is not possible
+ * Maximum for ManifestReader.readInteger, that means there is none. As, an upper bound of -1 is not possible
  */
 public const long NO_UPPER_BOUND = -1l;
 
 /**
  * Reads the values of a manifest (spice.toml) and records the first error in it. After an error, all reads fail, so a tool can
- * read all values and look at the error once. Unlike the legacy reader, a failed read does not abort: the caller has to check the
+ * read all values and look at the error once. Unlike the reader, a failed read does not abort: the caller has to check the
  * result before it goes on with the value, e.g. before it iterates a table, that expectTable() rejected. A nil value, e.g. of a
  * key that does not exist (TomlValue.getFieldOrNil), is a mismatch of the type, so it records the same error as a wrong type. The format of the manifest is specified by the manifest package. The tools of the
  * compiler read the [lint] and [format] tables with it and leave the other tables to Spice Shaker.
@@ -119,7 +119,6 @@ public f<bool> ManifestReader.readBool(TomlValue* value, const String& keyName, 
  * @param parsed Receives the index of the string in allowed
  * @return Success
  */
-// Legacy hard-coded the strings of the lint severity
 public f<bool> ManifestReader.readOneOf(TomlValue* value, const String& keyName, const Vector<String>& allowed, unsigned long& parsed) {
     if this.hasError() {
         return false;

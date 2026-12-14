@@ -18,22 +18,21 @@ import "@/syntax/lexer/token-stream";
  * nodes, the diagnostic sink and the helpers of the rules (expect, consumeIf, identifiers, spans). The grammar rules live in the
  * parser structs (decl, stmt, expr, type, attr), one struct per file, and each of them holds a pointer to this state.
  *
- * Every parser error is fatal, as in legacy (`throwParserError` ended the process). Without exceptions, the first error is
- * reported to the sink and sets `failed`, and the cursor moves to the EOF token, so that every loop of the rules ends. All
- * later errors are swallowed, because legacy never got that far. The nodes of a failed parse are not meaningful.
+ * Every parser error is fatal. Without exceptions, the first error is reported to the sink and sets `failed`, and the
+ * cursor moves to the EOF token, so that every loop of the rules ends. All later errors are swallowed. The nodes of a
+ * failed parse are not meaningful.
  *
  * Rule for the parsers: after a rule has called a function that can fail, `failed` may be set and the returned node id may be
  * no node. A rule that reads a node by that id (`store.getDataType(id)` and the like) has to check `!state.failed` first, and a
  * loop has to check it in its condition.
  */
-// legacy: parser/parser.spice:43-64 (fields), :148-234 (cursor), :309-328 (getIdentifier)
 public type ParserState struct {
     public TokenStream* stream = nil<TokenStream*>
     public const SourceManager* sourceManager = nil<const SourceManager*>
     public AstStore* store = nil<AstStore*>
     public Interner* interner = nil<Interner*>
     public IDiagnosticSink* sink = nil<IDiagnosticSink*>
-    public bool checkReservedTypeNames = true // false for std files and the formatter (legacy: `sourceFile == nil || isStdFile`)
+    public bool checkReservedTypeNames = true // false for std files and the formatter
     public bool failed = false
     public bool pendingLess = false // A `<<` was split by the operator name parsing, the second `<` is still to be consumed
     public unsigned int pendingGreaters = 0u // A `>>` was split by consumeGenericClose, the second `>` is still to be consumed
@@ -77,7 +76,7 @@ public f<bool> ParserState.currentTokenIs(TokenType tokenType) {
 
 /**
  * Get the type of the relevant token at an offset from the current token. A negative offset wraps around like the unsigned
- * arithmetic of legacy does (an unterminated attribute leads to offset -1, see `Lookahead.matchBalancedGroup`).
+ * arithmetic does (an unterminated attribute leads to offset -1, see `Lookahead.matchBalancedGroup`).
  *
  * @param offset Number of relevant tokens ahead
  * @return Type of that token, EOF behind the end
@@ -122,7 +121,6 @@ public p ParserState.fail(ParserErrorType code, const Span& span, const String& 
         return;
     }
     this.failed = true;
-    // Legacy passed the message on as a C string, so it ends at the first NUL byte of the source
     String text = message;
     for unsigned long i = 0l; i < message.getLength(); i++ {
         if message[i] == '\0' {
@@ -206,7 +204,7 @@ public f<Span> ParserState.finishSpan(unsigned int start) {
         stop = prev.span.start + 1u;
     }
     if stop < start {
-        stop = start; // A node that consumed no token has an empty span (legacy: parser.spice:104 tolerates it)
+        stop = start; // A node that consumed no token has an empty span
     }
     return Span(this.stream.file, start, stop);
 }

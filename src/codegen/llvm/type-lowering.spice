@@ -14,7 +14,7 @@ import "@/sema/types/type-store";
 
 /**
  * Lowers a `TypeId` to an LLVM type. The result is cached per type id, so a struct gets one named LLVM type, and LLVM numbers the types of equal name (`struct.Box`,
- * `struct.Box.0`) in the order of the first lowering, like in legacy. The lowering needs nothing but the type store, the element lists of the aggregates
+ * `struct.Box.0`) in the order of the first lowering. The lowering needs nothing but the type store, the element lists of the aggregates
  * (`IAggregateShapes`, implemented by `ModelEnv`) and the data layout, so it asks sema nothing
  */
 public type TypeLowering struct {
@@ -44,7 +44,6 @@ public p TypeLowering.ctor(const llvm::LLVMContext* context, const TypeStore* st
  * The type of a function or a procedure (a fat pointer): the function pointer, the pointer to the captures and the size of the captures. It is a literal struct, so
  * LLVM makes equal ones the same type
  */
-// legacy: type.spice:743-754, ir-generator.spice:~186-190 (llvmTypes.lambdaFatPtrType)
 public f<llvm::Type> TypeLowering.getFatPtrType() {
     if !this.hasFatPtrType {
         Vector<llvm::Type> elements;
@@ -102,7 +101,7 @@ f<llvm::Type> TypeLowering.lowerUncached(TypeId id) {
         case TypeKind::UNION: { return this.lowerUnion(id); }
         case TypeKind::FUNCTION, TypeKind::PROCEDURE: { return this.getFatPtrType(); }
         default: {
-            // legacy: "Cannot determine LLVM type of ..." (a compiler panic)
+            // "Cannot determine LLVM type of ..." (a compiler panic)
             panic(Error((String("Cannot determine the LLVM type of the type kind ") + toString(cast<int>(node.kind))).getRaw()));
         }
     }
@@ -137,9 +136,8 @@ f<llvm::Type> TypeLowering.lowerInterface(TypeId id) {
 }
 
 /**
- * The interface types that share one LLVM type: legacy caches the type of an interface by its `Type`, which is the same for every use of the declaration with the
- * same template types. The generic template types of a declaration (`IIterator<T>` of `VectorIterator<T>`, `IIterator<I>` of `ArrayIterator<I>`) are one type, whatever
- * the parameter is called
+ * The interface types that share one LLVM type. The generic template types of a declaration (`IIterator<T>` of `VectorIterator<T>`, `IIterator<I>` of
+ * `ArrayIterator<I>`) are one type, whatever the parameter is called
  */
 f<String> TypeLowering.getInterfaceKey(TypeId id) {
     const TypeNode& node = this.store.get(id);

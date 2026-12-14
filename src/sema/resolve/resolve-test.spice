@@ -32,8 +32,7 @@ import "@/syntax/lexer/lexer";
 import "@/syntax/lexer/token-stream";
 import "@/syntax/parser/parser";
 
-// Tests of the type resolver and the preparation of the declarations. The legacy compiler has no builtin tests for them: the expectations come from its code
-// (type-checker.spice, `visitDataType` and the `Prepare` visitors) and from the cases of test/test-files/typechecker, that the test suite runs through the binary.
+// Tests of the type resolver and the preparation of the declarations.
 
 /**
  * A text that is parsed, collected and prepared as the one module of a compilation. It is built in place, the passes point into it
@@ -301,7 +300,6 @@ f<bool> testFailedAliasIsReportedOnce() {
 
 #[test]
 f<bool> testGenericTypeUsedBeforeItsDeclaration() {
-    // Legacy gives no forward declaration to a type with template types
     const string generic = "type T dyn;\ntype Later<T> struct {\n    T v\n}\n";
     assert ResolveRun("type T dyn;\npublic Later<int>* G;\ntype Later<T> struct {\n    T v\n}\n").hasError("./source.spice:2:8:", "Used type before declared");
     assert ResolveRun("type T dyn;\npublic Later* G;\ntype Later<T> struct {\n    T v\n}\n").hasError("./source.spice:2:8:", "Used type before declared");
@@ -585,7 +583,7 @@ f<bool> testExtDeclTakesPartInTheDuplicateCheck() {
     return true;
 }
 
-// The TPDE backend cannot disable the red zone on x86_64. The error is at the attributes, not at the `#[` and `]` around them, like in legacy
+// The TPDE backend cannot disable the red zone on x86_64. The error is at the attributes, not at the `#[` and `]` around them
 #[test]
 f<bool> testRedZoneAttributeIsRejectedByTpde() {
     FunctionPrepareOptions options;

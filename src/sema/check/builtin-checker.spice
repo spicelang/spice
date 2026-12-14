@@ -16,7 +16,7 @@ import "@/sema/check/typed-expr";
 import "@/sema/sir/sir-enums";
 
 /**
- * The checker of the calls of the builtin functions (plan section 5.10). It does what `visitBuiltinCall` of legacy does: the checks of the counts that all builtins
+ * The checker of the calls of the builtin functions (plan section 5.10). It does what `visitBuiltinCall` does: the checks of the counts that all builtins
  * share, then the checks of the builtin itself. A builtin that folds to a constant is a `Const` node with the value on the result, so that the operators and the
  * compile-time `if` fold it further, and one that is evaluated at run time is a `Builtin` node.
  *
@@ -36,7 +36,7 @@ public p BuiltinChecker.ctor(const BuiltinEnv& env) {
 
 /**
  * @param min The minimum count
- * @param max The maximum count, `UINT_MAX_VALUE` for no limit. The text prints the limit as a number, like legacy
+ * @param max The maximum count, `UINT_MAX_VALUE` for no limit. The text prints the limit as a number
  * @param actual The count of the call
  * @param suffix What is counted
  * @return The text of the error

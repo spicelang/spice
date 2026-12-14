@@ -13,12 +13,11 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // The triviality of a type (plan section 5.11): whether it needs a call to construct, copy or destruct it. The answers depend on the methods that a struct has, the
-// implicit ones included, so they are only final for a struct once the decisions about its implicit members are taken. They are not cached, like in legacy.
+// implicit ones included, so they are only final for a struct once the decisions about its implicit members are taken. They are not cached.
 //
-// Legacy recurses without a guard. A struct that holds itself behind an array of pointers (`Node*[2]`) would run in circles, because legacy looks through the
-// pointers of an array type. A struct that is on the way already adds nothing here: its answer is the one of the first visit.
+// A struct that holds itself behind an array of pointers (`Node*[2]`) would run in circles. A struct that is on the way already adds nothing here: its
+// answer is the one of the first visit.
 
-// Legacy looks through all wrappers of an array: the base of `Foo*[3]` is `Foo`
 f<QualType> getTrivialityElement(const MemberQueries& queries, const QualType& qualType) {
     return getBase(*queries.store, qualType);
 }
@@ -45,7 +44,7 @@ f<bool> isTriviallyConstructibleOn(MemberQueries& queries, const QualType& qualT
     if !is(*queries.store, qualType, TypeKind::STRUCT) || isOnTheWay(visiting, qualType.id) {
         return true;
     }
-    // A concrete instantiation has no instance before 5d, and legacy would instantiate it
+    // A concrete instantiation has no instance before 5d.
     StructInstanceId id;
     if !queries.findStructOfType(qualType, id) {
         return true;

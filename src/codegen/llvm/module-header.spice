@@ -30,14 +30,13 @@ f<unsigned int> getCodeModelFlagValue(TargetCodeModel codeModel) {
 }
 
 /**
- * Attach the target and the module flags to a new module, in the order of legacy: the triple, the data layout, the PIC and PIE levels (none for static code), the
+ * Attach the target and the module flags to a new module, in the order: the triple, the data layout, the PIC and PIE levels (none for static code), the
  * code model (if not the default), `uwtable` (not freestanding), `frame-pointer`, and `llvm.ident`
  *
  * @param module The new module
  * @param target The target, which gives the data layout
  * @param settings Relocation and code model, freestanding, frame pointers
  */
-// legacy: ir-generator.spice:~144-190 (the constructor of the IRGenerator)
 public p emitModuleHeader(llvm::Module& module, const TargetInfo& target, const TargetSettings& settings) {
     module.setTargetTriple(settings.triple);
     module.setDataLayout(target.machine.createDataLayout());
