@@ -1,0 +1,44 @@
+p bump(int& param) {
+    // A reference parameter that a lambda writes through
+    p() add = p() { param += 10; };
+    add();
+}
+
+f<int> main() {
+    int x = 3;
+    int& r = x;
+
+    // A single capture: the write reaches the referent
+    p() single = p() { r = 12; };
+    single();
+    printf("%d %d\n", x, r);
+
+    // Reading a captured reference
+    f<int>() read = f<int>() { return r; };
+    x = 5;
+    printf("%d\n", read());
+
+    // Several captures: the captures are a struct
+    long y = 4l;
+    p() multi = p() {
+        r = 20;
+        y = 21l;
+    };
+    multi();
+    printf("%d %d %ld\n", x, r, y);
+
+    // A lambda inside a lambda that captures the reference
+    p() outer = p() {
+        r = 8;
+        f<int>() inner = f<int>() { return r; };
+        printf("%d\n", inner());
+        p() inner2 = p() { r = 9; };
+        inner2();
+        printf("%d\n", r);
+    };
+    outer();
+    printf("%d %d\n", x, r);
+
+    bump(x);
+    printf("%d\n", x);
+}
