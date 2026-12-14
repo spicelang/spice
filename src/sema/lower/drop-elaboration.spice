@@ -61,8 +61,9 @@ p LowerFrame.ctor() {
  * leaves the scopes from the inside out. The head of the loop that a `break` or `continue` targets is not left, the heads of the loops in between are. A `return`
  * and an error propagation leave all scopes of the body. A local that a `return` hands to the caller is not destructed on that path.
  *
- * The temporaries of an expression scope that a jump from inside an expression leaves are the ones whose value was made before the jump. The checker made the
- * nodes in the order of the evaluation, so these are the ones whose producer has a smaller index than the jump.
+ * The temporaries of an expression scope that a jump from inside an expression leaves are the ones whose value was made before the jump: the ones whose producer
+ * the visit has finished when it reaches the jump. The visit follows the order in which the code generation emits the operands, which is not always the order in
+ * which the checker made the nodes: it checks the right operand of a comparison first, but the left operand is emitted first.
  *
  * Left to the code generation: the lifetime end of a temporary and of a parameter that the function owns, which `LIFETIME_END` cannot name.
  */
@@ -73,8 +74,8 @@ public type DropElaborator struct {
     UnorderedMap<unsigned int, bool> wrapped // The expressions that an expression scope wraps already
     UnorderedMap<unsigned int, bool> pendingLocals // The locals that a declaration of the body constructs
     UnorderedMap<unsigned int, bool> declared // The ones of them that the visit has passed already
+    UnorderedMap<unsigned int, bool> finished // The nodes whose visit is complete: the ones that the code generation has emitted before the node that is visited now
     bool inJump // A jump collects its cleanups: only what is constructed at the jump is cleaned up
-    unsigned int jumpIndex // The index of the jump node: the temporaries that were produced after it are not constructed
     Vector<LowerFrame> frames
     SirId nextCaseBody // The block that is the body of the case that is visited next
     SirId nextCaseTarget
@@ -86,7 +87,6 @@ public p DropElaborator.ctor(SemaContext* sema, SirBody* body) {
     this.nextCaseBody = noSirId();
     this.nextCaseTarget = noSirId();
     this.inJump = false;
-    this.jumpIndex = UINT_MAX_VALUE;
     for unsigned int i = 0u; i < body.store.getNodeCount(); i++ {
         const SirId id = makeSirId(i);
         if body.store.getKind(id) == SirKind::DECL {
@@ -185,7 +185,7 @@ p DropElaborator.addPlanNodes(unsigned int node, LocalId skipLocal, const Span& 
     for unsigned long i = 0ul; i < plan.dtors.getSize(); i++ {
         const CleanupEntry& entry = plan.dtors.get(i);
         if entry.isTemp {
-            if this.inJump && this.body.temps.get(entry.temp.index).producer >= this.jumpIndex {
+            if this.inJump && !this.finished.contains(this.body.temps.get(entry.temp.index).producer) {
                 continue;
             }
         } else if (skipLocal != noLocalId() && entry.place.isLocal() && entry.place.local == skipLocal) || (entry.place.isLocal() && !this.isConstructed(entry.place.local)) {
@@ -274,10 +274,8 @@ p DropElaborator.addHeadCleanups(SirId loop, LocalId skipLocal, Vector<SirId>& o
 #[ignoreUnusedReturnValue]
 f<SirId> DropElaborator.cleanupJump(SirId jump, SirKind kind, unsigned int times, LocalId skipLocal, Vector<SirId>& out) {
     this.inJump = true;
-    this.jumpIndex = jump.index;
     const SirId target = this.walkJump(kind, times, skipLocal, out);
     this.inJump = false;
-    this.jumpIndex = UINT_MAX_VALUE;
     return target;
 }
 
@@ -373,10 +371,8 @@ p DropElaborator.lowerPanic(SirId id) {
         const LowerFrame frame = this.frames.get(i);
         if frame.kind == FrameKind::BLOCK || frame.kind == FrameKind::CASE_BODY {
             this.inJump = true;
-            this.jumpIndex = id.index;
             this.addBlockCleanups(frame.node, noLocalId(), exits);
             this.inJump = false;
-            this.jumpIndex = UINT_MAX_VALUE;
             break;
         }
     }
@@ -431,10 +427,22 @@ p DropElaborator.pushFrame(FrameKind kind, SirId node, SirId target, unsigned in
     this.frames.pushBack(frame);
 }
 
-// The children of a node as they are now: the visit changes the node
+// The children of a node in the order in which the code generation emits them, as they are now: the visit changes the node
+p DropElaborator.collectEvalChildren(SirId id, Vector<SirId>& out) {
+    collectSirChildren(this.body.store, id, out);
+    // The operands of the overloaded operator of an assignment are emitted from the right to the left
+    if this.body.store.getKind(id) == SirKind::OP_OVERLOAD_CALL && this.body.store.getOpOverloadCall(id).rhsFirst && out.getSize() == 2ul {
+        SirId& first = out.get(0ul);
+        SirId& second = out.get(1ul);
+        const SirId left = first;
+        first = second;
+        second = left;
+    }
+}
+
 p DropElaborator.visitChildren(SirId id) {
     Vector<SirId> children;
-    collectSirChildren(this.body.store, id, children);
+    this.collectEvalChildren(id, children);
     for unsigned long i = 0ul; i < children.getSize(); i++ {
         this.visitChild(id, children.get(i));
     }
@@ -525,8 +533,36 @@ p DropElaborator.visitSwitch(SirId id) {
     this.frames.popBack();
 }
 
+// A compound assignment `place op= value` emits the value first, then the place (`emitCompoundAssign`). Its node is the assignment of the operation on the place
+f<bool> DropElaborator.isCompoundAssign(SirId id) {
+    const SirStore& store = this.body.store;
+    const AssignNode& node = store.getAssign(id);
+    return isSirId(node.rhs) && store.getKind(node.rhs) == SirKind::PRIM_BINARY && store.getPrimBinary(node.rhs).lhs == node.lhs;
+}
+
+p DropElaborator.visitCompoundAssign(SirId id) {
+    const SirId operation = this.body.store.getAssign(id).rhs;
+    const SirId value = this.body.store.getPrimBinary(operation).rhs;
+    const SirId place = this.body.store.getAssign(id).lhs;
+    this.visitChild(operation, value);
+    this.visitChild(id, place);
+    this.finished.upsert(operation.index, true);
+}
+
 p DropElaborator.visit(SirId id) {
+    this.visitNode(id);
+    this.finished.upsert(id.index, true);
+}
+
+p DropElaborator.visitNode(SirId id) {
     switch this.body.store.getKind(id) {
+        case SirKind::ASSIGN: {
+            if this.isCompoundAssign(id) {
+                this.visitCompoundAssign(id);
+            } else {
+                this.visitChildren(id);
+            }
+        }
         case SirKind::BLOCK: { this.visitBlock(id); }
         case SirKind::WHILE, SirKind::DO_WHILE, SirKind::FOR, SirKind::FOREACH: { this.visitLoop(id); }
         case SirKind::SWITCH: { this.visitSwitch(id); }

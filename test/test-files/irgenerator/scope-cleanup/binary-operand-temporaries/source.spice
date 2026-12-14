@@ -1,0 +1,104 @@
+// An error propagation in one operand of a binary expression returns from the function while the temporaries of the other operand exist or not, depending on
+// which operand is emitted first. The left operand is always emitted first, also for a comparison, whose right operand the checker visits first. The temporaries
+// of the left operand have to be destructed on the error return, and the temporaries of the right operand must not be, because they were never constructed.
+//
+// Every Tracked counts itself in LIVE, so the number of live instances is back at 0 after every call, whether it leaked an object (more) or destructed one that
+// was never constructed (less).
+
+public int LIVE = 0;
+
+public type Tracked struct {
+    int id
+}
+
+public p Tracked.ctor(int id) {
+    this.id = id;
+    LIVE++;
+}
+
+public p Tracked.dtor() {
+    LIVE--;
+}
+
+f<int> Tracked.get() {
+    return this.id;
+}
+
+public f<bool> operator==(const Tracked& lhs, const Tracked& rhs) {
+    return lhs.id == rhs.id;
+}
+
+f<Result<int>> fallible() {
+    return err<int>("boom");
+}
+
+// The left operand is constructed, then the right one fails
+f<Result<int>> leftTemporary() {
+    if Tracked(1).get() == fallible()! {
+        return ok<int>(1);
+    }
+    return ok<int>(0);
+}
+
+// The left operand fails, the right one is never constructed
+f<Result<int>> rightTemporary() {
+    if fallible()! == Tracked(2).get() {
+        return ok<int>(1);
+    }
+    return ok<int>(0);
+}
+
+f<Result<int>> relationalLeftTemporary() {
+    if Tracked(3).get() < fallible()! {
+        return ok<int>(1);
+    }
+    return ok<int>(0);
+}
+
+f<Result<int>> relationalRightTemporary() {
+    if fallible()! > Tracked(4).get() {
+        return ok<int>(1);
+    }
+    return ok<int>(0);
+}
+
+// The comparison is an overloaded operator
+f<Result<int>> overloadLeftTemporary() {
+    if Tracked(7) == Tracked(fallible()!) {
+        return ok<int>(1);
+    }
+    return ok<int>(0);
+}
+
+f<Result<int>> overloadRightTemporary() {
+    if Tracked(fallible()!) == Tracked(8) {
+        return ok<int>(1);
+    }
+    return ok<int>(0);
+}
+
+f<Result<int>> arithmeticLeftTemporary() {
+    int sum = Tracked(5).get() + fallible()!;
+    return ok<int>(sum);
+}
+
+f<Result<int>> arithmeticRightTemporary() {
+    int sum = fallible()! + Tracked(6).get();
+    return ok<int>(sum);
+}
+
+p report(string name, const Result<int>& result) {
+    printf("%s: err=%d live=%d\n", name, result.isErr() ? 1 : 0, LIVE);
+}
+
+f<int> main() {
+    report("leftTemporary", leftTemporary());
+    report("rightTemporary", rightTemporary());
+    report("relationalLeftTemporary", relationalLeftTemporary());
+    report("relationalRightTemporary", relationalRightTemporary());
+    report("overloadLeftTemporary", overloadLeftTemporary());
+    report("overloadRightTemporary", overloadRightTemporary());
+    report("arithmeticLeftTemporary", arithmeticLeftTemporary());
+    report("arithmeticRightTemporary", arithmeticRightTemporary());
+    return 0;
+}
