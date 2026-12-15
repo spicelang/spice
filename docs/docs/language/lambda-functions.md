@@ -65,6 +65,9 @@ type Button struct {
 }
 ```
 
+Global variables are no captures. A lambda reads and writes a global variable directly, so a lambda that uses only
+globals can be returned or stored like any function, and it always sees the current value of the variable.
+
 To store a capturing lambda, wrap it in the owning `Lambda` type from `std/type/lambda`. The wrapper relocates the
 captures onto the heap and owns them, so the lambda stays valid for as long as the `Lambda` object lives. Retrieve
 the underlying lambda with `get()` to call it:

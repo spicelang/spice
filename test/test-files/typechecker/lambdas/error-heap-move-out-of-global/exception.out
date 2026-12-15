@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:7:9:
+Move of a heap pointer out of a global variable: A heap pointer cannot be moved out of a global variable, because the global would keep pointing at memory that its new owner frees. Use a non-heap pointer to access it
+
+7  heap int* target = SOURCE;
+   ^^^^^^^^^^^^^^^^^^^^^^^^^

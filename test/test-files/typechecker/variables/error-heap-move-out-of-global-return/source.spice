@@ -1,0 +1,11 @@
+// So does returning it as a heap pointer
+heap int* SOURCE;
+
+f<heap int*> take() {
+    return SOURCE;
+}
+
+f<int> main() {
+    SOURCE = __new<int>(123);
+    heap int* target = take();
+}

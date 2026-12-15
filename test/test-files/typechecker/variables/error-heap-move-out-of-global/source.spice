@@ -1,0 +1,11 @@
+// A global variable has no state that could be marked as moved from, so it would keep pointing at memory that its new owner frees
+heap int* SOURCE;
+
+p consume() {
+    heap int* target = SOURCE;
+}
+
+f<int> main() {
+    SOURCE = __new<int>(123);
+    consume();
+}

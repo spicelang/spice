@@ -1,0 +1,10 @@
+// The same rule holds in a lambda, which reads the global itself
+heap int* SOURCE;
+
+f<int> main() {
+    SOURCE = __new<int>(123);
+    p() consume = p() {
+        heap int* target = SOURCE;
+    };
+    consume();
+}

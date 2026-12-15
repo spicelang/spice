@@ -143,10 +143,15 @@ of scope. For structs, the compiler will generate code to free all fields, that 
 
 *Note: The `heap` qualifier only works for pointer types. This is enforced by the compiler.*
 
+Assigning, returning or initializing a variable from a `heap` pointer hands the memory over to the new owner. The compiler
+marks the old variable as moved from, so it does not free the memory a second time. A global variable has no such state, so the
+compiler rejects a move out of a `heap` global variable. Access the memory through a non-`heap` pointer instead.
+
 ### Applicable for
 
 - Local variables
 - Struct fields
+- Global variables (the global variable keeps owning the memory, it is never moved out)
 
 ### Example
 
