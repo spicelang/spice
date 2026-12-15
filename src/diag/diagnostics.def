@@ -157,6 +157,7 @@ MANUAL_LIFETIME_DEFAULT_VALUE = Manual lifetime field with default value
 DTOR_REQUIRED = Missing mandatory dtor
 FIELD_NOT_CONSTRUCTED = Struct field not constructed
 HEAP_MOVE_FROM_GLOBAL = Move of a heap pointer out of a global variable
+SWITCH_CASE_DUPLICATE = Duplicate case constant in switch statement
 
 [Compiler]
 enum = CompilerErrorType

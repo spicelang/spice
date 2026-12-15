@@ -1,0 +1,13 @@
+const int ONE = 1;
+const int TWO = 2;
+
+f<int> main() {
+    int x = 2;
+    switch x {
+        case ONE: { return 1; }
+        case 2: { return 2; }
+        case TWO: { return 3; }
+        case 1: { return 4; }
+        default: { return 0; }
+    }
+}

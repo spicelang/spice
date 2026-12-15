@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/text/analysis";
 import "std/type/type-conversion";
 
 // Own imports
@@ -114,6 +115,14 @@ public f<bool> StmtFake.coversAllEnumItems(NodeId switchStmt) {
     return this.coversAll;
 }
 
+public f<bool> StmtFake.getCaseConstantValue(SirId constant, ConstValue& value) {
+    if this.ctx.sir.getKind(constant) != SirKind::CONST {
+        return false;
+    }
+    value = this.ctx.consts.get(this.ctx.sir.getConst(constant).value);
+    return true;
+}
+
 // The three steps of a foreach loop: each logs the scope it is called in, and the one that is numbered in `foreachStopsAt` ends the check
 public f<bool> StmtFake.checkForeachIterator(NodeId foreachNode, ForeachParts& parts) {
     this.log.pushBack(String("foreach:iterator:") + toString(this.ctx.getLoopNestingDepth()) + ":" + toString(this.ctx.getScopeId()));
@@ -157,8 +166,9 @@ f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     if text == "true" || text == "false" {
         return this.constant(makeConstBool(text == "true"), TypeKind::BOOL);
     }
-    if text == "0" || text == "1" || text == "2" {
-        return this.constant(makeConstInt(1), TypeKind::INT);
+    // A single digit is an int constant of that value
+    if text.getLength() == 1ul && isDigit(text.getRaw()[0]) {
+        return this.constant(makeConstInt(toInt(text.getRaw())), TypeKind::INT);
     }
     LocalId local;
     if this.lookup(text, local) {
@@ -761,8 +771,9 @@ f<bool> testSwitchStatement() {
     const SirId coveredBlock = covered.check();
     assert covered.sir.getSwitch(covered.sir.getChild(covered.sir.getBlock(coveredBlock).statements, 1u)).coversAllEnumItems;
 
-    StmtRun duplicate = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n        case 1: {\n        }\n    }\n}\n", false);
-    assert duplicate.statementCount(duplicate.check()) == 2u && duplicate.count() == 0ul;
+    // Distinct constants are no duplicates
+    StmtRun distinct = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1, 2: {\n        }\n        case 3: {\n        }\n    }\n}\n", false);
+    assert distinct.statementCount(distinct.check()) == 2u && distinct.count() == 0ul;
 
     // A switch without default branch has no default body
     StmtRun withoutDefault = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1: {\n        }\n    }\n}\n", false);
@@ -791,6 +802,13 @@ f<bool> testSwitchErrors() {
     assert mismatch.saw("Case value type does not match the switch expression type") && mismatch.count() == 1ul;
     assert mismatch.sink.codes.get(0ul) == cast<unsigned int>(SemanticErrorType::SWITCH_CASE_TYPE_MISMATCH);
     assert mismatch.fake.log.getSize() == 7ul; // The declaration (three entries), the expression and the three constants
+
+    // A constant with the value of an earlier one is reported once per repetition, in the same branch or in another
+    StmtRun duplicate = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case 1, 1: {\n        }\n        case 2: {\n        }\n        case 2: {\n        }\n    }\n}\n", false);
+    assert duplicate.statementCount(duplicate.check()) == 2u; // The switch is complete, the soft error fails the compilation later
+    assert duplicate.saw("The case constant occurs more than once in the switch statement") && duplicate.count() == 2ul;
+    assert duplicate.sink.codes.get(0ul) == cast<unsigned int>(SemanticErrorType::SWITCH_CASE_DUPLICATE);
+    assert duplicate.sink.codes.get(1ul) == cast<unsigned int>(SemanticErrorType::SWITCH_CASE_DUPLICATE);
 
     // A constant that failed its own check stops the comparison silently
     StmtRun failedConstant = StmtRun("p test() {\n    int x = 1;\n    switch x {\n        case Unresolved: {\n        }\n        case true: {\n        }\n    }\n}\n", false);

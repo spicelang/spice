@@ -18,14 +18,14 @@ f<bool> testSwitchOverAllEnumItemsReturns() {
     return true;
 }
 
-// One item missing, two enums, a literal or a repeated item do not cover the enum. Duplicates count once
+// One item missing, two enums, a literal or a repeated item do not cover the enum. Duplicates count once, and are an error of their own
 #[test]
 f<bool> testSwitchThatDoesNotCoverTheEnumMissesAReturn() {
     BuiltinRunOptions options;
     BuiltinRun fewer = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE: { return 1; }\n        case Fruit::BANANA: { return 2; }\n    }\n}\n").getRaw(), options);
     assert fewer.reported(MISSING_RETURN);
     BuiltinRun repeated = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE, Fruit::APPLE: { return 1; }\n        case Fruit::BANANA: { return 2; }\n    }\n}\n").getRaw(), options);
-    assert repeated.reported(MISSING_RETURN);
+    assert repeated.reported("The case constant occurs more than once in the switch statement", MISSING_RETURN);
     BuiltinRun mixed = BuiltinRun((String(FRUIT) + "f<int> test(Shade s) {\n    switch s {\n        case Shade::LIGHT: { return 1; }\n        case Fruit::BANANA: { return 2; }\n    }\n}\n").getRaw(), options);
     assert mixed.reported(MISSING_RETURN);
     BuiltinRun literal = BuiltinRun((String(FRUIT) + "f<int> test(Fruit fruit) {\n    switch fruit {\n        case Fruit::APPLE: { return 1; }\n        case 1: { return 2; }\n    }\n}\n").getRaw(), options);
