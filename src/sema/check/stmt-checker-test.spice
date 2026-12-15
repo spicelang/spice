@@ -289,6 +289,10 @@ public f<bool> StmtFake.checkDefaultCtor(NodeId node, const QualType& structType
     return true;
 }
 
+public f<bool> StmtFake.checkImplicitCtor(NodeId node, NodeId valueNode, const QualType& structType, const TypedExpr& value, TypedExpr& constructed) {
+    return false;
+}
+
 /**
  * A parsed function or procedure with everything to check its body. It is built in place: the context points into it
  */

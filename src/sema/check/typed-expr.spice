@@ -236,6 +236,18 @@ public type IExprChecker interface {
     public f<bool> checkDefaultCtor(NodeId node, const QualType& structType, FunctionInstanceId& ctor);
 
     /**
+     * The implicit construction of the variable of a declaration `T x = value;` by a constructor that is marked with `core.compiler.implicitCtor`
+     *
+     * @param node The declaration
+     * @param valueNode The node of the value
+     * @param structType The declared struct, by value
+     * @param value The checked value
+     * @param constructed Receives the construction as a temporary of the struct, or the unresolved expression after an error that was reported
+     * @return Whether such a constructor takes the value. The declaration is left to the rules of the assignment otherwise, and nothing was reported
+     */
+    public f<bool> checkImplicitCtor(NodeId node, NodeId valueNode, const QualType& structType, const TypedExpr& value, TypedExpr& constructed);
+
+    /**
      * @param constant A `CASE_CONSTANT` node of a switch
      * @return The checked constant: a literal, an enum item, or a variable of an integer-like type. An unresolved expression after an error that was reported
      */

@@ -108,6 +108,7 @@ public type FunctionFlags struct {
     public bool noBuiltins // `core.compiler.noBuiltins`
     public bool ignoreUnusedReturnValue // `ignoreUnusedReturnValue`
     public bool isDll // `core.linker.dll`, external functions only
+    public bool isImplicitCtor // `core.compiler.implicitCtor`: a constructor that the declaration `T x = value;` may call
     public bool isConstMethod // A method with the `const` qualifier: it promises not to modify the object. Only warned about so far (issue #1827)
 }
 
@@ -129,6 +130,7 @@ public p FunctionFlags.ctor() {
     this.noBuiltins = false;
     this.ignoreUnusedReturnValue = false;
     this.isDll = false;
+    this.isImplicitCtor = false;
     this.isConstMethod = false;
 }
 

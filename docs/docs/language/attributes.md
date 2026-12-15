@@ -64,6 +64,9 @@ f<int> test(long input) {
   [freestanding how-to](../how-to/freestanding.md#heap-allocations))
 - `core.compiler.noBuiltins: bool`: Keep the optimizer from replacing code of the annotated function with calls to C
   functions, e.g. a copy loop with a call to `memcpy`. Needed for implementations of these functions themselves
+- `core.compiler.implicitCtor: bool`: Mark the annotated constructor as one, that the declaration of a variable calls
+  implicitly: `T x = value;` is `T x = T(value);` if the constructor that is chosen for `value` has this attribute (see
+  [implicit construction](constructors-destructors.md#implicit-construction-in-declarations))
 - `ignoreUnusedReturnValue: bool`: Suppress the warning about an unused return value at the call sites of the annotated
   function. It does not apply to a discarded `Result<T>`, which is always an error (see
   [mandatory error handling](error-handling.md#mandatory-error-handling))
@@ -104,6 +107,9 @@ public type A struct {
 ### Available attributes
 - `core.compiler.alwaysEmitVTable: bool`: Always emit a vtable for the annotated struct
 - `core.compiler.packed: bool`: Pack the annotated struct
+- `core.compiler.arraySpan: bool`: Mark the annotated struct, which has the fields `T* data` and `unsigned long size`
+  and one template type, as the struct that a sized array converts to when it is passed to a parameter of this type
+  (see [arrays as spans](arrays.md#arrays-as-spans)). It is used by `Span<T>` of the std
 
 ## Interface attributes
 ```spice

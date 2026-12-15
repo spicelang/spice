@@ -219,6 +219,22 @@ public f<SirId> StmtChecker.checkParamDecl(NodeId id, QualType& declared) {
     return this.checkDeclStmt(id, declared);
 }
 
+/**
+ * @param node The declaration
+ * @param localType The declared type
+ * @param rhs The value of the initializer
+ * @return Whether the declaration is the one of a struct variable, that is initialized with a value of another type. A parameter and the item of a `foreach`
+ * have no such conversion
+ */
+f<bool> StmtChecker.needsImplicitCtor(const astn::DeclStmtNode& node, const QualType& localType, const TypedExpr& rhs) {
+    TypeStore& types = *this.ctx.types;
+    if node.isFctParam || node.isForEachItem || !is(types, localType, TypeKind::STRUCT) {
+        return false;
+    }
+    const QualType valueType = removeReferenceWrapper(types, rhs.valueType);
+    return !is(types, valueType, TypeKind::STRUCT) || valueType.id != localType.id;
+}
+
 f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
     const astn::DeclStmtNode& node = this.ctx.ast.getDeclStmt(id);
     TypeStore& types = *this.ctx.types;
@@ -230,6 +246,13 @@ f<SirId> StmtChecker.checkDeclStmt(NodeId id, QualType& declared) {
     if hasInit {
         rhs = this.ctx.exprs.checkExpr(node.assignExpr);
         localType = this.ctx.exprs.resolveDataType(node.dataType);
+        // A struct that is initialized with a value of another type is constructed by a constructor with `core.compiler.implicitCtor` that takes the value
+        if !this.isUnresolved(localType) && !isUnresolvedExpr(types, rhs) && this.needsImplicitCtor(node, localType, rhs) {
+            TypedExpr constructed;
+            if this.ctx.exprs.checkImplicitCtor(id, node.assignExpr, localType, rhs, constructed) {
+                rhs = constructed;
+            }
+        }
         if !this.isUnresolved(localType) && !isUnresolvedExpr(types, rhs) {
             const bool isDeclaredConst = localType.quals.isConst();
             localType = this.ctx.exprs.checkAssignment(AssignmentMode::DECLARATION, id, localType, rhs, outcome);
