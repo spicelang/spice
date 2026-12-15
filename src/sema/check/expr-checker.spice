@@ -31,6 +31,7 @@ import "@/sema/check/struct-assign";
 import "@/sema/check/typed-expr";
 import "@/sema/check/unary-checker";
 import "@/sema/collect/sema-context";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
@@ -394,6 +395,10 @@ public f<TypedExpr> ExprChecker.checkCaseConstant(NodeId constant) {
 
 public f<bool> ExprChecker.coversAllEnumItems(NodeId switchStmt) {
     return this.atomic.coversAllEnumItems(switchStmt);
+}
+
+public f<bool> ExprChecker.getCaseConstantValue(SirId constant, ConstValue& value) {
+    return this.atomic.getCaseConstantValue(constant, value);
 }
 
 public f<bool> ExprChecker.checkForeachIterator(NodeId foreachNode, ForeachParts& parts) {

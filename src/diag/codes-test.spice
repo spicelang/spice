@@ -28,12 +28,12 @@ f<bool> testParserErrorTypeCodes() {
 
 #[test]
 f<bool> testSemanticErrorTypeCodes() {
-    assert getSemanticErrorTypeCount() == 134u;
+    assert getSemanticErrorTypeCount() == 135u;
     for unsigned int i = 0u; i < getSemanticErrorTypeCount(); i++ {
         assert len(getSemanticErrorTypePrefix(cast<SemanticErrorType>(i))) > 0l;
     }
     assert String(getSemanticErrorTypePrefix(SemanticErrorType::REFERENCED_UNDEFINED_FUNCTION)) == "Referenced undefined function";
-    assert String(getSemanticErrorTypePrefix(SemanticErrorType::HEAP_MOVE_FROM_GLOBAL)) == "Move of a heap pointer out of a global variable";
+    assert String(getSemanticErrorTypePrefix(SemanticErrorType::SWITCH_CASE_DUPLICATE)) == "Duplicate case constant in switch statement";
     return true;
 }
 

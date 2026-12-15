@@ -10,6 +10,7 @@ import "@/sema/check/expr-util";
 import "@/sema/check/fn-check-context";
 import "@/sema/check/typed-expr";
 import "@/sema/model/body-ids";
+import "@/sema/model/const-value";
 import "@/sema/model/instances";
 import "@/sema/sir/scope-records";
 import "@/sema/sir/sir-enums";
@@ -458,6 +459,7 @@ f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {
             return noSirId();
         }
     }
+    this.checkDuplicateCaseConstants(constantNodes, constants);
     for unsigned long i = 0ul; i < cases.getSize(); i++ {
         if !isSirId(cases.get(i)) {
             return noSirId();
@@ -465,6 +467,30 @@ f<SirId> StmtChecker.checkSwitchStmt(NodeId id) {
     }
     switchNode.cases = this.ctx.sir.addChildren(cases);
     return this.ctx.sir.addSwitch(switchNode, QualType(), this.ctx.getSpan(id));
+}
+
+/**
+ * Reports every case constant that has the value of an earlier one, in the same branch or in another. The value is known for a literal, an enum item and a global
+ * variable that a literal initializes. The types of all constants match the switch expression here, so equal bits mean equal values. It is a soft error: the
+ * switch is complete otherwise
+ */
+p StmtChecker.checkDuplicateCaseConstants(const Vector<NodeId>& constantNodes, const Vector<TypedExpr>& constants) {
+    Vector<ConstValue> seen;
+    for unsigned long i = 0ul; i < constants.getSize(); i++ {
+        ConstValue value;
+        if !this.ctx.exprs.getCaseConstantValue(constants.get(i).node, value) {
+            continue;
+        }
+        bool duplicate = false;
+        for unsigned long j = 0ul; j < seen.getSize() && !duplicate; j++ {
+            duplicate = seen.get(j).kind == value.kind && seen.get(j).bits == value.bits;
+        }
+        if duplicate {
+            this.ctx.softError(SemanticErrorType::SWITCH_CASE_DUPLICATE, constantNodes.get(i), String("The case constant occurs more than once in the switch statement"));
+        } else {
+            seen.pushBack(value);
+        }
+    }
 }
 
 // The constants and the body of a case branch. The constants are checked in the scope of the branch, and handed back for the comparison with the switch expression

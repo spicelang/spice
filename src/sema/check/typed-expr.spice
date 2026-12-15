@@ -2,6 +2,7 @@
 
 // Own imports
 import "@/sema/model/body-ids";
+import "@/sema/model/const-value";
 import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/model/place-entry";
@@ -245,6 +246,15 @@ public type IExprChecker interface {
      * @return Whether the cases name every item of one enum, and nothing else
      */
     public f<bool> coversAllEnumItems(NodeId switchStmt);
+
+    /**
+     * The value of a checked case constant, to find two branches with the same one
+     *
+     * @param constant The `node` of the checked constant: a literal, an enum item or a global variable
+     * @param value Receives the value
+     * @return Whether the value is known at compile time. A global without a literal initializer has none
+     */
+    public f<bool> getCaseConstantValue(SirId constant, ConstValue& value);
 
     /**
      * The first step of a foreach loop, in the scope around it: the check of the expression, the call of `getIterator` or `iterate` if it is an iterable, and the

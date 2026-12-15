@@ -1,0 +1,8 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:7:28:
+Duplicate case constant in switch statement: The case constant occurs more than once in the switch statement
+
+7  case Color::GREEN, Color::RED: { return 2; }
+                      ^^^^^^^^^^

@@ -22,8 +22,11 @@ import "@/sema/names/ambiguity-message";
 import "@/sema/names/module-scope";
 import "@/sema/names/name-registry";
 import "@/sema/resolve/constant-decode";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
+import "@/sema/sir/sir-store";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
@@ -519,6 +522,30 @@ public f<TypedExpr> AtomicChecker.checkCaseConstant(NodeId id) {
 f<TypedExpr> AtomicChecker.invalidCaseConstant(NodeId id) {
     this.ctx.softError(SemanticErrorType::CASE_CONSTANT_INVALID_TYPE, id, String("Case constants must be of type int, short, long, byte, char, bool or enum"));
     return makeUnresolvedExpr(*this.ctx.types);
+}
+
+/**
+ * The value of a checked case constant: the value of a literal or an enum item, or the literal that initializes a global variable
+ *
+ * @param constant The `node` of the checked constant
+ * @param value Receives the value
+ * @return Whether the value is known at compile time
+ */
+public f<bool> AtomicChecker.getCaseConstantValue(SirId constant, ConstValue& value) {
+    const SirStore& sir = *this.ctx.sir;
+    const SirKind kind = sir.getKind(constant);
+    if kind == SirKind::CONST {
+        value = this.ctx.consts.get(sir.getConst(constant).value);
+        return true;
+    }
+    if kind == SirKind::GLOBAL_REF {
+        const DeclId global = sir.getGlobalRef(constant).global;
+        if this.sema.resolved.hasGlobalInit(global) {
+            value = this.sema.resolved.getGlobalInit(global).value;
+            return true;
+        }
+    }
+    return false;
 }
 
 /**

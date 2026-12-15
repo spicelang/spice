@@ -1,0 +1,10 @@
+type Color enum { RED, GREEN, BLUE }
+
+f<int> main() {
+    Color color = Color::GREEN;
+    switch color {
+        case Color::RED: { return 1; }
+        case Color::GREEN, Color::RED: { return 2; }
+        default: { return 0; }
+    }
+}

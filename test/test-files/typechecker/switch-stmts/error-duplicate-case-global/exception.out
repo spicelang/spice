@@ -1,0 +1,14 @@
+[Error|Compiler]:
+Unresolved soft errors: There are unresolved errors. Please fix them and recompile.
+
+[Error|Semantic] ./source.spice:9:14:
+Duplicate case constant in switch statement: The case constant occurs more than once in the switch statement
+
+9  case TWO: { return 3; }
+        ^^^
+
+[Error|Semantic] ./source.spice:10:14:
+Duplicate case constant in switch statement: The case constant occurs more than once in the switch statement
+
+10  case 1: { return 4; }
+         ^

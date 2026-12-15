@@ -39,7 +39,8 @@ switch (input) {
 }
 ```
 This piece of code is a bit pointless, but you can see, that you can also assign two constant values to result in the same branch
-being executed.
+being executed. A constant may occur only once in a `switch` statement: a `case` branch with the value of an earlier one, in the same
+or in another branch, is a compile-time error.
 
 ## Returning from a switch statement
 
