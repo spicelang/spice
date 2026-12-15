@@ -7,13 +7,15 @@ emits (runtime, memory usage, executable size). The design is described in `medi
 - `compile/<name>/source.spice`: programs of the compile-time benchmarks
 - `runtime/<name>/source.spice`: programs of the runtime benchmarks. Each takes its workload size as first argument
 - `generators.py`: generators of the synthetic compile-time benchmarks
+- `templates/*.j2`: Jinja2 templates, that the generators render the Spice code from
 - `run-benchmarks.py`: the runner
 
 ## Requirements
 
 Linux, Python 3.11+, `valgrind` (instruction counts), GNU `time` (peak memory usage) and `setarch` (disables ASLR). The
 compilers under test need the `--dump-stats` option. The runner uses the std of the checkout, each compiler was built
-from, and the LLVM installation like `build.py`.
+from, and the LLVM installation like `build.py`. The generated compile benchmarks (`generators.py`) additionally need Jinja2
+(`pip install -r tools/gen/requirements.txt`).
 
 ## Usage
 
@@ -61,7 +63,7 @@ Manual runs of the workflow (they never move the baseline of the nightly runs):
 
 ## Adding a benchmark
 
-- Compile time: add `compile/<name>/source.spice` (or a generator function in `generators.py`) and a `[[compile]]` entry.
+- Compile time: add `compile/<name>/source.spice` (or a generator function in `generators.py` with a template in `templates/`) and a `[[compile]]` entry.
 - Runtime: add `runtime/<name>/source.spice`, that reads its workload size from `argv[1]` and prints a result, so that
   the work cannot be optimized away. Add a `[[runtime]]` entry with a small workload for the instruction count (a few
   seconds under cachegrind) and a larger one for the wall time (around 0.5 s).
