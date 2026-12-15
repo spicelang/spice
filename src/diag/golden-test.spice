@@ -1,9 +1,26 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
-// Golden test of the diagnostics renderer: 50 sampled cases of the test suite (test/fixtures/diag-golden.txt, written by
-// tools/sample_diag_golden.py) are rebuilt from their reference file, rendered by the engine again and compared with the
-// reference. The test parses the grammar that the script documents. It needs the working directory to be the repository root,
-// where the test runner and the CI start it.
+// Golden test of the diagnostics renderer: 50 sampled cases of the test suite (the list in test/fixtures/diag-golden.txt) are
+// rebuilt from their `exception.out` or `warning.out` (family, code, location and the length of the marker) and the source
+// files next to them, rendered by the engine again and compared with the reference. It needs the working directory to be the
+// repository root, where the test runner and the CI start it.
+//
+// The list was sampled once (seeded) from the cases that qualify: the reference file has the grammar below and the sources are
+// plain ASCII (the column of the legacy `Reader` counted code points, the test builds the offset from the column by byte). It
+// is not resampled, so a case that is renamed or removed has to be replaced in the list by hand. Cases whose sources are
+// referenced as './<name>' next to the reference file are the only ones that qualify.
+//
+// Grammar of an `exception.out`, which the parser of this test implements:
+//   file     := soft-wrapper | block
+//   soft     := "[Error|Compiler]:\nUnresolved soft errors: There are unresolved errors. Please fix them and recompile.\n\n"
+//               semantic ("\n\n" semantic)*
+//   block    := semantic | located | unlocated
+//   semantic := "[Error|Semantic] " path ":" line ":" col ":\n" prefix ": " message [ "\n\n" snippet ]
+//   snippet  := number "  " text "\n" spaces "^"+
+//   located  := "[Error|Lexer] " | "[Error|Parser] " path ":" line ":" col ": " prefix ": " message
+//   unlocated:= "[Error|CLI] " | "[Error|Linker] " prefix ": " message  |  "[Error|Compiler]:\n" prefix ": " message
+//
+// A `warning.out` holds one line `[Warning] <path>:<line>:<col>: <message>` per warning.
 
 // Std imports
 import "std/data/vector";

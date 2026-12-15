@@ -1,4 +1,4 @@
-# Cases of the golden test of the diagnostics renderer, see tools/sample_diag_golden.py
+# Cases of the golden test of the diagnostics renderer, see src/diag/golden-test.spice
 exception test/test-files/common/error-cli-invalid-build-mode
 exception test/test-files/common/error-cli-static-shared-library
 exception test/test-files/common/error-cli-tpde-code-model-large
