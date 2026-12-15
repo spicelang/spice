@@ -21,9 +21,7 @@ public p DummyNode.ctor(unsigned long line, unsigned long col) {
 }
 
 public p DummyNode.dtor() {
-    unsafe {
-        DESTRUCTED_DUMMY_NODES++;
-    }
+    DESTRUCTED_DUMMY_NODES++;
 }
 
 // Memory manager, that counts the allocated and deallocated blocks
@@ -56,9 +54,7 @@ f<bool> allocateDummyNodes(unsigned long nodeCount, unsigned long blockSize, uns
         for unsigned long i = 0l; i < nodeCount; i++ {
             DummyNode* node = arena.reserve();
             assert node != nil<DummyNode*>;
-            unsafe {
-                __placement_new<DummyNode>(node, i, 1l);
-            }
+            __placement_new<DummyNode>(node, i, 1l);
             nodes.pushBack(node);
         }
 
@@ -95,18 +91,14 @@ f<bool> testArenaUnevenBlockSize() {
 
 #[test]
 f<bool> testArenaReleaseObjects() {
-    unsafe {
-        DESTRUCTED_DUMMY_NODES = 0l;
-    }
+    DESTRUCTED_DUMMY_NODES = 0l;
     DefaultMemoryManager memoryManager;
     Vector<DummyNode*> released;
     {
         Arena<DummyNode> arena = Arena<DummyNode>(memoryManager, sizeof<DummyNode>() * 2l);
         for unsigned long i = 0l; i < 5l; i++ {
             DummyNode* node = arena.reserve();
-            unsafe {
-                __placement_new<DummyNode>(node, i, 1l);
-            }
+            __placement_new<DummyNode>(node, i, 1l);
         }
         released = arena.releaseObjects();
         assert released.getSize() == 5l;
@@ -116,9 +108,7 @@ f<bool> testArenaReleaseObjects() {
             sDestruct(*node);
         }
     }
-    unsafe {
-        assert DESTRUCTED_DUMMY_NODES == 5l;
-    }
+    assert DESTRUCTED_DUMMY_NODES == 5l;
     return true;
 }
 
