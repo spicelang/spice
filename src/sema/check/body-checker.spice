@@ -566,7 +566,6 @@ p BodyChecker.checkFieldsConstructed(FnCheckContext& ctx, NodeId def, const Qual
 // Whether the place is the `this` variable of the body, or the struct that it points to (`*this`)
 f<bool> BodyChecker.isThisPlace(const SirStore& sir, SirId place, LocalId thisLocal) {
     switch sir.getKind(place) {
-        case SirKind::THIS: { return true; }
         case SirKind::LOCAL_REF: { return sir.getLocalRef(place).local == thisLocal; }
         case SirKind::DEREF: { return this.isThisPlace(sir, sir.getDeref(place).ptr, thisLocal); }
         default: { return false; }

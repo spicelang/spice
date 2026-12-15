@@ -91,15 +91,6 @@ p writeSirStruct(StringStream& out, ISirNames* names, StructInstanceId id) {
 }
 
 // An id into a table of the compilation: `#<id>`, and the name in the stable text form
-p writeSirInterface(StringStream& out, ISirNames* names, InterfaceInstanceId id) {
-    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
-        writeSirIndex(out, id.index);
-    } else {
-        out << names.getInterfaceName(id);
-    }
-}
-
-// An id into a table of the compilation: `#<id>`, and the name in the stable text form
 p writeSirDecl(StringStream& out, ISirNames* names, DeclId id) {
     if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
         writeSirIndex(out, id.index);
@@ -176,11 +167,6 @@ p writeCaptureRef(StringStream& out, ISirNames* _names, const SirStore& store, S
     out << "CaptureRef(";
     out << "index=";
     out << toString(cast<long>(node.index));
-    out << ")";
-}
-
-p writeThis(StringStream& out, ISirNames* _names, const SirStore& _store, SirId _id) {
-    out << "This(";
     out << ")";
 }
 
@@ -381,16 +367,6 @@ p writeCast(StringStream& out, ISirNames* names, const SirStore& store, SirId id
     out << ")";
 }
 
-p writeConvert(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
-    const ConvertNode& node = store.getConvert(id);
-    out << "Convert(";
-    out << "expr=";
-    writeSirChild(out, names, node.expr.index);
-    out << ", kind=";
-    out << getConvKindName(node.kind);
-    out << ")";
-}
-
 p writeAssign(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const AssignNode& node = store.getAssign(id);
     out << "Assign(";
@@ -450,20 +426,6 @@ p writeCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id
     writeSirIndex(out, node.sretTemp.index);
     out << ", traceOrigin=";
     writeSirBool(out, node.traceOrigin);
-    out << ")";
-}
-
-p writeVirtualCall(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
-    const VirtualCallNode& node = store.getVirtualCall(id);
-    out << "VirtualCall(";
-    out << "receiver=";
-    writeSirChild(out, names, node.receiver.index);
-    out << ", args=";
-    writeSirChildren(out, names, store, node.args);
-    out << ", interfaceInstance=";
-    writeSirInterface(out, names, node.interfaceInstance);
-    out << ", slot=";
-    out << toString(cast<long>(node.slot));
     out << ")";
 }
 
@@ -587,16 +549,6 @@ p writeLambda(StringStream& out, ISirNames* names, const SirStore& store, SirId 
     out << ")";
 }
 
-p writeTemp(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
-    const TempNode& node = store.getTemp(id);
-    out << "Temp(";
-    out << "init=";
-    writeSirChild(out, names, node.init.index);
-    out << ", temp=";
-    writeSirIndex(out, node.temp.index);
-    out << ")";
-}
-
 p writeDrop(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const DropNode& node = store.getDrop(id);
     out << "Drop(";
@@ -612,14 +564,6 @@ p writeFree(StringStream& out, ISirNames* names, const SirStore& store, SirId id
     out << "Free(";
     out << "heapPlace=";
     writeSirChild(out, names, node.heapPlace.index);
-    out << ")";
-}
-
-p writeLifetimeStart(StringStream& out, ISirNames* _names, const SirStore& store, SirId id) {
-    const LifetimeStartNode& node = store.getLifetimeStart(id);
-    out << "LifetimeStart(";
-    out << "local=";
-    writeSirIndex(out, node.local.index);
     out << ")";
 }
 
@@ -839,11 +783,6 @@ p writeAssert(StringStream& out, ISirNames* names, const SirStore& store, SirId 
     out << ")";
 }
 
-p writeUnreachable(StringStream& out, ISirNames* _names, const SirStore& _store, SirId _id) {
-    out << "Unreachable(";
-    out << ")";
-}
-
 p writeVtableStore(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
     const VtableStoreNode& node = store.getVtableStore(id);
     out << "VtableStore(";
@@ -909,7 +848,6 @@ public p printSirNodeTo(StringStream& out, ISirNames* names, const SirStore& sto
         case SirKind::LOCAL_REF: { writeLocalRef(out, names, store, id); }
         case SirKind::GLOBAL_REF: { writeGlobalRef(out, names, store, id); }
         case SirKind::CAPTURE_REF: { writeCaptureRef(out, names, store, id); }
-        case SirKind::THIS: { writeThis(out, names, store, id); }
         case SirKind::TEMP_REF: { writeTempRef(out, names, store, id); }
         case SirKind::FIELD_ACCESS: { writeFieldAccess(out, names, store, id); }
         case SirKind::UNION_FIELD_ACCESS: { writeUnionFieldAccess(out, names, store, id); }
@@ -929,12 +867,10 @@ public p printSirNodeTo(StringStream& out, ISirNames* names, const SirStore& sto
         case SirKind::LOGICAL_OR: { writeLogicalOr(out, names, store, id); }
         case SirKind::TERNARY: { writeTernary(out, names, store, id); }
         case SirKind::CAST: { writeCast(out, names, store, id); }
-        case SirKind::CONVERT: { writeConvert(out, names, store, id); }
         case SirKind::ASSIGN: { writeAssign(out, names, store, id); }
         case SirKind::DECL: { writeDecl(out, names, store, id); }
         case SirKind::ARG: { writeArg(out, names, store, id); }
         case SirKind::CALL: { writeCall(out, names, store, id); }
-        case SirKind::VIRTUAL_CALL: { writeVirtualCall(out, names, store, id); }
         case SirKind::FN_PTR_CALL: { writeFnPtrCall(out, names, store, id); }
         case SirKind::CTOR_CALL: { writeCtorCall(out, names, store, id); }
         case SirKind::NEW_CALL: { writeNewCall(out, names, store, id); }
@@ -944,10 +880,8 @@ public p printSirNodeTo(StringStream& out, ISirNames* names, const SirStore& sto
         case SirKind::ERR_PROPAGATE: { writeErrPropagate(out, names, store, id); }
         case SirKind::CAPTURE_INIT: { writeCaptureInit(out, names, store, id); }
         case SirKind::LAMBDA: { writeLambda(out, names, store, id); }
-        case SirKind::TEMP: { writeTemp(out, names, store, id); }
         case SirKind::DROP: { writeDrop(out, names, store, id); }
         case SirKind::FREE: { writeFree(out, names, store, id); }
-        case SirKind::LIFETIME_START: { writeLifetimeStart(out, names, store, id); }
         case SirKind::LIFETIME_END: { writeLifetimeEnd(out, names, store, id); }
         case SirKind::EXPR_SCOPE: { writeExprScope(out, names, store, id); }
         case SirKind::BLOCK: { writeBlock(out, names, store, id); }
@@ -964,7 +898,6 @@ public p printSirNodeTo(StringStream& out, ISirNames* names, const SirStore& sto
         case SirKind::FALLTHROUGH: { writeFallthrough(out, names, store, id); }
         case SirKind::RETURN: { writeReturn(out, names, store, id); }
         case SirKind::ASSERT: { writeAssert(out, names, store, id); }
-        case SirKind::UNREACHABLE: { writeUnreachable(out, names, store, id); }
         case SirKind::VTABLE_STORE: { writeVtableStore(out, names, store, id); }
         case SirKind::ZERO_INIT: { writeZeroInit(out, names, store, id); }
         case SirKind::DEFAULT_VALUE_INIT: { writeDefaultValueInit(out, names, store, id); }

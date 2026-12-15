@@ -47,17 +47,6 @@ public p CaptureRefNode.ctor() {
 }
 
 /**
- * Node THIS
- */
-public type ThisNode struct {
-    public SirHeader header
-}
-
-public p ThisNode.ctor() {
-    this.header = SirHeader(SirKind::THIS);
-}
-
-/**
  * Node TEMP_REF
  */
 public type TempRefNode struct {

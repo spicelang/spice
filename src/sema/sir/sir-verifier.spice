@@ -50,10 +50,10 @@ p SirVerifier.report(SirId id, const string problem) {
 // Whether the node is the kind of node that makes a value, and so has a type
 f<bool> SirVerifier.makesValue(SirKind kind) {
     switch kind {
-        case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::THIS, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS,
+        case SirKind::LOCAL_REF, SirKind::GLOBAL_REF, SirKind::CAPTURE_REF, SirKind::FIELD_ACCESS, SirKind::UNION_FIELD_ACCESS,
             SirKind::DEREF, SirKind::ADDR_OF, SirKind::INDEX, SirKind::CONST, SirKind::STRING_LIT, SirKind::NIL, SirKind::ARRAY_LIT,
             SirKind::STRUCT_LIT, SirKind::PRIM_BINARY, SirKind::PRIM_UNARY, SirKind::INC_DEC, SirKind::LOGICAL_AND, SirKind::LOGICAL_OR,
-            SirKind::TERNARY, SirKind::CAST, SirKind::CONVERT, SirKind::TEMP_REF, SirKind::FIELD_INIT, SirKind::NEW_CALL, SirKind::FN_PTR_CALL, SirKind::ASSIGN, SirKind::DECL: { return true; }
+            SirKind::TERNARY, SirKind::CAST, SirKind::TEMP_REF, SirKind::FIELD_INIT, SirKind::NEW_CALL, SirKind::FN_PTR_CALL, SirKind::ASSIGN, SirKind::DECL: { return true; }
         default: { return false; }
     }
 }
@@ -137,19 +137,9 @@ p SirVerifier.verifyNode(SirId id) {
                 this.report(id, "names a temporary that the body does not have");
             }
         }
-        case SirKind::VIRTUAL_CALL: {
-            if this.store.getVirtualCall(id).interfaceInstance.index == UINT_MAX_VALUE {
-                this.report(id, "has no interface");
-            }
-        }
         case SirKind::DROP: {
             if !isFunctionInstanceId(this.store.getDrop(id).dtorFn) {
                 this.report(id, "has no destructor");
-            }
-        }
-        case SirKind::LIFETIME_START: {
-            if cast<unsigned long>(this.store.getLifetimeStart(id).local.index) >= this.localCount {
-                this.report(id, "names a local that the body does not have");
             }
         }
         case SirKind::LIFETIME_END: {
@@ -170,11 +160,6 @@ p SirVerifier.verifyNode(SirId id) {
         }
         case SirKind::TEMP_REF: {
             if cast<unsigned long>(this.store.getTempRef(id).temp.index) >= this.tempCount {
-                this.report(id, "names a temporary that the body does not have");
-            }
-        }
-        case SirKind::TEMP: {
-            if cast<unsigned long>(this.store.getTemp(id).temp.index) >= this.tempCount {
                 this.report(id, "names a temporary that the body does not have");
             }
         }

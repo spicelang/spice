@@ -98,7 +98,6 @@ public f<ExprResult> ExprEmitter.emit(SirId id) {
         case SirKind::NIL: { return makeConstantResult(llvm::getNullValue(this.fnCtx.lower(this.getType(id)))); }
         case SirKind::LOCAL_REF: { return this.emitLocalRef(id); }
         case SirKind::GLOBAL_REF: { return this.emitGlobalRef(id); }
-        case SirKind::THIS: { return this.emitThis(); }
         case SirKind::FIELD_ACCESS: { return this.emitFieldAccess(id); }
         case SirKind::UNION_FIELD_ACCESS: { return this.emitUnionFieldAccess(id); }
         case SirKind::DEREF: { return this.emitDeref(id); }
@@ -394,11 +393,6 @@ public f<llvm::Value> ExprEmitter.emitStructAddress(SirId base, bool shareThis, 
     }
     structTypeId = current;
     return address;
-}
-
-f<ExprResult> ExprEmitter.emitThis() {
-    const LocalRecord& thisRecord = this.fnCtx.body.locals.get(this.fnCtx.body.thisLocal.index);
-    return this.makeVariableResult(this.fnCtx.getLocalAddr(this.fnCtx.body.thisLocal), thisRecord.valueType);
 }
 
 f<ExprResult> ExprEmitter.makeVariableResult(llvm::Value address, const QualType& variableType) {
@@ -725,7 +719,7 @@ f<bool> ExprEmitter.isResultVariable(SirId id) {
 // Whether the node is a variable or a field of a reference type, which holds the address of its referent
 f<bool> ExprEmitter.isReferenceVariable(SirId id) {
     const SirKind kind = this.fnCtx.body.store.getKind(id);
-    return (kind == SirKind::LOCAL_REF || kind == SirKind::THIS || kind == SirKind::FIELD_ACCESS) && this.fnCtx.store.get(this.getType(id).id).kind == TypeKind::REF;
+    return (kind == SirKind::LOCAL_REF || kind == SirKind::FIELD_ACCESS) && this.fnCtx.store.get(this.getType(id).id).kind == TypeKind::REF;
 }
 
 /**
@@ -739,14 +733,13 @@ f<bool> ExprEmitter.isInitialFieldRefAssign(const AssignNode& node) {
         return false;
     }
     const FieldAccessNode& field = sir.getFieldAccess(node.lhs);
-    const bool baseIsThis = sir.getKind(field.base) == SirKind::THIS
-        || (sir.getKind(field.base) == SirKind::LOCAL_REF && sir.getLocalRef(field.base).local.index == this.fnCtx.body.thisLocal.index);
+    const bool baseIsThis = sir.getKind(field.base) == SirKind::LOCAL_REF && sir.getLocalRef(field.base).local.index == this.fnCtx.body.thisLocal.index;
     if !baseIsThis {
         return false;
     }
     // The right side is a reference with an entry: a variable or a field
     const SirKind rhsKind = sir.getKind(node.rhs);
-    return this.fnCtx.store.get(this.getType(node.rhs).id).kind == TypeKind::REF && (rhsKind == SirKind::LOCAL_REF || rhsKind == SirKind::THIS || rhsKind == SirKind::FIELD_ACCESS);
+    return this.fnCtx.store.get(this.getType(node.rhs).id).kind == TypeKind::REF && (rhsKind == SirKind::LOCAL_REF || rhsKind == SirKind::FIELD_ACCESS);
 }
 
 f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {

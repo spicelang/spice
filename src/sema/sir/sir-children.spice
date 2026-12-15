@@ -106,11 +106,6 @@ p collectCastChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     pushChild(out, node.expr);
 }
 
-p collectConvertChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
-    const ConvertNode& node = store.getConvert(id);
-    pushChild(out, node.expr);
-}
-
 p collectAssignChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const AssignNode& node = store.getAssign(id);
     pushChild(out, node.lhs);
@@ -130,12 +125,6 @@ p collectArgChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
 
 p collectCallChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const CallNode& node = store.getCall(id);
-    pushChild(out, node.receiver);
-    pushChildRange(store, out, node.args);
-}
-
-p collectVirtualCallChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
-    const VirtualCallNode& node = store.getVirtualCall(id);
     pushChild(out, node.receiver);
     pushChildRange(store, out, node.args);
 }
@@ -188,11 +177,6 @@ p collectCaptureInitChildren(const SirStore& store, SirId id, Vector<SirId>& out
 p collectLambdaChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
     const LambdaNode& node = store.getLambda(id);
     pushChildRange(store, out, node.captures);
-}
-
-p collectTempChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
-    const TempNode& node = store.getTemp(id);
-    pushChild(out, node.init);
 }
 
 p collectDropChildren(const SirStore& store, SirId id, Vector<SirId>& out) {
@@ -430,13 +414,6 @@ p collectCastMissing(const SirStore& store, SirId id, Vector<String>& out) {
     }
 }
 
-p collectConvertMissing(const SirStore& store, SirId id, Vector<String>& out) {
-    const ConvertNode& node = store.getConvert(id);
-    if !isSirId(node.expr) {
-        out.pushBack(String("expr"));
-    }
-}
-
 p collectAssignMissing(const SirStore& store, SirId id, Vector<String>& out) {
     const AssignNode& node = store.getAssign(id);
     if !isSirId(node.lhs) {
@@ -451,13 +428,6 @@ p collectArgMissing(const SirStore& store, SirId id, Vector<String>& out) {
     const ArgNode& node = store.getArg(id);
     if !isSirId(node.expr) {
         out.pushBack(String("expr"));
-    }
-}
-
-p collectVirtualCallMissing(const SirStore& store, SirId id, Vector<String>& out) {
-    const VirtualCallNode& node = store.getVirtualCall(id);
-    if !isSirId(node.receiver) {
-        out.pushBack(String("receiver"));
     }
 }
 
@@ -479,13 +449,6 @@ p collectCaptureInitMissing(const SirStore& store, SirId id, Vector<String>& out
     const CaptureInitNode& node = store.getCaptureInit(id);
     if !isSirId(node.source) {
         out.pushBack(String("source"));
-    }
-}
-
-p collectTempMissing(const SirStore& store, SirId id, Vector<String>& out) {
-    const TempNode& node = store.getTemp(id);
-    if !isSirId(node.init) {
-        out.pushBack(String("init"));
     }
 }
 
@@ -628,7 +591,6 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::LOCAL_REF: { return &store.getLocalRef(id).header; }
         case SirKind::GLOBAL_REF: { return &store.getGlobalRef(id).header; }
         case SirKind::CAPTURE_REF: { return &store.getCaptureRef(id).header; }
-        case SirKind::THIS: { return &store.getThis(id).header; }
         case SirKind::TEMP_REF: { return &store.getTempRef(id).header; }
         case SirKind::FIELD_ACCESS: { return &store.getFieldAccess(id).header; }
         case SirKind::UNION_FIELD_ACCESS: { return &store.getUnionFieldAccess(id).header; }
@@ -648,12 +610,10 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::LOGICAL_OR: { return &store.getLogicalOr(id).header; }
         case SirKind::TERNARY: { return &store.getTernary(id).header; }
         case SirKind::CAST: { return &store.getCast(id).header; }
-        case SirKind::CONVERT: { return &store.getConvert(id).header; }
         case SirKind::ASSIGN: { return &store.getAssign(id).header; }
         case SirKind::DECL: { return &store.getDecl(id).header; }
         case SirKind::ARG: { return &store.getArg(id).header; }
         case SirKind::CALL: { return &store.getCall(id).header; }
-        case SirKind::VIRTUAL_CALL: { return &store.getVirtualCall(id).header; }
         case SirKind::FN_PTR_CALL: { return &store.getFnPtrCall(id).header; }
         case SirKind::CTOR_CALL: { return &store.getCtorCall(id).header; }
         case SirKind::NEW_CALL: { return &store.getNewCall(id).header; }
@@ -663,10 +623,8 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::ERR_PROPAGATE: { return &store.getErrPropagate(id).header; }
         case SirKind::CAPTURE_INIT: { return &store.getCaptureInit(id).header; }
         case SirKind::LAMBDA: { return &store.getLambda(id).header; }
-        case SirKind::TEMP: { return &store.getTemp(id).header; }
         case SirKind::DROP: { return &store.getDrop(id).header; }
         case SirKind::FREE: { return &store.getFree(id).header; }
-        case SirKind::LIFETIME_START: { return &store.getLifetimeStart(id).header; }
         case SirKind::LIFETIME_END: { return &store.getLifetimeEnd(id).header; }
         case SirKind::EXPR_SCOPE: { return &store.getExprScope(id).header; }
         case SirKind::BLOCK: { return &store.getBlock(id).header; }
@@ -683,7 +641,6 @@ public f<const SirHeader*> getSirHeader(const SirStore& store, SirId id) {
         case SirKind::FALLTHROUGH: { return &store.getFallthrough(id).header; }
         case SirKind::RETURN: { return &store.getReturn(id).header; }
         case SirKind::ASSERT: { return &store.getAssert(id).header; }
-        case SirKind::UNREACHABLE: { return &store.getUnreachable(id).header; }
         case SirKind::VTABLE_STORE: { return &store.getVtableStore(id).header; }
         case SirKind::ZERO_INIT: { return &store.getZeroInit(id).header; }
         case SirKind::DEFAULT_VALUE_INIT: { return &store.getDefaultValueInit(id).header; }
@@ -716,12 +673,10 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::LOGICAL_OR: { collectLogicalOrChildren(store, id, out); }
         case SirKind::TERNARY: { collectTernaryChildren(store, id, out); }
         case SirKind::CAST: { collectCastChildren(store, id, out); }
-        case SirKind::CONVERT: { collectConvertChildren(store, id, out); }
         case SirKind::ASSIGN: { collectAssignChildren(store, id, out); }
         case SirKind::DECL: { collectDeclChildren(store, id, out); }
         case SirKind::ARG: { collectArgChildren(store, id, out); }
         case SirKind::CALL: { collectCallChildren(store, id, out); }
-        case SirKind::VIRTUAL_CALL: { collectVirtualCallChildren(store, id, out); }
         case SirKind::FN_PTR_CALL: { collectFnPtrCallChildren(store, id, out); }
         case SirKind::CTOR_CALL: { collectCtorCallChildren(store, id, out); }
         case SirKind::NEW_CALL: { collectNewCallChildren(store, id, out); }
@@ -731,7 +686,6 @@ public p collectSirChildren(const SirStore& store, SirId id, Vector<SirId>& out)
         case SirKind::ERR_PROPAGATE: { collectErrPropagateChildren(store, id, out); }
         case SirKind::CAPTURE_INIT: { collectCaptureInitChildren(store, id, out); }
         case SirKind::LAMBDA: { collectLambdaChildren(store, id, out); }
-        case SirKind::TEMP: { collectTempChildren(store, id, out); }
         case SirKind::DROP: { collectDropChildren(store, id, out); }
         case SirKind::FREE: { collectFreeChildren(store, id, out); }
         case SirKind::EXPR_SCOPE: { collectExprScopeChildren(store, id, out); }
@@ -779,14 +733,11 @@ public p collectSirMissingChildren(const SirStore& store, SirId id, Vector<Strin
         case SirKind::LOGICAL_OR: { collectLogicalOrMissing(store, id, out); }
         case SirKind::TERNARY: { collectTernaryMissing(store, id, out); }
         case SirKind::CAST: { collectCastMissing(store, id, out); }
-        case SirKind::CONVERT: { collectConvertMissing(store, id, out); }
         case SirKind::ASSIGN: { collectAssignMissing(store, id, out); }
         case SirKind::ARG: { collectArgMissing(store, id, out); }
-        case SirKind::VIRTUAL_CALL: { collectVirtualCallMissing(store, id, out); }
         case SirKind::FN_PTR_CALL: { collectFnPtrCallMissing(store, id, out); }
         case SirKind::ERR_PROPAGATE: { collectErrPropagateMissing(store, id, out); }
         case SirKind::CAPTURE_INIT: { collectCaptureInitMissing(store, id, out); }
-        case SirKind::TEMP: { collectTempMissing(store, id, out); }
         case SirKind::DROP: { collectDropMissing(store, id, out); }
         case SirKind::FREE: { collectFreeMissing(store, id, out); }
         case SirKind::EXPR_SCOPE: { collectExprScopeMissing(store, id, out); }

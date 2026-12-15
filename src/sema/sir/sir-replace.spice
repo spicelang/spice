@@ -139,13 +139,6 @@ p replaceCastChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
     }
 }
 
-p replaceConvertChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
-    ConvertNode& node = store.getConvert(id);
-    if node.expr == oldChild {
-        node.expr = newChild;
-    }
-}
-
 p replaceAssignChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
     AssignNode& node = store.getAssign(id);
     if node.lhs == oldChild {
@@ -177,18 +170,6 @@ p replaceArgChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
 
 p replaceCallChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
     CallNode& node = store.getCall(id);
-    if node.receiver == oldChild {
-        node.receiver = newChild;
-    }
-    for unsigned int i = 0u; i < node.args.count; i++ {
-        if store.getChild(node.args, i) == oldChild {
-            store.setChild(node.args, i, newChild);
-        }
-    }
-}
-
-p replaceVirtualCallChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
-    VirtualCallNode& node = store.getVirtualCall(id);
     if node.receiver == oldChild {
         node.receiver = newChild;
     }
@@ -292,13 +273,6 @@ p replaceLambdaChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) 
         if store.getChild(node.captures, i) == oldChild {
             store.setChild(node.captures, i, newChild);
         }
-    }
-}
-
-p replaceTempChild(SirStore& store, SirId id, SirId oldChild, SirId newChild) {
-    TempNode& node = store.getTemp(id);
-    if node.init == oldChild {
-        node.init = newChild;
     }
 }
 
@@ -559,12 +533,10 @@ public p replaceSirChild(SirStore& store, SirId id, SirId oldChild, SirId newChi
         case SirKind::LOGICAL_OR: { replaceLogicalOrChild(store, id, oldChild, newChild); }
         case SirKind::TERNARY: { replaceTernaryChild(store, id, oldChild, newChild); }
         case SirKind::CAST: { replaceCastChild(store, id, oldChild, newChild); }
-        case SirKind::CONVERT: { replaceConvertChild(store, id, oldChild, newChild); }
         case SirKind::ASSIGN: { replaceAssignChild(store, id, oldChild, newChild); }
         case SirKind::DECL: { replaceDeclChild(store, id, oldChild, newChild); }
         case SirKind::ARG: { replaceArgChild(store, id, oldChild, newChild); }
         case SirKind::CALL: { replaceCallChild(store, id, oldChild, newChild); }
-        case SirKind::VIRTUAL_CALL: { replaceVirtualCallChild(store, id, oldChild, newChild); }
         case SirKind::FN_PTR_CALL: { replaceFnPtrCallChild(store, id, oldChild, newChild); }
         case SirKind::CTOR_CALL: { replaceCtorCallChild(store, id, oldChild, newChild); }
         case SirKind::NEW_CALL: { replaceNewCallChild(store, id, oldChild, newChild); }
@@ -574,7 +546,6 @@ public p replaceSirChild(SirStore& store, SirId id, SirId oldChild, SirId newChi
         case SirKind::ERR_PROPAGATE: { replaceErrPropagateChild(store, id, oldChild, newChild); }
         case SirKind::CAPTURE_INIT: { replaceCaptureInitChild(store, id, oldChild, newChild); }
         case SirKind::LAMBDA: { replaceLambdaChild(store, id, oldChild, newChild); }
-        case SirKind::TEMP: { replaceTempChild(store, id, oldChild, newChild); }
         case SirKind::DROP: { replaceDropChild(store, id, oldChild, newChild); }
         case SirKind::FREE: { replaceFreeChild(store, id, oldChild, newChild); }
         case SirKind::EXPR_SCOPE: { replaceExprScopeChild(store, id, oldChild, newChild); }

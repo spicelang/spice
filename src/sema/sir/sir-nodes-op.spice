@@ -129,21 +129,6 @@ public p CastNode.ctor() {
 }
 
 /**
- * Node CONVERT
- */
-public type ConvertNode struct {
-    public SirHeader header
-    public SirId expr // EXPR
-    public ConvKind kind
-}
-
-public p ConvertNode.ctor() {
-    this.header = SirHeader(SirKind::CONVERT);
-    this.expr = noSirId();
-    this.kind = ConvKind::INT_RESIZE;
-}
-
-/**
  * Node ASSIGN
  */
 public type AssignNode struct {

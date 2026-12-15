@@ -215,7 +215,6 @@ public type SirKind enum {
     LOCAL_REF,
     GLOBAL_REF,
     CAPTURE_REF,
-    THIS,
     TEMP_REF,
     FIELD_ACCESS,
     UNION_FIELD_ACCESS,
@@ -235,12 +234,10 @@ public type SirKind enum {
     LOGICAL_OR,
     TERNARY,
     CAST,
-    CONVERT,
     ASSIGN,
     DECL,
     ARG,
     CALL,
-    VIRTUAL_CALL,
     FN_PTR_CALL,
     CTOR_CALL,
     NEW_CALL,
@@ -250,10 +247,8 @@ public type SirKind enum {
     ERR_PROPAGATE,
     CAPTURE_INIT,
     LAMBDA,
-    TEMP,
     DROP,
     FREE,
-    LIFETIME_START,
     LIFETIME_END,
     EXPR_SCOPE,
     BLOCK,
@@ -270,7 +265,6 @@ public type SirKind enum {
     FALLTHROUGH,
     RETURN,
     ASSERT,
-    UNREACHABLE,
     VTABLE_STORE,
     ZERO_INIT,
     DEFAULT_VALUE_INIT,
@@ -289,7 +283,6 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::LOCAL_REF: { return "LocalRef"; }
         case SirKind::GLOBAL_REF: { return "GlobalRef"; }
         case SirKind::CAPTURE_REF: { return "CaptureRef"; }
-        case SirKind::THIS: { return "This"; }
         case SirKind::TEMP_REF: { return "TempRef"; }
         case SirKind::FIELD_ACCESS: { return "FieldAccess"; }
         case SirKind::UNION_FIELD_ACCESS: { return "UnionFieldAccess"; }
@@ -309,12 +302,10 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::LOGICAL_OR: { return "LogicalOr"; }
         case SirKind::TERNARY: { return "Ternary"; }
         case SirKind::CAST: { return "Cast"; }
-        case SirKind::CONVERT: { return "Convert"; }
         case SirKind::ASSIGN: { return "Assign"; }
         case SirKind::DECL: { return "Decl"; }
         case SirKind::ARG: { return "Arg"; }
         case SirKind::CALL: { return "Call"; }
-        case SirKind::VIRTUAL_CALL: { return "VirtualCall"; }
         case SirKind::FN_PTR_CALL: { return "FnPtrCall"; }
         case SirKind::CTOR_CALL: { return "CtorCall"; }
         case SirKind::NEW_CALL: { return "NewCall"; }
@@ -324,10 +315,8 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::ERR_PROPAGATE: { return "ErrPropagate"; }
         case SirKind::CAPTURE_INIT: { return "CaptureInit"; }
         case SirKind::LAMBDA: { return "Lambda"; }
-        case SirKind::TEMP: { return "Temp"; }
         case SirKind::DROP: { return "Drop"; }
         case SirKind::FREE: { return "Free"; }
-        case SirKind::LIFETIME_START: { return "LifetimeStart"; }
         case SirKind::LIFETIME_END: { return "LifetimeEnd"; }
         case SirKind::EXPR_SCOPE: { return "ExprScope"; }
         case SirKind::BLOCK: { return "Block"; }
@@ -344,7 +333,6 @@ public f<string> getSirKindName(SirKind kind) {
         case SirKind::FALLTHROUGH: { return "Fallthrough"; }
         case SirKind::RETURN: { return "Return"; }
         case SirKind::ASSERT: { return "Assert"; }
-        case SirKind::UNREACHABLE: { return "Unreachable"; }
         case SirKind::VTABLE_STORE: { return "VtableStore"; }
         case SirKind::ZERO_INIT: { return "ZeroInit"; }
         case SirKind::DEFAULT_VALUE_INIT: { return "DefaultValueInit"; }

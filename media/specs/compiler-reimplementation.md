@@ -1699,7 +1699,7 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 
 **Places and values**
 
-- `LocalRef(local)`, `GlobalRef(global)` (a global variable, or the declaration of a function or procedure that is used as a value, 5f.1), `CaptureRef(index)`, `This`
+- `LocalRef(local)`, `GlobalRef(global)` (a global variable, or the declaration of a function or procedure that is used as a value, 5f.1), `CaptureRef(index)`. The `this` of a method is a local of the body (`LocalRef`)
 - `FieldAccess(base, fieldPath)`, where the field path includes composed fields
 - `UnionFieldAccess(base, field, tagCheck)`
 - `Deref(ptr)`, `AddrOf(place)`, `Index(base, index, boundsCheck)`
@@ -1715,7 +1715,7 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 - `PrimBinary(OpRuleId, lhs, rhs, rhsFirst)`, `PrimUnary(OpRuleId, operand)`, `IncDec(OpRuleId, place, prefix)`
 - `LogicalAnd(lhs, rhs)` and `LogicalOr(lhs, rhs)`, short-circuiting with a per-operand cleanup scope
 - `Ternary(cond, then, else, mode: select | branch, perSideCopies)`
-- `Cast(ConvKind, expr)` (explicit) and `Convert(ConvKind, expr)` (implicit). The conversion kinds are int resize and
+- `Cast(ConvKind, expr)` (explicit). The code generation makes the implicit conversions where the types differ. The conversion kinds are int resize and
   sign, int↔FP, ptr↔ptr, array decay, struct to interface reference, interface up-conversion, constify and
   string↔`const char*`.
 
@@ -1729,15 +1729,15 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 **Calls**
 
 - `Call(callee: InstanceId, args: [Arg { expr; passing: ByValue | ByRef | ByCopy(ctor) | ByMove(ctor) }], sretTemp?)`
-- `VirtualCall(interfaceInstance, slot, receiver, args)`, `FnPtrCall(expr, args)`
+- `FnPtrCall(expr, args)`. A call through the vtable of an interface is a `Call`: the code generation finds out from the callee
 - `CtorCall(ctor, targetPlace?, args)`, `NewCall(placement?, args, ctor)`, `OpOverloadCall(fn, operands)`
 - `Builtin(BuiltinKind, args)`, `InlineAsm(template, constraints, operands)`
 
 **Temporaries and lifetimes**
 
-- `Temp(tempId, init)`, `ExprScope(expr, cleanups)`
+- `ExprScope(expr, cleanups)`. A temporary is an id of the body that `TempRef(tempId)` names
 - `Drop(place, dtorInstance)`, `Free(heapPlace)`
-- `LifetimeStart(local)`, `LifetimeEnd(local)`
+- `LifetimeEnd(local)`. The code generation starts the lifetime of a stack slot where it creates the slot
 
 **Errors and lambdas**
 
@@ -1753,7 +1753,7 @@ Differences of the implemented definition (WP 5a.1) from the list below:
 - `Switch(expr, cases, default, coversAllEnumItems)`
 - `Break(target, cleanups)`, `Continue(target, cleanups)`, `Fallthrough(target)`
 - `Return(value, mode: Direct | Sret | CopyToSret, cleanups)`
-- `Assert(cond, messageStringId)`, `Unreachable`
+- `Assert(cond, messageStringId)`
 
 ## Appendix C: glossary
 

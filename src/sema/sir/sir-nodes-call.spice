@@ -6,7 +6,6 @@ import "@/sema/model/decl-id";
 import "@/sema/model/instances";
 import "@/sema/types/type-store";
 import "@/source/span";
-import "std/type/types";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-node";
@@ -49,25 +48,6 @@ public p CallNode.ctor() {
     this.calleeDecl = noDeclId();
     this.sretTemp = noTempId();
     this.traceOrigin = false;
-}
-
-/**
- * Node VIRTUAL_CALL
- */
-public type VirtualCallNode struct {
-    public SirHeader header
-    public SirId receiver // EXPR
-    public SirRange args // ARG
-    public InterfaceInstanceId interfaceInstance
-    public unsigned int slot
-}
-
-public p VirtualCallNode.ctor() {
-    this.header = SirHeader(SirKind::VIRTUAL_CALL);
-    this.receiver = noSirId();
-    this.args = SirRange();
-    this.interfaceInstance = Id<InterfaceInstance>(UINT_MAX_VALUE);
-    this.slot = 0u;
 }
 
 /**

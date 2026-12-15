@@ -272,9 +272,12 @@ def emit_replace(d: Definition) -> str:
 
 
 def emit_printer(d: Definition) -> str:
+    # A writer for an id type that no node has a field of would be unused
+    used_types = {m.type for n in d.nodes for m in n.members}
+    resolved = [r for r in RESOLVED_IDS if r[0] in used_types]
     imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-names"), '"@/sema/model/body-ids"', '"@/sema/model/decl-id"', '"@/sema/model/instances"',
                own("sir-enums")] + all_node_files() + [own("sir-store")]
-    return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, resolved=RESOLVED_IDS, **views(d))
+    return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, resolved=resolved, **views(d))
 
 
 def generate(root: Path) -> dict[str, str]:
