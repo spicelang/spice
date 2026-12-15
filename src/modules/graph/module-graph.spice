@@ -13,7 +13,7 @@ import "@/base/id-vec";
 // stage. The loader (WP 3.3c) creates the modules and the edges, the scheduler walks the orders of module-graph-orders.
 
 /**
- * The attributes of a module (`#![core.compiler.<name> = true]`). Plan section 5.5 names the first two wrongly. A value is read as bool before it is validated, so a non-bool value reads as false.
+ * The attributes of a module (`#![core.compiler.<name> = true]`). A value is read as bool before it is validated, so a non-bool value reads as false.
  */
 public const string ATTR_ALWAYS_KEEP_ON_NAME_COLLISION = "core.compiler.alwaysKeepOnNameCollision";
 public const string ATTR_WARNINGS_IGNORE = "core.compiler.warnings.ignore";

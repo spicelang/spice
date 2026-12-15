@@ -1,4 +1,4 @@
-# Definition of the builtin functions of the compiler re-implementation (media/specs/compiler-reimplementation.md, section 5.10).
+# Definition of the builtin functions of the compiler re-implementation.
 # tools/gen/gen_builtins.py generates builtin-data.spice from it: the number of builtins, `BuiltinInfo`, the name of every builtin and what the generic
 # checks of a call need to know about it.
 #

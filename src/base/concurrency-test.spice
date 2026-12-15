@@ -1,7 +1,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 // The symbol registry mutex (setActiveSymbolRegistryMutex, getSymbolRegistryMutex) is not
-// ported: it guards the lookup caches managers, which the new back end does not share (plan 5.12).
+// ported: it guards the lookup caches managers, which the new back end does not share.
 
 // Std imports
 import "std/os/recursive-mutex";

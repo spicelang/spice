@@ -22,7 +22,7 @@ Only the back end is embarrassingly parallel across modules:
 
 The front end and the semantic analysis are not parallelized: the loader discovers modules while it runs, and the body
 checking is a fixpoint iteration over a module graph that may contain cycles. The architecture enables parallelizing them
-later (see section 6.3 of [compiler-reimplementation.md](compiler-reimplementation.md)), but the parallelization stops at
+later, but the parallelization stops at
 the back end today.
 
 ## Design

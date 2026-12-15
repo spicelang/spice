@@ -1,4 +1,4 @@
-"""Jinja2 environment of the code generators (media/specs/compiler-reimplementation.md, section 6.6).
+"""Jinja2 environment of the code generators.
 
 A generator keeps the parsing and validation of its definition and the derived facts in Python, and renders the Spice text from
 a template in tools/gen/templates/. The templates read like the output: the Spice code with `{{ value }}` holes and

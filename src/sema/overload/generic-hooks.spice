@@ -7,7 +7,7 @@ import "@/sema/types/type-store";
 import "@/source/span";
 
 /**
- * The seam from the overload resolution to the instantiation (plan section 5.8, WP 5d.3b). `sema/overload` cannot import `sema/instantiate`, which does that work,
+ * The seam from the overload resolution to the instantiation. `sema/overload` cannot import `sema/instantiate`, which does that work,
  * so the matcher calls it through this interface. Without hooks the matcher stays a pure function of the types.
  *
  * The file imports `type-store` even though `overload-types` does: the stage0 compiler does not find the interface of a struct that implements it otherwise (the

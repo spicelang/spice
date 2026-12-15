@@ -7,7 +7,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-enums";
 
-// The rules for the qualifiers of a data type (plan section 5.7), the second half of `visitDataType`. The resolver asks for a verdict per qualifier and
+// The rules for the qualifiers of a data type, the second half of `visitDataType`. The resolver asks for a verdict per qualifier and
 // applies the first one that is allowed. The rules depend on the context of the data type (parameter, global, field, return type).
 
 /**

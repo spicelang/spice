@@ -52,7 +52,7 @@ p LowerFrame.ctor() {
 }
 
 /**
- * Drop elaboration (plan section 5.11, step 3): turns the cleanup plans that the checker recorded for the scopes of a body (`SirBody.cleanups`) into the drops,
+ * Drop elaboration: turns the cleanup plans that the checker recorded for the scopes of a body (`SirBody.cleanups`) into the drops,
  * the frees and the lifetime ends of every exit of a scope. A statement list gets them at its end (`Block.exitCleanups`), the head of a for or foreach loop in the
  * block where the loop is left (`headCleanups`), a condition or operand with temporaries in an expression scope that wraps it, and each jump (`break`,
  * `continue`, `fallthrough`, `return`, and an error propagation) in a list of its own, for the scopes that it leaves. It also sets the target of the jumps.

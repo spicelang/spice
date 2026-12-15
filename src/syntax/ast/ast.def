@@ -1,4 +1,4 @@
-# Definition of the AST of the compiler re-implementation (media/specs/compiler-reimplementation.md, sections 4.4 and 6.6).
+# Definition of the AST of the compiler re-implementation.
 # tools/gen/gen_ast.py generates the node kinds, the node structs, the AstStore, the visitor and the kind names from it.
 #
 #   enum <Name>: <MEMBER> ...          syntactic enum of a field. The members are used unchanged

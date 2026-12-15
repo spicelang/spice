@@ -21,7 +21,7 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 
 /**
- * The check of the value of a return statement and of a lambda expression for what outlives the function (plan section 5.10, WP 5h.1): the local variables and the
+ * The check of the value of a return statement and of a lambda expression for what outlives the function: the local variables and the
  * parameters that are passed by value live in the frame of the function, so a reference to them or their address would dangle as soon as the function returns. A
  * returned reference to one is a soft error, a returned address too, except in an unsafe block, where it is a warning.
  *

@@ -35,7 +35,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 
 /**
- * The checks of the binary operators, the ternary and the assignment (plan section 5.10): they visit the operands in the order, ask the rule table through
+ * The checks of the binary operators, the ternary and the assignment: they visit the operands in the order, ask the rule table through
  * the `OpChecker` and build the SIR operator nodes. An operand that stays unresolved ends the visit, a hard error does not.
  *
  * Not checked here, because they belong to later work packages: the lookup of an overloaded operator (5b), the struct rules of the ternary (the copies of the

@@ -1,4 +1,4 @@
-"""Generator of the builtin functions (media/specs/compiler-reimplementation.md, sections 5.10 and 6.6).
+"""Generator of the builtin functions.
 
 Reads src/sema/check/builtins.def (the format is described in its header) and writes src/sema/check/builtin-data.spice: the number of builtins,
 `BuiltinInfo`, the name of each builtin and its counts of template types and arguments. The members of the definition have to be the ones of `enum

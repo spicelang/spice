@@ -4,9 +4,8 @@
 import "@/sema/model/const-value";
 
 /**
- * The folding of the operators of constant expressions (plan section 5.8), as pure functions over `ConstValue`. They port
- * `ASTNode.getCompileTimeValue` and keep its rules, bugs included (the plan reproduces a bug first and fixes it as a recorded
- * deviation, section 8.8):
+ * The folding of the operators of constant expressions, as pure functions over `ConstValue`. They port
+ * `ASTNode.getCompileTimeValue` and keep its rules, bugs included (a bug is fixed as a separate change):
  *
  * - every operand is read with `asLong`, whatever its type. A narrow value is zero-extended, so the int -1 is 4294967295 for a comparison or
  *   a shift. A double is folded as its bit pattern, a string as its offset;

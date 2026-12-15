@@ -29,7 +29,7 @@ const string GET_ERR_NAME = "getErr";
 const string ERR_NAME = "err";
 
 /**
- * The error propagation operator `!` (plan section 5.10, WP 5g.2): `value!` unwraps a `Result<T>` and returns the error of it from the function around, which has
+ * The error propagation operator `!`: `value!` unwraps a `Result<T>` and returns the error of it from the function around, which has
  * to return a `Result<U>` itself. The check finds the four functions that the code generation calls (`isErr`, `unwrap` and `getErr` of the operand, and the free
  * function `err<U>(const Error&)` of the module of `Result`), so that they are marked as used and that a missing one is reported. The `ErrPropagate` node holds
  * the four instances, the code generation does not look them up again.

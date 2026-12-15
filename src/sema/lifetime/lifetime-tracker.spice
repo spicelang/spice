@@ -14,7 +14,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The tracker of the lifetimes of the locals of one body (plan section 5.9). It owns the state of every local: declared, initialized or moved. The checkers
+ * The tracker of the lifetimes of the locals of one body. It owns the state of every local: declared, initialized or moved. The checkers
  * call it at the points.
  *
  * The state is flow-insensitive: it changes in the order in which the checkers visit the body, with no join at an `if`, a loop or a `switch`.

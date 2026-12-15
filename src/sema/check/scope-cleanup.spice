@@ -41,7 +41,7 @@ p CleanupCandidate.ctor() {
 
 /**
  * Decides what the end of a scope destructs and frees: at the end of a statement list, of the head of a loop and of an expression scope
- * (plan section 5.9). The decision depends on the state of the lifetimes at that moment, and the lookup of a destructor reports the hard error of a destructor
+ *. The decision depends on the state of the lifetimes at that moment, and the lookup of a destructor reports the hard error of a destructor
  * that is not visible, so both stay in the checker. The result is a `ScopeCleanup` in the context, which `sema/lower` turns into the drops of the exits.
  *
  * A heap pointer, string or function that is not moved from is freed. A struct that is initialized is destructed. A temporary that nobody took over is

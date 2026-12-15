@@ -17,7 +17,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The checks of the operators that have side effects and the raising of the diagnostics (plan section 5.8): the part of `OpRuleManager` that 5a.3 left to the
+ * The checks of the operators that have side effects and the raising of the diagnostics: the part of `OpRuleManager` that 5a.3 left to the
  * checker. The pure part, the lookup in the rule table and the result of a row, is in `sema/ops/op-check`.
  *
  * Every operand is unwrapped from its reference wrapper here. A hard error does not unwind the check: the caller gets the unresolved type and goes on.

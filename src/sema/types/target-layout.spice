@@ -7,7 +7,7 @@ import "std/data/vector";
 import "@/sema/types/type-kind";
 import "@/sema/types/type-store";
 
-// Size, alignment and field offsets of types, asked by sema for `sizeof`, `alignof` and `offsetof` (plan 4.4, 5.8 and 5.12). Here sema needs no LLVM module:
+// Size, alignment and field offsets of types, asked by sema for `sizeof`, `alignof` and `offsetof`. Here sema needs no LLVM module:
 // `ITargetLayout` gives the layout of the scalars of the target, and the layout of the aggregates is computed here with the rules of the LLVM data layout, on
 // the shapes that `toLLVMType` (type.spice:593-758) builds. `codegen/target` implements `ITargetLayout` from the data layout string of the target, and
 // `sema/model` implements `IAggregateShapes` from the struct and union instances.

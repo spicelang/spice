@@ -10,7 +10,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
-// The tie-break between several matching candidates (plan section 5.8). A candidate costs a penalty per argument, the candidates with the lowest total stay. The
+// The tie-break between several matching candidates. A candidate costs a penalty per argument, the candidates with the lowest total stay. The
 // penalties are the ones, they are ordered so that one kind of loss never outweighs a worse one.
 
 // A constify: the parameter is const, the argument is not

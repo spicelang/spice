@@ -51,7 +51,7 @@ f<bool> testLvalueToRvalueReferenceParameter() {
     return true;
 }
 
-// The port reproduces it (deviations log, 5f.2)
+// The port reproduces it (#2106)
 #[test]
 f<bool> testTemporaryToNonConstReferenceParameterIsAccepted() {
     CallRun run = CallRun("p change(int& value) {}\n\np test() {\n    p(int&) fct = change;\n    fct(1);\n}\n");

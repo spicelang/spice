@@ -7,7 +7,7 @@ import "std/type/types";
 import "@/base/id";
 
 /**
- * The ids and small value types of the SIR (media/specs/compiler-reimplementation.md, section 4.4 and appendix B). Every id is a phantom
+ * The ids and small value types of the SIR. Every id is a phantom
  * typed `Id<Tag>`, so the type checker rejects a LocalId where a TempId is expected. A node refers to other nodes by SirId and to the
  * entities of the body (locals, temporaries) by the ids of `sema/model/body-ids`.
  */

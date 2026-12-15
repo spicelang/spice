@@ -1,6 +1,6 @@
 # Design note: fields with a manual lifetime
 
-**Status:** implemented in WP 5j.5 of [compiler-reimplementation.md](compiler-reimplementation.md) (decision D8), with the
+**Status:** implemented in WP 5j.5 of the compiler re-implementation (decision D8), with the
 defaults of this note: the five open questions at the end were not answered, so the proposed answers were used. Where the
 implementation differs from the first version of this note, the text below says so ("Changed in 5j.5"). Issue:
 [#1812](https://github.com/spicelang/spice/issues/1812).

@@ -21,7 +21,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/source/span";
 
-// The lookup of a method of a struct by the decisions about the implicit members and by the checks of their calls (plan section 5.11). The candidate index and the
+// The lookup of a method of a struct by the decisions about the implicit members and by the checks of their calls. The candidate index and the
 // matcher of the calls are built after the preparation, when the decisions have to be taken already, so this scans the methods of the struct instance and matches
 // them like the matcher does. The implicit members of a struct are methods of its instance, so a lookup finds them too.
 

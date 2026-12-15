@@ -13,7 +13,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
 /**
- * The pure part of the operator checks (`OpRuleManager`, plan section 5.8): the lookup in the rule table, the result type of a row, the
+ * The pure part of the operator checks (`OpRuleManager`): the lookup in the rule table, the result type of a row, the
  * messages and the rules of the casts. The checker (5a.4 and 5a.5) calls them and does the rest of `OpRuleManager`: the operator overload lookup, the
  * constness and unsafe checks, the lifecycle side effects and the raising of the diagnostics. Every operand is a type without reference wrapper.
  */

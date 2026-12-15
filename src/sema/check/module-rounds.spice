@@ -33,7 +33,7 @@ public type IModuleVisitor interface {
 }
 
 /**
- * The rounds of the check of the bodies (plan section 5.8): the order in which the modules are visited, and when one is visited again. It is the post stage of the
+ * The rounds of the check of the bodies: the order in which the modules are visited, and when one is visited again. It is the post stage of the
  * type checker without the fixpoint inside a body: a module is visited as long as an instance of one of its declarations waits for its check, the modules
  * that it imports are visited in between, and a module is not visited before every module that imports it has had its first visit (the dependants gate), except
  * the ones in the same import cycle. A last sweep over all modules in the order of their creation visits the ones that were asked for a visit after they were done.

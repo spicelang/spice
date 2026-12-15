@@ -79,7 +79,7 @@ f<NodeId> TypeParser.parseQualifier() {
         node.qualifierType = QualifierType::COMPOSE;
     } else {
         // `assert false`, a crash instead of a diagnostic. A stray token where a signature starts (e.g. in an interface
-        // body) reaches it. The new parser reports the token (see the deviations log)
+        // body) reaches it. The new parser reports the token (#1911)
         this.state.failUnexpectedToken();
     }
     return this.state.store.addQualifier(node, this.state.finishSpan(start));

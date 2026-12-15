@@ -17,7 +17,7 @@ import "@/sema/types/type-kind";
 import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 
-// Tests of the state of the fields (plan 5.9, WP 5c.3d): the preamble of a constructor, the assignments, the destructor of a field that the assignment overwrites
+// Tests of the state of the fields: the preamble of a constructor, the assignments, the destructor of a field that the assignment overwrites
 // and the cleanup of the fields in a destructor. The expectations are the ones, whose state of a field is kept per struct and outlives the body that
 // changed it. The last struct of a source is the one that the states are asked for.
 

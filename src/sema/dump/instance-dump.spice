@@ -22,7 +22,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // The instance dump (`--dump-instances`): the definitions of each module that the code generation emits, in the order in which it emits them. The lines are the
-// ones of the plan, row 5d.1:
+// ones of the former compiler:
 //
 //   Module <file name>:
 //     function <signature>          // a function, a procedure or a method, per instance in creation order

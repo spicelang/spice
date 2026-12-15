@@ -14,7 +14,7 @@ import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/literal/literal";
 
-// The attributes (plan section 5.5, 5.7): the table of the known names with their targets and value types, and the reading of the values. The parser of
+// The attributes: the table of the known names with their targets and value types, and the reading of the values. The parser of
 // The collector knows the target of an attribute from the node that owns the attribute.
 
 // The names of the attributes. The three module attributes that the loader reads are in `modules/graph/module-graph`

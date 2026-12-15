@@ -17,7 +17,7 @@ public type ICallTargets interface {
 }
 
 /**
- * The control flow analysis on checked SIR (plan section 5.10): does a statement return on all of its paths? It ports `returnsOnAllControlPaths`,
+ * The control flow analysis on checked SIR: does a statement return on all of its paths? It ports `returnsOnAllControlPaths`,
  * quirks included, and replaces both of its uses: the marking of unreachable statements (the checker asks after each statement of a list) and the check
  * for a missing return.
  *

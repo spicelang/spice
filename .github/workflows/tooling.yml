@@ -1,6 +1,6 @@
 name: Tooling
 
-# Fast checks of the compiler sources in src/ (media/specs/compiler-reimplementation.md, section 6.6 and 4.3).
+# Fast checks of the compiler sources in src/.
 # They need no compiler: the generated files are up to date, the layering rules hold and the tool tests pass
 on:
   push:

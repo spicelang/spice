@@ -1,4 +1,4 @@
-# Definition of the Spice IR (SIR) of the compiler re-implementation (media/specs/compiler-reimplementation.md, section 4.4 and appendix B).
+# Definition of the Spice IR (SIR) of the compiler re-implementation.
 # tools/gen/gen_sir.py generates the node kinds, the node structs, the SirStore, the child traversal and the text printer from it.
 #
 #   enum <Name>: <MEMBER> ...          enum of a field. The members are used unchanged

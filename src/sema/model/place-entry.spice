@@ -15,7 +15,7 @@ public type EntryKind enum {
 }
 
 /**
- * The symbol table entry that an expression stands for, as far as the lifetimes are concerned (plan section 5.9): a local variable, or a field of a struct or
+ * The symbol table entry that an expression stands for, as far as the lifetimes are concerned: a local variable, or a field of a struct or
  * union. The state of a field is the one of the field of its struct (manifestation), not of an instance, so the field is named by the type that declares it and
  * its position among the members, like the marks of the fields that were used.
  */
