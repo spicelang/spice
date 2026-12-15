@@ -288,7 +288,7 @@ f<TypedExpr> ExprChecker.checkLambda(NodeId lambda) {
 
 /**
  * The captures of a lambda, as the nodes that initialize them in the body that creates the lambda: each is initialized from the place of the variable there, which
- * is a local, a capture of this body if it is the body of a lambda too, or a global variable
+ * is a local, or a capture of this body if it is the body of a lambda too
  */
 f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<LambdaCapture>& captures) {
     Vector<SirId> captureInits;
@@ -306,11 +306,6 @@ f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<Lambda
                 CaptureRefNode ref;
                 ref.index = capture.outerIndex;
                 source = this.ctx.sir.addCaptureRef(ref, capture.valueType, span);
-            }
-            default: {
-                GlobalRefNode ref;
-                ref.global = capture.global;
-                source = this.ctx.sir.addGlobalRef(ref, capture.valueType, span);
             }
         }
         CaptureInitNode init;

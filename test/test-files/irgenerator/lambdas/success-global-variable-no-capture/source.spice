@@ -1,0 +1,31 @@
+// A global variable is no capture of a lambda: the lambda reads and writes the variable itself. So a lambda that uses only
+// globals has no captures, can be returned from a function and sees the current value of the variable at every call.
+const int BASE = 40;
+int COUNTER = 0;
+
+f<f<int>()> makeCounter() {
+    return f<int>() {
+        COUNTER++;
+        return BASE + COUNTER;
+    };
+}
+
+f<int> main() {
+    f<int>() next = makeCounter();
+    printf("%d\n", next());
+    printf("%d\n", next());
+    // The lambda sees the change of the variable that was made after it was created
+    COUNTER = 10;
+    printf("%d\n", next());
+    printf("%d\n", COUNTER);
+
+    // A lambda in a lambda reaches the global too
+    p() outer = p() {
+        p() inner = p() {
+            COUNTER += 5;
+        };
+        inner();
+    };
+    outer();
+    printf("%d\n", COUNTER);
+}

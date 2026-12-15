@@ -189,10 +189,10 @@ f<bool> testModeOfACapture() {
     assert written.isClean() && captureModes(written, 1u) == "RV";
     CallRun decremented = CallRun("p test() {\n    int i = 1;\n    int j = 2;\n    int k = 3;\n    int l = 4;\n    p() dec = p() {\n        --i;\n        j--;\n        k = 0;\n        int m = l;\n    };\n}\n");
     assert decremented.isClean() && captureModes(decremented, 1u) == "RRRV";
-    // The write through a pointer or an index writes the pointer too, a read of a struct field or of a global variable does not. The modes are those of the symbol
-    // table dump (`ptr` READ_WRITE, `box` BY_REFERENCE, `LIMIT` BY_VALUE), here in the order of the first use
+    // The write through a pointer or an index writes the pointer too, a read of a struct field does not. The global variable is no capture at all. The modes are
+    // those of the symbol table dump (`ptr` READ_WRITE, `box` BY_REFERENCE), here in the order of the first use
     CallRun through = CallRun("type Box struct {\n    int value\n}\n\nconst int LIMIT = 5;\n\np test() {\n    int i = 1;\n    int n = 6;\n    int* ptr = &n;\n    Box box = Box{ 1 };\n    p() all = p() {\n        --i;\n        *ptr = 7;\n        int v = box.value + LIMIT;\n    };\n}\n");
-    assert through.isClean() && captureModes(through, 1u) == "RRRV";
+    assert through.isClean() && captureModes(through, 1u) == "RRR";
     CallRun structs = CallRun("type Box struct {\n    int value\n}\n\np test() {\n    Box box = Box{ 1 };\n    p() show = p() {\n        int copy = box.value;\n    };\n}\n");
     assert structs.isClean() && captureModes(structs, 1u) == "R";
     return true;
@@ -211,11 +211,14 @@ f<bool> testNestedLambdaCapturesThroughTheLambdaAround() {
 }
 
 #[test]
-f<bool> testGlobalVariableOfTheFileIsCaptured() {
+f<bool> testGlobalVariableOfTheFileIsNoCapture() {
     CallRun run = CallRun("const int LIMIT = 5;\n\np test() {\n    f<int>() limit = f<int>() {\n        return LIMIT;\n    };\n}\n");
     assert run.isClean() && run.isComplete(0u) && run.isComplete(1u);
-    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 1u && countNodes(run, 1u, SirKind::CAPTURE_INIT) == 1u && countNodes(run, 1u, SirKind::GLOBAL_REF) == 1u;
-    assert lambdaHasCaptures(run, 1u);
+    assert countNodes(run, 0u, SirKind::GLOBAL_REF) == 1u && countNodes(run, 0u, SirKind::CAPTURE_REF) == 0u; // The lambda reads the global itself
+    assert countNodes(run, 1u, SirKind::CAPTURE_INIT) == 0u && !lambdaHasCaptures(run, 1u);
+    // A write goes to the global too
+    CallRun write = CallRun("int COUNTER = 0;\n\np test() {\n    p() bump = p() {\n        COUNTER++;\n    };\n}\n");
+    assert write.isClean() && write.isComplete(0u) && countNodes(write, 0u, SirKind::CAPTURE_REF) == 0u && !lambdaHasCaptures(write, 1u);
     return true;
 }
 
@@ -237,12 +240,12 @@ f<bool> testWriteInANestedLambdaMarksTheInnerCaptureOnly() {
     return true;
 }
 
-// A global variable and `this` reach a nested lambda through the lambda around it, which captures them too
+// A global variable is read where it is, however deep the lambda is nested. `this` reaches a nested lambda through the lambda around it, which captures it too
 #[test]
 f<bool> testGlobalAndThisInANestedLambda() {
     CallRun global = CallRun("const int LIMIT = 5;\n\np test() {\n    p() outer = p() {\n        p() inner = p() {\n            int copy = LIMIT;\n        };\n    };\n}\n");
-    assert global.isClean() && countNodes(global, 0u, SirKind::CAPTURE_REF) == 1u && countNodes(global, 1u, SirKind::CAPTURE_INIT) == 1u;
-    assert countNodes(global, 1u, SirKind::GLOBAL_REF) == 0u && countNodes(global, 2u, SirKind::GLOBAL_REF) == 1u;
+    assert global.isClean() && countNodes(global, 0u, SirKind::GLOBAL_REF) == 1u && countNodes(global, 0u, SirKind::CAPTURE_REF) == 0u;
+    assert countNodes(global, 1u, SirKind::CAPTURE_INIT) == 0u && countNodes(global, 2u, SirKind::CAPTURE_INIT) == 0u;
     CallRun self = CallRun("type Box struct {\n    int value\n}\n\np Box.set() {\n    p() outer = p() {\n        p() inner = p() {\n            this.value = 2;\n        };\n    };\n}\n");
     assert self.isClean() && self.bodies.getCount() == 3ul && captureModes(self, 1u) == "V" && captureModes(self, 2u) == "V";
     return true;
@@ -301,13 +304,14 @@ f<bool> testLambdaWithCapturesAsArgumentKeepsTheReturnCheck() {
     return true;
 }
 
-// A global variable that a lambda captures through the lambda around it stays a global variable: each lambda of three levels captures it once, and a use of the
-// same name in the lambda below finds the capture of the global, not a local of the lambda around
+// A global variable is read where it is by every lambda of three levels: no lambda has a capture, and a use of the same name in the lambda below is no capture of the
+// lambda around either
 #[test]
 f<bool> testGlobalVariableInThreeNestedLambdas() {
     CallRun run = CallRun("const int LIMIT = 5;\n\np test() {\n    p() outer = p() {\n        int a = LIMIT;\n        p() middle = p() {\n            int b = LIMIT;\n            p() inner = p() {\n                int c = LIMIT;\n                int d = LIMIT;\n            };\n        };\n    };\n}\n");
     assert run.isClean() && run.bodies.getCount() == 4ul && run.isComplete(0u) && run.isComplete(1u) && run.isComplete(2u);
-    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 2u && countNodes(run, 2u, SirKind::GLOBAL_REF) == 0u && countNodes(run, 3u, SirKind::GLOBAL_REF) == 1u;
+    assert countNodes(run, 0u, SirKind::GLOBAL_REF) == 2u && countNodes(run, 1u, SirKind::GLOBAL_REF) == 1u && countNodes(run, 2u, SirKind::GLOBAL_REF) == 1u;
+    assert countNodes(run, 0u, SirKind::CAPTURE_REF) == 0u && !lambdaHasCaptures(run, 1u) && !lambdaHasCaptures(run, 2u) && !lambdaHasCaptures(run, 3u);
     return true;
 }
 

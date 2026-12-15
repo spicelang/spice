@@ -52,7 +52,6 @@ f<Symbol> getCaptureName(FnEmitContext& ctx, SirId source) {
     switch sir.getKind(source) {
         case SirKind::LOCAL_REF: { return ctx.body.locals.get(sir.getLocalRef(source).local.index).name; }
         case SirKind::CAPTURE_REF: { return ctx.captureLayout.names.get(sir.getCaptureRef(source).index); }
-        case SirKind::GLOBAL_REF: { return ctx.model.decls.get(sir.getGlobalRef(source).global).name; }
         default: {}
     }
     panic(Error("The source of a capture is no variable"));
@@ -66,7 +65,6 @@ f<Span> getCaptureDeclSpan(FnEmitContext& ctx, SirId source) {
     switch sir.getKind(source) {
         case SirKind::LOCAL_REF: { return ctx.body.locals.get(sir.getLocalRef(source).local.index).declSpan; }
         case SirKind::CAPTURE_REF: { return ctx.captureLayout.declSpans.get(sir.getCaptureRef(source).index); }
-        case SirKind::GLOBAL_REF: { return ctx.model.decls.get(sir.getGlobalRef(source).global).span; }
         default: {}
     }
     return Span();

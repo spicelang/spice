@@ -95,9 +95,6 @@ public f<CallKind> getCallKind(FnCheckContext* ctx, SemaContext* sema, FieldLook
     ScopeEntry scopeEntry;
     if sema.names.get(module).scope.lookupStrict(first, scopeEntry) && scopeEntry.kind == DeclKind::GLOBAL_VAR && sema.resolved.hasDeclType(scopeEntry.decl) {
         const QualType globalType = sema.resolved.getDeclType(scopeEntry.decl);
-        // A global variable of the file is captured by the lookup of a lambda, like a local (5f.4)
-        unsigned int globalIndex = 0u;
-        const bool _ = ctx.captureGlobal(first, scopeEntry.decl, globalType, globalIndex);
         if isUnresolvedType(store, globalType) {
             return CallKind::UNRESOLVED;
         }

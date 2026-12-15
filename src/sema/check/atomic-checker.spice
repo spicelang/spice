@@ -357,9 +357,6 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         return makeUnresolvedExpr(store);
     }
     const QualType globalType = this.sema.resolved.getDeclType(entry.decl);
-    // One of another file comes from the registry (5f.4)
-    unsigned int captureIndex = 0u;
-    const bool isCapture = name == entryName && entry.owner == this.module && this.ctx.captureGlobal(name, entry.decl, globalType, captureIndex);
     if isUnresolvedType(store, globalType) {
         return makeUnresolvedExpr(store);
     }
@@ -373,17 +370,11 @@ f<TypedExpr> AtomicChecker.checkGlobal(NodeId id, Symbol name, Symbol entryName)
         this.ctx.softError(SemanticErrorType::INSUFFICIENT_VISIBILITY, id, String("Cannot access '") + this.text(entryName) + "' due to its private visibility");
         return makeUnresolvedExpr(store);
     }
+    // A global variable is no capture: a lambda reads and writes it where it is, like any other function
     TypedExpr expr;
-    if isCapture {
-        CaptureRefNode captureRef;
-        captureRef.index = captureIndex;
-        expr.node = this.ctx.sir.addCaptureRef(captureRef, globalType, this.ctx.getSpan(id));
-        expr.entry = makeCaptureEntry(captureIndex);
-    } else {
-        GlobalRefNode ref;
-        ref.global = entry.decl;
-        expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
-    }
+    GlobalRefNode ref;
+    ref.global = entry.decl;
+    expr.node = this.ctx.sir.addGlobalRef(ref, globalType, this.ctx.getSpan(id));
     expr.valueType = globalType;
     expr.alwaysConstructed = this.isConstructedAtom(globalType);
     return expr;
