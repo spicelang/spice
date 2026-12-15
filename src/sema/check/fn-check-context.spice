@@ -703,6 +703,27 @@ public f<bool> FnCheckContext.captureGlobal(Symbol name, DeclId global, const Qu
     return true;
 }
 
+/**
+ * The body of a lambda tracks no lifecycle state for its captures. A capture has the state that its variable has in the body around the lambda, where the lambda
+ * is met: legacy shares the symbol table entry of that body. A write in the lambda does not change it
+ *
+ * @param index The position of the capture
+ * @return Whether the variable of the capture has a value in the body around the lambda. A global variable has no state
+ */
+public f<bool> FnCheckContext.isCaptureInitialized(unsigned int index) {
+    if this.parent == nil<FnCheckContext*> {
+        return false;
+    }
+    const LambdaCapture& capture = this.captures.get(index);
+    if capture.sourceKind == CaptureSourceKind::LOCAL {
+        return this.parent.lifetime.isInitialized(capture.local);
+    }
+    if capture.sourceKind == CaptureSourceKind::CAPTURE {
+        return this.parent.isCaptureInitialized(capture.outerIndex);
+    }
+    return false;
+}
+
 // Functions and procedures are not captured: their value is looked up through the scopes of the bodies around, which the code generation cannot read from the lambda
 f<bool> FnCheckContext.isCaptureSkipped(const QualType& valueType) {
     return is(*this.types, valueType, TypeKind::FUNCTION) || is(*this.types, valueType, TypeKind::PROCEDURE);

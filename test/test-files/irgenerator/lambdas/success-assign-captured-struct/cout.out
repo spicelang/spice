@@ -1,0 +1,6 @@
+destruct 1
+value 2
+destruct 10
+value 20
+destruct 20
+destruct 2

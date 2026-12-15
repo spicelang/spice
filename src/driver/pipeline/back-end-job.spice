@@ -172,7 +172,7 @@ public f<bool> generateModuleIr(const BackEndInputs& inputs, ModuleId module, un
     functions.emitModule(module, isMain && !options.noEntryFct);
     // The checker leaves the body of a function incomplete if it meets a construct that a later work package implements: no module is emitted without it
     if !functions.incompleteBodies.isEmpty() {
-        String message = String("The check of ") + toString(cast<long>(functions.incompleteBodies.getSize())) + " function bodies of '" + modulePath +
+        String message = String("The check of ") + toString(cast<long>(functions.incompleteBodies.getSize())) + " function and lambda bodies of '" + modulePath +
             "' is incomplete (a construct that the compiler does not support yet), for example:";
         for unsigned long i = 0ul; i < functions.incompleteBodies.getSize() && i < 5ul; i++ {
             message += String("\n  ") + functions.incompleteBodies.get(i);

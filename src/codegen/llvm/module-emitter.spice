@@ -114,6 +114,11 @@ public p ModuleEmitter.emitModule(ModuleId module, bool emitsMain) {
     }
     // The vtables point to the methods of the module, so their initializers come last
     this.vtables.emitInitializers();
+    // The bodies of the lambdas are emitted with the functions that hold them
+    for unsigned long i = 0ul; i < this.functions.incompleteLambdas.getSize(); i++ {
+        this.incompleteBodies.pushBack(this.functions.incompleteLambdas.get(i));
+    }
+    this.functions.incompleteLambdas.clear();
     this.unit.debug.finalize();
 }
 

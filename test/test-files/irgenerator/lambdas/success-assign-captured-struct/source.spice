@@ -1,0 +1,33 @@
+type Box struct {
+    int value
+}
+
+p Box.ctor(int value) {
+    this.value = value;
+}
+
+p Box.dtor() {
+    printf("destruct %d\n", this.value);
+}
+
+f<int> main() {
+    // The old value is destructed by the assignment in the lambda, like by one outside of it
+    Box box = Box(1);
+    p() assign = p() {
+        box = Box(2);
+    };
+    assign();
+    printf("value %d\n", box.value);
+
+    // The same holds for a lambda in a lambda
+    Box other = Box(10);
+    p() outer = p() {
+        p() inner = p() {
+            other = Box(20);
+        };
+        inner();
+    };
+    outer();
+    printf("value %d\n", other.value);
+    return 0;
+}
