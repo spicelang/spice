@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Checks the headline of a commit message or pull request title against the Spice headline format:
 
-    [topic] Description
-    [topic][nfc] Description
+    [Topic] Description
+    [Topic][NFC] Description
 
 Examples:
-    [compiler][nfc] Simplify function xy
-    [std] Introduce new container type Abc
-    [docs] Add how-to OOM page
+    [Compiler][NFC] Simplify function xy
+    [Std] Introduce new container type Abc
+    [Docs] Add how-to OOM page
+
+Topic tags are case-insensitive for the check, but the preferred style is: acronyms in upper case (CI, NFC), all other
+topics capitalized (Compiler, Std, Docs).
 
 Usage:
     check_commit_message.py <commit-message-file>   (git commit-msg hook: .githooks/commit-msg)
@@ -20,25 +23,26 @@ import re
 import sys
 
 MAX_HEADLINE_LENGTH = 72
-NFC_TAG = "nfc"  # Non-functional change: no observable change of behavior
+NFC_TAG = "NFC"  # Non-functional change: no observable change of behavior. Matched case-insensitively
 
 TAG_PATTERN = re.compile(r"\[([^\[\]]*)\]")
-TOPIC_PATTERN = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*$")
+TOPIC_PATTERN = re.compile(r"^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$")
 # Headlines that git or GitHub generate. They are not written by hand, so they are not checked
 GENERATED_PATTERN = re.compile(
     r"^(Merge (branch|remote-tracking branch|tag|pull request|commit) |Revert \"|(fixup|squash|amend)! )"
 )
 
 FORMAT_HELP = f"""\
-Expected format: [topic] Description   or   [topic][nfc] Description
-  - one or more topic tags in square brackets, all lower case, e.g. [compiler], [std], [docs], [test], [ci]
+Expected format: [Topic] Description   or   [Topic][NFC] Description
+  - one or more topic tags in square brackets, e.g. [Compiler], [Std], [Docs], [Test], [CI]
+    (preferred style: acronyms in upper case, all other topics capitalized)
   - the optional last tag [{NFC_TAG}] marks a non-functional change
   - then a space and a description that starts with a capital letter, written in imperative mood,
     without a trailing period; the whole headline has at most {MAX_HEADLINE_LENGTH} characters
 Examples:
-  [compiler][nfc] Simplify function xy
-  [std] Introduce new container type Abc
-  [docs] Add how-to OOM page"""
+  [Compiler][NFC] Simplify function xy
+  [Std] Introduce new container type Abc
+  [Docs] Add how-to OOM page"""
 
 
 def check_headline(headline: str) -> list[str]:
@@ -56,28 +60,29 @@ def check_headline(headline: str) -> list[str]:
 
     errors = []
     if not tags:
-        errors.append("The headline must start with a topic tag in square brackets, e.g. '[compiler]'.")
+        errors.append("The headline must start with a topic tag in square brackets, e.g. '[Compiler]'.")
     for tag in tags:
         if not TOPIC_PATTERN.match(tag):
-            hint = " (tags must be lower case)" if tag != tag.lower() else ""
-            errors.append(f"Invalid tag '[{tag}]'{hint}. Tags consist of lower case letters, digits and single '-'.")
-    if len(set(tags)) != len(tags):
+            errors.append(f"Invalid tag '[{tag}]'. Tags consist of letters, digits and single '-'.")
+    folded = [tag.casefold() for tag in tags]
+    if len(set(folded)) != len(folded):
         errors.append("A tag is used more than once.")
-    if NFC_TAG in tags:
-        if tags[-1] != NFC_TAG:
-            errors.append(f"The [{NFC_TAG}] tag must be the last tag, e.g. '[compiler][{NFC_TAG}] ...'.")
+    nfc = NFC_TAG.casefold()
+    if nfc in folded:
+        if folded[-1] != nfc:
+            errors.append(f"The [{NFC_TAG}] tag must be the last tag, e.g. '[Compiler][{NFC_TAG}] ...'.")
         if len(tags) == 1:
-            errors.append(f"[{NFC_TAG}] cannot be the only tag. Add a topic in front of it, e.g. '[compiler][{NFC_TAG}]'.")
+            errors.append(f"[{NFC_TAG}] cannot be the only tag. Add a topic in front of it, e.g. '[Compiler][{NFC_TAG}]'.")
 
     if tags:
         if not description:
             errors.append("The description after the tags is missing.")
         else:
             if not description.startswith(" ") or description.startswith("  "):
-                errors.append("Separate the tags and the description with exactly one space, e.g. '[std] Add ...'.")
+                errors.append("Separate the tags and the description with exactly one space, e.g. '[Std] Add ...'.")
             description = description.strip()
             if description.startswith("["):
-                errors.append("Write the tags directly after each other without spaces, e.g. '[compiler][nfc]'.")
+                errors.append("Write the tags directly after each other without spaces, e.g. '[Compiler][NFC]'.")
             if description[0].islower():
                 errors.append("The description must start with a capital letter.")
             if description.endswith("."):

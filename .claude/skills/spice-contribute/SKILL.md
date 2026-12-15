@@ -36,27 +36,28 @@ git checkout -b feature/my-new-thing
 
 ## Commit message format
 
-The headline has the format `[topic] Description` or `[topic][nfc] Description`:
+The headline has the format `[Topic] Description` or `[Topic][NFC] Description`:
 
 ```
-[topic] Short descriptive headline
+[Topic] Short descriptive headline
 
 [optional body — explain WHY, not what]
 
 [optional footer — Fixes #<issue>, Closes #<issue>, Co-authored-by: …]
 ```
 
-- `topic`: one or more lower case tags in square brackets, e.g. `[compiler]`, `[std]`, `[docs]`, `[test]`, `[ci]`.
-- `[nfc]`: optional, always the last tag. Marks a non-functional change (no observable change of behavior).
+- `topic`: one or more tags in square brackets, e.g. `[Compiler]`, `[Std]`, `[Docs]`, `[Test]`, `[CI]`. Any case passes the
+  check, but prefer acronyms in upper case (`CI`) and all other topics capitalized (`Compiler`).
+- `[NFC]`: optional, always the last tag. Marks a non-functional change (no observable change of behavior).
 
 ### Examples
 
 ```
-[compiler][nfc] Simplify function xy
-[std] Introduce new container type Abc
-[docs] Add how-to OOM page
-[compiler] Add support for lambda owning captures
-[ci] Add valgrind leak-check step to PR workflow
+[Compiler][NFC] Simplify function xy
+[Std] Introduce new container type Abc
+[Docs] Add how-to OOM page
+[Compiler] Add support for lambda owning captures
+[CI] Add valgrind leak-check step to PR workflow
 ```
 
 Rules:
@@ -128,7 +129,7 @@ explicitly in the PR description. Do not silently skip checks.
 
 Target branch: **`main`**.
 
-The PR title has the same format as a commit headline (`[topic] Description` or `[topic][nfc] Description`). The `PR title` CI check enforces it.
+The PR title has the same format as a commit headline (`[Topic] Description` or `[Topic][NFC] Description`). The `PR title` CI check enforces it.
 
 PR description template:
 
@@ -169,7 +170,7 @@ they will be squashed at merge time.
 ## Checklist (use in PR description or locally before pushing)
 
 - [ ] Branch named with the correct prefix and a descriptive slug
-- [ ] All commits and the PR title have a headline of the format `[topic] Description` / `[topic][nfc] Description`
+- [ ] All commits and the PR title have a headline of the format `[Topic] Description` / `[Topic][NFC] Description`
 - [ ] Build passes (`python build.py`)
 - [ ] Relevant tests pass (full suite or focused filter)
 - [ ] `src/` only uses features the pinned stage0 compiler supports

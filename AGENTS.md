@@ -32,7 +32,7 @@ for the Spice language.
     - `test/`: tests
         - `test/run-tests.py`: test runner
         - `test/test-files/`: test input files for various reference integration tests
-        - Unit tests are `#[test]` functions next to the code in `src/` (`*-test.spice`)
+        - Unit tests are `#[Test]` functions next to the code in `src/` (`*-test.spice`)
     - `std/`: standard library source files (`.spice`)
     - `docs/`: documentation site sources
     - `media/specs`: design documents and notes on language features and implementation details
@@ -147,13 +147,14 @@ before writing or modifying code.
 
 ## Commit and PR titles
 
-- The headline of every commit message and the title of every pull request has the format `[topic] Description` or
-  `[topic][nfc] Description`. The topic tags are lower case, `nfc` (non-functional change: no observable change of
+- The headline of every commit message and the title of every pull request has the format `[Topic] Description` or
+  `[Topic][NFC] Description`. Topic tags may be written in any case, but prefer acronyms in upper case (`CI`, `NFC`) and
+  all other topics capitalized (`Compiler`, `Std`, `Docs`). `NFC` (non-functional change: no observable change of
   behavior) is optional and always the last tag. The description starts with a capital letter, is in imperative mood and
   has no trailing period. The whole headline has at most 72 characters. Examples:
-    - `[compiler][nfc] Simplify function xy`
-    - `[std] Introduce new container type Abc`
-    - `[docs] Add how-to OOM page`
+    - `[Compiler][NFC] Simplify function xy`
+    - `[Std] Introduce new container type Abc`
+    - `[Docs] Add how-to OOM page`
 - The PR title becomes the commit headline on `main` (squash merge), so it follows the same format.
 - This is enforced by the `.githooks/commit-msg` git hook (enable it with `git config core.hooksPath .githooks`, which
   `dev-setup.py` and the Claude Code session start hook do) and, for PR titles, by the `PR title` CI check. Both run

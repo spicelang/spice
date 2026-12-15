@@ -1,7 +1,7 @@
 name: PR title
 
 # The title of a pull request becomes the headline of the squash commit on main, so it follows the same format as the
-# headline of a commit message: '[topic] Description' or '[topic][nfc] Description' (see AGENTS.md)
+# headline of a commit message: '[Topic] Description' or '[Topic][NFC] Description' (see AGENTS.md)
 on:
   pull_request:
     types:
