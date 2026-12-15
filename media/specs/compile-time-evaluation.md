@@ -11,6 +11,8 @@
 | 2 | Explicit or inferred             | **Inferred.** Any function can be called in a constant context. It succeeds if the evaluation does not hit an operation that cannot run at compile time |
 | 3 | Pointers into the heap in results | **Allowed.** Heap memory that a result points to is promoted to static memory, see [Promotion](#promotion-of-heap-memory) |
 | 4 | Fix of the folding rules of the former compiler | **Before the implementation of this spec, as a separate task.** See [Prerequisite](#prerequisite-correct-the-operator-fold-separate-task) |
+| 5 | Order of the evaluation of globals | **Demand order.** A global is evaluated at its first use in a constant context, with cycle detection |
+| 6 | Memoization of evaluations        | **None in the first version**                                                                                         |
 
 ## Implementation steps
 
@@ -73,6 +75,10 @@ Non-goals:
 - Compile-time reflection beyond the existing builtins.
 - Value generic parameters (`Array<T, N>`). They are a type-system feature of their own and need a separate proposal. The
   constant contexts of this spec are the foundation that such a proposal would build on.
+- A way to force compile-time evaluation of an expression inside a function body (a builtin like `__const(expr)`). It can
+  be added later, separately.
+- Recording the function bodies that an evaluation read as dependencies of the constant, for incremental compilation.
+- A warning for heap memory that the evaluated code leaks. Such memory is discarded with the evaluation.
 - Making the evaluation fast in the first version. A step limit bounds it, the speed is revisited with measurements.
 
 ## Prerequisite: correct the operator fold (separate task)
@@ -146,6 +152,7 @@ A tree-walker over a `SirBody`:
 - A call evaluates the callee's checked and lowered body. It needs the body to exist, see
   [Demand-driven body check](#demand-driven-body-check).
 - A virtual call through an interface reference resolves the vtable entry of the dynamic type, like at runtime.
+- There is no memoization of calls in the first version.
 - Limits (options with defaults): 10 million steps, call depth 512, 256 MiB of allocations. Exceeding a limit is an
   error (`COMPTIME_LIMIT`) with the call chain.
 
@@ -297,7 +304,7 @@ and not only where the evaluation started.
 ## Interaction with existing features
 
 - **`FoldedBranch`**: unchanged. The condition of an `if` is not a constant context, so it folds only if the scalar fold
-  decides it, as today. A constant of a `const` global is a load there. See open question 3.
+  decides it, as today. A constant of a `const` global is a load there. See open question 1.
 - **Builtins** such as `sizeof` stay checker folds. The interpreter calls the same functions when it meets them in a body.
 - **Move semantics and drops**: the evaluator executes the drops that the SIR contains, so a function that owns a `heap`
   pointer frees it at compile time.
@@ -340,18 +347,6 @@ follows the `spice-language-feature` skill.
 
 ## Open questions
 
-1. **Order of the evaluation of globals.** The spec uses the demand order (a global is evaluated at its first use in a
-   constant context), which is deterministic with cycle detection and a fixed traversal order. The alternative is the
-   order of declaration, which is simpler to explain but fails for a use before the declaration.
-2. **Forcing evaluation in a body.** A local `const` is no constant context (see above), so there is no way to demand
-   compile-time evaluation of an expression inside a function. A builtin such as `__const(expr)` would add it. Not
-   needed for the phases above.
-3. **`if` on a `const` global.** A `const` global is a load in an `if` condition, so `if USE_FAST_PATH` does not select
-   a branch at checking time. Making it a constant context would turn the `if` into a compile-time `if` (the dead
-   branch is not checked), which changes the meaning of existing code. It probably wants an explicit form.
-4. **Caching.** Memoizing `(instance, arguments)` is trivial for scalar arguments and not for pointers. The first version
-   does not memoize.
-5. **Interaction with incremental compilation.** An evaluation reads function bodies of other modules. A future
-   incremental build must record these as dependencies of the constant.
-6. **Leaks of the evaluated code.** Heap memory that the evaluation does not free and that the result does not reach is
-   silently discarded. Whether that should be a warning (like a leak at runtime) can wait for real programs.
+1. **`if` on a `const` global.** A `const` global is a load in an `if` condition, so `if USE_FAST_PATH` does not select
+   a branch at checking time. Making it a compile-time `if` (the dead branch is not checked) changes the meaning of
+   existing code. Under discussion, see the review.
