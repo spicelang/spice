@@ -5,7 +5,7 @@ import "@/sema/sir/sir-enums";
 
 #[test]
 f<bool> testSirKinds() {
-    assert cast<unsigned int>(SirKind::HEAP_TRANSFER) == 63u;
+    assert cast<unsigned int>(SirKind::HEAP_TRANSFER) == 57u;
     assert String(getSirKindName(SirKind::LOCAL_REF)) == "LocalRef";
     assert String(getSirKindName(SirKind::HEAP_TRANSFER)) == "HeapTransfer";
     assert String(getConvKindName(ConvKind::CHAR_PTR_TO_STRING)) == "CHAR_PTR_TO_STRING";

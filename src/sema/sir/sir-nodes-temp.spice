@@ -8,21 +8,6 @@ import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-node";
 
 /**
- * Node TEMP
- */
-public type TempNode struct {
-    public SirHeader header
-    public SirId init // EXPR
-    public TempId temp
-}
-
-public p TempNode.ctor() {
-    this.header = SirHeader(SirKind::TEMP);
-    this.init = noSirId();
-    this.temp = noTempId();
-}
-
-/**
  * Node DROP
  */
 public type DropNode struct {
@@ -48,19 +33,6 @@ public type FreeNode struct {
 public p FreeNode.ctor() {
     this.header = SirHeader(SirKind::FREE);
     this.heapPlace = noSirId();
-}
-
-/**
- * Node LIFETIME_START
- */
-public type LifetimeStartNode struct {
-    public SirHeader header
-    public LocalId local
-}
-
-public p LifetimeStartNode.ctor() {
-    this.header = SirHeader(SirKind::LIFETIME_START);
-    this.local = noLocalId();
 }
 
 /**

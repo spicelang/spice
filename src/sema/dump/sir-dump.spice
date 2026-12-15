@@ -194,11 +194,6 @@ public f<String> SirDumper.getStructName(StructInstanceId id) {
     return getStructSignature(this.printer, *this.interner, this.sema.decls.get(instance.decl).name, instance.templateTypes);
 }
 
-public f<String> SirDumper.getInterfaceName(InterfaceInstanceId id) {
-    const InterfaceInstance& instance = this.sema.instances.interfaces.get(id);
-    return getStructSignature(this.printer, *this.interner, this.sema.decls.get(instance.decl).name, instance.templateTypes);
-}
-
 public f<String> SirDumper.getDeclName(DeclId id) {
     return String(this.interner.get(this.sema.decls.get(id).name));
 }
