@@ -4,7 +4,7 @@
 import "@/sema/model/const-value";
 
 /**
- * The folding of the operators of constant expressions (plan section 5.8), as pure functions over `ConstValue`. They compute what the code
+ * The folding of the operators of constant expressions, as pure functions over `ConstValue`. They compute what the code
  * generator emits for the same operator, so a folded value is the value that the program computes at runtime:
  *
  * - every operand is read in its own type (`FoldType`): a narrow signed value is sign-extended and a narrow unsigned value is zero-extended,

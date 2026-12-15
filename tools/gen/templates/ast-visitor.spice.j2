@@ -1,7 +1,7 @@
 {% include "_file-start.j2" %}
 /**
  * Visitor of the AST for tools (the dot printer, the formatter, the linter). The default of every method visits the children.
- * The passes of the compiler dispatch with a switch on the kind instead (plan section 3.2), because no pass needs this indirection
+ * The passes of the compiler dispatch with a switch on the kind instead, because no pass needs this indirection
  */
 public type IAstVisitor interface {
     public f<const AstStore*> getAstStore();

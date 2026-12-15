@@ -30,7 +30,7 @@ import "@/syntax/ast/nodes-decl";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-type";
 
-// The declaration collector (plan section 5.7). It is the symbol table builder as far as it is about declarations: it registers every top-level
+// The declaration collector. It is the symbol table builder as far as it is about declarations: it registers every top-level
 // declaration of a module in the module scope and the name registry, builds the member tables, creates the declarations of the model, assigns the custom
 // type ids and checks for duplicates and illegal qualifiers, in the order (`SymbolTableBuilder.visitEntry`). Only the first error of the
 // compilation counts: the sink keeps it, the collector goes on and the front end ends after the stage.

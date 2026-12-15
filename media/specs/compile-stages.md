@@ -2,8 +2,7 @@
 
 The compiler is organized in stages with one artifact each. A stage reads the artifacts of the earlier stages and produces
 its own. It never writes into an earlier artifact. Every semantic decision is made once, in the semantic analysis, and
-the later stages consume it. The design rationale and the layering rules are in
-[compiler-reimplementation.md](./compiler-reimplementation.md) (sections 4 and 5).
+the later stages consume it. The layering rules are checked by `tools/check_layering.py`.
 
 ## Overview
 
@@ -162,5 +161,4 @@ transitively). The stages are built for that:
 
 The last three steps (code generator, IR optimizer, object emitter) are executed for every module individually and
 independently of the other modules, so they run in parallel. See [parallel-backend.md](./parallel-backend.md) for the
-details, and section 6.3 of [compiler-reimplementation.md](./compiler-reimplementation.md) for what the architecture
-enables in the earlier stages.
+details.

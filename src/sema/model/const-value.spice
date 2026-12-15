@@ -8,7 +8,7 @@ import "@/base/id";
 import "@/sema/model/body-ids";
 
 /**
- * A compile-time value (media/specs/compiler-reimplementation.md, section 5.8). It replaces `CompileTimeValue`, a struct with eight
+ * A compile-time value. It replaces `CompileTimeValue`, a struct with eight
  * raw bytes, whose members (`int`, `short`, `char`, `bool`, `double`, `long` and the string offset) are views on the same bytes.
  *
  * The value keeps what the views did: the bits. The kind says which view produced them. A narrow value (int, short, char, byte,

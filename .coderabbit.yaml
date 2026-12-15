@@ -26,7 +26,7 @@ reviews:
     - path: "src/**/*.spice"
       instructions: >
         This is the self-hosted compiler written in Spice. Follow the Spice-source
-        conventions in STYLE_GUIDE.md and the rules in media/specs/compiler-reimplementation.md (section 10.2): layers, no
+        conventions in STYLE_GUIDE.md and the layering rules of tools/check_layering.py: layers, no
         global state, ids instead of cross-layer pointers.
     - path: "std/**/*.spice"
       instructions: >

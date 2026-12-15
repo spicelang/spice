@@ -27,7 +27,7 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
-// The dump of the symbol table of a module (`--dump-symtab`). This is a white-box dump (plan section 8.6, decision D2): it serializes the new model, not the
+// The dump of the symbol table of a module (`--dump-symtab`). This is a white-box dump: it serializes the new model, not the
 // scope tree. The dump has the module scope, the member tables, the instances and, with the checked bodies, the lexical scopes of the instances of the functions. The format is deterministic: the keys of an object and the symbols of the module scope are sorted by name, the other lists keep
 // the order of the declarations or of the creation.
 //

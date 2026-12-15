@@ -28,7 +28,7 @@ import "@/source/span";
 
 const unsigned int MAX_FIELD_DEPTH = 32u; // The deepest nesting of the manifestations that the structs of fields make
 
-// The instantiation of structs, interfaces and unions (plan section 5.8, WP 5d.2): the instance behind a type like `Box<int>`. It is `matchStruct`,
+// The instantiation of structs, interfaces and unions: the instance behind a type like `Box<int>`. It is `matchStruct`,
 // `matchInterface` and `matchUnion`, which find the preset of the declaration, match the template types, substitute the fields (or the signatures) and
 // insert the manifestation. The instance of a type is made once, and the instances of one declaration are in creation order, which is the order of the IR.
 //

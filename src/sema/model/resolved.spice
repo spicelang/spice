@@ -14,7 +14,7 @@ import "@/sema/types/type-store";
 import "@/source/span";
 import "@/syntax/ast/ast-node";
 
-// The results of the resolution of the declarations (plan section 5.7). Here they are side tables: the declarations stay immutable.
+// The results of the resolution of the declarations. Here they are side tables: the declarations stay immutable.
 
 /**
  * A generic type of a module (`type T int|double;`), with the types of its conditions. Generic types are names of the whole file, not of one declaration

@@ -1,4 +1,4 @@
-"""Generator of the SIR (media/specs/compiler-reimplementation.md, sections 4.4 and 6.6, appendix B).
+"""Generator of the SIR.
 
 Reads src/sema/sir/sir.def (the format is described in its header) and writes, below src/sema/sir/:
   sir-enums.spice       the enums of the fields, SirKind and the kind names

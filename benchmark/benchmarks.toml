@@ -109,7 +109,7 @@ args-wall-time = ["20000"]
 # 'stage1' variant repeats the compilation with the compiler built by the first one, which shows the effect of code
 # generation changes on a large program. The instruction count is only measured in the 'full' suite. 'opt-levels' adds
 # self-compiles with a plain optimization level (id 'self-compile/o0'), which have no stage1 variant: the budget of the
-# compiler re-implementation (media/specs/compiler-reimplementation.md, section 6.5) counts the instructions at -O0.
+# compiler re-implementation counts the instructions at -O0.
 
 [self-compile]
 build-type = "Release"

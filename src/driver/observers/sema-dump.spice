@@ -22,7 +22,7 @@ import "@/sema/sir/sir-body-table";
 import "@/sema/types/type-printer";
 import "@/source/source-manager";
 
-// The observers that dump the symbol table (`--dump-symtab`), the type registry (`--dump-types`) and the instances (`--dump-instances`): to the console, or to files with `--dump-to-files`. All are white-box dumps (plan section 8.6). The
+// The observers that dump the symbol table (`--dump-symtab`), the type registry (`--dump-types`) and the instances (`--dump-instances`): to the console, or to files with `--dump-to-files`. All are white-box dumps. The
 // instances are dumped at the end of the middle end, before the code generation. The new pipeline dumps all of them behind the front end, once the declarations of all modules are prepared.
 
 /**

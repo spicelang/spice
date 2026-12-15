@@ -12,7 +12,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// The triviality of a type (plan section 5.11): whether it needs a call to construct, copy or destruct it. The answers depend on the methods that a struct has, the
+// The triviality of a type: whether it needs a call to construct, copy or destruct it. The answers depend on the methods that a struct has, the
 // implicit ones included, so they are only final for a struct once the decisions about its implicit members are taken. They are not cached.
 //
 // A struct that holds itself behind an array of pointers (`Node*[2]`) would run in circles. A struct that is on the way already adds nothing here: its

@@ -44,7 +44,7 @@ import "@/source/span";
 
 // The back end of one module: emit its global variables and functions, run the pass pipeline, and emit the object file. The jobs of the modules share the semantic
 // state of the compilation, which is read only from here on, and nothing else: a job owns its LLVM context, target machine and emitters, and it writes only into its own
-// `BackEndResult`. That is what lets the back end run on several threads (plan 6.3): a job never prints, never reports to the sink of the compilation and never touches
+// `BackEndResult`. That is what lets the back end run on several threads: a job never prints, never reports to the sink of the compilation and never touches
 // the statistics. The driver merges the results in the order of the modules afterwards.
 
 /**

@@ -77,7 +77,7 @@ public p ChildRange.ctor(unsigned int start, unsigned int count) {
 }
 
 /**
- * Header of every node: `{kind, id, span, parent}` (plan section 4.4). The AstStore sets the id and the parent.
+ * Header of every node: `{kind, id, span, parent}`. The AstStore sets the id and the parent.
  */
 public type AstHeader struct {
     public AstNodeKind kind = AstNodeKind::INVALID

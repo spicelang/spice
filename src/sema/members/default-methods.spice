@@ -26,7 +26,7 @@ import "@/source/source-file";
 import "@/source/span";
 import "@/syntax/ast/ast-node";
 
-// The default methods that a struct inherits from its interfaces (plan section 5.11, 5e.4b). An interface can implement a method with a body. A struct that
+// The default methods that a struct inherits from its interfaces. An interface can implement a method with a body. A struct that
 // implements the interface and has no method of its own for the signature inherits it: a method of the struct whose `defaultMethod` is the default method of the
 // interface. It has no body, the code generation puts the default method into the vtable of the struct. The inherited method is a declaration of its own without a
 // syntax node, like the implicit members, so the lookups of the calls find it as a method of the struct.

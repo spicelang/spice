@@ -33,7 +33,7 @@ type CacheEntry struct {
 }
 
 /**
- * The overload resolution of functions, procedures and methods (plan section 5.8). Generic candidates are matched only if the request asks for it (`matchGenerics`, 5d.3). It finds the declarations of the requested name in the requested
+ * The overload resolution of functions, procedures and methods. Generic candidates are matched only if the request asks for it (`matchGenerics`, 5d.3). It finds the declarations of the requested name in the requested
  * scope through the `CandidateIndex`, matches every instance against the request and breaks the tie between several matches. It reports nothing: the caller
  * turns the answer into the diagnostics (a rejected binding, an ambiguity, a function that was not found), in the order of the checks.
  *

@@ -27,7 +27,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // Tests of the overload resolution. The facts come from the reading of function-manager.spice and type-matcher.spice, and they are compared with the
-// diagnostics of the corpus when the call checker lands (plan 5b.2).
+// diagnostics of the corpus when the call checker lands.
 
 /**
  * The locations of the declarations: the line of a declaration is its position in the table plus one unless a test sets it, the column is 1

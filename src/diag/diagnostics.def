@@ -1,4 +1,4 @@
-# Diagnostic catalog of the compiler (media/specs/compiler-reimplementation.md, section 5.3).
+# Diagnostic catalog of the compiler.
 # Source of src/diag/codes.spice (python tools/gen/generate.py). A code is the index of its member within its family,
 # which is its enum value, so the order must not change. A new member goes at the end of its family.
 #

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# PostToolUse hook for the file edit tools. Keeps the compiler sources in src/ (see media/specs/compiler-reimplementation.md)
+# PostToolUse hook for the file edit tools. Keeps the compiler sources in src/
 # formatted and within their layers:
 # - Formats an edited src/**/*.spice file with the stage0 compiler, the same formatter the format CI job checks with.
 #   If the file cannot be formatted, e.g. because it does not parse, the error is reported back to Claude.
@@ -44,7 +44,7 @@ def main():
     if os.path.isfile(layering_checker):
         code, output = run([sys.executable, layering_checker, "src"], root)
         if code != 0:
-            problems.append(f"Layering violations in src/ (see section 4.3 of the plan):\n{output}")
+            problems.append(f"Layering violations in src/ (see tools/check_layering.py):\n{output}")
 
     if not problems:
         return 0

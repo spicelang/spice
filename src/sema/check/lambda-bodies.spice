@@ -26,7 +26,7 @@ public p LambdaResult.ctor() {
 }
 
 /**
- * The check of the body of a lambda (plan section 5.10). A lambda is a body of its own, with its own context and its own SIR, and the expression checker of the
+ * The check of the body of a lambda. A lambda is a body of its own, with its own context and its own SIR, and the expression checker of the
  * body around it asks for it through this seam. The seam hides the services that the check of a body needs, which the driver of the bodies owns
  */
 public type ILambdaBodies interface {

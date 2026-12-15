@@ -29,7 +29,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 
 /**
- * The check of the member access `a.b` on structs and unions (plan section 5.10). The operand is checked first, the pointers and references of its type are
+ * The check of the member access `a.b` on structs and unions. The operand is checked first, the pointers and references of its type are
  * looked through, and the field is found by name: a struct also looks into its composed fields, a union only in its own fields. The result is a place, a
  * `FieldAccess` with the path to the field, or a `UnionFieldAccess`.
  *

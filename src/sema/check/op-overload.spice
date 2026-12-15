@@ -32,7 +32,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The lookup of an overloaded operator (plan section 5.10). Every operator that can be overloaded asks it before the rule table: a function `operator+(a, b)` of
+ * The lookup of an overloaded operator. Every operator that can be overloaded asks it before the rule table: a function `operator+(a, b)` of
  * any module of the compilation, that matches the types of the operands, replaces the operator. The SIR of such an operator is an `OpOverloadCall` of its
  * operands, which are passed by reference or by value like the parameters ask. The result is the value of the function, a `bool` for a procedure.
  *

@@ -16,8 +16,8 @@ import "@/sema/types/type-printer";
 import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 
-// Tests of the operator rules. The expectations are the behavior (`OpRuleManager`, `OpRuleConversionManager`), also where it looks wrong: the plan
-// reproduces a bug first and fixes it as a recorded deviation (section 8.8). The row counts
+// Tests of the operator rules. The expectations are the behavior (`OpRuleManager`, `OpRuleConversionManager`), also where it looks wrong, because the
+// former compiler is reproduced first and a bug is fixed as a separate change. The row counts
 // tables and the round trip of every row are tested by the generated `ops-rules-test`.
 
 /**

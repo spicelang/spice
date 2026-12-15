@@ -13,8 +13,7 @@ import "@/sema/types/type-ops";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// The results of analysis that change while the type checker runs (plan section 4.4: 'Mutable analysis results are kept in side tables owned by sema, not in the
-// declarations'). The declarations and the instances stay as they are, and the tables are frozen before the back end starts.
+// The results of analysis that change while the type checker runs. The declarations and the instances stay as they are, and the tables are frozen before the back end starts.
 
 /**
  * What analysis knows about a function instance
@@ -37,7 +36,7 @@ public p FunctionInstanceState.ctor() {
 public type NominalInstanceState struct {
     public bool used
     public bool isNewlyInserted
-    public bool implicitDefaultMembersDecided // The default constructor, copy constructor, move constructor and destructor are decided (plan 5c)
+    public bool implicitDefaultMembersDecided // The default constructor, copy constructor, move constructor and destructor are decided
     public bool inheritsPresetMembers // A manifestation that was made after its preset was decided: it has the implicit members of the preset
     public bool inheritedCopyCtor // The implicit copy constructor of the manifestation is the one of its preset, with the struct of the preset as parameter (5d.6b)
     public bool alreadyTypeChecked // The check of the struct definition ran for the manifestation: the preambles of its implicit members (5d.6b)
@@ -374,7 +373,7 @@ public type CaptureAccessType enum {
 }
 
 /**
- * A variable that a lambda captures. The lambda checker records it explicitly, it is no side effect of a lookup anymore (plan 4.4)
+ * A variable that a lambda captures. The lambda checker records it explicitly, it is no side effect of a lookup anymore
  */
 public type Capture struct {
     public Symbol name // The name of the captured variable

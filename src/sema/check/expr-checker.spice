@@ -53,7 +53,7 @@ import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-expr";
 
 /**
- * The expression checker for primitives (plan section 5.10). It implements the seam that the statement checker asks, and dispatches an expression node to
+ * The expression checker for primitives. It implements the seam that the statement checker asks, and dispatches an expression node to
  * the checker that knows it: the binary operators, the ternary and the assignment to the `BinaryChecker`, the cast and the prefix and postfix operators to the
  * `UnaryChecker`, the literals and names to the `AtomicChecker`. The data types are resolved by the `TypeResolver` of the preparation.
  *

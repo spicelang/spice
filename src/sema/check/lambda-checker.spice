@@ -40,7 +40,7 @@ public p LambdaOutcome.ctor() {
 }
 
 /**
- * The check of a lambda function, a lambda procedure and a lambda expression, in the context of the body of the lambda (plan section 5.10). The context is the
+ * The check of a lambda function, a lambda procedure and a lambda expression, in the context of the body of the lambda. The context is the
  * one of a body of its own: its first scope is the scope of the lambda, which holds the `result` variable of a lambda function, the parameters and what the body
  * declares.
  *

@@ -9,7 +9,7 @@ import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/names/import-table";
 
-// The name registry (plan section 4.4, 'Names'). It holds the names of the file itself and the names of its imports. A name that two imports expose becomes
+// The name registry. It holds the names of the file itself and the names of its imports. A name that two imports expose becomes
 // ambiguous and is recorded for the message.
 
 /**

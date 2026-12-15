@@ -29,10 +29,10 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 
-// The warnings for declarations that no name resolved to (plan 5h-b). Here the flags are side tables (`AnalysisTables`: the locals of the bodies, the
+// The warnings for declarations that no name resolved to. Here the flags are side tables (`AnalysisTables`: the locals of the bodies, the
 // declarations, the enum items, the fields, the instances) and the imports (`ImportRecord.used`), and the collector reads them per module.
 //
-// Deviations (deviations log, 5h-b):
+// Deviations from the former compiler:
 // - The order. There is no tree of the bodies here, so the warnings come in groups: the symbols of the module scope (by key), the members of the structs, unions and
 // interfaces, the items of the enums, and the variables of the bodies by the position of their function, then by name. The text of every warning is the one, and so is
 // the set of the warnings.

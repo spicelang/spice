@@ -31,7 +31,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-stmt" as astn;
 
 /**
- * The checks of the statements of a body (plan section 5.10): it visits the AST statements in the order, reports the diagnostics at the same points
+ * The checks of the statements of a body: it visits the AST statements in the order, reports the diagnostics at the same points
  * and builds the SIR statements. It asks the expression checker for everything inside an expression. A statement that bails out returns `noSirId()`, and the
  * list around it leaves it out. The SIR of a body with an error is not used.
  *

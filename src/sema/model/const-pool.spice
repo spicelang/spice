@@ -15,7 +15,7 @@ import "@/sema/model/body-ids";
  * context, so a string value that crosses a module (a string const global that another module reads) stays valid. A `StringId` is 32 bits wide.
  *
  * Strings are not interned: every call of `addString` gives a new id. The folding compares the ids, so `"a" == "a"` is false
- * (plan section 8.8: the bug is reproduced first).
+ *.
  */
 public type ConstPool struct {
     IdVec<ConstValue> values

@@ -12,7 +12,7 @@ import "@/sema/model/decl-id";
 import "@/source/span";
 import "@/syntax/ast/ast-node";
 
-// The declarations (plan section 4.4, 'Declarations and instances'). A declaration is immutable after collection (WP 4.3): it holds what the source says, as
+// The declarations. A declaration is immutable after collection (WP 4.3): it holds what the source says, as
 // names, flags and AST node ids. Types are resolved later (WP 4.4) and live in the instances. Everything that analysis changes lives in side tables.
 //
 // All declarations share the `DeclId` space. The common part (kind, name, module, node, visibility) is in the `DeclHeader`, the rest in one table per kind, that
@@ -189,7 +189,7 @@ public p FieldDecl.ctor() {
 
 /**
  * Struct. `customTypeId` is the id that the type store keys the nominal type with: it is **unique per declaration**, so the manifestations of one generic
- * struct differ by their template types only (plan 4.1: agreed for nominal types)
+ * struct differ by their template types only
  */
 public type StructDecl struct {
     public unsigned long customTypeId

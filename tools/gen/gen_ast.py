@@ -1,4 +1,4 @@
-"""Generator of the AST (media/specs/compiler-reimplementation.md, sections 4.4 and 6.6).
+"""Generator of the AST.
 
 Reads src/syntax/ast/ast.def (the format is described in its header) and writes, below src/syntax/ast/:
   ast-enums.spice     the syntactic enums, TypeModifier, AstNodeKind and the kind names (the labels of the dot output)

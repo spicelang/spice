@@ -30,7 +30,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The struct rules of the assignment (plan section 5.8): what a struct value is copied, moved or taken over with when it initializes a variable, a field or a
+ * The struct rules of the assignment: what a struct value is copied, moved or taken over with when it initializes a variable, a field or a
  * return value, or overwrites a variable. The decision is a copy or move constructor of the struct (a lookup like the call of a method), the take over of a
  * temporary, or a bit copy. The constructors are called implicitly, so one that belongs to another module has to be public (a hard error, the check goes on).
  *

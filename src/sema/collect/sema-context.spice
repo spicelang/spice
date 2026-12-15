@@ -53,7 +53,7 @@ public p LinkInputs.addAdditionalSource(const String& canonicalPath) {
 }
 
 /**
- * The state of the analysis of one compilation (plan section 4.5): the type store, the declarations and instances, the names and the side tables. The
+ * The state of the analysis of one compilation: the type store, the declarations and instances, the names and the side tables. The
  * collector fills the declarations and the names, the later passes the instances and the analysis results. It must not be moved or copied while a
  * compilation runs: the environments and the printers hold pointers into it.
  */

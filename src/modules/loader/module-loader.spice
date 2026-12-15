@@ -411,7 +411,7 @@ p ModuleLoader.addExtraFiles(ModuleId id) {
 /**
  * Read the module attributes of one `#![...]` line. The last attribute of a name within a line counts, and a later line overwrites an earlier one.
  * The value is read as a bool before it is validated (the attribute checker of a later phase reports a wrong value type): an attribute without a
- * value is true, a bool is its value, and every other value reads as false. That is not reproduced yet (see the plan, results of WP 3.3c).
+ * value is true, a bool is its value, and every other value reads as false. That is not reproduced yet.
  */
 p ModuleLoader.visitModAttr(ModuleId id, NodeId modAttrId) {
     const ModAttrNode modAttr = this.syntax.get(id.index).store.getModAttr(modAttrId);

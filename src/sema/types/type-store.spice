@@ -15,7 +15,7 @@ import "@/base/interner";
 import "@/sema/types/qualifiers";
 import "@/sema/types/type-kind";
 
-// The type store: every type of a compilation exists once, and a type is a `TypeId` (plan section 4.4). Here a wrapper holds the type it wraps, so
+// The type store: every type of a compilation exists once, and a type is a `TypeId`. Here a wrapper holds the type it wraps, so
 // `int*&` is `Ref(Ptr(Int))`. Identity is the equality of ids. A type with nested types (template arguments, parameters) is identified by the types and
 // the qualifiers of the nested types, like the hash does.
 
@@ -113,7 +113,7 @@ f<Hash> hashQualTypes(Hash seed, const Vector<QualType>& types) {
 /**
  * @return The key of a type: the hash over everything that identifies it
  */
-// The values differ, see the plan
+// The values differ from the ones of the former compiler
 f<Hash> hashNode(const TypeNode& node) {
     result = hashMix(getKindOrdinal(node.kind));
     result = combineHashes(result, hashMix(cast<Hash>(node.inner.index)));
@@ -136,7 +136,7 @@ f<bool> haveSameKey(const TypeNode& lhs, const TypeNode& rhs) {
 /**
  * Interns the types of a compilation. The store only grows: a type id stays valid and refers to the same type until the end. The nodes live in a
  * vector, so a reference from `get` is invalid after the next `intern`. The lock keeps two threads from interning at the same time, but it does not
- * make a read safe against an insert: the store has to be complete before the parallel back end starts, which then only reads (plan 5.12).
+ * make a read safe against an insert: the store has to be complete before the parallel back end starts, which then only reads.
  */
 public type TypeStore struct {
     public Vector<TypeNode> nodes

@@ -29,7 +29,7 @@ import "@/source/source-manager";
 import "@/syntax/ast/ast-node";
 
 // What the checks of the builtin functions share: the options of the compilation that a builtin depends on, the call that is checked, and the helpers that build
-// its result (plan section 5.10).
+// its result.
 
 /**
  * The options of the compilation that the builtins ask about. The sema layer may not import the driver, so the pipeline hands over the few values

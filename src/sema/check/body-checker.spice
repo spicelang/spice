@@ -88,7 +88,7 @@ type OmittedParam struct {
 }
 
 /**
- * The driver of the body check of one module (plan section 5.10): it checks the body of every function, procedure, method and main function that has
+ * The driver of the body check of one module: it checks the body of every function, procedure, method and main function that has
  * instances, in the order of the declarations, into a SIR body of its own. The sequence per instance is the one `checkFctOrProcDef`: the `this`
  * variable of a method, the `result` variable, the parameters, the preamble of a constructor, the body and, for a function, the check for a missing return.
  *

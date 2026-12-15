@@ -9,7 +9,7 @@ import "@/sema/types/type-store";
 import "@/source/span";
 
 /**
- * The seam to the instantiation of structs, interfaces and unions (plan section 5.8). The type resolver of `sema/resolve` makes the type `Box<int>` of a use, and
+ * The seam to the instantiation of structs, interfaces and unions. The type resolver of `sema/resolve` makes the type `Box<int>` of a use, and
  * the instantiation (`sema/instantiate`, a layer above) makes the instance behind it: the substituted fields or signatures, in the order. The resolver
  * only knows this interface, the pipeline and the body checker hand it the implementation
  */
