@@ -20,7 +20,6 @@
 - [ ] Phase 2: Constant contexts for global initializers, field defaults and `static_assert`
 - [ ] Phase 3: Constant images and promotion in codegen (`const` tables, `.rodata`)
 - [ ] Phase 4: Constant expressions in the declaration phase (array sizes, `case` labels)
-- [ ] Phase 5: Value generic parameters (`Array<T, N>`)
 - [ ] Add tests (reference tests, unit tests, differential tests) and docs for each phase
 
 ## Motivation
@@ -32,8 +31,6 @@ Spice evaluates constant expressions only on the level of literals and operators
 - The size of an array is an integer literal or a global that holds one (`readArraySizeOfGlobal` in
   `src/sema/resolve/type-resolver.spice` reads the literal from the AST node).
 - Compile-time checks of invariants (the size of a struct, the range of a constant) have no `static_assert`.
-- Generic parameters are types only. A container of a fixed size, a matrix with its dimensions in the type or a
-  bit set of `N` bits cannot be expressed.
 
 ## What exists today
 
@@ -74,6 +71,8 @@ Non-goals:
 - Running arbitrary code at compile time (I/O, `extern` calls that are not intrinsics, threads, inline assembly). A build
   script facility is a different feature.
 - Compile-time reflection beyond the existing builtins.
+- Value generic parameters (`Array<T, N>`). They are a type-system feature of their own and need a separate proposal. The
+  constant contexts of this spec are the foundation that such a proposal would build on.
 - Making the evaluation fast in the first version. A step limit bounds it, the speed is revisited with measurements.
 
 ## Prerequisite: correct the operator fold (separate task)
@@ -237,7 +236,6 @@ if the scalar fold does not decide it. A failure of the evaluation is an error a
 | argument of `static_assert`              | 2     |                                                                        |
 | `case` label of a `switch`               | 4     | Duplicates are already reported (#2103), now for any constant          |
 | array size                               | 4     | Needs the demand-driven query in the declaration phase                 |
-| value argument of a generic              | 5     |                                                                        |
 
 Anything else is not a constant context, in particular: the initializer of a local variable (`const` or not), the
 condition of an `if` and every other expression in a function body. Such an expression is compiled as it is, and
@@ -277,24 +275,6 @@ constant image is emitted as an LLVM constant by `src/codegen/` (phase 3, with `
 globals with a scalar result fold, the other results are the error `COMPTIME_UNSUPPORTED` ("not supported yet"), and
 `static_assert` needs scalars only.
 
-### Value generic parameters (phase 5)
-
-```spice
-type Array<type T, int N> struct {
-    T[N] items
-}
-```
-
-(The syntax of the template list is a proposal, see open questions.) This is a type-system change and is specified in
-its own section once phases 0 to 4 are done. What it requires, to scope the work:
-
-- A type argument can be a constant. The type store interns `Array<int, 4>` by the type and the `ConstValue`.
-- Template matching in `src/sema/instantiate/template-match.spice` matches a value parameter by evaluating the
-  argument (a constant context) and compares by value. Inference of `N` from `T[N]` of an array argument is a follow-up.
-- Name mangling (`media/specs/name-mangling.md`) encodes the value of a value argument. The mangling of nothing that
-  exists today changes.
-- `typeid` and `typename` include the value.
-
 ## Diagnostics
 
 All new diagnostics are added in `src/diag/diagnostics.def` (see the `spice-diagnostics` skill) and have
@@ -317,7 +297,7 @@ and not only where the evaluation started.
 ## Interaction with existing features
 
 - **`FoldedBranch`**: unchanged. The condition of an `if` is not a constant context, so it folds only if the scalar fold
-  decides it, as today. A constant of a `const` global is a load there. See open question 4.
+  decides it, as today. A constant of a `const` global is a load there. See open question 3.
 - **Builtins** such as `sizeof` stay checker folds. The interpreter calls the same functions when it meets them in a body.
 - **Move semantics and drops**: the evaluator executes the drops that the SIR contains, so a function that owns a `heap`
   pointer frees it at compile time.
@@ -354,27 +334,24 @@ and not only where the evaluation started.
 | 2            | Global initializers as expressions, field defaults, `static_assert`, `const` global reads in constant contexts, `COMPTIME_*` diagnostics | Reference tests, first differential corpus, docs page |
 | 3            | Constant images, promotion, relocations, emission as LLVM constants, floating point results                | A `const` lookup table of 256 entries is in `.rodata` (checked in the IR reference). A `const String` copies at runtime |
 | 4            | `case` labels, array sizes through pending sizes                                                           | `int[popcount(0xFFu)]` compiles. Cycle diagnostics                             |
-| 5            | Value generic parameters                                                                                   | `Array<int, 4>` and `Array<int, 8>` are different types and mangle differently |
 
 Each phase is its own PR (title format `[Compiler] Description`, see `AGENTS.md`). Phase 2 touches the grammar, so it
 follows the `spice-language-feature` skill.
 
 ## Open questions
 
-1. **Syntax of value generics.** `<type T, int N>` against `<T, N>` with `N` declared elsewhere, and whether a value
-   parameter can have a default.
-2. **Order of the evaluation of globals.** The spec uses the demand order (a global is evaluated at its first use in a
+1. **Order of the evaluation of globals.** The spec uses the demand order (a global is evaluated at its first use in a
    constant context), which is deterministic with cycle detection and a fixed traversal order. The alternative is the
    order of declaration, which is simpler to explain but fails for a use before the declaration.
-3. **Forcing evaluation in a body.** A local `const` is no constant context (see above), so there is no way to demand
+2. **Forcing evaluation in a body.** A local `const` is no constant context (see above), so there is no way to demand
    compile-time evaluation of an expression inside a function. A builtin such as `__const(expr)` would add it. Not
    needed for the phases above.
-4. **`if` on a `const` global.** A `const` global is a load in an `if` condition, so `if USE_FAST_PATH` does not select
+3. **`if` on a `const` global.** A `const` global is a load in an `if` condition, so `if USE_FAST_PATH` does not select
    a branch at checking time. Making it a constant context would turn the `if` into a compile-time `if` (the dead
    branch is not checked), which changes the meaning of existing code. It probably wants an explicit form.
-5. **Caching.** Memoizing `(instance, arguments)` is trivial for scalar arguments and not for pointers. The first version
+4. **Caching.** Memoizing `(instance, arguments)` is trivial for scalar arguments and not for pointers. The first version
    does not memoize.
-6. **Interaction with incremental compilation.** An evaluation reads function bodies of other modules. A future
+5. **Interaction with incremental compilation.** An evaluation reads function bodies of other modules. A future
    incremental build must record these as dependencies of the constant.
-7. **Leaks of the evaluated code.** Heap memory that the evaluation does not free and that the result does not reach is
+6. **Leaks of the evaluated code.** Heap memory that the evaluation does not free and that the result does not reach is
    silently discarded. Whether that should be a warning (like a leak at runtime) can wait for real programs.
