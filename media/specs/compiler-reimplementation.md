@@ -6,7 +6,7 @@
 > sources are in the git history at that release tag), and the tools of the differential harness (`tools/diff_compilers.py`,
 > `tools/ir_normalize.py`, `tools/check_ir_gate.py`, ...) and the `--variant next` mode of `test/run-tests.py` were
 > removed with the cutover. The `// legacy: <file>:<lines>` reference comments, that named the legacy code that a function
-> ports, were removed from the sources after the cutover (the generators no longer emit them either). The logs `compiler-reimplementation-port-log.md` and `compiler-reimplementation-deviations.md` stay as the record.
+> ports, were removed from the sources after the cutover (the generators no longer emit them either). The log `compiler-reimplementation-deviations.md` stays as the record. The port log (`compiler-reimplementation-port-log.md`) and the spike programs (`test/spikes/`) were removed after the cutover, they are in the git history.
 
 This document plans a complete re-implementation of the Spice compiler (`src/`). The goal is a compiler that is easier to
 keep correct and to extend: clear components, one place for each semantic decision, and no hidden coupling between
@@ -1076,7 +1076,7 @@ Some idioms have to be confirmed against the stage0 compiler before they are use
 
 The results are recorded in this document. An idiom that stage0 does not support is replaced before phase 2 starts.
 
-**Results (WP 1.1).** The spike programs are in `test/spikes/` (see its README). They ran against stage0 0.30.2, the
+**Results (WP 1.1).** The spike programs were in `test/spikes/` (removed after the cutover, they are in the git history). They ran against stage0 0.30.2, the
 timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 
 | Spike                                                | Result                                                                                                                                                                                                                                                                                                                    | Consequence                                                                                                                         |
@@ -1091,7 +1091,7 @@ timings with `-O2` on a 4 vCPU Xeon at 2.1 GHz, so only the ratios count.
 No idiom of the plan is unsupported, so no design change is needed before phase 2.
 
 **Results of the other work packages of phases 1 to 4.** The per-WP logs (what each work package ported, its tests and numbers) are
-not kept here: the code and its doc comments, the [port log](compiler-reimplementation-port-log.md),
+not kept here: the code and its doc comments, the port log (removed after the cutover),
 the [deviations log](compiler-reimplementation-deviations.md), the work package issues and the pull requests hold them. The decisions
 that shape the design are in sections 4 and 5. In short:
 
@@ -1267,7 +1267,7 @@ The legacy compiler keeps getting fixes and features during the migration:
 
 - Every legacy PR that adds or changes a test automatically extends the new compiler's backlog: the next-full-suite job shows
   the case as failing for `spice-next`.
-- `media/specs/compiler-reimplementation-port-log.md` lists every legacy commit after the fork point that changes
+- `media/specs/compiler-reimplementation-port-log.md` (removed after the cutover) lists every legacy commit after the fork point that changes
   compiler behavior, with the new component it affects. A work package is not done until its port-log entries are
   ported.
 - Decision D4: during phases 5 and 6, new language features go into legacy only if they are small, or

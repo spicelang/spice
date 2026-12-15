@@ -16,18 +16,6 @@ enum OperandPrep: NONE RHS_TO_LHS LHS_TO_RHS RHS_TO_FP LHS_TO_FP
 flags UNSAFE
 """
 
-# The row counts of the tables of legacy (typechecker/op-rule-manager.spice initRules, L:110-604), the line ranges are in ops.def
-LEGACY_ROW_COUNTS = {
-    "ASSIGN": 8, "PLUS_EQUAL": 11, "MINUS_EQUAL": 11, "MUL_EQUAL": 10, "DIV_EQUAL": 10, "REM_EQUAL": 11, "SHL_EQUAL": 10, "SHR_EQUAL": 10,
-    "AND_EQUAL": 10, "OR_EQUAL": 10, "XOR_EQUAL": 11, "LOGICAL_OR": 1, "LOGICAL_AND": 1, "BITWISE_OR": 5, "BITWISE_XOR": 5, "BITWISE_AND": 5,
-    "EQUAL": 29, "NOT_EQUAL": 29, "LESS": 19, "GREATER": 19, "LESS_EQUAL": 19, "GREATER_EQUAL": 19, "SHIFT_LEFT": 13, "SHIFT_RIGHT": 13,
-    "PLUS": 17, "MINUS": 17, "MUL": 17, "DIV": 17, "REM": 10, "PREFIX_MINUS": 4, "PREFIX_PLUS_PLUS": 3, "PREFIX_MINUS_MINUS": 3,
-    "PREFIX_NOT": 1, "PREFIX_BITWISE_NOT": 4, "POSTFIX_PLUS_PLUS": 3, "POSTFIX_MINUS_MINUS": 3, "CAST": 32,
-}
-# The rows that the checker handles before the table in legacy (pointer arithmetic, pointer and string equality) and that are rows of their own here
-SPECIAL_ROW_COUNTS = {"PLUS_EQUAL": 3, "MINUS_EQUAL": 3, "EQUAL": 3, "NOT_EQUAL": 3, "PLUS": 6, "MINUS": 3, "PREFIX_PLUS_PLUS": 1, "PREFIX_MINUS_MINUS": 1,
-                      "POSTFIX_PLUS_PLUS": 1, "POSTFIX_MINUS_MINUS": 1}
-
 
 def generate(definition: str) -> dict[str, str]:
     with tempfile.TemporaryDirectory() as tmp:
@@ -54,21 +42,16 @@ class RealDefinition(unittest.TestCase):
     def setUpClass(cls):
         cls.d = gen.parse((REPO_ROOT / gen.DEF_PATH).read_text(encoding="utf-8"))
 
-    def test_row_counts_of_the_legacy_tables(self):
-        counts = {o.name: len(o.rules) - SPECIAL_ROW_COUNTS.get(o.name, 0) for o in self.d.ops}
-        self.assertEqual(counts, LEGACY_ROW_COUNTS)
-
-    def test_the_tables_of_legacy_have_no_row_that_this_definition_misses(self):
-        # A few rows from the extraction of the legacy tables
+    def test_selected_rows(self):
         self.assertEqual(rule(self.d, "PLUS", "SHORT", "INT").result_kind, "INT")
         self.assertEqual(rule(self.d, "PLUS", "INT", "LONG").result_kind, "LONG")
         self.assertEqual(rule(self.d, "PLUS", "INT", "DOUBLE").result_kind, "DOUBLE")
-        self.assertEqual(rule(self.d, "SHL_EQUAL", "INT", "LONG").result_kind, "LONG")  # legacy quirk, L:187
+        self.assertEqual(rule(self.d, "SHL_EQUAL", "INT", "LONG").result_kind, "LONG")  # A quirk of the legacy compiler, that is kept
         self.assertEqual(rule(self.d, "SHIFT_LEFT", "INT", "LONG").result_kind, "INT")
         self.assertEqual(rule(self.d, "EQUAL", "CHAR", "CHAR").result_kind, "BOOL")
         self.assertEqual(rule(self.d, "CAST", "INT", "BOOL").result_kind, "INT")
         self.assertEqual(rule(self.d, "REM_EQUAL", "BYTE", "BYTE").lowering, "IREM")
-        self.assertEqual(rule(self.d, "SHR_EQUAL", "SHORT", "SHORT").lowering, "LSHR")  # legacy quirk, IR:438
+        self.assertEqual(rule(self.d, "SHR_EQUAL", "SHORT", "SHORT").lowering, "LSHR")  # A quirk of the legacy compiler, that is kept
         self.assertEqual(rule(self.d, "SHR_EQUAL", "INT", "INT").lowering, "ASHR_OR_LSHR")
 
     def test_every_row_has_a_lowering_unless_the_operator_has_none(self):

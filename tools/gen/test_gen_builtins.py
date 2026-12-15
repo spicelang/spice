@@ -94,8 +94,7 @@ class GenerateTest(unittest.TestCase):
     def test_the_definition_of_the_repository_matches_the_sir(self):
         builtins = gen.parse((REPO_ROOT / gen.DEF_PATH).read_text(encoding="utf-8"))
         gen.check_against_sir(builtins, gen.parse_sir_enum((REPO_ROOT / gen.SIR_DEF_PATH).read_text(encoding="utf-8")))
-        # The table of legacy has 28 builtins, and only panic ends the control flow
-        self.assertEqual(len(builtins), 28)
+        # Only panic ends the control flow
         self.assertEqual([b.kind for b in builtins if b.terminator], ["PANIC"])
         self.assertEqual({b.kind for b in builtins if b.either}, {"SIZEOF", "ALIGNOF", "TYPEID", "TYPENAME"})
 
