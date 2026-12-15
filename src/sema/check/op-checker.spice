@@ -64,7 +64,7 @@ public p OpChecker.ensureNoConstAssign(NodeId node, const QualType& lhs, bool is
  * @param node The assignment, `++` or `--`
  * @param lhs The place that is written
  */
-// New in spice-next (issue #1827).
+// New in the re-implementation (issue #1827).
 public p OpChecker.warnConstObjectWrite(NodeId node, const TypedExpr& lhs) {
     if !this.ctx.isConstMethod || !lhs.constAccess || isConst(*this.ctx.types, removeReferenceWrapper(*this.ctx.types, lhs.valueType)) {
         return;

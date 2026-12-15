@@ -131,7 +131,7 @@ public f<bool> DeclCollector.collect() {
  * A struct with a field of a manual lifetime has to declare its destructor: nothing else would release the field. The methods are declared outside of the struct,
  * possibly behind it, so the check runs after all definitions
  */
-// New in spice-next (issue #1812).
+// New in the re-implementation (issue #1812).
 p DeclCollector.checkManualStructsHaveDtor() {
     const Symbol dtorName = this.interner.intern("dtor");
     for unsigned long i = 0ul; i < this.manualStructs.getSize(); i++ {
@@ -553,7 +553,7 @@ f<bool> DeclCollector.collectFields(const ChildRange& range, MemberTable& member
  * @param ofStruct Whether the field belongs to a struct
  * @param decl The declaration of the field, receives the flag
  */
-// New in spice-next (issue #1812).
+// New in the re-implementation (issue #1812).
 p DeclCollector.collectFieldAttrs(NodeId fieldId, const FieldNode& field, bool ofStruct, FieldDecl& decl) {
     if !isNodeId(field.attrs) {
         return;

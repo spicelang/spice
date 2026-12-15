@@ -21,7 +21,7 @@ f<bool> testEmptyPlanIsApplied() {
 
 #[test]
 f<bool> testPlanCreatesNestedDirectoriesInOrder() {
-    FilePath root = FilePath(getTempDir()) / "spice-next-apply-plan-test-nested";
+    FilePath root = FilePath(getTempDir()) / "spice-apply-plan-test-nested";
     FilePath first = root / "a" / "b";
     FilePath second = root / "c";
     ResolvePlan plan;
@@ -42,7 +42,7 @@ f<bool> testPlanCreatesNestedDirectoriesInOrder() {
 #[test]
 f<bool> testPlanFailsIfADirectoryCannotBeCreated() {
     // A directory below a regular file cannot be created
-    FilePath file = FilePath(getTempDir()) / "spice-next-apply-plan-test-file";
+    FilePath file = FilePath(getTempDir()) / "spice-apply-plan-test-file";
     assert writeFile(file.toString(), "x").isOk();
     FilePath blocked = file / "dir";
     ResolvePlan plan;
@@ -54,7 +54,7 @@ f<bool> testPlanFailsIfADirectoryCannotBeCreated() {
 
 #[test]
 f<bool> testPlanUninstallsTheExecutable() {
-    FilePath path = FilePath(getTempDir()) / "spice-next-apply-plan-test-uninstall";
+    FilePath path = FilePath(getTempDir()) / "spice-apply-plan-test-uninstall";
     assert writeFile(path.toString(), "x").isOk();
     ResolvePlan plan;
     plan.uninstall = true;
@@ -66,7 +66,7 @@ f<bool> testPlanUninstallsTheExecutable() {
 
 #[test]
 f<bool> testPlanWithoutUninstallKeepsTheExecutable() {
-    FilePath path = FilePath(getTempDir()) / "spice-next-apply-plan-test-keep";
+    FilePath path = FilePath(getTempDir()) / "spice-apply-plan-test-keep";
     assert writeFile(path.toString(), "x").isOk();
     ResolvePlan plan;
     plan.uninstallPath = path;
@@ -78,7 +78,7 @@ f<bool> testPlanWithoutUninstallKeepsTheExecutable() {
 
 #[test]
 f<bool> testMissingExecutableDoesNotFailThePlan() {
-    FilePath path = FilePath(getTempDir()) / "spice-next-apply-plan-test-missing";
+    FilePath path = FilePath(getTempDir()) / "spice-apply-plan-test-missing";
     assert !path.exists();
     ResolvePlan plan;
     plan.uninstall = true;

@@ -41,7 +41,7 @@ f<bool> testFindLinkerInvoker() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-invoker");
+    const FilePath dir = makeUniqueTestDir("spice-link-invoker");
     ToolLocator locator = locatorFor(dir);
     ToolPath tool;
     LinkFailure failure;
@@ -69,7 +69,7 @@ f<bool> testFindLinker() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-linker");
+    const FilePath dir = makeUniqueTestDir("spice-link-linker");
     ToolLocator locator = locatorFor(dir);
     LinkSettings settings;
     settings.triple = llvm::Triple("x86_64-unknown-linux-gnu");
@@ -115,7 +115,7 @@ f<bool> testFindArchiver() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-archiver");
+    const FilePath dir = makeUniqueTestDir("spice-link-archiver");
     ToolLocator locator = locatorFor(dir);
     ToolPath tool;
     LinkFailure failure;
@@ -152,7 +152,7 @@ f<bool> testLocatorSearchesThePath() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-path");
+    const FilePath dir = makeUniqueTestDir("spice-link-path");
     Vector<String> noDirs;
     String path;
     // Without the PATH, the directories are all there is
@@ -169,7 +169,7 @@ f<bool> testLocatorSearchesThePath() {
     assert ToolLocator(searchDirs, true).find("sh", path);
     assert path == String(dir.toString()) + "/sh";
     // A tool that is nowhere is not found
-    assert !ToolLocator(searchDirs, true).find("spice-next-no-such-tool", path);
+    assert !ToolLocator(searchDirs, true).find("spice-no-such-tool", path);
     // The locator of the compiler searches the PATH
     assert ToolLocator().searchPath;
     removeTestDir(dir);
@@ -182,7 +182,7 @@ f<bool> testFindToolsOnThePath() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
     // A toolchain of an own prefix (NixOS, conda, Homebrew): found on the PATH, in the order of preference of the names
-    const FilePath dir = makeUniqueTestDir("spice-next-link-prefix");
+    const FilePath dir = makeUniqueTestDir("spice-link-prefix");
     Vector<string> names;
     names.pushBack("gcc");
     names.pushBack("gold");
@@ -252,7 +252,7 @@ f<bool> testResolveToolOption() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-option");
+    const FilePath dir = makeUniqueTestDir("spice-link-option");
     Vector<string> names;
     names.pushBack("clang-21");
     names.pushBack("mold");

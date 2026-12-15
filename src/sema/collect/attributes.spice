@@ -37,7 +37,7 @@ public const string ATTR_CORE_COMPILER_ALLOC_FUNCTION = "core.compiler.allocFunc
 public const string ATTR_CORE_COMPILER_REALLOC_FUNCTION = "core.compiler.reallocFunction";
 public const string ATTR_CORE_COMPILER_DEALLOC_FUNCTION = "core.compiler.deallocFunction";
 public const string ATTR_CORE_COMPILER_NO_BUILTINS = "core.compiler.noBuiltins";
-public const string ATTR_CORE_COMPILER_MANUAL_LIFETIME = "core.compiler.manualLifetime"; // New in spice-next: fields with a manual lifetime (media/specs/manual-field-lifetime.md)
+public const string ATTR_CORE_COMPILER_MANUAL_LIFETIME = "core.compiler.manualLifetime"; // New in the re-implementation: fields with a manual lifetime (media/specs/manual-field-lifetime.md)
 public const string ATTR_TEST = "test";
 public const string ATTR_TEST_NAME = "test.name";
 public const string ATTR_TEST_SKIP = "test.skip";
@@ -56,7 +56,7 @@ public type AttrTarget enum {
     EXT_DECL = 16,
     LAMBDA = 32,
     UNION = 64,
-    FIELD = 128 // A field of a struct. New in spice-next
+    FIELD = 128 // A field of a struct. New in the re-implementation
 }
 
 /**

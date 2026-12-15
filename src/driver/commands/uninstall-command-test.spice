@@ -12,7 +12,7 @@ import "@/driver/commands/uninstall-command";
 
 #[test]
 f<bool> testUninstallDeletesTheExecutable() {
-    FilePath path = FilePath(getTempDir()) / "spice-next-uninstall-test-exists";
+    FilePath path = FilePath(getTempDir()) / "spice-uninstall-test-exists";
     assert writeFile(path.toString(), "x").isOk();
     assert path.exists();
     assert uninstallExecutable(path);
@@ -22,7 +22,7 @@ f<bool> testUninstallDeletesTheExecutable() {
 
 #[test]
 f<bool> testUninstallOfAMissingExecutableFails() {
-    FilePath path = FilePath(getTempDir()) / "spice-next-uninstall-test-missing";
+    FilePath path = FilePath(getTempDir()) / "spice-uninstall-test-missing";
     assert !path.exists();
     assert !uninstallExecutable(path);
     return true;

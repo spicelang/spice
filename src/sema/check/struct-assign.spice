@@ -234,7 +234,7 @@ public f<QualType> StructAssign.perform(NodeId node, const QualType& structType,
 // fields, and outside of a destructor, whose body the destructor would call again. A method may be called by a constructor before all fields are built, so the
 // object counts only if the preamble builds every field that needs a destructor (the rule of `this.field = value`, `isConstructedField`): a struct with a field
 // that has no constructor without arguments keeps the behavior
-// New in spice-next (issue #1901)
+// New in the re-implementation (issue #1901)
 f<bool> StructAssign.isObjectOfMethod(const TypedExpr& lhs, const QualType& lhsStruct) {
     const LocalId thisLocal = this.ctx.lookupThisVar();
     if thisLocal == noLocalId() || this.ctx.isCtorBody || this.ctx.isDtorBody || !lhs.entry.isLocal() || lhs.entry.local != thisLocal {
