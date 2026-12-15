@@ -32,7 +32,7 @@ for the Spice language.
     - `test/`: tests
         - `test/run-tests.py`: test runner
         - `test/test-files/`: test input files for various reference integration tests
-        - Unit tests are `#[Test]` functions next to the code in `src/` (`*-test.spice`)
+        - Unit tests are `#[test]` functions next to the code in `src/` (`*-test.spice`)
     - `std/`: standard library source files (`.spice`)
     - `docs/`: documentation site sources
     - `media/specs`: design documents and notes on language features and implementation details
