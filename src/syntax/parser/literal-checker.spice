@@ -14,8 +14,6 @@ public type LiteralChecker struct {
     ParserState* state = nil<ParserState*>
 }
 
-public p LiteralChecker.ctor() {}
-
 public p LiteralChecker.ctor(ParserState* state) {
     this.state = state;
 }

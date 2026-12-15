@@ -45,13 +45,6 @@ public type OpKind enum {
 }
 
 /**
- * @return Number of operator kinds
- */
-public f<unsigned int> getOpKindCount() {
-    return 37u;
-}
-
-/**
  * The recipe that codegen switches over to emit an operator (IR:225-1027)
  */
 public type LoweringKind enum {
@@ -309,19 +302,5 @@ public f<string> getLoweringKindName(LoweringKind value) {
         case LoweringKind::DEC: { return "DEC"; }
         case LoweringKind::PTR_INC: { return "PTR_INC"; }
         case LoweringKind::PTR_DEC: { return "PTR_DEC"; }
-    }
-}
-
-public f<string> getOperandPrepName(OperandPrep value) {
-    switch value {
-        case OperandPrep::NONE: { return "NONE"; }
-        case OperandPrep::LHS_FIRST: { return "LHS_FIRST"; }
-        case OperandPrep::RHS_TO_LHS: { return "RHS_TO_LHS"; }
-        case OperandPrep::LHS_TO_RHS: { return "LHS_TO_RHS"; }
-        case OperandPrep::RHS_TO_FP: { return "RHS_TO_FP"; }
-        case OperandPrep::LHS_TO_FP: { return "LHS_TO_FP"; }
-        case OperandPrep::RHS_TO_I64: { return "RHS_TO_I64"; }
-        case OperandPrep::LHS_TO_I64: { return "LHS_TO_I64"; }
-        case OperandPrep::LHS_TO_INT: { return "LHS_TO_INT"; }
     }
 }

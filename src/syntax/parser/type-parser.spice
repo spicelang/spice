@@ -22,8 +22,6 @@ public type TypeParser struct {
     ParserState* state = nil<ParserState*>
 }
 
-public p TypeParser.ctor() {}
-
 public p TypeParser.ctor(ParserState* state) {
     this.state = state;
 }

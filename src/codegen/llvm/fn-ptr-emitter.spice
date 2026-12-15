@@ -115,12 +115,12 @@ public f<llvm::Value> emitFatPtrTo(FnEmitContext& ctx, llvm::Function target) {
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Type fatPtrType = ctx.unit.types.getFatPtrType();
     const llvm::Value fatPtr = ctx.insertAlloca(fatPtrType, String("fat.ptr"));
-    builder.createStore(thunk.asValue(), fatPtr);
+    storeValue(builder, thunk.asValue(), fatPtr);
     const llvm::Value capturesSlot = builder.createStructGEP(fatPtrType, fatPtr, 1u);
     // The slot is always loaded and passed, so it holds a defined value, also if there are no captures
-    builder.createStore(llvm::getNullValue(llvm::getPtrTy(*ctx.unit.context)), capturesSlot);
+    storeValue(builder, llvm::getNullValue(llvm::getPtrTy(*ctx.unit.context)), capturesSlot);
     const llvm::Value sizeSlot = builder.createStructGEP(fatPtrType, fatPtr, 2u);
-    builder.createStore(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul), sizeSlot);
+    storeValue(builder, llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 0ul), sizeSlot);
     return fatPtr;
 }
 

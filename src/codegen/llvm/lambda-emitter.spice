@@ -168,17 +168,17 @@ public f<llvm::Value> emitFatPointer(FnEmitContext& ctx, const CaptureLayout& la
                     if layout.modes.get(i) == CaptureMode::BY_VALUE {
                         captured = builder.createLoad(captured, ctx.lower(layout.types.get(i)));
                     }
-                    builder.createStore(captured, insertStructGEP(ctx, layout.structType, capturesPtr, cast<unsigned int>(position)));
+                    storeValue(builder, captured, insertStructGEP(ctx, layout.structType, capturesPtr, cast<unsigned int>(position)));
                 }
             }
         }
     }
     const llvm::Type fatPtrType = ctx.unit.types.getFatPtrType();
     const llvm::Value fatPtr = ctx.insertAlloca(fatPtrType, String("fat.ptr"));
-    builder.createStore(lambda.asValue(), fatPtr);
+    storeValue(builder, lambda.asValue(), fatPtr);
     // The slot is always loaded and passed, so it holds a defined value also without captures
-    builder.createStore(layout.hasCaptures() ? capturesPtr : llvm::getNullValue(llvm::getPtrTy(*ctx.unit.context)), insertStructGEP(ctx, fatPtrType, fatPtr, 1u));
-    builder.createStore(builder.getInt64(cast<long>(captureStructSize)), insertStructGEP(ctx, fatPtrType, fatPtr, 2u));
+    storeValue(builder, layout.hasCaptures() ? capturesPtr : llvm::getNullValue(llvm::getPtrTy(*ctx.unit.context)), insertStructGEP(ctx, fatPtrType, fatPtr, 1u));
+    storeValue(builder, builder.getInt64(cast<long>(captureStructSize)), insertStructGEP(ctx, fatPtrType, fatPtr, 2u));
     return fatPtr;
 }
 

@@ -58,34 +58,3 @@ public const f<unsigned long> IdVec.size() {
 public const f<bool> IdVec.isEmpty() {
     return this.items.isEmpty();
 }
-
-public p IdVec.reserve(unsigned long itemCount) {
-    this.items.reserve(itemCount);
-}
-
-public p IdVec.clear() {
-    this.items.clear();
-}
-
-public type Probe struct {
-    public heap int* payload
-    public int tag
-}
-
-public p Probe.ctor(int tag) {
-    this.tag = tag;
-    unsafe {
-        Result<heap byte*> allocResult = sAlloc(sizeof<int>());
-        this.payload = cast<heap int*>(allocResult.unwrapAndMove());
-    }
-    *this.payload = tag * 10;
-}
-
-public p Probe.ctor(const Probe& other) {
-    this.tag = other.tag;
-    unsafe {
-        Result<heap byte*> allocResult = sAlloc(sizeof<int>());
-        this.payload = cast<heap int*>(allocResult.unwrapAndMove());
-    }
-    *this.payload = *other.payload;
-}

@@ -2,6 +2,7 @@
 
 // Own imports
 import "@/diag/codes";
+import "@/diag/codes-test-util";
 import "@/diag/diagnostic";
 import "@/source/source-file";
 import "@/source/span";

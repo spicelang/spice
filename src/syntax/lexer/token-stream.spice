@@ -26,8 +26,6 @@ public type TokenStream struct {
     Vector<unsigned long> relevantOrdinal
 }
 
-public p TokenStream.ctor() {}
-
 /**
  * Take over the tokens of a lexer and build the lookahead index
  *

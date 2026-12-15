@@ -18,15 +18,3 @@ public f<Hash> hashMix(Hash hash) {
     hash ^= (hash >> 31ul);
     return hash;
 }
-
-/**
- * Hash the address of a pointer. The low bits are dropped, because allocations are aligned
- *
- * @param value Pointer to hash
- * @return Hash of the address
- */
-public f<Hash> hashPointer<T>(const T* value) {
-    unsafe {
-        return cast<Hash>(value) >> 3ul;
-    }
-}

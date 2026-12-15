@@ -1,0 +1,22 @@
+{% include "_file-start.j2" %}
+// Helpers of the tests of the diagnostic codes
+
+{% for f in families %}
+// Number of codes of {{ f.enum }}
+public f<unsigned int> get{{ f.enum }}Count() {
+    return {{ f.members | length }}u;
+}
+
+{% endfor %}
+/**
+ * @return Number of codes in the catalog of the family, 0 for LINT
+ */
+public f<unsigned int> getCodeCount(DiagnosticFamily family) {
+    switch family {
+{% for f in families %}
+        case DiagnosticFamily::{{ f.family | upper }}: { return get{{ f.enum }}Count(); }
+{% endfor %}
+        case DiagnosticFamily::LINT: { return 0u; }
+        default: { panic(Error("Unknown diagnostic family")); }
+    }
+}

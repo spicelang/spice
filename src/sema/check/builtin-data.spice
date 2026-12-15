@@ -25,15 +25,6 @@ public type BuiltinInfo struct {
     public bool isFunctionTerminator // The call does not return (`panic`)
 }
 
-public p BuiltinInfo.ctor() {
-    this.minTemplateTypes = 0u;
-    this.maxTemplateTypes = 0u;
-    this.minArgs = 0u;
-    this.maxArgs = 0u;
-    this.allTemplateTypesOrAllArgs = false;
-    this.isFunctionTerminator = false;
-}
-
 public p BuiltinInfo.ctor(unsigned int minTemplateTypes, unsigned int maxTemplateTypes, unsigned int minArgs, unsigned int maxArgs, bool allTemplateTypesOrAllArgs = false,
     bool isFunctionTerminator = false) {
     this.minTemplateTypes = minTemplateTypes;

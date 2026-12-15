@@ -13,6 +13,7 @@ import "std/type/types";
 
 // Own imports
 import "@/diag/codes";
+import "@/diag/codes-test-util";
 import "@/diag/diagnostic";
 import "@/diag/diagnostic-engine";
 import "@/diag/render";

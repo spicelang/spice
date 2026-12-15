@@ -41,10 +41,6 @@ public type NameSlot struct {
     public NameEntry entry
 }
 
-public p NameSlot.ctor() {
-    this.name = noSymbol();
-}
-
 public p NameSlot.ctor(Symbol name, const NameEntry& entry) {
     this.name = name;
     this.entry = entry;

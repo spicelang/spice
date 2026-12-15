@@ -24,7 +24,6 @@ f<bool> testEveryRuleIsFoundByItsKey() {
 #[test]
 f<bool> testRowCountsOfTheOperators() {
     OpRuleTable table;
-    assert getOpKindCount() == {{ ops | length }}u;
 {% for op in ops %}
     assert countRulesOf(table, OpKind::{{ op.name }}) == {{ op.rules | length }}ul;
 {% endfor %}

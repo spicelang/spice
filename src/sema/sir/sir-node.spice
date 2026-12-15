@@ -15,11 +15,6 @@ public type SirNodeEntry struct {
     public unsigned int index = 0u
 }
 
-public p SirNodeEntry.ctor() {
-    this.kind = SirKind::INVALID;
-    this.index = 0u;
-}
-
 public p SirNodeEntry.ctor(SirKind kind, unsigned int index) {
     this.kind = kind;
     this.index = index;

@@ -122,7 +122,7 @@ public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm:
     } else if returnABI.isCoerced() {
         // Store the coerced value to memory, which can be accessed as the actual return type
         outcome.resultAddr = insertCoercionAlloca(ctx, returnABI.memoryType, returnABI.coercedType);
-        builder.createStore(outcome.inst, outcome.resultAddr);
+        storeValue(builder, outcome.inst, outcome.resultAddr);
     }
     return outcome;
 }

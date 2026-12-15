@@ -50,7 +50,7 @@ public p NameTables.ctor() {}
 public f<ModuleNames&> NameTables.get(ModuleId module) {
     assert isModuleId(module);
     while this.modules.size() <= cast<unsigned long>(module.index) {
-        this.modules.push(ModuleNames());
+        const Id<ModuleNames> _ = this.modules.push(ModuleNames());
     }
     return this.modules.get(Id<ModuleNames>(module.index));
 }

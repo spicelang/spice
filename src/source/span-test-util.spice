@@ -1,0 +1,15 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Own imports
+import "@/source/span";
+
+// Helpers of the builtin tests (#[test] functions) of the spans
+
+// Two spans are equal, if they cover the same bytes of the same file
+public f<bool> operator==(const Span& lhs, const Span& rhs) {
+    return lhs.file == rhs.file && lhs.start == rhs.start && lhs.stop == rhs.stop;
+}
+
+public f<bool> operator!=(const Span& lhs, const Span& rhs) {
+    return !(lhs == rhs);
+}

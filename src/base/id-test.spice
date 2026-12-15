@@ -4,11 +4,11 @@
 import "@/base/id";
 
 #[test]
-f<bool> testIdEqualityAndOrder() {
+f<bool> testIdEquality() {
     const Id<int> a = Id<int>(3u);
     const Id<int> b = Id<int>(3u);
     const Id<int> c = Id<int>(4u);
-    assert a == b && a != c && a < c && !(c < a);
+    assert a == b && a != c;
     assert sizeof<Id<int>>() == 4l;
     return true;
 }

@@ -3,6 +3,7 @@
 // Own imports
 import "@/source/source-file";
 import "@/source/span";
+import "@/source/span-test-util";
 
 #[test]
 f<bool> testSpanDefaultIsInvalidAndFits12Bytes() {

@@ -54,10 +54,6 @@ type PendingDecision struct {
     bool withMoveCtor
 }
 
-p PendingDecision.ctor() {
-    this.withMoveCtor = true;
-}
-
 p PendingDecision.ctor(StructInstanceId instance, bool withMoveCtor) {
     this.instance = instance;
     this.withMoveCtor = withMoveCtor;

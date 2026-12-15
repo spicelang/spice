@@ -168,7 +168,7 @@ p StmtEmitter.emitDecl(SirId id) {
                     address = this.fnCtx.insertAlloca(localType);
                     this.fnCtx.setLocalAddr(node.local, address);
                     this.fnCtx.declareLocal(node.local, address);
-                    this.fnCtx.unit.builder.createStore(rhs.value, address);
+                    storeValue(this.fnCtx.unit.builder, rhs.value, address);
                     if local.name != noSymbol() {
                         address.setName(this.fnCtx.interner.get(local.name));
                     }
@@ -193,7 +193,7 @@ p StmtEmitter.emitDecl(SirId id) {
                 this.fnCtx.setLocalAddr(node.local, address);
                 this.fnCtx.declareLocal(node.local, address);
                 // A reference to a struct might be bound to a reference to an interface, which the struct implements
-                this.fnCtx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, rhs), localType, this.exprs.getType(node.init)), address);
+                storeValue(this.fnCtx.unit.builder, convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, rhs), localType, this.exprs.getType(node.init)), address);
             } else {
                 address = this.fnCtx.insertAlloca(localType);
                 this.fnCtx.setLocalAddr(node.local, address);
@@ -211,7 +211,7 @@ p StmtEmitter.emitDecl(SirId id) {
             this.fnCtx.declareLocal(node.local, address);
             // A union stores its default in every build mode
             if this.fnCtx.storeDefaults || this.fnCtx.store.get(localType.id).kind == TypeKind::UNION {
-                this.fnCtx.unit.builder.createStore(emitDefaultValue(*this.fnCtx, localType), address);
+                storeValue(this.fnCtx.unit.builder, emitDefaultValue(*this.fnCtx, localType), address);
             }
         }
         case InitKind::COPY, InitKind::MOVE: {
@@ -253,7 +253,7 @@ p StmtEmitter.emitZeroInit(SirId id) {
     }
     const QualType placeType = this.exprs.getType(node.place);
     const llvm::Value address = this.getPreamblePlaceAddress(node.place);
-    this.fnCtx.unit.builder.createStore(emitDefaultValue(*this.fnCtx, placeType), address);
+    storeValue(this.fnCtx.unit.builder, emitDefaultValue(*this.fnCtx, placeType), address);
 }
 
 /**
@@ -291,10 +291,10 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
         ExprResult res = this.exprs.emit(node.value);
         if this.fnCtx.store.get(placeType.id).kind == TypeKind::REF {
             // A reference field holds the address of its referent, not the value
-            this.fnCtx.unit.builder.createStore(convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, res), placeType, this.exprs.getType(node.value)), fieldAddress);
+            storeValue(this.fnCtx.unit.builder, convertToInterfaceRefIfRequired(*this.fnCtx, resolveAddress(*this.fnCtx, res), placeType, this.exprs.getType(node.value)), fieldAddress);
             return;
         }
-        this.fnCtx.unit.builder.createStore(resolveValue(*this.fnCtx, res, this.exprs.getType(node.value)), fieldAddress);
+        storeValue(this.fnCtx.unit.builder, resolveValue(*this.fnCtx, res, this.exprs.getType(node.value)), fieldAddress);
         return;
     }
     if defaultConst == noConstId() && !isDeclId(defaultGlobal) {
@@ -317,12 +317,12 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
             globalAddress = this.exprs.getGlobalAddress(defaultGlobal, placeType);
         }
         const llvm::Value globalValue = this.fnCtx.unit.builder.createLoad(globalAddress, this.fnCtx.lower(placeType));
-        this.fnCtx.unit.builder.createStore(globalValue, address);
+        storeValue(this.fnCtx.unit.builder, globalValue, address);
         return;
     }
     // The visit of the value of the field sets the location
     this.fnCtx.setLocation(node.header.span);
-    this.fnCtx.unit.builder.createStore(emitConstValue(*this.fnCtx, placeType, this.fnCtx.consts.get(defaultConst), node.header.span), address);
+    storeValue(this.fnCtx.unit.builder, emitConstValue(*this.fnCtx, placeType, this.fnCtx.consts.get(defaultConst), node.header.span), address);
 }
 
 /**
@@ -349,7 +349,7 @@ p StmtEmitter.emitVtableStore(SirId id) {
     } else {
         vtablePtr = getVTableAddressPoint(*this.fnCtx.unit, *this.fnCtx.model, instance.typeId, node.segment);
     }
-    this.fnCtx.unit.builder.createStore(vtablePtr, address);
+    storeValue(this.fnCtx.unit.builder, vtablePtr, address);
 }
 
 /**
@@ -706,7 +706,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         if pairAddress.isNull() {
             pairAddress = ctx.insertAlloca(pairType, String("pair.addr"));
             pair.inst.setName("pair");
-            builder.createStore(pair.inst, pairAddress);
+            storeValue(builder, pair.inst, pairAddress);
         }
         // The index is the first element of the pair, so its address is the one of the pair
         const QualType idxType = ctx.body.locals.get(ctx.body.store.getDecl(node.idxDecl).local.index).valueType;
@@ -730,7 +730,7 @@ p StmtEmitter.emitForeachItem(const ForeachNode& node, bool hasIdx, const Vector
         const llvm::Value refSlot = ctx.insertAlloca(llvm::getPtrTy(*ctx.unit.context));
         ctx.setLocalAddr(node.itemBinding, refSlot);
         ctx.declareLocal(node.itemBinding, refSlot);
-        builder.createStore(convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, itemResult), item.valueType, itemRefType), refSlot);
+        storeValue(builder, convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, itemResult), item.valueType, itemRefType), refSlot);
     } else if kind == TypeKind::STRUCT {
         emitShallowCopy(ctx, resolveAddress(ctx, itemResult), ctx.lower(item.valueType), itemAddress);
     } else {

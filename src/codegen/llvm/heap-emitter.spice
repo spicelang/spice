@@ -54,19 +54,19 @@ public p emitHeapTransfer(FnEmitContext& ctx, llvm::Value srcAddress, llvm::Valu
     const llvm::Type ptrType = llvm::getPtrTy(*ctx.unit.context);
     const llvm::Value originalHeapAddress = builder.createLoad(srcAddress, ptrType);
     if isMove {
-        builder.createStore(originalHeapAddress, dstAddress);
-        builder.createStore(llvm::getNullValue(ptrType), srcAddress);
+        storeValue(builder, originalHeapAddress, dstAddress);
+        storeValue(builder, llvm::getNullValue(ptrType), srcAddress);
         return;
     }
     // The new pointer stays valid if the original one is nil
-    builder.createStore(llvm::getNullValue(ptrType), dstAddress);
+    storeValue(builder, llvm::getNullValue(ptrType), dstAddress);
     const llvm::BasicBlock thenBlock = ctx.createBlock(String("nullptrcheck.then"));
     const llvm::BasicBlock exitBlock = ctx.createBlock(String("nullptrcheck.exit"));
     const llvm::Value hasStorage = builder.createICmp(llvm::LLVMIntPredicate::NE, originalHeapAddress, llvm::getNullValue(ptrType));
     ctx.insertCondJump(hasStorage, thenBlock, exitBlock);
     ctx.switchToBlock(thenBlock);
     const llvm::Value newHeapAddress = emitHeapAlloc(ctx, ctx.unit.module.getTypeSizeInBits(pointeeType) / 8ul);
-    builder.createStore(newHeapAddress, dstAddress);
+    storeValue(builder, newHeapAddress, dstAddress);
     emitShallowCopy(ctx, originalHeapAddress, pointeeType, newHeapAddress);
     ctx.insertJump(exitBlock);
     ctx.switchToBlock(exitBlock);

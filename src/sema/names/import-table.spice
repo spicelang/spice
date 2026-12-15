@@ -24,13 +24,6 @@ public type ImportRecord struct {
     public NodeId node // The import definition, where the warning for an unused import is reported
 }
 
-public p ImportRecord.ctor() {
-    this.importer = noModuleId();
-    this.name = noSymbol();
-    this.used = false;
-    this.node = noNodeId();
-}
-
 public p ImportRecord.ctor(ModuleId importer, Symbol name, const String& path, NodeId node = noNodeId()) {
     this.importer = importer;
     this.name = name;

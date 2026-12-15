@@ -6,13 +6,6 @@
 {% endfor %}
 {{ enum_block("SirKind", ["INVALID"] + kinds, "Kind of a SIR node. INVALID stands for no node") -}}
 /**
- * @return Number of node kinds without INVALID
- */
-public f<unsigned int> getSirKindCount() {
-    return {{ kinds | length }}u;
-}
-
-/**
  * Name of a kind in the text form of the SIR, e.g. PrimBinary
  *
  * @param kind Node kind

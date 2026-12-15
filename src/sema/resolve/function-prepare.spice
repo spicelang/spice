@@ -75,8 +75,6 @@ public p PreparedSignature.ctor(DeclId owner, const String& text) {
     this.text = text;
 }
 
-p PreparedSignature.ctor() {}
-
 // The parameters of a declaration that were kept, with their types
 type PreparedParams struct {
     Vector<ParamDecl> decls

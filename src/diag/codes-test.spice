@@ -2,6 +2,7 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
 import "@/diag/codes";
+import "@/diag/codes-test-util";
 
 #[test]
 f<bool> testLexerErrorTypeCodes() {

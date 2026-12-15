@@ -179,7 +179,7 @@ public f<llvm::Value> ExprEmitter.resolveValueAs(ExprResult& res, const QualType
  */
 public p ExprEmitter.storeAssigned(llvm::Value value, llvm::Value address, const QualType& srcType, bool destIsPointer) {
     if destIsPointer && isDecayedArray(*this.fnCtx.store, srcType) {
-        this.fnCtx.unit.builder.createStore(value, address);
+        storeValue(this.fnCtx.unit.builder, value, address);
         return;
     }
     this.fnCtx.insertStore(value, address, srcType);
@@ -488,7 +488,7 @@ f<ExprResult> ExprEmitter.emitPrimUnary(SirId id) {
     ExprResult res = this.opEmitter.emitUnary(rule, operand, this.getType(node.operand));
     if rule.op == OpKind::PREFIX_MINUS {
         res.ptr = this.fnCtx.insertAlloca(res.value.getType());
-        this.fnCtx.unit.builder.createStore(res.value, res.ptr);
+        storeValue(this.fnCtx.unit.builder, res.value, res.ptr);
     }
     return res;
 }
@@ -509,7 +509,7 @@ f<ExprResult> ExprEmitter.emitIncDec(SirId id) {
         place.ptr = ctx.insertAlloca(oldValue.getType());
     }
     const llvm::Value newValue = this.opEmitter.emitIncDec(rule, oldValue, placeType);
-    ctx.unit.builder.createStore(newValue, place.ptr);
+    storeValue(ctx.unit.builder, newValue, place.ptr);
     if node.prefix {
         place.value = newValue;
     } else {
@@ -641,7 +641,7 @@ f<ExprResult> ExprEmitter.emitTernary(SirId id) {
     if ctx.store.get(node.header.valueType.id).kind == TypeKind::STRUCT && ctx.valueTemps.contains(id.index) &&
         !ctx.body.temps.get(ctx.valueTemps.get(id.index)).taken {
         const llvm::Value slot = ctx.insertAlloca(phi.getType());
-        builder.createStore(phi, slot);
+        storeValue(builder, phi, slot);
         ctx.bindValueTemp(id, slot);
         res.ptr = slot;
     }
@@ -685,7 +685,7 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if lhsIsReference && this.isResultVariable(node.lhs) {
         // The reference `result` is bound to the referent of the right side, not assigned through
         const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
-        ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
+        storeValue(ctx.unit.builder, referencedAddress, lhs.refPtr);
         ExprResult bound;
         bound.value = referencedAddress;
         bound.ptr = lhs.refPtr;
@@ -694,7 +694,7 @@ f<ExprResult> ExprEmitter.emitAssign(SirId id) {
     if lhsIsReference && this.isInitialFieldRefAssign(node) {
         // The constructor binds a reference field to the referent of the right side (the first assignment of the field)
         const llvm::Value referencedAddress = convertToInterfaceRefIfRequired(ctx, resolveAddress(ctx, rhs), this.getType(node.lhs), this.getType(node.rhs));
-        ctx.unit.builder.createStore(referencedAddress, lhs.refPtr);
+        storeValue(ctx.unit.builder, referencedAddress, lhs.refPtr);
         ExprResult bound;
         bound.value = referencedAddress;
         bound.ptr = lhs.refPtr;
@@ -756,7 +756,7 @@ f<ExprResult> ExprEmitter.emitCompoundAssign(const AssignNode& node) {
     ExprResult lhs = this.emit(node.lhs);
     ExprResult res = this.opEmitter.emitBinary(ctx.ops.get(operation.opRule), lhs, this.getType(operation.lhs), rhs, this.getType(operation.rhs));
     lhs.value = res.value;
-    ctx.unit.builder.createStore(lhs.value, resolveAddress(ctx, lhs));
+    storeValue(ctx.unit.builder, lhs.value, resolveAddress(ctx, lhs));
     return lhs;
 }
 
@@ -833,7 +833,7 @@ f<ExprResult> ExprEmitter.makeCallResult(SirId id, bool isFunction, const QualTy
         resultPtr = outcome.resultAddr;
         if resultPtr.isNull() {
             resultPtr = ctx.insertAlloca(outcome.inst.getType());
-            ctx.unit.builder.createStore(outcome.inst, resultPtr);
+            storeValue(ctx.unit.builder, outcome.inst, resultPtr);
         }
         ctx.bindValueTemp(id, resultPtr);
     }
@@ -1240,7 +1240,7 @@ f<ExprResult> ExprEmitter.emitNewCall(SirId id) {
         } else {
             initValue = emitDefaultValue(ctx, QualType(pointeeId, getDefaultQualifiers(ctx.store.get(pointeeId).kind)));
         }
-        ctx.unit.builder.createStore(initValue, targetPtr);
+        storeValue(ctx.unit.builder, initValue, targetPtr);
     }
     return makeValueResult(targetPtr);
 }

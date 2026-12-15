@@ -10,12 +10,6 @@ public type {{ s.name }} struct {
 {% endfor %}
 }
 
-public p {{ s.name }}.ctor() {
-{% for f in s.fields %}
-    this.{{ f.name }} = {{ f.init }};
-{% endfor %}
-}
-
 public p {{ s.name }}.ctor({{ s.fields | map(attribute="decl") | join(", ") }}) {
 {% for f in s.fields %}
     this.{{ f.name }} = {{ f.name }};
@@ -24,13 +18,6 @@ public p {{ s.name }}.ctor({{ s.fields | map(attribute="decl") | join(", ") }}) 
 
 {% endfor %}
 {{ enum_block("AstNodeKind", ["INVALID"] + kinds, "Kind of an AST node. INVALID stands for no node") -}}
-/**
- * @return Number of node kinds without INVALID
- */
-public f<unsigned int> getAstNodeKindCount() {
-    return {{ kinds | length }}u;
-}
-
 /**
  * Name of a kind in the dot output of the AST: the class name without the AST prefix, e.g. EntryNode
  *

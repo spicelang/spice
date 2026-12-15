@@ -263,7 +263,6 @@ p DropElaborator.addHeadCleanups(SirId loop, LocalId skipLocal, Vector<SirId>& o
 /**
  * The cleanup that a jump does: the scopes that it leaves, from the inside out
  *
- * @param jump The jump node
  * @param kind BREAK, CONTINUE, FALLTHROUGH, RETURN or ERR_PROPAGATE
  * @param times For a `break` and `continue`: the number of loops that the jump leaves
  * @param skipLocal The local that a `return` hands to the caller
@@ -271,7 +270,7 @@ p DropElaborator.addHeadCleanups(SirId loop, LocalId skipLocal, Vector<SirId>& o
  * @return The target of the jump, `noSirId()` for a `return` and an error propagation
  */
 #[ignoreUnusedReturnValue]
-f<SirId> DropElaborator.cleanupJump(SirId jump, SirKind kind, unsigned int times, LocalId skipLocal, Vector<SirId>& out) {
+f<SirId> DropElaborator.cleanupJump(SirKind kind, unsigned int times, LocalId skipLocal, Vector<SirId>& out) {
     this.inJump = true;
     const SirId target = this.walkJump(kind, times, skipLocal, out);
     this.inJump = false;
@@ -324,14 +323,14 @@ f<LocalId> DropElaborator.getReturnedLocal(SirId ret) {
 
 p DropElaborator.lowerReturn(SirId id) {
     Vector<SirId> exits;
-    this.cleanupJump(id, SirKind::RETURN, 0u, this.getReturnedLocal(id), exits);
+    this.cleanupJump(SirKind::RETURN, 0u, this.getReturnedLocal(id), exits);
     const SirRange range = this.body.store.addChildren(exits);
     this.body.store.getReturn(id).cleanups = range;
 }
 
 p DropElaborator.lowerBreak(SirId id) {
     Vector<SirId> exits;
-    const SirId target = this.cleanupJump(id, SirKind::BREAK, this.body.store.getBreak(id).times, noLocalId(), exits);
+    const SirId target = this.cleanupJump(SirKind::BREAK, this.body.store.getBreak(id).times, noLocalId(), exits);
     const SirRange range = this.body.store.addChildren(exits);
     BreakNode& node = this.body.store.getBreak(id);
     node.cleanups = range;
@@ -340,7 +339,7 @@ p DropElaborator.lowerBreak(SirId id) {
 
 p DropElaborator.lowerContinue(SirId id) {
     Vector<SirId> exits;
-    const SirId target = this.cleanupJump(id, SirKind::CONTINUE, this.body.store.getContinue(id).times, noLocalId(), exits);
+    const SirId target = this.cleanupJump(SirKind::CONTINUE, this.body.store.getContinue(id).times, noLocalId(), exits);
     const SirRange range = this.body.store.addChildren(exits);
     ContinueNode& node = this.body.store.getContinue(id);
     node.cleanups = range;
@@ -349,7 +348,7 @@ p DropElaborator.lowerContinue(SirId id) {
 
 p DropElaborator.lowerFallthrough(SirId id) {
     Vector<SirId> exits;
-    const SirId target = this.cleanupJump(id, SirKind::FALLTHROUGH, 0u, noLocalId(), exits);
+    const SirId target = this.cleanupJump(SirKind::FALLTHROUGH, 0u, noLocalId(), exits);
     const SirRange range = this.body.store.addChildren(exits);
     FallthroughNode& node = this.body.store.getFallthrough(id);
     node.cleanups = range;
@@ -358,7 +357,7 @@ p DropElaborator.lowerFallthrough(SirId id) {
 
 p DropElaborator.lowerErrPropagate(SirId id) {
     Vector<SirId> exits;
-    this.cleanupJump(id, SirKind::ERR_PROPAGATE, 0u, noLocalId(), exits);
+    this.cleanupJump(SirKind::ERR_PROPAGATE, 0u, noLocalId(), exits);
     const SirRange range = this.body.store.addChildren(exits);
     this.body.store.getErrPropagate(id).cleanups = range;
 }

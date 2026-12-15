@@ -126,13 +126,6 @@ public type TypeModifier struct {
     public Symbol sizeVarName
 }
 
-public p TypeModifier.ctor() {
-    this.kind = TypeModifierType::TYPE_PTR;
-    this.hasSize = false;
-    this.hardcodedSize = 0u;
-    this.sizeVarName = noSymbol();
-}
-
 public p TypeModifier.ctor(TypeModifierType kind, bool hasSize, unsigned int hardcodedSize, Symbol sizeVarName) {
     this.kind = kind;
     this.hasSize = hasSize;
@@ -223,13 +216,6 @@ public type AstNodeKind enum {
     LAMBDA_PROC,
     LAMBDA_EXPR,
     FUNCTION_DATA_TYPE
-}
-
-/**
- * @return Number of node kinds without INVALID
- */
-public f<unsigned int> getAstNodeKindCount() {
-    return 78u;
 }
 
 /**

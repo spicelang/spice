@@ -136,7 +136,7 @@ public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
     const llvm::Value sretArg = getSRetArg(ctx.fct);
     if !sretArg.isNull() {
         if !returnValue.isNull() {
-            builder.createStore(returnValue, sretArg);
+            storeValue(builder, returnValue, sretArg);
         }
         builder.createRetVoid();
         return;
@@ -152,7 +152,7 @@ public p insertReturn(FnEmitContext& ctx, llvm::Value returnValue) {
     const llvm::Type valueType = returnValue.getType();
     if !valueType.isSameAs(returnType) {
         const llvm::Value coercionAddr = insertCoercionAlloca(ctx, valueType, returnType);
-        builder.createStore(returnValue, coercionAddr);
+        storeValue(builder, returnValue, coercionAddr);
         returnValue = builder.createLoad(coercionAddr, returnType);
     }
     builder.createRet(returnValue);

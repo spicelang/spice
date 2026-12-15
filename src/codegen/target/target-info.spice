@@ -8,7 +8,7 @@ import "@/codegen/target/target-settings";
 import "@/sema/types/target-layout";
 import "@/sema/types/type-kind";
 
-ext f<byte*> memset(byte*, int, unsigned long);
+ext p memset(byte*, int, unsigned long);
 ext p LLVMDisposeMessage(string);
 
 /**
@@ -44,6 +44,7 @@ f<llvm::LLVMCodeGenOptLevel> getCodeGenOptLevel(TargetOptLevel optLevel) {
 f<llvm::LLVMRelocMode> getLLVMRelocMode(TargetReloc relocModel) {
     switch relocModel {
         case TargetReloc::STATIC: { return llvm::LLVMRelocMode::Static; }
+        case TargetReloc::DEFAULT: { return llvm::LLVMRelocMode::PIC; } // The driver resolves it, so PIC is only the fallback
         default: { return llvm::LLVMRelocMode::PIC; } // PIC, PIE
     }
 }

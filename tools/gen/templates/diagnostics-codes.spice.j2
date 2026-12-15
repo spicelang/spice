@@ -9,11 +9,6 @@ public type {{ f.enum }} enum {
 {% endfor %}
 }
 
-// Number of codes of {{ f.enum }}
-public f<unsigned int> get{{ f.enum }}Count() {
-    return {{ f.members | length }}u;
-}
-
 // Text before the message of a diagnostic with a code of {{ f.enum }}
 public f<string> get{{ f.enum }}Prefix(const {{ f.enum }} code) {
     switch code {

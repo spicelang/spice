@@ -81,7 +81,7 @@ public f<ExprResult> emitArrayLiteral(FnEmitContext& ctx, Vector<ExprResult>& it
             nextIndex.pushBack(llvm::getConstInt(llvm::getInt64Ty(*ctx.unit.context), 1ul));
             currentItemAddress = builder.createInBoundsGEP(itemType, currentItemAddress, nextIndex);
         }
-        builder.createStore(itemValue, currentItemAddress);
+        storeValue(builder, itemValue, currentItemAddress);
     }
     return makePlaceResult(arrayAddr);
 }
@@ -129,12 +129,12 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
     llvm::IRBuilder& builder = ctx.unit.builder;
     const llvm::Value structAddr = ctx.insertAlloca(llvmStructType);
     if hasVTablePtr {
-        builder.createStore(getVTableAddressPoint(*ctx.unit, *ctx.model, instance.typeId, 0u), structAddr);
+        storeValue(builder, getVTableAddressPoint(*ctx.unit, *ctx.model, instance.typeId, 0u), structAddr);
     }
     for unsigned long i = 0ul; i < interfaceCount; i++ {
         const unsigned int elementIndex = cast<unsigned int>(i);
         const llvm::Value interfaceAddress = elementIndex == 0u ? structAddr : builder.createStructGEP(llvmStructType, structAddr, elementIndex);
-        builder.createStore(emitDefaultValue(ctx, ctx.model.instances.getDeclaredInterfaceTypes(instance).get(i)), interfaceAddress);
+        storeValue(builder, emitDefaultValue(ctx, ctx.model.instances.getDeclaredInterfaceTypes(instance).get(i)), interfaceAddress);
     }
     for unsigned long i = 0ul; i < fields.getSize(); i++ {
         const QualType fieldType = instance.fieldTypes.get(i);
@@ -158,7 +158,7 @@ public f<ExprResult> emitStructLiteral(FnEmitContext& ctx, const QualType& struc
         // `insertStructGEP` uses the base pointer for the field at offset 0
         const unsigned int elementIndex = cast<unsigned int>(interfaceCount + i) + (hasVTablePtr ? 1u : 0u);
         const llvm::Value fieldAddress = elementIndex == 0u ? structAddr : builder.createStructGEP(llvmStructType, structAddr, elementIndex);
-        builder.createStore(itemValue, fieldAddress);
+        storeValue(builder, itemValue, fieldAddress);
     }
     return makePlaceResult(structAddr);
 }
@@ -229,7 +229,7 @@ public f<llvm::Value> materializeDecayedArrayArg(FnEmitContext& ctx, llvm::Value
     // The array itself was produced: put it into memory
     if !argValue.getType().isPointerTy() {
         const llvm::Value argAddress = ctx.insertAlloca(paramArrayType, String("arg.decay"));
-        ctx.unit.builder.createStore(argValue, argAddress);
+        storeValue(ctx.unit.builder, argValue, argAddress);
         return argAddress;
     }
     // Look through constant offsets, because the implicit array-to-array cast GEPs into the global constant

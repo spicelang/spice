@@ -1,8 +1,8 @@
 """Generator of the diagnostic catalog (media/specs/compiler-reimplementation.md, section 5.3 and 6.6).
 
-Reads src/diag/diagnostics.def and writes src/diag/codes.spice: one enum per family, the prefix of every code, the
-number of codes, and a unit test per family that visits every code. The Spice text comes from
-tools/gen/templates/diagnostics-codes.spice.j2.
+Reads src/diag/diagnostics.def and writes src/diag/codes.spice: one enum per family, the prefix of every code,
+and a unit test per family that visits every code, with the number of codes in a helper of the tests (codes-test-util.spice).
+The Spice text comes from tools/gen/templates/diagnostics-codes*.spice.j2.
 """
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ NAME = "diagnostics"
 DEF_PATH = "src/diag/diagnostics.def"
 OUT_PATH = "src/diag/codes.spice"
 TEST_OUT_PATH = "src/diag/codes-test.spice"
+TEST_UTIL_OUT_PATH = "src/diag/codes-test-util.spice"
 GENERATOR = "tools/gen/gen_diagnostics.py"
 
 
@@ -68,5 +69,7 @@ def generate(root: Path) -> dict[str, str]:
     ]
     return {
         OUT_PATH: render("diagnostics-codes.spice.j2", GENERATOR, DEF_PATH, families=context),
-        TEST_OUT_PATH: render("diagnostics-codes-test.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/codes"'], families=context),
+        TEST_OUT_PATH: render("diagnostics-codes-test.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/codes"', '"@/diag/codes-test-util"'], families=context),
+        TEST_UTIL_OUT_PATH: render("diagnostics-codes-test-util.spice.j2", GENERATOR, DEF_PATH, imports=['"@/diag/codes"', '"@/diag/diagnostic"'],
+                                   families=context),
     }

@@ -467,13 +467,6 @@ public p FnCheckContext.setReferent(LocalId local, SirId referent) {
 }
 
 /**
- * @return The number of locals that the body declared (all scopes)
- */
-public f<unsigned long> FnCheckContext.getLocalCount() {
-    return this.locals.getSize();
-}
-
-/**
  * Note that a name resolved to the local.
  */
 public p FnCheckContext.markLocalUsed(LocalId local) {

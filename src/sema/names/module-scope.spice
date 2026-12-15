@@ -86,6 +86,7 @@ public f<bool> ModuleScope.contains(Symbol name) {
  * @param entry Entry to insert
  * @return False if the name exists, nothing is inserted then
  */
+#[ignoreUnusedReturnValue]
 public f<bool> ModuleScope.insert(const ScopeEntry& entry) {
     const unsigned long pos = findScopeEntry(this.entries, entry.name);
     if pos < this.entries.getSize() && this.entries.get(pos).name == entry.name {
@@ -160,6 +161,7 @@ f<unsigned long> MemberTable.findPosition(Symbol name) {
  * @param isImplicit Whether it is an implicit field
  * @return False if the member exists (the field or enum item was declared twice, the collector reports it), nothing is inserted then
  */
+#[ignoreUnusedReturnValue]
 public f<bool> MemberTable.insert(Symbol name, bool isImplicit = false) {
     const unsigned long pos = this.findPosition(name);
     if pos < this.byName.getSize() && this.byOrder.get(this.byName.get(pos)).name == name {
