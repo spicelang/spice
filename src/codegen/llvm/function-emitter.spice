@@ -83,6 +83,7 @@ public p FunctionSpec.ctor() {
  */
 public type FunctionEmitter struct : ILambdaEmitter {
     public const SirBodyTable* bodies // The bodies of the lambdas, `nil` if there is no lambda
+    public Vector<String> incompleteLambdas // The lambdas whose body the checker could not finish, by their position. The module emitter reports them
     CodegenUnit* unit
     const TypeStore* store
     const ConstPool* consts
@@ -354,6 +355,10 @@ public f<llvm::Function> FunctionEmitter.emitLambda(FnEmitContext& parent, SirId
     spec.declSpan = node.header.span;
     spec.debugName = String("lambda.L") + toString(position.line) + "C" + toString(position.col);
     const llvm::BasicBlock origBlock = this.unit.builder.getInsertBlock();
+    // A lambda that the check could not finish is reported like a function: the code of an unfinished body misses what the check did not see
+    if this.bodies.getConst(node.body).hasErrors {
+        this.incompleteLambdas.pushBack(String("lambda at ") + toString(position.line) + ":" + toString(position.col));
+    }
     const llvm::Function fct = this.emit(spec, this.bodies.getConst(node.body));
     this.unit.builder.setInsertPoint(origBlock);
     // The location goes back to the scope of the function around the lambda

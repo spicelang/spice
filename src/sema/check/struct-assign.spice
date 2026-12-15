@@ -288,16 +288,17 @@ public f<FunctionInstanceId> StructAssign.decideTargetDtor(NodeId node, const Ty
     if !isFunctionInstanceId(outcome.ctor) && !takesTemporary {
         return noFunctionInstanceId();
     }
-    // A global, a call or a ternary as target. A captured variable has the state of the variable in the body around the lambda, which the body of the lambda does
-    // not track (5f.4)
-    if lhs.entry.isNone() || lhs.entry.isCapture() {
+    // A global, a call or a ternary as target
+    if lhs.entry.isNone() {
         this.ctx.markUnsupported();
         return noFunctionInstanceId();
     }
     // `result` is constructed by its first assignment. It holds a value only where an earlier assignment is on every path to this one, which the context tracks
     // (issue #1825
     const bool isResult = this.ctx.lookupResultVar() != noLocalId() && lhs.local == this.ctx.lookupResultVar();
-    bool overwrites = isResult ? this.ctx.isResultConstructed(lhs.local) : this.ctx.lifetime.isEntryInitialized(lhs.entry);
+    // The body of a lambda does not track the state of a captured variable: it is the state of the variable in the body around, where the lambda is met
+    bool overwrites = lhs.entry.isCapture() ? this.ctx.isCaptureInitialized(lhs.entry.captureIndex) :
+        (isResult ? this.ctx.isResultConstructed(lhs.local) : this.ctx.lifetime.isEntryInitialized(lhs.entry));
     // `*this = other` in a method overwrites the object of the method. `this` is never marked initialized, so its state does not tell, but the object is
     // constructed whenever a method runs, if the preamble builds all its fields (issue #1901
     const bool isObject = this.isObjectOfMethod(lhs, lhsStruct);
