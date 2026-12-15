@@ -86,6 +86,46 @@ Inside a constructor, a `this.ctor(...)` call must therefore be the first statem
 `this` (e.g. `this.ctor(this.size)`), because no constructor has initialized the fields at that point. The compiler
 rejects all other `this.ctor(...)` calls in a constructor.
 
+## Implicit construction in declarations
+
+A constructor can be marked with the attribute `core.compiler.implicitCtor`. The declaration of a struct variable with a
+value of another type then calls this constructor with the value: `T x = value;` is the same as `T x = T(value);`. This is
+the only place where a constructor is called implicitly. Assignments, function arguments and return statements need
+the explicit call.
+
+The compiler chooses the constructor like for the call `T(value)`. If the chosen constructor has the attribute, it is
+called. In any other case, e.g. if no constructor matches, or the chosen one has no attribute, the declaration is the
+same error as without the feature. Constructors without the attribute are never called implicitly, so the constructor that
+takes a capacity, for example, does not make `Vector<int> v = 5;` valid.
+
+```spice
+type Celsius struct {
+    double degrees
+}
+
+#[core.compiler.implicitCtor]
+p Celsius.ctor(double degrees) {
+    this.degrees = degrees;
+}
+
+type Pixels struct {
+    int count
+}
+
+p Pixels.ctor(int count) { // No attribute: has to be called explicitly
+    this.count = count;
+}
+
+f<int> main() {
+    Celsius c = 21.5;              // Calls Celsius.ctor(double)
+    Pixels px = Pixels(3);         // Pixels px = 3; would be an error
+    printf("%f %d\n", c.degrees, px.count);
+}
+```
+
+The declared variable is constructed in place, like with an explicit constructor call. It works for `const` variables as
+well, but not for references and pointers, or for the parameters of a function.
+
 ## Copy constructors
 
 When a struct value is copied (passed by value, returned by value, or assigned), Spice calls the *copy constructor*

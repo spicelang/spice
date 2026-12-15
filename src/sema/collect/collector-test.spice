@@ -340,6 +340,20 @@ f<bool> testFunctionAttributesFillTheFlags() {
 }
 
 #[test]
+f<bool> testImplicitCtorAndArraySpanAttributesFillTheFlags() {
+    CollectRun run = CollectRun("#[core.compiler.arraySpan]\ntype Span<T> struct {\n    T* data\n    unsigned long size\n}\ntype S struct {\n    int x\n}\n#[core.compiler.implicitCtor]\np S.ctor(int x) {\n    this.x = x;\n}\np S.ctor(const S& other) {\n    this.x = other.x;\n}\n");
+    assert run.ok;
+    assert run.sema.decls.getStruct(run.scopeEntry("Span").decl).isArraySpan;
+    const StructDecl& s = run.sema.decls.getStruct(run.scopeEntry("S").decl);
+    assert !s.isArraySpan && s.methods.getSize() == 2ul;
+    // The attribute is on the first constructor only
+    assert run.sema.decls.getFunction(s.methods.get(0ul)).flags.isImplicitCtor && !run.sema.decls.getFunction(s.methods.get(1ul)).flags.isImplicitCtor;
+    CollectRun wrong = CollectRun("#[core.compiler.implicitCtor]\ntype A struct {}\n");
+    assert !wrong.ok && wrong.error().find("Attribute 'core.compiler.implicitCtor' cannot be used on this target") != -1l;
+    return true;
+}
+
+#[test]
 f<bool> testStructAttributesAndFixedTypeIds() {
     CollectRun run = CollectRun("#[core.compiler.packed, core.compiler.alwaysEmitVTable]\ntype A struct {}\n#[core.compiler.fixedTypeId = 777]\ntype B struct {}\ntype C struct {}\n");
     assert run.ok;

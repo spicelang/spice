@@ -38,6 +38,7 @@ public const string ATTR_CORE_COMPILER_REALLOC_FUNCTION = "core.compiler.realloc
 public const string ATTR_CORE_COMPILER_DEALLOC_FUNCTION = "core.compiler.deallocFunction";
 public const string ATTR_CORE_COMPILER_NO_BUILTINS = "core.compiler.noBuiltins";
 public const string ATTR_CORE_COMPILER_MANUAL_LIFETIME = "core.compiler.manualLifetime"; // New in the re-implementation: fields with a manual lifetime (media/specs/manual-field-lifetime.md)
+public const string ATTR_CORE_COMPILER_IMPLICIT_CTOR = "core.compiler.implicitCtor"; // The declaration `T x = value;` calls this constructor with the value
 public const string ATTR_CORE_COMPILER_ARRAY_SPAN = "core.compiler.arraySpan"; // A sized array converts implicitly to this struct, which is `{T* data; unsigned long size}`
 public const string ATTR_TEST = "test";
 public const string ATTR_TEST_NAME = "test.name";
@@ -108,7 +109,7 @@ public f<bool> getAttrConfig(const String& key, AttrConfig& out) {
         out = AttrConfig(getTargetMask(AttrTarget::STRUCT) | getTargetMask(AttrTarget::INTERFACE) | getTargetMask(AttrTarget::UNION), AttrType::INT);
     } else if key == ATTR_CORE_LINKER_DLL {
         out = AttrConfig(getTargetMask(AttrTarget::EXT_DECL), AttrType::BOOL);
-    } else if key == ATTR_CORE_COMPILER_MANGLE || key == ATTR_CORE_COMPILER_NO_RETURN || key == ATTR_CORE_COMPILER_COLD {
+    } else if key == ATTR_CORE_COMPILER_MANGLE || key == ATTR_CORE_COMPILER_NO_RETURN || key == ATTR_CORE_COMPILER_COLD || key == ATTR_CORE_COMPILER_IMPLICIT_CTOR {
         out = AttrConfig(getTargetMask(AttrTarget::FCT_PROC) | getTargetMask(AttrTarget::EXT_DECL), AttrType::BOOL);
     } else if key == ATTR_CORE_COMPILER_RED_ZONE || key == ATTR_CORE_COMPILER_PANIC_HANDLER || key == ATTR_CORE_COMPILER_ALLOC_FUNCTION ||
         key == ATTR_CORE_COMPILER_REALLOC_FUNCTION || key == ATTR_CORE_COMPILER_DEALLOC_FUNCTION || key == ATTR_CORE_COMPILER_NO_BUILTINS {

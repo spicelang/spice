@@ -1,0 +1,57 @@
+import "std/data/span";
+
+// The declaration of a struct variable with a value of another type calls the constructor that is marked with core.compiler.implicitCtor
+type Bag struct {
+    int total
+    unsigned long count
+}
+
+#[core.compiler.implicitCtor]
+p Bag.ctor(Span<const int> items) {
+    this.total = 0;
+    this.count = items.getSize();
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        this.total += items.get(i);
+    }
+    printf("Bag(span of %lu)\n", this.count);
+}
+
+// No attribute: only an explicit call constructs the bag with it
+p Bag.ctor(int capacity) {
+    this.total = 0;
+    this.count = cast<unsigned long>(capacity);
+    printf("Bag(capacity %d)\n", capacity);
+}
+
+p Bag.ctor(const Bag& other) {
+    this.total = other.total;
+    this.count = other.count;
+    printf("Bag(copy)\n");
+}
+
+p Bag.dtor() {
+    printf("~Bag(%d)\n", this.total);
+}
+
+type Label struct {
+    string text
+}
+
+#[core.compiler.implicitCtor]
+p Label.ctor(string text) {
+    this.text = text;
+}
+
+f<int> main() {
+    // An array literal and an array variable convert to the span of the constructor
+    Bag a = [1, 2, 3];
+    int[2] arr = [10, 20];
+    Bag b = arr;
+    // The constructors without the attribute are called explicitly, and a copy of the same type is no conversion
+    Bag c = Bag(4);
+    Bag d = a;
+    const Bag e = [5, 6];
+    Label l = "hello";
+    printf("%d %d %d %d %d %s\n", a.total, b.total, c.total, d.total, e.total, l.text);
+    return 0;
+}

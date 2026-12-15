@@ -1,0 +1,13 @@
+// The declaration of a reference does not construct a struct, also with a constructor with the attribute
+type Pixels struct {
+    int count
+}
+
+#[core.compiler.implicitCtor]
+p Pixels.ctor(int count) {
+    this.count = count;
+}
+
+f<int> main() {
+    Pixels& pixels = 3;
+}

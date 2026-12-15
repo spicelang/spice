@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:11:5:
+Wrong data type for operator: Cannot apply '=' operator on types Pixels and int
+
+11  Pixels pixels = 3;
+    ^^^^^^^^^^^^^^^^^

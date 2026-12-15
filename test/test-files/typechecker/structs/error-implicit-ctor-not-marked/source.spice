@@ -1,0 +1,12 @@
+// The constructor without the attribute is not called by the declaration
+type Pixels struct {
+    int count
+}
+
+p Pixels.ctor(int count) {
+    this.count = count;
+}
+
+f<int> main() {
+    Pixels pixels = 3;
+}

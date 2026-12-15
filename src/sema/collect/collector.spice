@@ -297,6 +297,7 @@ f<FunctionFlags> DeclCollector.readFunctionFlags(NodeId attrLst, bool isProcedur
     }
     flags.isNoReturn = attrs.getBool(ATTR_CORE_COMPILER_NO_RETURN);
     flags.isCold = attrs.getBool(ATTR_CORE_COMPILER_COLD);
+    flags.isImplicitCtor = attrs.getBool(ATTR_CORE_COMPILER_IMPLICIT_CTOR);
     flags.isPanicHandler = attrs.getBool(ATTR_CORE_COMPILER_PANIC_HANDLER);
     // A function has one kind here, the last one wins: only a program that sets several differs
     if attrs.getBool(ATTR_CORE_COMPILER_ALLOC_FUNCTION) {

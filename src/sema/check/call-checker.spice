@@ -758,6 +758,18 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
         }
         return this.reportNotFound(call, request.name, request.thisType, args);
     }
+    return this.finishCtorCall(call, entry.decl, request, answer, args, argNodes);
+}
+
+/**
+ * What follows the match of a constructor call by the name of its struct: the error of several matches, the visibility, the `Arg` of each argument and the
+ * `CtorCall`. The value is a temporary of the struct, without the public qualifier
+ *
+ * @param structDecl The declaration of the struct
+ * @param answer The outcome of the overload resolution, which found a constructor
+ */
+f<TypedExpr> CallChecker.finishCtorCall(NodeId call, DeclId structDecl, const OverloadRequest& request, const OverloadResult& answer, const Vector<TypedExpr>& args,
+    const Vector<NodeId>& argNodes) {
     if answer.isAmbiguous() {
         this.reportAmbiguity(call, request, answer);
     }
@@ -766,7 +778,7 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
     if this.hasVarargInstance(match) {
         return this.needsOwnInstance();
     }
-    if !this.isMethodVisible(call, entry.decl, match) {
+    if !this.isMethodVisible(call, structDecl, match) {
         return this.unresolved();
     }
     // The temporary of the struct needs the decision about its destructor
@@ -789,6 +801,40 @@ f<TypedExpr> CallChecker.checkCtorCall(NodeId call, const NameEntry& entry, cons
         ctorExpr.temp = this.ctx.addTemp(call, structType, ctorExpr.node);
     }
     return ctorExpr;
+}
+
+/**
+ * The implicit construction of the variable of a declaration `T x = value;`: the call `T(value)`, if the constructor that the overload resolution chooses is marked
+ * with `core.compiler.implicitCtor`. Any other outcome (no match, a constructor without the attribute, a struct without an instance) leaves the declaration to
+ * the rules of the assignment, and reports nothing
+ *
+ * @param call The declaration, for the position of the construction
+ * @param valueNode The node of the value, for the position of the argument
+ * @param structType The declared struct, by value
+ * @param value The checked value
+ * @param constructed Receives the construction as a temporary of the struct. An unresolved expression after an error that was reported
+ * @return Whether the variable is constructed by the constructor
+ */
+public f<bool> CallChecker.checkImplicitCtor(NodeId call, NodeId valueNode, const QualType& structType, const TypedExpr& value, TypedExpr& constructed) {
+    StructInstanceId instanceId;
+    if !this.sema.instances.findStruct(structType.id, instanceId) {
+        return false;
+    }
+    Vector<TypedExpr> args;
+    args.pushBack(value);
+    Vector<NodeId> argNodes;
+    argNodes.pushBack(valueNode);
+    const Vector<QualType> noTemplateTypes;
+    const DeclId structDecl = this.sema.instances.structs.get(instanceId).decl;
+    OverloadRequest request = this.makeRequest(call, this.ctorName, args, noTemplateTypes);
+    request.owner = structDecl;
+    request.thisType = QualType(structType.id, getDefaultQualifiers(TypeKind::STRUCT));
+    const OverloadResult answer = this.matcher.match(request);
+    if !answer.isFound() || !this.sema.decls.getFunction(answer.matches.get(0ul).decl).flags.isImplicitCtor {
+        return false;
+    }
+    constructed = this.finishCtorCall(call, structDecl, request, answer, args, argNodes);
+    return true;
 }
 
 /**

@@ -1,0 +1,11 @@
+Bag(span of 3)
+Bag(span of 2)
+Bag(capacity 4)
+Bag(copy)
+Bag(span of 2)
+6 30 0 6 11 hello
+~Bag(11)
+~Bag(6)
+~Bag(0)
+~Bag(30)
+~Bag(6)

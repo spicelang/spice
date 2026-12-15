@@ -389,6 +389,10 @@ public f<bool> ExprChecker.checkDefaultCtor(NodeId node, const QualType& structT
     return this.calls.checkDefaultCtor(node, structType, ctor);
 }
 
+public f<bool> ExprChecker.checkImplicitCtor(NodeId node, NodeId valueNode, const QualType& structType, const TypedExpr& value, TypedExpr& constructed) {
+    return this.calls.checkImplicitCtor(node, valueNode, structType, value, constructed);
+}
+
 public f<TypedExpr> ExprChecker.checkCaseConstant(NodeId constant) {
     return this.atomic.checkCaseConstant(constant);
 }
