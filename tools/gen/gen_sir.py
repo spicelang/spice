@@ -31,15 +31,14 @@ KEYWORDS = {"type", "struct", "enum", "interface", "alias", "const", "signed", "
 SCALARS = {"bool": "false", "unsigned int": "0u", "unsigned long": "0ul", "Span": "Span()", "QualType": "QualType()",
            "SirId": "noSirId()", "LocalId": "noLocalId()", "TempId": "noTempId()", "FieldIndex": "noFieldIndex()",
            "ConstId": "noConstId()", "StringId": "noStringId()", "OpRuleId": "noOpRuleId()", "DeclId": "noDeclId()",
-           "FunctionInstanceId": "noFunctionInstanceId()", "SirBodyId": "noSirBodyId()", "StructInstanceId": "Id<StructInstance>(UINT_MAX_VALUE)",
-           "InterfaceInstanceId": "Id<InterfaceInstance>(UINT_MAX_VALUE)"}
+           "FunctionInstanceId": "noFunctionInstanceId()", "SirBodyId": "noSirBodyId()", "StructInstanceId": "Id<StructInstance>(UINT_MAX_VALUE)"}
 ID_TYPES = {"SirId", "LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "OpRuleId", "DeclId", "FunctionInstanceId",
-            "SirBodyId", "StructInstanceId", "InterfaceInstanceId"}
+            "SirBodyId", "StructInstanceId"}
 # The ids that index a table of the compilation, which the stable text form of a node writes as a name (`ISirNames`): the type, the name of the short form
 # in the helpers of the printer and the method of `ISirNames`
 RESOLVED_IDS = [("FunctionInstanceId", "Function", "getFunctionName"), ("StructInstanceId", "Struct", "getStructName"),
-                ("InterfaceInstanceId", "Interface", "getInterfaceName"), ("DeclId", "Decl", "getDeclName"), ("OpRuleId", "OpRule", "getOpRuleName"),
-                ("ConstId", "Const", "getConstText"), ("StringId", "String", "getStringText"), ("SirBodyId", "Body", "getBodyName")]
+                ("DeclId", "Decl", "getDeclName"), ("OpRuleId", "OpRule", "getOpRuleName"), ("ConstId", "Const", "getConstText"),
+                ("StringId", "String", "getStringText"), ("SirBodyId", "Body", "getBodyName")]
 ID_LISTS = {"LocalId": "Id<LocalTag>", "FieldIndex": "Id<FieldTag>"}  # the types of an `ids` member and their constructor
 
 
@@ -159,15 +158,14 @@ def own(path: str) -> str:
 
 
 TYPE_IMPORTS = {"Span": '"@/source/span"', "QualType": '"@/sema/types/type-store"', "DeclId": '"@/sema/model/decl-id"',
-                "FunctionInstanceId": '"@/sema/model/instances"', "SirBodyId": '"@/sema/model/instances"', "StructInstanceId": '"@/sema/model/instances"',
-                "InterfaceInstanceId": '"@/sema/model/instances"'}
+                "FunctionInstanceId": '"@/sema/model/instances"', "SirBodyId": '"@/sema/model/instances"', "StructInstanceId": '"@/sema/model/instances"'}
 
 
 def node_imports(nodes: list[Node]) -> list[str]:
     """The imports of a node file: only those of the types that its members use"""
     types = {m.type for n in nodes for m in n.members if m.form == "field"}
     imports = {TYPE_IMPORTS[t] for t in types if t in TYPE_IMPORTS}
-    if types & {"StructInstanceId", "InterfaceInstanceId"}:
+    if "StructInstanceId" in types:
         imports.add('"std/type/types"')  # UINT_MAX_VALUE of the default of the ids
     if types & {"LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "OpRuleId"} or any(m.form == "ids" for n in nodes for m in n.members):
         imports.add(BODY_IDS)

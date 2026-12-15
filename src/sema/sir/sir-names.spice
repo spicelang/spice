@@ -26,11 +26,6 @@ public type ISirNames interface {
     public f<String> getStructName(StructInstanceId id);
 
     /**
-     * @return The signature of the interface instance
-     */
-    public f<String> getInterfaceName(InterfaceInstanceId id);
-
-    /**
      * @return The name of the declaration
      */
     public f<String> getDeclName(DeclId id);
