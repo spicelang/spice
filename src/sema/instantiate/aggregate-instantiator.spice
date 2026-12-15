@@ -351,7 +351,7 @@ public f<bool> AggregateInstantiator.matchStruct(DeclId decl, const Vector<QualT
  * A field with a manual lifetime cannot be a reference, also not after the substitution of a template type: `Slot<int&>` with a manual `T payload`. The check of the
  * declaration only sees the generic type
  */
-// New in spice-next (issue #1812, media/specs/manual-field-lifetime.md)
+// New in the re-implementation (issue #1812, media/specs/manual-field-lifetime.md)
 p AggregateInstantiator.checkManualFields(DeclId decl, const Vector<QualType>& fieldTypes, const Span& span) {
     const StructDecl& structDecl = this.sema.decls.getStruct(decl);
     for unsigned long i = 0ul; i < fieldTypes.getSize() && i < structDecl.fields.getSize(); i++ {

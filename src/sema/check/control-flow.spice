@@ -125,7 +125,7 @@ f<bool> ControlFlowAnalyzer.switchReturns(SirId node) {
  * @return Whether no path through the node continues behind it: every path returns or calls a function that does not return. In contrast to
  * `returnsOnAllPaths`, an assignment to `result` does not end the path, and the flag `resultAssigned` is not touched
  */
-// New in spice-next (issue #1825): the merge of the state of `result` behind an if statement needs the branches that continue
+// New in the re-implementation (issue #1825): the merge of the state of `result` behind an if statement needs the branches that continue
 public f<bool> ControlFlowAnalyzer.leavesOnAllPaths(SirId node) {
     const bool assignedBefore = this.resultAssigned;
     this.resultAssignEnds = false;

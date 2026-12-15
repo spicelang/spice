@@ -106,7 +106,7 @@ f<bool> testLinkExecutable() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-exe");
+    const FilePath dir = makeUniqueTestDir("spice-link-exe");
     Vector<string> tools;
     tools.pushBack("clang");
     tools.pushBack("ld");
@@ -138,7 +138,7 @@ f<bool> testLinkWithOverriddenTools() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-override");
+    const FilePath dir = makeUniqueTestDir("spice-link-override");
     Vector<string> tools;
     tools.pushBack("clang");
     tools.pushBack("ld");
@@ -212,7 +212,7 @@ f<bool> testExplicitLldIsTheWebAssemblyLinkerForWebAssembly() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-wasm-lld");
+    const FilePath dir = makeUniqueTestDir("spice-link-wasm-lld");
     Vector<string> tools;
     tools.pushBack("clang");
     tools.pushBack("ld.lld");
@@ -241,7 +241,7 @@ f<bool> testLinkFailureAndOutput() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-fail");
+    const FilePath dir = makeUniqueTestDir("spice-link-fail");
     Vector<string> tools;
     tools.pushBack("gcc");
     tools.pushBack("ld");
@@ -282,7 +282,7 @@ f<bool> testArchiveAndMissingTools() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-archive");
+    const FilePath dir = makeUniqueTestDir("spice-link-archive");
     Vector<string> noTools;
     ToolLocator emptyLocator = toolchainIn(dir, noTools);
     LinkSettings settings = hostedSettings();
@@ -316,7 +316,7 @@ f<bool> testAdditionalSourceIsCompiledFirst() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-additional");
+    const FilePath dir = makeUniqueTestDir("spice-link-additional");
     Vector<string> tools;
     tools.pushBack("clang");
     tools.pushBack("ld");
@@ -349,7 +349,7 @@ f<bool> testAdditionalSourceIsCompiledAgainWithNewArguments() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-recompile");
+    const FilePath dir = makeUniqueTestDir("spice-link-recompile");
     Vector<string> tools;
     tools.pushBack("clang");
     tools.pushBack("ld");
@@ -391,7 +391,7 @@ f<bool> testBuiltinsLibraryIsLinkedFreestanding() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-builtins");
+    const FilePath dir = makeUniqueTestDir("spice-link-builtins");
     Vector<string> tools;
     tools.pushBack("clang");
     tools.pushBack("ld.lld");
@@ -427,7 +427,7 @@ f<bool> testCleanupDeletesEmittedObjects() {
     if !isUnixBased() {
         return true; // LCOV_EXCL_LINE - coverage runs on Linux
     }
-    const FilePath dir = makeUniqueTestDir("spice-next-link-cleanup");
+    const FilePath dir = makeUniqueTestDir("spice-link-cleanup");
     Vector<string> noTools;
     const ToolLocator locator = toolchainIn(dir, noTools);
     writeTestFile(dir / "a.o", "");
@@ -455,7 +455,7 @@ f<bool> testLinkWithTheHostToolchain() {
         return true; // LCOV_EXCL_LINE - needs a toolchain
     }
     // The additional source is compiled on a background thread and linked: it is a whole program
-    const FilePath dir = makeUniqueTestDir("spice-next-link-host");
+    const FilePath dir = makeUniqueTestDir("spice-link-host");
     writeTestFile(dir / "main.c", "int main(void) { return 7; }\n");
     LinkSettings settings = hostedSettings();
     settings.triple = llvm::getDefaultTargetTriple(); // The host linker links for the host

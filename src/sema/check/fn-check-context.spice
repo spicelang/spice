@@ -185,7 +185,7 @@ public p FnCheckContext.leaveScope() {
 /**
  * Note that `result` was assigned: from here on, up to the end of the innermost branch or loop, it holds a value
  */
-// New in spice-next (issue #1825).
+// New in the re-implementation (issue #1825).
 public p FnCheckContext.markResultConstructed() {
     this.resultConstructed = true;
 }
@@ -436,7 +436,7 @@ public f<LocalId> FnCheckContext.lookupThisVar() {
  * @param base The value that the field is read from
  * @return Whether the field belongs to the object of a `const` method that is checked
  */
-// New in spice-next (issue #1827).
+// New in the re-implementation (issue #1827).
 public f<bool> FnCheckContext.isConstObjectPart(const TypedExpr& base) {
     if this.isConstMethod && base.local != noLocalId() && base.local == this.thisLocal {
         return true;

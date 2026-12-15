@@ -23,7 +23,7 @@ ext f<int> remove(string);
  * @return The path of a scratch object file of a test
  */
 f<String> scratchPath(string name) {
-    return String(getTempDir()) + "/spice-next-" + name + ".o";
+    return String(getTempDir()) + "/spice-" + name + ".o";
 }
 
 /**
@@ -89,9 +89,9 @@ f<bool> testAssemblyTextHasTheFunctionLabel() {
 #[test]
 f<bool> testObjectFileCantBeOpened() {
     TestBodyBuilder builder;
-    builder.objectPath = String("/nonexistent-directory/spice-next/out.o");
+    builder.objectPath = String("/nonexistent-directory/spice/out.o");
     emitMain(builder);
-    assert builder.emitError == "File '/nonexistent-directory/spice-next/out.o' could not be opened";
+    assert builder.emitError == "File '/nonexistent-directory/spice/out.o' could not be opened";
     return true;
 }
 
