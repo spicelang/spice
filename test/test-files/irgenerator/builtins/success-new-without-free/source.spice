@@ -1,0 +1,8 @@
+// __new calls into the memory runtime on its own. A program that owns the memory in a global variable and frees nothing (no heap variable goes out of scope)
+// has to link all the same
+heap int* GLOBAL;
+
+f<int> main() {
+    GLOBAL = __new<int>(42);
+    printf("%d\n", *GLOBAL);
+}

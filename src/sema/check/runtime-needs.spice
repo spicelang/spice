@@ -53,6 +53,16 @@ public f<bool> RuntimeNeeds.freesHeapVariables() {
 }
 
 /**
+ * `__new` allocates with `sAllocUnsafe` of the memory runtime, whether or not the program frees anything. The memory runtime and the string runtime allocate
+ * manually, so they ask for nothing, like for the free of a heap variable
+ */
+public p RuntimeNeeds.forHeapAlloc() {
+    if this.freesHeapVariables() {
+        this.resolver.requestRuntimeModule(RuntimeModule::MEMORY_RT);
+    }
+}
+
+/**
  * The free of a heap variable at the end of its scope calls into the memory runtime
  */
 public p RuntimeNeeds.forScopeFree() {
