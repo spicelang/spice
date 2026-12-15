@@ -4,16 +4,23 @@
 import "@/sema/model/const-value";
 
 /**
- * The folding of the operators of constant expressions (plan section 5.8), as pure functions over `ConstValue`. They port
- * `ASTNode.getCompileTimeValue` and keep its rules, bugs included (the plan reproduces a bug first and fixes it as a recorded
- * deviation, section 8.8):
+ * The folding of the operators of constant expressions (plan section 5.8), as pure functions over `ConstValue`. They compute what the code
+ * generator emits for the same operator, so a folded value is the value that the program computes at runtime:
  *
- * - every operand is read with `asLong`, whatever its type. A narrow value is zero-extended, so the int -1 is 4294967295 for a comparison or
- *   a shift. A double is folded as its bit pattern, a string as its offset;
- * - the result is a long, except for the logical, equality and relational operators and `!`, whose result is a bool;
- * - casts and the postfix `++` and `--` return the operand unchanged, so they need no function here.
+ * - every operand is read in its own type (`FoldType`): a narrow signed value is sign-extended and a narrow unsigned value is zero-extended,
+ *   so the int -1 is -1 and the unsigned int -1 is 4294967295. A double is read as a double, a string as its offset;
+ * - an integer operation converts both operands to the wider type like C does. The signedness of the wider type decides about the comparisons,
+ *   `/` and `%`. For the same width, the operation is signed if both operands are. The arithmetic and bitwise operators wrap at the width of the
+ *   result type (two's complement, no operation relies on signed overflow);
+ * - the result has the kind of the result type, with its bits normalized to the width of the kind: narrow values are stored zero-extended;
+ * - an operator on a string has no fold: a string constant is the offset of its text, and the program compares the texts;
+ * - if one of the operands is a double, the other one is converted to a double (by its own signedness) and the operator is evaluated with
+ *   IEEE 754 arithmetic. A division by zero is no error then. The remainder of doubles has no fold (`unfoldable`);
+ * - casts between integers and doubles convert the value, see `foldCast`. Casts to and from every other kind keep the value;
+ * - the postfix `++` and `--` return the operand unchanged, so they need no function here.
  *
- * Chains (`a + b - c`) are folded left-associatively by the caller, which applies `foldBinary` to the accumulator and the next operand.
+ * Chains (`a + b - c`) are folded left-associatively by the caller, which applies `foldBinary` to the accumulator and the next operand and passes
+ * the types of the operands and of the result, as the type checker computed them.
  *
  * `||` and `&&` are lazy: the fold stops at the first operand that decides the result, so later operands are never evaluated, and
  * neither is a nested division by zero (a hard error). `foldBinary` gets operands that exist already, so the caller has to ask
@@ -50,20 +57,41 @@ public type FoldUnaryOp enum {
 }
 
 /**
+ * The type of an operand or of a result of a fold, as far as the fold depends on it: the kind and the signedness of an integer
+ */
+public type FoldType struct {
+    public ConstKind kind
+    public bool isSigned
+}
+
+public p FoldType.ctor() {
+    this.kind = ConstKind::LONG;
+    this.isSigned = true;
+}
+
+public p FoldType.ctor(ConstKind kind, bool isSigned) {
+    this.kind = kind;
+    this.isSigned = isSigned;
+}
+
+/**
  * Result of a fold. A division by zero has no value (`value` is a long 0 then): the caller reports the diagnostic `Dividing by zero is not
- * allowed.` at the divisor (a hard error for the lazy fold,, a soft error in the check of the type checker).
- *
- * The flag is the rule of the lazy fold: the divisor read as a long is zero. The check of the type checker is different: it tests the divisor
- * in its own type (`isZeroInKind`) and skips a divisor that contains a double constant. The checker integration (5a.5) uses that one.
+ * allowed.` at the divisor (a hard error for the lazy fold, a soft error in the check of the type checker). A fold that is `unfoldable` has no
+ * value either, but it is no error: the operator is evaluated at runtime (the remainder of doubles, the conversion of a double that is out of
+ * the range of the integer or is NaN, which is undefined at runtime).
  */
 public type FoldResult struct {
     public ConstValue value
     public bool divisionByZero = false
+    public bool unfoldable = false
 }
 
 public p FoldResult.ctor() {
     this.divisionByZero = false;
+    this.unfoldable = false;
 }
+
+const long UBYTE_MASK = 255l;
 
 // Signed `+`, `-` and `*` of Spice wrap on overflow (two's complement, the instructions carry no `nsw` flag). The fold computes on `unsigned long`
 // and casts back, so that the compiler itself does not rely on signed overflow.
@@ -79,8 +107,176 @@ f<long> wrapMul(long a, long b) {
     return cast<long>(cast<unsigned long>(a) * cast<unsigned long>(b));
 }
 
-// The shift count is masked to six bits, like the x86 shift that the compiler ran on.
-const long SHIFT_COUNT_MASK = 63l;
+/**
+ * @return The width of the kind in bits. A bool, a char and a byte are stored in a byte. A double and a string offset have 64 bits
+ */
+f<unsigned int> getWidth(ConstKind kind) {
+    switch kind {
+        case ConstKind::INT: { return 32u; }
+        case ConstKind::SHORT: { return 16u; }
+        case ConstKind::BYTE, ConstKind::CHAR, ConstKind::BOOL: { return 8u; }
+        default: { return 64u; }
+    }
+}
+
+f<bool> isIntegerKind(ConstKind kind) {
+    return kind == ConstKind::INT || kind == ConstKind::SHORT || kind == ConstKind::LONG || kind == ConstKind::BYTE || kind == ConstKind::CHAR;
+}
+
+// The low `width` bits of the value, as a non-negative long (for a width below 64)
+f<long> zeroExtend(long value, unsigned int width) {
+    if width >= 64u {
+        return value;
+    }
+    return value & ((1l << cast<long>(width)) - 1l);
+}
+
+// The low `width` bits of the value, with the highest of them as the sign
+f<long> signExtend(long value, unsigned int width) {
+    if width >= 64u {
+        return value;
+    }
+    const long sign = 1l << cast<long>(width - 1u);
+    return (zeroExtend(value, width) ^ sign) - sign;
+}
+
+f<long> extend(long value, unsigned int width, bool isSigned) {
+    return isSigned ? signExtend(value, width) : zeroExtend(value, width);
+}
+
+/**
+ * The integer of a value, as a long: extended by the signedness of its type
+ */
+f<long> readInteger(const ConstValue& value, const FoldType& valueType) {
+    if valueType.kind == ConstKind::BOOL {
+        return (value.bits & UBYTE_MASK) != 0l ? 1l : 0l;
+    }
+    return extend(value.bits, getWidth(valueType.kind), valueType.isSigned);
+}
+
+/**
+ * The value of a long in the width of the kind: narrow values are stored zero-extended
+ */
+f<ConstValue> makeResult(long value, const FoldType& resultType) {
+    if resultType.kind == ConstKind::BOOL {
+        return ConstValue(ConstKind::BOOL, value != 0l ? 1l : 0l);
+    }
+    return ConstValue(resultType.kind, zeroExtend(value, getWidth(resultType.kind)));
+}
+
+f<double> readDouble(const ConstValue& value, const FoldType& valueType) {
+    if valueType.kind == ConstKind::DOUBLE {
+        return value.asDouble();
+    }
+    const long integer = readInteger(value, valueType);
+    return valueType.isSigned ? cast<double>(integer) : cast<double>(cast<unsigned long>(integer));
+}
+
+/**
+ * Like the code generator: both operands are converted to the wider type, so its signedness decides. For the same width, the operation is
+ * signed if both operands are
+ */
+f<bool> isSignedOperation(const FoldType& lhsType, const FoldType& rhsType) {
+    const unsigned int lhsWidth = getWidth(lhsType.kind);
+    const unsigned int rhsWidth = getWidth(rhsType.kind);
+    if lhsWidth != rhsWidth {
+        return lhsWidth > rhsWidth ? lhsType.isSigned : rhsType.isSigned;
+    }
+    return lhsType.isSigned && rhsType.isSigned;
+}
+
+// The shift count is masked to the width of the shifted type, like the shift instructions of the targets do. The shift of an operand
+// that is no integer has no fold
+f<FoldResult> foldShift(FoldOp op, const ConstValue& lhs, const FoldType& lhsType, const ConstValue& rhs, const FoldType& rhsType, const FoldType& resultType) {
+    FoldResult out;
+    const unsigned int width = getWidth(lhsType.kind);
+    const long a = readInteger(lhs, lhsType);
+    const long count = readInteger(rhs, rhsType) & cast<long>(width - 1u);
+    if op == FoldOp::SHIFT_LEFT {
+        out.value = makeResult(a << count, resultType);
+    } else if lhsType.isSigned { // An arithmetic shift of the sign-extended value
+        out.value = makeResult(a >> count, resultType);
+    } else { // A logical shift of the zero-extended value
+        out.value = makeResult(cast<long>(cast<unsigned long>(a) >> cast<unsigned long>(count)), resultType);
+    }
+    return out;
+}
+
+f<FoldResult> foldIntegers(FoldOp op, const ConstValue& lhs, const FoldType& lhsType, const ConstValue& rhs, const FoldType& rhsType,
+    const FoldType& resultType) {
+    if op == FoldOp::SHIFT_LEFT || op == FoldOp::SHIFT_RIGHT {
+        return foldShift(op, lhs, lhsType, rhs, rhsType, resultType);
+    }
+    FoldResult out;
+    // Both operands are converted to the wider type
+    const unsigned int lhsWidth = getWidth(lhsType.kind);
+    const unsigned int rhsWidth = getWidth(rhsType.kind);
+    const unsigned int width = lhsWidth > rhsWidth ? lhsWidth : rhsWidth;
+    const bool isSigned = isSignedOperation(lhsType, rhsType);
+    const long a = extend(readInteger(lhs, lhsType), width, isSigned);
+    const long b = extend(readInteger(rhs, rhsType), width, isSigned);
+    const unsigned long ua = cast<unsigned long>(a);
+    const unsigned long ub = cast<unsigned long>(b);
+    switch op {
+        case FoldOp::BIT_OR: { out.value = makeResult(a | b, resultType); }
+        case FoldOp::BIT_XOR: { out.value = makeResult(a ^ b, resultType); }
+        case FoldOp::BIT_AND: { out.value = makeResult(a & b, resultType); }
+        case FoldOp::EQUAL: { out.value = makeConstBool(a == b); }
+        case FoldOp::NOT_EQUAL: { out.value = makeConstBool(a != b); }
+        case FoldOp::LESS: { out.value = makeConstBool(isSigned ? a < b : ua < ub); }
+        case FoldOp::GREATER: { out.value = makeConstBool(isSigned ? a > b : ua > ub); }
+        case FoldOp::LESS_EQUAL: { out.value = makeConstBool(isSigned ? a <= b : ua <= ub); }
+        case FoldOp::GREATER_EQUAL: { out.value = makeConstBool(isSigned ? a >= b : ua >= ub); }
+        case FoldOp::ADD: { out.value = makeResult(wrapAdd(a, b), resultType); }
+        case FoldOp::SUB: { out.value = makeResult(wrapSub(a, b), resultType); }
+        case FoldOp::MUL: { out.value = makeResult(wrapMul(a, b), resultType); }
+        case FoldOp::DIV: {
+            if b == 0l {
+                out.divisionByZero = true;
+            } else if !isSigned {
+                out.value = makeResult(cast<long>(ua / ub), resultType);
+            } else if b == -1l { // `MIN / -1` wraps to MIN, which a division would trap on
+                out.value = makeResult(wrapSub(0l, a), resultType);
+            } else {
+                out.value = makeResult(a / b, resultType);
+            }
+        }
+        case FoldOp::REM: {
+            if b == 0l {
+                out.divisionByZero = true;
+            } else if !isSigned {
+                out.value = makeResult(cast<long>(ua % ub), resultType);
+            } else if b == -1l {
+                out.value = makeResult(0l, resultType);
+            } else {
+                out.value = makeResult(a % b, resultType);
+            }
+        }
+        default: { out.unfoldable = true; } // The logical operators are handled by the caller
+    }
+    return out;
+}
+
+// IEEE 754 arithmetic. The comparisons are the ordered ones of the code generator: every comparison with a NaN is false, also `!=`
+f<FoldResult> foldDoubles(FoldOp op, const ConstValue& lhs, const FoldType& lhsType, const ConstValue& rhs, const FoldType& rhsType) {
+    FoldResult out;
+    const double a = readDouble(lhs, lhsType);
+    const double b = readDouble(rhs, rhsType);
+    switch op {
+        case FoldOp::ADD: { out.value = makeConstDouble(a + b); }
+        case FoldOp::SUB: { out.value = makeConstDouble(a - b); }
+        case FoldOp::MUL: { out.value = makeConstDouble(a * b); }
+        case FoldOp::DIV: { out.value = makeConstDouble(a / b); }
+        case FoldOp::EQUAL: { out.value = makeConstBool(a == b); }
+        case FoldOp::NOT_EQUAL: { out.value = makeConstBool(a < b || a > b); }
+        case FoldOp::LESS: { out.value = makeConstBool(a < b); }
+        case FoldOp::GREATER: { out.value = makeConstBool(a > b); }
+        case FoldOp::LESS_EQUAL: { out.value = makeConstBool(a <= b); }
+        case FoldOp::GREATER_EQUAL: { out.value = makeConstBool(a >= b); }
+        default: { out.unfoldable = true; } // The remainder, and the operators that need integers
+    }
+    return out;
+}
 
 /**
  * Fold a binary operator
@@ -89,50 +285,29 @@ const long SHIFT_COUNT_MASK = 63l;
  *
  * @param op Operator
  * @param lhs Left operand (the accumulator of a chain)
+ * @param lhsType Type of the left operand
  * @param rhs Right operand
- * @return Value, or the division by zero flag
+ * @param rhsType Type of the right operand
+ * @param resultType Type of the result, as the type checker computed it for the operator
+ * @return Value, or the division by zero flag, or the flag that there is no fold
  */
-public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const ConstValue& rhs) {
-    FoldResult out;
-    const long a = lhs.asLong();
-    const long b = rhs.asLong();
-    switch op {
-        case FoldOp::LOGICAL_OR: { out.value = makeConstBool(lhs.asBool() || rhs.asBool()); }
-        case FoldOp::LOGICAL_AND: { out.value = makeConstBool(lhs.asBool() && rhs.asBool()); }
-        case FoldOp::BIT_OR: { out.value = makeConstLong(a | b); }
-        case FoldOp::BIT_XOR: { out.value = makeConstLong(a ^ b); }
-        case FoldOp::BIT_AND: { out.value = makeConstLong(a & b); }
-        case FoldOp::EQUAL: { out.value = makeConstBool(a == b); }
-        case FoldOp::NOT_EQUAL: { out.value = makeConstBool(a != b); }
-        case FoldOp::LESS: { out.value = makeConstBool(a < b); }
-        case FoldOp::GREATER: { out.value = makeConstBool(a > b); }
-        case FoldOp::LESS_EQUAL: { out.value = makeConstBool(a <= b); }
-        case FoldOp::GREATER_EQUAL: { out.value = makeConstBool(a >= b); }
-        case FoldOp::SHIFT_LEFT: { out.value = makeConstLong(a << (b & SHIFT_COUNT_MASK)); }
-        case FoldOp::SHIFT_RIGHT: { out.value = makeConstLong(a >> (b & SHIFT_COUNT_MASK)); }
-        case FoldOp::ADD: { out.value = makeConstLong(wrapAdd(a, b)); }
-        case FoldOp::SUB: { out.value = makeConstLong(wrapSub(a, b)); }
-        case FoldOp::MUL: { out.value = makeConstLong(wrapMul(a, b)); }
-        case FoldOp::DIV: {
-            if b == 0l {
-                out.divisionByZero = true;
-            } else if b == -1l {
-                out.value = makeConstLong(wrapSub(0l, a));
-            } else {
-                out.value = makeConstLong(a / b);
-            }
-        }
-        case FoldOp::REM: {
-            if b == 0l {
-                out.divisionByZero = true;
-            } else if b == -1l {
-                out.value = makeConstLong(0l);
-            } else {
-                out.value = makeConstLong(a % b);
-            }
-        }
+public f<FoldResult> foldBinary(FoldOp op, const ConstValue& lhs, const FoldType& lhsType, const ConstValue& rhs, const FoldType& rhsType,
+    const FoldType& resultType) {
+    if op == FoldOp::LOGICAL_OR || op == FoldOp::LOGICAL_AND {
+        FoldResult out;
+        out.value = makeConstBool(op == FoldOp::LOGICAL_OR ? lhs.asBool() || rhs.asBool() : lhs.asBool() && rhs.asBool());
+        return out;
     }
-    return out;
+    if lhsType.kind == ConstKind::DOUBLE || rhsType.kind == ConstKind::DOUBLE {
+        return foldDoubles(op, lhs, lhsType, rhs, rhsType);
+    }
+    // A string constant is the offset of its text. The program compares the texts, which the fold has no access to
+    if lhsType.kind == ConstKind::STRING || rhsType.kind == ConstKind::STRING {
+        FoldResult unfoldable;
+        unfoldable.unfoldable = true;
+        return unfoldable;
+    }
+    return foldIntegers(op, lhs, lhsType, rhs, rhsType, resultType);
 }
 
 /**
@@ -151,20 +326,14 @@ public f<bool> shortCircuits(FoldOp op, const ConstValue& lhs) {
 }
 
 /**
- * The zero test of the check for a constant divisor of the type checker: the divisor is read in its own type, so an int divisor that was folded
- * from `1 << 32` is zero, although its long is not
+ * The zero test of the check for a constant divisor of the type checker
  *
  * @param divisor Value of the divisor
- * @param kind Kind of the type of the divisor: long, int, short, or char for everything else
+ * @param divisorType Type of the divisor, an integer
  * @return Whether the divisor is zero in that type
  */
-public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {
-    switch kind {
-        case ConstKind::LONG: { return divisor.asLong() == 0l; }
-        case ConstKind::INT: { return divisor.asInt() == 0; }
-        case ConstKind::SHORT: { return divisor.asShort() == 0s; }
-        default: { return divisor.asChar() == cast<char>(0); }
-    }
+public f<bool> isZero(const ConstValue& divisor, const FoldType& divisorType) {
+    return readInteger(divisor, divisorType) == 0l;
 }
 
 /**
@@ -172,15 +341,84 @@ public f<bool> isZeroInKind(const ConstValue& divisor, ConstKind kind) {
  *
  * @param op Operator
  * @param operand Operand
+ * @param operandType Type of the operand
+ * @param resultType Type of the result, as the type checker computed it for the operator
  * @return Value
  */
-public f<ConstValue> foldUnary(FoldUnaryOp op, const ConstValue& operand) {
-    const long a = operand.asLong();
-    switch op {
-        case FoldUnaryOp::NEGATE: { return makeConstLong(wrapSub(0l, a)); }
-        case FoldUnaryOp::INCREMENT: { return makeConstLong(wrapAdd(a, 1l)); }
-        case FoldUnaryOp::DECREMENT: { return makeConstLong(wrapSub(a, 1l)); }
-        case FoldUnaryOp::NOT: { return makeConstBool(!operand.asBool()); }
-        case FoldUnaryOp::BITWISE_NOT: { return makeConstLong(~a); }
+public f<ConstValue> foldUnary(FoldUnaryOp op, const ConstValue& operand, const FoldType& operandType, const FoldType& resultType) {
+    if op == FoldUnaryOp::NOT {
+        return makeConstBool(!operand.asBool());
     }
+    if operandType.kind == ConstKind::DOUBLE {
+        const double value = operand.asDouble();
+        switch op {
+            case FoldUnaryOp::NEGATE: { return makeConstDouble(-value); }
+            case FoldUnaryOp::INCREMENT: { return makeConstDouble(value + 1.0); }
+            case FoldUnaryOp::DECREMENT: { return makeConstDouble(value - 1.0); }
+            default: { return operand; } // `~` of a double is no valid operator
+        }
+    }
+    const long a = readInteger(operand, operandType);
+    switch op {
+        case FoldUnaryOp::NEGATE: { return makeResult(wrapSub(0l, a), resultType); }
+        case FoldUnaryOp::INCREMENT: { return makeResult(wrapAdd(a, 1l), resultType); }
+        case FoldUnaryOp::DECREMENT: { return makeResult(wrapSub(a, 1l), resultType); }
+        default: { return makeResult(~a, resultType); }
+    }
+}
+
+// 2 to the power of `exponent`, which is exact for a double
+f<double> powerOfTwo(unsigned int exponent) {
+    double power = 1.0;
+    for unsigned int i = 0u; i < exponent; i++ {
+        power *= 2.0;
+    }
+    return power;
+}
+
+// The value of a double that is converted to an integer of the width and signedness. It has no value if the double is NaN or does not fit, which
+// is undefined at runtime. The fraction is cut off
+f<FoldResult> foldDoubleToInteger(double value, const FoldType& dstType) {
+    FoldResult out;
+    const unsigned int width = getWidth(dstType.kind);
+    if dstType.isSigned {
+        const double limit = powerOfTwo(width - 1u);
+        if value >= -limit && value < limit {
+            out.value = makeResult(cast<long>(value), dstType);
+            return out;
+        }
+    } else {
+        if value > -1.0 && value < powerOfTwo(width) {
+            out.value = makeResult(cast<long>(cast<unsigned long>(value)), dstType);
+            return out;
+        }
+    }
+    out.unfoldable = true;
+    return out;
+}
+
+/**
+ * Fold a cast. An integer is converted by the signedness of its source type and cut or extended to the destination width. A conversion between
+ * an integer and a double converts the value (and no longer keeps its bits). The cast of a bool to an integer gives 0 or 1. The cast to or from
+ * every other kind, for example the `nil` of a pointer, keeps the value
+ *
+ * @param value Value to cast
+ * @param srcType Type of the value
+ * @param dstType Destination type
+ * @return The converted value, or no fold if a double does not fit into the integer
+ */
+public f<FoldResult> foldCast(const ConstValue& value, const FoldType& srcType, const FoldType& dstType) {
+    FoldResult out;
+    const bool srcInteger = isIntegerKind(srcType.kind) || srcType.kind == ConstKind::BOOL;
+    const bool dstInteger = isIntegerKind(dstType.kind);
+    if srcInteger && dstInteger {
+        out.value = makeResult(readInteger(value, srcType), dstType);
+    } else if srcInteger && dstType.kind == ConstKind::DOUBLE {
+        out.value = makeConstDouble(readDouble(value, srcType));
+    } else if srcType.kind == ConstKind::DOUBLE && dstInteger {
+        return foldDoubleToInteger(value.asDouble(), dstType);
+    } else {
+        out.value = value;
+    }
+    return out;
 }

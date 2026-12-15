@@ -111,7 +111,6 @@ public f<TypedExpr> AtomicChecker.checkConstant(NodeId id) {
             TypedExpr expr = makeTemporaryExpr(this.ctx.sir.addConst(constNode, valueType, span), valueType);
             expr.isConstant = true;
             expr.constant = constNode.value;
-            expr.containsDouble = true;
             return expr;
         }
         case PrimitiveValueType::TYPE_CHAR, PrimitiveValueType::TYPE_BOOL: {

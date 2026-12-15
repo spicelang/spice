@@ -1,0 +1,119 @@
+// The conditions on the left side of each check are folded by the compiler and select a branch at compile time. The ones on the right side are computed by the
+// program at runtime, because the operands come from function calls. Both have to agree.
+
+f<int> intOf(int value) {
+    return value;
+}
+
+f<unsigned int> uintOf(unsigned int value) {
+    return value;
+}
+
+f<short> shortOf(short value) {
+    return value;
+}
+
+f<long> longOf(long value) {
+    return value;
+}
+
+f<unsigned long> ulongOf(unsigned long value) {
+    return value;
+}
+
+f<double> doubleOf(double value) {
+    return value;
+}
+
+p check(string name, bool folded, bool runtime) {
+    assert folded == runtime;
+    printf("%s: %d\n", name, folded);
+}
+
+f<int> main() {
+    // Signed ints keep their sign
+    bool negative = false;
+    if -1 < 0 { negative = true; }
+    check("negative literal", negative, intOf(-1) < intOf(0));
+
+    bool difference = false;
+    if 0 - 1 < 0 { difference = true; }
+    check("negative difference", difference, intOf(0) - intOf(1) < intOf(0));
+
+    bool quotient = false;
+    if -8 / 2 == -4 { quotient = true; }
+    check("negative quotient", quotient, intOf(-8) / intOf(2) == intOf(-4));
+
+    bool remainder = false;
+    if -7 % 4 == -3 { remainder = true; }
+    check("negative remainder", remainder, intOf(-7) % intOf(4) == intOf(-3));
+
+    bool shifted = false;
+    if -8 >> 1 == -4 { shifted = true; }
+    check("arithmetic right shift", shifted, intOf(-8) >> intOf(1) == intOf(-4));
+
+    // The arithmetic wraps at the width of the type
+    bool wrapped = false;
+    if 2147483647 + 1 < 0 { wrapped = true; }
+    check("int overflow", wrapped, intOf(2147483647) + intOf(1) < intOf(0));
+
+    bool highBit = false;
+    if 1 << 31 < 0 { highBit = true; }
+    check("shift into the sign bit", highBit, intOf(1) << intOf(31) < intOf(0));
+
+    bool shortWrapped = false;
+    if cast<short>(32767) + cast<short>(1) < cast<short>(0) { shortWrapped = true; }
+    check("short overflow", shortWrapped, shortOf(32767s) + shortOf(1s) < shortOf(0s));
+
+    // Unsigned operands
+    bool unsignedDifference = false;
+    if 5u - 6u > 0u { unsignedDifference = true; }
+    check("unsigned difference", unsignedDifference, uintOf(5u) - uintOf(6u) > uintOf(0u));
+
+    bool unsignedQuotient = false;
+    if (0u - 1u) / 2u == 2147483647u { unsignedQuotient = true; }
+    check("unsigned quotient", unsignedQuotient, (uintOf(0u) - uintOf(1u)) / uintOf(2u) == uintOf(2147483647u));
+
+    bool unsignedLong = false;
+    if 0ul - 1ul > 1ul { unsignedLong = true; }
+    check("unsigned long difference", unsignedLong, ulongOf(0ul) - ulongOf(1ul) > ulongOf(1ul));
+
+    // Doubles
+    bool sum = false;
+    if 1.5 + 2.5 == 4.0 { sum = true; }
+    check("double sum", sum, doubleOf(1.5) + doubleOf(2.5) == doubleOf(4.0));
+
+    bool negativeDoubles = false;
+    if -2.0 < -1.0 { negativeDoubles = true; }
+    check("negative doubles", negativeDoubles, -doubleOf(2.0) < -doubleOf(1.0));
+
+    bool infinity = false;
+    if 1.0 / 0.0 > 1.0 { infinity = true; }
+    check("double division by zero", infinity, doubleOf(1.0) / doubleOf(0.0) > doubleOf(1.0));
+
+    bool mixed = false;
+    if 1 + 0.5 == 1.5 { mixed = true; }
+    check("int and double", mixed, intOf(1) + doubleOf(0.5) == doubleOf(1.5));
+
+    // Casts convert the value
+    bool widened = false;
+    if cast<long>(-1) < 0l { widened = true; }
+    check("cast to a wider int", widened, cast<long>(intOf(-1)) < longOf(0l));
+
+    bool unsignedWidened = false;
+    if cast<long>(0u - 1u) > 0l { unsignedWidened = true; }
+    check("cast of an unsigned int", unsignedWidened, cast<long>(uintOf(0u) - uintOf(1u)) > longOf(0l));
+
+    bool truncated = false;
+    if cast<int>(3.9) == 3 { truncated = true; }
+    check("cast to int", truncated, cast<int>(doubleOf(3.9)) == intOf(3));
+
+    bool converted = false;
+    if cast<double>(3) == 3.0 { converted = true; }
+    check("cast to double", converted, cast<double>(intOf(3)) == doubleOf(3.0));
+
+    bool narrowed = false;
+    if cast<short>(65537) == 1s { narrowed = true; }
+    check("cast to a narrower int", narrowed, cast<short>(intOf(65537)) == shortOf(1s));
+    return 0;
+}

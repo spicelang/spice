@@ -1,0 +1,20 @@
+negative literal: 1
+negative difference: 1
+negative quotient: 1
+negative remainder: 1
+arithmetic right shift: 1
+int overflow: 1
+shift into the sign bit: 1
+short overflow: 1
+unsigned difference: 1
+unsigned quotient: 1
+unsigned long difference: 1
+double sum: 1
+negative doubles: 1
+double division by zero: 1
+int and double: 1
+cast to a wider int: 1
+cast of an unsigned int: 1
+cast to int: 1
+cast to double: 1
+cast to a narrower int: 1
