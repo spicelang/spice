@@ -1,4 +1,4 @@
-"""Generator of the diagnostic catalog (media/specs/compiler-reimplementation.md, section 5.3 and 6.6).
+"""Generator of the diagnostic catalog.
 
 Reads src/diag/diagnostics.def and writes src/diag/codes.spice: one enum per family, the prefix of every code,
 and a unit test per family that visits every code, with the number of codes in a helper of the tests (codes-test-util.spice).

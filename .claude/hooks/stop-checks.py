@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Stop hook. When the working tree changes the compiler sources (src/) or the code generators (tools/gen/), it runs the fast
-# checks of media/specs/compiler-reimplementation.md before Claude ends a turn:
+# checks of the compiler before Claude ends a turn:
 # - 'tools/gen/generate.py --check': the generated AST, SIR, diagnostics and operator files are up to date.
 # - 'tools/check_layering.py src': no layering violations.
 # Each check runs only once its script exists. If a check fails, the hook keeps Claude working with the failure as the

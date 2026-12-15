@@ -13,8 +13,8 @@ the LLVM C API bindings of the `llvm` package and uses TPDE through the `tpde` p
 `src/spice.lock` and installed into `src/spice_packages` (see the `spice-build` skill), and imported with
 `import "@/spice_packages/llvm/llvm" as llvm;`.
 
-The design and its rationale are in `media/specs/compiler-reimplementation.md` (sections 4 and 5), the stages in
-`media/specs/compile-stages.md`.
+The stages are described in `media/specs/compile-stages.md`, the import rules between the layers are checked by
+`tools/check_layering.py`.
 
 ## Principles
 

@@ -1,4 +1,4 @@
-"""Generator of the operator rules (media/specs/compiler-reimplementation.md, sections 5.8 and 6.6).
+"""Generator of the operator rules.
 
 Reads src/sema/model/ops.def (the format is described in its header) and writes, below src/sema/model/:
   ops-enums.spice  OpKind, LoweringKind, OperandPrep, the flags, ResultSel, SignPolicy and getOpInfo (the properties of an operator)

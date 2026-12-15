@@ -7,7 +7,7 @@ import "std/type/types";
 import "@/base/id";
 
 /**
- * The ids of the entities of a body (media/specs/compiler-reimplementation.md, section 4.4). They live in `sema/model`, like `SirBodyId`, because
+ * The ids of the entities of a body. They live in `sema/model`, like `SirBodyId`, because
  * the tiers below `sema/sir` (`consteval`, `ops`, `members`, `lifetime`) have to name them and may not import `sema/sir`.
  */
 

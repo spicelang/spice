@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Layering check for the compiler re-implementation (media/specs/compiler-reimplementation.md, section 4.3).
+"""Layering check for the compiler re-implementation.
 
 Checks every `import "@/..."` line of the .spice files below a source root (default: src) against the table of allowed
 dependencies. A violation fails the run (exit code 1). The size budgets of section 10.2 (files up to ~1,200 lines, functions

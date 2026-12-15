@@ -196,7 +196,7 @@ are separate.
 - **`self-compile/<opt level>`** (`opt-levels` in the `[self-compile]` table, `self-compile/o0` in the registry): the same
   compilation with a plain optimization level instead of the flags of the Release build type, without a stage1 variant.
   The performance budget of the compiler re-implementation counts the instructions at `-O0`
-  (`media/specs/compiler-reimplementation.md`, section 6.5). Measures like `self-compile`, the `file-size` is the one of the
+  (compile performance must not regress). Measures like `self-compile`, the `file-size` is the one of the
   executable that the compilation emits.
 - **`self-compile-stage1`**: the same compilation, but done by the stage1 compiler of the `self-compile` benchmark. The
   compiler under test is built by the stage0 compiler, so changes to the code generation do not show in its own

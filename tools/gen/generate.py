@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the code generators of the compiler re-implementation (media/specs/compiler-reimplementation.md, section 6.6).
+"""Runs the code generators of the compiler re-implementation.
 
 A generator is a module in tools/gen/ named `gen_<name>.py`. It has this interface:
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Unit tests of tools/gen/gen_sir.py. Run: python -m unittest tools/gen/test_gen_sir.py"""
-import re
 import sys
 import tempfile
 import unittest
@@ -44,18 +43,8 @@ def rejects(definition: str, fragment: str) -> bool:
 
 
 class GenSirTest(unittest.TestCase):
-    def test_real_definition_covers_the_catalog_of_the_plan(self):
+    def test_real_definition_has_the_builtin_kinds(self):
         d = gen.parse((REPO_ROOT / gen.DEF_PATH).read_text(encoding="utf-8"))
-        kinds = {n.kind for n in d.nodes}
-        plan = (REPO_ROOT / "media/specs/compiler-reimplementation.md").read_text(encoding="utf-8")
-        catalog = plan.split("## Appendix B: SIR node catalog")[1].split("## Appendix C")[0]
-        catalog = catalog[catalog.index("**Places and values**"):]
-        values = {m for _, members in d.enums for m in members}
-        for name in re.findall(r"`([A-Z][A-Za-z]+)(?:\(|`)", catalog):
-            kind = re.sub(r"(?<!^)(?=[A-Z])", "_", name).upper()
-            # The kinds of an assignment or an initialization are enum members, an Init is a field of a node
-            if kind not in values and kind != "INIT":
-                self.assertIn(kind, kinds, name)
         builtins = dict(d.enums)["BuiltinKind"]
         self.assertEqual(28, len(builtins))
 
