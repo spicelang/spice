@@ -11,6 +11,9 @@ if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
   exit 0
 fi
 
+# Enable the git hooks of the repository (checks the format of the commit message headline, see AGENTS.md)
+git -C "$CLAUDE_PROJECT_DIR" config core.hooksPath .githooks
+
 LLVM_VERSION="llvmorg-23.1.8"
 LLVM_MAJOR="${LLVM_VERSION#llvmorg-}"
 LLVM_MAJOR="${LLVM_MAJOR%%.*}"

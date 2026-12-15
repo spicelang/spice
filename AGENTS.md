@@ -32,7 +32,7 @@ for the Spice language.
     - `test/`: tests
         - `test/run-tests.py`: test runner
         - `test/test-files/`: test input files for various reference integration tests
-        - Unit tests are `#[test]` functions next to the code in `src/` (`*-test.spice`)
+        - Unit tests are `#[Test]` functions next to the code in `src/` (`*-test.spice`)
     - `std/`: standard library source files (`.spice`)
     - `docs/`: documentation site sources
     - `media/specs`: design documents and notes on language features and implementation details
@@ -61,6 +61,8 @@ The helper scripts are Python-based and cross-platform.
 - Install the packages, that the compiler sources build on (`llvm` and `tpde`, pinned in `src/spice.lock`), into
   `src/spice_packages` with Spice Shaker (also done by `build.py`, `bootstrap.py` and `test/run-tests.py`):
     - `python fetch-stage0.py --sync-packages`
+- Enable the git hooks of the repository (checks the format of the commit message headline, also done by `dev-setup.py`):
+    - `git config core.hooksPath .githooks`
 - Optional: build the TPDE libraries into the std, for the experimental TPDE backend (Linux only):
     - `python setup-deps.py --tpde`
 
@@ -142,6 +144,21 @@ before writing or modifying code.
 - If the session starts on a pre-created branch, rename it with `git branch -m <type>/<slug>` before the first push.
 - This is enforced by the `.claude/hooks/check-branch-name.py` hook, which blocks git commands that create, rename or
   push a branch with a non-conforming name.
+
+## Commit and PR titles
+
+- The headline of every commit message and the title of every pull request has the format `[Topic] Description` or
+  `[Topic][NFC] Description`. Topic tags may be written in any case, but prefer acronyms in upper case (`CI`, `NFC`) and
+  all other topics capitalized (`Compiler`, `Std`, `Docs`). `NFC` (non-functional change: no observable change of
+  behavior) is optional and always the last tag. The description starts with a capital letter, is in imperative mood and
+  has no trailing period. The whole headline has at most 72 characters. Examples:
+    - `[Compiler][NFC] Simplify function xy`
+    - `[Std] Introduce new container type Abc`
+    - `[Docs] Add how-to OOM page`
+- The PR title becomes the commit headline on `main` (squash merge), so it follows the same format.
+- This is enforced by the `.githooks/commit-msg` git hook (enable it with `git config core.hooksPath .githooks`, which
+  `dev-setup.py` and the Claude Code session start hook do) and, for PR titles, by the `PR title` CI check. Both run
+  `tools/check_commit_message.py`. Do not bypass the hook with `--no-verify`.
 
 ## Pull request guidance
 

@@ -1,0 +1,11 @@
+#!/bin/sh
+# commit-msg hook: checks the headline of the commit message against the format '[Topic] Description' or
+# '[Topic][NFC] Description' (see AGENTS.md, "Commit and PR titles"). Enabled by 'git config core.hooksPath .githooks',
+# which dev-setup.py and the Claude Code session start hook do.
+root=$(git rev-parse --show-toplevel) || exit 1
+for python in python3 python; do
+  if command -v "$python" >/dev/null 2>&1; then
+    exec "$python" -I "$root/tools/check_commit_message.py" "$1"
+  fi
+done
+echo "warning: Python not found, the commit message was not checked" >&2

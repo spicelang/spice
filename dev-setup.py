@@ -15,6 +15,9 @@ def log(msg: str) -> None:
 def run(*args, **kwargs) -> None:
     subprocess.run(list(args), check=True, **kwargs)
 
+# Enable the git hooks of the repository (checks the format of the commit message headline, see AGENTS.md)
+run("git", "config", "core.hooksPath", ".githooks")
+
 if sys.platform == "win32":
     # Step 1: check required tools
     log("[Step 1] Checking installations ...")

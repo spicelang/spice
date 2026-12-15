@@ -11,6 +11,8 @@ on:
       - tools/gen/**
       - tools/check_layering.py
       - tools/test_check_layering.py
+      - tools/check_commit_message.py
+      - tools/test_check_commit_message.py
       - .github/workflows/tooling.yml
   pull_request:
     paths:
@@ -18,6 +20,8 @@ on:
       - tools/gen/**
       - tools/check_layering.py
       - tools/test_check_layering.py
+      - tools/check_commit_message.py
+      - tools/test_check_commit_message.py
       - .github/workflows/tooling.yml
   workflow_dispatch:
 
@@ -51,3 +55,4 @@ jobs:
           python -m unittest tools/gen/test_gen_sir.py
           python -m unittest tools/gen/test_gen_builtins.py
           python -m unittest tools/test_check_layering.py
+          python -m unittest tools/test_check_commit_message.py

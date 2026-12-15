@@ -25,7 +25,7 @@ All work happens on a dedicated branch, never directly on `main`.
 
 Rules:
 - Use lowercase `kebab-case` slugs (`fix/lambda-capture-crash`, not `Fix/LambdaCaptureCrash`).
-- Keep slugs short but descriptive; the squash-commit headline is taken from the PR title.
+- Keep slugs short but descriptive; the squash-commit headline is taken from the PR title (see below for its format).
 - Tie the slug to the issue number when one exists: `fix/1234-lambda-capture-crash`.
 
 ```sh
@@ -36,39 +36,38 @@ git checkout -b feature/my-new-thing
 
 ## Commit message format
 
-Use a short, descriptive headline — no type prefix or scope annotation:
+The headline has the format `[Topic] Description` or `[Topic][NFC] Description`:
 
 ```
-<Short descriptive headline>
+[Topic] Short descriptive headline
 
 [optional body — explain WHY, not what]
 
 [optional footer — Fixes #<issue>, Closes #<issue>, Co-authored-by: …]
 ```
 
+- `topic`: one or more tags in square brackets, e.g. `[Compiler]`, `[Std]`, `[Docs]`, `[Test]`, `[CI]`. Any case passes the
+  check, but prefer acronyms in upper case (`CI`) and all other topics capitalized (`Compiler`).
+- `[NFC]`: optional, always the last tag. Marks a non-functional change (no observable change of behavior).
+
 ### Examples
 
 ```
-Add support for lambda owning captures
-
-Resolve incorrect type widening for unsigned ops
-
-Fixes #1201
-```
-
-```
-Bump the stage0 compiler to 0.29.0
-```
-
-```
-Add valgrind leak-check step to PR workflow
+[Compiler][NFC] Simplify function xy
+[Std] Introduce new container type Abc
+[Docs] Add how-to OOM page
+[Compiler] Add support for lambda owning captures
+[CI] Add valgrind leak-check step to PR workflow
 ```
 
 Rules:
-- Headline ≤ 72 characters, imperative mood ("Add", "Fix", not "Added", "Fixes").
-- No trailing period on the headline.
+- Headline ≤ 72 characters in total (tags included), imperative mood ("Add", "Fix", not "Added", "Fixes").
+- The description starts with a capital letter and has no trailing period.
+- Exactly one space between the last tag and the description, no spaces between the tags.
 - Blank line between headline and body.
 - Reference issues in the footer with `Fixes #N` (auto-closes) or `Refs #N`.
+- Enforced by the `.githooks/commit-msg` git hook (`git config core.hooksPath .githooks`; `tools/check_commit_message.py`).
+  Never bypass it with `--no-verify`. Generated headlines (`Merge ...`, `Revert "..."`, `fixup! ...`) are not checked.
 
 ## No-push-to-main rule
 
@@ -130,7 +129,7 @@ explicitly in the PR description. Do not silently skip checks.
 
 Target branch: **`main`**.
 
-PR title uses the same style as commit headlines: short, descriptive, imperative mood, no type prefix.
+The PR title has the same format as a commit headline (`[Topic] Description` or `[Topic][NFC] Description`). The `PR title` CI check enforces it.
 
 PR description template:
 
@@ -171,7 +170,7 @@ they will be squashed at merge time.
 ## Checklist (use in PR description or locally before pushing)
 
 - [ ] Branch named with the correct prefix and a descriptive slug
-- [ ] All commits have a short descriptive headline (no type prefix)
+- [ ] All commits and the PR title have a headline of the format `[Topic] Description` / `[Topic][NFC] Description`
 - [ ] Build passes (`python build.py`)
 - [ ] Relevant tests pass (full suite or focused filter)
 - [ ] `src/` only uses features the pinned stage0 compiler supports
