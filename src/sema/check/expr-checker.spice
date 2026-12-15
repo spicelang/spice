@@ -307,6 +307,9 @@ f<Vector<SirId>> ExprChecker.makeCaptureInits(NodeId lambda, const Vector<Lambda
                 ref.index = capture.outerIndex;
                 source = this.ctx.sir.addCaptureRef(ref, capture.valueType, span);
             }
+            default: {
+                panic(Error("The source of a capture is no local and no capture"));
+            }
         }
         CaptureInitNode init;
         init.source = source;

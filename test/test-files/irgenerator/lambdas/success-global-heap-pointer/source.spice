@@ -1,0 +1,18 @@
+// A global heap pointer owns its memory for the whole run. A function and a lambda read it through a non-heap pointer. Only the move of the memory out of
+// the global is an error, see typechecker/variables/error-heap-move-out-of-global
+heap int* SOURCE;
+
+f<int> main() {
+    heap int* local = __new<int>(0); // Its scope frees it, which links the memory runtime
+    SOURCE = __new<int>(123);
+    int* view = SOURCE;
+    printf("%d\n", *view);
+    p() reader = p() {
+        int* again = SOURCE;
+        *again += 1;
+        printf("%d\n", *SOURCE);
+    };
+    reader();
+    reader();
+    printf("%d\n", *view);
+}

@@ -1,0 +1,8 @@
+// An assignment to a heap pointer takes the memory of the global over as well
+heap int* SOURCE;
+
+f<int> main() {
+    SOURCE = __new<int>(123);
+    heap int* target = __new<int>(456);
+    target = SOURCE;
+}
