@@ -61,6 +61,8 @@ The helper scripts are Python-based and cross-platform.
 - Install the packages, that the compiler sources build on (`llvm` and `tpde`, pinned in `src/spice.lock`), into
   `src/spice_packages` with Spice Shaker (also done by `build.py`, `bootstrap.py` and `test/run-tests.py`):
     - `python fetch-stage0.py --sync-packages`
+- Enable the git hooks of the repository (checks the format of the commit message headline, also done by `dev-setup.py`):
+    - `git config core.hooksPath .githooks`
 - Optional: build the TPDE libraries into the std, for the experimental TPDE backend (Linux only):
     - `python setup-deps.py --tpde`
 
@@ -142,6 +144,20 @@ before writing or modifying code.
 - If the session starts on a pre-created branch, rename it with `git branch -m <type>/<slug>` before the first push.
 - This is enforced by the `.claude/hooks/check-branch-name.py` hook, which blocks git commands that create, rename or
   push a branch with a non-conforming name.
+
+## Commit and PR titles
+
+- The headline of every commit message and the title of every pull request has the format `[topic] Description` or
+  `[topic][nfc] Description`. The topic tags are lower case, `nfc` (non-functional change: no observable change of
+  behavior) is optional and always the last tag. The description starts with a capital letter, is in imperative mood and
+  has no trailing period. The whole headline has at most 72 characters. Examples:
+    - `[compiler][nfc] Simplify function xy`
+    - `[std] Introduce new container type Abc`
+    - `[docs] Add how-to OOM page`
+- The PR title becomes the commit headline on `main` (squash merge), so it follows the same format.
+- This is enforced by the `.githooks/commit-msg` git hook (enable it with `git config core.hooksPath .githooks`, which
+  `dev-setup.py` and the Claude Code session start hook do) and, for PR titles, by the `PR title` CI check. Both run
+  `tools/check_commit_message.py`. Do not bypass the hook with `--no-verify`.
 
 ## Pull request guidance
 

@@ -18,6 +18,7 @@ If the environment could not run some checks, say so here. -->
 <!-- Anything deferred, or limitations the reviewer should know. Write "None" if there are none. -->
 
 ## Checklist
+- [ ] The PR title has the format `[topic] Description` or `[topic][nfc] Description` (e.g. `[std] Introduce new container type Abc`)
 - [ ] Branch is named `<type>/<slug>` (`feature/`, `fix/`, `chore/`, `ci/`, `std/`, `test/`, `docs/`, `security/`)
 - [ ] Build passes (`python build.py`)
 - [ ] Relevant tests pass (`python test/run-tests.py --compiler build/spice`)
