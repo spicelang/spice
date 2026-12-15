@@ -1,0 +1,91 @@
+// Copyright (c) 2021-2026 ChilliBits. All rights reserved.
+
+// Std imports
+import "std/data/vector";
+
+// Own imports
+import "@/sema/check/expr-util";
+import "@/sema/check/fn-check-context";
+import "@/sema/check/typed-expr";
+import "@/sema/collect/sema-context";
+import "@/sema/model/const-value";
+import "@/sema/model/body-ids";
+import "@/sema/model/instances";
+import "@/sema/model/model-env";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-nodes-op";
+import "@/sema/sir/sir-nodes-value";
+import "@/sema/types/qualifiers";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-relations";
+import "@/sema/types/type-store";
+import "@/syntax/ast/ast-node";
+
+// The implicit conversion of a sized array to a span (`core.compiler.arraySpan`), the struct `{T* data; unsigned long size}` of the std. The overload matching
+// decides where the conversion happens (`isArrayToSpan`), and this file builds its SIR, so that the code generator needs no knowledge of it: a struct literal
+// of the address of the first item and the number of items.
+
+/**
+ * @param param The type of the parameter that was matched
+ * @param arg The type of the argument
+ * @return Whether the argument is a sized array that converts to the span of the parameter
+ */
+public f<bool> convertsToArraySpan(FnCheckContext& ctx, SemaContext& sema, const QualType& param, const QualType& arg) {
+    TypeStore& store = *ctx.types;
+    ModelEnv env = ModelEnv(&sema.types, &sema.decls, &sema.instances);
+    return isArrayToSpan(store, &env, param, removeReferenceWrapper(store, arg));
+}
+
+/**
+ * Convert an array to the span of a parameter: `Span<T>{<address of the first item>, <number of items>}`. The array stays the operand of the decay, so a
+ * temporary array (a literal) lives as long as the temporary of the argument does
+ *
+ * @param node The node of the argument, for the position of the new nodes
+ * @param param The type of the parameter, a span or a reference to it
+ * @param array The argument, a sized array
+ * @param converted Receives the span as a temporary
+ * @return Whether the argument is converted. The body is incomplete otherwise, because the span has no instance yet (a circular import)
+ */
+public f<bool> convertArrayToSpan(FnCheckContext& ctx, SemaContext& sema, NodeId node, const QualType& param, const TypedExpr& array, TypedExpr& converted) {
+    TypeStore& store = *ctx.types;
+    QualType spanType = removeReferenceWrapper(store, param);
+    spanType.quals.set(QUAL_PUBLIC, false); // No public local variables
+    StructInstanceId instanceId;
+    if !sema.instances.findStruct(spanType.id, instanceId) {
+        ctx.markUnsupported();
+        return false;
+    }
+    sema.analysis.structState(instanceId).used = true;
+    const Vector<QualType> fieldTypes = sema.instances.structs.get(instanceId).fieldTypes; // A copy: the table can move
+    assert fieldTypes.getSize() == 2ul;
+    const Span span = ctx.getSpan(node);
+    const QualType arrayType = removeReferenceWrapper(store, array.valueType);
+    // The address of the first item
+    CastNode decay;
+    decay.expr = array.node;
+    decay.kind = ConvKind::ARRAY_DECAY;
+    const SirId dataId = ctx.sir.addCast(decay, fieldTypes.get(0ul), span);
+    // The number of items
+    ConstNode sizeConst;
+    sizeConst.value = ctx.consts.add(makeConstLong(cast<long>(store.get(arrayType.id).arraySize)));
+    const SirId sizeId = ctx.sir.addConst(sizeConst, fieldTypes.get(1ul), span);
+    // The fields in the order of their declaration
+    Vector<SirId> fieldInits;
+    FieldInitNode dataInit;
+    dataInit.expr = dataId;
+    dataInit.fieldIndex = Id<FieldTag>(0u);
+    dataInit.ctorFn = noFunctionInstanceId();
+    fieldInits.pushBack(ctx.sir.addFieldInit(dataInit, fieldTypes.get(0ul), span));
+    FieldInitNode sizeInit;
+    sizeInit.expr = sizeId;
+    sizeInit.fieldIndex = Id<FieldTag>(1u);
+    sizeInit.ctorFn = noFunctionInstanceId();
+    fieldInits.pushBack(ctx.sir.addFieldInit(sizeInit, fieldTypes.get(1ul), span));
+    StructLitNode literal;
+    literal.fieldInits = ctx.sir.addChildren(fieldInits);
+    literal.structInstance = instanceId;
+    // A span is trivially destructible, so the literal needs no temporary of its own
+    converted = makeTemporaryExpr(ctx.sir.addStructLit(literal, spanType, span), spanType);
+    return true;
+}

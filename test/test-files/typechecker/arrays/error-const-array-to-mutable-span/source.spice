@@ -1,0 +1,9 @@
+import "std/data/span";
+
+// The span gives write access to the items, so a const array does not convert to a span of non-const items
+p modify(Span<int> items) {}
+
+f<int> main() {
+    const int[3] values = [1, 2, 3];
+    modify(values);
+}

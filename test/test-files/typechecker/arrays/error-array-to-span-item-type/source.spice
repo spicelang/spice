@@ -1,0 +1,9 @@
+import "std/data/span";
+
+// The items of the array are not converted: an array of int does not convert to a span of long
+p consume(Span<long> items) {}
+
+f<int> main() {
+    int[3] values = [1, 2, 3];
+    consume(values);
+}

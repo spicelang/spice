@@ -588,6 +588,7 @@ p DeclCollector.collectStructDef(NodeId def) {
     AttrReader attrs = this.reader(attrLst);
     decl.emitVTable = attrs.getBool(ATTR_CORE_COMPILER_ALWAYS_EMIT_VTABLE);
     decl.isPacked = attrs.getBool(ATTR_CORE_COMPILER_PACKED);
+    decl.isArraySpan = attrs.getBool(ATTR_CORE_COMPILER_ARRAY_SPAN);
     MemberTable members;
     // The implicit field of each interface that the struct implements: `this.<Interface>`. It comes before the fields
     if isNodeId(node.interfaceTypeLst) {

@@ -168,6 +168,22 @@ public f<bool> ModelEnv.isPacked(TypeId structType) {
     return this.decls.structs.get(this.decls.get(instance.decl).slot).isPacked;
 }
 
+// A manifestation with generic template types (`Span<T>` of a generic candidate) has no instance: the declaration of the type answers for it
+public f<bool> ModelEnv.isArraySpan(TypeId structType) {
+    const TypeNode& node = this.store.get(structType);
+    if node.kind != TypeKind::STRUCT {
+        return false;
+    }
+    DeclId decl;
+    StructInstanceId instanceId;
+    if this.instances.findStruct(structType, instanceId) {
+        decl = this.instances.structs.get(instanceId).decl;
+    } else {
+        decl = this.decls.findByCustomTypeId(node.typeId, node.name, DeclKind::STRUCT);
+    }
+    return isDeclId(decl) && this.decls.structs.get(this.decls.get(decl).slot).isArraySpan;
+}
+
 public f<Vector<QualType>> ModelEnv.getUnionFields(TypeId unionType) {
     UnionInstanceId id;
     const bool found = this.instances.findUnion(unionType, id);
