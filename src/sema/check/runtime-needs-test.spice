@@ -301,6 +301,37 @@ f<bool> testScopeEndOfAHeapVariableRequestsTheMemoryRuntime() {
     return true;
 }
 
+// `__new` calls `sAllocUnsafe`, so it asks for the memory runtime on its own: a program that frees nothing (the pointer lives in a global variable) still links.
+// `__placement_new` allocates nothing, and the memory and the string runtime ask for nothing
+const string NEW_BODY = "heap int* GLOBAL;\n\np test() {\n    GLOBAL = __new<int>(1);\n}\n";
+
+#[test]
+f<bool> testNewRequestsTheMemoryRuntime() {
+    const BuiltinOptions options = makeOptions(false, false);
+    RecordingHooks hooks;
+    ITypeRuntimeHooks* hooksPtr = &hooks;
+    CallRun run = CallRun(String(NEW_BODY), hooksPtr, &options);
+    assert run.isClean() && hooks.countRequests(RuntimeModule::MEMORY_RT) == 1u;
+
+    RecordingHooks memory;
+    memory.markItself(RuntimeModule::MEMORY_RT);
+    ITypeRuntimeHooks* memoryPtr = &memory;
+    CallRun memoryRun = CallRun(String(NEW_BODY), memoryPtr, &options);
+    assert memoryRun.isClean() && memory.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks strings;
+    strings.markItself(RuntimeModule::STRING_RT);
+    ITypeRuntimeHooks* stringPtr = &strings;
+    CallRun stringRun = CallRun(String(NEW_BODY), stringPtr, &options);
+    assert stringRun.isClean() && strings.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+
+    RecordingHooks placement;
+    ITypeRuntimeHooks* placementPtr = &placement;
+    CallRun placementRun = CallRun(String("p test(int* slot) {\n    int* same = __placement_new<int>(slot, 1);\n}\n"), placementPtr, &options);
+    assert placementRun.isClean() && placement.countRequests(RuntimeModule::MEMORY_RT) == 0u;
+    return true;
+}
+
 // The implicit destructor of a struct with a field that owns heap memory frees it, so the module that declares the struct asks for the memory runtime, but not
 // the string runtime, and a struct without such a field asks for nothing
 const string OWNING_STRUCT = "type Holder struct {\n    heap int* data\n}\n\np test() {\n    Holder h;\n}\n";

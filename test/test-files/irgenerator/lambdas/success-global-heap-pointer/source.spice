@@ -3,7 +3,6 @@
 heap int* SOURCE;
 
 f<int> main() {
-    heap int* local = __new<int>(0); // Its scope frees it, which links the memory runtime
     SOURCE = __new<int>(123);
     int* view = SOURCE;
     printf("%d\n", *view);

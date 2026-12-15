@@ -831,6 +831,10 @@ f<TypedExpr> CallChecker.checkNewCall(const BuiltinCall& call) {
     if !getNewResultType(env, call, templateType, !isPlacement, resultType) {
         return this.unresolved();
     }
+    // The placement form allocates nothing: the pointer is the memory
+    if !isPlacement {
+        this.needs.forHeapAlloc();
+    }
     return buildNewResult(env, call, resultType, isPlacement ? call.args.get(0ul).node : noSirId(), ctor, argIds);
 }
 
