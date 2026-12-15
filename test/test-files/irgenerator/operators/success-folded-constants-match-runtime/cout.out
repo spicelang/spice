@@ -18,3 +18,4 @@ cast of an unsigned int: 1
 cast to int: 1
 cast to double: 1
 cast to a narrower int: 1
+pointer offset: 1

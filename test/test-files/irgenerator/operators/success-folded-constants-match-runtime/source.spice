@@ -115,5 +115,12 @@ f<int> main() {
     bool narrowed = false;
     if cast<short>(65537) == 1s { narrowed = true; }
     check("cast to a narrower int", narrowed, cast<short>(intOf(65537)) == shortOf(1s));
+
+    // The offset of a pointer is scaled by the size of the pointee
+    bool pointerOffset = false;
+    unsafe {
+        if cast<int*>(cast<long>(-1)) + 1 != nil<int*> { pointerOffset = true; }
+        check("pointer offset", pointerOffset, cast<int*>(longOf(-1l)) + 1 != nil<int*>);
+    }
     return 0;
 }

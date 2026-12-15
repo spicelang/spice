@@ -549,6 +549,19 @@ f<FoldedBranch> foldedBranchOf(const string condition) {
     return foldedBranchOfFirstIf(run);
 }
 
+// The branch of the first `if` in an `unsafe` block, which its constant condition selects. NONE if the condition is no constant
+f<FoldedBranch> foldedBranchInUnsafeBlockOf(const string condition) {
+    ExprRun run = ExprRun((String("p test() {\n    unsafe {\n        if ") + condition + " {\n            int a = 1;\n        } else {\n            int b = 2;\n        }\n    }\n}\n").getRaw());
+    assert run.isClean();
+    const SirBody& body = run.bodies.get(Id<SirBodyTag>(0u));
+    SirId first = body.store.getChild(body.store.getBlock(body.root).statements, 0u);
+    if body.store.getKind(first) == SirKind::BLOCK {
+        first = body.store.getChild(body.store.getBlock(first).statements, 0u);
+    }
+    assert body.store.getKind(first) == SirKind::IF;
+    return body.store.getIf(first).foldedBranch;
+}
+
 // The folded value is the one that the program computes: narrow signed values keep their sign, unsigned values wrap, and doubles are folded as doubles
 #[test]
 f<bool> testFoldedConditionsHaveTheValueThatTheProgramComputes() {
@@ -588,6 +601,15 @@ f<bool> testFoldedDoublesAndCasts() {
 f<bool> testCastOfADoubleThatDoesNotFitIsNoConstant() {
     assert foldedBranchOf("cast<int>(3000000000.0) == 0") == FoldedBranch::NONE;
     assert foldedBranchOf("cast<int>(2147483647.0) == 2147483647") == FoldedBranch::THEN;
+    return true;
+}
+
+// The offset of a pointer is scaled by the size of the pointee at runtime, so the sum is no constant. A comparison with nil still folds
+#[test]
+f<bool> testPointerArithmeticIsNoConstant() {
+    assert foldedBranchInUnsafeBlockOf("cast<int*>(cast<long>(-1)) + 1 == nil<int*>") == FoldedBranch::NONE;
+    assert foldedBranchInUnsafeBlockOf("cast<int*>(cast<long>(8)) - 1 == nil<int*>") == FoldedBranch::NONE;
+    assert foldedBranchInUnsafeBlockOf("cast<int*>(cast<long>(0)) == nil<int*>") == FoldedBranch::THEN;
     return true;
 }
 
