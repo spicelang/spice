@@ -2,6 +2,7 @@
 
 // Std imports
 import "std/data/vector";
+import "std/text/analysis";
 import "std/type/type-conversion";
 
 // Own imports
@@ -165,16 +166,9 @@ f<TypedExpr> StmtFake.typeExpr(NodeId expr, const string tag) {
     if text == "true" || text == "false" {
         return this.constant(makeConstBool(text == "true"), TypeKind::BOOL);
     }
-    if text == "0" || text == "1" || text == "2" || text == "3" {
-        int digit = 3;
-        if text == "0" {
-            digit = 0;
-        } else if text == "1" {
-            digit = 1;
-        } else if text == "2" {
-            digit = 2;
-        }
-        return this.constant(makeConstInt(digit), TypeKind::INT);
+    // A single digit is an int constant of that value
+    if text.getLength() == 1ul && isDigit(text.getRaw()[0]) {
+        return this.constant(makeConstInt(toInt(text.getRaw())), TypeKind::INT);
     }
     LocalId local;
     if this.lookup(text, local) {
