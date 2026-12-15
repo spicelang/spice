@@ -63,7 +63,7 @@ public f<TypedExpr> checkAlignOf(BuiltinEnv& env, const BuiltinCall& call) {
 }
 
 /**
- * `typeid` is the hash of the type, a `long` constant. The hash of the new type store differs from the one (deviations log). The hash of a type that is made of
+ * `typeid` is the hash of the type, a `long` constant. The hash of the new type store differs from the one of the former compiler. The hash of a type that is made of
  * primitives is the one of its kind. The hash of a struct, interface, union or enum is the hash of its name, so it does not depend on the order in which the types were
  * made, and the sizes of arrays in the template types count. Two types of the same name and the same template types, from different modules, share the hash
  */

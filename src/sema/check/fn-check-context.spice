@@ -57,7 +57,7 @@ public p LocalInfo.ctor() {
 }
 
 /**
- * The state that the checkers of a body share (plan section 5.10): the scope stack with the locals, the unsafe, loop and case state that the scopes imply,
+ * The state that the checkers of a body share: the scope stack with the locals, the unsafe, loop and case state that the scopes imply,
  * the services (types, AST, SIR, constants, diagnostics) and the expression checker that the statements ask. One context checks one body.
  *
  * The first scope is the one of the function, procedure or lambda. Its locals are `this` (of a method), `result`, the parameters and what the body declares in it,
@@ -754,7 +754,7 @@ public p FnCheckContext.softError(SemanticErrorType errorType, NodeId node, cons
 
 /**
  * Report a hard error: it is reported like a soft one, but the engine keeps only the first one. The check does not unwind: it goes on with an unresolved
- * result (plan section 8.8, quirk of `throwSemanticError`)
+ * result
  */
 public p FnCheckContext.hardError(SemanticErrorType errorType, NodeId node, const String& message) {
     this.errored = true;

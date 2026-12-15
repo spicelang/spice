@@ -8,7 +8,7 @@ import "@/base/interner";
 import "@/sema/check/builtin-data";
 import "@/sema/sir/sir-enums";
 
-// The builtin functions (plan section 5.10). Their names and counts are generated from `builtins.def` (`builtin-data`).
+// The builtin functions. Their names and counts are generated from `builtins.def` (`builtin-data`).
 
 /**
  * The names of the builtin functions as symbols, to find a builtin by the name of a call

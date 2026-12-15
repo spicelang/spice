@@ -14,7 +14,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 // The questions that the decisions about the implicit members of a struct, the triviality of a type and the lookup of a constructor ask of the methods of a struct
-// instance (plan section 5.11). The instance holds the same functions, the ones of the source in the order of their preparation and the implicit ones that the
+// instance. The instance holds the same functions, the ones of the source in the order of their preparation and the implicit ones that the
 // decisions add behind them, so the scans are the same.
 
 /**

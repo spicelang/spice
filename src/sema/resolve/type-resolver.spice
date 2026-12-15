@@ -37,7 +37,7 @@ import "@/syntax/ast/nodes-type";
 import "@/sema/resolve/resolve-util";
 import "@/sema/resolve/template-binding";
 
-// The type expression resolver (plan section 5.7): it turns the `DATA_TYPE` nodes of a module into `QualType`s. It is `visitDataType`, `visitBaseDataType`,
+// The type expression resolver: it turns the `DATA_TYPE` nodes of a module into `QualType`s. It is `visitDataType`, `visitBaseDataType`,
 // `visitCustomDataType` and `visitFunctionDataType` of the type checker, with the order of the checks and the texts of the messages. Every error
 // of the resolution is soft, so the result is the unresolved type and the caller bails out. The three that `Type.toPtr`, `toRef` and
 // `toArr` end the compilation at once (`immediate`).

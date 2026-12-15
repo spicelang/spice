@@ -32,7 +32,7 @@ import "@/sema/sir/sir-store";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 
-// The dump of the SIR of the checked and lowered bodies (`--dump-sir`). This is a white-box dump (plan section 8.6). For each
+// The dump of the SIR of the checked and lowered bodies (`--dump-sir`). This is a white-box dump. For each
 // module of the program, the std excluded and dependencies first, it lists the bodies of its functions in the order of the declarations: the instances of a
 // function in the order of their creation, the main function and the implicit members of the structs. A body is the tree of its nodes, one node per line with the
 // stable text form of the printer, indented by the depth and followed by the type of the node. The bodies of the lambdas that a body creates come behind it.

@@ -43,7 +43,7 @@ public type IFieldDefaultChecker interface {
 }
 
 /**
- * Lowers the implicit members of the structs to SIR bodies, and puts the preamble in front of the constructors that the source declares (plan section 5.11, step 2).
+ * Lowers the implicit members of the structs to SIR bodies, and puts the preamble in front of the constructors that the source declares.
  * It replaces the two copies, the preparation of the preambles in the type checker and the generation of the bodies in the IR generator.
  *
  * - The default constructor consists of the preamble: the vtable pointers, the default constructors of the fields that are structs, the values of the fields that

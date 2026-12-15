@@ -97,7 +97,7 @@ f<bool> testRvalueReferenceParameterOfALambda() {
     return true;
 }
 
-// The port reproduces it (deviations log, 5f.3): the lambda inside a loop accepts a break, the one outside a loop does not
+// The port reproduces it (#2108): the lambda inside a loop accepts a break, the one outside a loop does not
 #[test]
 f<bool> testScopeQueriesCrossTheBoundaryOfALambda() {
     CallRun inLoop = CallRun("p test() {\n    while true {\n        p() stop = p() {\n            break;\n        };\n        p() next = p() {\n            continue;\n        };\n    }\n}\n");

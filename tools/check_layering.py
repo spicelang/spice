@@ -2,14 +2,14 @@
 """Layering check for the compiler re-implementation.
 
 Checks every `import "@/..."` line of the .spice files below a source root (default: src) against the table of allowed
-dependencies. A violation fails the run (exit code 1). The size budgets of section 10.2 (files up to ~1,200 lines, functions
+dependencies. A violation fails the run (exit code 1). The size budgets (files up to ~1,200 lines, functions
 up to ~150 lines) only produce warnings, unless --strict-budgets is given.
 
 Components are the directories below the source root. `sema`, `codegen` and `tools` are split one level further
 (`sema/types`, `codegen/llvm`, `tools/format`), all other layers are one component. Files directly in the source root
 (`main.spice`) are part of the driver layer and may import everything.
 
-Decisions for points, that section 4.3 leaves open (keep in sync with the plan):
+Decisions for points, that the table of allowed dependencies leaves open:
   * Components of the same tier of the sema order (`collect`/`resolve`, `ops`/`overload`/`instantiate`/`consteval`,
     `members`/`lifetime`) may import each other.
   * `codegen/*` components may import each other.
@@ -161,7 +161,7 @@ def check_imports(root: Path, files: list[Path]) -> list[Finding]:
         if source is None:
             continue
         if source not in KNOWN_COMPONENTS:
-            findings.append(Finding(file, 1, f"'{rel.as_posix()}' is not part of a known component (section 4.3)"))
+            findings.append(Finding(file, 1, f"'{rel.as_posix()}' is not part of a known component"))
             continue
         allowed = allowed_imports(source)
         text = blank_comments_and_literals(file.read_text(encoding="utf-8"), keep_literals=True)

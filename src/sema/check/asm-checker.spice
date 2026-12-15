@@ -19,7 +19,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
-// The check of inline assembly (`asm`), plan section 5.10: the template and the constraints in the LLVM syntax (parsed by `sema/sir/asm-constraints`), the result
+// The check of inline assembly (`asm`): the template and the constraints in the LLVM syntax (parsed by `sema/sir/asm-constraints`), the result
 // type, and the operands.
 
 /**

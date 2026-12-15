@@ -33,7 +33,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 
 /**
- * The check of the initializers (plan section 5.10): the instantiation of a struct, `Struct{1, true}`. It passes the values of all fields, or of none, to the
+ * The check of the initializers: the instantiation of a struct, `Struct{1, true}`. It passes the values of all fields, or of none, to the
  * struct. No constructor is called for the struct itself, the lowering stores the fields one by one. What the check decides is the copy or move constructor for
  * the value of each field (`FIELD_INIT.ctorFn`), by the struct rules. `Struct{}` has no values: the lowering takes the default value of each field.
  *

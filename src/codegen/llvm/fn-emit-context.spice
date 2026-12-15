@@ -66,7 +66,7 @@ public f<bool> CaptureLayout.isSinglePointer() {
 
 /**
  * The state of the code generation of one function: the unit it is emitted into, the checked body, the LLVM function with its entry block and the addresses of the
- * variables. The emitters (`ExprEmitter`, `StmtEmitter`, `FunctionEmitter`) share one context per function, so nothing of it is global (plan 6.6)
+ * variables. The emitters (`ExprEmitter`, `StmtEmitter`, `FunctionEmitter`) share one context per function, so nothing of it is global
  */
 public type FnEmitContext struct {
     public CodegenUnit* unit

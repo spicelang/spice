@@ -10,7 +10,7 @@ import "@/modules/graph/module-graph";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 
-// The candidate index (plan section 5.8): the functions, procedures and methods that a name can refer to in one scope. It replaces the scan over
+// The candidate index: the functions, procedures and methods that a name can refer to in one scope. It replaces the scan over
 // `scope.functions` and is built once, after the collection. The scope of a free function is the module that declares it, the scope of a method is its
 // owner, a struct or an interface.
 //

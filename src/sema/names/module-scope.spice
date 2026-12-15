@@ -9,7 +9,7 @@ import "@/sema/model/decl-id";
 
 // The module scope and the member tables. Here they are flat tables of symbols.
 //
-// A function or a procedure is not in the module scope. The overloads of a function are found through the candidate index (plan 5.8), and the
+// A function or a procedure is not in the module scope. The overloads of a function are found through the candidate index, and the
 // methods through the owner.
 
 /**

@@ -27,11 +27,11 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The call through a function pointer (plan section 5.10): the callee is a local or a parameter of a function or procedure type, a field with such a type, or the
+ * The call through a function pointer: the callee is a local or a parameter of a function or procedure type, a field with such a type, or the
  * value of an expression. The callee is known before this checker runs, and it is a SIR place or value of the function type. The call has no candidates to match
  * against: the arguments are checked against the parameter types of the type, without a conversion, and the first error ends the check.
  *
- * The result of a function pointer is its return type. A procedure pointer has the type `bool`, which is a quirk that is kept (deviations log, 5f.2),
+ * The result of a function pointer is its return type. A procedure pointer has the type `bool`, which is a quirk that is kept (#2106),
  * and has no discarded result either.
  */
 public type FnPtrCallChecker struct {

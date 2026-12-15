@@ -30,11 +30,11 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/nodes-expr" as astn;
 
 /**
- * The checks of the casts and of the prefix and postfix operators (plan section 5.10): the cast, `-`, `++`, `--`, `!`, `~`, the dereference and the address of,
+ * The checks of the casts and of the prefix and postfix operators: the cast, `-`, `++`, `--`, `!`, `~`, the dereference and the address of,
  * the subscript, and the postfix `++` and `--`. The member access is checked by the `MemberChecker`, `!` by the `ErrPropagationChecker` (5g.2).
  *
  * The result of an operator is a temporary: `-x`, `!b` and `&x` keep the symbol table entry of the operand, so `-x = 1` passes its check for
- * a temporary (5a.5 decision, see the deviations log). A dereference and a subscript are places.
+ * a temporary (a decision of the re-implementation). A dereference and a subscript are places.
  */
 public type UnaryChecker struct {
     FnCheckContext* ctx

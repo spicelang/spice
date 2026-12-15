@@ -54,7 +54,7 @@ const unsigned long ITERATOR_INTERFACE_TYPE_ID = 255ul;
 const unsigned long ITERABLE_INTERFACE_TYPE_ID = 256ul;
 
 /**
- * The protocol of a foreach loop (plan section 5.10, WP 5g.4): an array or a struct that implements `IIterable<T>` is turned into its iterator (`getIterator()` of
+ * The protocol of a foreach loop: an array or a struct that implements `IIterable<T>` is turned into its iterator (`getIterator()` of
  * the struct, `iterate(array, size)` of `std/iterator/array-iterator` for an array), and the iterator, a struct that implements `IIterator<T>`, is asked for
  * `get()` (or `getIdx()` with an index), `isValid()` and `next()`. The checker finds the functions and the type of the item, and checks the assignment of the item
  * from the item of the iterator, which decides the copy constructor of the item. The statement checker drives the four steps, because it owns the scopes and the

@@ -33,7 +33,7 @@ public type OffsetOfStep struct {
     public QualType structType // Without the references and pointers on the way
 }
 
-// The members are public because `Vector` of another module instantiates the type (plan section 4.3, spike of WP 1.1)
+// The members are public because `Vector` of another module instantiates the type
 public p OffsetOfStep.ctor() {
     this.field = noSymbol();
 }

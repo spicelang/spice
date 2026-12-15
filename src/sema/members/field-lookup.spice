@@ -12,7 +12,7 @@ import "@/sema/names/module-scope";
 import "@/sema/names/name-tables";
 import "@/sema/types/type-store";
 
-// The lookup of the fields of structs and unions by the check of the member access and of `__offsetof` (plan section 5.9). The member table of the declaration
+// The lookup of the fields of structs and unions by the check of the member access and of `__offsetof`. The member table of the declaration
 // and the instance hold the same facts: the members in the order of the declaration, with the implicit fields of the interfaces in front, and the types of the
 // explicit fields.
 

@@ -20,7 +20,7 @@ public const unsigned long STRING_BLOCK_SIZE = 65536l;
 const unsigned long INITIAL_SLOT_COUNT = 64l;
 
 /**
- * One interned string. It lives in the vector of the interner, which needs public members (see plan 3.2)
+ * One interned string. It lives in the vector of the interner, which needs public members
  */
 public type InternedString struct {
     public string data

@@ -39,7 +39,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 import "@/syntax/ast/nodes-decl";
 
-// The checks of a struct definition (plan section 5.11, `visitStructDefCheck`), as far as they concern the implicit members. The bodies of the
+// The checks of a struct definition, as far as they concern the implicit members. The bodies of the
 // implicit members are made of calls: the constructor of a struct calls the constructors of the fields that need one, the copy constructor their copy
 // constructors, the move constructor their move constructors and the destructor their destructors. A callee that is private to another module is an error at the
 // field, a hard one.

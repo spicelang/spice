@@ -15,7 +15,7 @@ public type CaptureSourceKind enum {
 }
 
 /**
- * A variable of an enclosing body that a lambda uses (plan section 5.10). It is recorded explicitly when the body of the lambda names the variable, the first use
+ * A variable of an enclosing body that a lambda uses. It is recorded explicitly when the body of the lambda names the variable, the first use
  * decides the position, which the `CaptureRef` nodes of the body hold.
  */
 public type LambdaCapture struct {

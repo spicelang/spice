@@ -12,11 +12,11 @@ import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/types/type-store";
 
-// The instances (plan section 4.4, 'Declarations and instances'). A struct, interface or union has an instance per list of template types (one, if it has no template
+// The instances. A struct, interface or union has an instance per list of template types (one, if it has no template
 // parameters), a function one per list of template types and arity (the optional parameters make arities). They are created on demand. Each declaration keeps its
 // instances in creation order, and codegen emits them in this order
-// (plan 8.3). The instances replace the `Function`, `Struct`, `Interface` and `Union` models, but not their copied scopes: the body of an instance is
-// checked into its own SIR (plan 4.4), so no scope is copied for it.
+//. The instances replace the `Function`, `Struct`, `Interface` and `Union` models, but not their copied scopes: the body of an instance is
+// checked into its own SIR, so no scope is copied for it.
 
 // The tag of the SIR bodies. `sema/sir` uses the id, and `sema/model` does not know the body
 public type SirBodyTag struct {}

@@ -16,7 +16,7 @@ import "@/sema/types/type-relations";
 import "@/sema/types/type-store";
 import "@/source/span";
 
-// The instantiation of functions, procedures and methods (plan section 5.8, WP 5d.3b): the instance that a call needs when the matcher found a generic preset, or a
+// The instantiation of functions, procedures and methods: the instance that a call needs when the matcher found a generic preset, or a
 // function that needs an instance of its own. It is the second half of `matchFunction` (the first one, the generic matching, is `sema/overload`): the
 // instance is found by its signature or inserted, in the order of the candidates, between the match of one candidate and the next. The structs of the substituted
 // types come first, from the same matching, through `AggregateInstantiator`.

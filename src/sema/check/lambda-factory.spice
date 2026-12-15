@@ -35,7 +35,7 @@ import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
 /**
- * Checks the body of a lambda into a SIR body of its own (plan section 5.10). It holds the services of the body that the lambda sits in, which the body of the
+ * Checks the body of a lambda into a SIR body of its own. It holds the services of the body that the lambda sits in, which the body of the
  * lambda shares: the resolver with its template binding, the instantiators and the printer. The lambda gets a context of its own, whose `parent` is the context
  * around it, an expression checker and a statement checker, like a function. The finished body goes into the table of the bodies, and the node of the lambda
  * refers to it. It owns no function instance: a lambda has no declaration, and the instance table is what the overload resolution looks at.

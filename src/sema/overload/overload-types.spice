@@ -15,7 +15,7 @@ import "@/sema/types/qualifiers";
 import "@/sema/types/type-store";
 import "@/source/span";
 
-// The vocabulary of the overload resolution (plan section 5.8): what is requested, what matches, and why a candidate was rejected. The functions that decide are in
+// The vocabulary of the overload resolution: what is requested, what matches, and why a candidate was rejected. The functions that decide are in
 // `function-matcher`, `arg-matcher` and `specificity`.
 
 /**

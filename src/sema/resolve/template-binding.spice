@@ -8,7 +8,7 @@ import "@/base/interner";
 import "@/sema/types/type-store";
 
 /**
- * The concrete types of the generic type names while the body of an instance is checked (plan section 5.10, WP 5d.3e): `T` of `f<T>` or of the owner of a method
+ * The concrete types of the generic type names while the body of an instance is checked: `T` of `f<T>` or of the owner of a method
  * stands for the template type of the instance. There is no scope copy of the manifestation here, so the binding is all the body sees
  */
 public type TemplateBinding struct {

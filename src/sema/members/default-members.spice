@@ -30,7 +30,7 @@ import "@/source/source-file";
 import "@/source/span";
 import "@/syntax/ast/ast-node";
 
-// The implicit members of the structs (plan section 5.11): the default constructor, the copy constructor, the move constructor and the destructor that the compiler
+// The implicit members of the structs: the default constructor, the copy constructor, the move constructor and the destructor that the compiler
 // adds to a struct that needs one. A struct needs one if a field needs a call to be constructed, copied, moved or destructed, so the fields of a struct are decided
 // before the struct itself. Which of them a struct gets decides the triviality of its type, and the code generator calls them.
 //

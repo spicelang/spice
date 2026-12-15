@@ -65,7 +65,7 @@ const string STRING_NAME = "String";
 const string RESULT_NAME = "Result";
 
 /**
- * The checker of the call of a function or procedure by its name, of the call of a method and of the call of a constructor (plan section 5.10). It evaluates the
+ * The checker of the call of a function or procedure by its name, of the call of a method and of the call of a constructor. It evaluates the
  * arguments, finds the function with the overload resolution of `sema/overload`, and checks the visibility and the use of the returned value. The result is a SIR
  * `Call`, with the struct that a method is called on as its receiver.
  *

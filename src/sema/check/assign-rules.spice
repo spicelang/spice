@@ -19,7 +19,7 @@ import "@/sema/types/type-store";
 import "@/syntax/ast/ast-node";
 
 /**
- * The result type of an assignment, a declaration with initializer and a return statement (plan section 5.8). It is the shared core of `visitAssignExpr`,
+ * The result type of an assignment, a declaration with initializer and a return statement. It is the shared core of `visitAssignExpr`,
  * `visitDeclStmt` and `visitReturnStmt`. The rules for structs (`performStructAssign`: taking over a temporary, the return value optimization and the
  * copy and move constructors) are the ones of `StructAssign`. Their decision is returned with the type: the statements and the `InitChecker` put it into the SIR.
  */

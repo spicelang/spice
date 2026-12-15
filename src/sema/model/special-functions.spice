@@ -24,7 +24,7 @@ public p SpecialFunction.ctor() {
 }
 
 /**
- * The functions of the program that the compiler treats on their own (plan section 5.7).
+ * The functions of the program that the compiler treats on their own.
  */
 public type SpecialFunctions struct {
     public SpecialFunction panicHandler

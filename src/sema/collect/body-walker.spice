@@ -22,7 +22,7 @@ import "@/syntax/ast/nodes-expr";
 import "@/syntax/ast/nodes-misc";
 import "@/syntax/ast/nodes-stmt";
 
-// The walk over the bodies (plan section 5.7): the part `SymbolTableBuilder` that visits the statements of a function, a procedure, a method and
+// The walk over the bodies: the part `SymbolTableBuilder` that visits the statements of a function, a procedure, a method and
 // the main function. It checks what is checked while it builds the scopes of the bodies: a variable that is declared twice in one scope or in the head of
 // the loop around it, the implicit `result` variable, and the attributes of lambdas. It gives the shadow warning of `SymbolTable.insert`.
 //

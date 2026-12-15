@@ -10,7 +10,7 @@ import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 
 // Tests of the constant values and their folding. The expectations are the behavior, also where it looks wrong:
-// the plan reproduces a bug first and fixes it as a recorded deviation (section 8.8).
+// the former compiler is reproduced first and a bug is fixed as a separate change.
 
 f<ConstValue> fold(FoldOp op, const ConstValue& lhs, const ConstValue& rhs) {
     const FoldResult folded = foldBinary(op, lhs, rhs);
