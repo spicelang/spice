@@ -12,6 +12,7 @@ import "@/modules/runtime/runtime-catalog";
 import "@/sema/check/builtin-checker";
 import "@/sema/check/builtin-env";
 import "@/sema/check/builtin-new";
+import "@/sema/check/array-span";
 import "@/sema/check/builtin-table";
 import "@/sema/check/call-args";
 import "@/sema/check/call-kind";
@@ -1103,7 +1104,18 @@ f<QualType> CallChecker.getReturnType(const OverloadMatch& match) {
 f<bool> CallChecker.buildArgs(NodeId call, const OverloadMatch& match, const Vector<TypedExpr>& args, const Vector<NodeId>& argNodes, Vector<SirId>& argIds) {
     const Vector<QualType> params = this.matcher.getParamTypes(match);
     const bool isExtCallee = this.sema.decls.get(match.decl).kind == DeclKind::EXT;
-    return buildArgNodes(*this.ctx, *this.sema, *this.structs, call, params, isExtCallee, args, argNodes, argIds);
+    // A sized array that goes to a span parameter converts to the span
+    Vector<TypedExpr> converted = args;
+    for unsigned long i = 0ul; i < params.getSize() && i < converted.getSize(); i++ {
+        if convertsToArraySpan(*this.ctx, *this.sema, params.get(i), converted.get(i).valueType) {
+            TypedExpr span;
+            if !convertArrayToSpan(*this.ctx, *this.sema, argNodes.get(i), params.get(i), converted.get(i), span) {
+                return false;
+            }
+            converted[i] = span;
+        }
+    }
+    return buildArgNodes(*this.ctx, *this.sema, *this.structs, call, params, isExtCallee, converted, argNodes, argIds);
 }
 
 /**

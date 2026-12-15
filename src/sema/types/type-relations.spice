@@ -71,6 +71,12 @@ public type IRelationsEnv interface {
      * @return Whether both are declared in the same scope
      */
     f<bool> isDeclaredInSameScope(TypeId lhs, TypeId rhs);
+
+    /**
+     * @param structType A struct type, which may be a manifestation with generic template types
+     * @return Whether the struct is marked with `core.compiler.arraySpan`: a sized array converts to it
+     */
+    f<bool> isArraySpan(TypeId structType);
 }
 
 // ─── identity and matching ────────────────────────────────────────────────────
@@ -456,6 +462,19 @@ public f<bool> unifyLists(TypeStore& store, IRelationsEnv* env, const Vector<Qua
 }
 
 /**
+ * @param candidate The type of a parameter
+ * @param requested The type of an argument, without the reference wrapper
+ * @return Whether the parameter is a span (a struct with `core.compiler.arraySpan` and one template type) and the argument is a sized array, which converts to it
+ */
+public f<bool> isArrayToSpan(TypeStore& store, IRelationsEnv* env, const QualType& candidate, const QualType& requested) {
+    if !isDecayedArray(store, requested) {
+        return false;
+    }
+    const QualType span = removeReferenceWrapper(store, candidate);
+    return is(store, span, TypeKind::STRUCT) && store.get(span.id).templateTypes.getSize() == 1ul && env.isArraySpan(span.id);
+}
+
+/**
  * Check if a requested type matches a candidate type, which may be generic. The mapping is extended with the generic types that this infers
  *
  * @param candidateIn The candidate type
@@ -474,6 +493,22 @@ public f<bool> unify(TypeStore& store, IRelationsEnv* env, const QualType& candi
     const bool sharesValue = isRef(store, candidateIn) || (isPtr(store, candidateIn) && isPtr(store, requestedNonRef));
     if sharesValue && !isBase(store, candidateIn, TypeKind::GENERIC) && requestedIn.quals.isConst() && !candidateIn.quals.isConst() {
         return false;
+    }
+
+    // A sized array converts to a span (`core.compiler.arraySpan`) of its item type. The item type of the array unifies with the template type of the span, so
+    // `Span<T>` infers `T = int` from `int[3]`
+    if isArrayToSpan(store, env, candidateIn, requestedNonRef) {
+        const QualType spanItem = store.get(removeReferenceWrapper(store, candidateIn).id).templateTypes.get(0ul);
+        QualType arrayItem = getContained(store, requestedNonRef);
+        // The span gives access to the items, so a const array has const items, and only a span of const items takes them. A generic item type is excluded,
+        // it might be substantiated with a const type
+        if requestedNonRef.quals.isConst() {
+            arrayItem.quals.set(QUAL_CONST, true);
+        }
+        if arrayItem.quals.isConst() && !spanItem.quals.isConst() && !isBase(store, spanItem, TypeKind::GENERIC) {
+            return false;
+        }
+        return unify(store, env, spanItem, arrayItem, mapping, genericOnly, strictQualifiers);
     }
 
     // Unwrap as far as possible and remove the reference wrappers if possible

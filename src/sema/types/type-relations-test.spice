@@ -23,6 +23,7 @@ type TestEnv struct : IRelationsEnv {
     Symbol paramName
     GenericParam param
     bool sameScope
+    Vector<TypeId> spans // The structs that are marked with `core.compiler.arraySpan`
 }
 
 p TestEnv.ctor() {
@@ -57,6 +58,15 @@ f<bool> TestEnv.findGenericParam(Symbol name, bool genericOnly, GenericParam& ou
 }
 
 p TestEnv.setCandidateParams(const Vector<GenericParam>* params) {}
+
+f<bool> TestEnv.isArraySpan(TypeId structType) {
+    for unsigned long i = 0ul; i < this.spans.getSize(); i++ {
+        if this.spans.get(i) == structType {
+            return true;
+        }
+    }
+    return false;
+}
 
 f<bool> TestEnv.isDeclaredInSameScope(TypeId lhs, TypeId rhs) {
     return this.sameScope;
@@ -457,5 +467,60 @@ f<bool> testSubstituteTypes() {
     list.pushBack(intType);
     const Vector<QualType> substituted = substituteTypes(store, list, mapping);
     assert substituted.get(0ul).id == intType.id && substituted.get(1ul).id == intType.id;
+    return true;
+}
+
+// ─── array to span ────────────────────────────────────────────────────────────
+
+#[test]
+f<bool> testUnifyConvertsASizedArrayToASpan() {
+    Interner interner;
+    TypeStore store;
+    TestEnv env;
+    IRelationsEnv* envPtr = &env;
+    const Symbol name = interner.intern("T");
+    env.paramName = name;
+    const QualType generic = makeGeneric(store, name);
+    env.param.qualType = generic;
+    const QualType intType = simple(store, TypeKind::INT);
+    QualType constIntType = intType;
+    constIntType.quals.set(QUAL_CONST, true);
+    const Symbol spanName = interner.intern("Span");
+    // `Span<T>`, `Span<int>` and `Span<const int>` of a struct that is marked as array span, and `Box<int>` of one that is not
+    Vector<QualType> genericArgs;
+    genericArgs.pushBack(generic);
+    const QualType spanOfT = makeStruct(store, spanName, 1ul, genericArgs);
+    Vector<QualType> intArgs;
+    intArgs.pushBack(intType);
+    const QualType spanOfInt = makeStruct(store, spanName, 1ul, intArgs);
+    Vector<QualType> constIntArgs;
+    constIntArgs.pushBack(constIntType);
+    const QualType spanOfConstInt = makeStruct(store, spanName, 1ul, constIntArgs);
+    const QualType boxOfInt = makeStruct(store, interner.intern("Box"), 2ul, intArgs);
+    env.spans.pushBack(spanOfT.id);
+    env.spans.pushBack(spanOfInt.id);
+    env.spans.pushBack(spanOfConstInt.id);
+    DerivationError error = DerivationError::NONE;
+    const QualType intArray = toArr(store, intType, 3ul, true, error);
+    const QualType longArray = toArr(store, simple(store, TypeKind::LONG), 3ul, true, error);
+    QualType constIntArray = intArray;
+    constIntArray.quals.set(QUAL_CONST, true);
+    // A generic span infers its item type from the array
+    TypeMapping mapping;
+    assert unify(store, envPtr, spanOfT, intArray, mapping, false, false);
+    assert mapping.contains(name) && mapping.get(name).id == intType.id;
+    // The item types have to be the same, they are not converted
+    TypeMapping none;
+    assert unify(store, envPtr, spanOfInt, intArray, none, false, false);
+    assert !unify(store, envPtr, spanOfInt, longArray, none, false, false);
+    // A const array only goes to a span of const items, and a generic span takes the const item type
+    assert !unify(store, envPtr, spanOfInt, constIntArray, none, false, false);
+    assert unify(store, envPtr, spanOfConstInt, constIntArray, none, false, false);
+    assert unify(store, envPtr, spanOfConstInt, intArray, none, false, false);
+    TypeMapping constMapping;
+    assert unify(store, envPtr, spanOfT, constIntArray, constMapping, false, false);
+    assert constMapping.get(name).quals.isConst();
+    // A struct that is no span does not take an array
+    assert !unify(store, envPtr, boxOfInt, intArray, none, false, false);
     return true;
 }

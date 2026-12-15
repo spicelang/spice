@@ -60,3 +60,33 @@ f<int> main() {
 
 If you want the callee to work on its own copy, pass a copy explicitly. To hand over an array of arbitrary size, use an
 unsized array parameter (e.g. `int[]`) instead, which is a plain pointer without a known item count.
+
+## Arrays as spans
+
+A `Span<T>` from `std/data/span` is a non-owning view of a sequence of items: the address of the first item and the number of
+items. A sized array converts to a span implicitly when it is passed to a parameter of a span type, so the callee gets the
+item count without a second argument. A generic span parameter infers its item type from the array:
+
+```spice
+import "std/data/span";
+
+type T dyn;
+
+f<T> sum<T>(Span<const T> items) {
+    T total = items.get(0ul);
+    for unsigned long i = 1ul; i < items.getSize(); i++ {
+        total += items.get(i);
+    }
+    return total;
+}
+
+f<int> main() {
+    int[3] numbers = [ 1, 2, 3 ];
+    printf("Sum: %d\n", sum(numbers)); // Prints 6
+    printf("Sum: %d\n", sum([ 4, 5 ])); // Prints 9
+}
+```
+
+The items are not converted: an `int[3]` does not convert to a `Span<long>`. A span gives write access to the items, so a
+`const` array only converts to a span of `const` items, like `Span<const int>`. The span does not extend the lifetime of the
+items: a span over an array literal is only valid until the end of the statement that contains the literal.

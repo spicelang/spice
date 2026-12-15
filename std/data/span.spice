@@ -1,0 +1,71 @@
+// Add generic type definitions
+type T dyn;
+
+/**
+ * A span is a non-owning view of a contiguous sequence of items: the address of the first item and the number of items.
+ * A sized array converts to a span implicitly when it is passed to a parameter of a span type, which infers the item type:
+ *
+ * p printAll(Span<int> items) { ... }
+ * printAll([1, 2, 3]);
+ *
+ * The span does not extend the lifetime of the items. A span over a temporary array is only valid until the end of the
+ * statement that creates it.
+ */
+#[core.compiler.arraySpan]
+public type Span<T> struct {
+    public T* data
+    public unsigned long size
+}
+
+/**
+ * Construct a span of the given items
+ *
+ * @param data Address of the first item
+ * @param size Number of items
+ */
+public inline p Span.ctor(T* data, unsigned long size) {
+    this.data = data;
+    this.size = size;
+}
+
+/**
+ * Retrieve the number of items of the span
+ *
+ * @return Number of items
+ */
+public inline const f<unsigned long> Span.getSize() {
+    return this.size;
+}
+
+/**
+ * Check if the span has no items
+ *
+ * @return Empty or not
+ */
+public inline const f<bool> Span.isEmpty() {
+    return this.size == 0ul;
+}
+
+/**
+ * Retrieve the address of the first item
+ *
+ * @return Address of the first item
+ */
+public inline const f<T*> Span.getDataPtr() {
+    return this.data;
+}
+
+/**
+ * Get an item at a certain index
+ *
+ * @param index Index of the item
+ * @return Reference to the item at the index
+ */
+public const f<T&> Span.get(unsigned long index) {
+    if index >= this.size {
+        panic(Error("Access index out of bounds"));
+    }
+    unsafe {
+        return this.data[index];
+    }
+}

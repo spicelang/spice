@@ -197,12 +197,14 @@ public type StructDecl struct {
     public Vector<DeclId> methods // In the order of declaration
     public bool emitVTable // `core.compiler.alwaysEmitVTable`, or implied by the interfaces (`emitVTable || hasInterfaces`)
     public bool isPacked // `core.compiler.packed`
+    public bool isArraySpan // `core.compiler.arraySpan`
 }
 
 public p StructDecl.ctor() {
     this.customTypeId = 0ul;
     this.emitVTable = false;
     this.isPacked = false;
+    this.isArraySpan = false;
 }
 
 public const f<bool> StructDecl.hasInterfaces() {

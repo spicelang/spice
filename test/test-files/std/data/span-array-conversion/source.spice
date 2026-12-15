@@ -1,0 +1,60 @@
+import "std/data/span";
+
+// A sized array converts implicitly to a span parameter: an array literal, a local array and a const array. A generic span parameter infers its item type from
+// the array.
+type T dyn;
+
+p printSpan(Span<int> items) {
+    printf("size=%lu:", items.getSize());
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        printf(" %d", items.get(i));
+    }
+    printf("\n");
+}
+
+f<T> sum<T>(Span<const T> items) {
+    T total = items.get(0ul);
+    for unsigned long i = 1ul; i < items.getSize(); i++ {
+        total += items.get(i);
+    }
+    return total;
+}
+
+// The span gives write access to the array of the caller
+p fill(Span<int> items, int value) {
+    for unsigned long i = 0ul; i < items.getSize(); i++ {
+        unsafe {
+            items.data[i] = value;
+        }
+    }
+}
+
+// Two overloads: the array converts to the span, and a pointer with a size stays a different overload
+p describe(Span<int> items) { printf("span of %lu\n", items.getSize()); }
+p describe(int* items, unsigned long size) {
+    unsafe {
+        printf("pointer and size %lu, first %d\n", size, items[0]);
+    }
+}
+
+f<int> main() {
+    printSpan([1, 2, 3]);
+    int[4] local = [10, 20, 30, 40];
+    printSpan(local);
+    fill(local, 7);
+    printSpan(local);
+
+    // A const array goes to a span of const items, and the item type is inferred
+    const int[3] readOnly = [4, 5, 6];
+    printf("sum=%d\n", sum(readOnly));
+    printf("sum=%ld\n", sum([100l, 200l]));
+    printf("sum=%d\n", sum([1, 2]));
+
+    describe(local);
+    describe(&local[0], 2ul);
+
+    // A span of the array is also constructed by hand
+    Span<int> manual = Span<int>(&local[1], 2ul);
+    printSpan(manual);
+    return 0;
+}
