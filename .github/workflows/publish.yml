@@ -486,6 +486,10 @@ jobs:
       - name: Install GoMSI
         run: choco install -y go-msi
 
+      # The Windows runners ship without unzip, and the plain 'tar' of Git Bash cannot read zip archives
+      - name: Install unzip
+        run: choco install -y unzip
+
       - name: Download executables
         id: download_exe
         shell: bash
@@ -494,9 +498,7 @@ jobs:
         run: |
           gh release download "${GITHUB_REF#refs/tags/}" -p *windows_${{ matrix.config.arch }}*.zip
           printf "::set-output name=zip::%s\n" *.zip
-          # unzip is not available on the Windows runners, bsdtar reads zip archives. Call the one of Windows explicitly: a
-          # plain 'tar' resolves to the GNU tar of Git Bash, which cannot read zip archives
-          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf *.zip
+          unzip -o *.zip
           rm -v *.zip
           test -f spice.exe
           dir
