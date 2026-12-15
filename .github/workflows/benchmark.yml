@@ -173,6 +173,10 @@ jobs:
         working-directory: base
         run: python setup-deps.py --tpde
 
+      - name: Install Python dependencies
+        # Jinja2 for the templates of the generated compile benchmarks (benchmark/generators.py)
+        run: pip install -r head/tools/gen/requirements.txt
+
       - name: Build compiler (head)
         # With the stage0 compiler pinned in the checkout, so that a stage0 bump is measured correctly
         working-directory: head

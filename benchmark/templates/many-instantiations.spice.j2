@@ -1,0 +1,41 @@
+import "std/data/vector";
+
+type T dyn;
+
+type Box<T> struct {
+    T value
+    unsigned long accessCount
+}
+
+p Box.ctor<T>(const T& value) {
+    this.value = value;
+    this.accessCount = 0l;
+}
+
+f<T&> Box.get<T>() {
+    this.accessCount++;
+    return this.value;
+}
+
+f<Box<T>> wrap<T>(const T& value) {
+    return Box<T>(value);
+}
+
+{% for i in range(scale) %}
+type S{{ i }} struct {
+    int value
+    long weight
+}
+
+{% endfor %}
+f<int> main() {
+    long total = 0l;
+{% for i in range(scale) %}
+    Vector<S{{ i }}> v{{ i }};
+    v{{ i }}.pushBack(S{{ i }}{ {{ i }}, {{ i }}l });
+    Box<S{{ i }}> b{{ i }} = wrap(v{{ i }}.get(0ul));
+    S{{ i }}& s{{ i }} = b{{ i }}.get();
+    total += s{{ i }}.weight + s{{ i }}.value;
+{% endfor %}
+    printf("%ld\n", total);
+}

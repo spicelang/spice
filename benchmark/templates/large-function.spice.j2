@@ -1,0 +1,20 @@
+f<long> compute(long seed) {
+    long a = seed;
+    long b = seed * 3l;
+    long c = 0l;
+{% for i in range(scale) %}
+    a = a * {{ i % 7 + 2 }}l + b;
+    if a % {{ i % 5 + 2 }}l == 0l {
+        b += a ^ {{ i }}l;
+    } else {
+        c -= b >> {{ i % 3 + 1 }}l;
+    }
+    for int i{{ i }} = 0; i{{ i }} < {{ i % 4 + 1 }}; i{{ i }}++ { c += i{{ i }}; }
+{% endfor %}
+    {## The seed depends on the arguments, so that the optimizer cannot fold the whole function ##}
+    return a + b + c;
+}
+
+f<int> main(int argc, string[] argv) {
+    printf("%ld\n", compute(cast<long>(argc) + 6l));
+}

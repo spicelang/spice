@@ -1,0 +1,21 @@
+{% if index + 1 < scale %}
+import "module{{ index + 1 }}" as next;
+
+{% endif %}
+public type Item{{ index }} struct {
+    public int id
+    public double score
+}
+
+public f<Item{{ index }}> createItem{{ index }}(int id) {
+    return Item{{ index }}{ id, id * {{ index + 1 }}.5 };
+}
+
+public f<int> depth{{ index }}(int value) {
+{% if index + 1 < scale %}
+    const Item{{ index }} item = createItem{{ index }}(value);
+    return next::depth{{ index + 1 }}(item.id + 1);
+{% else %}
+    return value;
+{% endif %}
+}
