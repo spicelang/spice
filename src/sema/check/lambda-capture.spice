@@ -3,7 +3,6 @@
 // Own imports
 import "@/base/interner";
 import "@/sema/model/body-ids";
-import "@/sema/model/decl-id";
 import "@/sema/sir/sir-enums";
 import "@/sema/types/type-store";
 
@@ -12,8 +11,7 @@ import "@/sema/types/type-store";
  */
 public type CaptureSourceKind enum {
     LOCAL, // A local of the body around the lambda
-    CAPTURE, // A capture of the body around the lambda, which is a lambda too
-    GLOBAL // A global variable of the file (only the lambda directly in a function or method gets this, one in a lambda captures it from there)
+    CAPTURE // A capture of the body around the lambda, which is a lambda too
 }
 
 /**
@@ -25,9 +23,7 @@ public type LambdaCapture struct {
     public CaptureSourceKind sourceKind
     public LocalId local // For a local
     public unsigned int outerIndex // For a capture of the body around the lambda
-    public DeclId global // For a global variable
     public QualType valueType // The type of the variable
-    public bool isGlobal // The variable is a global one, however many lambdas it came through: a call on it is no method call on a local
     public bool isThis // The variable is the `this` of a method, which is no candidate for the checks of an always constructed value
     // BY_REFERENCE for a struct, interface or union and for every capture that is written by an assignment, `++` or `--`, BY_VALUE for the rest
     public CaptureMode mode
@@ -38,8 +34,6 @@ public p LambdaCapture.ctor() {
     this.sourceKind = CaptureSourceKind::LOCAL;
     this.local = noLocalId();
     this.outerIndex = 0u;
-    this.global = noDeclId();
-    this.isGlobal = false;
     this.isThis = false;
     this.mode = CaptureMode::BY_VALUE;
 }
