@@ -308,7 +308,7 @@ f<bool> testEmitForeachOverAnIterator() {
     builder.setRoot(statements);
     const String ir = emitIR(builder, mainSpec());
     assert ir.contains(
-        "define noundef i32 @main() #0 {\n  %it = alloca %struct.Iter, align 8\n  %item = alloca i32, align 4\n  store %struct.Iter zeroinitializer, ptr %it, align 1\n  br label %foreach.head.L3\n\nforeach.head.L3:                                  ; preds = %foreach.tail.L3, %0\n  %1 = call noundef zeroext i1 @_ZN4Iter7isValidEv(ptr noundef nonnull align 1 %it)\n  br i1 %1, label %foreach.body.L3, label %foreach.exit.L3\n\nforeach.body.L3:                                  ; preds = %foreach.head.L3\n  %2 = call noundef ptr @_ZN4Iter3getEv(ptr noundef nonnull align 1 %it)\n  %3 = load i32, ptr %2, align 4\n  store i32 %3, ptr %item, align 4\n  br label %foreach.exit.L3\n\nforeach.tail.L3:                                  ; No predecessors!\n  call void @_ZN4Iter4nextEv(ptr noundef nonnull align 1 %it)\n  br label %foreach.head.L3\n\nforeach.exit.L3:                                  ; preds = %foreach.body.L3, %foreach.head.L3\n  ret i32 0\n}\n");
+        "define noundef i32 @main() #0 {\n  %it = alloca %struct.Iter, align 8\n  %item = alloca i32, align 4\n  store %struct.Iter zeroinitializer, ptr %it, align 1\n  br label %foreach.head.L3\n\nforeach.head.L3:                                  ; preds = %foreach.tail.L3, %0\n  %1 = call noundef zeroext i1 @_ZN4Iter7isValidEv(ptr noundef nonnull align 1 %it)\n  br i1 %1, label %foreach.body.L3, label %foreach.exit.L3\n\nforeach.body.L3:                                  ; preds = %foreach.head.L3\n  %2 = call noundef nonnull ptr @_ZN4Iter3getEv(ptr noundef nonnull align 1 %it)\n  %3 = load i32, ptr %2, align 4\n  store i32 %3, ptr %item, align 4\n  br label %foreach.exit.L3\n\nforeach.tail.L3:                                  ; No predecessors!\n  call void @_ZN4Iter4nextEv(ptr noundef nonnull align 1 %it)\n  br label %foreach.head.L3\n\nforeach.exit.L3:                                  ; preds = %foreach.body.L3, %foreach.head.L3\n  ret i32 0\n}\n");
     return true;
 }
 
@@ -372,6 +372,6 @@ f<bool> testEmitForeachEvaluatesTheInitializerOfTheItemInEachRound() {
     statements.pushBack(loop);
     builder.setRoot(statements);
     const String ir = emitIR(builder, mainSpec());
-    assert ir.contains("foreach.body.L3:                                  ; preds = %foreach.head.L3\n  %2 = call noundef i32 @_Z4sidev()\n  store i32 %2, ptr %item, align 4\n  %3 = call noundef ptr @_ZN4Iter3getEv(ptr noundef nonnull align 1 %it)\n  %4 = load i32, ptr %3, align 4\n  store i32 %4, ptr %item, align 4\n  br label %foreach.tail.L3\n");
+    assert ir.contains("foreach.body.L3:                                  ; preds = %foreach.head.L3\n  %2 = call noundef i32 @_Z4sidev()\n  store i32 %2, ptr %item, align 4\n  %3 = call noundef nonnull ptr @_ZN4Iter3getEv(ptr noundef nonnull align 1 %it)\n  %4 = load i32, ptr %3, align 4\n  store i32 %4, ptr %item, align 4\n  br label %foreach.tail.L3\n");
     return true;
 }

@@ -51,7 +51,7 @@ define internal void @_ZN3BoxIiE4ctorEPi(ptr noundef nonnull align 8 dereference
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_ZN3BoxIKiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
+define internal noundef nonnull ptr @_ZN3BoxIKiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
@@ -61,7 +61,7 @@ define internal noundef ptr @_ZN3BoxIKiE3getEv(ptr noundef nonnull align 8 deref
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_ZN3BoxIiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
+define internal noundef nonnull ptr @_ZN3BoxIiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
@@ -71,7 +71,7 @@ define internal noundef ptr @_ZN3BoxIiE3getEv(ptr noundef nonnull align 8 derefe
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z5derefIKiERKiPKi(ptr noundef align 4 %0) #0 {
+define internal noundef nonnull ptr @_Z5derefIKiERKiPKi(ptr noundef align 4 %0) #0 {
   %ptr = alloca ptr, align 8
   store ptr %0, ptr %ptr, align 8
   %2 = load ptr, ptr %ptr, align 8
@@ -79,7 +79,7 @@ define internal noundef ptr @_Z5derefIKiERKiPKi(ptr noundef align 4 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z5derefIiERiPi(ptr noundef align 4 %0) #0 {
+define internal noundef nonnull ptr @_Z5derefIiERiPi(ptr noundef align 4 %0) #0 {
   %ptr = alloca ptr, align 8
   store ptr %0, ptr %ptr, align 8
   %2 = load ptr, ptr %ptr, align 8
@@ -101,12 +101,12 @@ define noundef i32 @main() #1 {
   %derefValue = alloca ptr, align 8
   store i32 1, ptr %a, align 4
   call void @_ZN3BoxIKiE4ctorEPKi(ptr noundef nonnull align 8 dereferenceable(8) %constBox, ptr noundef align 4 %a)
-  %3 = call noundef ptr @_ZN3BoxIKiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %constBox)
+  %3 = call noundef nonnull ptr @_ZN3BoxIKiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %constBox)
   %4 = load i32, ptr %3, align 4
   %5 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %4)
   store i32 2, ptr %b, align 4
   call void @_ZN3BoxIiE4ctorEPi(ptr noundef nonnull align 8 dereferenceable(8) %box, ptr noundef align 4 %b)
-  %6 = call noundef ptr @_ZN3BoxIiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %box)
+  %6 = call noundef nonnull ptr @_ZN3BoxIiE3getEv(ptr noundef nonnull align 8 dereferenceable(8) %box)
   store ptr %6, ptr %boxValue, align 8
   %7 = load ptr, ptr %boxValue, align 8
   store i32 3, ptr %7, align 4
@@ -121,7 +121,7 @@ foreach.head.L41:                                 ; preds = %foreach.tail.L41, %
   br i1 %10, label %foreach.body.L41, label %foreach.exit.L41
 
 foreach.body.L41:                                 ; preds = %foreach.head.L41
-  %11 = call noundef ptr @_ZN13ArrayIteratorIKPKcE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
+  %11 = call noundef nonnull ptr @_ZN13ArrayIteratorIKPKcE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   %12 = load ptr, ptr %11, align 8
   store ptr %12, ptr %item, align 8
   %13 = load ptr, ptr %item, align 8
@@ -141,7 +141,7 @@ foreach.head.L44:                                 ; preds = %foreach.tail.L44, %
   br i1 %15, label %foreach.body.L44, label %foreach.exit.L44
 
 foreach.body.L44:                                 ; preds = %foreach.head.L44
-  %16 = call noundef ptr @_ZN13ArrayIteratorIPKcE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
+  %16 = call noundef nonnull ptr @_ZN13ArrayIteratorIPKcE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   %17 = load ptr, ptr %16, align 8
   store ptr %17, ptr %item1, align 8
   %18 = load ptr, ptr %item1, align 8
@@ -153,10 +153,10 @@ foreach.tail.L44:                                 ; preds = %foreach.body.L44
   br label %foreach.head.L44
 
 foreach.exit.L44:                                 ; preds = %foreach.head.L44
-  %20 = call noundef ptr @_Z5derefIKiERKiPKi(ptr noundef align 4 %a)
+  %20 = call noundef nonnull ptr @_Z5derefIKiERKiPKi(ptr noundef align 4 %a)
   %21 = load i32, ptr %20, align 4
   %22 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %21)
-  %23 = call noundef ptr @_Z5derefIiERiPi(ptr noundef align 4 %b)
+  %23 = call noundef nonnull ptr @_Z5derefIiERiPi(ptr noundef align 4 %b)
   store ptr %23, ptr %derefValue, align 8
   %24 = load ptr, ptr %derefValue, align 8
   store i32 4, ptr %24, align 4

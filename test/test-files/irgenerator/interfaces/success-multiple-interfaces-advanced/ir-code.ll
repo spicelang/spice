@@ -75,7 +75,7 @@ define void @_ZN3Car4dtorEv(ptr noundef nonnull align 8 dereferenceable(56) %0) 
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN3Car4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(56) %0, ptr noundef %1) #0 {
+define internal void @_ZN3Car4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(56) %0, ptr noundef nonnull align 8 dereferenceable(24) %1) #0 {
   %this = alloca ptr, align 8
   %name = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -213,9 +213,9 @@ define noundef i32 @main() #3 {
   %named = alloca ptr, align 8
   %name = alloca %struct.String, align 8
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %1, ptr noundef @anon.string.0)
-  call void @_ZN3Car4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(56) %car1, ptr noundef %1)
+  call void @_ZN3Car4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(56) %car1, ptr noundef nonnull align 8 dereferenceable(24) %1)
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %2, ptr noundef @anon.string.1)
-  call void @_ZN3Car4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(56) %car2, ptr noundef %2)
+  call void @_ZN3Car4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(56) %car2, ptr noundef nonnull align 8 dereferenceable(24) %2)
   store ptr %car1, ptr %driveable, align 8
   %3 = load ptr, ptr %driveable, align 8
   %vtable.addr = load ptr, ptr %3, align 8

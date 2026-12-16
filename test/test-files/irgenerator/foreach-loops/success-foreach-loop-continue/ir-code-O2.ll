@@ -18,7 +18,7 @@ define dso_local noundef i32 @main() local_unnamed_addr #0 {
   br i1 %2, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.body.L5:                                  ; preds = %0, %foreach.tail.L5
-  %3 = call noundef ptr @_ZN14NumberIteratorIsE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator) #2
+  %3 = call noundef nonnull ptr @_ZN14NumberIteratorIsE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator) #2
   %4 = load i16, ptr %3, align 2
   %5 = sext i16 %4 to i32
   %6 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.0, i32 noundef %5)
@@ -32,7 +32,7 @@ if.then.L7:                                       ; preds = %foreach.body.L5
   br i1 %8, label %foreach.body.L8, label %foreach.tail.L5
 
 foreach.body.L8:                                  ; preds = %if.then.L7
-  %9 = call noundef ptr @_ZN14NumberIteratorIlE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1) #2
+  %9 = call noundef nonnull ptr @_ZN14NumberIteratorIlE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1) #2
   %10 = load i64, ptr %9, align 8
   %11 = call noundef i32 (ptr, ...) @printf(ptr noundef nonnull dereferenceable(1) @printf.str.1, i64 noundef %10)
   br label %foreach.tail.L5

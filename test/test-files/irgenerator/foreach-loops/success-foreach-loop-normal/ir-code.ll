@@ -22,19 +22,19 @@ define dso_local noundef i32 @main() #0 {
   %item = alloca i32, align 4
   call void @_ZN6VectorIiE4ctorEv(ptr noundef nonnull align 8 dereferenceable(32) %intVector)
   store i32 1, ptr %1, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %1)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %1)
   store i32 5, ptr %2, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %2)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %2)
   store i32 4, ptr %3, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %3)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %3)
   store i32 0, ptr %4, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %4)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %4)
   store i32 12, ptr %5, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %5)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %5)
   store i32 12345, ptr %6, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %6)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %6)
   store i32 9, ptr %7, align 4
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef %7)
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %intVector, ptr noundef nonnull align 4 dereferenceable(4) %7)
   call void @_ZN6VectorIiE11getIteratorEv(ptr dead_on_unwind writable sret(%struct.VectorIterator) align 8 %8, ptr noundef nonnull align 8 dereferenceable(32) %intVector)
   br label %foreach.head.L12
 
@@ -43,7 +43,7 @@ foreach.head.L12:                                 ; preds = %foreach.tail.L12, %
   br i1 %9, label %foreach.body.L12, label %foreach.exit.L12
 
 foreach.body.L12:                                 ; preds = %foreach.head.L12
-  %10 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %8)
+  %10 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %8)
   %11 = load i32, ptr %10, align 4
   store i32 %11, ptr %item, align 4
   %12 = load i32, ptr %item, align 4

@@ -93,7 +93,7 @@ define noundef i32 @main() #0 !dbg !10 {
 
 50:                                               ; preds = %44, %34
   store i32 123, ptr %37, align 4, !dbg !20
-  call void @_Z8sDeallocRPVh(ptr noundef %13), !dbg !21
+  call void @_Z8sDeallocRPVh(ptr noundef nonnull align 8 dereferenceable(8) %13), !dbg !21
   %51 = load ptr, ptr %13, align 8, !dbg !23
   %52 = ptrtoint ptr %51 to i64, !dbg !24
   %53 = lshr i64 %52, 3, !dbg !24

@@ -19,7 +19,7 @@ define internal void @_ZN4Test4ctorEv(ptr noundef nonnull align 4 dereferenceabl
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef %1) #0 {
+define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #0 {
   %this = alloca ptr, align 8
   %old = alloca ptr, align 8
   %source = alloca ptr, align 8
@@ -54,7 +54,7 @@ define internal void @_Z8testRVO14Test(ptr dead_on_unwind noalias writable sret(
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z8testRVO2RK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 4 %0, ptr noundef %1) #0 {
+define internal void @_Z8testRVO2RK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 4 %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #0 {
   %old = alloca ptr, align 8
   store ptr %1, ptr %old, align 8
   %3 = load ptr, ptr %old, align 8
@@ -75,7 +75,7 @@ define internal void @_Z8testRVO34Test(ptr dead_on_unwind noalias writable sret(
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z8testRVO4RK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 4 %0, ptr noundef %1) #0 {
+define internal void @_Z8testRVO4RK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 4 %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #0 {
   %old = alloca ptr, align 8
   %old1 = alloca ptr, align 8
   store ptr %1, ptr %old, align 8
@@ -111,7 +111,7 @@ assert.then.L39:                                  ; preds = %0
   unreachable
 
 assert.exit.L39:                                  ; preds = %0
-  call void @_Z8testRVO2RK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 4 %t2, ptr noundef %t)
+  call void @_Z8testRVO2RK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 4 %t2, ptr noundef nonnull align 4 dereferenceable(4) %t)
   %copies.addr1 = getelementptr inbounds %struct.Test, ptr %t, i64 0, i32 0
   %6 = load i32, ptr %copies.addr1, align 4
   %7 = icmp eq i32 %6, 2
@@ -139,7 +139,7 @@ assert.then.L45:                                  ; preds = %assert.exit.L42
   unreachable
 
 assert.exit.L45:                                  ; preds = %assert.exit.L42
-  call void @_Z8testRVO4RK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 4 %t4, ptr noundef %t)
+  call void @_Z8testRVO4RK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 4 %t4, ptr noundef nonnull align 4 dereferenceable(4) %t)
   %copies.addr4 = getelementptr inbounds %struct.Test, ptr %t, i64 0, i32 0
   %15 = load i32, ptr %copies.addr4, align 4
   %16 = icmp eq i32 %15, 4
@@ -165,7 +165,7 @@ assert.exit.L48:                                  ; preds = %assert.exit.L45
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 ; Function Attrs: nounwind
-declare dso_local noundef ptr @__acrt_iob_func(i32 noundef) #3
+declare noundef ptr @__acrt_iob_func(i32 noundef) #3
 
 ; Function Attrs: cold noreturn nounwind
 declare void @exit(i32) #4

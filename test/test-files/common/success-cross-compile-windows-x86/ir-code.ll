@@ -23,9 +23,9 @@ define dso_local noundef i32 @main() #0 {
   %arg.copy = alloca %struct.String, align 8
   call void @_ZN6VectorI6StringE4ctorEv(ptr noundef nonnull align 8 dereferenceable(32) %stringVec)
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %1, ptr noundef @anon.string.0)
-  call void @_ZN6VectorI6StringE8pushBackERK6String(ptr noundef nonnull align 8 dereferenceable(32) %stringVec, ptr noundef %1)
+  call void @_ZN6VectorI6StringE8pushBackERK6String(ptr noundef nonnull align 8 dereferenceable(32) %stringVec, ptr noundef nonnull align 8 dereferenceable(24) %1)
   call void @_ZN6String4ctorEPKc(ptr noundef nonnull align 8 dereferenceable(24) %2, ptr noundef @anon.string.1)
-  call void @_ZN6VectorI6StringE8pushBackERK6String(ptr noundef nonnull align 8 dereferenceable(32) %stringVec, ptr noundef %2)
+  call void @_ZN6VectorI6StringE8pushBackERK6String(ptr noundef nonnull align 8 dereferenceable(32) %stringVec, ptr noundef nonnull align 8 dereferenceable(24) %2)
   call void @_ZN6VectorI6StringE11getIteratorEv(ptr dead_on_unwind writable sret(%struct.VectorIterator) align 8 %3, ptr noundef nonnull align 8 dereferenceable(32) %stringVec)
   br label %foreach.head.L10
 
@@ -34,7 +34,7 @@ foreach.head.L10:                                 ; preds = %foreach.tail.L10, %
   br i1 %5, label %foreach.body.L10, label %foreach.exit.L10
 
 foreach.body.L10:                                 ; preds = %foreach.head.L10
-  %6 = call noundef ptr @_ZN14VectorIteratorI6StringE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %3)
+  %6 = call noundef nonnull ptr @_ZN14VectorIteratorI6StringE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %3)
   store ptr %6, ptr %4, align 8
   %7 = load ptr, ptr %4, align 8
   call void @_ZN6String4ctorERK6String(ptr noundef nonnull align 8 dereferenceable(24) %arg.copy, ptr %7)

@@ -6,7 +6,7 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [24 x i8] c"All assertions passed!\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z3fooIRiEvRi(ptr noundef %0) #0 {
+define internal void @_Z3fooIRiEvRi(ptr noundef nonnull align 4 dereferenceable(4) %0) #0 {
   %t = alloca ptr, align 8
   store ptr %0, ptr %t, align 8
   %2 = load ptr, ptr %t, align 8
@@ -17,7 +17,7 @@ define internal void @_Z3fooIRiEvRi(ptr noundef %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z3barRi(ptr noundef %0) #0 {
+define internal void @_Z3barRi(ptr noundef nonnull align 4 dereferenceable(4) %0) #0 {
   %t = alloca ptr, align 8
   store ptr %0, ptr %t, align 8
   %2 = load ptr, ptr %t, align 8
@@ -31,7 +31,7 @@ define internal void @_Z3barRi(ptr noundef %0) #0 {
 define dso_local noundef i32 @main() #1 {
   %t = alloca i32, align 4
   store i32 1, ptr %t, align 4
-  call void @_Z3fooIRiEvRi(ptr noundef %t)
+  call void @_Z3fooIRiEvRi(ptr noundef nonnull align 4 dereferenceable(4) %t)
   %1 = load i32, ptr %t, align 4
   %2 = icmp eq i32 %1, 3
   br i1 %2, label %assert.exit.L13, label %assert.then.L13, !prof !5
@@ -43,7 +43,7 @@ assert.then.L13:                                  ; preds = %0
   unreachable
 
 assert.exit.L13:                                  ; preds = %0
-  call void @_Z3barRi(ptr noundef %t)
+  call void @_Z3barRi(ptr noundef nonnull align 4 dereferenceable(4) %t)
   %5 = load i32, ptr %t, align 4
   %6 = icmp eq i32 %5, 6
   br i1 %6, label %assert.exit.L15, label %assert.then.L15, !prof !5
@@ -63,7 +63,7 @@ assert.exit.L15:                                  ; preds = %assert.exit.L13
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 ; Function Attrs: nounwind
-declare dso_local noundef ptr @__acrt_iob_func(i32 noundef) #3
+declare noundef ptr @__acrt_iob_func(i32 noundef) #3
 
 ; Function Attrs: cold noreturn nounwind
 declare void @exit(i32) #4

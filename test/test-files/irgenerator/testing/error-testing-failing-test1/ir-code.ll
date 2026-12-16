@@ -13,7 +13,7 @@ source_filename = "source.spice"
 @testName0 = private unnamed_addr constant [8 x i8] c"testAdd\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define dso_local noundef zeroext i1 @_Z7testAddv() #0 {
+define noundef zeroext i1 @_Z7testAddv() #0 {
   ret i1 false
 }
 

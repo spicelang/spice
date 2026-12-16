@@ -50,7 +50,7 @@ define dso_local noundef i32 @main() #2 {
   %2 = icmp eq ptr %1, null
   %3 = zext i1 %2 to i32
   %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %3)
-  call void @_Z9sDestructI20StructWithHeapFieldsEvR20StructWithHeapFields(ptr noundef %s)
+  call void @_Z9sDestructI20StructWithHeapFieldsEvR20StructWithHeapFields(ptr noundef nonnull align 8 dereferenceable(8) %s)
   %data.addr1 = getelementptr inbounds %struct.StructWithHeapFields, ptr %s, i64 0, i32 0
   %5 = load ptr, ptr %data.addr1, align 8
   %6 = icmp eq ptr %5, null

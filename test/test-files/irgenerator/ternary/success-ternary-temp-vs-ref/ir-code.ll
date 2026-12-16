@@ -19,7 +19,7 @@ define internal void @_ZN4Test4ctorEv(ptr noundef nonnull align 1 %0) #0 {
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 1 %0, ptr noundef %1) #0 {
+define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 1 %0, ptr noundef nonnull align 1 %1) #0 {
   %this = alloca ptr, align 8
   %_ = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -37,7 +37,7 @@ define internal void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z6choosebRK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 1 %0, i1 noundef zeroext %1, ptr noundef %2) #0 {
+define internal void @_Z6choosebRK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 1 %0, i1 noundef zeroext %1, ptr noundef nonnull align 1 %2) #0 {
   %cond = alloca i1, align 1
   %ref = alloca ptr, align 8
   %4 = alloca %struct.Test, align 8
@@ -69,9 +69,9 @@ define dso_local noundef i32 @main() #2 {
   %viaTemp = alloca %struct.Test, align 8
   %viaRef = alloca %struct.Test, align 8
   call void @_ZN4Test4ctorEv(ptr noundef nonnull align 1 %t)
-  call void @_Z6choosebRK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 1 %viaTemp, i1 noundef zeroext true, ptr noundef %t)
+  call void @_Z6choosebRK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 1 %viaTemp, i1 noundef zeroext true, ptr noundef nonnull align 1 %t)
   call void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %viaTemp)
-  call void @_Z6choosebRK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 1 %viaRef, i1 noundef zeroext false, ptr noundef %t)
+  call void @_Z6choosebRK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 1 %viaRef, i1 noundef zeroext false, ptr noundef nonnull align 1 %t)
   call void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %viaRef)
   call void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %t)
   ret i32 0

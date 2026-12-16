@@ -10,7 +10,7 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [24 x i8] c"All assertions passed!\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef %0) #0 {
+define internal noundef nonnull ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %ts = alloca ptr, align 8
   store ptr %0, ptr %ts, align 8
   %2 = load ptr, ptr %ts, align 8
@@ -23,7 +23,7 @@ define internal noundef ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef %0) #
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z18op.minusminus.postR10TestStruct(ptr noundef %0) #0 {
+define internal noundef nonnull ptr @_Z18op.minusminus.postR10TestStruct(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %ts = alloca ptr, align 8
   store ptr %0, ptr %ts, align 8
   %2 = load ptr, ptr %ts, align 8
@@ -111,7 +111,7 @@ assert.exit.L24:                                  ; preds = %assert.exit.L23
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 ; Function Attrs: nounwind
-declare dso_local noundef ptr @__acrt_iob_func(i32 noundef) #3
+declare noundef ptr @__acrt_iob_func(i32 noundef) #3
 
 ; Function Attrs: cold noreturn nounwind
 declare void @exit(i32) #4

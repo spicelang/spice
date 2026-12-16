@@ -24,7 +24,7 @@ foreach.head.L5:                                  ; preds = %foreach.tail.L5, %0
   br i1 %3, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.body.L5:                                  ; preds = %foreach.head.L5
-  %4 = call noundef ptr @_ZN14NumberIteratorIsE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator)
+  %4 = call noundef nonnull ptr @_ZN14NumberIteratorIsE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %shortIterator)
   %5 = load i16, ptr %4, align 2
   store i16 %5, ptr %s, align 2
   %6 = load i16, ptr %s, align 2
@@ -45,7 +45,7 @@ foreach.head.L8:                                  ; preds = %foreach.tail.L8, %i
   br i1 %13, label %foreach.body.L8, label %foreach.exit.L8
 
 foreach.body.L8:                                  ; preds = %foreach.head.L8
-  %14 = call noundef ptr @_ZN14NumberIteratorIlE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
+  %14 = call noundef nonnull ptr @_ZN14NumberIteratorIlE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   store ptr %14, ptr %2, align 8
   %15 = load ptr, ptr %2, align 8
   %16 = load i64, ptr %15, align 8

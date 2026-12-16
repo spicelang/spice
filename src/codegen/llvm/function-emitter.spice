@@ -374,7 +374,7 @@ f<unsigned int> FunctionEmitter.getLine(const Span& span) {
 }
 
 /**
- * `noundef` on every parameter, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
+ * `noundef` on every parameter, `nonnull` and `dereferenceable` on `this` and the references, `align` on the pointers and the extension of the small integers
  */
 p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const SirBody& body, const Vector<unsigned long>& paramLocals, unsigned int argOffset,
     bool onlyThis) {
@@ -395,6 +395,12 @@ p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const Si
             }
             fct.addParamAttr(argIndex, "align", cast<unsigned long>(this.unit.module.getABITypeAlign(pointeeType)));
         }
+        const llvm::Type refType = getRefPointeeType(ctx, paramType);
+        if !refType.isNull() {
+            fct.addParamAttr(argIndex, "nonnull");
+            fct.addDereferenceableParamAttr(argIndex, this.unit.module.getTypeStoreSize(refType));
+            fct.addParamAttr(argIndex, "align", cast<unsigned long>(this.unit.module.getABITypeAlign(refType)));
+        }
         const string extAttrKind = getExtAttrKind(ctx, paramType);
         if extAttrKind != "" {
             fct.addParamAttr(argIndex, extAttrKind);
@@ -404,7 +410,7 @@ p FunctionEmitter.addParamAttrs(FnEmitContext& ctx, llvm::Function fct, const Si
 }
 
 /**
- * `noundef` and the extension on the return value. A value that is returned through memory has the attributes on the sret parameter, a coerced value might
+ * `noundef`, `nonnull` on a returned reference and the extension on the return value. A value that is returned through memory has the attributes on the sret parameter, a coerced value might
  * contain padding, so it has none
  */
 p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const QualType& returnType, const ReturnABIInfo& returnABI) {
@@ -416,6 +422,10 @@ p FunctionEmitter.addReturnAttrs(FnEmitContext& ctx, llvm::Function fct, const Q
         return;
     }
     fct.addRetAttr("noundef");
+    // The llvm package can only add return attributes without a value, so a returned reference gets `nonnull` only
+    if isRef(*ctx.store, returnType) {
+        fct.addRetAttr("nonnull");
+    }
     const string extAttrKind = getExtAttrKind(ctx, returnType);
     if extAttrKind != "" {
         fct.addRetAttr(extAttrKind);

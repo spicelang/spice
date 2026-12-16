@@ -169,6 +169,19 @@ public f<llvm::Type> getParamLLVMType(FnEmitContext& ctx, const QualType& paramT
 }
 
 /**
+ * The lowered type that a reference refers to. A reference is never nil and refers to a live object, so its pointer parameter or return value is `nonnull`,
+ * `dereferenceable` and `align`ed
+ *
+ * @return The lowered type that the reference refers to, or the null type if the type is no reference
+ */
+public f<llvm::Type> getRefPointeeType(FnEmitContext& ctx, const QualType& qualType) {
+    if !isRef(*ctx.store, qualType) {
+        return llvm::Type();
+    }
+    return ctx.unit.types.lower(ctx.store.get(qualType.id).inner);
+}
+
+/**
  * @return `zeroext` or `signext` for an integer that is narrower than the register of the target, otherwise the empty string
  */
 public f<string> getExtAttrKind(FnEmitContext& ctx, const QualType& qualType) {

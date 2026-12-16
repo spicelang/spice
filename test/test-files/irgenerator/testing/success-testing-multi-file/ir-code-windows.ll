@@ -35,7 +35,7 @@ define internal noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define dso_local noundef zeroext i1 @_Z8testAdd1v() #0 {
+define noundef zeroext i1 @_Z8testAdd1v() #0 {
   %1 = call noundef i32 @_Z3addii(i32 noundef 1, i32 noundef 2)
   %2 = icmp eq i32 %1, 3
   br i1 %2, label %assert.exit.L9, label %assert.then.L9, !prof !5
@@ -76,13 +76,13 @@ assert.exit.L11:                                  ; preds = %assert.exit.L10
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: nounwind
-declare dso_local noundef ptr @__acrt_iob_func(i32 noundef) #2
+declare noundef ptr @__acrt_iob_func(i32 noundef) #2
 
 ; Function Attrs: cold noreturn nounwind
 declare void @exit(i32) #3
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define dso_local noundef zeroext i1 @_Z8testAdd2v() #0 {
+define noundef zeroext i1 @_Z8testAdd2v() #0 {
   %1 = call noundef i32 @_Z3addii(i32 noundef 5, i32 noundef -4)
   %2 = icmp eq i32 %1, 1
   br i1 %2, label %assert.exit.L17, label %assert.then.L17, !prof !5

@@ -19,7 +19,7 @@ define internal void @_ZN5Thing4ctorEv(ptr noundef nonnull align 1 %0) #0 {
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN5Thing4ctorERK5Thing(ptr noundef nonnull align 1 %0, ptr noundef %1) #0 {
+define internal void @_ZN5Thing4ctorERK5Thing(ptr noundef nonnull align 1 %0, ptr noundef nonnull align 1 %1) #0 {
   %this = alloca ptr, align 8
   %_ = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -37,7 +37,7 @@ define internal void @_ZN5Thing4dtorEv(ptr noundef nonnull align 1 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z7takeRefRK5Thingb(ptr dead_on_unwind noalias writable sret(%struct.Thing) align 1 %0, ptr noundef %1, i1 noundef zeroext %2) #0 {
+define internal void @_Z7takeRefRK5Thingb(ptr dead_on_unwind noalias writable sret(%struct.Thing) align 1 %0, ptr noundef nonnull align 1 %1, i1 noundef zeroext %2) #0 {
   %ref = alloca ptr, align 8
   %cond = alloca i1, align 1
   %4 = alloca %struct.Thing, align 8
@@ -107,9 +107,9 @@ define dso_local noundef i32 @main() #3 {
   %arg.copy1 = alloca %struct.Thing, align 8
   %viaValTemp = alloca %struct.Thing, align 8
   call void @_ZN5Thing4ctorEv(ptr noundef nonnull align 1 %t)
-  call void @_Z7takeRefRK5Thingb(ptr dead_on_unwind writable sret(%struct.Thing) align 1 %viaRef, ptr noundef %t, i1 noundef zeroext true)
+  call void @_Z7takeRefRK5Thingb(ptr dead_on_unwind writable sret(%struct.Thing) align 1 %viaRef, ptr noundef nonnull align 1 %t, i1 noundef zeroext true)
   call void @_ZN5Thing4dtorEv(ptr noundef nonnull align 1 %viaRef)
-  call void @_Z7takeRefRK5Thingb(ptr dead_on_unwind writable sret(%struct.Thing) align 1 %viaRefTemp, ptr noundef %t, i1 noundef zeroext false)
+  call void @_Z7takeRefRK5Thingb(ptr dead_on_unwind writable sret(%struct.Thing) align 1 %viaRefTemp, ptr noundef nonnull align 1 %t, i1 noundef zeroext false)
   call void @_ZN5Thing4dtorEv(ptr noundef nonnull align 1 %viaRefTemp)
   call void @_ZN5Thing4ctorERK5Thing(ptr noundef nonnull align 1 %arg.copy, ptr %t)
   %1 = load %struct.Thing, ptr %arg.copy, align 1

@@ -115,7 +115,7 @@ define internal noundef ptr @_Z9getSecondP4Impl(ptr noundef align 8 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z12getSecondRefR4Impl(ptr noundef %0) #0 {
+define internal noundef nonnull ptr @_Z12getSecondRefR4Impl(ptr noundef nonnull align 8 dereferenceable(24) %0) #0 {
   %impl = alloca ptr, align 8
   store ptr %0, ptr %impl, align 8
   %2 = load ptr, ptr %impl, align 8
@@ -136,7 +136,7 @@ define internal noundef i32 @_Z7callPtrP6Second(ptr noundef align 8 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_Z7callRefR6Second(ptr noundef %0) #0 {
+define internal noundef i32 @_Z7callRefR6Second(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %second = alloca ptr, align 8
   store ptr %0, ptr %second, align 8
   %2 = load ptr, ptr %second, align 8
@@ -221,7 +221,7 @@ define noundef i32 @main() #1 {
   %32 = call noundef i32 @_Z7callPtrP6Second(ptr noundef align 8 %31)
   %33 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.5, i32 noundef %32)
   %34 = getelementptr inbounds nuw %struct.Impl, ptr %impl, i32 0, i32 1
-  %35 = call noundef i32 @_Z7callRefR6Second(ptr noundef %34)
+  %35 = call noundef i32 @_Z7callRefR6Second(ptr noundef nonnull align 8 dereferenceable(8) %34)
   %36 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.6, i32 noundef %35)
   %37 = call noundef ptr @_Z9getSecondP4Impl(ptr noundef align 8 %impl)
   store ptr %37, ptr %1, align 8
@@ -231,7 +231,7 @@ define noundef i32 @main() #1 {
   %fct18 = load ptr, ptr %vfct.addr17, align 8
   %39 = call noundef i32 %fct18(ptr noundef nonnull align 8 dereferenceable(8) %38)
   %40 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.7, i32 noundef %39)
-  %41 = call noundef ptr @_Z12getSecondRefR4Impl(ptr noundef %impl)
+  %41 = call noundef nonnull ptr @_Z12getSecondRefR4Impl(ptr noundef nonnull align 8 dereferenceable(24) %impl)
   %vtable.addr19 = load ptr, ptr %41, align 8
   %vfct.addr20 = getelementptr inbounds ptr, ptr %vtable.addr19, i64 0
   %fct21 = load ptr, ptr %vfct.addr20, align 8
@@ -288,7 +288,7 @@ define noundef i32 @main() #1 {
   %72 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.12, i32 noundef %71)
   %73 = load ptr, ptr %owner, align 8
   store ptr %73, ptr %ownerMemory, align 8
-  call void @_Z8sDeallocRPVh(ptr noundef %ownerMemory)
+  call void @_Z8sDeallocRPVh(ptr noundef nonnull align 8 dereferenceable(8) %ownerMemory)
   call void @_Z8sDeallocRPVh(ptr %ownerMemory)
   store ptr %impl, ptr %implPtr, align 8
   store ptr %implPtr, ptr %firstPtrRef, align 8

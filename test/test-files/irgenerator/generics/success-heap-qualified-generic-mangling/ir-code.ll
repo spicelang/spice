@@ -4,14 +4,14 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [6 x i8] c"done\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z4noopIPhEvRPh(ptr noundef %0) #0 {
+define internal void @_Z4noopIPhEvRPh(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %obj = alloca ptr, align 8
   store ptr %0, ptr %obj, align 8
   ret void
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z4noopIPVhEvRPVh(ptr noundef %0) #0 {
+define internal void @_Z4noopIPVhEvRPVh(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %obj = alloca ptr, align 8
   store ptr %0, ptr %obj, align 8
   ret void
@@ -23,8 +23,8 @@ define dso_local noundef i32 @main() #1 {
   %b = alloca ptr, align 8
   store ptr null, ptr %a, align 8
   store ptr null, ptr %b, align 8
-  call void @_Z4noopIPhEvRPh(ptr noundef %a)
-  call void @_Z4noopIPVhEvRPVh(ptr noundef %b)
+  call void @_Z4noopIPhEvRPh(ptr noundef nonnull align 8 dereferenceable(8) %a)
+  call void @_Z4noopIPVhEvRPVh(ptr noundef nonnull align 8 dereferenceable(8) %b)
   %1 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0)
   call void @_Z8sDeallocRPVh(ptr %b)
   ret i32 0

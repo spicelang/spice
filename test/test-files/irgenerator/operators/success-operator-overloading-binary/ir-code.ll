@@ -165,7 +165,7 @@ define internal i64 @_Z6op.shr7Counter7Counter(%struct.Counter noundef %0, %stru
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z12op.plusequalR7Counter7Counter(ptr noundef %0, %struct.Counter noundef %1) #0 {
+define internal void @_Z12op.plusequalR7Counter7Counter(ptr noundef nonnull align 8 dereferenceable(8) %0, %struct.Counter noundef %1) #0 {
   %c1 = alloca ptr, align 8
   %c2 = alloca %struct.Counter, align 8
   store ptr %0, ptr %c1, align 8
@@ -181,7 +181,7 @@ define internal void @_Z12op.plusequalR7Counter7Counter(ptr noundef %0, %struct.
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z13op.minusequalR7Counter7Counter(ptr noundef %0, %struct.Counter noundef %1) #0 {
+define internal void @_Z13op.minusequalR7Counter7Counter(ptr noundef nonnull align 8 dereferenceable(8) %0, %struct.Counter noundef %1) #0 {
   %c1 = alloca ptr, align 8
   %c2 = alloca %struct.Counter, align 8
   store ptr %0, ptr %c1, align 8
@@ -197,7 +197,7 @@ define internal void @_Z13op.minusequalR7Counter7Counter(ptr noundef %0, %struct
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z11op.mulequalR7Counter7Counter(ptr noundef %0, %struct.Counter noundef %1) #0 {
+define internal void @_Z11op.mulequalR7Counter7Counter(ptr noundef nonnull align 8 dereferenceable(8) %0, %struct.Counter noundef %1) #0 {
   %c1 = alloca ptr, align 8
   %c2 = alloca %struct.Counter, align 8
   store ptr %0, ptr %c1, align 8
@@ -213,7 +213,7 @@ define internal void @_Z11op.mulequalR7Counter7Counter(ptr noundef %0, %struct.C
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z11op.divequalR7Counter7Counter(ptr noundef %0, %struct.Counter noundef %1) #0 {
+define internal void @_Z11op.divequalR7Counter7Counter(ptr noundef nonnull align 8 dereferenceable(8) %0, %struct.Counter noundef %1) #0 {
   %c1 = alloca ptr, align 8
   %c2 = alloca %struct.Counter, align 8
   store ptr %0, ptr %c1, align 8
@@ -229,7 +229,7 @@ define internal void @_Z11op.divequalR7Counter7Counter(ptr noundef %0, %struct.C
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z12op.subscriptR7Counterj(ptr noundef %0, i32 noundef %1) #0 {
+define internal noundef nonnull ptr @_Z12op.subscriptR7Counterj(ptr noundef nonnull align 8 dereferenceable(8) %0, i32 noundef %1) #0 {
   %c = alloca ptr, align 8
   %summand = alloca i32, align 4
   store ptr %0, ptr %c, align 8

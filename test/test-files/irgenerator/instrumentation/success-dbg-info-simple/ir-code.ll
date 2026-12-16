@@ -23,7 +23,7 @@ define void @_ZN10TestStruct4dtorEv(ptr noundef nonnull align 8 dereferenceable(
 declare void @_ZN6String4dtorEv(ptr noundef nonnull align 8 dereferenceable(24))
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z3fctRi(ptr dead_on_unwind noalias writable sret(%struct.TestStruct) align 8 %0, ptr noundef %1) #1 !dbg !45 {
+define internal void @_Z3fctRi(ptr dead_on_unwind noalias writable sret(%struct.TestStruct) align 8 %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #1 !dbg !45 {
   %ref = alloca ptr, align 8
   %3 = alloca %struct.String, align 8
   %ts = alloca %struct.TestStruct, align 8
@@ -52,7 +52,7 @@ define noundef i32 @main() #2 !dbg !57 {
   %res = alloca %struct.TestStruct, align 8
     #dbg_declare(ptr %test, !61, !DIExpression(), !64)
   store i32 987654, ptr %test, align 4, !dbg !64
-  call void @_Z3fctRi(ptr dead_on_unwind writable sret(%struct.TestStruct) align 8 %res, ptr noundef %test), !dbg !65
+  call void @_Z3fctRi(ptr dead_on_unwind writable sret(%struct.TestStruct) align 8 %res, ptr noundef nonnull align 4 dereferenceable(4) %test), !dbg !65
     #dbg_declare(ptr %res, !62, !DIExpression(), !65)
   %lng.addr = getelementptr inbounds %struct.TestStruct, ptr %res, i64 0, i32 0, !dbg !66
   %1 = load i64, ptr %lng.addr, align 8, !dbg !66

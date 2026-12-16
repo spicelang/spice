@@ -34,7 +34,7 @@ while.exit.L13:                                   ; preds = %while.head.L13
 }
 
 ; Function Attrs: noinline nounwind optnone
-define internal noundef i32 @_Z9getNumberRK5Value(ptr noundef %0) #1 {
+define internal noundef i32 @_Z9getNumberRK5Value(ptr noundef nonnull align 4 dereferenceable(8) %0) #1 {
   %value = alloca ptr, align 8
   store ptr %0, ptr %value, align 8
   %2 = load ptr, ptr %value, align 8
@@ -60,7 +60,7 @@ define void @_start() #0 {
   store i32 2, ptr %value, align 4
   %flag.addr = getelementptr inbounds nuw %union.Value, ptr %value, i32 0, i32 2
   store i1 true, ptr %flag.addr, align 1
-  %2 = call noundef i32 @_Z9getNumberRK5Value(ptr noundef %value)
+  %2 = call noundef i32 @_Z9getNumberRK5Value(ptr noundef nonnull align 4 dereferenceable(8) %value)
   %3 = icmp ne i32 %2, 3
   br i1 %3, label %assert.exit.L24, label %assert.then.L24, !prof !2
 

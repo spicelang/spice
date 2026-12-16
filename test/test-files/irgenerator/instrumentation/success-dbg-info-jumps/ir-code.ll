@@ -128,7 +128,7 @@ if.then.L32:                                      ; preds = %2
 
 if.exit.L32:                                      ; preds = %2
   store i32 3, ptr %4, align 4, !dbg !39
-  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef %4), !dbg !39
+  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef nonnull align 4 dereferenceable(4) %4), !dbg !39
   %8 = load %struct.Result, ptr %5, align 8, !dbg !39
   store %struct.Result %8, ptr %0, align 8, !dbg !40
   ret void, !dbg !40
@@ -167,7 +167,7 @@ err.prop.exit.L39:                                ; preds = %2
   %11 = load i32, ptr %value, align 4, !dbg !47
   %12 = mul i32 %11, 2, !dbg !47
   store i32 %12, ptr %4, align 4, !dbg !47
-  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef %4), !dbg !47
+  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %5, ptr noundef nonnull align 4 dereferenceable(4) %4), !dbg !47
   %13 = load %struct.Result, ptr %5, align 8, !dbg !47
   call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %3), !dbg !45
   store %struct.Result %13, ptr %0, align 8, !dbg !48
@@ -235,7 +235,7 @@ define noundef i32 @main() #4 !dbg !57 {
   %3 = call noundef i32 @_Z8sumUntili(i32 noundef 4), !dbg !60
   %4 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %3), !dbg !60
   call void @_Z9propagateb(ptr dead_on_unwind writable sret(%struct.Result) align 8 %propagated, i1 noundef zeroext false), !dbg !61
-  %5 = call noundef ptr @_ZN6ResultIiE6unwrapEv(ptr noundef nonnull align 8 dereferenceable(24) %propagated), !dbg !62
+  %5 = call noundef nonnull ptr @_ZN6ResultIiE6unwrapEv(ptr noundef nonnull align 8 dereferenceable(24) %propagated), !dbg !62
   %6 = load i32, ptr %5, align 4, !dbg !62
   %7 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %6), !dbg !62
   call void @_ZN6ResultIiE4dtorEv(ptr noundef nonnull align 8 dereferenceable(24) %propagated), !dbg !63

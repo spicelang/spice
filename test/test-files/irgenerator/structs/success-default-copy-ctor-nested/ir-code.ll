@@ -18,7 +18,7 @@ define internal void @_ZN5Inner4ctorEv(ptr noundef nonnull align 2 dereferenceab
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 2 dereferenceable(2) %0, ptr noundef %1) #0 {
+define internal void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 2 dereferenceable(2) %0, ptr noundef nonnull align 2 dereferenceable(2) %1) #0 {
   %this = alloca ptr, align 8
   %other = alloca ptr, align 8
   store ptr %0, ptr %this, align 8

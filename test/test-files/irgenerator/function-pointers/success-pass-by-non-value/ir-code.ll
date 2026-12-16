@@ -27,7 +27,7 @@ define internal noundef i32 @_Z6invokePPPFiPKcE(ptr noundef align 8 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_Z6invokeRPFiPKcE(ptr noundef %0) #0 {
+define internal noundef i32 @_Z6invokeRPFiPKcE(ptr noundef nonnull align 8 dereferenceable(24) %0) #0 {
   %fctPtr = alloca ptr, align 8
   store ptr %0, ptr %fctPtr, align 8
   %2 = load ptr, ptr %fctPtr, align 8
@@ -53,7 +53,7 @@ define dso_local noundef i32 @main() #1 {
   store ptr %testFct, ptr %testFctPtr, align 8
   %4 = call noundef i32 @_Z6invokePPPFiPKcE(ptr noundef align 8 %testFctPtr)
   %5 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %4)
-  %6 = call noundef i32 @_Z6invokeRPFiPKcE(ptr noundef %testFct)
+  %6 = call noundef i32 @_Z6invokeRPFiPKcE(ptr noundef nonnull align 8 dereferenceable(24) %testFct)
   %7 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %6)
   ret i32 0
 }
