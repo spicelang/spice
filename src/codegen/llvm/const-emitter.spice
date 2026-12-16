@@ -147,15 +147,8 @@ public f<llvm::Value> emitDefaultValue(CodegenUnit& unit, const TypeStore& store
         case TypeKind::INT, TypeKind::ENUM, TypeKind::SHORT, TypeKind::LONG, TypeKind::BYTE, TypeKind::CHAR, TypeKind::BOOL: {
             return llvm::getConstInt(unit.types.lower(qualType.id), 0ul);
         }
-        case TypeKind::STRING: {
-            // An empty string without a name: the unnamed globals of LLVM are numbered `@0`, `@1`, ...
-            llvm::Value emptyString = unit.module.createGlobalString(String(""), "");
-            if unit.settings.comparableOutput {
-                emptyString.setAlignment(4u);
-            }
-            return emptyString;
-        }
-        case TypeKind::PTR, TypeKind::REF: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
+        // A string without an initializer is a null pointer, like any other pointer
+        case TypeKind::PTR, TypeKind::REF, TypeKind::STRING: { return llvm::getNullValue(unit.types.lower(qualType.id)); }
         case TypeKind::ARRAY: {
             const QualType itemType = QualType(node.inner, qualType.quals);
             const llvm::Value defaultItem = emitDefaultValue(unit, store, model, itemType);
