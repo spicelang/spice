@@ -202,10 +202,24 @@ def uses_tpde_backend(build_flags: list[str]) -> bool:
 
 
 def std_ships_tpde() -> bool:
-    # The compilers derive TPDE_FLAGS from the TPDE libraries in the std, unless TPDE_FLAGS is set (see getStdTPDEFlags in
-    # src/base/system.spice). 'setup-deps.py --tpde' builds them into the std, like the Linux release packages ship them
+    # 'setup-deps.py --tpde' builds the TPDE libraries into the std, like the Linux release packages ship them
     tpde_dir = ROOT_DIR / "std" / "bindings" / "tpde"
     return (tpde_dir / "include" / "tpde-llvm" / "LLVMCompiler.hpp").is_file() and (tpde_dir / "lib" / "libtpde_llvm.a").is_file()
+
+
+def export_std_tpde_flags() -> None:
+    """
+    Set TPDE_FLAGS from the TPDE libraries in the std, unless TPDE_FLAGS is set (an empty value disables TPDE). The compiler
+    sources link the TPDE libraries through this variable (see the tpde package), and the compiler does not derive it from the
+    std itself. Only Linux is supported, since TPDE emits ELF objects
+    """
+    if "TPDE_FLAGS" in os.environ or not sys.platform.startswith("linux") or not std_ships_tpde():
+        return
+    tpde_dir = ROOT_DIR / "std" / "bindings" / "tpde"
+    libs = [tpde_dir / "lib" / name for name in ("libtpde_llvm.a", "libtpde.a", "libfadec.a", "libdisarm64.a", "libspdlog.a")]
+    # The libraries reference each other, so they go into a group, that the linker rescans until all references are resolved
+    os.environ["TPDE_FLAGS"] = (f"-I{tpde_dir / 'include'} -Wl,--start-group {' '.join(str(lib) for lib in libs if lib.is_file())} "
+                                "-lstdc++ -lm -Wl,--end-group")
 
 
 def sha256(path: Path) -> str:
@@ -345,7 +359,8 @@ def main() -> None:
             fail("The TPDE backend is only supported on Linux")
         if "-lto" in build_flags:
             fail("The TPDE backend does not support LTO. Remove -lto from --build-flags")
-        if not os.environ.get("TPDE_FLAGS") and ("TPDE_FLAGS" in os.environ or not std_ships_tpde()):
+        export_std_tpde_flags()
+        if not os.environ.get("TPDE_FLAGS"):
             fail("TPDE libraries not found. Build them with 'python setup-deps.py --tpde' or set TPDE_FLAGS "
                  "(e.g. '-I<tpde-include-dir> <libtpde_llvm.a> <libtpde.a> ...')")
 

@@ -22,5 +22,14 @@ f<int> main() {
     // A var that was never set is reported as missing
     const Result<string> missing = getEnv("SPICE_TEST_ENV_VAR_NEVER_SET");
     assert missing.isErr();
+
+    // Unsetting removes the var, so it is reported as missing again
+    assert unsetEnv("SPICE_TEST_ENV_VAR");
+    assert getEnv("SPICE_TEST_ENV_VAR").isErr();
+    // The other vars are not affected
+    assert getEnv("SPICE_TEST_OTHER_ENV_VAR").isOk();
+    // Unsetting a var that is not set succeeds as well
+    assert unsetEnv("SPICE_TEST_ENV_VAR");
+    assert unsetEnv("SPICE_TEST_ENV_VAR_NEVER_SET");
     printf("All assertions passed!\n");
 }

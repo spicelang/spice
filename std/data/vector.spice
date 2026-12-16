@@ -1,6 +1,7 @@
 import "std/iterator/iterable";
 import "std/iterator/iterator";
 import "std/data/pair";
+import "std/data/span";
 
 // External functions
 ext f<byte*> memmove(byte*, byte*, unsigned long);
@@ -66,6 +67,24 @@ public p Vector.ctor(unsigned long initAllocItems, const T& defaultValue) {
         }
     }
     this.size = initAllocItems;
+}
+
+/**
+ * Construct a vector with a copy of each item of a span. A sized array converts to a span implicitly, so `Vector<int>([1, 2, 3])` and
+ * the declaration `Vector<int> vector = [1, 2, 3];` construct a vector of these items
+ *
+ * @param items Items to copy
+ */
+#[core.compiler.implicitCtor]
+public p Vector.ctor(Span<const T> items) {
+    this.resize(items.size);
+    // Copy-construct each element individually, like the copy constructor
+    for unsigned long index = 0ul; index < items.size; index++ {
+        unsafe {
+            __placement_new<T>(&this.contents[index], items.data[index]);
+        }
+    }
+    this.size = items.size;
 }
 
 /**

@@ -112,9 +112,8 @@ f<bool> testExpandLinkerFlag() {
     assert multi.getSize() == 2l;
     assert multi.get(0l) == "-I/opt/llvm/include";
     assert multi.get(1l) == "-I/opt/llvm/build/include";
-    // There is no way to unset a variable in the std. Empty ones expand to nothing, like unset ones
-    assert setEnv("SPICE_TEST_LINKER_FLAG_VAR", "");
-    assert setEnv("SPICE_TEST_LINKER_FLAG_MULTI", "");
+    assert unsetEnv("SPICE_TEST_LINKER_FLAG_VAR");
+    assert unsetEnv("SPICE_TEST_LINKER_FLAG_MULTI");
     return true;
 }
 
@@ -202,6 +201,67 @@ f<bool> testGetLinkerFlagCommandArgs() {
     const Vector<String> otherArgs = getLinkerFlagCommandArgs(otherTokens, true);
     assert otherArgs.getSize() == 1l;
     assert otherArgs.get(0l) == "--libs";
+    return true;
+}
+
+#[test]
+f<bool> testExpandLinkerFlagTpdeFlags() {
+    if isWindows() {
+        return true; // TPDE is only linked on Linux, and '$VAR' is the Unix form
+    }
+    // Remember the original values, because the build scripts set TPDE_FLAGS for the compiler builds and the test runner points
+    // SPICE_STD_DIR to the std of the checkout
+    const Result<string> originalFlagsValue = getEnv("TPDE_FLAGS");
+    const Result<string> originalStdDirValue = getEnv("SPICE_STD_DIR");
+    const String originalFlags = originalFlagsValue.isOk() ? String(originalFlagsValue.unwrap()) : String();
+    const String originalStdDir = originalStdDirValue.isOk() ? String(originalStdDirValue.unwrap()) : String();
+
+    // A std that ships the TPDE libraries and headers
+    const FilePath stdDir = makeUniqueTestDir("spice-test-std-tpde-flags");
+    const FilePath includeDir = stdDir / "bindings" / "tpde" / "include";
+    const FilePath libDir = stdDir / "bindings" / "tpde" / "lib";
+    createTestDirs(includeDir / "tpde-llvm");
+    createTestDirs(libDir);
+    writeTestFile(includeDir / "tpde-llvm" / "LLVMCompiler.hpp", "\n");
+    writeTestFile(libDir / "libtpde_llvm.a", "\n");
+    assert setEnv("SPICE_STD_DIR", stdDir.toString());
+    String failedCommand;
+
+    // A set value is used as it is
+    assert setEnv("TPDE_FLAGS", "-I/opt/tpde/include /opt/tpde/lib/libtpde.a");
+    const Result<Vector<String>> custom = expandLinkerFlag(String("$TPDE_FLAGS"), false, failedCommand);
+
+    // An empty value disables TPDE, it does not fall back to the std
+    assert setEnv("TPDE_FLAGS", "");
+    const Result<Vector<String>> disabled = expandLinkerFlag(String("$TPDE_FLAGS"), false, failedCommand);
+
+    // If it is not set at all, the TPDE libraries of the std are used
+    assert unsetEnv("TPDE_FLAGS");
+    const Result<Vector<String>> fromStd = expandLinkerFlag(String("$TPDE_FLAGS"), false, failedCommand);
+
+    // Without TPDE libraries in the std, nothing is added
+    assert deleteFile((libDir / "libtpde_llvm.a").toString());
+    const Result<Vector<String>> withoutLibs = expandLinkerFlag(String("$TPDE_FLAGS"), false, failedCommand);
+
+    // Other variables have no such default
+    const Result<Vector<String>> otherVar = expandLinkerFlag(String("$SPICE_TEST_LINKER_FLAG_NEVER_SET"), false, failedCommand);
+
+    // Restore the original values and clean up before asserting, so that a failure does not affect the other tests
+    assert originalFlagsValue.isOk() ? setEnv("TPDE_FLAGS", originalFlags.getRaw()) : unsetEnv("TPDE_FLAGS");
+    assert originalStdDirValue.isOk() ? setEnv("SPICE_STD_DIR", originalStdDir.getRaw()) : unsetEnv("SPICE_STD_DIR");
+    removeTestDir(stdDir);
+    assert custom.isOk() && custom.unwrap().getSize() == 2l;
+    assert custom.unwrap().get(0l) == "-I/opt/tpde/include" && custom.unwrap().get(1l) == "/opt/tpde/lib/libtpde.a";
+    assert disabled.isOk() && disabled.unwrap().isEmpty();
+    assert fromStd.isOk();
+    // The include flag, then the group of the libraries, that exist
+    assert fromStd.unwrap().getSize() == 4l;
+    assert fromStd.unwrap().get(0l) == String("-I") + includeDir.toString();
+    assert fromStd.unwrap().get(1l) == "-Wl,--start-group";
+    assert fromStd.unwrap().get(2l) == (libDir / "libtpde_llvm.a").toString();
+    assert fromStd.unwrap().get(3l) == "-Wl,--end-group";
+    assert withoutLibs.isOk() && withoutLibs.unwrap().isEmpty();
+    assert otherVar.isOk() && otherVar.unwrap().isEmpty();
     return true;
 }
 
@@ -347,32 +407,4 @@ f<bool> testRenderResponseFileContent() {
     args.pushBack(String("-DX=\"y\""));
     assert renderResponseFileContent(args) == String("\"-o\"\n\"C:/out dir/a.exe\"\n\"-DX=\\\"y\\\"\"\n");
     return true;
-}
-
-/**
- * Build the flags for the TPDE bindings (tpde package) from the TPDE headers and static libraries, that the Linux release
- * packages ship with the std (std/bindings/tpde). Returns an empty string if the given std does not ship them.
- *
- * @param stdDir Std directory
- * @return Value for the TPDE_FLAGS env var, or an empty string
- */
-f<String> getStdTPDEFlags(const FilePath& stdDir) {
-    const FilePath tpdeDir = stdDir / "bindings" / "tpde";
-    const FilePath includeDir = tpdeDir / "include";
-    const FilePath libDir = tpdeDir / "lib";
-    FilePath headerPath = includeDir / "tpde-llvm" / "LLVMCompiler.hpp";
-    FilePath tpdeLlvmLibPath = libDir / "libtpde_llvm.a";
-    if !headerPath.exists() || !tpdeLlvmLibPath.exists() {
-        return String();
-    }
-    // The libraries reference each other, so they go into a group, that the linker rescans until all references are resolved
-    result = String("-I") + includeDir.toString() + " -Wl,--start-group";
-    foreach const string libName : ["libtpde_llvm.a", "libtpde.a", "libfadec.a", "libdisarm64.a", "libspdlog.a"] {
-        FilePath libPath = libDir / libName;
-        if libPath.exists() {
-            result += " ";
-            result += libPath.toString();
-        }
-    }
-    result += " -Wl,--end-group";
 }

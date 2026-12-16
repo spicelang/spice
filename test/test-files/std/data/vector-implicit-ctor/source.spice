@@ -1,0 +1,29 @@
+import "std/data/vector";
+
+p printItems(const Vector<int>& items) {
+    printf("%d items:", items.getSize());
+    foreach const int item : items {
+        printf(" %d", item);
+    }
+    printf("\n");
+}
+
+f<int> main() {
+    // Vector accepts a sized array through its marked span constructor
+    Vector<int> literal = [1, 2, 3];
+    printItems(literal);
+
+    int[2] named = [4, 5];
+    Vector<int> fromNamed = named;
+    printItems(fromNamed);
+
+    const Vector<int> constVector = [7, 8, 9, 10];
+    printItems(constVector);
+
+    // The explicit call forms keep working
+    printItems(Vector<int>([6]));
+
+    // String accepts a raw string through its marked constructor
+    String str = "string";
+    printf("%s %d\n", str.getRaw(), str.getLength());
+}

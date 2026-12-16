@@ -1,0 +1,6 @@
+import "std/data/vector";
+
+f<int> main() {
+    // No constructor of Vector takes an int as its only argument and is marked implicit
+    Vector<int> bad = 5;
+}
