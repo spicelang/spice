@@ -1,0 +1,18 @@
+type T int|double;
+
+// The default value of a field is checked and folded for every manifestation with its own template type
+type Marker<T> struct {
+    bool same = __is_same<T*, int*>()
+    long size = __is_same<T*, double*>() ? 8l : 4l
+    bool evaluated = __is_same<T*, int*>() && true // Not folded: the constructor of the manifestation evaluates it
+    T value
+}
+
+f<int> main() {
+    Marker<int> a;
+    Marker<double> b;
+    printf("%d %d\n", a.same, b.same);
+    printf("%ld %ld\n", a.size, b.size);
+    printf("%d %d\n", a.evaluated, b.evaluated);
+    return 0;
+}

@@ -8,6 +8,7 @@ import "std/type/types";
 import "@/base/id";
 import "@/base/id-map";
 import "@/base/id-vec";
+import "@/sema/model/body-ids";
 import "@/sema/model/decl-id";
 import "@/sema/model/decls";
 import "@/sema/types/type-store";
@@ -82,14 +83,45 @@ public type StructInstance struct {
     public Vector<Vector<FunctionInstanceId>> interfaceMethods // One list per interface, in the order of its methods. The vtable has a segment per interface
     public Vector<FunctionInstanceId> methods // In creation order
     public bool isPreset // The instance of the generic parameters themselves (`Box<T>`), that the manifestations are made from. Always the case for a non-generic struct
+    public bool hasOwnDefaults // Whether the default values of the fields were checked with the template types of this manifestation, which the two lists below hold
+    public Vector<ConstId> defaultConsts // By field: the folded default value of the manifestation, `noConstId()` for a field that has none or whose value is no constant
+    public Vector<DeclId> defaultGlobals // By field: the global that the default value names, `noDeclId()` if it names none
 }
 
 public type StructInstanceId alias Id<StructInstance>;
+
+/**
+ * The folded default value of a field. A manifestation of a generic struct has the one that was checked with its own template types, the preset and the instance of
+ * a non-generic struct the one of the declaration
+ *
+ * @param declared The field of the declaration
+ * @param index The position of the field
+ * @return The constant, `noConstId()` if the field has none or its value is no constant
+ */
+public const f<ConstId> StructInstance.getDefaultConst(const FieldDecl& declared, unsigned long index) {
+    if this.isPreset {
+        return declared.defaultConst;
+    }
+    return this.hasOwnDefaults && index < this.defaultConsts.getSize() ? this.defaultConsts.get(index) : noConstId();
+}
+
+/**
+ * @param declared The field of the declaration
+ * @param index The position of the field
+ * @return The global that the default value of the field names, `noDeclId()` if it names none
+ */
+public const f<DeclId> StructInstance.getDefaultGlobal(const FieldDecl& declared, unsigned long index) {
+    if this.isPreset {
+        return declared.defaultGlobal;
+    }
+    return this.hasOwnDefaults && index < this.defaultGlobals.getSize() ? this.defaultGlobals.get(index) : noDeclId();
+}
 
 public p StructInstance.ctor() {
     this.decl = noDeclId();
     this.typeId = noTypeId();
     this.isPreset = false;
+    this.hasOwnDefaults = false;
 }
 
 public type InterfaceInstance struct {
@@ -115,15 +147,28 @@ public type UnionInstance struct {
     public Vector<QualType> fieldTypes
     public unsigned long defaultFieldIndex // The first field with a default value, `ULONG_MAX_VALUE` if there is none
     public bool isPreset
+    public bool hasOwnDefaults // Whether the default values of the fields were checked with the template types of this manifestation, see `StructInstance`
+    public Vector<ConstId> defaultConsts // By field: the folded default value of the manifestation
 }
 
 public type UnionInstanceId alias Id<UnionInstance>;
+
+/**
+ * The folded default value of a field, like `StructInstance.getDefaultConst`
+ */
+public const f<ConstId> UnionInstance.getDefaultConst(const FieldDecl& declared, unsigned long index) {
+    if this.isPreset {
+        return declared.defaultConst;
+    }
+    return this.hasOwnDefaults && index < this.defaultConsts.getSize() ? this.defaultConsts.get(index) : noConstId();
+}
 
 public p UnionInstance.ctor() {
     this.decl = noDeclId();
     this.typeId = noTypeId();
     this.defaultFieldIndex = ULONG_MAX_VALUE;
     this.isPreset = false;
+    this.hasOwnDefaults = false;
 }
 
 /**

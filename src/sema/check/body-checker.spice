@@ -175,6 +175,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             if first {
                 this.checkUnionFieldDefaults(def);
             }
+            progress = this.checkUnionManifestationDefaults(def) || progress;
             continue;
         }
         if kind == AstNodeKind::STRUCT_DEF {
@@ -194,6 +195,7 @@ f<bool> BodyChecker.checkPass(NodeId entry, bool first) {
             if isDeclId(copyDecl) {
                 progress = structs.checkCopyPreambles(def, copyDecl) || progress; // The callees that the used copy constructors call become used
             }
+            progress = this.checkStructManifestationDefaults(def) || progress;
             this.hardErrorReported = this.hardErrorReported || structs.hardErrorReported;
             continue;
         }
@@ -284,6 +286,136 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
 }
 
 /**
+ * A sink that drops what it is given: the check of a field default in a constructor, or for a manifestation of a generic aggregate, repeats the check of the declaration, which reported what is wrong
+ */
+public type DiscardSink struct : IDiagnosticSink {}
+
+public p DiscardSink.report(FileId _file, const Diagnostic& _diagnostic) {}
+
+/**
+ * The generic type names of an aggregate stand for the template types of one of its manifestations while a default value is checked
+ *
+ * @param params The generic parameters of the declaration
+ * @param templateTypes The template types of the manifestation
+ * @param binding Receives the names
+ */
+p BodyChecker.bindAggregateTypes(const Vector<GenericParamDecl>& params, const Vector<QualType>& templateTypes, TemplateBinding& binding) {
+    for unsigned long i = 0ul; i < params.getSize() && i < templateTypes.getSize(); i++ {
+        binding.bind(params.get(i).name, templateTypes.get(i));
+    }
+}
+
+// Whether the template types of a manifestation hold no generic parts
+f<bool> BodyChecker.isConcrete(const Vector<QualType>& templateTypes) {
+    for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
+        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/**
+ * The default values of the fields of the manifestations of a generic struct that are not checked yet: every manifestation checks and folds them with its own
+ * template types, since a value can depend on them (`__is_same<T*, int*>()`). The preset keeps the values that the check of the declaration recorded. A
+ * manifestation that a later body creates is checked in a later pass
+ *
+ * @param def The `STRUCT_DEF` node
+ * @return Whether a manifestation was checked
+ */
+f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
+    const DeclId structDecl = this.sema.decls.findByNode(this.module, def);
+    if !isDeclId(structDecl) || this.sema.decls.getStruct(structDecl).templateParams.isEmpty() {
+        return false;
+    }
+    bool checked = false;
+    // The check of the declaration reported what is wrong with a value, the manifestations repeat it
+    IDiagnosticSink* reporting = this.sink;
+    DiscardSink discard;
+    IDiagnosticSink* discardPtr = &discard;
+    this.sink = discardPtr;
+    // The count is taken before the loop: a default value can make manifestations, which are for the next pass
+    const unsigned long count = this.sema.instances.getInstanceCount(structDecl);
+    for unsigned long position = 1ul; position < count; position++ {
+        const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, position));
+        // A copy: the check makes instances, which grow the tables
+        const StructInstance instance = this.sema.instances.structs.get(id);
+        if instance.isPreset || instance.hasOwnDefaults || !this.isConcrete(instance.templateTypes) {
+            continue;
+        }
+        TemplateBinding binding;
+        this.bindAggregateTypes(this.sema.decls.getStruct(structDecl).templateParams, instance.templateTypes, binding);
+        const TemplateBinding* bindingPtr = &binding;
+        Vector<ConstId> consts;
+        Vector<DeclId> globals;
+        const unsigned long fieldCount = this.sema.decls.getStruct(structDecl).fields.getSize();
+        for unsigned long i = 0ul; i < fieldCount; i++ {
+            ConstId defaultConst = noConstId();
+            DeclId defaultGlobal = noDeclId();
+            const NodeId defaultValue = this.sema.decls.getStruct(structDecl).fields.get(i).defaultValue;
+            if isNodeId(defaultValue) && i < instance.fieldTypes.getSize() {
+                defaultConst = this.checkFieldDefault(defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(i)), instance.fieldTypes.get(i),
+                    defaultGlobal, true, bindingPtr);
+            }
+            consts.pushBack(defaultConst);
+            globals.pushBack(defaultGlobal);
+        }
+        this.sema.instances.structs.get(id).defaultConsts = consts;
+        this.sema.instances.structs.get(id).defaultGlobals = globals;
+        this.sema.instances.structs.get(id).hasOwnDefaults = true;
+        checked = true;
+    }
+    this.sink = reporting;
+    return checked;
+}
+
+/**
+ * The default values of the fields of the manifestations of a generic union that are not checked yet, like the ones of a generic struct
+ *
+ * @param def The `UNION_DEF` node
+ * @return Whether a manifestation was checked
+ */
+f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
+    const DeclId unionDecl = this.sema.decls.findByNode(this.module, def);
+    if !isDeclId(unionDecl) || this.sema.decls.getUnion(unionDecl).templateParams.isEmpty() {
+        return false;
+    }
+    bool checked = false;
+    IDiagnosticSink* reporting = this.sink;
+    DiscardSink discard;
+    IDiagnosticSink* discardPtr = &discard;
+    this.sink = discardPtr;
+    const unsigned long count = this.sema.instances.getInstanceCount(unionDecl);
+    for unsigned long position = 1ul; position < count; position++ {
+        const UnionInstanceId id = Id<UnionInstance>(this.sema.instances.getInstanceIndex(unionDecl, position));
+        const UnionInstance instance = this.sema.instances.unions.get(id);
+        if instance.isPreset || instance.hasOwnDefaults || !this.isConcrete(instance.templateTypes) {
+            continue;
+        }
+        TemplateBinding binding;
+        this.bindAggregateTypes(this.sema.decls.getUnion(unionDecl).templateParams, instance.templateTypes, binding);
+        const TemplateBinding* bindingPtr = &binding;
+        Vector<ConstId> consts;
+        const unsigned long fieldCount = this.sema.decls.getUnion(unionDecl).fields.getSize();
+        for unsigned long i = 0ul; i < fieldCount; i++ {
+            ConstId defaultConst = noConstId();
+            const NodeId defaultValue = this.sema.decls.getUnion(unionDecl).fields.get(i).defaultValue;
+            if isNodeId(defaultValue) && i < instance.fieldTypes.getSize() {
+                DeclId defaultGlobal = noDeclId();
+                defaultConst = this.checkFieldDefault(defaultValue, this.ast.getChild(this.ast.getUnionDef(def).fields, cast<unsigned int>(i)), instance.fieldTypes.get(i),
+                    defaultGlobal, false, bindingPtr);
+            }
+            consts.pushBack(defaultConst);
+        }
+        this.sema.instances.unions.get(id).defaultConsts = consts;
+        this.sema.instances.unions.get(id).hasOwnDefaults = true;
+        checked = true;
+    }
+    this.sink = reporting;
+    return checked;
+}
+
+/**
  * The default value of a field of a struct, checked into the store of a constructor. The check reports to the sink of the checker, which the caller discards: the
  * check of the struct reported what is wrong
  *
@@ -291,9 +423,10 @@ p BodyChecker.checkUnionFieldDefaults(NodeId def) {
  * @param structDecl The declaration of the struct
  * @param fieldIndex The position of the field among the fields of the struct
  * @param fieldType The type of the field in the instance of the struct
+ * @param templateTypes The template types of the instance that has the constructor, empty for the preset and for a struct that is not generic
  * @return The expression, or no id if there is none that the code generation can emit: an error, an unsupported construct, or temporaries that need cleanups
  */
-public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId structDecl, unsigned long fieldIndex, const QualType& fieldType) {
+public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId structDecl, unsigned long fieldIndex, const QualType& fieldType, const Vector<QualType>& templateTypes) {
     const NodeId def = this.sema.decls.get(structDecl).node;
     const FieldDecl field = this.sema.decls.getStruct(structDecl).fields.get(fieldIndex);
     if !isNodeId(field.defaultValue) {
@@ -301,24 +434,31 @@ public f<SirId> BodyChecker.checkFieldDefaultInto(SirStore* store, DeclId struct
     }
     DeclId defaultGlobal = noDeclId();
     SirId value = noSirId();
-    this.checkFieldDefaultCore(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(fieldIndex)), fieldType, defaultGlobal, true, store, value);
+    TemplateBinding binding;
+    this.bindAggregateTypes(this.sema.decls.getStruct(structDecl).templateParams, templateTypes, binding);
+    const TemplateBinding* bindingPtr = &binding;
+    this.checkFieldDefaultCore(field.defaultValue, this.ast.getChild(this.ast.getStructDef(def).fields, cast<unsigned int>(fieldIndex)), fieldType, defaultGlobal, true, store, value,
+        bindingPtr);
     return value;
 }
 
 // The check of one default value, with the services of a body that has no function around it. The default of a struct field is evaluated by its constructors, so a
 // constant that is not folded is dropped (`dropsUnfolded`); a union has no constructor, and its default has to stay the constant
-f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded) {
+f<ConstId> BodyChecker.checkFieldDefault(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded,
+    const TemplateBinding* binding = nil<const TemplateBinding*>) {
     SirId unused = noSirId();
-    return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, dropsUnfolded, nil<SirStore*>, unused);
+    return this.checkFieldDefaultCore(valueNode, fieldNode, fieldType, defaultGlobal, dropsUnfolded, nil<SirStore*>, unused, binding);
 }
 
 /**
  * @param target The store that receives the expression of a constructor, nil for the check of the field itself, which looks into a store of its own and records the
  * constant or the global that the value folds to
  * @param expression Receives the expression in the target store
+ * @param binding The types that the generic type names of the value stand for, nil for the value of a field of a struct that is not generic
  */
 #[ignoreUnusedReturnValue]
-f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded, SirStore* target, SirId& expression) {
+f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode, const QualType& fieldType, DeclId& defaultGlobal, bool dropsUnfolded, SirStore* target, SirId& expression,
+    const TemplateBinding* binding) {
     ConstId defaultConst = noConstId();
     SirBody checked;
     SirStore* store = target != nil<SirStore*> ? target : &checked.store;
@@ -329,6 +469,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     IAggregateInstantiator* instantiatorPtr = &instantiator;
     resolver.setInstantiator(instantiatorPtr);
     resolver.setRuntimeHooks(this.runtimeHooks);
+    resolver.setBinding(binding);
     FunctionInstantiator functions = FunctionInstantiator(this.sema, &instantiator);
     IGenericHooks* functionsPtr = &functions;
     this.calls.matcher.setHooks(functionsPtr);
@@ -341,6 +482,7 @@ f<ConstId> BodyChecker.checkFieldDefaultCore(NodeId valueNode, NodeId fieldNode,
     IExprChecker* exprsPtr = &exprs;
     ctx.exprs = exprsPtr;
     ctx.isStdFile = this.isStdFile;
+    ctx.hasTypeMapping = binding != nil<const TemplateBinding*> && !binding.isEmpty();
     ctx.enterScope(ScopeKind::FUNC_PROC_BODY);
     ctx.hasPrepareSpan = true;
     ctx.prepareSpan = ctx.getSpan(fieldNode);

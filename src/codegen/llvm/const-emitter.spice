@@ -153,11 +153,12 @@ f<llvm::Value> emitUnionDefaultValue(CodegenUnit& unit, const TypeStore& store, 
         return llvm::getNullValue(unionType);
     }
     const FieldDecl& field = model.decls.getUnion(instance.decl).fields.get(instance.defaultFieldIndex);
-    if field.defaultConst == noConstId() {
+    const ConstId defaultConst = instance.getDefaultConst(field, instance.defaultFieldIndex);
+    if defaultConst == noConstId() {
         panic(Error("The default value of a union field is no constant"));
     }
     const QualType fieldType = instance.fieldTypes.get(instance.defaultFieldIndex);
-    const ConstValue defaultValue = model.consts.get(field.defaultConst);
+    const ConstValue defaultValue = model.consts.get(defaultConst);
     String text;
     if store.get(fieldType.id).kind == TypeKind::STRING {
         text = model.consts.getString(defaultValue.asStringId());
@@ -225,7 +226,7 @@ f<llvm::Value> emitStructDefaultValue(CodegenUnit& unit, const TypeStore& store,
     }
     for unsigned long i = 0ul; i < instance.fieldTypes.getSize(); i++ {
         // A field with a default value takes its folded constant
-        const ConstId defaultConst = structDecl.fields.get(i).defaultConst;
+        const ConstId defaultConst = instance.getDefaultConst(structDecl.fields.get(i), i);
         if defaultConst != noConstId() {
             const ConstValue defaultValue = model.consts.get(defaultConst);
             String text;

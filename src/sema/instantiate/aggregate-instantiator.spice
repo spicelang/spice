@@ -380,6 +380,8 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     instance.fieldTypes = fieldTypes;
     instance.interfaceTypes = preset.interfaceTypes;
     this.sema.analysis.structState(id).used = true;
+    // The default values of its fields are checked with its template types by the body check of the module, which has to visit it again if it is over
+    this.sema.analysis.requestRevisit(this.sema.decls.get(decl).module.index);
 
     // The structs of the fields, which are made by now except the ones that are skipped for being self-referencing. A field of the own declaration with other
     // template types (`Node<T*>* next` in `Node<T>`) would make a new manifestation of ever growing types, so it is skipped like them, and so is any nesting that
@@ -498,6 +500,8 @@ f<UnionInstanceId> AggregateInstantiator.makeUnionManifestation(DeclId decl, con
     instance.fieldTypes = fieldTypes;
     instance.defaultFieldIndex = preset.defaultFieldIndex;
     this.sema.analysis.unionState(id).used = true;
+    // The default values of its fields are checked with its template types by the body check of the module, which has to visit it again if it is over
+    this.sema.analysis.requestRevisit(this.sema.decls.get(decl).module.index);
 
     // The structs and unions of the fields
     for unsigned long i = 0ul; i < fieldTypes.getSize(); i++ {

@@ -226,7 +226,7 @@ p ImplicitMemberLowering.addPreamble(Vector<SirId>& out) {
             // A default that is no constant and names no global is an expression that the constructor evaluates
             // A copy: the check of the expression can make instances and declarations, which grow the tables
             const FieldDecl declared = this.sema.decls.getStruct(this.instance.decl).fields.get(k);
-            if this.defaults != nil<IFieldDefaultChecker*> && declared.defaultConst == noConstId() && !isDeclId(declared.defaultGlobal) {
+            if this.defaults != nil<IFieldDefaultChecker*> && this.instance.getDefaultConst(declared, k) == noConstId() && !isDeclId(this.instance.getDefaultGlobal(declared, k)) {
                 node.value = this.defaults.checkFieldDefault(*this.body, this.instanceId, cast<unsigned int>(k));
                 this.instance = &this.sema.instances.structs.get(this.instanceId);
             }
