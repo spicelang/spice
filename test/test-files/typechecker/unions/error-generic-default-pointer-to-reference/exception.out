@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:5:27:
+Ref pointers not allowed: Pointers to references are not allowed. Use pointer instead
+
+5  bool same = __is_same<T*, int*>()
+                         ^^

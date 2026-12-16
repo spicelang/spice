@@ -56,6 +56,7 @@ f<bool> testFieldDefaultValueThatFoldsIsRecordedAtTheField() {
 #[test]
 f<bool> testNonConstantDefaultValueOfAGenericFieldDoesNotMatch() {
     CallRun run = CallRun("type T dyn;\n\ntype Box<T> struct {\n    T value = 1 + 0\n}\n\np test() {\n    Box<string> b;\n}\n");
-    assert run.reported("Type of the default values does not match the field type");
+    // The manifestation reports it again: the diagnostic engine keeps the first error of a position, this sink keeps all
+    assert run.reported("Type of the default values does not match the field type", "Type of the default values does not match the field type");
     return true;
 }

@@ -1,0 +1,13 @@
+type T dyn;
+
+// The default value names a type that is built from the template type, so checking a manifestation makes the next one. The expansion stops at a bounded depth
+type Grow<T> struct {
+    bool flag = __is_same<Grow<T*>*, int*>()
+    T value
+}
+
+f<int> main() {
+    Grow<int> value;
+    printf("%d\n", value.flag);
+    return 0;
+}
