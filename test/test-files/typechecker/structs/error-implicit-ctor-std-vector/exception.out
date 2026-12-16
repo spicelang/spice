@@ -1,0 +1,5 @@
+[Error|Semantic] ./source.spice:5:5:
+Wrong data type for operator: Cannot apply '=' operator on types public Vector<int> and int
+
+5  Vector<int> bad = 5;
+   ^^^^^^^^^^^^^^^^^^^

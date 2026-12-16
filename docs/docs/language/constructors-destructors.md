@@ -126,6 +126,19 @@ f<int> main() {
 The declared variable is constructed in place, like with an explicit constructor call. It works for `const` variables as
 well, but not for references and pointers, or for the parameters of a function.
 
+The standard library uses this for `Vector<T>`, which accepts a sized array (see [arrays as spans](arrays.md)), and for
+`String`, which accepts a raw string:
+
+```spice
+import "std/data/vector";
+
+f<int> main() {
+    Vector<int> numbers = [1, 2, 3];  // Same as Vector<int>([1, 2, 3])
+    String greeting = "Hello";        // Same as String("Hello")
+    printf("%d %s\n", numbers.getSize(), greeting.getRaw());
+}
+```
+
 ## Copy constructors
 
 When a struct value is copied (passed by value, returned by value, or assigned), Spice calls the *copy constructor*

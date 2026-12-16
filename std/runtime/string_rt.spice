@@ -44,6 +44,7 @@ type StrTyChar    String|string|char;
  *
  * @param value Initial raw string value
  */
+#[core.compiler.implicitCtor]
 public p String.ctor(const string value = "") {
     this.length = getRawLength(value);
     // Leave the buffer unallocated for an empty initial value
