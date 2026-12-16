@@ -4,7 +4,7 @@ f<int> main() {
     };
     callbackWithoutArgs();
 
-    p(String&, double) callbackWithArgs1 = p(String& str, double d) {
+    p(const String&, double) callbackWithArgs1 = p(const String& str, double d) {
         printf("Callback called with args: %s, %f\n", str, d);
     };
     callbackWithArgs1(String("Hello"), 3.14);

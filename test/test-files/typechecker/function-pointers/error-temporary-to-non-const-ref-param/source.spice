@@ -1,0 +1,8 @@
+p take(int& r) {
+    r++;
+}
+
+f<int> main() {
+    p(int&) fp = take;
+    fp(5);
+}

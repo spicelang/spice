@@ -16,6 +16,8 @@ import "@/sema/check/typed-expr";
 import "@/sema/collect/sema-context";
 import "@/sema/model/model-env";
 import "@/sema/model/triviality";
+import "@/sema/overload/arg-matcher";
+import "@/sema/overload/overload-types";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-nodes-call";
 import "@/sema/types/qualifiers";
@@ -95,8 +97,8 @@ public f<TypedExpr> FnPtrCallChecker.check(NodeId call, SirId callee, const Qual
 }
 
 /**
- * The arguments have to match the parameter types of the function type. Generic types are never resolved here. The first mismatch ends the check. Only a rvalue
- * reference parameter is checked for the binding of the argument.
+ * The arguments have to match the parameter types of the function type. Generic types are never resolved here. The first mismatch ends the check. The binding of the argument is checked with the
+ * rules of a direct call: a temporary only binds to a const or rvalue reference parameter, an lvalue does not bind to an rvalue reference parameter.
  *
  * @return Whether the arguments fit. An error was reported otherwise
  */
@@ -119,9 +121,9 @@ f<bool> FnPtrCallChecker.checkArgs(NodeId call, const QualType& functionType, co
                 String("Expected ") + this.printer.getName(expected, false) + " but got " + this.printer.getName(actual, false));
             return false;
         }
-        if isRValueRef(store, expected) && !canBind(store, expected, actual, args.get(i).isTemporary) {
-            this.ctx.softError(SemanticErrorType::LVALUE_TO_RVALUE_REF, argNodes.get(i),
-                String("LValues cannot be bound to RValue reference parameters. Use move() to move from them"));
+        if !canBind(store, expected, actual, args.get(i).isTemporary) {
+            const BindingRejection rejection = getRejectionOfArg(store, expected, actual);
+            this.ctx.softError(getBindingRejectionErrorType(rejection), argNodes.get(i), String(getBindingRejectionMessage(rejection)));
             return false;
         }
     }
