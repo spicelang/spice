@@ -271,12 +271,12 @@ assert.exit.L45:                                  ; preds = %assert.exit.L43
   br label %foreach.head.L48, !dbg !96
 
 foreach.head.L48:                                 ; preds = %foreach.tail.L48, %assert.exit.L45
-  %85 = call i1 @_ZN14VectorIteratorIiE7isValidEv(ptr %8), !dbg !97
+  %85 = call noundef zeroext i1 @_ZN14VectorIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(24) %8), !dbg !97
   br i1 %85, label %foreach.body.L48, label %foreach.exit.L48, !dbg !97
 
 foreach.body.L48:                                 ; preds = %foreach.head.L48
     #dbg_declare(ptr %item, !44, !DIExpression(), !97)
-  %86 = call ptr @_ZN14VectorIteratorIiE3getEv(ptr %8), !dbg !97
+  %86 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %8), !dbg !97
   %87 = load i32, ptr %86, align 4, !dbg !97
   store i32 %87, ptr %item, align 4, !dbg !97
   %88 = load i32, ptr %item, align 4, !dbg !98
@@ -285,7 +285,7 @@ foreach.body.L48:                                 ; preds = %foreach.head.L48
   br label %foreach.tail.L48, !dbg !99
 
 foreach.tail.L48:                                 ; preds = %foreach.body.L48
-  call void @_ZN14VectorIteratorIiE4nextEv(ptr %8), !dbg !97
+  call void @_ZN14VectorIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(24) %8), !dbg !97
   br label %foreach.head.L48, !dbg !97
 
 foreach.exit.L48:                                 ; preds = %foreach.head.L48
@@ -329,12 +329,12 @@ assert.exit.L53:                                  ; preds = %assert.exit.L52
   br label %foreach.head.L56, !dbg !106
 
 foreach.head.L56:                                 ; preds = %foreach.tail.L56, %assert.exit.L53
-  %105 = call i1 @_ZN14VectorIteratorIiE7isValidEv(ptr %9), !dbg !107
+  %105 = call noundef zeroext i1 @_ZN14VectorIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(24) %9), !dbg !107
   br i1 %105, label %foreach.body.L56, label %foreach.exit.L56, !dbg !107
 
 foreach.body.L56:                                 ; preds = %foreach.head.L56
     #dbg_declare(ptr %item1, !46, !DIExpression(), !107)
-  %106 = call ptr @_ZN14VectorIteratorIiE3getEv(ptr %9), !dbg !107
+  %106 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %9), !dbg !107
     #dbg_declare(ptr %10, !46, !DIExpression(), !107)
   store ptr %106, ptr %10, align 8, !dbg !107
   %107 = load ptr, ptr %10, align 8, !dbg !108
@@ -344,7 +344,7 @@ foreach.body.L56:                                 ; preds = %foreach.head.L56
   br label %foreach.tail.L56, !dbg !109
 
 foreach.tail.L56:                                 ; preds = %foreach.body.L56
-  call void @_ZN14VectorIteratorIiE4nextEv(ptr %9), !dbg !107
+  call void @_ZN14VectorIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(24) %9), !dbg !107
   br label %foreach.head.L56, !dbg !107
 
 foreach.exit.L56:                                 ; preds = %foreach.head.L56
@@ -390,12 +390,12 @@ assert.exit.L61:                                  ; preds = %assert.exit.L60
   br label %foreach.head.L63, !dbg !116
 
 foreach.head.L63:                                 ; preds = %foreach.tail.L63, %assert.exit.L61
-  %125 = call i1 @_ZN14VectorIteratorIiE7isValidEv(ptr %11), !dbg !117
+  %125 = call noundef zeroext i1 @_ZN14VectorIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(24) %11), !dbg !117
   br i1 %125, label %foreach.body.L63, label %foreach.exit.L63, !dbg !117
 
 foreach.body.L63:                                 ; preds = %foreach.head.L63
     #dbg_declare(ptr %item2, !51, !DIExpression(), !117)
-  call void @_ZN14VectorIteratorIiE6getIdxEv(ptr dead_on_unwind writable sret(%struct.Pair) align 8 %12, ptr %11), !dbg !117
+  call void @_ZN14VectorIteratorIiE6getIdxEv(ptr dead_on_unwind writable sret(%struct.Pair) align 8 %12, ptr noundef nonnull align 8 dereferenceable(24) %11), !dbg !117
   %126 = load i64, ptr %12, align 8, !dbg !117
   store i64 %126, ptr %idx, align 8, !dbg !117
   %item.addr = getelementptr inbounds nuw %struct.Pair, ptr %12, i32 0, i32 1, !dbg !117
@@ -411,7 +411,7 @@ foreach.body.L63:                                 ; preds = %foreach.head.L63
   br label %foreach.tail.L63, !dbg !119
 
 foreach.tail.L63:                                 ; preds = %foreach.body.L63
-  call void @_ZN14VectorIteratorIiE4nextEv(ptr %11), !dbg !117
+  call void @_ZN14VectorIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(24) %11), !dbg !117
   br label %foreach.head.L63, !dbg !117
 
 foreach.exit.L63:                                 ; preds = %foreach.head.L63

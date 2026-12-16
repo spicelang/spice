@@ -22,11 +22,11 @@ define dso_local noundef i32 @main() #0 {
   br label %foreach.head.L5
 
 foreach.head.L5:                                  ; preds = %foreach.tail.L5, %0
-  %4 = call i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr %1)
+  %4 = call noundef zeroext i1 @_ZN13ArrayIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br i1 %4, label %foreach.body.L5, label %foreach.exit.L5
 
 foreach.body.L5:                                  ; preds = %foreach.head.L5
-  call void @_ZN13ArrayIteratorIiE6getIdxEv(ptr dead_on_unwind writable sret(%struct.Pair) align 8 %2, ptr %1)
+  call void @_ZN13ArrayIteratorIiE6getIdxEv(ptr dead_on_unwind writable sret(%struct.Pair) align 8 %2, ptr noundef nonnull align 8 dereferenceable(32) %1)
   %5 = load i64, ptr %2, align 8
   store i64 %5, ptr %index, align 8
   %item.addr = getelementptr inbounds nuw %struct.Pair, ptr %2, i32 0, i32 1
@@ -39,7 +39,7 @@ foreach.body.L5:                                  ; preds = %foreach.head.L5
   br label %foreach.tail.L5
 
 foreach.tail.L5:                                  ; preds = %foreach.body.L5
-  call void @_ZN13ArrayIteratorIiE4nextEv(ptr %1)
+  call void @_ZN13ArrayIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(32) %1)
   br label %foreach.head.L5
 
 foreach.exit.L5:                                  ; preds = %foreach.head.L5

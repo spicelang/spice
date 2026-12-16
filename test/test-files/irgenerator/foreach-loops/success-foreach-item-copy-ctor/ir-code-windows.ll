@@ -132,15 +132,15 @@ define dso_local noundef i32 @main() #2 {
   %ct = alloca %struct.ExampleContainedType, align 8
   call void @_ZN19ExampleIterableType4ctorEv(ptr noundef nonnull align 8 dereferenceable(8) %eit)
   store i32 0, ptr %i, align 4
-  call void @_ZN19ExampleIterableType11getIteratorEv(ptr dead_on_unwind writable sret(%struct.ExampleTypeIterator) align 8 %1, ptr %eit)
+  call void @_ZN19ExampleIterableType11getIteratorEv(ptr dead_on_unwind writable sret(%struct.ExampleTypeIterator) align 8 %1, ptr noundef nonnull align 8 dereferenceable(8) %eit)
   br label %foreach.head.L46
 
 foreach.head.L46:                                 ; preds = %foreach.tail.L46, %0
-  %2 = call i1 @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE7isValidEv(ptr %1)
+  %2 = call noundef zeroext i1 @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE7isValidEv(ptr noundef nonnull align 8 dereferenceable(16) %1)
   br i1 %2, label %foreach.body.L46, label %foreach.exit.L46
 
 foreach.body.L46:                                 ; preds = %foreach.head.L46
-  %3 = call ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr %1)
+  %3 = call noundef ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %1)
   call void @_ZN20ExampleContainedType4ctorERK20ExampleContainedType(ptr noundef nonnull align 1 dereferenceable(1) %ct, ptr %3)
   %copied.addr = getelementptr inbounds %struct.ExampleContainedType, ptr %ct, i64 0, i32 0
   %4 = load i1, ptr %copied.addr, align 1
@@ -159,7 +159,7 @@ assert.exit.L47:                                  ; preds = %foreach.body.L46
   br label %foreach.tail.L46
 
 foreach.tail.L46:                                 ; preds = %assert.exit.L47
-  call void @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE4nextEv(ptr %1)
+  call void @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE4nextEv(ptr noundef nonnull align 8 dereferenceable(16) %1)
   br label %foreach.head.L46
 
 foreach.exit.L46:                                 ; preds = %foreach.head.L46
