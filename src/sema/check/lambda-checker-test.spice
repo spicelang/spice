@@ -97,11 +97,13 @@ f<bool> testRvalueReferenceParameterOfALambda() {
     return true;
 }
 
-// The port reproduces it (#2108): the lambda inside a loop accepts a break, the one outside a loop does not
+// The loop and case branch queries stop at the lambda (#2108): the lambda inside a loop does not accept a break or continue. An unsafe block reaches into it
 #[test]
 f<bool> testScopeQueriesCrossTheBoundaryOfALambda() {
-    CallRun inLoop = CallRun("p test() {\n    while true {\n        p() stop = p() {\n            break;\n        };\n        p() next = p() {\n            continue;\n        };\n    }\n}\n");
-    assert inLoop.isClean();
+    CallRun breakInLoop = CallRun("p test() {\n    while true {\n        p() stop = p() {\n            break;\n        };\n    }\n}\n");
+    assert breakInLoop.reported("We can only break 0 time(s) here");
+    CallRun continueInLoop = CallRun("p test() {\n    while true {\n        p() next = p() {\n            continue;\n        };\n    }\n}\n");
+    assert continueInLoop.reported("We can only continue 0 time(s) here");
     CallRun outside = CallRun("p test() {\n    p() stop = p() {\n        break;\n    };\n}\n");
     assert outside.reported("We can only break 0 time(s) here");
     const string subscript = "p(int*) read = p(int* ptr) {\n        int value = ptr[0];\n    };\n";
