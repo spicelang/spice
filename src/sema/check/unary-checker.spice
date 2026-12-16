@@ -164,12 +164,18 @@ public f<TypedExpr> UnaryChecker.checkCast(NodeId id) {
         // An item of a subscript stays one.
         outExpr.isSubscriptItem = src.isSubscriptItem;
     }
-    // A cast does not convert the value of a constant
-    outExpr.isConstant = src.isConstant;
     outExpr.isConstantWithoutValue = src.isConstantWithoutValue;
     outExpr.divZeroNode = src.divZeroNode;
-    outExpr.constant = src.constant;
-    outExpr.containsDouble = src.containsDouble;
+    if src.isConstant {
+        // The value of a constant is converted to the destination type. A double that does not fit into an integer has no value, the cast is evaluated at runtime
+        const FoldResult converted = foldCast(this.ctx.consts.get(src.constant), getFoldType(store, srcNoRef), getFoldType(store, dstNoRef));
+        if converted.unfoldable {
+            outExpr.isConstantWithoutValue = true;
+        } else {
+            outExpr.isConstant = true;
+            outExpr.constant = this.ctx.consts.add(converted.value);
+        }
+    }
     return outExpr;
 }
 
@@ -248,8 +254,8 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             outExpr.divZeroNode = operand.divZeroNode;
             if operand.isConstant {
                 outExpr.isConstant = true;
-                outExpr.containsDouble = operand.containsDouble;
-                outExpr.constant = this.ctx.consts.add(foldUnary(isIncrement ? FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT, this.ctx.consts.get(operand.constant)));
+                outExpr.constant = this.ctx.consts.add(foldUnary(isIncrement ? FoldUnaryOp::INCREMENT : FoldUnaryOp::DECREMENT, this.ctx.consts.get(operand.constant),
+                    getFoldType(store, operand.valueType), getFoldType(store, resultType)));
             }
             return outExpr;
         }
@@ -278,8 +284,8 @@ public f<TypedExpr> UnaryChecker.checkPrefix(NodeId id) {
             outExpr.divZeroNode = operand.divZeroNode;
             if operand.isConstant {
                 outExpr.isConstant = true;
-                outExpr.containsDouble = operand.containsDouble;
-                outExpr.constant = this.ctx.consts.add(foldUnary(foldKind, this.ctx.consts.get(operand.constant)));
+                outExpr.constant = this.ctx.consts.add(foldUnary(foldKind, this.ctx.consts.get(operand.constant), getFoldType(store, operand.valueType),
+                    getFoldType(store, resultType)));
             }
             return outExpr;
         }
@@ -328,7 +334,6 @@ public f<TypedExpr> UnaryChecker.checkPostfix(NodeId id) {
             outExpr.isConstantWithoutValue = operand.isConstantWithoutValue;
             outExpr.divZeroNode = operand.divZeroNode;
             outExpr.constant = operand.constant;
-            outExpr.containsDouble = operand.containsDouble;
             return outExpr;
         }
         case PostfixUnaryOp::OP_ERR_PROPAGATION: { return this.errs.check(id, operand); }

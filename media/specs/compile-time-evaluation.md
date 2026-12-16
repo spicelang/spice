@@ -17,7 +17,7 @@
 
 ## Implementation steps
 
-- [ ] Prerequisite 1 (separate task): correct the operator fold
+- [x] Prerequisite 1 (separate task): correct the operator fold
 - [ ] Prerequisite 2 (separate task): fold the reads of `const` globals
 - [ ] Phase 0: Make the body check demand-driven (`BodyQuery`), without a change of behavior
 - [ ] Phase 1: Abstract memory and the interpreter for scalars, structs, arrays, calls and the heap
@@ -92,10 +92,16 @@ must not inherit the bugs. Scope:
   zero-extend the unsigned ones, so `-1 < 0` is true and `-1 >> 1` is an arithmetic shift for a signed operand.
 - The result kind of an operator is the usual arithmetic conversion of the operand types, and not always `long`.
   The wrap-around of `+`, `-`, `*` happens at the width of the result type.
-- A double operand folds with IEEE 754 arithmetic (`float`-like narrowing after each operation), or the operator does not
-  fold. Casts between integers and doubles convert the value and no longer keep the bits.
-- Shifts by at least the width and divisions by zero stay errors. The `isZeroInKind` special case for double divisors in
-  the type checker can be removed.
+- A double operand folds with IEEE 754 arithmetic (Spice has only `double`, so no narrowing is needed). An integer operand
+  of a double operator is converted by its own signedness, the comparisons are the ordered ones of the code generator, and
+  a division by zero gives infinity. The remainder of doubles does not fold. Casts between integers and doubles convert
+  the value and no longer keep the bits. A double that is NaN or does not fit into the integer has no fold, because
+  the conversion is undefined at runtime.
+- The shift count is masked to the width of the shifted type, like the shift instructions do (the former fold masked it
+  to 64 for every width), and a right shift is arithmetic for a signed and logical for an unsigned operand. Divisions by
+  zero stay errors. The `isZeroInKind` special case and the `containsDouble` flag of the type checker are removed: the
+  divisor is read in its own type.
+- Operators of strings do not fold. A string constant is the offset of its text and the program compares the texts.
 - Tests: unit tests in `consteval-test.spice` for every operator at every width and kind, reference tests for the
   affected programs. The refs that change (IR dumps of programs that fold a negative narrow value or a double) are
   listed in the PR with the old and the new value.
@@ -180,8 +186,7 @@ Pointer (a value of 64 bits plus a provenance)
 - Integers wrap on overflow like at runtime (two's complement). A division by zero is an error. A shift by at least the
   bit width is an error. These are the rules of the corrected fold (prerequisite), the interpreter calls the same
   functions.
-- `double` and the narrower floating point types use IEEE 754 arithmetic of the host, with explicit rounding to the
-  width of the type after every operation. A host without IEEE 754 binary64 is not supported.
+- `double` uses IEEE 754 arithmetic of the host. A host without IEEE 754 binary64 is not supported.
 
 ### Evaluator
 

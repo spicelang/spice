@@ -60,6 +60,28 @@ public f<FoldOp> getFoldOp(OpKind op) {
 }
 
 /**
+ * @param store The type store
+ * @param qualType The type of an operand or of a result of a fold. A reference wrapper is looked through
+ * @return The kind and the signedness that the fold reads the value in. An enum is an int, every kind that has no constant of its own (a pointer
+ * is nil, if it is a constant) is read as an unsigned long
+ */
+public f<FoldType> getFoldType(TypeStore& store, const QualType& qualType) {
+    const QualType plain = removeReferenceWrapper(store, qualType);
+    const bool isSigned = plain.quals.isSigned();
+    switch getKind(store, plain.id) {
+        case TypeKind::INT, TypeKind::ENUM: { return FoldType(ConstKind::INT, isSigned); }
+        case TypeKind::SHORT: { return FoldType(ConstKind::SHORT, isSigned); }
+        case TypeKind::LONG: { return FoldType(ConstKind::LONG, isSigned); }
+        case TypeKind::BYTE: { return FoldType(ConstKind::BYTE, isSigned); }
+        case TypeKind::CHAR: { return FoldType(ConstKind::CHAR, isSigned); }
+        case TypeKind::BOOL: { return FoldType(ConstKind::BOOL, false); }
+        case TypeKind::DOUBLE: { return FoldType(ConstKind::DOUBLE, true); }
+        case TypeKind::STRING: { return FoldType(ConstKind::STRING, false); }
+        default: { return FoldType(ConstKind::LONG, false); }
+    }
+}
+
+/**
  * The fold of a chain of operands (`a + b - c`) from left to right. An expression has a compile-time value if all its operands have one. The value is
  * the one: `||` and `&&` stop at the operand that decides, and a division by zero has no value
  */
@@ -67,7 +89,8 @@ public type ConstChain struct {
     bool structural // All operands so far are constants
     bool hasValue // And the fold has a value
     bool decided
-    bool containsDouble
+    FoldType valueType // The type of the value so far: the type of the first operand, and then the type of the result of each step
+    bool isPointer // The value so far is a pointer
     public bool divisionByZero // The fold met a division by zero that no earlier operand had
     public NodeId divZeroNode // The divisor node of the first division by zero in the fold, `noNodeId()` if none
     ConstValue value
@@ -77,19 +100,22 @@ public p ConstChain.ctor() {
     this.structural = false;
     this.hasValue = false;
     this.decided = false;
-    this.containsDouble = false;
+    this.isPointer = false;
     this.divisionByZero = false;
     this.divZeroNode = noNodeId();
 }
 
 /**
+ * @param consts The constants
+ * @param store The type store
  * @param first The first operand
  */
-public p ConstChain.begin(const ConstPool& consts, const TypedExpr& first) {
+public p ConstChain.begin(const ConstPool& consts, TypeStore& store, const TypedExpr& first) {
     this.structural = first.isConstant || first.isConstantWithoutValue;
     this.hasValue = first.isConstant;
     this.decided = false;
-    this.containsDouble = first.containsDouble;
+    this.valueType = getFoldType(store, first.valueType);
+    this.isPointer = isPointerType(store, first.valueType);
     this.divisionByZero = false;
     this.divZeroNode = first.divZeroNode;
     if this.hasValue {
@@ -99,10 +125,12 @@ public p ConstChain.begin(const ConstPool& consts, const TypedExpr& first) {
 
 /**
  * @param consts The constants
+ * @param store The type store
  * @param op The operator that joins the accumulated value and the operand
  * @param operand The next operand
+ * @param resultType The type of the result of the operator, as the type checker computed it
  */
-public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& operand) {
+public p ConstChain.step(const ConstPool& consts, TypeStore& store, OpKind op, const TypedExpr& operand, const QualType& resultType) {
     if !this.structural {
         return;
     }
@@ -110,7 +138,10 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
         this.structural = false;
         return;
     }
-    this.containsDouble = this.containsDouble || operand.containsDouble;
+    const FoldType lhsType = this.valueType;
+    const bool lhsIsPointer = this.isPointer;
+    this.valueType = getFoldType(store, resultType);
+    this.isPointer = isPointerType(store, resultType);
     if this.decided {
         return;
     }
@@ -128,10 +159,19 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
         this.hasValue = false;
         return;
     }
-    const FoldResult folded = foldBinary(foldOp, this.value, consts.get(operand.constant));
+    // The offset of a pointer is scaled by the size of the pointee at runtime, which the fold does not know
+    if (foldOp == FoldOp::ADD || foldOp == FoldOp::SUB) && (lhsIsPointer || isPointerType(store, operand.valueType)) {
+        this.hasValue = false;
+        return;
+    }
+    const FoldResult folded = foldBinary(foldOp, this.value, lhsType, consts.get(operand.constant), getFoldType(store, operand.valueType), this.valueType);
     if folded.divisionByZero {
         this.hasValue = false;
         this.divisionByZero = this.divZeroNode == noNodeId();
+        return;
+    }
+    if folded.unfoldable {
+        this.hasValue = false;
         return;
     }
     this.value = folded.value;
@@ -143,7 +183,6 @@ public p ConstChain.step(const ConstPool& consts, OpKind op, const TypedExpr& op
 public p ConstChain.finish(ConstPool& consts, TypedExpr& out) {
     out.isConstant = this.structural && this.hasValue;
     out.isConstantWithoutValue = this.structural && !this.hasValue;
-    out.containsDouble = this.containsDouble;
     out.divZeroNode = this.divZeroNode;
     if out.isConstant {
         out.constant = consts.add(this.value);
@@ -155,8 +194,7 @@ f<bool> isIntegerLikeKind(TypeKind kind) {
 }
 
 /**
- * An integer division by a constant zero is a soft error at the divisor. Both operands have to be integers, and a divisor that contains a double constant is
- * skipped. The divisor is read in its own type
+ * An integer division by a constant zero is a soft error at the divisor. Both operands have to be integers. The divisor is read in its own type
  *
  * @param dividendType Type of the dividend (the accumulated lhs of a chain, as it was before the operator)
  * @param divisor The divisor
@@ -169,18 +207,10 @@ public p checkIntegerDivisionByZero(FnCheckContext& ctx, const QualType& dividen
     if !isIntegerLikeKind(lhsKind) || !isIntegerLikeKind(rhsKind) {
         return;
     }
-    if !divisor.isConstant || divisor.containsDouble {
+    if !divisor.isConstant {
         return;
     }
-    ConstKind kind = ConstKind::CHAR;
-    if rhsKind == TypeKind::LONG {
-        kind = ConstKind::LONG;
-    } else if rhsKind == TypeKind::INT {
-        kind = ConstKind::INT;
-    } else if rhsKind == TypeKind::SHORT {
-        kind = ConstKind::SHORT;
-    }
-    if isZeroInKind(ctx.consts.get(divisor.constant), kind) {
+    if isZero(ctx.consts.get(divisor.constant), getFoldType(store, divisor.valueType)) {
         ctx.softError(SemanticErrorType::DIVISION_BY_ZERO, divisorNode, String("Dividing by zero is not allowed."));
     }
 }

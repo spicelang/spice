@@ -28,6 +28,13 @@ import "@/sema/overload/candidate-index";
 import "@/sema/model/ops-enums";
 import "@/sema/resolve/decl-prepare";
 import "@/sema/sir/sir-body-table";
+import "@/sema/sir/sir-enums";
+import "@/sema/sir/sir-ids";
+import "@/sema/sir/sir-nodes-stmt";
+import "@/sema/sir/sir-store";
+import "@/sema/types/type-kind";
+import "@/sema/types/type-ops";
+import "@/sema/types/type-store";
 import "@/source/source-file";
 import "@/source/source-manager";
 import "@/syntax/ast/ast-node";
@@ -483,15 +490,17 @@ f<bool> testMainBodyIsKeptInTheTable() {
 #[test]
 f<bool> testSkippedOperandNeedsNoValue() {
     ConstPool consts;
+    TypeStore store;
     TypedExpr first;
     first.isConstant = true;
     first.constant = consts.add(makeConstBool(true));
+    first.valueType = makeSimpleQualType(store, TypeKind::BOOL);
     // Constant, but without a value, like `1.0 / 0.0 == 1.0`
     TypedExpr noValue;
     noValue.isConstantWithoutValue = true;
     ConstChain chain;
-    chain.begin(consts, first);
-    chain.step(consts, OpKind::LOGICAL_OR, noValue);
+    chain.begin(consts, store, first);
+    chain.step(consts, store, OpKind::LOGICAL_OR, noValue, makeSimpleQualType(store, TypeKind::BOOL));
     TypedExpr out;
     chain.finish(consts, out);
     assert out.isConstant && consts.get(out.constant).asBool();
@@ -499,9 +508,10 @@ f<bool> testSkippedOperandNeedsNoValue() {
     TypedExpr second;
     second.isConstant = true;
     second.constant = consts.add(makeConstBool(true));
+    second.valueType = makeSimpleQualType(store, TypeKind::BOOL);
     ConstChain needed;
-    needed.begin(consts, second);
-    needed.step(consts, OpKind::LOGICAL_AND, noValue);
+    needed.begin(consts, store, second);
+    needed.step(consts, store, OpKind::LOGICAL_AND, noValue, makeSimpleQualType(store, TypeKind::BOOL));
     TypedExpr outNeeded;
     needed.finish(consts, outNeeded);
     assert !outNeeded.isConstant && outNeeded.isConstantWithoutValue;
@@ -524,20 +534,102 @@ f<bool> testLongIndexAboveTheIntRangeIsOutOfBounds() {
     return true;
 }
 
+// The branch of the first `if` in the body of the first instance, which its constant condition selects. NONE if the condition is no constant
+f<FoldedBranch> foldedBranchOfFirstIf(ExprRun& run) {
+    assert run.isClean();
+    const SirBody& body = run.bodies.get(Id<SirBodyTag>(0u));
+    const SirId first = body.store.getChild(body.store.getBlock(body.root).statements, 0u);
+    assert body.store.getKind(first) == SirKind::IF;
+    return body.store.getIf(first).foldedBranch;
+}
+
+// The branch of the first `if` of `p test() { if <condition> { ... } else { ... } }`
+f<FoldedBranch> foldedBranchOf(const string condition) {
+    ExprRun run = ExprRun((String("p test() {\n    if ") + condition + " {\n        int a = 1;\n    } else {\n        int b = 2;\n    }\n}\n").getRaw());
+    return foldedBranchOfFirstIf(run);
+}
+
+// The branch of the first `if` in an `unsafe` block, which its constant condition selects. NONE if the condition is no constant
+f<FoldedBranch> foldedBranchInUnsafeBlockOf(const string condition) {
+    ExprRun run = ExprRun((String("p test() {\n    unsafe {\n        if ") + condition + " {\n            int a = 1;\n        } else {\n            int b = 2;\n        }\n    }\n}\n").getRaw());
+    assert run.isClean();
+    const SirBody& body = run.bodies.get(Id<SirBodyTag>(0u));
+    SirId first = body.store.getChild(body.store.getBlock(body.root).statements, 0u);
+    if body.store.getKind(first) == SirKind::BLOCK {
+        first = body.store.getChild(body.store.getBlock(first).statements, 0u);
+    }
+    assert body.store.getKind(first) == SirKind::IF;
+    return body.store.getIf(first).foldedBranch;
+}
+
+// The folded value is the one that the program computes: narrow signed values keep their sign, unsigned values wrap, and doubles are folded as doubles
+#[test]
+f<bool> testFoldedConditionsHaveTheValueThatTheProgramComputes() {
+    // Signed ints
+    assert foldedBranchOf("-1 < 0") == FoldedBranch::THEN;
+    assert foldedBranchOf("0 - 1 < 0") == FoldedBranch::THEN;
+    assert foldedBranchOf("0 - 1 > 0") == FoldedBranch::ELSE;
+    assert foldedBranchOf("-8 / 2 == -4") == FoldedBranch::THEN;
+    assert foldedBranchOf("-7 % 4 == -3") == FoldedBranch::THEN;
+    assert foldedBranchOf("-8 >> 1 == -4") == FoldedBranch::THEN;
+    // The arithmetic wraps at the width of the type
+    assert foldedBranchOf("2147483647 + 1 < 0") == FoldedBranch::THEN;
+    assert foldedBranchOf("1 << 31 < 0") == FoldedBranch::THEN;
+    // Unsigned ints
+    assert foldedBranchOf("5u - 6u > 0u") == FoldedBranch::THEN;
+    assert foldedBranchOf("(0u - 1u) / 2u == 2147483647u") == FoldedBranch::THEN;
+    return true;
+}
+
+#[test]
+f<bool> testFoldedDoublesAndCasts() {
+    assert foldedBranchOf("1.5 + 2.5 == 4.0") == FoldedBranch::THEN;
+    assert foldedBranchOf("-2.0 < -1.0") == FoldedBranch::THEN;
+    assert foldedBranchOf("1.0 / 0.0 > 1.0") == FoldedBranch::THEN;
+    assert foldedBranchOf("1 + 0.5 == 1.5") == FoldedBranch::THEN;
+    // A cast converts the value
+    assert foldedBranchOf("cast<long>(-1) < 0l") == FoldedBranch::THEN;
+    assert foldedBranchOf("cast<long>(-1) == -1l") == FoldedBranch::THEN;
+    assert foldedBranchOf("cast<int>(3.9) == 3") == FoldedBranch::THEN;
+    assert foldedBranchOf("cast<double>(3) == 3.0") == FoldedBranch::THEN;
+    assert foldedBranchOf("(1 == 1 ? -1 : 2) < 0") == FoldedBranch::THEN;
+    return true;
+}
+
+// A double that does not fit into the integer is undefined at runtime, so the cast is no constant
+#[test]
+f<bool> testCastOfADoubleThatDoesNotFitIsNoConstant() {
+    assert foldedBranchOf("cast<int>(3000000000.0) == 0") == FoldedBranch::NONE;
+    assert foldedBranchOf("cast<int>(2147483647.0) == 2147483647") == FoldedBranch::THEN;
+    return true;
+}
+
+// The offset of a pointer is scaled by the size of the pointee at runtime, so the sum is no constant. A comparison with nil still folds
+#[test]
+f<bool> testPointerArithmeticIsNoConstant() {
+    assert foldedBranchInUnsafeBlockOf("cast<int*>(cast<long>(-1)) + 1 == nil<int*>") == FoldedBranch::NONE;
+    assert foldedBranchInUnsafeBlockOf("cast<int*>(cast<long>(8)) - 1 == nil<int*>") == FoldedBranch::NONE;
+    assert foldedBranchInUnsafeBlockOf("cast<int*>(cast<long>(0)) == nil<int*>") == FoldedBranch::THEN;
+    return true;
+}
+
 #[test]
 f<bool> testFoldedChains() {
     Interner interner;
     ConstPool consts;
+    TypeStore store;
     TypedExpr first;
     first.isConstant = true;
     first.constant = consts.add(makeConstBool(true));
+    first.valueType = makeSimpleQualType(store, TypeKind::BOOL);
     TypedExpr second;
     second.isConstant = true;
     second.constant = consts.add(makeConstLong(0l));
+    second.valueType = makeSimpleQualType(store, TypeKind::LONG);
     // `true || x`: the operand behind a deciding one does not change the value
     ConstChain chain;
-    chain.begin(consts, first);
-    chain.step(consts, OpKind::LOGICAL_OR, second);
+    chain.begin(consts, store, first);
+    chain.step(consts, store, OpKind::LOGICAL_OR, second, makeSimpleQualType(store, TypeKind::BOOL));
     TypedExpr out;
     chain.finish(consts, out);
     assert out.isConstant;
@@ -545,8 +637,8 @@ f<bool> testFoldedChains() {
     // A chain with an operand that has no value has none
     TypedExpr unknown;
     ConstChain open;
-    open.begin(consts, first);
-    open.step(consts, OpKind::LOGICAL_AND, unknown);
+    open.begin(consts, store, first);
+    open.step(consts, store, OpKind::LOGICAL_AND, unknown, makeSimpleQualType(store, TypeKind::BOOL));
     TypedExpr outOpen;
     open.finish(consts, outOpen);
     assert !outOpen.isConstant;
@@ -558,15 +650,18 @@ f<bool> testFoldedChains() {
 f<bool> testDivisionByZeroInAFold() {
     Interner interner;
     ConstPool consts;
+    TypeStore store;
     TypedExpr one;
     one.isConstant = true;
     one.constant = consts.add(makeConstLong(1l));
+    one.valueType = makeSimpleQualType(store, TypeKind::LONG);
     TypedExpr zero;
     zero.isConstant = true;
     zero.constant = consts.add(makeConstLong(0l));
+    zero.valueType = makeSimpleQualType(store, TypeKind::LONG);
     ConstChain chain;
-    chain.begin(consts, one);
-    chain.step(consts, OpKind::DIV, zero);
+    chain.begin(consts, store, one);
+    chain.step(consts, store, OpKind::DIV, zero, makeSimpleQualType(store, TypeKind::LONG));
     assert chain.divisionByZero;
     chain.divZeroNode = makeNodeId(7u);
     chain.divisionByZero = false;
@@ -574,29 +669,33 @@ f<bool> testDivisionByZeroInAFold() {
     chain.finish(consts, out);
     assert out.isConstantWithoutValue && !out.isConstant && out.divZeroNode == makeNodeId(7u);
     // `(1 / 0) == 0`: the outer chain keeps the divisor of the first division
+    out.valueType = makeSimpleQualType(store, TypeKind::BOOL);
     ConstChain outer;
-    outer.begin(consts, out);
-    outer.step(consts, OpKind::EQUAL, zero);
+    outer.begin(consts, store, out);
+    outer.step(consts, store, OpKind::EQUAL, zero, makeSimpleQualType(store, TypeKind::BOOL));
     assert !outer.divisionByZero && outer.divZeroNode == makeNodeId(7u);
     // `true || (1 / 0 == 0)`: the division is behind a deciding operand and never asked for
     TypedExpr skipped;
     skipped.isConstant = true;
     skipped.constant = consts.add(makeConstBool(true));
+    skipped.valueType = makeSimpleQualType(store, TypeKind::BOOL);
     skipped.divZeroNode = makeNodeId(9u);
     TypedExpr trueFirst;
     trueFirst.isConstant = true;
     trueFirst.constant = consts.add(makeConstBool(true));
+    trueFirst.valueType = makeSimpleQualType(store, TypeKind::BOOL);
     ConstChain decided;
-    decided.begin(consts, trueFirst);
-    decided.step(consts, OpKind::LOGICAL_OR, skipped);
+    decided.begin(consts, store, trueFirst);
+    decided.step(consts, store, OpKind::LOGICAL_OR, skipped, makeSimpleQualType(store, TypeKind::BOOL));
     assert decided.divZeroNode == noNodeId();
     // `false || (1 / 0 == 0)`: it is
     ConstChain evaluated;
     TypedExpr falseFirst;
     falseFirst.isConstant = true;
     falseFirst.constant = consts.add(makeConstBool(false));
-    evaluated.begin(consts, falseFirst);
-    evaluated.step(consts, OpKind::LOGICAL_OR, skipped);
+    falseFirst.valueType = makeSimpleQualType(store, TypeKind::BOOL);
+    evaluated.begin(consts, store, falseFirst);
+    evaluated.step(consts, store, OpKind::LOGICAL_OR, skipped, makeSimpleQualType(store, TypeKind::BOOL));
     assert evaluated.divZeroNode == makeNodeId(9u);
     return true;
 }

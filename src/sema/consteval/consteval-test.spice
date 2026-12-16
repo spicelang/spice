@@ -9,13 +9,77 @@ import "@/sema/model/const-pool";
 import "@/sema/model/const-value";
 import "@/sema/model/body-ids";
 
-// Tests of the constant values and their folding. The expectations are the behavior, also where it looks wrong:
-// the former compiler is reproduced first and a bug is fixed as a separate change.
+// Tests of the constant values and their folding. The expectations are what the program computes at runtime for the same operator.
 
-f<ConstValue> fold(FoldOp op, const ConstValue& lhs, const ConstValue& rhs) {
-    const FoldResult folded = foldBinary(op, lhs, rhs);
-    assert !folded.divisionByZero;
+f<FoldType> intType() {
+    return FoldType(ConstKind::INT, true);
+}
+
+f<FoldType> uintType() {
+    return FoldType(ConstKind::INT, false);
+}
+
+f<FoldType> shortType() {
+    return FoldType(ConstKind::SHORT, true);
+}
+
+f<FoldType> longType() {
+    return FoldType(ConstKind::LONG, true);
+}
+
+f<FoldType> ulongType() {
+    return FoldType(ConstKind::LONG, false);
+}
+
+f<FoldType> charType() {
+    return FoldType(ConstKind::CHAR, false);
+}
+
+f<FoldType> byteType() {
+    return FoldType(ConstKind::BYTE, false);
+}
+
+f<FoldType> boolType() {
+    return FoldType(ConstKind::BOOL, false);
+}
+
+f<FoldType> doubleType() {
+    return FoldType(ConstKind::DOUBLE, true);
+}
+
+f<FoldType> stringType() {
+    return FoldType(ConstKind::STRING, false);
+}
+
+f<ConstValue> makeConstByte(byte value) {
+    return ConstValue(ConstKind::BYTE, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
+}
+
+// The fold of operands of different types
+f<ConstValue> foldMixed(FoldOp op, const ConstValue& lhs, const FoldType& lhsType, const ConstValue& rhs, const FoldType& rhsType, const FoldType& resultType) {
+    const FoldResult folded = foldBinary(op, lhs, lhsType, rhs, rhsType, resultType);
+    assert !folded.divisionByZero && !folded.unfoldable;
     return folded.value;
+}
+
+// The fold of two operands of the same type, whose result has that type
+f<ConstValue> fold(FoldOp op, const ConstValue& lhs, const ConstValue& rhs, const FoldType& operandType) {
+    return foldMixed(op, lhs, operandType, rhs, operandType, operandType);
+}
+
+// The fold of a comparison, whose result is a bool
+f<bool> compare(FoldOp op, const ConstValue& lhs, const ConstValue& rhs, const FoldType& operandType) {
+    const ConstValue folded = foldMixed(op, lhs, operandType, rhs, operandType, boolType());
+    assert folded.kind == ConstKind::BOOL;
+    return folded.asBool();
+}
+
+f<FoldResult> tryFold(FoldOp op, const ConstValue& lhs, const ConstValue& rhs, const FoldType& operandType) {
+    return foldBinary(op, lhs, operandType, rhs, operandType, operandType);
+}
+
+f<FoldResult> castValue(const ConstValue& value, const FoldType& srcType, const FoldType& dstType) {
+    return foldCast(value, srcType, dstType);
 }
 
 #[test]
@@ -53,96 +117,299 @@ f<bool> testDoubleKeepsItsBitPattern() {
 }
 
 #[test]
-f<bool> testArithmeticAndBitwiseFoldToLongs() {
-    assert fold(FoldOp::ADD, makeConstInt(1), makeConstInt(2)).asLong() == 3l;
-    assert fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2)).asLong() == -1l;
-    assert fold(FoldOp::MUL, makeConstLong(6l), makeConstShort(7s)).asLong() == 42l;
-    assert fold(FoldOp::DIV, makeConstInt(7), makeConstInt(2)).asLong() == 3l;
-    assert fold(FoldOp::REM, makeConstInt(7), makeConstInt(2)).asLong() == 1l;
-    assert fold(FoldOp::BIT_OR, makeConstInt(3), makeConstInt(8)).asLong() == 11l;
-    assert fold(FoldOp::BIT_XOR, makeConstInt(6), makeConstInt(3)).asLong() == 5l;
-    assert fold(FoldOp::BIT_AND, makeConstInt(6), makeConstInt(3)).asLong() == 2l;
-    assert fold(FoldOp::ADD, makeConstInt(1), makeConstInt(2)).kind == ConstKind::LONG;
+f<bool> testArithmeticAndBitwiseFoldInTheTypeOfTheResult() {
+    assert fold(FoldOp::ADD, makeConstInt(1), makeConstInt(2), intType()).asInt() == 3;
+    assert fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2), intType()).asInt() == -1;
+    assert fold(FoldOp::MUL, makeConstInt(6), makeConstInt(7), intType()).asInt() == 42;
+    assert fold(FoldOp::DIV, makeConstInt(7), makeConstInt(2), intType()).asInt() == 3;
+    assert fold(FoldOp::REM, makeConstInt(7), makeConstInt(2), intType()).asInt() == 1;
+    assert fold(FoldOp::BIT_OR, makeConstInt(3), makeConstInt(8), intType()).asInt() == 11;
+    assert fold(FoldOp::BIT_XOR, makeConstInt(6), makeConstInt(3), intType()).asInt() == 5;
+    assert fold(FoldOp::BIT_AND, makeConstInt(6), makeConstInt(3), intType()).asInt() == 2;
+    assert fold(FoldOp::ADD, makeConstInt(1), makeConstInt(2), intType()).kind == ConstKind::INT;
+    // The result of an int and a long is a long
+    const ConstValue mixed = foldMixed(FoldOp::MUL, makeConstLong(6l), longType(), makeConstShort(7s), shortType(), longType());
+    assert mixed.kind == ConstKind::LONG && mixed.asLong() == 42l;
     // A left-associative chain: 1 + 14 + 321 - 3
-    ConstValue acc = fold(FoldOp::ADD, makeConstInt(1), makeConstInt(14));
-    acc = fold(FoldOp::ADD, acc, makeConstInt(321));
-    acc = fold(FoldOp::SUB, acc, makeConstInt(3));
-    assert acc.asLong() == 333l;
+    ConstValue acc = fold(FoldOp::ADD, makeConstInt(1), makeConstInt(14), intType());
+    acc = fold(FoldOp::ADD, acc, makeConstInt(321), intType());
+    acc = fold(FoldOp::SUB, acc, makeConstInt(3), intType());
+    assert acc.asInt() == 333;
+    return true;
+}
+
+#[test]
+f<bool> testNarrowSignedOperandsAreSignExtended() {
+    // Operands that are read as zero-extended longs would give 4294967295 and 2147483646 here
+    assert fold(FoldOp::DIV, makeConstInt(-4), makeConstInt(2), intType()).asInt() == -2;
+    assert fold(FoldOp::REM, makeConstInt(-7), makeConstInt(2), intType()).asInt() == -1;
+    assert fold(FoldOp::MUL, makeConstShort(-3s), makeConstShort(4s), shortType()).asShort() == -12s;
+    // The conversion to the wider type keeps the sign of the narrower one
+    const ConstValue widened = foldMixed(FoldOp::ADD, makeConstInt(-1), intType(), makeConstLong(0l), longType(), longType());
+    assert widened.kind == ConstKind::LONG && widened.asLong() == -1l;
+    // The difference of two ints is an int
+    const ConstValue difference = fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2), intType());
+    assert compare(FoldOp::EQUAL, difference, makeConstInt(-1), intType());
+    assert difference.kind == ConstKind::INT && difference.asLong() == 4294967295l;
     return true;
 }
 
 #[test]
 f<bool> testComparisonsAndLogicalOperatorsFoldToBools() {
-    assert fold(FoldOp::EQUAL, makeConstInt(4), makeConstInt(4)).asBool();
-    assert fold(FoldOp::NOT_EQUAL, makeConstInt(90), makeConstInt(-23)).asBool();
-    assert fold(FoldOp::LESS, makeConstInt(1), makeConstInt(2)).asBool();
-    assert fold(FoldOp::GREATER_EQUAL, makeConstInt(2), makeConstInt(2)).asBool();
-    assert !fold(FoldOp::GREATER, makeConstInt(2), makeConstInt(2)).asBool();
-    assert fold(FoldOp::LESS_EQUAL, makeConstInt(2), makeConstInt(2)).asBool();
-    assert fold(FoldOp::LOGICAL_OR, makeConstBool(false), makeConstBool(true)).asBool();
-    assert !fold(FoldOp::LOGICAL_AND, makeConstBool(true), makeConstBool(false)).asBool();
-    assert fold(FoldOp::EQUAL, makeConstInt(4), makeConstInt(4)).kind == ConstKind::BOOL;
+    assert compare(FoldOp::EQUAL, makeConstInt(4), makeConstInt(4), intType());
+    assert compare(FoldOp::NOT_EQUAL, makeConstInt(90), makeConstInt(-23), intType());
+    assert compare(FoldOp::LESS, makeConstInt(1), makeConstInt(2), intType());
+    assert compare(FoldOp::GREATER_EQUAL, makeConstInt(2), makeConstInt(2), intType());
+    assert !compare(FoldOp::GREATER, makeConstInt(2), makeConstInt(2), intType());
+    assert compare(FoldOp::LESS_EQUAL, makeConstInt(2), makeConstInt(2), intType());
+    assert fold(FoldOp::LOGICAL_OR, makeConstBool(false), makeConstBool(true), boolType()).asBool();
+    assert !fold(FoldOp::LOGICAL_AND, makeConstBool(true), makeConstBool(false), boolType()).asBool();
     return true;
 }
 
 #[test]
-f<bool> testShiftsMaskTheCountToSixBits() {
-    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(4)).asLong() == 16l;
-    assert fold(FoldOp::SHIFT_RIGHT, makeConstLong(-16l), makeConstInt(2)).asLong() == -4l;
-    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(64)).asLong() == 1l;
-    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstLong(-1l)).asLong() == MIN_VALUE;
+f<bool> testNegativeNarrowValuesCompareAsSigned() {
+    assert compare(FoldOp::LESS, makeConstInt(-1), makeConstInt(0), intType());
+    assert !compare(FoldOp::GREATER, makeConstInt(-1), makeConstInt(0), intType());
+    assert compare(FoldOp::LESS, makeConstShort(-5s), makeConstShort(3s), shortType());
+    assert compare(FoldOp::LESS_EQUAL, makeConstLong(-2l), makeConstLong(-2l), longType());
+    return true;
+}
+
+#[test]
+f<bool> testUnsignedOperandsCompareAndDivideAsUnsigned() {
+    // The unsigned int -1 is 4294967295
+    assert compare(FoldOp::GREATER, makeConstInt(-1), makeConstInt(0), uintType());
+    assert !compare(FoldOp::LESS, makeConstInt(-1), makeConstInt(0), uintType());
+    assert fold(FoldOp::DIV, makeConstInt(-1), makeConstInt(2), uintType()).asLong() == 2147483647l;
+    assert fold(FoldOp::REM, makeConstInt(-1), makeConstInt(10), uintType()).asLong() == 5l;
+    // An unsigned long that has the highest bit set is not negative
+    assert compare(FoldOp::GREATER, makeConstLong(-1l), makeConstLong(1l), ulongType());
+    assert fold(FoldOp::DIV, makeConstLong(-1l), makeConstLong(2l), ulongType()).asLong() == MAX_VALUE;
+    // Both operands have the same width: the operation is unsigned if one of them is
+    assert foldMixed(FoldOp::GREATER, makeConstInt(-1), intType(), makeConstInt(0), uintType(), boolType()).asBool();
+    return true;
+}
+
+#[test]
+f<bool> testTheWiderOperandDecidesTheSignednessOfTheOperation() {
+    // A long and an unsigned int are compared as signed longs, the unsigned int is zero-extended
+    assert foldMixed(FoldOp::LESS, makeConstLong(-1l), longType(), makeConstInt(0), uintType(), boolType()).asBool();
+    assert !foldMixed(FoldOp::LESS, makeConstInt(-1), uintType(), makeConstLong(0l), longType(), boolType()).asBool();
+    // An int and an unsigned long are compared as unsigned longs, the int is sign-extended
+    assert !foldMixed(FoldOp::LESS, makeConstInt(-1), intType(), makeConstLong(0l), ulongType(), boolType()).asBool();
+    return true;
+}
+
+#[test]
+f<bool> testShiftsMaskTheCountToTheWidthOfTheShiftedType() {
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(4), intType()).asInt() == 16;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(32), intType()).asInt() == 1;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstLong(1l), makeConstLong(64l), longType()).asLong() == 1l;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(1), makeConstInt(31), intType()).asInt() == INT_MIN_VALUE;
+    // A long count is converted to the type of the shifted value first
+    assert foldMixed(FoldOp::SHIFT_LEFT, makeConstLong(1l), longType(), makeConstInt(-1), intType(), longType()).asLong() == MIN_VALUE;
+    // The bits that are shifted out of the type are gone
+    assert fold(FoldOp::SHIFT_LEFT, makeConstInt(-1), makeConstInt(31), intType()).asInt() == INT_MIN_VALUE;
+    return true;
+}
+
+#[test]
+f<bool> testRightShiftsAreArithmeticForSignedAndLogicalForUnsigned() {
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstLong(-16l), makeConstLong(2l), longType()).asLong() == -4l;
+    // The shift of a negative int shifts the sign-extended value
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstInt(-8), makeConstInt(1), intType()).asInt() == -4;
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstShort(-8s), makeConstShort(1s), shortType()).asShort() == -4s;
+    // An unsigned value shifts in zeros
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstInt(-8), makeConstInt(1), uintType()).asLong() == 2147483644l;
+    assert fold(FoldOp::SHIFT_RIGHT, makeConstLong(-1l), makeConstLong(63l), ulongType()).asLong() == 1l;
     return true;
 }
 
 #[test]
 f<bool> testDivisionByZeroHasNoValue() {
-    assert foldBinary(FoldOp::DIV, makeConstInt(1), makeConstInt(0)).divisionByZero;
-    assert foldBinary(FoldOp::REM, makeConstInt(7), makeConstLong(0l)).divisionByZero;
-    // The divisor is read as a long: a double 0.0 has all bits zero, and -0.0 does not
-    assert foldBinary(FoldOp::DIV, makeConstInt(1), makeConstDouble(0.0)).divisionByZero;
-    assert !foldBinary(FoldOp::DIV, makeConstInt(1), makeConstDouble(-0.0)).divisionByZero;
-    assert !foldBinary(FoldOp::ADD, makeConstInt(1), makeConstInt(0)).divisionByZero;
+    assert tryFold(FoldOp::DIV, makeConstInt(1), makeConstInt(0), intType()).divisionByZero;
+    assert tryFold(FoldOp::REM, makeConstLong(7l), makeConstLong(0l), longType()).divisionByZero;
+    assert tryFold(FoldOp::DIV, makeConstInt(1), makeConstInt(0), uintType()).divisionByZero;
+    assert !tryFold(FoldOp::ADD, makeConstInt(1), makeConstInt(0), intType()).divisionByZero;
+    // The divisor is zero in the type of the divisor. A long 4294967296 is not zero, an int that holds the low bits of it is
+    assert isZero(makeConstInt(0), intType()) && !isZero(makeConstInt(1), intType());
+    assert isZero(makeConstLong(0l), longType()) && !isZero(makeConstLong(4294967296l), longType());
+    assert isZero(makeConstShort(0s), shortType()) && !isZero(makeConstShort(1s), shortType());
+    assert isZero(makeConstChar('\0'), charType()) && !isZero(makeConstChar('a'), charType());
     return true;
 }
 
 #[test]
 f<bool> testMinDividedByMinusOneDoesNotTrap() {
     const long min = MIN_VALUE;
-    assert fold(FoldOp::DIV, makeConstLong(min), makeConstLong(-1l)).asLong() == min;
-    assert fold(FoldOp::REM, makeConstLong(min), makeConstLong(-1l)).asLong() == 0l;
-    assert fold(FoldOp::DIV, makeConstInt(7), makeConstLong(-1l)).asLong() == -7l;
+    assert fold(FoldOp::DIV, makeConstLong(min), makeConstLong(-1l), longType()).asLong() == min;
+    assert fold(FoldOp::REM, makeConstLong(min), makeConstLong(-1l), longType()).asLong() == 0l;
+    assert foldMixed(FoldOp::DIV, makeConstInt(7), intType(), makeConstLong(-1l), longType(), longType()).asLong() == -7l;
+    // The same holds at the width of an int, where the result wraps to the minimum
+    assert fold(FoldOp::DIV, makeConstInt(INT_MIN_VALUE), makeConstInt(-1), intType()).asInt() == INT_MIN_VALUE;
+    assert fold(FoldOp::REM, makeConstInt(INT_MIN_VALUE), makeConstInt(-1), intType()).asInt() == 0;
     return true;
 }
 
 #[test]
-f<bool> testUnaryOperators() {
-    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(5)).asLong() == -5l;
-    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(5)).asLong() == 6l;
-    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstInt(5)).asLong() == 4l;
-    assert foldUnary(FoldUnaryOp::NOT, makeConstBool(false)).asBool();
-    assert foldUnary(FoldUnaryOp::BITWISE_NOT, makeConstLong(0l)).asLong() == -1l;
-    assert foldUnary(FoldUnaryOp::NOT, makeConstBool(true)).kind == ConstKind::BOOL;
+f<bool> testRemainderAndDivisionOfNegativeOperands() {
+    assert fold(FoldOp::REM, makeConstLong(-7l), makeConstLong(2l), longType()).asLong() == -1l;
+    assert fold(FoldOp::REM, makeConstLong(7l), makeConstLong(-2l), longType()).asLong() == 1l;
+    assert fold(FoldOp::DIV, makeConstLong(-7l), makeConstLong(2l), longType()).asLong() == -3l;
+    assert fold(FoldOp::SHIFT_LEFT, makeConstLong(-1l), makeConstLong(3l), longType()).asLong() == -8l;
     return true;
 }
 
 #[test]
-f<bool> testQuirkNegativeNarrowValuesCompareAsUnsigned() {
-    assert !fold(FoldOp::LESS, makeConstInt(-1), makeConstInt(0)).asBool();
-    assert fold(FoldOp::GREATER, makeConstInt(-1), makeConstInt(0)).asBool();
-    const ConstValue difference = fold(FoldOp::SUB, makeConstInt(1), makeConstInt(2));
-    assert !fold(FoldOp::EQUAL, difference, makeConstInt(-1)).asBool();
-    assert fold(FoldOp::EQUAL, difference, makeConstLong(-1l)).asBool();
-    // The shift of a negative int shifts the zero-extended bits
-    assert fold(FoldOp::SHIFT_RIGHT, makeConstInt(-8), makeConstInt(1)).asLong() == 2147483644l;
+f<bool> testArithmeticWrapsAtTheWidthOfTheResult() {
+    assert fold(FoldOp::ADD, makeConstInt(INT_MAX_VALUE), makeConstInt(1), intType()).asInt() == INT_MIN_VALUE;
+    assert fold(FoldOp::SUB, makeConstInt(INT_MIN_VALUE), makeConstInt(1), intType()).asInt() == INT_MAX_VALUE;
+    assert fold(FoldOp::MUL, makeConstInt(65536), makeConstInt(65536), intType()).asInt() == 0;
+    assert fold(FoldOp::ADD, makeConstShort(32767s), makeConstShort(1s), shortType()).asShort() == -32768s;
+    // An unsigned subtraction wraps to the large value
+    assert fold(FoldOp::SUB, makeConstInt(0), makeConstInt(1), uintType()).asLong() == 4294967295l;
+    assert fold(FoldOp::ADD, makeConstChar('\xFF'), makeConstChar('\x01'), charType()).asLong() == 0l;
+    assert fold(FoldOp::ADD, makeConstLong(MAX_VALUE), makeConstLong(1l), longType()).asLong() == MIN_VALUE;
+    assert fold(FoldOp::SUB, makeConstLong(MIN_VALUE), makeConstLong(1l), longType()).asLong() == MAX_VALUE;
+    assert fold(FoldOp::MUL, makeConstLong(MAX_VALUE), makeConstLong(2l), longType()).asLong() == -2l;
+    assert fold(FoldOp::MUL, makeConstLong(MIN_VALUE), makeConstLong(-1l), longType()).asLong() == MIN_VALUE;
     return true;
 }
 
 #[test]
-f<bool> testQuirkDoublesFoldAsIntegerBits() {
-    assert fold(FoldOp::EQUAL, makeConstDouble(1.34), makeConstDouble(1.34)).asBool();
-    assert !fold(FoldOp::EQUAL, makeConstDouble(0.0), makeConstDouble(-0.0)).asBool();
-    assert !fold(FoldOp::LESS, makeConstDouble(-2.0), makeConstDouble(-1.0)).asBool();
-    assert fold(FoldOp::LESS, makeConstDouble(1.0), makeConstDouble(2.0)).asBool();
+f<bool> testUnaryOperatorsFoldInTheTypeOfTheOperand() {
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(5), intType(), intType()).asInt() == -5;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(-1), intType(), intType()).asInt() == 1;
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(5), intType(), intType()).asInt() == 6;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstInt(5), intType(), intType()).asInt() == 4;
+    assert foldUnary(FoldUnaryOp::NOT, makeConstBool(false), boolType(), boolType()).asBool();
+    assert foldUnary(FoldUnaryOp::NOT, makeConstBool(true), boolType(), boolType()).kind == ConstKind::BOOL;
+    assert foldUnary(FoldUnaryOp::BITWISE_NOT, makeConstLong(0l), longType(), longType()).asLong() == -1l;
+    assert foldUnary(FoldUnaryOp::BITWISE_NOT, makeConstInt(0), intType(), intType()).asInt() == -1;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(5), intType(), intType()).kind == ConstKind::INT;
+    // The narrow values wrap at their own width
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(-1), intType(), intType()).asInt() == 0;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstShort(-1s), shortType(), shortType()).asShort() == -2s;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(-1), intType(), intType()).asLong() == 1l;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(INT_MIN_VALUE), intType(), intType()).asInt() == INT_MIN_VALUE;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstLong(MIN_VALUE), longType(), longType()).asLong() == MIN_VALUE;
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstLong(MAX_VALUE), longType(), longType()).asLong() == MIN_VALUE;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstLong(MIN_VALUE), longType(), longType()).asLong() == MAX_VALUE;
+    return true;
+}
+
+#[test]
+f<bool> testDoublesFoldWithIeeeArithmetic() {
+    const ConstValue sum = fold(FoldOp::ADD, makeConstDouble(1.5), makeConstDouble(2.25), doubleType());
+    assert sum.kind == ConstKind::DOUBLE && sum.asDouble() == 3.75;
+    assert fold(FoldOp::SUB, makeConstDouble(1.0), makeConstDouble(2.5), doubleType()).asDouble() == -1.5;
+    assert fold(FoldOp::MUL, makeConstDouble(1.5), makeConstDouble(-4.0), doubleType()).asDouble() == -6.0;
+    assert fold(FoldOp::DIV, makeConstDouble(1.0), makeConstDouble(4.0), doubleType()).asDouble() == 0.25;
+    // A division by zero gives infinity and is no error
+    const FoldResult divided = tryFold(FoldOp::DIV, makeConstDouble(1.0), makeConstDouble(0.0), doubleType());
+    assert !divided.divisionByZero && !divided.unfoldable && divided.value.asDouble() > DOUBLE_MAX_VALUE;
+    // An integer operand is converted to a double by its own signedness
+    const ConstValue mixed = foldMixed(FoldOp::ADD, makeConstInt(1), intType(), makeConstDouble(0.5), doubleType(), doubleType());
+    assert mixed.kind == ConstKind::DOUBLE && mixed.asDouble() == 1.5;
+    assert foldMixed(FoldOp::ADD, makeConstInt(-1), intType(), makeConstDouble(0.5), doubleType(), doubleType()).asDouble() == -0.5;
+    assert foldMixed(FoldOp::ADD, makeConstInt(-1), uintType(), makeConstDouble(0.0), doubleType(), doubleType()).asDouble() == 4294967295.0;
+    return true;
+}
+
+#[test]
+f<bool> testDoublesCompareByValue() {
+    assert compare(FoldOp::EQUAL, makeConstDouble(1.34), makeConstDouble(1.34), doubleType());
+    // 0.0 and -0.0 are equal, their bit patterns are not
+    assert compare(FoldOp::EQUAL, makeConstDouble(0.0), makeConstDouble(-0.0), doubleType());
+    assert compare(FoldOp::LESS, makeConstDouble(-2.0), makeConstDouble(-1.0), doubleType());
+    assert compare(FoldOp::LESS, makeConstDouble(1.0), makeConstDouble(2.0), doubleType());
+    assert compare(FoldOp::GREATER_EQUAL, makeConstDouble(2.0), makeConstDouble(2.0), doubleType());
+    assert !compare(FoldOp::GREATER, makeConstDouble(-2.0), makeConstDouble(-1.0), doubleType());
+    assert compare(FoldOp::NOT_EQUAL, makeConstDouble(1.0), makeConstDouble(2.0), doubleType());
+    // Every comparison with a NaN is false, also `!=`, like the ordered comparisons of the code generator
+    const double zero = 0.0;
+    const ConstValue nan = makeConstDouble(zero / zero);
+    assert !compare(FoldOp::EQUAL, nan, nan, doubleType());
+    assert !compare(FoldOp::NOT_EQUAL, nan, nan, doubleType());
+    assert !compare(FoldOp::LESS, nan, makeConstDouble(1.0), doubleType());
+    return true;
+}
+
+#[test]
+f<bool> testSomeOperatorsOfDoublesHaveNoFold() {
+    assert tryFold(FoldOp::REM, makeConstDouble(5.5), makeConstDouble(2.0), doubleType()).unfoldable;
+    assert tryFold(FoldOp::BIT_AND, makeConstDouble(5.5), makeConstDouble(2.0), doubleType()).unfoldable;
+    assert tryFold(FoldOp::SHIFT_LEFT, makeConstDouble(5.5), makeConstDouble(2.0), doubleType()).unfoldable;
+    assert foldUnary(FoldUnaryOp::NEGATE, makeConstDouble(2.5), doubleType(), doubleType()).asDouble() == -2.5;
+    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstDouble(2.5), doubleType(), doubleType()).asDouble() == 3.5;
+    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstDouble(2.5), doubleType(), doubleType()).asDouble() == 1.5;
+    return true;
+}
+
+#[test]
+f<bool> testCastsBetweenIntegersConvertTheValue() {
+    // The sign of the source decides how the value is extended
+    const FoldResult signedToLong = castValue(makeConstInt(-1), intType(), longType());
+    assert signedToLong.value.kind == ConstKind::LONG && signedToLong.value.asLong() == -1l;
+    assert castValue(makeConstInt(-1), uintType(), longType()).value.asLong() == 4294967295l;
+    assert castValue(makeConstShort(-2s), shortType(), intType()).value.asInt() == -2;
+    assert castValue(makeConstChar('\xFF'), charType(), intType()).value.asInt() == 255;
+    // A narrower destination cuts the value
+    assert castValue(makeConstLong(4294967297l), longType(), intType()).value.asInt() == 1;
+    assert castValue(makeConstInt(300), intType(), charType()).value.asLong() == 44l;
+    assert castValue(makeConstInt(-1), intType(), shortType()).value.asShort() == -1s;
+    // A change of the signedness keeps the bits of the same width
+    assert castValue(makeConstInt(-1), intType(), uintType()).value.asLong() == 4294967295l;
+    assert castValue(makeConstInt(-1), uintType(), intType()).value.asInt() == -1;
+    // The result has the kind of the destination
+    assert castValue(makeConstChar('a'), charType(), byteType()).value.kind == ConstKind::BYTE;
+    assert castValue(makeConstChar('a'), charType(), byteType()).value.asByte() == cast<byte>(97);
+    assert castValue(makeConstBool(true), boolType(), intType()).value.asInt() == 1;
+    assert castValue(makeConstBool(false), boolType(), longType()).value.asLong() == 0l;
+    return true;
+}
+
+#[test]
+f<bool> testCastsBetweenIntegersAndDoublesConvertTheValue() {
+    const FoldResult toDouble = castValue(makeConstInt(3), intType(), doubleType());
+    assert toDouble.value.kind == ConstKind::DOUBLE && toDouble.value.asDouble() == 3.0;
+    assert castValue(makeConstInt(-3), intType(), doubleType()).value.asDouble() == -3.0;
+    assert castValue(makeConstInt(-1), uintType(), doubleType()).value.asDouble() == 4294967295.0;
+    assert castValue(makeConstLong(-1l), ulongType(), doubleType()).value.asDouble() == 18446744073709551616.0;
+    // The fraction is cut off
+    const FoldResult toInt = castValue(makeConstDouble(-2.9), doubleType(), intType());
+    assert toInt.value.kind == ConstKind::INT && toInt.value.asInt() == -2 && !toInt.unfoldable;
+    assert castValue(makeConstDouble(2.9), doubleType(), longType()).value.asLong() == 2l;
+    assert castValue(makeConstDouble(255.5), doubleType(), charType()).value.asLong() == 255l;
+    assert castValue(makeConstDouble(-0.5), doubleType(), charType()).value.asLong() == 0l;
+    assert castValue(makeConstDouble(3000000000.0), doubleType(), uintType()).value.asLong() == 3000000000l;
+    assert castValue(makeConstDouble(9223372036854775807.0), doubleType(), ulongType()).value.asLong() == MIN_VALUE;
+    return true;
+}
+
+#[test]
+f<bool> testCastOfADoubleThatDoesNotFitHasNoFold() {
+    // The conversion is undefined at runtime then
+    assert castValue(makeConstDouble(3000000000.0), doubleType(), intType()).unfoldable;
+    assert castValue(makeConstDouble(-2147483649.0), doubleType(), intType()).unfoldable;
+    assert castValue(makeConstDouble(256.0), doubleType(), charType()).unfoldable;
+    assert castValue(makeConstDouble(-1.0), doubleType(), uintType()).unfoldable;
+    assert castValue(makeConstDouble(9223372036854775808.0), doubleType(), longType()).unfoldable;
+    const double zero = 0.0;
+    assert castValue(makeConstDouble(zero / zero), doubleType(), intType()).unfoldable;
+    assert !castValue(makeConstDouble(-2147483648.0), doubleType(), intType()).unfoldable;
+    assert !castValue(makeConstDouble(2147483647.0), doubleType(), intType()).unfoldable;
+    return true;
+}
+
+#[test]
+f<bool> testCastOfOtherKindsKeepsTheValue() {
+    ConstPool pool;
+    const StringId id = pool.addString(String("a"));
+    const FoldResult kept = castValue(makeConstString(id), stringType(), stringType());
+    assert kept.value.kind == ConstKind::STRING && kept.value.asStringId() == id;
+    assert castValue(makeConstDouble(1.5), doubleType(), doubleType()).value.asDouble() == 1.5;
     return true;
 }
 
@@ -153,9 +420,11 @@ f<bool> testStringsAreNeverInterned() {
     const StringId second = pool.addString(String("a"));
     assert first != second && pool.getStringCount() == 2ul;
     assert pool.getString(first) == "a" && pool.getString(second) == "a";
-    assert !fold(FoldOp::EQUAL, makeConstString(first), makeConstString(second)).asBool();
-    assert fold(FoldOp::EQUAL, makeConstString(first), makeConstString(first)).asBool();
     assert makeConstString(second).asStringId() == second;
+    // No operator of a string folds. The program compares the texts, and two equal texts have different offsets
+    assert tryFold(FoldOp::EQUAL, makeConstString(first), makeConstString(second), stringType()).unfoldable;
+    assert tryFold(FoldOp::NOT_EQUAL, makeConstString(first), makeConstString(first), stringType()).unfoldable;
+    assert tryFold(FoldOp::ADD, makeConstString(first), makeConstString(second), stringType()).unfoldable;
     return true;
 }
 
@@ -181,10 +450,10 @@ f<bool> testByteAndCharRoundTrip() {
 #[test]
 f<bool> testLogicalOperatorsReadTheLowByteOfNonBools() {
     // 256 has a zero low byte, so it is false, and 257 is true
-    assert !fold(FoldOp::LOGICAL_OR, makeConstLong(256l), makeConstLong(256l)).asBool();
-    assert fold(FoldOp::LOGICAL_OR, makeConstLong(256l), makeConstLong(257l)).asBool();
-    assert !fold(FoldOp::LOGICAL_AND, makeConstLong(257l), makeConstLong(256l)).asBool();
-    assert foldUnary(FoldUnaryOp::NOT, makeConstLong(256l)).asBool();
+    assert !fold(FoldOp::LOGICAL_OR, makeConstLong(256l), makeConstLong(256l), longType()).asBool();
+    assert fold(FoldOp::LOGICAL_OR, makeConstLong(256l), makeConstLong(257l), longType()).asBool();
+    assert !fold(FoldOp::LOGICAL_AND, makeConstLong(257l), makeConstLong(256l), longType()).asBool();
+    assert foldUnary(FoldUnaryOp::NOT, makeConstLong(256l), longType(), boolType()).asBool();
     return true;
 }
 
@@ -199,51 +468,9 @@ f<bool> testShortCircuitingDecides() {
 }
 
 #[test]
-f<bool> testZeroOfADivisorIsTestedInItsOwnType() {
-    // 1 << 32 is not zero as a long, but an int divisor that holds it is
-    const ConstValue shifted = fold(FoldOp::SHIFT_LEFT, makeConstLong(1l), makeConstInt(32));
-    assert shifted.asLong() == 4294967296l;
-    assert !foldBinary(FoldOp::DIV, makeConstInt(1), shifted).divisionByZero;
-    assert isZeroInKind(shifted, ConstKind::INT) && isZeroInKind(shifted, ConstKind::SHORT) && isZeroInKind(shifted, ConstKind::CHAR);
-    assert !isZeroInKind(shifted, ConstKind::LONG);
-    assert isZeroInKind(makeConstInt(0), ConstKind::INT) && !isZeroInKind(makeConstInt(1), ConstKind::INT);
-    // Byte and char divisors are tested as a char
-    assert isZeroInKind(makeConstLong(256l), ConstKind::BYTE) && !isZeroInKind(makeConstLong(257l), ConstKind::CHAR);
-    return true;
-}
-
-#[test]
-f<bool> testRemainderAndShiftsOfNegativeOperands() {
-    assert fold(FoldOp::REM, makeConstLong(-7l), makeConstLong(2l)).asLong() == -1l;
-    assert fold(FoldOp::REM, makeConstLong(7l), makeConstLong(-2l)).asLong() == 1l;
-    assert fold(FoldOp::DIV, makeConstLong(-7l), makeConstLong(2l)).asLong() == -3l;
-    assert fold(FoldOp::SHIFT_LEFT, makeConstLong(-1l), makeConstInt(3)).asLong() == -8l;
-    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstInt(-1)).asLong() == 4294967296l;
-    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstShort(-1s)).asLong() == 65534l;
-    assert foldUnary(FoldUnaryOp::NEGATE, makeConstInt(-1)).asLong() == -4294967295l;
-    return true;
-}
-
-#[test]
 f<bool> testStringIdIsTheOffsetOfTheString() {
     ConstPool pool;
     const StringId id = pool.addString(String("x"));
     assert makeConstString(id).kind == ConstKind::STRING && makeConstString(id).asLong() == cast<long>(id.index);
     return true;
-}
-
-#[test]
-f<bool> testArithmeticWrapsWithoutSignedOverflow() {
-    assert fold(FoldOp::ADD, makeConstLong(MAX_VALUE), makeConstLong(1l)).asLong() == MIN_VALUE;
-    assert fold(FoldOp::SUB, makeConstLong(MIN_VALUE), makeConstLong(1l)).asLong() == MAX_VALUE;
-    assert fold(FoldOp::MUL, makeConstLong(MAX_VALUE), makeConstLong(2l)).asLong() == -2l;
-    assert fold(FoldOp::MUL, makeConstLong(MIN_VALUE), makeConstLong(-1l)).asLong() == MIN_VALUE;
-    assert foldUnary(FoldUnaryOp::NEGATE, makeConstLong(MIN_VALUE)).asLong() == MIN_VALUE;
-    assert foldUnary(FoldUnaryOp::INCREMENT, makeConstLong(MAX_VALUE)).asLong() == MIN_VALUE;
-    assert foldUnary(FoldUnaryOp::DECREMENT, makeConstLong(MIN_VALUE)).asLong() == MAX_VALUE;
-    return true;
-}
-
-f<ConstValue> makeConstByte(byte value) {
-    return ConstValue(ConstKind::BYTE, cast<long>(cast<int>(value)) & cast<long>(BYTE_MAX_VALUE));
 }

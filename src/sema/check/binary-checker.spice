@@ -137,7 +137,7 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
         return current;
     }
     ConstChain chain;
-    chain.begin(*this.ctx.consts, current);
+    chain.begin(*this.ctx.consts, *this.ctx.types, current);
     bool failed = false;
     for unsigned int i = 0u; i < operands.count - 1u; i++ {
         const NodeId rhsNode = this.ctx.ast.getChild(operands, i + 1u);
@@ -157,7 +157,7 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
         if verdict == OpOverloadVerdict::FOUND {
             // The call is no constant: the fold starts again with its result
             current = overloaded;
-            chain.begin(*this.ctx.consts, current);
+            chain.begin(*this.ctx.consts, *this.ctx.types, current);
             continue;
         }
         const QualType dividend = current.valueType;
@@ -170,7 +170,7 @@ public f<TypedExpr> BinaryChecker.checkChain(NodeId node, const ChildRange& oper
             failed = true;
             continue;
         }
-        chain.step(*this.ctx.consts, op, rhs);
+        chain.step(*this.ctx.consts, *this.ctx.types, op, rhs, resultType);
         if chain.divisionByZero {
             chain.divZeroNode = rhsNode;
             chain.divisionByZero = false;
@@ -217,8 +217,8 @@ public f<TypedExpr> BinaryChecker.checkComparison(NodeId node, const ChildRange&
     }
     TypedExpr outExpr = makeTemporaryExpr(this.makeStep(op, lhs, rhs, rule, resultType, node, true), resultType);
     ConstChain chain;
-    chain.begin(*this.ctx.consts, lhs);
-    chain.step(*this.ctx.consts, op, rhs);
+    chain.begin(*this.ctx.consts, *this.ctx.types, lhs);
+    chain.step(*this.ctx.consts, *this.ctx.types, op, rhs, resultType);
     chain.finish(*this.ctx.consts, outExpr);
     return outExpr;
 }
@@ -353,7 +353,6 @@ public f<TypedExpr> BinaryChecker.checkTernary(NodeId id) {
     if condition.isConstant && trueSide.isConstant && falseSide.isConstant {
         outExpr.isConstant = true;
         outExpr.constant = this.ctx.consts.get(condition.constant).asBool() ? trueSide.constant : falseSide.constant;
-        outExpr.containsDouble = condition.containsDouble || trueSide.containsDouble || falseSide.containsDouble;
     } else if (condition.isConstant || condition.isConstantWithoutValue) && (trueSide.isConstant || trueSide.isConstantWithoutValue) &&
         (falseSide.isConstant || falseSide.isConstantWithoutValue) {
         outExpr.isConstantWithoutValue = true;
