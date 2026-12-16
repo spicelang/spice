@@ -970,8 +970,8 @@ def prepare_work_dir() -> None:
 def is_tpde_available() -> bool:
     """
     The TPDE backend of the compiler under test, that some test cases use, needs the TPDE libraries.
-    The compilers take them from TPDE_FLAGS or, if it is not set, from the std (see 'setup-deps.py --tpde'). An empty TPDE_FLAGS
-    disables them. TPDE only supports ELF targets
+    The compiler under test is built with TPDE_FLAGS, which is taken from the std if it is not set (see 'setup-deps.py --tpde',
+    'bootstrap.export_std_tpde_flags'). An empty TPDE_FLAGS disables them. TPDE only supports ELF targets
     """
     if "TPDE_FLAGS" in os.environ:
         return bool(os.environ["TPDE_FLAGS"])
@@ -982,6 +982,8 @@ def setup_environment() -> None:
     """Set up the environment, that the compilers need to build the test cases"""
     # Always test the std of this checkout
     os.environ["SPICE_STD_DIR"] = str(ROOT_DIR / "std")
+    # The compiler under test links the TPDE libraries of the std through TPDE_FLAGS
+    bootstrap.export_std_tpde_flags()
 
 
 def setup_llvm_environment(sources: Path) -> None:

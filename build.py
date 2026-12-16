@@ -62,6 +62,7 @@ if (source_dir / "spice.lock").is_file():
 # Environment, the compiler needs to build the compiler sources. Always build with the std and compiler sources of this checkout
 os.environ.setdefault("LLVM_DIR", str(ROOT_DIR / "llvm" / "build-release" / "lib" / "cmake" / "llvm"))
 os.environ["SPICE_STD_DIR"] = str(ROOT_DIR / "std")
+bootstrap.export_std_tpde_flags()
 llvm_needed = bootstrap.sources_need_llvm(source_dir)
 if llvm_needed and "LLVM_LIB_DIR" not in os.environ:
     llvm_lib_dir = bootstrap.find_llvm_lib_dir()
