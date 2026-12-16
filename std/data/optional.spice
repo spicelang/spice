@@ -65,6 +65,8 @@ public p Optional.dtor() {
  * @param data New data value
  */
 public inline p Optional.set(const T& data) {
+    // The argument may refer to the current payload (e.g. `o.set(o.get())`), which clear() would destruct before it is copied
+    if this.present && &data == &this.data { return; }
     this.clear();
     unsafe {
         __placement_new<T>(&this.data, data);

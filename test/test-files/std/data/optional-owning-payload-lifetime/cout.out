@@ -11,3 +11,5 @@ cleared: present 0
 set twice: present 1
 live after present: 0
 copy of heap: source nil 1, copy nil 0
+self set: hello
+self set buffer: present 1, live unchanged 1

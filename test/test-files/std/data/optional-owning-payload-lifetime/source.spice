@@ -4,23 +4,38 @@ import "std/data/optional";
 
 int LIVE = 0;
 
-// Owns a heap block and has no constructor without arguments
+/**
+ * Owns a heap block and has no constructor without arguments
+ */
 public type Buffer struct {
     heap byte* bytes
 }
 
+/**
+ * Allocates a block of the given size
+ *
+ * @param size Size of the block in bytes
+ */
 public p Buffer.ctor(unsigned long size) {
     Result<heap byte*> allocResult = sAlloc(size);
     this.bytes = allocResult.unwrapAndMove();
     LIVE++;
 }
 
+/**
+ * Allocates a block of its own, so that every copy owns one
+ *
+ * @param other Buffer to copy from
+ */
 public p Buffer.ctor(const Buffer& other) {
     Result<heap byte*> allocResult = sAlloc(16ul);
     this.bytes = allocResult.unwrapAndMove();
     LIVE++;
 }
 
+/**
+ * Frees the block
+ */
 public p Buffer.dtor() {
     sDealloc(this.bytes);
     LIVE--;
@@ -63,6 +78,17 @@ p copiedHeapOptional() {
     printf("copy of heap: source nil %d, copy nil %d\n", source.get() == nil<heap byte*>, copy.get() == nil<heap byte*>);
 }
 
+// Setting the optional to its own payload keeps the payload, set() must not clear it before the copy
+p setToOwnPayload() {
+    Optional<String> text = Optional<String>(String("hello"));
+    text.set(text.get());
+    printf("self set: %s\n", text.get().getRaw());
+    Optional<Buffer> buffer = Optional<Buffer>(Buffer(16ul));
+    const int liveBefore = LIVE;
+    buffer.set(buffer.get());
+    printf("self set buffer: present %d, live unchanged %d\n", buffer.isPresent(), LIVE == liveBefore);
+}
+
 f<int> main() {
     dirtyStack();
     emptyOptional();
@@ -74,4 +100,5 @@ f<int> main() {
     presentOptional();
     printf("live after present: %d\n", LIVE);
     copiedHeapOptional();
+    setToOwnPayload();
 }
