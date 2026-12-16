@@ -3,7 +3,6 @@ source_filename = "source.spice"
 
 @printf.str.0 = private unnamed_addr constant [11 x i8] c"number %d\0A\00", align 4
 @printf.str.1 = private unnamed_addr constant [11 x i8] c"number %d\0A\00", align 4
-@0 = private unnamed_addr constant [1 x i8] zeroinitializer, align 4
 @anon.string.0 = private unnamed_addr constant [6 x i8] c"inner\00", align 4
 @printf.str.2 = private unnamed_addr constant [9 x i8] c"text %s\0A\00", align 4
 
@@ -34,7 +33,7 @@ define dso_local noundef i32 @main() #0 {
   store i32 %8, ptr %number, align 4
   %9 = load i32, ptr %number, align 4
   %10 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.1, i32 noundef %9)
-  store ptr @0, ptr %text, align 8
+  store ptr null, ptr %text, align 8
   store ptr @_Z15lambda.L14C17.0v, ptr %fat.ptr1, align 8
   %11 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr1, i32 0, i32 1
   store ptr %text, ptr %11, align 8
