@@ -473,7 +473,7 @@ assert.exit.L153:                                 ; preds = %assert.exit.L151
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #2
 
 ; Function Attrs: nounwind
-declare dso_local noundef ptr @__acrt_iob_func(i32 noundef) #3
+declare noundef ptr @__acrt_iob_func(i32 noundef) #3
 
 ; Function Attrs: cold noreturn nounwind
 declare void @exit(i32) #4

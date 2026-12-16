@@ -104,7 +104,7 @@ err.prop.exit.L15:                                ; preds = %foreach.body.L15
   %11 = load i32, ptr %10, align 4
   %12 = call noundef i32 @_ZN5Owner7consumeEi(ptr noundef nonnull align 4 dereferenceable(4) %3, i32 noundef %11)
   store i32 %12, ptr %item, align 4
-  %13 = call noundef ptr @_ZN13ArrayIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
+  %13 = call noundef nonnull ptr @_ZN13ArrayIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(32) %2)
   %14 = load i32, ptr %13, align 4
   store i32 %14, ptr %item, align 4
   %15 = load i32, ptr %item, align 4
@@ -119,7 +119,7 @@ foreach.tail.L15:                                 ; preds = %err.prop.exit.L15
 
 foreach.exit.L15:                                 ; preds = %foreach.head.L15
   store i32 0, ptr %5, align 4
-  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %6, ptr noundef %5)
+  call void @_Z2okIiE6ResultIiERKi(ptr dead_on_unwind writable sret(%struct.Result) align 8 %6, ptr noundef nonnull align 4 dereferenceable(4) %5)
   %17 = load %struct.Result, ptr %6, align 8
   store %struct.Result %17, ptr %0, align 8
   ret void

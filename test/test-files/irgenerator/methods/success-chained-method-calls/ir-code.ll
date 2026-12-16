@@ -86,7 +86,7 @@ define internal void @_ZN7Counter4ctorEv(ptr noundef nonnull align 8 dereference
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %0) #2 {
+define internal noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %0) #2 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
@@ -155,14 +155,14 @@ define noundef i32 @main() #3 {
   %counters = alloca [2 x %struct.Counter], align 8
   %counterPtr = alloca ptr, align 8
   call void @_ZN7Counter4ctorEv(ptr noundef nonnull align 8 dereferenceable(24) %counter)
-  %9 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %counter)
-  %10 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %9)
+  %9 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %counter)
+  %10 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %9)
   %11 = call noundef i32 @_ZN7Counter3getEv(ptr noundef nonnull align 8 dereferenceable(24) %10)
   %12 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.0, i32 noundef %11)
   %13 = call noundef ptr @_ZN7Counter3addEi(ptr noundef nonnull align 8 dereferenceable(24) %counter, i32 noundef 5)
   store ptr %13, ptr %1, align 8
   %14 = load ptr, ptr %1, align 8
-  %15 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %14)
+  %15 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %14)
   %16 = call noundef ptr @_ZN7Counter3addEi(ptr noundef nonnull align 8 dereferenceable(24) %15, i32 noundef 10)
   store ptr %16, ptr %2, align 8
   %17 = load ptr, ptr %2, align 8
@@ -171,7 +171,7 @@ define noundef i32 @main() #3 {
   %20 = call noundef ptr @_Z8identityP7Counter(ptr noundef align 8 %counter)
   store ptr %20, ptr %3, align 8
   %21 = load ptr, ptr %3, align 8
-  %22 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %21)
+  %22 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %21)
   %23 = call noundef i32 @_ZN7Counter3getEv(ptr noundef nonnull align 8 dereferenceable(24) %22)
   %24 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %23)
   %25 = call noundef ptr @_Z8identityP7Counter(ptr noundef align 8 %counter)
@@ -196,18 +196,18 @@ define noundef i32 @main() #3 {
   %35 = load [2 x %struct.Counter], ptr %8, align 8
   store [2 x %struct.Counter] %35, ptr %counters, align 8
   %36 = getelementptr inbounds [2 x %struct.Counter], ptr %counters, i64 0, i32 1
-  %37 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %36)
+  %37 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %36)
   %38 = call noundef i32 @_ZN7Counter3getEv(ptr noundef nonnull align 8 dereferenceable(24) %37)
   %39 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %38)
   store ptr %counter, ptr %counterPtr, align 8
   %40 = load ptr, ptr %counterPtr, align 8
-  %41 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %40)
+  %41 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %40)
   %42 = call noundef i32 @_ZN7Counter3getEv(ptr noundef nonnull align 8 dereferenceable(24) %41)
   %43 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.5, i32 noundef %42)
   %44 = load ptr, ptr %counterPtr, align 8
   %45 = call noundef i32 @_ZN7Counter3getEv(ptr noundef nonnull align 8 dereferenceable(24) %44)
   %46 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.6, i32 noundef %45)
-  %47 = call noundef ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %counter)
+  %47 = call noundef nonnull ptr @_ZN7Counter3incEv(ptr noundef nonnull align 8 dereferenceable(24) %counter)
   %count.addr = getelementptr inbounds %struct.Counter, ptr %47, i64 0, i32 0
   %48 = load i32, ptr %count.addr, align 4
   %49 = icmp slt i32 %48, 30

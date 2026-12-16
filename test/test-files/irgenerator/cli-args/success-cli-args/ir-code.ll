@@ -6,7 +6,7 @@ source_filename = "source.spice"
 @printf.str.2 = private unnamed_addr constant [16 x i8] c"Argv no. 1: %s\0A\00", align 4
 
 ; Function Attrs: mustprogress noinline norecurse nounwind optnone uwtable
-define dso_local noundef i32 @main(i32 %0, ptr %1) #0 {
+define noundef i32 @main(i32 %0, ptr %1) #0 {
   %argc = alloca i32, align 4
   %argv = alloca ptr, align 8
   store i32 %0, ptr %argc, align 4

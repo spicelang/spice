@@ -11,7 +11,7 @@ source_filename = "source.spice"
 @printf.str.0 = private unnamed_addr constant [24 x i8] c"All assertions passed!\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef %0) #0 {
+define internal noundef nonnull ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %ts = alloca ptr, align 8
   store ptr %0, ptr %ts, align 8
   %2 = load ptr, ptr %ts, align 8
@@ -24,7 +24,7 @@ define internal noundef ptr @_Z16op.plusplus.postR10TestStruct(ptr noundef %0) #
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_Z18op.minusminus.postR10TestStruct(ptr noundef %0) #0 {
+define internal noundef nonnull ptr @_Z18op.minusminus.postR10TestStruct(ptr noundef nonnull align 8 dereferenceable(8) %0) #0 {
   %ts = alloca ptr, align 8
   store ptr %0, ptr %ts, align 8
   %2 = load ptr, ptr %ts, align 8

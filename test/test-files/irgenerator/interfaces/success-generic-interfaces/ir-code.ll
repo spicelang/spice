@@ -49,7 +49,7 @@ define internal void @_ZN6Person4ctorEPKcPKcj(ptr noundef nonnull align 8 derefe
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_ZN6Person7compareERKlRKl(ptr noundef nonnull align 8 dereferenceable(32) %0, ptr noundef %1, ptr noundef %2) #0 {
+define internal noundef i32 @_ZN6Person7compareERKlRKl(ptr noundef nonnull align 8 dereferenceable(32) %0, ptr noundef nonnull align 8 dereferenceable(8) %1, ptr noundef nonnull align 8 dereferenceable(8) %2) #0 {
   %this = alloca ptr, align 8
   %a = alloca ptr, align 8
   %b = alloca ptr, align 8
@@ -90,7 +90,7 @@ define dso_local noundef i32 @main() #1 {
   call void @_ZN6Person4ctorEPKcPKcj(ptr noundef nonnull align 8 dereferenceable(32) %mike, ptr noundef @anon.string.0, ptr noundef @anon.string.1, i32 noundef 43)
   store i64 22, ptr %1, align 8
   store i64 22, ptr %2, align 8
-  %3 = call noundef i32 @_ZN6Person7compareERKlRKl(ptr noundef nonnull align 8 dereferenceable(32) %mike, ptr noundef %1, ptr noundef %2)
+  %3 = call noundef i32 @_ZN6Person7compareERKlRKl(ptr noundef nonnull align 8 dereferenceable(32) %mike, ptr noundef nonnull align 8 dereferenceable(8) %1, ptr noundef nonnull align 8 dereferenceable(8) %2)
   %4 = icmp eq i32 %3, 1
   store i1 %4, ptr %isEqual, align 1
   %5 = load i1, ptr %isEqual, align 1

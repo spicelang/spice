@@ -46,7 +46,7 @@ define internal void @_ZN4Test3barEv(ptr noundef nonnull align 8 dereferenceable
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #3
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z3fooR5ITest(ptr noundef %0) #2 {
+define internal void @_Z3fooR5ITest(ptr noundef nonnull align 8 dereferenceable(8) %0) #2 {
   %test = alloca ptr, align 8
   store ptr %0, ptr %test, align 8
   %2 = load ptr, ptr %test, align 8
@@ -66,7 +66,7 @@ define dso_local noundef i32 @main() #4 {
   call void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 8 dereferenceable(8) %t1, ptr %t)
   store ptr %t1, ptr %tRef, align 8
   %1 = load ptr, ptr %tRef, align 8
-  call void @_Z3fooR5ITest(ptr noundef %1)
+  call void @_Z3fooR5ITest(ptr noundef nonnull align 8 dereferenceable(8) %1)
   ret i32 0
 }
 

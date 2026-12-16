@@ -63,11 +63,11 @@ define noundef i32 @main(i32 %0, ptr %1) #0 !dbg !15 {
   call void @_ZN6VectorIiE4ctorEv(ptr noundef nonnull align 8 dereferenceable(32) %vi), !dbg !53
     #dbg_declare(ptr %vi, !24, !DIExpression(), !53)
   store i32 123, ptr %3, align 4, !dbg !54
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef %3), !dbg !54
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef nonnull align 4 dereferenceable(4) %3), !dbg !54
   store i32 4321, ptr %4, align 4, !dbg !55
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef %4), !dbg !55
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef nonnull align 4 dereferenceable(4) %4), !dbg !55
   store i32 9876, ptr %5, align 4, !dbg !56
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef %5), !dbg !56
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef nonnull align 4 dereferenceable(4) %5), !dbg !56
   %14 = call noundef i64 @_ZN6VectorIiE7getSizeEv(ptr noundef nonnull align 8 dereferenceable(32) %vi), !dbg !57
   %15 = icmp eq i64 %14, 3, !dbg !58
   br i1 %15, label %assert.exit.L12, label %assert.then.L12, !dbg !58, !prof !59
@@ -91,7 +91,7 @@ assert.then.L16:                                  ; preds = %assert.exit.L12
   unreachable, !dbg !61
 
 assert.exit.L16:                                  ; preds = %assert.exit.L12
-  %21 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !62
+  %21 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !62
   %22 = load i32, ptr %21, align 4, !dbg !63
   %23 = icmp eq i32 %22, 123, !dbg !63
   br i1 %23, label %assert.exit.L17, label %assert.then.L17, !dbg !63, !prof !59
@@ -103,7 +103,7 @@ assert.then.L17:                                  ; preds = %assert.exit.L16
   unreachable, !dbg !63
 
 assert.exit.L17:                                  ; preds = %assert.exit.L16
-  %26 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !64
+  %26 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !64
   %27 = load i32, ptr %26, align 4, !dbg !65
   %28 = icmp eq i32 %27, 123, !dbg !65
   br i1 %28, label %assert.exit.L18, label %assert.then.L18, !dbg !65, !prof !59
@@ -116,7 +116,7 @@ assert.then.L18:                                  ; preds = %assert.exit.L17
 
 assert.exit.L18:                                  ; preds = %assert.exit.L17
   call void @_ZN14VectorIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !66
-  %31 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !67
+  %31 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !67
   %32 = load i32, ptr %31, align 4, !dbg !68
   %33 = icmp eq i32 %32, 4321, !dbg !68
   br i1 %33, label %assert.exit.L20, label %assert.then.L20, !dbg !68, !prof !59
@@ -141,7 +141,7 @@ assert.exit.L21:                                  ; preds = %assert.exit.L20
   call void @_ZN14VectorIteratorIiE4nextEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !70
   call void @_ZN14VectorIteratorIiE6getIdxEv(ptr dead_on_unwind writable sret(%struct.Pair) align 8 %pair, ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !71
     #dbg_declare(ptr %pair, !38, !DIExpression(), !71)
-  %39 = call noundef ptr @_ZN4PairImRiE8getFirstEv(ptr noundef nonnull align 8 dereferenceable(16) %pair), !dbg !72
+  %39 = call noundef nonnull ptr @_ZN4PairImRiE8getFirstEv(ptr noundef nonnull align 8 dereferenceable(16) %pair), !dbg !72
   %40 = load i64, ptr %39, align 8, !dbg !73
   %41 = icmp eq i64 %40, 2, !dbg !73
   br i1 %41, label %assert.exit.L24, label %assert.then.L24, !dbg !73, !prof !59
@@ -153,7 +153,7 @@ assert.then.L24:                                  ; preds = %assert.exit.L21
   unreachable, !dbg !73
 
 assert.exit.L24:                                  ; preds = %assert.exit.L21
-  %44 = call noundef ptr @_ZN4PairImRiE9getSecondEv(ptr noundef nonnull align 8 dereferenceable(16) %pair), !dbg !74
+  %44 = call noundef nonnull ptr @_ZN4PairImRiE9getSecondEv(ptr noundef nonnull align 8 dereferenceable(16) %pair), !dbg !74
   %45 = load i32, ptr %44, align 4, !dbg !75
   %46 = icmp eq i32 %45, 9876, !dbg !75
   br i1 %46, label %assert.exit.L25, label %assert.then.L25, !dbg !75, !prof !59
@@ -178,9 +178,9 @@ assert.then.L27:                                  ; preds = %assert.exit.L25
 
 assert.exit.L27:                                  ; preds = %assert.exit.L25
   store i32 321, ptr %6, align 4, !dbg !78
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef %6), !dbg !78
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef nonnull align 4 dereferenceable(4) %6), !dbg !78
   store i32 -99, ptr %7, align 4, !dbg !79
-  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef %7), !dbg !79
+  call void @_ZN6VectorIiE8pushBackERKi(ptr noundef nonnull align 8 dereferenceable(32) %vi, ptr noundef nonnull align 4 dereferenceable(4) %7), !dbg !79
   %53 = call noundef zeroext i1 @_ZN14VectorIteratorIiE7isValidEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !80
   br i1 %53, label %assert.exit.L32, label %assert.then.L32, !dbg !80, !prof !59
 
@@ -192,7 +192,7 @@ assert.then.L32:                                  ; preds = %assert.exit.L27
 
 assert.exit.L32:                                  ; preds = %assert.exit.L27
   call void @_Z13op.minusequalIiiEvR14VectorIteratorIiEi(ptr %it, i32 3), !dbg !81
-  %56 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !82
+  %56 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !82
   %57 = load i32, ptr %56, align 4, !dbg !83
   %58 = icmp eq i32 %57, 123, !dbg !83
   br i1 %58, label %assert.exit.L36, label %assert.then.L36, !dbg !83, !prof !59
@@ -216,7 +216,7 @@ assert.then.L37:                                  ; preds = %assert.exit.L36
 assert.exit.L37:                                  ; preds = %assert.exit.L36
   %64 = load %struct.VectorIterator, ptr %it, align 8, !dbg !85
   call void @_Z16op.plusplus.postIiEvR14VectorIteratorIiE(ptr %it), !dbg !85
-  %65 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !86
+  %65 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !86
   %66 = load i32, ptr %65, align 4, !dbg !87
   %67 = icmp eq i32 %66, 4321, !dbg !87
   br i1 %67, label %assert.exit.L39, label %assert.then.L39, !dbg !87, !prof !59
@@ -230,7 +230,7 @@ assert.then.L39:                                  ; preds = %assert.exit.L37
 assert.exit.L39:                                  ; preds = %assert.exit.L37
   %70 = load %struct.VectorIterator, ptr %it, align 8, !dbg !88
   call void @_Z18op.minusminus.postIiEvR14VectorIteratorIiE(ptr %it), !dbg !88
-  %71 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !89
+  %71 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !89
   %72 = load i32, ptr %71, align 4, !dbg !90
   %73 = icmp eq i32 %72, 123, !dbg !90
   br i1 %73, label %assert.exit.L41, label %assert.then.L41, !dbg !90, !prof !59
@@ -243,7 +243,7 @@ assert.then.L41:                                  ; preds = %assert.exit.L39
 
 assert.exit.L41:                                  ; preds = %assert.exit.L39
   call void @_Z12op.plusequalIiiEvR14VectorIteratorIiEi(ptr %it, i32 4), !dbg !91
-  %76 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !92
+  %76 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %it), !dbg !92
   %77 = load i32, ptr %76, align 4, !dbg !93
   %78 = icmp eq i32 %77, -99, !dbg !93
   br i1 %78, label %assert.exit.L43, label %assert.then.L43, !dbg !93, !prof !59
@@ -276,7 +276,7 @@ foreach.head.L48:                                 ; preds = %foreach.tail.L48, %
 
 foreach.body.L48:                                 ; preds = %foreach.head.L48
     #dbg_declare(ptr %item, !44, !DIExpression(), !97)
-  %86 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %8), !dbg !97
+  %86 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %8), !dbg !97
   %87 = load i32, ptr %86, align 4, !dbg !97
   store i32 %87, ptr %item, align 4, !dbg !97
   %88 = load i32, ptr %item, align 4, !dbg !98
@@ -289,7 +289,7 @@ foreach.tail.L48:                                 ; preds = %foreach.body.L48
   br label %foreach.head.L48, !dbg !97
 
 foreach.exit.L48:                                 ; preds = %foreach.head.L48
-  %90 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 0), !dbg !100
+  %90 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 0), !dbg !100
   %91 = load i32, ptr %90, align 4, !dbg !101
   %92 = icmp eq i32 %91, 123, !dbg !101
   br i1 %92, label %assert.exit.L51, label %assert.then.L51, !dbg !101, !prof !59
@@ -301,7 +301,7 @@ assert.then.L51:                                  ; preds = %foreach.exit.L48
   unreachable, !dbg !101
 
 assert.exit.L51:                                  ; preds = %foreach.exit.L48
-  %95 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 1), !dbg !102
+  %95 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 1), !dbg !102
   %96 = load i32, ptr %95, align 4, !dbg !103
   %97 = icmp eq i32 %96, 4321, !dbg !103
   br i1 %97, label %assert.exit.L52, label %assert.then.L52, !dbg !103, !prof !59
@@ -313,7 +313,7 @@ assert.then.L52:                                  ; preds = %assert.exit.L51
   unreachable, !dbg !103
 
 assert.exit.L52:                                  ; preds = %assert.exit.L51
-  %100 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 2), !dbg !104
+  %100 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 2), !dbg !104
   %101 = load i32, ptr %100, align 4, !dbg !105
   %102 = icmp eq i32 %101, 9876, !dbg !105
   br i1 %102, label %assert.exit.L53, label %assert.then.L53, !dbg !105, !prof !59
@@ -334,7 +334,7 @@ foreach.head.L56:                                 ; preds = %foreach.tail.L56, %
 
 foreach.body.L56:                                 ; preds = %foreach.head.L56
     #dbg_declare(ptr %item1, !46, !DIExpression(), !107)
-  %106 = call noundef ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %9), !dbg !107
+  %106 = call noundef nonnull ptr @_ZN14VectorIteratorIiE3getEv(ptr noundef nonnull align 8 dereferenceable(24) %9), !dbg !107
     #dbg_declare(ptr %10, !46, !DIExpression(), !107)
   store ptr %106, ptr %10, align 8, !dbg !107
   %107 = load ptr, ptr %10, align 8, !dbg !108
@@ -348,7 +348,7 @@ foreach.tail.L56:                                 ; preds = %foreach.body.L56
   br label %foreach.head.L56, !dbg !107
 
 foreach.exit.L56:                                 ; preds = %foreach.head.L56
-  %110 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 0), !dbg !110
+  %110 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 0), !dbg !110
   %111 = load i32, ptr %110, align 4, !dbg !111
   %112 = icmp eq i32 %111, 124, !dbg !111
   br i1 %112, label %assert.exit.L59, label %assert.then.L59, !dbg !111, !prof !59
@@ -360,7 +360,7 @@ assert.then.L59:                                  ; preds = %foreach.exit.L56
   unreachable, !dbg !111
 
 assert.exit.L59:                                  ; preds = %foreach.exit.L56
-  %115 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 1), !dbg !112
+  %115 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 1), !dbg !112
   %116 = load i32, ptr %115, align 4, !dbg !113
   %117 = icmp eq i32 %116, 4322, !dbg !113
   br i1 %117, label %assert.exit.L60, label %assert.then.L60, !dbg !113, !prof !59
@@ -372,7 +372,7 @@ assert.then.L60:                                  ; preds = %assert.exit.L59
   unreachable, !dbg !113
 
 assert.exit.L60:                                  ; preds = %assert.exit.L59
-  %120 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 2), !dbg !114
+  %120 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 2), !dbg !114
   %121 = load i32, ptr %120, align 4, !dbg !115
   %122 = icmp eq i32 %121, 9877, !dbg !115
   br i1 %122, label %assert.exit.L61, label %assert.then.L61, !dbg !115, !prof !59
@@ -415,7 +415,7 @@ foreach.tail.L63:                                 ; preds = %foreach.body.L63
   br label %foreach.head.L63, !dbg !117
 
 foreach.exit.L63:                                 ; preds = %foreach.head.L63
-  %133 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 0), !dbg !120
+  %133 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 0), !dbg !120
   %134 = load i32, ptr %133, align 4, !dbg !121
   %135 = icmp eq i32 %134, 124, !dbg !121
   br i1 %135, label %assert.exit.L66, label %assert.then.L66, !dbg !121, !prof !59
@@ -427,7 +427,7 @@ assert.then.L66:                                  ; preds = %foreach.exit.L63
   unreachable, !dbg !121
 
 assert.exit.L66:                                  ; preds = %foreach.exit.L63
-  %138 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 1), !dbg !122
+  %138 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 1), !dbg !122
   %139 = load i32, ptr %138, align 4, !dbg !123
   %140 = icmp eq i32 %139, 4323, !dbg !123
   br i1 %140, label %assert.exit.L67, label %assert.then.L67, !dbg !123, !prof !59
@@ -439,7 +439,7 @@ assert.then.L67:                                  ; preds = %assert.exit.L66
   unreachable, !dbg !123
 
 assert.exit.L67:                                  ; preds = %assert.exit.L66
-  %143 = call noundef ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 2), !dbg !124
+  %143 = call noundef nonnull ptr @_ZN6VectorIiE3getIjiEERij(ptr noundef nonnull align 8 dereferenceable(32) %vi, i32 noundef 2), !dbg !124
   %144 = load i32, ptr %143, align 4, !dbg !125
   %145 = icmp eq i32 %144, 9879, !dbg !125
   br i1 %145, label %assert.exit.L68, label %assert.then.L68, !dbg !125, !prof !59

@@ -145,7 +145,7 @@ define void @_ZN5Outer4dtorEv(ptr noundef nonnull align 8 dereferenceable(72) %0
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef %0) #2 {
+define internal noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %0) #2 {
   %inner = alloca ptr, align 8
   %vtablePtrAddr = alloca ptr, align 8
   store ptr %0, ptr %inner, align 8
@@ -183,12 +183,12 @@ define dso_local noundef i32 @main() #4 {
   %7 = load i64, ptr %base, align 8
   %8 = sub i64 %6, %7
   %9 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i64 noundef %5, i64 noundef %8)
-  %10 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef %inner)
+  %10 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %inner)
   %11 = zext i1 %10 to i32
   %12 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.3, i32 noundef %11)
   call void @_ZN5Inner5printEv(ptr noundef nonnull align 8 dereferenceable(32) %inner)
   call void @_ZN5Inner4ctorERK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %copy, ptr %inner)
-  %13 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef %copy)
+  %13 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %copy)
   %14 = zext i1 %13 to i32
   %15 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.4, i32 noundef %14)
   call void @_ZN5Inner5printEv(ptr noundef nonnull align 8 dereferenceable(32) %copy)
@@ -213,10 +213,10 @@ define dso_local noundef i32 @main() #4 {
   %20 = sext i16 %19 to i32
   %21 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.6, i32 noundef %17, i64 noundef %18, i32 noundef %20)
   %inner.addr = getelementptr inbounds %struct.Outer, ptr %outer, i64 0, i32 0
-  %22 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef %inner.addr)
+  %22 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %inner.addr)
   %23 = zext i1 %22 to i32
   %member.addr10 = getelementptr inbounds %struct.Outer, ptr %outer, i64 0, i32 2
-  %24 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef %member.addr10)
+  %24 = call noundef zeroext i1 @_Z12hasVTablePtrRK5Inner(ptr noundef nonnull align 8 dereferenceable(32) %member.addr10)
   %25 = zext i1 %24 to i32
   %26 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.7, i32 noundef %23, i32 noundef %25)
   %27 = getelementptr inbounds nuw %struct.Outer, ptr %outer, i32 0, i32 2

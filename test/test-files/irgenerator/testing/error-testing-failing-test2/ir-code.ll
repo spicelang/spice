@@ -27,7 +27,7 @@ define internal noundef i32 @_Z3addii(i32 noundef %0, i32 noundef %1) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define dso_local noundef zeroext i1 @_Z7testAddv() #0 {
+define noundef zeroext i1 @_Z7testAddv() #0 {
   %1 = call noundef i32 @_Z3addii(i32 noundef 1, i32 noundef 2)
   %2 = icmp eq i32 %1, 4
   br i1 %2, label %assert.exit.L7, label %assert.then.L7, !prof !5

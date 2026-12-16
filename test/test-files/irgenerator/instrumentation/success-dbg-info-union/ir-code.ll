@@ -28,7 +28,7 @@ source_filename = "source.spice"
 @anon.string.9 = private unnamed_addr constant [98 x i8] c"Program panicked at ./source.spice:54:37: active field mismatch on union field access 'fallback'\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_Z3sumRK5Value(ptr noundef %0) #0 !dbg !32 {
+define internal noundef i32 @_Z3sumRK5Value(ptr noundef nonnull align 8 dereferenceable(16) %0) #0 !dbg !32 {
   %value = alloca ptr, align 8
     #dbg_declare(ptr %value, !51, !DIExpression(), !52)
   store ptr %0, ptr %value, align 8, !dbg !52
@@ -117,7 +117,7 @@ union.tag.ok.L36:                                 ; preds = %union.tag.ok.L34
   store i32 3, ptr %value, align 4, !dbg !90
   %vec.addr = getelementptr inbounds nuw %union.Value, ptr %value, i32 0, i32 2, !dbg !90
   store %struct.Vec2 { i32 1, i32 2 }, ptr %vec.addr, align 4, !dbg !91
-  %13 = call noundef i32 @_Z3sumRK5Value(ptr noundef %value), !dbg !92
+  %13 = call noundef i32 @_Z3sumRK5Value(ptr noundef nonnull align 8 dereferenceable(16) %value), !dbg !92
   %14 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.2, i32 noundef %13), !dbg !92
     #dbg_declare(ptr %intBox, !62, !DIExpression(), !93)
   store %union.Box zeroinitializer, ptr %intBox, align 8, !dbg !93

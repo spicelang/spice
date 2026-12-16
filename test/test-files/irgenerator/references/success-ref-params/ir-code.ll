@@ -11,7 +11,7 @@ source_filename = "source.spice"
 @printf.str.2 = private unnamed_addr constant [24 x i8] c"All assertions passed!\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z4procRiRK6Struct(ptr noundef %0, ptr noundef %1) #0 {
+define internal void @_Z4procRiRK6Struct(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef nonnull align 8 dereferenceable(16) %1) #0 {
   %intRef = alloca ptr, align 8
   %structRef = alloca ptr, align 8
   store ptr %0, ptr %intRef, align 8
@@ -32,7 +32,7 @@ define internal void @_Z4procRiRK6Struct(ptr noundef %0, ptr noundef %1) #0 {
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_Z4funcRdRK6Struct(ptr noundef %0, ptr noundef %1) #0 {
+define internal noundef i32 @_Z4funcRdRK6Struct(ptr noundef nonnull align 8 dereferenceable(8) %0, ptr noundef nonnull align 8 dereferenceable(16) %1) #0 {
   %doubleRef = alloca ptr, align 8
   %structRef = alloca ptr, align 8
   store ptr %0, ptr %doubleRef, align 8
@@ -60,7 +60,7 @@ define dso_local noundef i32 @main() #2 {
   store ptr %i, ptr %1, align 8
   %3 = getelementptr inbounds nuw %struct.Struct, ptr %1, i32 0, i32 1
   store i1 true, ptr %3, align 1
-  call void @_Z4procRiRK6Struct(ptr noundef %i, ptr noundef %1)
+  call void @_Z4procRiRK6Struct(ptr noundef nonnull align 4 dereferenceable(4) %i, ptr noundef nonnull align 8 dereferenceable(16) %1)
   %4 = load i32, ptr %i, align 4
   %5 = icmp eq i32 %4, -4309
   br i1 %5, label %assert.exit.L20, label %assert.then.L20, !prof !5
@@ -76,7 +76,7 @@ assert.exit.L20:                                  ; preds = %0
   store ptr %i, ptr %2, align 8
   %8 = getelementptr inbounds nuw %struct.Struct, ptr %2, i32 0, i32 1
   store i1 false, ptr %8, align 1
-  %9 = call noundef i32 @_Z4funcRdRK6Struct(ptr noundef %d, ptr noundef %2)
+  %9 = call noundef i32 @_Z4funcRdRK6Struct(ptr noundef nonnull align 8 dereferenceable(8) %d, ptr noundef nonnull align 8 dereferenceable(16) %2)
   store i32 %9, ptr %result, align 4
   %10 = load double, ptr %d, align 8
   %11 = fcmp oeq double %10, -1.076400e+02

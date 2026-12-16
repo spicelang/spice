@@ -31,7 +31,7 @@ define internal void @_ZN20ExampleContainedType4ctorEv(ptr noundef nonnull align
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN20ExampleContainedType4ctorERK20ExampleContainedType(ptr noundef nonnull align 1 dereferenceable(1) %0, ptr noundef %1) #0 {
+define internal void @_ZN20ExampleContainedType4ctorERK20ExampleContainedType(ptr noundef nonnull align 1 dereferenceable(1) %0, ptr noundef nonnull align 1 dereferenceable(1) %1) #0 {
   %this = alloca ptr, align 8
   %_ = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -67,7 +67,7 @@ define void @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE4ctorEv(ptr noundef
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %0) #0 {
+define internal noundef nonnull ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %0) #0 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
@@ -82,7 +82,7 @@ define internal void @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE6getIdxEv(
   store ptr %1, ptr %this, align 8
   %4 = load ptr, ptr %this, align 8
   %item.addr = getelementptr inbounds %struct.ExampleTypeIterator, ptr %4, i64 0, i32 1
-  call void @_ZN4PairImR20ExampleContainedTypeE4ctorEmR20ExampleContainedType(ptr noundef nonnull align 8 dereferenceable(16) %3, i64 noundef 0, ptr noundef %item.addr)
+  call void @_ZN4PairImR20ExampleContainedTypeE4ctorEmR20ExampleContainedType(ptr noundef nonnull align 8 dereferenceable(16) %3, i64 noundef 0, ptr noundef nonnull align 1 dereferenceable(1) %item.addr)
   %5 = load %struct.Pair, ptr %3, align 8
   store %struct.Pair %5, ptr %0, align 8
   ret void
@@ -140,7 +140,7 @@ foreach.head.L46:                                 ; preds = %foreach.tail.L46, %
   br i1 %2, label %foreach.body.L46, label %foreach.exit.L46
 
 foreach.body.L46:                                 ; preds = %foreach.head.L46
-  %3 = call noundef ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %1)
+  %3 = call noundef nonnull ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %1)
   call void @_ZN20ExampleContainedType4ctorERK20ExampleContainedType(ptr noundef nonnull align 1 dereferenceable(1) %ct, ptr %3)
   %copied.addr = getelementptr inbounds %struct.ExampleContainedType, ptr %ct, i64 0, i32 0
   %4 = load i1, ptr %copied.addr, align 1
@@ -182,7 +182,7 @@ assert.exit.L50:                                  ; preds = %foreach.exit.L46
 declare noundef i32 @fprintf(ptr noundef captures(none), ptr noundef readonly captures(none), ...) local_unnamed_addr #3
 
 ; Function Attrs: nounwind
-declare dso_local noundef ptr @__acrt_iob_func(i32 noundef) #4
+declare noundef ptr @__acrt_iob_func(i32 noundef) #4
 
 ; Function Attrs: cold noreturn nounwind
 declare void @exit(i32) #5

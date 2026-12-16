@@ -19,7 +19,7 @@ define internal void @_ZN4Test4ctorEv(ptr noundef nonnull align 1 %0) #0 {
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 1 %0, ptr noundef %1) #0 {
+define internal void @_ZN4Test4ctorERK4Test(ptr noundef nonnull align 1 %0, ptr noundef nonnull align 1 %1) #0 {
   %this = alloca ptr, align 8
   %_ = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -37,7 +37,7 @@ define internal void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %0) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z3fooRK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 1 %0, ptr noundef %1) #0 {
+define internal void @_Z3fooRK4Test(ptr dead_on_unwind noalias writable sret(%struct.Test) align 1 %0, ptr noundef nonnull align 1 %1) #0 {
   %t = alloca ptr, align 8
   %copy = alloca %struct.Test, align 8
   store ptr %1, ptr %t, align 8
@@ -64,7 +64,7 @@ define dso_local noundef i32 @main() #2 {
   %t = alloca %struct.Test, align 8
   %1 = alloca %struct.Test, align 8
   call void @_ZN4Test4ctorEv(ptr noundef nonnull align 1 %t)
-  call void @_Z3fooRK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 1 %1, ptr noundef %t)
+  call void @_Z3fooRK4Test(ptr dead_on_unwind writable sret(%struct.Test) align 1 %1, ptr noundef nonnull align 1 %t)
   call void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %1)
   call void @_ZN4Test4dtorEv(ptr noundef nonnull align 1 %t)
   ret i32 0

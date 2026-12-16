@@ -128,7 +128,7 @@ public f<CallOutcome> insertCallOf(FnEmitContext& ctx, llvm::Type fctType, llvm:
 }
 
 /**
- * `noundef` on every argument, `nonnull` and `dereferenceable` on `this`, `align` on the pointers and the extension of the small integers
+ * `noundef` on every argument, `nonnull` and `dereferenceable` on `this` and the references, `align` on the pointers and the extension of the small integers
  */
 public p setCallArgAttrs(FnEmitContext& ctx, llvm::Value callInst, const FunctionInstance& instance, unsigned int argOffset) {
     setCallParamAttrs(ctx, callInst, isMethodInstance(instance), instance.thisType, instance.paramTypes, argOffset);
@@ -154,6 +154,12 @@ p setCallParamAttrs(FnEmitContext& ctx, llvm::Value callInst, bool isMethod, con
             const llvm::Type pointeeType = ctx.unit.types.lower(ctx.store.get(paramType.id).inner);
             callInst.addCallParamAttr(argNo, "align", cast<unsigned long>(module.getABITypeAlign(pointeeType)));
         }
+        const llvm::Type refType = getRefPointeeType(ctx, paramType);
+        if !refType.isNull() {
+            callInst.addCallParamAttr(argNo, "nonnull");
+            callInst.addCallDereferenceableParamAttr(argNo, module.getTypeStoreSize(refType));
+            callInst.addCallParamAttr(argNo, "align", cast<unsigned long>(module.getABITypeAlign(refType)));
+        }
         const string extAttrKind = getExtAttrKind(ctx, paramType);
         if extAttrKind != "" {
             callInst.addCallParamAttr(argNo, extAttrKind);
@@ -174,6 +180,9 @@ public p setCallReturnValAttrs(FnEmitContext& ctx, llvm::Value callInst, bool is
         return;
     }
     callInst.addCallRetAttr("noundef");
+    if isRef(*ctx.store, returnType) {
+        callInst.addCallRetAttr("nonnull");
+    }
     const string extAttrKind = getExtAttrKind(ctx, returnType);
     if extAttrKind != "" {
         callInst.addCallRetAttr(extAttrKind);

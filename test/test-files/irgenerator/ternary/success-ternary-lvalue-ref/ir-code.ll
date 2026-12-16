@@ -51,7 +51,7 @@ define internal void @_ZN3Obj4ctorEi(ptr noundef nonnull align 4 dereferenceable
 declare noundef i32 @printf(ptr noundef readonly captures(none), ...) local_unnamed_addr #1
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN3Obj4ctorERK3Obj(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef %1) #0 {
+define internal void @_ZN3Obj4ctorERK3Obj(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #0 {
   %this = alloca ptr, align 8
   %other = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -97,7 +97,7 @@ define void @_ZN4Pair4dtorEv(ptr noundef nonnull align 8 dereferenceable(48) %0)
 declare void @_ZN6String4dtorEv(ptr noundef nonnull align 8 dereferenceable(24))
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN4Pair6appendEbRKPKc(ptr noundef nonnull align 8 dereferenceable(48) %0, i1 noundef zeroext %1, ptr noundef %2) #0 {
+define internal void @_ZN4Pair6appendEbRKPKc(ptr noundef nonnull align 8 dereferenceable(48) %0, i1 noundef zeroext %1, ptr noundef nonnull align 8 dereferenceable(8) %2) #0 {
   %this = alloca ptr, align 8
   %cond = alloca i1, align 1
   %suffix = alloca ptr, align 8
@@ -130,7 +130,7 @@ cond.exit.L24C22:                                 ; preds = %cond.false.L24C22, 
 declare void @_Z12op.plusequalIPKcEvR6StringRKPKc(ptr, ptr)
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z5setIdR3Obji(ptr noundef %0, i32 noundef %1) #0 {
+define internal void @_Z5setIdR3Obji(ptr noundef nonnull align 4 dereferenceable(4) %0, i32 noundef %1) #0 {
   %obj = alloca ptr, align 8
   %id = alloca i32, align 4
   store ptr %0, ptr %obj, align 8
@@ -246,7 +246,7 @@ cond.false.L58C15:                                ; preds = %cond.exit.L50C9
 
 cond.exit.L58C15:                                 ; preds = %cond.false.L58C15, %cond.true.L58C15
   %cond.result11 = phi ptr [ %a9, %cond.true.L58C15 ], [ %b10, %cond.false.L58C15 ]
-  call void @_Z5setIdR3Obji(ptr noundef %cond.result11, i32 noundef 50)
+  call void @_Z5setIdR3Obji(ptr noundef nonnull align 4 dereferenceable(4) %cond.result11, i32 noundef 50)
   %id.addr12 = getelementptr inbounds %struct.Obj, ptr %a9, i64 0, i32 0
   %19 = load i32, ptr %id.addr12, align 4
   %id.addr13 = getelementptr inbounds %struct.Obj, ptr %b10, i64 0, i32 0
@@ -288,9 +288,9 @@ cond.exit.L66C20:                                 ; preds = %cond.false.L66C20, 
   %30 = getelementptr inbounds nuw %struct.Pair, ptr %pair, i32 0, i32 1
   store %struct.String %29, ptr %30, align 8
   store ptr @anon.string.2, ptr %3, align 8
-  call void @_ZN4Pair6appendEbRKPKc(ptr noundef nonnull align 8 dereferenceable(48) %pair, i1 noundef zeroext true, ptr noundef %3)
+  call void @_ZN4Pair6appendEbRKPKc(ptr noundef nonnull align 8 dereferenceable(48) %pair, i1 noundef zeroext true, ptr noundef nonnull align 8 dereferenceable(8) %3)
   store ptr @anon.string.3, ptr %4, align 8
-  call void @_ZN4Pair6appendEbRKPKc(ptr noundef nonnull align 8 dereferenceable(48) %pair, i1 noundef zeroext false, ptr noundef %4)
+  call void @_ZN4Pair6appendEbRKPKc(ptr noundef nonnull align 8 dereferenceable(48) %pair, i1 noundef zeroext false, ptr noundef nonnull align 8 dereferenceable(8) %4)
   %31 = call noundef ptr @_ZN6String6getRawEv(ptr noundef nonnull align 8 dereferenceable(24) %pair)
   %32 = getelementptr inbounds nuw %struct.Pair, ptr %pair, i32 0, i32 1
   %33 = call noundef ptr @_ZN6String6getRawEv(ptr noundef nonnull align 8 dereferenceable(24) %32)

@@ -21,7 +21,7 @@ define internal void @_ZN4Test4ctorEi(ptr noundef nonnull align 4 dereferenceabl
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_Z7consumeO4Test(ptr noundef %0) #0 {
+define internal noundef i32 @_Z7consumeO4Test(ptr noundef nonnull align 4 dereferenceable(4) %0) #0 {
   %test = alloca ptr, align 8
   store ptr %0, ptr %test, align 8
   %2 = load ptr, ptr %test, align 8
@@ -38,9 +38,9 @@ define noundef i32 @main() #1 {
   %fromMoved = alloca i32, align 4
   call void @_ZN4Test4ctorEi(ptr noundef nonnull align 4 dereferenceable(4) %t, i32 noundef 1)
   call void @_ZN4Test4ctorEi(ptr noundef nonnull align 4 dereferenceable(4) %1, i32 noundef 2)
-  %2 = call noundef i32 @_Z7consumeO4Test(ptr noundef %1)
+  %2 = call noundef i32 @_Z7consumeO4Test(ptr noundef nonnull align 4 dereferenceable(4) %1)
   store i32 %2, ptr %fromTemporary, align 4
-  %3 = call noundef i32 @_Z7consumeO4Test(ptr noundef %t)
+  %3 = call noundef i32 @_Z7consumeO4Test(ptr noundef nonnull align 4 dereferenceable(4) %t)
   store i32 %3, ptr %fromMoved, align 4
   %4 = load i32, ptr %fromTemporary, align 4
   %5 = load i32, ptr %fromMoved, align 4

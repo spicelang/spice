@@ -13,7 +13,7 @@ target triple = "x86_64-unknown-linux-gnu"
 @printf.str.7 = private unnamed_addr constant [15 x i8] c"Reference: %d\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef i32 @_Z9addViaAsmRKii(ptr noundef %0, i32 noundef %1) #0 {
+define internal noundef i32 @_Z9addViaAsmRKii(ptr noundef nonnull align 4 dereferenceable(4) %0, i32 noundef %1) #0 {
   %a = alloca ptr, align 8
   %b = alloca i32, align 4
   store ptr %0, ptr %a, align 8
@@ -97,7 +97,7 @@ land.exit.L37C30:                                 ; preds = %land.2.L37C30, %lan
   %33 = load double, ptr %d, align 8
   %34 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.6, double noundef %33)
   %35 = load i32, ptr %b, align 4
-  %36 = call noundef i32 @_Z9addViaAsmRKii(ptr noundef %a, i32 noundef %35)
+  %36 = call noundef i32 @_Z9addViaAsmRKii(ptr noundef nonnull align 4 dereferenceable(4) %a, i32 noundef %35)
   %37 = call noundef i32 (ptr, ...) @printf(ptr noundef @printf.str.7, i32 noundef %36)
   call void asm sideeffect "# ${:comment} ${:uid}", "~{dirflag},~{fpsr},~{flags}"()
   ret i32 0

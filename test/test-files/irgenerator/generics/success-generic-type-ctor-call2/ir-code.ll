@@ -29,7 +29,7 @@ define internal void @_ZN20ExampleContainedType4ctorEv(ptr noundef nonnull align
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_ZN20ExampleContainedType4ctorERK20ExampleContainedType(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef %1) #0 {
+define internal void @_ZN20ExampleContainedType4ctorERK20ExampleContainedType(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #0 {
   %this = alloca ptr, align 8
   %other = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
@@ -66,7 +66,7 @@ define void @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE4ctorEv(ptr noundef
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal noundef ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %0) #0 {
+define internal noundef nonnull ptr @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE3getEv(ptr noundef nonnull align 8 dereferenceable(16) %0) #0 {
   %this = alloca ptr, align 8
   store ptr %0, ptr %this, align 8
   %2 = load ptr, ptr %this, align 8
@@ -82,7 +82,7 @@ define internal { i64, ptr } @_ZN19ExampleTypeIteratorI20ExampleContainedTypeE6g
   store ptr %0, ptr %this, align 8
   %4 = load ptr, ptr %this, align 8
   %item.addr = getelementptr inbounds %struct.ExampleTypeIterator, ptr %4, i64 0, i32 1
-  call void @_ZN4PairImR20ExampleContainedTypeE4ctorEmR20ExampleContainedType(ptr noundef nonnull align 8 dereferenceable(16) %2, i64 noundef 0, ptr noundef %item.addr)
+  call void @_ZN4PairImR20ExampleContainedTypeE4ctorEmR20ExampleContainedType(ptr noundef nonnull align 8 dereferenceable(16) %2, i64 noundef 0, ptr noundef nonnull align 4 dereferenceable(4) %item.addr)
   %5 = load %struct.Pair, ptr %2, align 8
   store %struct.Pair %5, ptr %3, align 8
   %6 = load { i64, ptr }, ptr %3, align 8

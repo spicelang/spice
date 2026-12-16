@@ -6,7 +6,7 @@ source_filename = "source.spice"
 @printf.str.1 = private unnamed_addr constant [2 x i8] c"\0A\00", align 4
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z4swapRiRi(ptr noundef %0, ptr noundef %1) #0 {
+define internal void @_Z4swapRiRi(ptr noundef nonnull align 4 dereferenceable(4) %0, ptr noundef nonnull align 4 dereferenceable(4) %1) #0 {
   %a = alloca ptr, align 8
   %b = alloca ptr, align 8
   %temp = alloca i32, align 4
@@ -26,7 +26,7 @@ define internal void @_Z4swapRiRi(ptr noundef %0, ptr noundef %1) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z4sortRA10_iPFbiiE(ptr noundef %0, { ptr, ptr, i64 } noundef %1) #0 {
+define internal void @_Z4sortRA10_iPFbiiE(ptr noundef nonnull align 4 dereferenceable(40) %0, { ptr, ptr, i64 } noundef %1) #0 {
   %array = alloca ptr, align 8
   %sortFct = alloca { ptr, ptr, i64 }, align 8
   %i = alloca i32, align 4
@@ -80,7 +80,7 @@ if.then.L10:                                      ; preds = %for.body.L9
   %28 = add i32 %27, 1
   %29 = load ptr, ptr %array, align 8
   %30 = getelementptr inbounds [10 x i32], ptr %29, i64 0, i32 %28
-  call void @_Z4swapRiRi(ptr noundef %26, ptr noundef %30)
+  call void @_Z4swapRiRi(ptr noundef nonnull align 4 dereferenceable(4) %26, ptr noundef nonnull align 4 dereferenceable(4) %30)
   br label %if.exit.L10
 
 if.exit.L10:                                      ; preds = %if.then.L10, %for.body.L9
@@ -116,8 +116,8 @@ define dso_local noundef i32 @main() #1 {
   %2 = getelementptr inbounds nuw { ptr, ptr, i64 }, ptr %fat.ptr, i32 0, i32 2
   store i64 0, ptr %2, align 8
   %3 = load { ptr, ptr, i64 }, ptr %fat.ptr, align 8
-  call void @_Z4sortRA10_iPFbiiE(ptr noundef %array, { ptr, ptr, i64 } noundef %3)
-  call void @_Z10printArrayRA10_i(ptr noundef %array)
+  call void @_Z4sortRA10_iPFbiiE(ptr noundef nonnull align 4 dereferenceable(40) %array, { ptr, ptr, i64 } noundef %3)
+  call void @_Z10printArrayRA10_i(ptr noundef nonnull align 4 dereferenceable(40) %array)
   ret i32 0
 }
 
@@ -136,7 +136,7 @@ define internal i1 @_Z15lambda.L19C17.0ii(i32 %0, i32 %1, ptr %2) #0 {
 }
 
 ; Function Attrs: noinline nounwind optnone uwtable
-define internal void @_Z10printArrayRA10_i(ptr noundef %0) #0 {
+define internal void @_Z10printArrayRA10_i(ptr noundef nonnull align 4 dereferenceable(40) %0) #0 {
   %array = alloca ptr, align 8
   %i = alloca i32, align 4
   store ptr %0, ptr %array, align 8
