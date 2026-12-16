@@ -23,13 +23,8 @@ import "@/sema/model/ops-rules";
 import "@/sema/model/signatures";
 import "@/sema/dump/sir-text";
 import "@/sema/sir/sir-body-table";
-import "@/sema/sir/sir-children";
-import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-names";
-import "@/sema/sir/sir-node";
-import "@/sema/sir/sir-printer";
-import "@/sema/sir/sir-store";
 import "@/sema/types/type-printer";
 import "@/sema/types/type-store";
 

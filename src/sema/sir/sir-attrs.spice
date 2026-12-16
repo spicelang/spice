@@ -7,9 +7,6 @@ import "std/type/type-conversion";
 import "@/sema/types/type-store";
 import "@/sema/sir/sir-ids";
 import "@/sema/sir/sir-names";
-import "@/sema/model/body-ids";
-import "@/sema/model/decl-id";
-import "@/sema/model/instances";
 import "@/sema/sir/sir-enums";
 import "@/sema/sir/sir-nodes-place";
 import "@/sema/sir/sir-nodes-value";
@@ -18,7 +15,6 @@ import "@/sema/sir/sir-nodes-call";
 import "@/sema/sir/sir-nodes-temp";
 import "@/sema/sir/sir-nodes-stmt";
 import "@/sema/sir/sir-store";
-import "@/sema/sir/sir-printer";
 
 // Starts an attribute of the text form of a node: ` @{` before the first and `, ` before the others, then the name. It writes nothing if `skip` lists the name
 f<bool> startSirAttr(StringStream& out, bool& any, const String& skip, string name) {
@@ -40,8 +36,7 @@ p writeLocalRefAttrs(StringStream& out, ISirNames* names, const SirStore& store,
 p writeGlobalRefAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const GlobalRefNode& node = store.getGlobalRef(id);
     if node.global.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "global") {
-        out << "=";
-        writeSirDecl(out, names, node.global);
+        out << "=" << names.getDeclName(node.global);
     }
 }
 
@@ -59,7 +54,7 @@ p writeTempRefAttrs(StringStream& out, ISirNames* _names, const SirStore& store,
     }
 }
 
-p writeFieldAccessAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
+p writeFieldAccessAttrs(StringStream& out, ISirNames* _names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const FieldAccessNode& node = store.getFieldAccess(id);
     if node.fieldPath.count > 0u && startSirAttr(out, any, skip, "fieldPath") {
         out << "=[";
@@ -73,7 +68,7 @@ p writeFieldAccessAttrs(StringStream& out, ISirNames* names, const SirStore& sto
     }
 }
 
-p writeUnionFieldAccessAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
+p writeUnionFieldAccessAttrs(StringStream& out, ISirNames* _names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const UnionFieldAccessNode& node = store.getUnionFieldAccess(id);
     if node.fieldIndex.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "fieldIndex") {
         out << "=#" << toString(cast<long>(node.fieldIndex.index));
@@ -89,16 +84,14 @@ p writeIndexAttrs(StringStream& out, ISirNames* _names, const SirStore& store, S
 p writeConstAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const ConstNode& node = store.getConst(id);
     if node.value.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "value") {
-        out << "=";
-        writeSirConst(out, names, node.value);
+        out << "=" << names.getConstText(node.value);
     }
 }
 
 p writeStringLitAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const StringLitNode& node = store.getStringLit(id);
     if node.stringId.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "stringId") {
-        out << "=";
-        writeSirString(out, names, node.stringId);
+        out << "=" << names.getStringText(node.stringId);
     }
 }
 
@@ -115,24 +108,21 @@ p writeFieldInitAttrs(StringStream& out, ISirNames* names, const SirStore& store
         out << "=#" << toString(cast<long>(node.fieldIndex.index));
     }
     if node.ctorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "ctorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.ctorFn);
+        out << "=" << names.getFunctionName(node.ctorFn);
     }
 }
 
 p writeStructLitAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const StructLitNode& node = store.getStructLit(id);
     if node.structInstance.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "structInstance") {
-        out << "=";
-        writeSirStruct(out, names, node.structInstance);
+        out << "=" << names.getStructName(node.structInstance);
     }
 }
 
 p writePrimBinaryAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const PrimBinaryNode& node = store.getPrimBinary(id);
     if node.opRule.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "opRule") {
-        out << "=";
-        writeSirOpRule(out, names, node.opRule);
+        out << "=" << names.getOpRuleName(node.opRule);
     }
     if node.rhsFirst && startSirAttr(out, any, skip, "rhsFirst") {}
 }
@@ -140,16 +130,14 @@ p writePrimBinaryAttrs(StringStream& out, ISirNames* names, const SirStore& stor
 p writePrimUnaryAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const PrimUnaryNode& node = store.getPrimUnary(id);
     if node.opRule.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "opRule") {
-        out << "=";
-        writeSirOpRule(out, names, node.opRule);
+        out << "=" << names.getOpRuleName(node.opRule);
     }
 }
 
 p writeIncDecAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const IncDecNode& node = store.getIncDec(id);
     if node.opRule.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "opRule") {
-        out << "=";
-        writeSirOpRule(out, names, node.opRule);
+        out << "=" << names.getOpRuleName(node.opRule);
     }
     if node.prefix && startSirAttr(out, any, skip, "prefix") {}
 }
@@ -162,8 +150,7 @@ p writeTernaryAttrs(StringStream& out, ISirNames* names, const SirStore& store, 
     if node.trueCopies && startSirAttr(out, any, skip, "trueCopies") {}
     if node.falseCopies && startSirAttr(out, any, skip, "falseCopies") {}
     if node.copyCtor.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "copyCtor") {
-        out << "=";
-        writeSirFunction(out, names, node.copyCtor);
+        out << "=" << names.getFunctionName(node.copyCtor);
     }
 }
 
@@ -180,12 +167,10 @@ p writeAssignAttrs(StringStream& out, ISirNames* names, const SirStore& store, S
         out << "=" << getAssignKindName(node.kind);
     }
     if node.fnInstance.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "fnInstance") {
-        out << "=";
-        writeSirFunction(out, names, node.fnInstance);
+        out << "=" << names.getFunctionName(node.fnInstance);
     }
     if node.dtorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "dtorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.dtorFn);
+        out << "=" << names.getFunctionName(node.dtorFn);
     }
 }
 
@@ -198,8 +183,7 @@ p writeDeclAttrs(StringStream& out, ISirNames* names, const SirStore& store, Sir
         out << "=" << getInitKindName(node.kind);
     }
     if node.ctorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "ctorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.ctorFn);
+        out << "=" << names.getFunctionName(node.ctorFn);
     }
 }
 
@@ -209,20 +193,17 @@ p writeArgAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirI
         out << "=" << getArgPassingName(node.passing);
     }
     if node.ctorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "ctorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.ctorFn);
+        out << "=" << names.getFunctionName(node.ctorFn);
     }
 }
 
 p writeCallAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const CallNode& node = store.getCall(id);
     if node.callee.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "callee") {
-        out << "=";
-        writeSirFunction(out, names, node.callee);
+        out << "=" << names.getFunctionName(node.callee);
     }
     if node.calleeDecl.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "calleeDecl") {
-        out << "=";
-        writeSirDecl(out, names, node.calleeDecl);
+        out << "=" << names.getDeclName(node.calleeDecl);
     }
     if node.sretTemp.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "sretTemp") {
         out << "=%tmp#" << toString(cast<long>(node.sretTemp.index));
@@ -233,8 +214,7 @@ p writeCallAttrs(StringStream& out, ISirNames* names, const SirStore& store, Sir
 p writeCtorCallAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const CtorCallNode& node = store.getCtorCall(id);
     if node.ctorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "ctorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.ctorFn);
+        out << "=" << names.getFunctionName(node.ctorFn);
     }
     if node.traceOrigin && startSirAttr(out, any, skip, "traceOrigin") {}
 }
@@ -242,16 +222,14 @@ p writeCtorCallAttrs(StringStream& out, ISirNames* names, const SirStore& store,
 p writeNewCallAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const NewCallNode& node = store.getNewCall(id);
     if node.ctorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "ctorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.ctorFn);
+        out << "=" << names.getFunctionName(node.ctorFn);
     }
 }
 
 p writeOpOverloadCallAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const OpOverloadCallNode& node = store.getOpOverloadCall(id);
     if node.fnInstance.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "fnInstance") {
-        out << "=";
-        writeSirFunction(out, names, node.fnInstance);
+        out << "=" << names.getFunctionName(node.fnInstance);
     }
     if node.visitsFirst && startSirAttr(out, any, skip, "visitsFirst") {}
     if node.rhsFirst && startSirAttr(out, any, skip, "rhsFirst") {}
@@ -267,37 +245,30 @@ p writeBuiltinAttrs(StringStream& out, ISirNames* _names, const SirStore& store,
 p writeInlineAsmAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const InlineAsmNode& node = store.getInlineAsm(id);
     if node.asmTemplate.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "asmTemplate") {
-        out << "=";
-        writeSirString(out, names, node.asmTemplate);
+        out << "=" << names.getStringText(node.asmTemplate);
     }
     if node.constraints.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "constraints") {
-        out << "=";
-        writeSirString(out, names, node.constraints);
+        out << "=" << names.getStringText(node.constraints);
     }
 }
 
 p writeErrPropagateAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const ErrPropagateNode& node = store.getErrPropagate(id);
     if isTypeId(node.resultType.id) && startSirAttr(out, any, skip, "resultType") {
-        out << "=";
-        writeSirQualType(out, names, node.resultType);
+        out << "=" << names.getTypeText(node.resultType);
     }
     // The position of `traceOrigin` is not part of the text form
     if node.isErrFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "isErrFn") {
-        out << "=";
-        writeSirFunction(out, names, node.isErrFn);
+        out << "=" << names.getFunctionName(node.isErrFn);
     }
     if node.getErrFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "getErrFn") {
-        out << "=";
-        writeSirFunction(out, names, node.getErrFn);
+        out << "=" << names.getFunctionName(node.getErrFn);
     }
     if node.unwrapFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "unwrapFn") {
-        out << "=";
-        writeSirFunction(out, names, node.unwrapFn);
+        out << "=" << names.getFunctionName(node.unwrapFn);
     }
     if node.errCtorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "errCtorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.errCtorFn);
+        out << "=" << names.getFunctionName(node.errCtorFn);
     }
 }
 
@@ -311,16 +282,14 @@ p writeCaptureInitAttrs(StringStream& out, ISirNames* _names, const SirStore& st
 p writeLambdaAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const LambdaNode& node = store.getLambda(id);
     if node.body.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "body") {
-        out << "=";
-        writeSirBody(out, names, node.body);
+        out << "=" << names.getBodyName(node.body);
     }
 }
 
 p writeDropAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const DropNode& node = store.getDrop(id);
     if node.dtorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "dtorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.dtorFn);
+        out << "=" << names.getFunctionName(node.dtorFn);
     }
 }
 
@@ -359,27 +328,22 @@ p writeForeachAttrs(StringStream& out, ISirNames* names, const SirStore& store, 
     const ForeachNode& node = store.getForeach(id);
     if node.iterableCall && startSirAttr(out, any, skip, "iterableCall") {}
     if node.isValid.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "isValid") {
-        out << "=";
-        writeSirFunction(out, names, node.isValid);
+        out << "=" << names.getFunctionName(node.isValid);
     }
     if node.get.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "get") {
-        out << "=";
-        writeSirFunction(out, names, node.get);
+        out << "=" << names.getFunctionName(node.get);
     }
     if node.getIdx.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "getIdx") {
-        out << "=";
-        writeSirFunction(out, names, node.getIdx);
+        out << "=" << names.getFunctionName(node.getIdx);
     }
     if node.next.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "next") {
-        out << "=";
-        writeSirFunction(out, names, node.next);
+        out << "=" << names.getFunctionName(node.next);
     }
     if node.itemBinding.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "itemBinding") {
         out << "=" << names.getLocalName(node.itemBinding);
     }
     if node.itemCtor.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "itemCtor") {
-        out << "=";
-        writeSirFunction(out, names, node.itemCtor);
+        out << "=" << names.getFunctionName(node.itemCtor);
     }
 }
 
@@ -421,8 +385,7 @@ p writeReturnAttrs(StringStream& out, ISirNames* names, const SirStore& store, S
         out << "=" << getReturnModeName(node.mode);
     }
     if node.ctorFn.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "ctorFn") {
-        out << "=";
-        writeSirFunction(out, names, node.ctorFn);
+        out << "=" << names.getFunctionName(node.ctorFn);
     }
     if node.handedLocal.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "handedLocal") {
         out << "=" << names.getLocalName(node.handedLocal);
@@ -432,16 +395,14 @@ p writeReturnAttrs(StringStream& out, ISirNames* names, const SirStore& store, S
 p writeAssertAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const AssertNode& node = store.getAssert(id);
     if node.message.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "message") {
-        out << "=";
-        writeSirString(out, names, node.message);
+        out << "=" << names.getStringText(node.message);
     }
 }
 
 p writeVtableStoreAttrs(StringStream& out, ISirNames* names, const SirStore& store, SirId id, const String& skip, bool& any) {
     const VtableStoreNode& node = store.getVtableStore(id);
     if node.structInstance.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "structInstance") {
-        out << "=";
-        writeSirStruct(out, names, node.structInstance);
+        out << "=" << names.getStructName(node.structInstance);
     }
     if node.segment != 0u && startSirAttr(out, any, skip, "segment") {
         out << "=" << toString(cast<long>(node.segment));

@@ -16,34 +16,14 @@ p writeSirIndex(StringStream& out, unsigned int index) {
     }
 }
 
-// A child, or a node that is no child: `#<id>`, and `*` in the stable text form. The nodes of a body are listed below their parent in the dump, and their ids depend on
-// the order in which the checker creates them
-p writeSirChild(StringStream& out, ISirNames* names, unsigned int index) {
-    if names != nil<ISirNames*> {
-        out << (index == UINT_MAX_VALUE ? "-" : "*");
-    } else {
-        writeSirIndex(out, index);
-    }
-}
-
-/**
- * Write the type and the qualifier bits of a QualType, a name in the stable text form
- */
-public p writeSirQualType(StringStream& out, ISirNames* names, const QualType& qualType) {
-    if names != nil<ISirNames*> {
-        out << names.getTypeText(qualType);
-        return;
-    }
+// The type and the qualifier bits of a QualType
+p writeSirQualType(StringStream& out, const QualType& qualType) {
     writeSirIndex(out, qualType.id.index);
     out << "/" << toString(cast<long>(qualType.quals.bits));
 }
 
-// The children of a list: their ids, and their number in the stable text form
-p writeSirChildren(StringStream& out, ISirNames* names, const SirStore& store, const SirRange& range) {
-    if names != nil<ISirNames*> {
-        out << "[" << toString(cast<long>(range.count)) << "]";
-        return;
-    }
+// The ids of the children of a list
+p writeSirChildren(StringStream& out, const SirStore& store, const SirRange& range) {
     out << "[";
     for unsigned int i = 0u; i < range.count; i++ {
         if i > 0u {
@@ -54,19 +34,6 @@ p writeSirChildren(StringStream& out, ISirNames* names, const SirStore& store, c
     out << "]";
 }
 
-{% for r in resolved %}
-/**
- * Write an id into a table of the compilation: `#<id>`, and the name in the stable text form
- */
-public p writeSir{{ r[1] }}(StringStream& out, ISirNames* names, {{ r[0] }} id) {
-    if id.index == UINT_MAX_VALUE || names == nil<ISirNames*> {
-        writeSirIndex(out, id.index);
-    } else {
-        out << names.{{ r[2] }}(id);
-    }
-}
-
-{% endfor %}
 p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
     out << "[";
     for unsigned int i = 0u; i < range.count; i++ {
@@ -79,27 +46,17 @@ p writeSirIds(StringStream& out, const SirStore& store, const IdRange& range) {
 }
 
 {% for n in nodes %}
-{% set uses = namespace(names=false) %}
-{% for m in n.members %}
-{% if m.print in ["child", "children", "span", "qualtype"] or m.print.startswith("name") %}
-{% set uses.names = true %}
-{% endif %}
-{% endfor %}
-p write{{ n.name }}(StringStream& out, ISirNames* {{ "names" if uses.names else "_names" }}, const SirStore& {{ "store" if n.members else "_store" }}, SirId {{ "id" if n.members else "_id" }}) {
+p write{{ n.name }}(StringStream& out, const SirStore& {{ "store" if n.members else "_store" }}, SirId {{ "id" if n.members else "_id" }}) {
 {% if n.members %}
     const {{ n.struct }}& node = store.get{{ n.name }}(id);
 {% endif %}
     out << "{{ n.name }}(";
 {% for m in n.members %}
     out << "{{ ", " if not loop.first else "" }}{{ m.name }}=";
-{% if m.print == "index" %}
+{% if m.print in ["index", "child"] or m.print.startswith("name") %}
     writeSirIndex(out, node.{{ m.name }}.index);
-{% elif m.print == "child" %}
-    writeSirChild(out, names, node.{{ m.name }}.index);
-{% elif m.print.startswith("name") %}
-    writeSir{{ m.print[4:] }}(out, names, node.{{ m.name }});
 {% elif m.print == "children" %}
-    writeSirChildren(out, names, store, node.{{ m.name }});
+    writeSirChildren(out, store, node.{{ m.name }});
 {% elif m.print == "ids" %}
     writeSirIds(out, store, node.{{ m.name }});
 {% elif m.print == "bool" %}
@@ -107,13 +64,9 @@ p write{{ n.name }}(StringStream& out, ISirNames* {{ "names" if uses.names else 
 {% elif m.print == "number" %}
     out << toString(cast<long>(node.{{ m.name }}));
 {% elif m.print == "span" %}
-    if names != nil<ISirNames*> {
-        out << "~";
-    } else {
-        out << toString(cast<long>(node.{{ m.name }}.start));
-    }
+    out << toString(cast<long>(node.{{ m.name }}.start));
 {% elif m.print == "qualtype" %}
-    writeSirQualType(out, names, node.{{ m.name }});
+    writeSirQualType(out, node.{{ m.name }});
 {% else %}
     out << get{{ m.type }}Name(node.{{ m.name }});
 {% endif %}
@@ -123,33 +76,21 @@ p write{{ n.name }}(StringStream& out, ISirNames* {{ "names" if uses.names else 
 
 {% endfor %}
 /**
- * Write the text form of a node on one line to a stream, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=#3, rhsFirst=false)`. A child is
- * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it, the dump of a body prints it next to
- * the node. The dump of a body writes all its nodes to one stream.
- *
- * With names, the text form is stable: it does not depend on the order in which the compilation creates its entities. A child is written as `*` and a list of
- * children as its length, because the dump lists the children below their parent. An id into a table of the compilation, a type and a constant are written as
- * their name, and a position in the source is left out. The ids of the locals and the temporaries are numbers of the body and stay.
+ * Write the text form of a node on one line to a stream, e.g. `PrimBinary(lhs=#1, rhs=#2, opRule=#3, rhsFirst=false)`. A child and any other id is
+ * written as `#<id>`, a missing optional child or id as `-`. The type of the node is not part of it. The dump of the SIR does not use it, it writes the tree form of
+ * `SirTextWriter`, which names the entities and does not depend on the order in which the compilation creates them.
  *
  * @param out Stream to write to
- * @param names The names of the ids for the stable form, `nil` for the form with the ids
  * @param store Store of the node
  * @param id Id of the node
  */
-public p printSirNodeTo(StringStream& out, ISirNames* names, const SirStore& store, SirId id) {
+public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
     switch store.getKind(id) {
 {% for n in nodes %}
-        case SirKind::{{ n.kind }}: { write{{ n.name }}(out, names, store, id); }
+        case SirKind::{{ n.kind }}: { write{{ n.name }}(out, store, id); }
 {% endfor %}
         default: { panic(Error("Unknown SIR node kind")); }
     }
-}
-
-/**
- * Write the text form with the ids of a node on one line to a stream, see the other `printSirNodeTo`
- */
-public p printSirNodeTo(StringStream& out, const SirStore& store, SirId id) {
-    printSirNodeTo(out, nil<ISirNames*>, store, id);
 }
 
 /**

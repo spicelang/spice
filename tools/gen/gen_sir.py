@@ -35,8 +35,8 @@ SCALARS = {"bool": "false", "unsigned int": "0u", "unsigned long": "0ul", "Span"
            "FunctionInstanceId": "noFunctionInstanceId()", "SirBodyId": "noSirBodyId()", "StructInstanceId": "Id<StructInstance>(UINT_MAX_VALUE)"}
 ID_TYPES = {"SirId", "LocalId", "TempId", "FieldIndex", "ConstId", "StringId", "OpRuleId", "DeclId", "FunctionInstanceId",
             "SirBodyId", "StructInstanceId"}
-# The ids that index a table of the compilation, which the stable text form of a node writes as a name (`ISirNames`): the type, the name of the short form
-# in the helpers of the printer and the method of `ISirNames`
+# The ids that index a table of the compilation, which the attributes of the tree form write as a name (`ISirNames`): the type, the short name and the method of
+# `ISirNames`
 RESOLVED_IDS = [("FunctionInstanceId", "Function", "getFunctionName"), ("StructInstanceId", "Struct", "getStructName"),
                 ("DeclId", "Decl", "getDeclName"), ("OpRuleId", "OpRule", "getOpRuleName"), ("ConstId", "Const", "getConstText"),
                 ("StringId", "String", "getStringText"), ("SirBodyId", "Body", "getBodyName")]
@@ -187,6 +187,7 @@ def default_of(d: Definition, type_: str) -> str:
 def member_view(d: Definition, m: Member) -> dict:
     """What a template needs to know about a member. `init` is the Spice expression its constructor assigns, `print` how the printer
     writes its value (index, children, ids, bool, number, span, qualtype or enum)."""
+    method = None  # The method of `ISirNames` that writes the name of an id into a table of the compilation
     if m.form == "child":
         init, print_as = "noSirId()", "child"
     elif m.form == "list":
@@ -207,13 +208,14 @@ def member_view(d: Definition, m: Member) -> dict:
             print_as = "child"
         elif m.type in {r[0] for r in RESOLVED_IDS}:
             print_as = "name" + dict((r[0], r[1]) for r in RESOLVED_IDS)[m.type]
+            method = dict((r[0], r[2]) for r in RESOLVED_IDS)[m.type]
         elif m.type in ID_TYPES:
             print_as = "index"
         else:
             print_as = "enum"
     kinds = m.type.replace("|", " or ") if m.form in ("child", "list") else ""
     return {"form": m.form, "name": m.name, "type": m.type, "optional": m.optional, "kinds": kinds, "init": init, "print": print_as,
-            "always": m.type in ALWAYS_PRINTED_ENUMS}
+            "method": method, "always": m.type in ALWAYS_PRINTED_ENUMS}
 
 
 def node_view(d: Definition, n: Node) -> dict:
@@ -274,17 +276,14 @@ def emit_replace(d: Definition) -> str:
 
 
 def emit_printer(d: Definition) -> str:
-    # A writer for an id type that no node has a field of would be unused
-    used_types = {m.type for n in d.nodes for m in n.members}
-    resolved = [r for r in RESOLVED_IDS if r[0] in used_types]
-    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-names"), '"@/sema/model/body-ids"', '"@/sema/model/decl-id"', '"@/sema/model/instances"',
-               own("sir-enums")] + all_node_files() + [own("sir-store")]
-    return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, resolved=resolved, **views(d))
+    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-enums")] \
+        + all_node_files() + [own("sir-store")]
+    return render("sir-printer.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 
 def emit_attrs(d: Definition) -> str:
-    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-names"), '"@/sema/model/body-ids"', '"@/sema/model/decl-id"', '"@/sema/model/instances"',
-               own("sir-enums")] + all_node_files() + [own("sir-store"), own("sir-printer")]
+    imports = ['"std/text/stringstream"', '"std/type/types"', '"std/type/type-conversion"', '"@/sema/types/type-store"', own("sir-ids"), own("sir-names"), own("sir-enums")] \
+        + all_node_files() + [own("sir-store")]
     return render("sir-attrs.spice.j2", GENERATOR, DEF_PATH, imports=imports, **views(d))
 
 

@@ -14,7 +14,7 @@ f<bool> startSirAttr(StringStream& out, bool& any, const String& skip, string na
 {% if attrs %}
 {% set uses = namespace(names=false) %}
 {% for m in attrs %}
-{% if m.print.startswith("name") or m.type in ["LocalId", "FieldIndex"] or m.print in ["qualtype"] or (m.print == "ids" and m.type == "LocalId") %}
+{% if m.print.startswith("name") or m.type == "LocalId" or m.print == "qualtype" %}
 {% set uses.names = true %}
 {% endif %}
 {% endfor %}
@@ -31,8 +31,7 @@ p write{{ n.name }}Attrs(StringStream& out, ISirNames* {{ "names" if uses.names 
     }
 {% elif m.print == "qualtype" %}
     if isTypeId(node.{{ m.name }}.id) && startSirAttr(out, any, skip, "{{ m.name }}") {
-        out << "=";
-        writeSirQualType(out, names, node.{{ m.name }});
+        out << "=" << names.getTypeText(node.{{ m.name }});
     }
 {% elif m.print == "child" %}
     if isSirId(node.{{ m.name }}) && startSirAttr(out, any, skip, "{{ m.name }}") {
@@ -40,8 +39,7 @@ p write{{ n.name }}Attrs(StringStream& out, ISirNames* {{ "names" if uses.names 
     }
 {% elif m.print.startswith("name") %}
     if node.{{ m.name }}.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "{{ m.name }}") {
-        out << "=";
-        writeSir{{ m.print[4:] }}(out, names, node.{{ m.name }});
+        out << "=" << names.{{ m.method }}(node.{{ m.name }});
     }
 {% elif m.print == "index" %}
     if node.{{ m.name }}.index != UINT_MAX_VALUE && startSirAttr(out, any, skip, "{{ m.name }}") {
