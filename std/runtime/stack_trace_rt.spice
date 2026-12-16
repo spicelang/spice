@@ -338,6 +338,7 @@ public f<StackTrace> sGetStacktrace() {
  * @param includeAddresses Forwarded to StackTrace.dump()
  * @param hideNonSpiceFrames Forwarded to StackTrace.dump()
  */
+#[core.compiler.cold]
 public p sDumpStacktrace(bool includeAddresses = true, bool hideNonSpiceFrames = false) {
     if DUMPING_STACKTRACE { return; }
     DUMPING_STACKTRACE = true;

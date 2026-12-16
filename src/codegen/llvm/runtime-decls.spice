@@ -173,7 +173,9 @@ public f<llvm::Function> RuntimeDecls.getStringGetRawLength() {
  */
 public f<llvm::Function> RuntimeDecls.getErrTraceDump() {
     const Vector<llvm::Type> noParamTypes;
-    return this.getProcedure("_Z13sErrTraceDumpv", noParamTypes);
+    llvm::Function dumpFct = this.getProcedure("_Z13sErrTraceDumpv", noParamTypes);
+    dumpFct.addFnAttr("cold");
+    return dumpFct;
 }
 
 /**
@@ -207,7 +209,9 @@ public f<llvm::Function> RuntimeDecls.getDumpStacktrace() {
     Vector<llvm::Type> paramTypes;
     paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
     paramTypes.pushBack(llvm::getInt1Ty(*this.unit.context));
-    return this.getProcedure("_Z15sDumpStacktracebb", paramTypes);
+    llvm::Function dumpFct = this.getProcedure("_Z15sDumpStacktracebb", paramTypes);
+    dumpFct.addFnAttr("cold");
+    return dumpFct;
 }
 
 /**
