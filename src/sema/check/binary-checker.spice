@@ -539,7 +539,7 @@ public f<TypedExpr> BinaryChecker.checkAssign(NodeId id) {
         this.ctx.markUnsupported();
     }
     // The place that was written is initialized from now on, also if it is a field or is reached through an index or a pointer
-    this.ctx.markWritten(lhs.entry);
+    this.ctx.markWritten(lhs.entry, lhs.isPointee);
     if isUnresolvedType(store, rhsType) {
         return this.unresolved();
     }

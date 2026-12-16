@@ -191,10 +191,13 @@ f<bool> testModeOfACapture() {
     assert written.isClean() && captureModes(written, 1u) == "RV";
     CallRun decremented = CallRun("p test() {\n    int i = 1;\n    int j = 2;\n    int k = 3;\n    int l = 4;\n    p() dec = p() {\n        --i;\n        j--;\n        k = 0;\n        int m = l;\n    };\n}\n");
     assert decremented.isClean() && captureModes(decremented, 1u) == "RRRV";
-    // The write through a pointer or an index writes the pointer too, a read of a struct field does not. The global variable is no capture at all. The modes are
-    // those of the symbol table dump (`ptr` READ_WRITE, `box` BY_REFERENCE), here in the order of the first use
+    // The write through a pointer or an index writes the pointee, not the pointer: it is captured by value (#2110). A read of a struct field does not write the
+    // struct, which is captured by reference anyway. The global variable is no capture at all. The modes are in the order of the first use
     CallRun through = CallRun("type Box struct {\n    int value\n}\n\nconst int LIMIT = 5;\n\np test() {\n    int i = 1;\n    int n = 6;\n    int* ptr = &n;\n    Box box = Box{ 1 };\n    p() all = p() {\n        --i;\n        *ptr = 7;\n        int v = box.value + LIMIT;\n    };\n}\n");
-    assert through.isClean() && captureModes(through, 1u) == "RRR";
+    assert through.isClean() && captureModes(through, 1u) == "RVR";
+    // The element of an array is a part of the array, so the array is written. The pointee of a pointer in a subscript is not
+    CallRun elements = CallRun("p test() {\n    int[3] arr = [1, 2, 3];\n    int n = 6;\n    int* ptr = &n;\n    p() all = p() {\n        arr[1] = 5;\n        unsafe {\n            ptr[0] = 7;\n        }\n    };\n}\n");
+    assert elements.isClean() && captureModes(elements, 1u) == "RV";
     CallRun structs = CallRun("type Box struct {\n    int value\n}\n\np test() {\n    Box box = Box{ 1 };\n    p() show = p() {\n        int copy = box.value;\n    };\n}\n");
     assert structs.isClean() && captureModes(structs, 1u) == "R";
     return true;
@@ -234,11 +237,18 @@ f<bool> testCapturesAreInTheOrderOfTheirFirstUse() {
     return true;
 }
 
-// The lambda in a lambda that writes a variable captures it by reference, the one around it by value: the write marks the capture of the innermost lambda only
+// The lambda in a lambda that writes a variable captures it by reference, and so does the one around it: the write has to reach the variable of the function,
+// not the copy of the lambda around it (#2110)
 #[test]
-f<bool> testWriteInANestedLambdaMarksTheInnerCaptureOnly() {
+f<bool> testWriteInANestedLambdaMarksTheCapturesOnTheWay() {
     CallRun run = CallRun("p test() {\n    int base = 1;\n    p() outer = p() {\n        p() inner = p() {\n            base++;\n        };\n    };\n}\n");
-    assert run.isClean() && captureModes(run, 1u) == "R" && captureModes(run, 2u) == "V";
+    assert run.isClean() && captureModes(run, 1u) == "R" && captureModes(run, 2u) == "R";
+    // Three levels
+    CallRun deep = CallRun("p test() {\n    int base = 1;\n    p() first = p() {\n        p() second = p() {\n            p() third = p() {\n                base = 2;\n            };\n        };\n    };\n}\n");
+    assert deep.isClean() && captureModes(deep, 1u) == "R" && captureModes(deep, 2u) == "R" && captureModes(deep, 3u) == "R";
+    // A read in a nested lambda stays by value
+    CallRun read = CallRun("p test() {\n    int base = 1;\n    p() outer = p() {\n        p() inner = p() {\n            int copy = base;\n        };\n    };\n}\n");
+    assert read.isClean() && captureModes(read, 1u) == "V" && captureModes(read, 2u) == "V";
     return true;
 }
 
