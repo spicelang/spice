@@ -281,8 +281,8 @@ p StmtEmitter.emitDefaultValueInit(SirId id) {
     assert found;
     const StructInstance& instance = this.fnCtx.model.instances.structs.get(instanceId);
     const StructDecl& structDecl = this.fnCtx.model.decls.structs.get(this.fnCtx.model.decls.get(instance.decl).slot);
-    const ConstId defaultConst = structDecl.fields.get(node.fieldIndex).defaultConst;
-    const DeclId defaultGlobal = structDecl.fields.get(node.fieldIndex).defaultGlobal;
+    const ConstId defaultConst = instance.getDefaultConst(structDecl.fields.get(node.fieldIndex), cast<unsigned long>(node.fieldIndex));
+    const DeclId defaultGlobal = instance.getDefaultGlobal(structDecl.fields.get(node.fieldIndex), cast<unsigned long>(node.fieldIndex));
     const QualType placeType = this.exprs.getType(node.place);
     if isSirId(node.value) {
         // The expression that the checker made in this constructor: the field address comes first, then the value

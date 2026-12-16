@@ -1,0 +1,22 @@
+type T int|double;
+
+// The default value of a field is checked and folded for every manifestation with its own template type
+type Flag<T> union {
+    bool same = __is_same<T*, int*>()
+    long other
+}
+
+type Wide<T> union {
+    bool wide = __is_same<T*, double*>()
+    int other
+}
+
+f<int> main() {
+    Flag<int> a;
+    Flag<double> b;
+    printf("%d %d\n", a.same, b.same);
+    Wide<int> c;
+    Wide<double> d;
+    printf("%d %d\n", c.wide, d.wide);
+    return 0;
+}

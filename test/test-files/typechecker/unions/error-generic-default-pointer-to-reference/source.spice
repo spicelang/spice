@@ -1,0 +1,13 @@
+type T dyn;
+
+// The default value is fine for the generic type, but not for the manifestation with a reference
+type Flag<T> union {
+    bool same = __is_same<T*, int*>()
+    long other
+}
+
+f<int> main() {
+    Flag<int&> value;
+    printf("%d\n", value.same);
+    return 0;
+}

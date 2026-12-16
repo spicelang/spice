@@ -1,0 +1,75 @@
+type T dyn;
+
+// The default value names a manifestation of its own type with another template type. The default value checks make these one after another, a pass per
+// generation, so the body at the end of the chain of generic functions asks for one that a check made before
+type Grow<T> union {
+    bool deep = __is_same<Grow<T*>*, int*>()
+}
+
+f<bool> read<T>() {
+    Grow<T> value;
+    return value.deep;
+}
+
+f<bool> relay14<T>() {
+    return read<T>();
+}
+
+f<bool> relay13<T>() {
+    return relay14<T>();
+}
+
+f<bool> relay12<T>() {
+    return relay13<T>();
+}
+
+f<bool> relay11<T>() {
+    return relay12<T>();
+}
+
+f<bool> relay10<T>() {
+    return relay11<T>();
+}
+
+f<bool> relay9<T>() {
+    return relay10<T>();
+}
+
+f<bool> relay8<T>() {
+    return relay9<T>();
+}
+
+f<bool> relay7<T>() {
+    return relay8<T>();
+}
+
+f<bool> relay6<T>() {
+    return relay7<T>();
+}
+
+f<bool> relay5<T>() {
+    return relay6<T>();
+}
+
+f<bool> relay4<T>() {
+    return relay5<T>();
+}
+
+f<bool> relay3<T>() {
+    return relay4<T>();
+}
+
+f<bool> relay2<T>() {
+    return relay3<T>();
+}
+
+f<bool> relay1<T>() {
+    return relay2<T>();
+}
+
+f<int> main() {
+    Grow<int> first;
+    printf("%d\n", first.deep);
+    printf("%d\n", relay1<int*********>());
+    return 0;
+}

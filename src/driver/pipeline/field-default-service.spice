@@ -1,5 +1,8 @@
 // Copyright (c) 2021-2026 ChilliBits. All rights reserved.
 
+// Std imports
+import "std/data/vector";
+
 // Own imports
 import "@/base/interner";
 import "@/diag/diagnostic";
@@ -63,6 +66,8 @@ public f<SirId> FieldDefaultService.checkFieldDefault(SirBody& body, StructInsta
     const DeclId decl = this.sema.instances.structs.get(instance).decl;
     // A copy: the check makes instances, which grow the tables
     const QualType fieldType = this.sema.instances.structs.get(instance).fieldTypes.get(fieldIndex);
+    // The default value of a manifestation is checked with its template types
+    const Vector<QualType> templateTypes = this.sema.instances.structs.get(instance).isPreset ? Vector<QualType>() : this.sema.instances.structs.get(instance).templateTypes;
     const ModuleId module = this.sema.decls.get(decl).module;
     const ModuleSyntax& syntax = this.loader.syntax.get(module.index);
     IDiagnosticSink* sinkPtr = &this.sink;
@@ -70,5 +75,5 @@ public f<SirId> FieldDefaultService.checkFieldDefault(SirBody& body, StructInsta
         this.calls);
     checker.setRuntimeHooks(this.runtimeHooks);
     checker.isStdFile = this.loader.graph.get(module).isStd;
-    return checker.checkFieldDefaultInto(&body.store, decl, cast<unsigned long>(fieldIndex), fieldType);
+    return checker.checkFieldDefaultInto(&body.store, decl, cast<unsigned long>(fieldIndex), fieldType, templateTypes);
 }

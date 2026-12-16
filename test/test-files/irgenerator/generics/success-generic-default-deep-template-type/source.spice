@@ -1,0 +1,20 @@
+type T dyn;
+
+// A default value that depends on the template type has a value for a deeply nested template type, too
+type Flag<T> union {
+    bool same = __is_same<T*, int*>()
+}
+
+type Marker<T> struct {
+    bool same = __is_same<T*, int**********>()
+    T value
+}
+
+f<int> main() {
+    Flag<int> shallow;
+    Flag<int**********> deep;
+    printf("%d %d\n", shallow.same, deep.same);
+    Marker<int*********> marker;
+    printf("%d\n", marker.same);
+    return 0;
+}

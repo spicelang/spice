@@ -1,0 +1,66 @@
+Module source.spice:
+function main:
+  Block(statements=[6], exitCleanups=[2], locals=[0, 1, 2], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    Decl(init=-, args=[0], local=#1, kind=DEFAULT, ctorFn=p Marker<int>.ctor<int>()) : Marker<int>
+    Decl(init=-, args=[0], local=#2, kind=DEFAULT, ctorFn=p Marker<double>.ctor<double>()) : Marker<double>
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%d %d\n") : string
+        FieldAccess(base=*, fieldPath=[0]) : bool
+          LocalRef(local=#1) : Marker<int>
+        FieldAccess(base=*, fieldPath=[0]) : bool
+          LocalRef(local=#2) : Marker<double>
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%ld %ld\n") : string
+        FieldAccess(base=*, fieldPath=[1]) : long
+          LocalRef(local=#1) : Marker<int>
+        FieldAccess(base=*, fieldPath=[1]) : long
+          LocalRef(local=#2) : Marker<double>
+    ExprStmt(expr=*)
+      Builtin(args=[3], cleanups=[0], kind=PRINTF) : int
+        StringLit(stringId="%d %d\n") : string
+        FieldAccess(base=*, fieldPath=[2]) : bool
+          LocalRef(local=#1) : Marker<int>
+        FieldAccess(base=*, fieldPath=[2]) : bool
+          LocalRef(local=#2) : Marker<double>
+    Return(value=*, cleanups=[2], mode=DIRECT, ctorFn=-, handedLocal=-)
+      Const(value=int(0)) : int
+      LifetimeEnd(local=#1)
+      LifetimeEnd(local=#2)
+    LifetimeEnd(local=#1)
+    LifetimeEnd(local=#2)
+function p Marker<int>.ctor<int>():
+  Block(statements=[4], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    DefaultValueInit(place=*, value=-, fieldIndex=0)
+      FieldAccess(base=*, fieldPath=[0]) : bool
+        LocalRef(local=#0) : Marker<int>*
+    DefaultValueInit(place=*, value=-, fieldIndex=1)
+      FieldAccess(base=*, fieldPath=[1]) : long
+        LocalRef(local=#0) : Marker<int>*
+    DefaultValueInit(place=*, value=*, fieldIndex=2)
+      FieldAccess(base=*, fieldPath=[2]) : bool
+        LocalRef(local=#0) : Marker<int>*
+      LogicalAnd(lhs=*, rhs=*) : bool
+        Const(value=true) : bool
+        Const(value=true) : bool
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[3]) : int
+        LocalRef(local=#0) : Marker<int>*
+function p Marker<double>.ctor<double>():
+  Block(statements=[4], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    DefaultValueInit(place=*, value=-, fieldIndex=0)
+      FieldAccess(base=*, fieldPath=[0]) : bool
+        LocalRef(local=#0) : Marker<double>*
+    DefaultValueInit(place=*, value=-, fieldIndex=1)
+      FieldAccess(base=*, fieldPath=[1]) : long
+        LocalRef(local=#0) : Marker<double>*
+    DefaultValueInit(place=*, value=*, fieldIndex=2)
+      FieldAccess(base=*, fieldPath=[2]) : bool
+        LocalRef(local=#0) : Marker<double>*
+      LogicalAnd(lhs=*, rhs=*) : bool
+        Const(value=false) : bool
+        Const(value=true) : bool
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[3]) : double
+        LocalRef(local=#0) : Marker<double>*
