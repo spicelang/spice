@@ -86,6 +86,7 @@ public type StructInstance struct {
     public bool hasOwnDefaults // Whether the default values of the fields were checked with the template types of this manifestation, which the two lists below hold
     public Vector<ConstId> defaultConsts // By field: the folded default value of the manifestation, `noConstId()` for a field that has none or whose value is no constant
     public Vector<DeclId> defaultGlobals // By field: the global that the default value names, `noDeclId()` if it names none
+    public unsigned int defaultGeneration // 0 for a manifestation that a body asks for, one more than the manifestation whose default value check made this one
 }
 
 public type StructInstanceId alias Id<StructInstance>;
@@ -122,6 +123,7 @@ public p StructInstance.ctor() {
     this.typeId = noTypeId();
     this.isPreset = false;
     this.hasOwnDefaults = false;
+    this.defaultGeneration = 0u;
 }
 
 public type InterfaceInstance struct {
@@ -149,6 +151,7 @@ public type UnionInstance struct {
     public bool isPreset
     public bool hasOwnDefaults // Whether the default values of the fields were checked with the template types of this manifestation, see `StructInstance`
     public Vector<ConstId> defaultConsts // By field: the folded default value of the manifestation
+    public unsigned int defaultGeneration // See `StructInstance`
 }
 
 public type UnionInstanceId alias Id<UnionInstance>;
@@ -169,6 +172,7 @@ public p UnionInstance.ctor() {
     this.defaultFieldIndex = ULONG_MAX_VALUE;
     this.isPreset = false;
     this.hasOwnDefaults = false;
+    this.defaultGeneration = 0u;
 }
 
 /**
@@ -225,9 +229,12 @@ public type InstanceTable struct {
     IdMap<TypeTag, unsigned int> structAliases // The struct instance of a type that is no instance type itself, see `addStructAlias`
     IdMap<TypeTag, unsigned int> interfaceAliases
     IdMap<TypeTag, unsigned int> unionAliases
+    public unsigned int creatingGeneration // The `defaultGeneration` of the manifestations that are made now: 0, except while the default values of a manifestation are checked
 }
 
-public p InstanceTable.ctor() {}
+public p InstanceTable.ctor() {
+    this.creatingGeneration = 0u;
+}
 
 // The instance list of a declaration, for adding an instance. The lists are created when they are first needed
 f<InstanceList&> InstanceTable.getList(DeclId decl) {

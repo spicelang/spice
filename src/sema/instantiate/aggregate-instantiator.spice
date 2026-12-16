@@ -379,6 +379,7 @@ f<StructInstanceId> AggregateInstantiator.makeStructManifestation(DeclId decl, c
     StructInstance& instance = this.sema.instances.structs.get(id);
     instance.fieldTypes = fieldTypes;
     instance.interfaceTypes = preset.interfaceTypes;
+    instance.defaultGeneration = this.sema.instances.creatingGeneration;
     this.sema.analysis.structState(id).used = true;
     // The default values of its fields are checked with its template types by the body check of the module, which has to visit it again if it is over
     this.sema.analysis.requestRevisit(this.sema.decls.get(decl).module.index);
@@ -499,6 +500,7 @@ f<UnionInstanceId> AggregateInstantiator.makeUnionManifestation(DeclId decl, con
     UnionInstance& instance = this.sema.instances.unions.get(id);
     instance.fieldTypes = fieldTypes;
     instance.defaultFieldIndex = preset.defaultFieldIndex;
+    instance.defaultGeneration = this.sema.instances.creatingGeneration;
     this.sema.analysis.unionState(id).used = true;
     // The default values of its fields are checked with its template types by the body check of the module, which has to visit it again if it is over
     this.sema.analysis.requestRevisit(this.sema.decls.get(decl).module.index);

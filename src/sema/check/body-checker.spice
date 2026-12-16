@@ -55,7 +55,9 @@ import "@/syntax/ast/ast-enums";
 import "@/syntax/ast/ast-node";
 import "@/syntax/ast/ast-store";
 
-const unsigned int MAX_DEFAULT_TYPE_DEPTH = 8u; // The deepest nesting of the template types of a manifestation whose default values are checked
+// The default value of a field can name a type that is built from the template types (`Grow<T*>`), whose check makes a manifestation of its own, and so on. The
+// manifestations that the checks make one after another are followed this far (a manifestation that a body asks for is the first one)
+const unsigned int MAX_DEFAULT_GENERATION = 8u;
 const string THIS_NAME = "this";
 const string CTOR_NAME = "ctor";
 const string DTOR_NAME = "dtor";
@@ -299,36 +301,14 @@ p BodyChecker.bindAggregateTypes(const Vector<GenericParamDecl>& params, const V
     }
 }
 
-// Whether the default values of a manifestation are checked: its template types hold no generic parts, and they nest less deep than MAX_DEFAULT_TYPE_DEPTH. A
-// default value can name a type that is built from the template types (`Grow<T*>`), whose check makes a manifestation of its own with yet another level
+// Whether the template types of a manifestation are concrete, so that its default values can be checked
 f<bool> BodyChecker.hasCheckableTemplateTypes(const Vector<QualType>& templateTypes) {
     for unsigned long i = 0ul; i < templateTypes.getSize(); i++ {
-        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) || this.getTypeDepth(templateTypes.get(i), MAX_DEFAULT_TYPE_DEPTH + 1u) > MAX_DEFAULT_TYPE_DEPTH {
+        if hasAnyGenericParts(this.sema.types, templateTypes.get(i)) {
             return false;
         }
     }
     return true;
-}
-
-/**
- * @param qualType The type
- * @param limit The depth from which the nesting is not followed any further
- * @return The nesting of the type, at most `limit`: a pointer, reference or array adds a level to its element, an aggregate to its deepest template type
- */
-f<unsigned int> BodyChecker.getTypeDepth(const QualType& qualType, unsigned int limit) {
-    if limit == 0u {
-        return 0u;
-    }
-    const TypeNode& node = this.sema.types.get(qualType.id);
-    unsigned int deepest = 0u;
-    if isTypeId(node.inner) {
-        deepest = this.getTypeDepth(QualType(node.inner, Qualifiers()), limit - 1u);
-    }
-    for unsigned long i = 0ul; i < node.templateTypes.getSize(); i++ {
-        const unsigned int depth = this.getTypeDepth(node.templateTypes.get(i), limit - 1u);
-        deepest = depth > deepest ? depth : deepest;
-    }
-    return deepest + 1u;
 }
 
 /**
@@ -351,9 +331,10 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
         const StructInstanceId id = Id<StructInstance>(this.sema.instances.getInstanceIndex(structDecl, position));
         // A copy: the check makes instances, which grow the tables
         const StructInstance instance = this.sema.instances.structs.get(id);
-        if instance.isPreset || instance.hasOwnDefaults || !this.hasCheckableTemplateTypes(instance.templateTypes) {
+        if instance.isPreset || instance.hasOwnDefaults || !this.hasCheckableTemplateTypes(instance.templateTypes) || instance.defaultGeneration > MAX_DEFAULT_GENERATION {
             continue;
         }
+        this.sema.instances.creatingGeneration = instance.defaultGeneration + 1u;
         TemplateBinding binding;
         this.bindAggregateTypes(this.sema.decls.getStruct(structDecl).templateParams, instance.templateTypes, binding);
         const TemplateBinding* bindingPtr = &binding;
@@ -374,6 +355,7 @@ f<bool> BodyChecker.checkStructManifestationDefaults(NodeId def) {
         this.sema.instances.structs.get(id).defaultConsts = consts;
         this.sema.instances.structs.get(id).defaultGlobals = globals;
         this.sema.instances.structs.get(id).hasOwnDefaults = true;
+        this.sema.instances.creatingGeneration = 0u;
         checked = true;
     }
     return checked;
@@ -395,9 +377,10 @@ f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
     for unsigned long position = 1ul; position < count; position++ {
         const UnionInstanceId id = Id<UnionInstance>(this.sema.instances.getInstanceIndex(unionDecl, position));
         const UnionInstance instance = this.sema.instances.unions.get(id);
-        if instance.isPreset || instance.hasOwnDefaults || !this.hasCheckableTemplateTypes(instance.templateTypes) {
+        if instance.isPreset || instance.hasOwnDefaults || !this.hasCheckableTemplateTypes(instance.templateTypes) || instance.defaultGeneration > MAX_DEFAULT_GENERATION {
             continue;
         }
+        this.sema.instances.creatingGeneration = instance.defaultGeneration + 1u;
         TemplateBinding binding;
         this.bindAggregateTypes(this.sema.decls.getUnion(unionDecl).templateParams, instance.templateTypes, binding);
         const TemplateBinding* bindingPtr = &binding;
@@ -415,6 +398,7 @@ f<bool> BodyChecker.checkUnionManifestationDefaults(NodeId def) {
         }
         this.sema.instances.unions.get(id).defaultConsts = consts;
         this.sema.instances.unions.get(id).hasOwnDefaults = true;
+        this.sema.instances.creatingGeneration = 0u;
         checked = true;
     }
     return checked;

@@ -77,10 +77,18 @@ function p Grow<int*******>.ctor<int*******>():
         LocalRef(local=#0) : Grow<int*******>*
 function p Grow<int********>.ctor<int********>():
   Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
-    DefaultValueInit(place=*, value=*, fieldIndex=0)
+    DefaultValueInit(place=*, value=-, fieldIndex=0)
       FieldAccess(base=*, fieldPath=[0]) : bool
         LocalRef(local=#0) : Grow<int********>*
-      Const(value=false) : bool
     ZeroInit(place=*)
       FieldAccess(base=*, fieldPath=[1]) : int********
         LocalRef(local=#0) : Grow<int********>*
+function p Grow<int*********>.ctor<int*********>():
+  Block(statements=[2], exitCleanups=[0], locals=[0], isUnsafe=false, closingBrace=~, scopeSpan=~)
+    DefaultValueInit(place=*, value=*, fieldIndex=0)
+      FieldAccess(base=*, fieldPath=[0]) : bool
+        LocalRef(local=#0) : Grow<int*********>*
+      Const(value=false) : bool
+    ZeroInit(place=*)
+      FieldAccess(base=*, fieldPath=[1]) : int*********
+        LocalRef(local=#0) : Grow<int*********>*
