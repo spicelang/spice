@@ -1,0 +1,7 @@
+p noop() {}
+f<int> main() {
+    p() fp = noop;
+    bool b = fp();
+    printf("%d\n", b);
+    return 0;
+}

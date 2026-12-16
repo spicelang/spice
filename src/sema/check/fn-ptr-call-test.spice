@@ -17,11 +17,13 @@ f<bool> testCallOfALocalFunctionPointer() {
     return true;
 }
 
-// A call of a procedure pointer has the type bool
+// A procedure pointer has no value: the call is a statement, and its "result" cannot be used (#2106)
 #[test]
-f<bool> testCallOfAProcedurePointerHasTheTypeBool() {
-    CallRun run = CallRun("p show() {}\n\np test() {\n    p() proc = show;\n    bool result = proc();\n}\n");
+f<bool> testCallOfAProcedurePointerHasNoValue() {
+    CallRun run = CallRun("p show() {}\n\np test() {\n    p() proc = show;\n    proc();\n}\n");
     assert run.isClean() && run.isComplete(1u);
+    CallRun used = CallRun("p show() {}\n\np test() {\n    p() proc = show;\n    bool value = proc();\n}\n");
+    assert used.reported("Cannot apply '=' operator on types bool and dyn");
     return true;
 }
 

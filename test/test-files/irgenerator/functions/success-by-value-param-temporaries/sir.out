@@ -276,7 +276,7 @@ function main:
     Decl(init=*, args=[0], local=#4, kind=DIRECT, ctorFn=-) : p(Tracked)
       Lambda(captures=[0], body=lambda 0) : p(Tracked)
     ExprStmt(expr=*)
-      FnPtrCall(callee=*, args=[1]) : bool
+      FnPtrCall(callee=*, args=[1]) : dyn
         LocalRef(local=#4) : p(Tracked)
         Arg(expr=*, passing=BY_VALUE, ctorFn=-) : Tracked
           CtorCall(targetPlace=-, args=[1], ctorFn=p Tracked.ctor(int), traceOrigin=false) : Tracked
